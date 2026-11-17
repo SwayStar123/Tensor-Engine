@@ -1,0 +1,13 @@
+/home/user/te-master/tensor_engine/__init__.py
+mlp relu muon pred/measured gain: [('W_out', np.float64(1.099)), ('W_h1', np.float64(1.099)), ('W_in', np.float64(1.156))]
+mlp relu normuon pred/measured gain: [('W_out', np.float64(1.145)), ('W_h1', np.float64(1.137)), ('W_in', np.float64(1.109))]
+mlp relu adafactor pred/measured gain: [('W_out', np.float64(1.158)), ('W_h1', np.float64(1.188)), ('W_in', np.float64(1.078))]
+mlp relu adam_mini pred/measured gain: [('W_out', np.float64(1.064)), ('W_h1', np.float64(1.141)), ('W_in', np.float64(1.017))]
+mlp relu balanced pred/measured gain: [('W_out', np.float64(1.216)), ('W_h1', np.float64(1.207)), ('W_in', np.float64(1.104))]
+mlp relu balanced_tau0.9 pred/measured gain: [('W_out', np.float64(1.328)), ('W_h1', np.float64(1.013)), ('W_in', np.float64(1.105))]
+gpt1 muon pred/measured gain: [('head', np.float64(1.056)), ('W_down0', np.float64(1.102)), ('W_up0', np.float64(1.049)), ('W_o0', np.float64(1.183)), ('W_v0', np.float64(1.222)), ('W_k0', np.float64(1.072)), ('W_q0', np.float64(1.161)), ('wte', np.float64(1.11))]
+gpt1 normuon pred/measured gain: [('head', np.float64(1.294)), ('W_down0', np.float64(1.091)), ('W_up0', np.float64(1.133)), ('W_o0', np.float64(1.209)), ('W_v0', np.float64(1.156)), ('W_k0', np.float64(1.097)), ('W_q0', np.float64(1.257)), ('wte', np.float64(1.025))]
+gpt1 adafactor pred/measured gain: [('head', np.float64(1.217)), ('W_down0', np.float64(1.067)), ('W_up0', np.float64(1.021)), ('W_o0', np.float64(1.057)), ('W_v0', np.float64(1.011)), ('W_k0', np.float64(1.015)), ('W_q0', np.float64(1.099)), ('wte', np.float64(1.009))]
+gpt1 adam_mini pred/measured gain: [('head', np.float64(1.208)), ('W_down0', np.float64(0.976)), ('W_up0', np.float64(1.016)), ('W_o0', np.float64(1.029)), ('W_v0', np.float64(0.996)), ('W_k0', np.float64(0.968)), ('W_q0', np.float64(1.025)), ('wte', np.float64(1.004))]
+gpt1 balanced pred/measured gain: [('head', np.float64(1.233)), ('W_down0', np.float64(1.044)), ('W_up0', np.float64(1.014)), ('W_o0', np.float64(1.059)), ('W_v0', np.float64(1.01)), ('W_k0', np.float64(0.988)), ('W_q0', np.float64(1.055)), ('wte', np.float64(0.986))]
+gpt1 balanced_tau0.9 pred/measured gain: [('head', np.float64(1.058)), ('W_down0', np.float64(0.967)), ('W_up0', np.float64(1.044)), ('W_o0', np.float64(0.975)), ('W_v0', np.float64(0.987)), ('W_k0', np.float64(1.021)), ('W_q0', np.float64(1.297)), ('wte', np.float64(0.975))]

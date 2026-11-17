@@ -1,0 +1,13 @@
+/home/user/te-pr/tensor_engine/__init__.py
+muon width 8 zero_bias True b2s4: {'W_out': (0.8167, 2.5551), 'W_h1': (0.8676, 2.5647), 'W_in': (0.3217, 2.092)}
+muon width 8 zero_bias False b2s4: DerivationError: singular-value equivalent: 0.178 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+muon width 32 zero_bias True b2s4: {'W_out': (2.1724, 2.5565), 'W_h1': (2.3813, 2.6501), 'W_in': (0.4353, 2.5832)}
+muon width 32 zero_bias False b2s4: {'W_out': (3.395, 2.4621), 'W_h1': (2.8625, 2.3707), 'W_in': (0.4562, 2.5832)}
+muon width 128 zero_bias True b2s4: {'W_out': (4.5092, 2.4761), 'W_h1': (4.912, 2.6093), 'W_in': (0.5293, 3.0215)}
+muon width 128 zero_bias False b2s4: {'W_out': (6.3543, 2.2763), 'W_h1': (5.8891, 2.4367), 'W_in': (0.5383, 3.0215)}
+soap width 8 zero_bias True b2s4: {'W_out': (0.9081, 2.8284), 'W_h1': (0.9555, 2.8284), 'W_in': (0.3441, 2.2361)}
+soap width 8 zero_bias False b2s4: DerivationError: singular-value equivalent: 0.178 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+soap width 32 zero_bias True b2s4: {'W_out': (2.3338, 2.8284), 'W_h1': (2.4806, 2.8284), 'W_in': (0.4494, 2.6458)}
+soap width 32 zero_bias False b2s4: {'W_out': (4.0957, 2.8284), 'W_h1': (3.3846, 2.8284), 'W_in': (0.471, 2.6458)}
+soap width 128 zero_bias True b2s4: {'W_out': (4.9272, 2.8284), 'W_h1': (5.2574, 2.8284), 'W_in': (0.4947, 2.8284)}
+soap width 128 zero_bias False b2s4: {'W_out': (8.0488, 2.8284), 'W_h1': (6.7876, 2.8284), 'W_in': (0.5031, 2.8284)}

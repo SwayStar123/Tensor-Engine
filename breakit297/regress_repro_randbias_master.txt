@@ -1,0 +1,13 @@
+/home/user/te-master/tensor_engine/__init__.py
+muon width 8 zero_bias True b2s4: {'W_out': (0.715, 2.1947), 'W_h1': (0.9271, 2.709), 'W_in': (0.2956, 1.9006)}
+muon width 8 zero_bias False b2s4: {'W_out': (1.4315, 2.4033), 'W_h1': (1.0562, 2.2263), 'W_in': (0.3321, 1.9006)}
+muon width 32 zero_bias True b2s4: {'W_out': (2.1013, 2.5219), 'W_h1': (2.2734, 2.5742), 'W_in': (0.4733, 2.7506)}
+muon width 32 zero_bias False b2s4: {'W_out': (3.1122, 2.3808), 'W_h1': (2.4285, 2.2778), 'W_in': (0.4961, 2.7506)}
+muon width 128 zero_bias True b2s4: {'W_out': (4.3285, 2.4337), 'W_h1': (5.0148, 2.6408), 'W_in': (0.5242, 3.0019)}
+muon width 128 zero_bias False b2s4: {'W_out': (6.1797, 2.2264), 'W_h1': (6.045, 2.4517), 'W_in': (0.5332, 3.0019)}
+soap width 8 zero_bias True b2s4: {'W_out': (0.8901, 2.8284), 'W_h1': (0.9407, 2.8284), 'W_in': (0.3383, 2.2361)}
+soap width 8 zero_bias False b2s4: {'W_out': (1.8904, 2.8284), 'W_h1': (1.399, 2.8284), 'W_in': (0.3801, 2.2361)}
+soap width 32 zero_bias True b2s4: {'W_out': (2.1994, 2.8284), 'W_h1': (2.3956, 2.8284), 'W_in': (0.4524, 2.6458)}
+soap width 32 zero_bias False b2s4: {'W_out': (3.9911, 2.8284), 'W_h1': (3.2388, 2.8284), 'W_in': (0.4742, 2.6458)}
+soap width 128 zero_bias True b2s4: {'W_out': (4.8257, 2.8284), 'W_h1': (5.1826, 2.8284), 'W_in': (0.493, 2.8284)}
+soap width 128 zero_bias False b2s4: {'W_out': (7.9859, 2.8284), 'W_h1': (6.7021, 2.8284), 'W_in': (0.5013, 2.8284)}

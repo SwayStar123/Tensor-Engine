@@ -1,0 +1,16 @@
+/home/user/te-master/tensor_engine/__init__.py
+completep_transformer done
+attention_block done
+hdit_graph done
+cat_norm done
+parallel_block done
+dropout_mlp done
+lookup_mlp done
+prenorm_mlp_stack done
+two_heads done
+tied_roundtrip done
+gpt done
+multi_stream done
+gated_residual done
+hourglass done
+readout_into_stack done

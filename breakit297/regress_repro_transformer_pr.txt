@@ -1,0 +1,19 @@
+/home/user/te-pr/tensor_engine/__init__.py
+shampoo gpt(1) d_model 8 b2s8: DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+shampoo gpt(1) d_model 32 b2s8: DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+shampoo gpt(1) d_model 64 b2s8: DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+soap gpt(1) d_model 8 b2s8: DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+soap gpt(1) d_model 32 b2s8: DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+soap gpt(1) d_model 64 b2s8: DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+adamuon gpt(1) d_model 8 b2s8: DerivationError: first-step coefficients of sign_muon_entry_moment: its inner sign_muon is not spectral (no equivalent derived)
+adamuon gpt(1) d_model 32 b2s8: DerivationError: first-step coefficients of sign_muon_entry_moment: its inner sign_muon is not spectral (no equivalent derived)
+adamuon gpt(1) d_model 64 b2s8: DerivationError: first-step coefficients of sign_muon_entry_moment: its inner sign_muon is not spectral (no equivalent derived)
+muon gpt(1) d_model 8 b2s8: OK {'head': (1.658, 2.579), 'ln_f_b': (0.58, 2.828), 'ln_f': (0.56, 2.828), 'b_down0': (0.32, 2.828), 'W_down0': (0.811, 2.6), 'b_up0': (0.3, 4.0)}
+muon gpt(1) d_model 32 b2s8: OK {'head': (4.44, 3.591), 'ln_f_b': (1.161, 5.657), 'ln_f': (1.12, 5.657), 'b_down0': (0.672, 5.657), 'W_down0': (2.303, 3.521), 'b_up0': (0.631, 8.0)}
+muon gpt(1) d_model 64 b2s8: OK {'head': (6.476, 3.579), 'ln_f_b': (1.641, 8.0), 'ln_f': (1.584, 8.0), 'b_down0': (0.959, 8.0), 'W_down0': (3.29, 3.394), 'b_up0': (0.899, 11.314)}
+normuon gpt(1) d_model 8 b2s8: OK {'head': (2.005, 3.2), 'ln_f_b': (0.58, 2.828), 'ln_f': (0.56, 2.828), 'b_down0': (0.32, 2.828), 'W_down0': (0.703, 2.263), 'b_up0': (0.3, 4.0)}
+normuon gpt(1) d_model 32 b2s8: OK {'head': (7.84, 6.4), 'ln_f_b': (1.161, 5.657), 'ln_f': (1.12, 5.657), 'b_down0': (0.672, 5.657), 'W_down0': (5.873, 9.051), 'b_up0': (0.631, 8.0)}
+normuon gpt(1) d_model 64 b2s8: OK {'head': (16.23, 9.051), 'ln_f_b': (1.641, 8.0), 'ln_f': (1.584, 8.0), 'b_down0': (0.959, 8.0), 'W_down0': (17.368, 18.102), 'b_up0': (0.899, 11.314)}
+adafactor gpt(1) d_model 8 b2s8: OK {'head': (10.975, 16.0), 'ln_f_b': (0.58, 2.828), 'ln_f': (0.56, 2.828), 'b_down0': (0.32, 2.828), 'W_down0': (3.874, 11.314), 'b_up0': (0.3, 4.0)}
+adafactor gpt(1) d_model 32 b2s8: OK {'head': (43.898, 32.0), 'ln_f_b': (1.161, 5.657), 'ln_f': (1.12, 5.657), 'b_down0': (0.672, 5.657), 'W_down0': (32.612, 45.255), 'b_up0': (0.631, 8.0)}
+adafactor gpt(1) d_model 64 b2s8: OK {'head': (87.797, 45.255), 'ln_f_b': (1.641, 8.0), 'ln_f': (1.584, 8.0), 'b_down0': (0.959, 8.0), 'W_down0': (92.982, 90.51), 'b_up0': (0.899, 11.314)}

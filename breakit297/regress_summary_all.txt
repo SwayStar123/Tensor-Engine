@@ -1,0 +1,39 @@
+compared 1842: identical 334, both raise 814, derived->raise 74, raise->derive 0, changed 620
+
+(a) derived on master, now raise: optimizer | message | n | models
+  adamuon | first-step coefficients of sign_muon_entry_moment: its inner sign_muon is not spectral (no equi | 34 | ['copy_sum', 'deep_modern', 'deep_transformer', 'dropout_mlp', 'gpt', 'lookup_mlp', 'lookup_pos', 'mlp', 'mlp3', 'mlp_tanh_nobias', 'mlp_with_positions', 'parallel_block', 'prenorm_mlp_stack', 'transformer', 'transformer_glu', 'transformer_qknorm', 'two_heads']
+  exec:sign_muon_entry_moment_rms | first-step coefficients of sign_muon_entry_moment: its inner sign_muon is not spectral (no equi | 8 | ['deep_transformer', 'mlp', 'mlp_with_positions', 'transformer']
+  shampoo | Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach  | 14 | ['deep_modern', 'deep_transformer', 'gpt', 'parallel_block', 'transformer', 'transformer_glu', 'transformer_qknorm']
+  shampoo2 | Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach  | 4 | ['deep_transformer', 'transformer']
+  soap | Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach  | 14 | ['deep_modern', 'deep_transformer', 'gpt', 'parallel_block', 'transformer', 'transformer_glu', 'transformer_qknorm']
+
+(c) raised on master, now derive: []
+
+(b) changed >1e-6 (per optimizer: n configs, median/max worst relative change, max example)
+  adafactor: n=34 median=0.168 max=0.321 at gpt|adafactor|b2s4|skewed ('wpe#0', 'gain', 1.3424878069776245, 0.9117388520278612)
+  adam_mini: n=38 median=0.181 max=0.375 at transformer_qknorm|adam_mini|b2s4|skewed ('W_v0#0', 'action_ratio', 1.4873343096994929, 2.3780739148065355)
+  adamuon: n=4 median=0.225 max=0.225 at mlp|adamuon|b1s1|uniform ('W_out#0', 'action_ratio', 4.226264704206875, 5.45633840657307)
+  balanced_side_out: n=8 median=0.0547 max=0.0553 at deep_transformer|balanced_side_out|b2s4|skewed ('W_k#1', 'gain', 0.8756276818297084, 0.8272350043490776)
+  balanced_tau0.0_it1: n=12 median=0.0306 max=0.0715 at transformer|balanced_tau0.0_it1|b2s4|uniform ('W_o1#0', 'gain', 3.7931052968455203, 3.5218266200315558)
+  balanced_tau0.0_it11: n=8 median=0.055 max=0.0552 at mlp|balanced_tau0.0_it11|b2s4|skewed ('W_out#0', 'gain', 3.580846138576402, 3.7902043313224274)
+  balanced_tau0.9_it1: n=12 median=0.388 max=0.536 at mlp|balanced_tau0.9_it1|b2s4|uniform ('W_out#0', 'gain', 1.6278306685064186, 3.5095589038808686)
+  balanced_tau0.9_it11: n=8 median=0.471 max=0.58 at mlp|balanced_tau0.9_it11|b2s4|uniform ('W_out#0', 'gain', 1.440427563091231, 3.430986612589203)
+  block_unit_rms: n=34 median=0.148 max=0.261 at gpt|block_unit_rms|b2s4|skewed ('W_o1#0', 'gain', 0.5288191677898915, 0.3905654008885715)
+  deepseek_v41: n=34 median=0.148 max=0.261 at gpt|deepseek_v41|b2s4|skewed ('W_o1#0', 'gain', 0.4759372510109023, 0.35150886079971433)
+  exec:adam_factored: n=8 median=0.239 max=0.274 at transformer|exec:adam_factored|b2s4|uniform ('W_o1#0', 'action_ratio', 3.369422509180046, 2.4450338888310683)
+  exec:adam_factored_clipped: n=34 median=0.168 max=0.321 at gpt|exec:adam_factored_clipped|b2s4|skewed ('wpe#0', 'gain', 1.3424878069776245, 0.9117388520278612)
+  exec:adam_mini_columns: n=12 median=0.3 max=0.328 at deep_transformer|exec:adam_mini_columns|b2s4|skewed ('W_q#0', 'action_ratio', 2.798689334117464, 1.8812921339991155)
+  exec:adam_mini_rows: n=12 median=0.2 max=0.375 at deep_transformer|exec:adam_mini_rows|b2s4|skewed ('W_v#0', 'action_ratio', 1.4873343096994929, 2.3780739148065355)
+  exec:balanced: n=34 median=0.0545 max=0.0998 at deep_modern|exec:balanced|b2s4|skewed ('W_v#1', 'gain', 3.483892501692334, 3.870339755980368)
+  exec:mars_muon: n=34 median=0.555 max=0.647 at transformer|exec:mars_muon|b2s4|uniform ('W_q0#0', 'shared', 3.8870022626026475, 1.372405928380796)
+  exec:muon_rows_moment_rms: n=38 median=0.191 max=0.875 at transformer|exec:muon_rows_moment_rms|b1s1|uniform ('unembed#0', 'action_ratio', 8.0, 1.0)
+  exec:sign_muon_entry_moment_rms: n=4 median=0.225 max=0.225 at mlp|exec:sign_muon_entry_moment_rms|b1s1|uniform ('W_out#0', 'action_ratio', 4.226264704206875, 5.45633840657307)
+  hyperp: n=34 median=0.529 max=0.647 at transformer|hyperp|b2s4|uniform ('W_q0#0', 'shared', 3.8870022626026475, 1.372405928380796)
+  mars_shampoo: n=34 median=0.555 max=0.647 at transformer|mars_shampoo|b2s4|uniform ('W_q0#0', 'shared', 3.8870022626026475, 1.372405928380796)
+  moonlight: n=34 median=0.148 max=0.261 at gpt|moonlight|b2s4|skewed ('W_o1#0', 'gain', 0.5288191677898915, 0.3905654008885715)
+  muon: n=34 median=0.555 max=0.647 at transformer|muon|b2s4|uniform ('W_q0#0', 'shared', 3.8870022626026475, 1.372405928380796)
+  normuon: n=38 median=0.191 max=0.875 at transformer|normuon|b1s1|uniform ('unembed#0', 'action_ratio', 8.0, 1.0)
+  shampoo: n=20 median=0.475 max=0.496 at dropout_mlp|shampoo|b2s4|uniform ('W_h1#0', 'shared', 2.358414432112843, 1.1898195632666568)
+  shampoo2: n=4 median=0.969 max=0.969 at mlp|shampoo2|b2s4|uniform ('W_h1#0', 'fro', 531.9630939485392, 17078.490592939557)
+  soap: n=20 median=0.475 max=0.496 at dropout_mlp|soap|b2s4|uniform ('W_h1#0', 'shared', 2.358414432112843, 1.1898195632666568)
+  synthesis: n=34 median=0.529 max=0.647 at transformer|synthesis|b2s4|uniform ('W_q0#0', 'shared', 3.8870022626026475, 1.372405928380796)

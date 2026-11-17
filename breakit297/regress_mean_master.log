@@ -1,2 +1,12 @@
 /home/user/te-master/tensor_engine/__init__.py
 mlp_randbias done
+mlp3_randbias done
+mlp_randbias_tanh done
+mlp_gelu_randbias done
+dt_biases done
+dt_pos done
+dt_normalized done
+dt_tied done
+dt_modern_biases done
+lookup_randbias done
+gpt3 done

@@ -1,0 +1,11 @@
+/home/user/te-pr/tensor_engine/__init__.py
+R1 AdaMuon, gelu MLP, batch 8: DerivationError: first-step coefficients of sign_muon_entry_moment: its inner sign_muon is not spectral (no equivalent derived)
+R1b AdaMuon, gelu MLP, batch 1 (one use): {'W_out': 11.9875, 'W_h1': 45.7734, 'W_in': 3.3104}
+R2 SOAP, gpt(1), batch 2 seq 8: DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+R2b Muon, gpt(1), batch 2 seq 8: {'head': 4.4396, 'W_down0': 2.3028, 'W_up0': 1.8202, 'W_o0': 1.7153, 'W_v0': 1.6065, 'W_k0': 0.8882, 'W_q0': 0.9948, 'wpe': 0.4918, 'wte': 0.5992}
+R2c Muon exact_polar, gpt(1): DerivationError: Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space
+R3 Muon, mlp random biases, width 8: DerivationError: singular-value equivalent: 0.178 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+R3b Muon, mlp random biases, width 16: {'W_out': 2.3868, 'W_h1': 1.9546, 'W_in': 0.3927}
+R4 Balanced(tau=0.9), mlp relu, batch 8: {'W_out': 62.1384, 'W_h1': 226.9041, 'W_in': 10.4962}
+R5 Muon Orthogonal() -> DerivationError a spectral step of a matrix gradient with a population mean: not derived
+R5 NorMuon-like PostSecondMoment rows -> DerivationError a step on a spectral step's blocks of a matrix gradient with a population mean: not derived

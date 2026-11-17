@@ -1,0 +1,7 @@
+/home/user/te-master/tensor_engine/__init__.py
+16 muon pred/measured: {'W_out': np.float64(1.243), 'W_h1': np.float64(1.572), 'W_in': np.float64(1.158)}
+16 soap pred/measured: {'W_out': np.float64(1.257), 'W_h1': np.float64(1.262), 'W_in': np.float64(1.087)}
+16 normuon pred/measured: {'W_out': np.float64(1.328), 'W_h1': np.float64(1.218), 'W_in': np.float64(1.181)}
+32 muon pred/measured: {'W_out': np.float64(1.076), 'W_h1': np.float64(0.947), 'W_in': np.float64(1.221)}
+32 soap pred/measured: {'W_out': np.float64(1.075), 'W_h1': np.float64(1.072), 'W_in': np.float64(1.065)}
+32 normuon pred/measured: {'W_out': np.float64(1.369), 'W_h1': np.float64(1.025), 'W_in': np.float64(1.177)}

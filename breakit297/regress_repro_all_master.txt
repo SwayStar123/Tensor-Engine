@@ -1,0 +1,11 @@
+/home/user/te-master/tensor_engine/__init__.py
+R1 AdaMuon, gelu MLP, batch 8: {'W_out': 6.6809, 'W_h1': 7.4281, 'W_in': 1.2045}
+R1b AdaMuon, gelu MLP, batch 1 (one use): {'W_out': 11.9875, 'W_h1': 45.7734, 'W_in': 3.3104}
+R2 SOAP, gpt(1), batch 2 seq 8: {'head': 4.8218, 'W_down0': 2.6577, 'W_up0': 2.0038, 'W_o0': 1.8948, 'W_v0': 1.7437, 'W_k0': 0.9766, 'W_q0': 1.0612, 'wpe': 0.5014, 'wte': 0.6221}
+R2b Muon, gpt(1), batch 2 seq 8: {'head': 4.4171, 'W_down0': 2.4243, 'W_up0': 1.757, 'W_o0': 1.7573, 'W_v0': 1.7498, 'W_k0': 0.8588, 'W_q0': 0.9621, 'wpe': 0.4791, 'wte': 0.6049}
+R2c Muon exact_polar, gpt(1): {'head': 4.8218, 'W_down0': 2.6577, 'W_up0': 2.0038, 'W_o0': 1.8948, 'W_v0': 1.7437, 'W_k0': 0.9766, 'W_q0': 1.0612, 'wpe': 0.5014, 'wte': 0.6221}
+R3 Muon, mlp random biases, width 8: {'W_out': 1.4315, 'W_h1': 1.0562, 'W_in': 0.3321}
+R3b Muon, mlp random biases, width 16: {'W_out': 2.5732, 'W_h1': 2.74, 'W_in': 0.431}
+R4 Balanced(tau=0.9), mlp relu, batch 8: {'W_out': 44.3112, 'W_h1': 147.1664, 'W_in': 7.6875}
+R5 population mean on a one-use matrix law, Muon Orthogonal() -> StepResponse(gain=1.5500365362708755, fro=0.6964364094697522, shared=None)
+R5 population mean on a one-use matrix law, NorMuon-like PostSecondMoment rows -> StepResponse(gain=82.04337078482628, fro=87.63560920082654, shared=None)

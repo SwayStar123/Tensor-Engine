@@ -1,0 +1,12 @@
+gated_residual adam ('KeyError', "'one'")
+gated_residual muon ('KeyError', "'one'")
+gated_residual adam_mini ('KeyError', "'one'")
+gated_residual adafactor ('KeyError', "'one'")
+gated_residual normuon ('KeyError', "'one'")
+gated_residual soap ('KeyError', "'one'")
+gated_residual_bc adam OK
+gated_residual_bc muon OK
+gated_residual_bc adam_mini OK
+gated_residual_bc adafactor OK
+gated_residual_bc normuon OK
+gated_residual_bc soap ('DerivationError', "Stein divergence: the map's slope at a zero singular value is not finite, and the inputs reach the gradient's null space")

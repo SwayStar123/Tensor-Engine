@@ -1,0 +1,16 @@
+/home/user/te-pr/tensor_engine/__init__.py
+adafactor W_in pred 4.1447 measured 3.899 +- 0.0671 pred/meas 1.063
+adafactor W_h1 pred 185.7572 measured 153.4086 +- 1.781 pred/meas 1.2109
+adafactor W_out pred 49.5547 measured 41.3222 +- 0.6399 pred/meas 1.1992
+adam_mini W_in pred 4.2865 measured 4.2448 +- 0.0654 pred/meas 1.0098
+adam_mini W_h1 pred 193.2031 measured 175.9 +- 2.0388 pred/meas 1.0984
+adam_mini W_out pred 51.9577 measured 48.9066 +- 0.7241 pred/meas 1.0624
+muon W_in pred 0.4117 measured 0.3501 +- 0.0069 pred/meas 1.1759
+muon W_h1 pred 3.913 measured 3.5923 +- 0.0655 pred/meas 1.0893
+muon W_out pred 3.4635 measured 3.1121 +- 0.0783 pred/meas 1.1129
+normuon W_in pred 1.7634 measured 1.5971 +- 0.0258 pred/meas 1.1042
+normuon W_h1 pred 36.8557 measured 32.7255 +- 0.446 pred/meas 1.1262
+normuon W_out pred 9.299 measured 8.3509 +- 0.1786 pred/meas 1.1135
+soap W_in pred 0.377 measured 0.3674 +- 0.0056 pred/meas 1.026
+soap W_h1 pred 4.2608 measured 3.8131 +- 0.0534 pred/meas 1.1174
+soap W_out pred 3.633 measured 3.2808 +- 0.068 pred/meas 1.1073

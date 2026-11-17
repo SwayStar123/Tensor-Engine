@@ -1,0 +1,14 @@
+/home/user/te-pr/tensor_engine/__init__.py
+moe_norm done
+moe done
+lookup_pos done
+lookup_tied done
+mlp3 done
+mlp_tanh_nobias done
+transformer_qknorm done
+transformer_glu done
+deep_modern done
+copy_sum done
+prenorm_attention_block done
+two_stage_stack done
+readout_into_stack done

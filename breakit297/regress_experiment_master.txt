@@ -1,0 +1,9 @@
+/home/user/te-master/tensor_engine/__init__.py
+adam batch 2 uniform OK 572.9698
+adam batch 8 skewed OK 432.2618
+sgd batch 2 uniform OK 6.745
+sgd batch 8 skewed OK 3.8953
+muon batch 2 uniform OK 45.9988
+muon batch 8 skewed OK 40.2812
+hyperp batch 2 uniform OK 77.5519
+hyperp batch 8 skewed OK 52.7837

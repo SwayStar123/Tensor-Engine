@@ -1,0 +1,56 @@
+model: configs, derived on both
+{'mlp': (123, 104), 'mlp_with_positions': (123, 104), 'transformer': (123, 98), 'deep_transformer': (123, 98), 'completep_transformer': (50, 0), 'attention_block': (50, 0), 'hdit_graph': (50, 0), 'cat_norm': (50, 0), 'parallel_block': (50, 38), 'dropout_mlp': (50, 46), 'lookup_mlp': (50, 46), 'prenorm_mlp_stack': (50, 46), 'two_heads': (50, 46), 'tied_roundtrip': (50, 0), 'gpt': (50, 38), 'multi_stream': (50, 0), 'gated_residual': (50, 0), 'hourglass': (50, 0), 'readout_into_stack': (50, 0), 'moe_norm': (50, 0), 'moe': (50, 0), 'lookup_pos': (50, 42), 'lookup_tied': (50, 0), 'mlp3': (50, 42), 'mlp_tanh_nobias': (50, 46), 'transformer_qknorm': (50, 38), 'transformer_glu': (50, 38), 'deep_modern': (50, 38), 'copy_sum': (50, 46), 'prenorm_attention_block': (50, 0), 'two_stage_stack': (50, 0)}
+
+both-raise reasons:
+100 ('DerivationError', 'attn: attend reads probs and W_v as uncorrelated across positions at i')
+50 ('UnsupportedMeasurementError', 'offset scores_alibi: a fixed table (a buffer) is not executed')
+50 ('MissingBaseDepth', "'enc'")
+50 ('ValueError', 'concat cat: output feature extent 8 does not equal the sum of input ex')
+50 ('DerivationError', 'first-step coefficients of Wt: a transposed (tied), convolutional or g')
+50 ('UnsupportedFirstStepError', "first-step coefficients of op kind 'sinkhorn' with attributes {'rows':")
+50 ('KeyError', "'one'")
+50 ('DerivationError', 'skip: add reads split and tanh(W_a) as independent at init, but both r')
+50 ('MissingBaseDepth', "'mid'")
+50 ('ValueError', "dimension 'experts' has exact extent 2, not base size 8")
+50 ('KeyError', "'topk'")
+50 ('KeyError', "'out'")
+
+per optimizer: worst relative change of gain/fro per config (n, median, p90, max) >1e-6 count
+adafactor                          n= 38 changed>1e-6= 34 median=0.162 p90=0.289 max=0.321
+adam                               n= 38 changed>1e-6=  0 median=0 p90=0 max=0
+adam_mini                          n= 38 changed>1e-6= 34 median=0.0331 p90=0.0715 max=0.0831
+adamuon                            n=  4 changed>1e-6=  0 median=0 p90=0 max=0
+ademamix                           n= 38 changed>1e-6=  0 median=0 p90=0 max=0
+balanced_side_out                  n= 12 changed>1e-6=  8 median=0.0544 p90=0.0553 max=0.0553
+balanced_tau0.0_it1                n= 12 changed>1e-6= 12 median=0.0306 p90=0.0715 max=0.0715
+balanced_tau0.0_it11               n= 12 changed>1e-6=  8 median=0.0545 p90=0.0552 max=0.0552
+balanced_tau0.9_it1                n= 12 changed>1e-6= 12 median=0.388 p90=0.536 max=0.536
+balanced_tau0.9_it11               n= 12 changed>1e-6=  8 median=0.449 p90=0.58 max=0.58
+block_unit_rms                     n= 38 changed>1e-6= 34 median=0.0915 p90=0.244 max=0.261
+deepseek_v41                       n= 38 changed>1e-6= 34 median=0.0915 p90=0.244 max=0.261
+exec:adam_factored                 n= 12 changed>1e-6=  8 median=0.161 p90=0.188 max=0.19
+exec:adam_factored_clipped         n= 38 changed>1e-6= 34 median=0.162 p90=0.289 max=0.321
+exec:adam_mini_columns             n= 12 changed>1e-6=  8 median=0.0477 p90=0.0784 max=0.0784
+exec:adam_mini_rows                n= 12 changed>1e-6=  8 median=0.0306 p90=0.0715 max=0.0715
+exec:balanced                      n= 38 changed>1e-6= 34 median=0.0536 p90=0.0759 max=0.0998
+exec:mars_muon                     n= 38 changed>1e-6= 34 median=0.15 p90=0.244 max=0.261
+exec:muon_rows_moment_rms          n= 38 changed>1e-6= 34 median=0.105 p90=0.187 max=0.217
+exec:sign_muon_entry_moment_rms    n=  4 changed>1e-6=  0 median=0 p90=0 max=0
+hyperp                             n= 38 changed>1e-6= 34 median=0.0915 p90=0.244 max=0.261
+lamb                               n= 12 changed>1e-6=  0 median=0 p90=0 max=0
+lamb_started                       n=  9 changed>1e-6=  0 median=0 p90=0 max=0
+lars                               n= 15 changed>1e-6=  0 median=0 p90=0 max=0
+lars_started                       n= 12 changed>1e-6=  0 median=0 p90=0 max=0
+lion                               n= 38 changed>1e-6=  0 median=0 p90=0 max=0
+mars                               n= 12 changed>1e-6=  0 median=0 p90=0 max=0
+mars_lion                          n= 12 changed>1e-6=  0 median=0 p90=0 max=0
+mars_shampoo                       n= 38 changed>1e-6= 34 median=0.15 p90=0.244 max=0.261
+moonlight                          n= 38 changed>1e-6= 34 median=0.0915 p90=0.244 max=0.261
+muon                               n= 38 changed>1e-6= 34 median=0.15 p90=0.244 max=0.261
+ngpt                               n= 38 changed>1e-6=  0 median=0 p90=0 max=0
+normuon                            n= 38 changed>1e-6= 34 median=0.105 p90=0.187 max=0.217
+sgd                                n= 38 changed>1e-6=  0 median=0 p90=0 max=0
+shampoo                            n= 24 changed>1e-6= 20 median=0.0383 p90=0.0574 max=0.0619
+shampoo2                           n=  8 changed>1e-6=  4 median=0.963 p90=0.969 max=0.969
+soap                               n= 24 changed>1e-6= 20 median=0.0383 p90=0.0574 max=0.0619
+synthesis                          n= 38 changed>1e-6= 34 median=0.0915 p90=0.244 max=0.261
