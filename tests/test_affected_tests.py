@@ -540,6 +540,15 @@ def test_plan_counts_the_changes_between_the_map_and_the_base(project):
                                           "seconds": (2.5, 4.0), "map": first, "distance": 1}
 
 
+def test_plan_passes_over_a_nearer_map_of_another_version_to_the_next(project):
+    root, first = project
+    base = commit(root, {"m.py": M_PY.replace("return 2", "return 20")})
+    stale = affected_tests.local_path(base)
+    save({**make_map(MAP, base), "version": affected_tests.VERSION - 1})
+    assert plan(base, base, None, 50)["map"] == first
+    assert not stale.exists()       # a local copy that cannot be used is dropped
+
+
 def test_environment_lists_the_plugins_the_modules_not_findable_and_the_state_of_the_ignored_paths(monkeypatch):
     monkeypatch.setattr(affected_tests, "plugins", lambda: ["a", "b"])
     monkeypatch.setattr(affected_tests, "findable", lambda name: name != "ghost")

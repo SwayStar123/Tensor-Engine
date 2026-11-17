@@ -268,24 +268,26 @@ def nearest_map(base: str, map_path: Path | None) -> tuple[dict | None, int | No
         return (data, related(data["commit"], base), "") if data else (None, None, f"{map_path} is not a map")
     local = {p.name[:-len(".json.gz")] for p in LOCAL.glob("*.json.gz")} if LOCAL.exists() else set()
     candidates = sorted((d, c) for c in local | set(remote_commits()) if (d := related(c, base)) is not None)
-    if not candidates:
-        return None, None, "no map at a commit related to the base"
-    distance, commit = candidates[0]
-    path = local_path(commit)
-    if commit not in local:
-        try:
-            blob = Store().get(PREFIX + path.name)
-        except FAILURES as error:
-            return None, None, f"the map {commit} could not be fetched ({error})"
-        if blob is None:
-            return None, None, f"the map {commit} is gone from the store"
-        LOCAL.mkdir(parents=True, exist_ok=True)
-        partial = path.with_suffix(".part")
-        partial.write_bytes(blob.data)
-        partial.replace(path)
-    data = load(path)
-    return (data, distance, "") if data else (None, None, f"the map {commit} is unreadable or of another version")
-
+    problems = []
+    for distance, commit in candidates:     # nearest first; one that cannot be used gives way to the next
+        path = local_path(commit)
+        if commit not in local:
+            try:
+                blob = Store().get(PREFIX + path.name)
+            except FAILURES as error:
+                problems.append(f"the map {commit} could not be fetched ({error})")
+                continue
+            if blob is None:
+                problems.append(f"the map {commit} is gone from the store")
+                continue
+            LOCAL.mkdir(parents=True, exist_ok=True)
+            partial = path.with_suffix(".part")
+            partial.write_bytes(blob.data)
+            partial.replace(path)
+        if data := load(path):
+            return data, distance, ""
+        problems.append(f"the map {commit} is unreadable or of another version")
+    return None, None, "; ".join(problems) or "no map at a commit related to the base"
 
 # selecting
 
