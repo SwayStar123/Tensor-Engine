@@ -700,6 +700,8 @@ class DeltaRule(Primitive):
         t = np.arange(T)
         sigma = np.array(sigma)
         scale = (q * k * v * beta) ** 2 * dk
+        if rho_q == 0:          # no two positions covary
+            return PositionCov(np.zeros(T, dtype=np.int64), np.zeros((1, 1)), scale * sigma)
         out = scale * rho_q * sigma[np.minimum.outer(t, t)] * carry ** np.abs(np.subtract.outer(t, t))
         np.fill_diagonal(out, scale * sigma)
         return PositionCov.from_matrix(out)

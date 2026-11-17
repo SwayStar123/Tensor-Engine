@@ -16,7 +16,7 @@ from ..rulelang import semantics
 from .base import (ALL, BUFFERS_DIFFER, IDENTICAL_PART, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, Sums, backward_sum, buffers_differ, gradient_formed, identical_share, passes,
                    rescaled, stream_depth_sums, same_axes)
-from ..position_cov import combine, hadamard
+from ..position_cov import hadamard
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -384,7 +384,7 @@ class HyperResidual(Primitive):
     def predict(self, op, xs, ctx):
         """Combine the mixed stream's moments with the independent write."""
         stream, _, c, b = xs
-        return combine([(1.0, stream), (1.0, hadamard(c, b, ctx.factor(op) ** 2))])
+        return stream.plus(hadamard(c, b, ctx.factor(op) ** 2))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

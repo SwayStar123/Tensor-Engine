@@ -330,12 +330,10 @@ def attend_out(queries: int, keys: int, score_rms, values: PositionCov, mask) ->
     """The outputs' position covariance for values of covariance K over the keys: row t's weights p_t (independent rows
     under `softmax.row_law`; ``score_rms`` one or one per row) give K'_tt = E[p_t^T K p_t] and K'_tu = E[p_t]^T K E[p_u],
     exact for every value covariance, mask, sink and top-k draw."""
-    if values.positions != keys:
-        raise DerivationError(f"attend: values over {values.positions} positions for {keys} keys")
     groups, law = _rows(queries, keys, score_rms, mask)
-    k = values.matrix()
+    k = values.resized(keys).matrix()
     return PositionCov(groups, law.expect((("t", "a"), ("u", "b")), [(k, "ab")], "tu"),
-                       law.within("a", "b", [(k, "ab")], "t"))
+                       law.within("a", "b", [(k, "ab")], "t")[groups])
 
 
 # The first-step transports below read one `RowLaw` (`softmax.row_law` at `ATTEND_DEGREE`) of the attend's rows.

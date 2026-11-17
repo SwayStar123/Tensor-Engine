@@ -19,7 +19,6 @@ import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
-from ..constants import DIRECT_PAIRS
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import is_mono
 from ..graph import Dim, Graph, Tensor
@@ -201,6 +200,7 @@ class FeatureSoftmax(Primitive):
         if "groups" in op.attrs:
             raise DerivationError(f"{op.output.name}: grouped softmax moments require position covariance "
                                   "statistics")
+        from ..constants import DIRECT_PAIRS
         x, n = xs[0], ctx.size(op.attrs["over"])
         if not np.all(x.power == x.power[0]):
             raise DerivationError(f"{op.output.name}: logits of unequal powers across positions: two positions' "

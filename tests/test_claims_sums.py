@@ -15,6 +15,7 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import CENTRED_MEAN_SQUARE, EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
+from tensor_engine.position_cov import PositionCov
 from tests.patching import patch_claim, with_constants
 
 F = Fraction
@@ -186,7 +187,7 @@ def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
                           attrs={}, eps=lambda op: 1.0)
 
     def readings():
-        gain, _ = Norm().predict(op, [(2.0, 0.0)], ctx)
+        gain = Norm().predict(op, [PositionCov.exchangeable(1, 2.0, 0.0)], ctx).rms
         step = Norm().first_step(op, [Stat(2.0)], (1.0,), SimpleNamespace(ctx=ctx)).backward(Stat(1.0))[0].rms
         return gain, step
 

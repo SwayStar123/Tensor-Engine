@@ -1142,17 +1142,16 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
         model.predicted_rms(8)
 
 
-def test_predicted_rms_rejects_attention_whose_values_are_its_keys_at_attend():
+def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     """From i.i.d. input coordinates no fixed-size norm couples the selector with its scores: the shared K = V head is
-    the only correlated read, and attend's own init moment rejects it."""
+    the only correlated read (attend's); the values joined with their own pooling covary across the parts first."""
     from tensor_engine.torch_model import GraphModel, Shape
     g = _v4_graph(True, separate_values=False)
     assert [c.op for c in correlated_operands(g)[0]] == ["attended"]
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    with pytest.raises(DerivationError, match="^attended: attend .*: its init moment has no rule for correlated "
-                                                  "operands$"):
+    with pytest.raises(DerivationError, match="^values: a position concat of parts that covary across each other$"):
         model.predicted_rms(8)
 
 
@@ -1185,8 +1184,10 @@ def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
 
 
 def test_predicted_rms_runs_through_the_new_primitives():
-    """From i.i.d. input coordinates nothing is read through a shared fixed-size norm: the prediction runs; from a
-    fixed-size input the selector and its scores share its norm (findings 2026-11-01) and reject."""
+    """From i.i.d. input coordinates nothing is read through a shared fixed-size norm, but the values joined with their
+    own pooling covary across the parts, which the parts' covariances do not hold: refused; from a fixed-size input the
+    selector and its scores share its norm (findings 2026-11-01) and reject. The pooled values alone: an average of 2
+    independent positions at uniform weights (zero-init logits)."""
     from tensor_engine.torch_model import GraphModel, Shape
     assert [c.op for c in correlated_operands(_v4_graph(False))[0]] == ["far", "attended"]
     g = _v4_graph(True)
@@ -1194,14 +1195,12 @@ def test_predicted_rms_runs_through_the_new_primitives():
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-    rms = model.predicted_rms(8)
-    assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
-    # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
-    torch.manual_seed(0)
-    inputs = {"x": torch.randn(64, 8, 32)}
-    _, rec = model(None, record=True, inputs=inputs)
-    measured = rec["kv_pooled"][0].pow(2).mean().sqrt().item()
-    assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
+    with pytest.raises(DerivationError, match="^values: a position concat of parts that covary across each other$"):
+        model.predicted_rms(8)
+    pool = g.tensors["kv_pooled"].producer
+    kv = PositionCov.exchangeable(8, 1.0, 0.0)
+    rms = of(pool).predict(pool, [kv, PositionCov.exchangeable(8, 0.0, 0.0)], model.ctx).rms
+    assert rms == pytest.approx(math.sqrt(1 / 2), rel=1e-12)
 
 
 def _random_bias_pool(overlap: bool):
@@ -1229,14 +1228,11 @@ def test_a_random_pooling_bias_widens_the_logits_of_the_prediction():
     assert rec["pooled"][0].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
 
 
-def test_a_random_bias_on_overlapped_pooling_widens_its_2r_logits():
-    """With overlap an output pools 2r slots whose bias entries are distinct (the two blocks read its two channel halves):
-    i.i.d. logits again, so interior outputs match; the first output (no previous block) pools r and is left out."""
-    model = _random_bias_pool(overlap=True)
-    with torch.no_grad():
-        _, rec = model(None, record=True, inputs={"x": torch.randn(256, 32, 16), "y": torch.randn(256, 32, 16)})
-    predicted = model.predicted_rms(32)["pooled"][0]
-    assert rec["pooled"][0][:, 1:].pow(2).mean().sqrt().item() == pytest.approx(predicted, rel=0.03)
+def test_a_random_bias_on_overlapped_pooling_is_refused():
+    """With overlap the first output pools r slots and the others 2r, all sharing the positional bias: their joint
+    weight moment is not derived, so the prediction refuses."""
+    with pytest.raises(DerivationError, match="overlapped pooling with a positional bias"):
+        _random_bias_pool(overlap=True).predicted_rms(32)
 
 
 # ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------

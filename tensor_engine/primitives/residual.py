@@ -23,7 +23,7 @@ from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accu
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
                    derived_factor, equal, identical_share, passes, rescaled, stream_depth_sums,
                    undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
-from ..position_cov import combine, unit_positions
+from ..position_cov import unit_positions
 
 
 def _floored_end(branch):
@@ -399,7 +399,7 @@ class Residual(Primitive):
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        out = combine([(1.0, xs[0]), (ctx.factor(op) ** 2, xs[1])])
+        out = xs[0].plus(xs[1], ctx.factor(op) ** 2)
         return out.map(unit_positions) if _normalized(op) else out
 
     def init(self, op, shape, scale, ctx):

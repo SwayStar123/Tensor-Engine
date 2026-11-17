@@ -11,7 +11,6 @@ from .base import (FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE,
                    Primitive, Sums, equal, heavier, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
                    union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
-from ..position_cov import combine
 
 
 class Add(Primitive):
@@ -131,7 +130,7 @@ class Add(Primitive):
         return xs[0] + xs[1]
 
     def predict(self, op, xs, ctx):
-        return combine([(1.0, xs[0]), (1.0, xs[1])])
+        return xs[0].plus(xs[1])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

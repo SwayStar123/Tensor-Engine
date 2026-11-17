@@ -293,7 +293,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
     assert logits[0].shape == (2, 3, 3)
-    with pytest.raises(DerivationError, match="concat.*joint cross-part-use law.*changed position count"):
+    with pytest.raises(DerivationError, match="scores: a position concat of parts that covary across each other"):
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
@@ -884,7 +884,7 @@ def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term(
 
 # (case, name) -> the engine-over-executed per-entry mean square, outside `UNVERIFIED_RMS_BUDGET` or within its sampling
 # margin of its edge (open, todo P0.10.3; 1800 seeds)
-OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup", "W_k"): 1.214, ("T4", "W_q"): 0.846,
+OPEN_RMS = {("lookup", "W_k"): 1.214, ("T4", "W_q"): 0.846,
             ("key_bias", "W_q"): 0.831}
 
 
@@ -902,21 +902,21 @@ def _check_rms(case, name):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case,name", [(c, n) for c in ("T4", "lookup", "two_layer", "key_bias")
+@pytest.mark.parametrize("case,name", [(c, n) for c in ("T4", "lookup", "key_bias")
                                        for n in ("W_q", "W_k", "W_v") if (c, n) not in OPEN_RMS])
 def test_signal_rms_matches_the_executed_backward_signals(case, name):
     """The per-entry mean square of the gradient at each projection's output (optimizer-independent) against the
     executed one, at least the sampling margin (`sampling_sds`) inside `UNVERIFIED_RMS_BUDGET`: independent operands,
-    repeated tokens, a second attention layer's correlated operands, and keys sharing a random bias (equicorrelated:
-    read through their centred part, `softmax.centred_share`)."""
+    repeated tokens, and keys sharing a random bias (equicorrelated: read through their centred part,
+    `softmax.centred_share`)."""
     _check_rms(case, name)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("case,name", OPEN_RMS)
 def test_pins_the_open_rms_deficits(case, name):
-    """Pins the open RMS errors (todo P0.10.3), both ways: W_q low and W_k high on a second attention layer, W_k high on
-    a lookup, W_q low at the budget's edge (dense T = 4, a random key bias)."""
+    """Pins the open RMS errors (todo P0.10.3), both ways: W_k high on a lookup, W_q low at the budget's edge (dense
+    T = 4, a random key bias)."""
     _check_rms(case, name)
 
 
@@ -942,25 +942,12 @@ SCORE_ROWS_SOURCE = ScoreRows.source        # the shipped laws, for mutants buil
 SCORE_ROWS_ACROSS = ScoreRows._across
 
 
-def _query_through_correlated_operands(rows, weights):
-    """The rejected query law: the rows' covariance through the values' position covariance V and the keys' (taken equal to
-    V, both projections of one input), tr(D_tu K) at K = V."""
-    return weights * rows._traces(rows.values, rows.values)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name,target,mutant", [
-    ("W_q", "query", _query_through_correlated_operands),
-    ("W_k", "source", lambda rows, weights: SCORE_ROWS_SOURCE(dataclasses.replace(rows, values=None), weights)),
-], ids=["query-through-correlated-operands", "key-without-value-covariance"])
-def test_signal_rms_mutants_fail_on_correlated_operands(monkeypatch, name, target, mutant):
-    """The query side through the operands' mean correlations (3x low executed: the keys and the score gradient share each
-    position's input) and the key side without the values' covariance (1.6x high) fail the two-layer RMS check (their
-    pins)."""
-    monkeypatch.setattr(ScoreRows, target, mutant)
-    _fresh_predictions(monkeypatch)
-    with pytest.raises(AssertionError):
-        _check_rms("two_layer", name)
+def test_a_second_attention_layer_s_unequal_key_powers_are_refused():
+    """Behind an unnormalised causal attention the keys' powers differ by position (1.24 to 0.84 of their mean): the
+    score-row law reads one key scale per row, so the first step refuses rather than read them at their mean."""
+    from tensor_engine.primitives.base import UnsupportedFirstStepError
+    with pytest.raises(UnsupportedFirstStepError, match="heterogeneous nonzero per-position variances of the keys"):
+        _predict_case("two_layer")
 
 
 def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
@@ -2865,20 +2852,15 @@ def test_input_reports_identify_supplied_correlations():
         assert all(len(statement.statement) < 500 for report in reports for statement in report)
 
 
-def test_mixed_use_correlations_absorb_rounding_only():
-    """`mix_uses` clips the rounding of its convex combination, which grows with the parts (a wide add or residual:
-    500 unit-correlation terms); a correlation outside [-1, 1] or a NaN fails loudly."""
+def test_mixed_uses_are_the_energy_weighted_normalised_covariance():
+    """`mix_uses` of independent parts: Sum_i e_i K_i / Sum_i e_i over the parts' unit-mean-diagonal covariances K_i,
+    the sum's covariance over its mean power, unequal powers included: an entry past 1 is a covariance, not clipped."""
     from tensor_engine.step_constants import StepContext, Stat, mix_uses
     from tensor_engine.use_kernels import Uses
     sc = StepContext(None, batch=1, seq_len=2, tracked=frozenset())
-    unit = Stat(1.0, uses=Uses(np.ones((2, 2)), 1.0), positions=2)
-    energies = [1000.0] + [0.3] * 499         # small weights added to a large partial sum: each rounds the same way
-    total = sum(energies)
-    assert sum(e / total * np.ones(1) for e in energies)[0] - 1.0 > 100 * np.finfo(float).eps
-    mixed = mix_uses(sc, [(unit, e) for e in energies])
-    assert np.array_equal(mixed.within, np.ones((2, 2))) and np.array_equal(mixed.across, np.ones((2, 2)))
-    bad = Stat(1.0, uses=Uses(np.array([[1.0, 1.5], [1.5, 1.0]]), 0.0), positions=2)
-    nan = Stat(1.0, uses=Uses(np.array([[1.0, np.nan], [np.nan, 1.0]]), 0.0), positions=2)
-    for wrong in (bad, nan):
-        with pytest.raises(ValueError, match="exceeds 1"):
-            mix_uses(sc, [(unit, 1.0), (wrong, 1.0)])
+    unequal = Uses(np.array([[1.5, 1.2], [1.2, 0.5]]), 0.3)
+    parts = [(Stat(1.0, uses=unequal, positions=2), 2.0), (Stat(1.0, uses=Uses(np.eye(2), 0.0), positions=2), 1.0)]
+    mixed = mix_uses(sc, parts)
+    np.testing.assert_allclose(mixed.within, (2 * unequal.within + np.eye(2)) / 3, rtol=1e-15)
+    np.testing.assert_allclose(mixed.across, np.full((2, 2), 0.2), rtol=1e-15)
+    assert mixed.within[0, 0] > 1

@@ -14,6 +14,7 @@ from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
+from ..position_cov import PositionCov
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
@@ -492,7 +493,15 @@ class Reshape(Gather, Primitive):
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):
-        return xs[0]
+        """A position selection reads the selected positions' covariance (a repeated one covaries with itself at its
+        power); any other reshape keeps the positions."""
+        x = xs[0]
+        if "position_index" not in op.attrs or op.attrs["position_index"][0] != 1:
+            return x
+        selected = np.atleast_1d(np.arange(x.positions)[op.attrs["position_index"][1]])
+        if len(set(selected.tolist())) < len(selected):
+            return PositionCov.from_matrix(x.matrix()[np.ix_(selected, selected)])
+        return PositionCov(x.groups[selected], x.cross, x.power[selected])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:

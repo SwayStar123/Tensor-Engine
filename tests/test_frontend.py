@@ -9604,7 +9604,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
         model.predicted_rms(3)
     traced, model = model_of(True, 3, 5)
     # a random bias_k appends a position of energy: the position concat lacks its parts' covariance across each other
-    with pytest.raises(DerivationError, match="position concat of parts with energy"):
+    with pytest.raises(DerivationError, match="position concat of parts that covary"):
         model.predicted_rms(3)
     with _rejects_random_appended_keys():
         step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
@@ -9617,7 +9617,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_random_appended_keys():
     """A random bias_k gives the appended position energy: the position concat lacks its parts' covariance across each
     other (`Concat.predict`)."""
-    return pytest.raises(DerivationError, match=r"position concat of parts with energy")
+    return pytest.raises(DerivationError, match=r"position concat of parts that covary")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal

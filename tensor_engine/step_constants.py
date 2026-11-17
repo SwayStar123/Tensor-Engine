@@ -233,26 +233,17 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
 
 
-def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
-    """A convex combination of ``parts`` correlations clipped to [-1, 1]: only its rounding is absorbed (the total's
-    and the partial sums' errors grow with the parts, the weights' and products' once each: below 3 parts eps)."""
-    excess = float(np.max(np.abs(mixed), initial=0.0)) - 1.0
-    if not excess <= 3 * parts * np.finfo(float).eps:     # also a NaN
-        raise ValueError(f"mixed use correlation exceeds 1 by {excess:.3g}: an input correlation is not one")
-    return np.clip(mixed, -1.0, 1.0)
-
-
 def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
-    """The uses of a sum of independent tensors: the energy-weighted mean of their correlations (and of the spread of
-    the correlation, with squared weights)."""
+    """The uses of a sum of independent tensors: the energy-weighted mean of their normalised covariances (and of the
+    spread of the correlation, with squared weights)."""
     total = sum(e for _, e in parts)
     us = [(sc.uses_of(p), e / total) for p, e in parts]
     extents = {u.seq for u, _ in us}
     if len(extents) != 1:
         raise ValueError(f"cannot mix use correlations with different position extents {sorted(extents)}")
     extent = us[0][0].seq
-    within = _correlation(sum(w * u.within for u, w in us), len(us))
-    across = _correlation(sum(w * u.across_matrix for u, w in us), len(us))
+    within = sum(w * u.within for u, w in us)
+    across = sum(w * u.across_matrix for u, w in us)
     spread_w = sum(w * w * (u.spread_within if u.spread_within is not None else np.zeros((extent, extent)))
                    for u, w in us)
     return Uses(within, across, spread_w, sum(w * w * u.spread_across_matrix for u, w in us))
@@ -1225,11 +1216,10 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                            lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
                            abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
             y = y.scaled(factor)
-        given = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
-        # with no uses given, the correlation between two sequences is a one-position pass's
-        across = None if given is not None else of(op).predict(op, [PositionCov.exchangeable(
-            1, x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1).rho
-        uses = rule.uses if rule.uses is not None else _forward_uses(y, given, across)
+        # the correlation between two sequences: a one-position pass's (its cross entry is between sequences)
+        across = of(op).predict(op, [PositionCov.exchangeable(1, x.rms, x.rho if x.rho_across is None else x.rho_across)
+                                     for x in xs], ctx1).rho
+        uses = rule.uses if rule.uses is not None else _forward_uses(y, xs[0].uses if rule.inherit else None, across)
         classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
         positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
         stat = _correlated(Stat(y.rms if rule.rms is None else rule.rms, y.rho, rule.abs_mean, rule.kurt, across, uses,
@@ -1383,11 +1373,11 @@ def _forward_uses(y: PositionCov, inherited: Uses | None, across: float) -> Uses
 
 
 def _correlated(stat: Stat) -> Stat:
-    """``stat`` with its uses' mean correlations (within: off-diagonal) as ``rho`` / ``rho_across``; one position has
-    no within-sequence pair, so its ``rho`` stands."""
-    if stat.uses is None:
+    """``stat`` with its uses' mean correlations (within: off-diagonal) as ``rho`` / ``rho_across`` when they span several
+    positions; one position has no within-sequence pair, so its scalar readings stand."""
+    if stat.uses is None or stat.uses.seq == 1:
         return stat
-    return replace(stat, rho=stat.rho if stat.uses.seq == 1 else stat.uses.mean, rho_across=stat.uses.across_mean)
+    return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
 def _total(parts: list[Stat]) -> Stat:

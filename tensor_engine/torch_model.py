@@ -40,7 +40,7 @@ from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .position_cov import PositionCov
 from .primitives.base import weight_std
-from .provenance import coherent_at_init, correlated_operands, init_provenance
+from .provenance import coherent_at_init, correlated_operands, init_provenance, odd_product
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
@@ -205,7 +205,7 @@ class GraphModel(torch.nn.Module):
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
-                           factor_scale=self.factor_scale)
+                           factor_scale=self.factor_scale, uncorrelated=self._uncorrelated)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -252,6 +252,11 @@ class GraphModel(torch.nn.Module):
         return self.blocks[stream].residuals * self.shape.base_blocks(stream)
 
     # ----- init-time scale theory ---------------------------------------------------------------
+    def _uncorrelated(self, a: str, b: str) -> bool:
+        """E[a_t b_u] = 0 at init for every pair of positions: their product is odd under some source's flip."""
+        parity = init_provenance(self.graph, self.derivation_init).parity
+        return odd_product(parity[a], parity[b])
+
     @cached_property
     def correlated(self) -> dict:
         """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with

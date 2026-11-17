@@ -273,7 +273,7 @@ def test_a_single_query_row_has_the_declared_single_row_correlation():
 def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     """Block causality leaves the first block's queries without a key (`softmax.visible_rows`): with a sink their
     weight is all on it, a defined row with no key energy or mass, so the forward prediction reads them (its values:
-    `test_attend_output_with_a_sink_reads_each_rows_mass`); without one the row is undefined and the prediction raises
+    `test_attend_output_matches_the_measured_attention`); without one the row is undefined and the prediction raises
     the engine's error."""
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.errors import DerivationError

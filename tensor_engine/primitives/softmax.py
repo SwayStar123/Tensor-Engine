@@ -250,7 +250,7 @@ def row_rms(scores: PositionCov):
     """Each query row's score RMS from the scores' position covariance: one number when the rows are exchangeable."""
     if scores.exchangeable_positions:
         return math.sqrt(scores.power[0])
-    return tuple(np.sqrt(scores.power[scores.groups]))
+    return tuple(np.sqrt(scores.power))
 
 
 def softmax_of(t: Tensor):

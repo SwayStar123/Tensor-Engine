@@ -11,10 +11,10 @@ from tensor_engine.position_cov import PositionCov, combine, hadamard
 
 
 def _grouped():
-    """Six positions in three groups (sizes 3, 2, 1) of unequal powers."""
+    """Six positions in three cross groups (sizes 3, 2, 1), powers differing within a group too."""
     groups = np.array([0, 0, 1, 2, 0, 1])
     cross = np.array([[0.3, 0.1, -0.2], [0.1, 0.5, 0.05], [-0.2, 0.05, 2.0]])
-    return PositionCov(groups, cross, np.array([1.0, 0.8, 2.0]))
+    return PositionCov(groups, cross, np.array([1.0, 1.2, 0.8, 2.0, 1.0, 0.9]))
 
 
 def _dense(seed, positions=6):
@@ -24,11 +24,20 @@ def _dense(seed, positions=6):
 
 
 def test_a_grouped_covariance_is_its_dense_matrix():
-    """K_tu = cross[g_t, g_u] off the diagonal, power[g_t] on it; a singleton's own cross entry is its power."""
+    """K_tu = cross[g_t, g_u] off the diagonal, each position's power on it."""
     k = _grouped().matrix()
-    assert k[0, 4] == 0.3 and k[0, 2] == 0.1 and k[2, 5] == 0.5 and k[3, 3] == 2.0 and k[0, 0] == 1.0
+    assert k[0, 4] == 0.3 and k[0, 2] == 0.1 and k[2, 5] == 0.5 and k[3, 3] == 2.0 and k[1, 1] == 1.2
     np.testing.assert_array_equal(k, k.T)
-    assert _grouped().cross[2, 2] == 2.0
+
+
+def test_homogeneous_groups_split_by_power_and_keep_the_matrix():
+    """A pair map reads one power per group: groups split by power, a singleton's own entry its power."""
+    h = _grouped().homogeneous()
+    np.testing.assert_array_equal(h.matrix(), _grouped().matrix())
+    for g in range(len(h.cross)):
+        assert len(set(h.power[h.groups == g])) == 1
+    single = np.flatnonzero(np.bincount(h.groups) == 1)
+    np.testing.assert_array_equal(np.diag(h.cross)[single], [h.power[h.groups == g][0] for g in single])
 
 
 def test_rms_and_rho_are_the_mean_power_and_the_covariance_ratio():
@@ -52,7 +61,7 @@ def test_combine_and_hadamard_refine_the_groups_and_match_the_dense_algebra(seed
     np.testing.assert_allclose(hadamard(a, b, 3.0).matrix(), 3 * a.matrix() * b.matrix(), rtol=1e-14)
     exchangeable = PositionCov.exchangeable(6, 1.5, 0.2)
     joined = combine([(1.0, a), (1.0, exchangeable)])
-    assert len(joined.power) == 3                   # an exchangeable operand splits no group
+    assert len(joined.cross) == 3                   # an exchangeable operand splits no group
     np.testing.assert_allclose(joined.matrix(), a.matrix() + exchangeable.matrix(), rtol=1e-14)
 
 
@@ -65,7 +74,7 @@ def test_from_matrix_keeps_the_groups_the_caller_derives():
     """Positions of equal keys are one group: their cross entry is read off two distinct members."""
     k = PositionCov.exchangeable(4, 1.0, 0.3).matrix()
     grouped = PositionCov.from_matrix(k, np.zeros(4))
-    assert len(grouped.power) == 1 and grouped.cross[0, 0] == pytest.approx(0.3) and grouped.power[0] == 1.0
+    assert len(grouped.cross) == 1 and grouped.cross[0, 0] == pytest.approx(0.3) and (grouped.power == 1.0).all()
 
 
 def test_a_covariance_past_the_cap_is_refused(monkeypatch):
@@ -74,6 +83,14 @@ def test_a_covariance_past_the_cap_is_refused(monkeypatch):
     PositionCov.from_matrix(_dense(0, 4))
     with pytest.raises(DerivationError, match="exceeds the cap of 4"):
         PositionCov.from_matrix(_dense(0, 5))
+
+
+def test_an_exchangeable_covariance_reads_no_position_count():
+    """Resized exactly when exchangeable; refused otherwise."""
+    out = PositionCov.exchangeable(3, 2.0, 0.25).resized(7)
+    assert out.positions == 7 and out.rms == 2.0 and out.rho == pytest.approx(0.25)
+    with pytest.raises(DerivationError, match="read at 7"):
+        _grouped().resized(7)
 
 
 def test_uncorrelated_reads_only_distinct_positions():

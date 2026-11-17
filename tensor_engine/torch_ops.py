@@ -393,6 +393,8 @@ class Context:
     buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
     init_law: InitLaw = InitLaw.GAUSSIAN          # how random parameters are drawn (`init_law`)
     factor_scale: Callable[[Op], Mono] | None = None  # how `factor` grows (`lipschitz.factor`)
+    # whether two tensors' entries are uncorrelated at init, at any positions (odd under a source's flip)
+    uncorrelated: Callable[[str, str], bool] | None = None
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

@@ -197,19 +197,19 @@ class ShortConv(Primitive):
         positions whose windows read alike groups of the input are exchangeable."""
         x, taps = xs[0], ctx.size(op.attrs["kernel"])
         std2 = weight_std(op, ctx) ** 2
-        lag = np.arange(taps)
+        lag, t = np.arange(taps), np.arange(x.positions)
         # each position's window: the input groups it reads, lag by lag (-1 past the start)
-        window = np.where(np.arange(x.positions)[:, None] >= lag, x.groups[np.arange(x.positions)[:, None] - lag], -1)
+        window = np.where(t[:, None] >= lag, x.groups[np.maximum(t[:, None] - lag, 0)], -1)
 
         def entry(rows, cols):
             total = np.zeros((len(rows), len(cols)))
             for j in lag:
                 seen = np.outer(rows >= j, cols >= j)
-                total += np.where(seen, x.cross[np.ix_(x.groups[rows - j], x.groups[cols - j])], 0.0)
+                at = np.ix_(x.groups[np.maximum(rows - j, 0)], x.groups[np.maximum(cols - j, 0)])
+                total += np.where(seen, x.cross[at], 0.0)
             return std2 * total
 
-        def power(rows):
-            return std2 * sum(np.where(rows >= j, x.power[x.groups[rows - j]], 0.0) for j in lag)
+        power = std2 * sum(np.where(t >= j, x.power[np.maximum(t - j, 0)], 0.0) for j in lag)
         return PositionCov.from_entries(window, entry, power)
 
     def first_step(self, op, xs, y, sc):

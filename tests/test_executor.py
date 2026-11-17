@@ -262,10 +262,18 @@ def _assert_within_sampling(measured: list[tuple], predicted: tuple, name: str):
 
 def test_a_random_bias_adds_its_init_energy_shared_by_every_use():
     """predict: x + m b adds m^2 sigma^2 to every entry, fully correlated across positions and sequences; on a zero input
-    (an appended key position) it is the position's whole energy."""
+    (an appended key position) it is the position's whole energy. The appended keys' concat refuses: its parts'
+    independence is not proved (the bias is no flip source of `provenance`'s parity), so each op is read alone."""
     graph = _biased(appended=True)
-    predicted = _model(graph, _BIASED_SHAPE).predicted_rms(_SEQ, with_rho=True)
-    (rms, rho), (token_rms, token_rho) = predicted["b"][0], predicted["b0"][0]
+    model = _model(graph, _BIASED_SHAPE)
+    with pytest.raises(DerivationError, match="keys: a position concat of parts that covary across each other"):
+        model.predicted_rms(_SEQ)
+    out = {}
+    for op in graph.ops[:5]:      # W, b, token, token_zero, b0: their inputs' covariances, the dense x unit-RMS i.i.d.
+        xs = [out.get(t.name, PositionCov.exchangeable(_SEQ, 1.0, 0.0)) for t in op.inputs]
+        out[op.output.name] = of(op).predict(op, xs, model.ctx)
+    (rms, rho) = out["b"].rms, out["b"].rho
+    token_rms, token_rho = out["b0"].rms, out["b0"].rho
     assert rho > 0 and token_rms > 0
     measured = _measured_products(graph, ("b", "b0"))
     _assert_within_sampling(measured["b"], (rms ** 2, rho * rms ** 2, None), "b")
@@ -459,7 +467,7 @@ def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
     ms, model = _tied_logits_ms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
     rms = model.predicted_rms(16)
     head = g.tensors["head"].producer
-    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
+    clt = of(head).predict(head, [PositionCov.exchangeable(16, rms["ln_f"][0], 0.0)], model.ctx).rms
     _assert_rms_within_sampling(ms, rms["head"][0], comparisons=2)
     assert _rms_outside_sampling(ms, clt, comparisons=2)
 

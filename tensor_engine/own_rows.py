@@ -20,7 +20,7 @@ from .errors import DerivationError
 from .graph import Graph, Op
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .param_geometry import is_lookup_input
-from .position_cov import PositionCov, combine
+from .position_cov import PositionCov
 from .primitives import of
 from .primitives.base import Passes, init_value, unknown_value, weight_std
 from .primitives.linear import Linear, summed_side
@@ -76,22 +76,24 @@ class OwnRow:
 
     def moments(self, x: PositionCov, c: float, u: PositionCov, law: InitLaw, ctx) -> PositionCov:
         """The target's output covariance from its input's ``x``, that input's coefficient ``c`` on the source's output
-        and the source's input's ``u``: the CLT part plus the own-row part, which follows u position by position."""
+        and the source's input's ``u``: the CLT part plus the own-row part, which follows u position by position (its
+        mean square at the input's mean power is the mean over the positions)."""
         t, s = self.target, self.source
         sigma = weight_std(t, ctx)
         clt = of(t).predict(t, [x], ctx)
         if sigma == 0 or x.rms == 0 or u.rms == 0:
             return clt
-        if len(set(x.power)) > 1 or len(set(u.power)) > 1:
-            raise DerivationError(f"{t.output.name}: its own-row moment reads one power at every position, but its "
-                                  "input's or its source's input's differ across positions")
+        # E y^2 is affine in the input's power (`LINEAR_INIT_COHERENT`): the own part is the same at every position
+        if len(set(u.power)) > 1:
+            raise DerivationError(f"{t.output.name}: its own-row moment reads one power of its source's input, whose "
+                                  "powers differ across positions")
         n = ctx.numel(summed_side(t))
         row = c * ctx.factor(s) * weight_std(s, ctx) / sigma     # the input's coefficient on the target's own row
         per_entry = u.rms ** 2 / ctx.numel(s.inputs[0].dims) if is_lookup_input(s.inputs[0]) else u.rms ** 2  # ms(u)
         own = row ** 2 * per_entry                                # E[c_i^2] over the outputs
         ms = LINEAR_INIT_COHERENT.evaluate(k=ctx.factor(t), c=math.sqrt(own), n=n, s=sigma,
                                            m4=ENTRY_KURTOSIS[law] * sigma ** 4, z=n * (x.rms ** 2 - own * sigma ** 2))
-        return combine([(1.0, clt), ((ms - clt.rms ** 2) / u.rms ** 2, u)])
+        return clt.plus(u, (ms - clt.rms ** 2) / u.rms ** 2)
 
 
 def own_rows(graph: Graph, prov: InitProvenance) -> dict[str, OwnRow]:

@@ -303,11 +303,11 @@ class Concat(Gather, Primitive):
         if None not in notes:       # masked pairwise parts joined along the keys: each part by its key count
             keys = [note.keys(xs[0].positions) for note in notes]
             return combine([(n / sum(keys), x) for n, x in zip(keys, xs)])
-        # activations joined along the positions: a zero part covaries with nothing; two parts with energy covary across
-        # each other, which their own covariances do not hold
-        if sum(bool(np.any(x.power)) for x in xs) > 1:
-            raise DerivationError(f"{op.output.name}: a position concat of parts with energy needs their covariance "
-                                  "across each other")
+        # activations joined along the positions: parts that covary across each other (both with energy, their
+        # product not odd under a flip) need a covariance their own covariances do not hold
+        live = [t.name for t, x in zip(op.inputs, xs) if np.any(x.power)]
+        if any(not ctx.uncorrelated(a, b) for i, a in enumerate(live) for b in live[i + 1:]):
+            raise DerivationError(f"{op.output.name}: a position concat of parts that covary across each other")
         part = np.repeat(np.arange(len(xs)), [x.positions for x in xs])
         groups = np.concatenate([x.groups for x in xs])
         matrix = np.zeros((len(part), len(part)))
@@ -324,16 +324,17 @@ class Concat(Gather, Primitive):
         if any(n is None for n in extents):
             raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
         total = sum(extents)
-        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]     # one part has energy (`predict` refuses more)
+        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
+        mean = sum(energy) / total
+        # the parts' blocks at their energies; across parts nothing (`predict` refuses parts that covary)
         within = np.zeros((total, total))
         across = np.zeros_like(within)
         offset = 0
         for x, n, e in zip(xs, extents, energy):
             if e > 1e-12:
                 u = sc.uses_of(x)
-                factor = total / n
-                within[offset:offset + n, offset:offset + n] = factor * u.within
-                across[offset:offset + n, offset:offset + n] = factor * u.across_matrix
+                within[offset:offset + n, offset:offset + n] = x.rms ** 2 / mean * u.within
+                across[offset:offset + n, offset:offset + n] = x.rms ** 2 / mean * u.across_matrix
             offset += n
         uses = Uses(within, across)
 
@@ -341,8 +342,7 @@ class Concat(Gather, Primitive):
             starts = np.cumsum([0, *extents[:-1]])
             return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n)
                          for start, n in zip(starts, extents))
-        rms = (sum(energy) / total) ** 0.5
-        return StepRule(backward, uses=uses, positions=total, rms=rms)
+        return StepRule(backward, uses=uses, positions=total, rms=mean ** 0.5)
 
     limit_masked = True
 

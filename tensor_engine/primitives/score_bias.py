@@ -14,7 +14,7 @@ import numpy as np
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from ..position_cov import PositionCov, combine
+from ..position_cov import PositionCov
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, passes, weight_std,
                    param_axes, same_axes, suffix_axes)
 from .bias import Bias
@@ -90,7 +90,7 @@ class ScoreBias(Bias):
                                   f"{xs[0].positions} positions")
         shared = ((index[:, None, :] == index[None, :, :]) & (index[:, None, :] >= 0)).mean(axis=2)
         bias = PositionCov.from_matrix(weight_std(op, ctx) ** 2 * shared, index)
-        return combine([(1.0, xs[0]), (1.0, bias)])
+        return xs[0].plus(bias)
 
     def invariance(self, op, out, copies):
         # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where
