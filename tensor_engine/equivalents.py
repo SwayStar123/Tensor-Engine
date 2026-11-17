@@ -59,6 +59,9 @@ HAAR_FRAMES = Stated(
     "probe's spectra; the singular values on their deterministic equivalent (`SPECTRAL_EQUIVALENT`).")
 
 
+TIES = 1e-12        # profile values are resolved to this fraction of the largest (their decomposition's rounding)
+
+
 @dataclass(frozen=True)
 class Profile:
     """A finite law of nonnegative values as classes: ``values`` with ``counts`` (multiplicities)."""
@@ -67,7 +70,10 @@ class Profile:
 
     @classmethod
     def of(cls, array) -> "Profile":
-        values, counts = np.unique(np.clip(np.asarray(array, dtype=float), 0.0, None), return_counts=True)
+        """Values at most `TIES` of the largest (a structural zero's rounding, e.g. a softmax residual's covariance) are 0."""
+        a = np.clip(np.asarray(array, dtype=float), 0.0, None)
+        a[a <= TIES * (a.max() if a.size else 0.0)] = 0.0
+        values, counts = np.unique(a, return_counts=True)
         return cls(values, counts.astype(float))
 
     @property
@@ -112,9 +118,6 @@ class Separable:
 
     def transposed(self) -> "Separable":
         return Separable(self.cols, self.rows, self.uses, None)
-
-
-TIES = 1e-12        # the uses' eigenvalues are resolved to this fraction of the largest (their decomposition's rounding)
 
 
 @dataclass(frozen=True)
