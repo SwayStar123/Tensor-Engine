@@ -5,7 +5,8 @@ value slice, which the derivation reports. One row-coupled step (Muon, Shampoo) 
 them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured on the user's module (`slope_null`)."""
 import copy
 import math
-from dataclasses import fields
+from dataclasses import fields, replace
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -437,10 +438,10 @@ INIT_READERS = {
 def test_every_init_scale_reading_states_its_backward_regimes(monkeypatch, case):
     """Each init-scale gradient evaluation `derive_for` reads at training scale, on the whole graph or its split one,
     rests on its backward regimes, stated on what its reader reads: a peak-sized step's parameters (on the derivation),
-    a row-block step's split ones (on its `RowBlockSteps`), every damped parameter an eps onset reading decides
-    (`eps_damped`, on the derivation). Exempt by name: `_sampled_readers`' evaluations decide rule ownership only."""
+    a row-block step's split ones (on its `RowBlockSteps`), every parameter an eps reading sizes (`eps_readings`, on
+    the derivation). Exempt: `_sampled_readers`' evaluations (and its eps readings) decide rule ownership only."""
     build, optimizer = INIT_READERS[case]
-    evaluations, readers = [], {"row_block_steps": [], "eps_damped": [], "_sampled_readers": []}
+    evaluations, readers = [], {"row_block_steps": [], "eps_readings": [], "_sampled_readers": []}
 
     def recording(evaluate):
         def recorded(*args, **kwargs):
@@ -464,7 +465,7 @@ def test_every_init_scale_reading_states_its_backward_regimes(monkeypatch, case)
     for name in ("evaluate_resolved", "evaluated_copy"):
         monkeypatch.setattr(solve, name, recording(getattr(solve, name)))
     reading(parts, "row_block_steps")
-    reading(solve, "eps_damped")
+    reading(solve, "eps_readings")
     reading(solve, "_sampled_readers")
     d = derived(build, optimizer)[1]
     assert d.assumptions.gradient_scale is GradientScale.TRAINING
@@ -474,10 +475,15 @@ def test_every_init_scale_reading_states_its_backward_regimes(monkeypatch, case)
     stepped = {s.param for s in slices.found}       # a row-block step reads its split parameters, not a bias
     # (evaluations, where their regimes are stated, the parameters read)
     checks = [(e, d.param_stated, peaked) for e in evaluations]
+    # the peak's init-scale readings are the onset recurrence's (`solve._peak_sized_steps`), at the derivation's scales
+    recurrence = SimpleNamespace(graph=d.graph, assumptions=replace(d.assumptions, gradient_scale=GradientScale.INIT),
+                                 scales=d.scales)
+    checks += [(recurrence, d.param_stated, peaked)]
     checks += [(e, steps.param_stated, stepped & peaked)
                for found, _, steps in readers["row_block_steps"] for e in found]
-    for found, (_, _, damped, other, _), _ in readers["eps_damped"]:      # read only where its slices' reading was
-        checks += [(e, d.param_stated, set(damped)) for e in (*found, *([other] if found else []))]
+    for found, (at, _, sized, other, _), _ in readers["eps_readings"]:    # read only where its slices' reading was
+        if at is d:         # not a `_sampled_readers` point's
+            checks += [(e, d.param_stated, set(sized)) for e in (*found, *([other] if found else []))]
     assert {e.graph is d.graph for e, _, read in checks if read} == {True, False}     # whole and split readings checked
     for e, stated, read in checks:
         for name, regimes in backward_regimes(e.graph, e.assumptions, e.scales).items():

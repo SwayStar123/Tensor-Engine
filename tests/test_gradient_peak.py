@@ -234,7 +234,7 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compar
     """A regime the readout's backward reads at the init gradient scale only reaches the parameters upstream whose SGD
     step is sized by the peak max(training, init gradient): those whose init gradient exceeds the training one (embed,
     ln, W_r) and ln_r, whose equal peak rests on the init reading too; not unembed (not upstream of its own backward).
-    Under Adam the same parameters carry it: the eps onset reading (`solve.eps_damped`) decides each damped step at
+    Under Adam the same parameters carry it: the eps onset reading (`solve.eps_readings`) decides each damped step at
     the init scale."""
     probe = Stated("init-only probe", "read by the readout's backward at the init gradient scale only")
     backward = rules.backward
