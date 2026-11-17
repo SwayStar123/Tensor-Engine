@@ -96,7 +96,8 @@ def _predictions(d, optimizer) -> dict:
     out = {("forward", n): m for n, m in d.forward.items()}
     out |= {("grad", n): m for n, m in d.grad.items()}
     out |= {("delta", n): m for n, m in d.delta.items()}
-    out |= {("param", n): (d.params[n].grad, tuple(getattr(r, f) for f in EXECUTED)) for n, r in rules.items()}
+    out |= {("param", n): (d.params[n].grad if n in d.params else None, tuple(getattr(r, f) for f in EXECUTED))
+            for n, r in rules.items()}     # a rendered rule of a parameter the derivation dropped has no gradient
     return out
 
 

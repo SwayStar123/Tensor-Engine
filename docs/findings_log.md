@@ -26,6 +26,31 @@ The quadrature's r* = 0.021477 stands; reproducer `experiments/routed_rstar.py`:
   delta-method errors understated.
 - **P78 (60)'s bound is vacuous at reachable k.** δ_d ≥ ℬ up to k ≈ 6000, and the bound falls below r* only past
   k ≈ 1.6·10⁵. The test checks r* > 0 and a count growing faster than √k.
+## 2026-11-16 — Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements
+
+The under-statement fuzzer (O1) on 300 op-level graphs under Adam along width confirmed 149 quantities (13 minimal
+reproducers re-confirmed, all still firing with growing bases raised to 8). Root causes, none fixed on `cl-114a-p39`:
+1. a weight applied along a copy axis: copies counted as independent positions (`Linear.gradient_positions`,
+   `Graph._parameter_uses`), so its parameter gradient (-2 vs -0.89) and Adam step (lr n^-1/2, change +0.51) are short;
+2. `expand`'s backward sums copies whose cotangents are equal at init (a later mean or a shared weight) as CLT
+   (`BROADCAST_BACKWARD_SUM`, `provenance.copy_common`): -1.5 vs -1.03;
+3. a zero-init bias broadcast along a growing axis, then a mean over it: its gradient is read CLT (-0.5 vs 0;
+   `broadcast_parameter_means` marks the mean training-only);
+4. copies along a weight's fan-in with growing positions: the sign step's P_eff dilution assumes independent fan-in
+   pairs (`update_gains`, `SIGN_UPDATE_COHERENCE`): change 0 vs +0.25;
+5. `softmax` on a tensor without a key axis: the rules read implicit keys, the executor normalises feature dim 2
+   (gradient -1 vs -0.49 through an l2 norm).
+Mechanisms are derived: each confirmed tensor is where exactly one positional pattern places a bug
+(`controls.weight_along_copies` (1), `copies_read_alike` (2), `weight_over_copies` (4)); ops seed 2, first labelled
+(1), is (4). One group (a gradient through saturated `feature_softmax` logits) was a finite-size crossover, agreeing
+at ratios 16-128; float32 rounding of an exact zero (a centred norm's mean, ops seed 58) is now unobservable
+(`gate.rounded`, a float64 re-measurement). The 300-seed counts are at the first bands (0.09 / 0.14, an unstable
+split). On the hash split (`gate.split`) the bands re-select as 0.24 / 0.19 (set by `depth_push` / `depth_stack`
+along depth) and ops seeds 0:60 confirm the same set but seed 58. Held-out at 32x: 0 of 20 runs fire either side
+(Clopper-Pearson upper 0.17); the pipeline 0 of 20 (no candidates). Dividing alpha by the candidates bounds seed noise
+per hunt, not finite-size bias: a graph is falsely confirmed at about the pipeline's per-run rate, so a 300-graph
+hunt expects up to 300 x 0.17 = 50 false confirmations at that bound (15 at a rate of alpha).
+`tests/test_fuzz_understate.py`, `tests/test_fuzz_controls.py`.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

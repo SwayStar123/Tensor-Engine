@@ -12,6 +12,13 @@
   a product keeping each row on its coordinates is one product split per row (`Tape._split`); skips are certified by
   a probe independent of the init (`Tape._unread`). Traces equal (`torch.equal`) with and without it on a tied
   transformer and a MoE. GPT-2 vocabulary (50257 rows), one step: 184 s, 2.0 GB (was over an hour).
+- **Under-statement fuzzer (O1, 2026-11-16).** Op-level random graphs (`experiments/fuzz/ops.py`), a one-sided
+  sequential judge calibrated at its 32x confirmation window (0.24 / 0.19), fresh-seed confirmation with float32
+  rounding of exact zeros removed, minimised reproducers and a CLI (`python -m experiments.fuzz.understate`). Seven
+  historical under-statements are controls with positional patterns (`controls.py`); standing gates keyed by tensor
+  name. Plants detected on the ops seeds whose derivation they change (`python -m experiments.fuzz.controls`):
+  copy_axis_clt 7 / 10 in seeds 0-299; in 0-2299 broadcast_bias 4 / 7, fixed_norm_of_copies 1 / 1, data_mean_clt
+  5 / 5, and contract_of_copies changes none. The calibration split is a stable hash, stratified by axes (gate band 0.23).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),

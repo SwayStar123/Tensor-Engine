@@ -19,6 +19,7 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, fields
 from pathlib import Path
@@ -84,10 +85,10 @@ def failure_record(error: Exception) -> dict:
     return {"status": status, "message": message[:2000], "family": refusal_family(message)}
 
 
-def stats(recipe: Recipe, optimizer, axis: str) -> list[gate.SlopeStat]:
-    """The gate's slopes of the recipe's executed graph at the calibrated operating point, seeds added while
-    `gate.CALIBRATED` leaves a quantity pending."""
-    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=gate.CALIBRATED,
+def stats(recipe: Recipe, optimizer, axis: str, judge: gate.Gate = gate.CALIBRATED) -> list[gate.SlopeStat]:
+    """The slopes of the recipe's executed graph at the operating point, seeds added while ``judge`` leaves a
+    quantity pending."""
+    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=judge,
                        gradient_scale=GRADIENT_SCALE, **measure_kwargs(recipe))
 
 
@@ -159,23 +160,26 @@ def run_config(optimizers, only_axes=None) -> dict:
             "ratios": list(RATIOS), "looks": list(gate.CALIBRATED.looks), "band": gate.CALIBRATED.tolerance}
 
 
-def run_seed(seed: int, optimizers, only_axes=None) -> dict:
-    """One recipe: its outcome under each optimizer, a gate run per derived optimizer and axis, TP along width.
-    ``status``: "measured", "unbuilt" (`check` carries the build failure) or "crashed" (reading the built graph)."""
-    start = time.time()
-    recipe = random_recipe(random.Random(seed))
-    record = {"seed": seed, "config": run_config(optimizers, only_axes), "recipe": recipe.to_json(),
-              "status": "measured", "kinds": [], "op_kinds": {}, "axes": [], "outcomes": [], "runs": [], "tp": []}
+def prepare(record: dict, recipe: Recipe, only_axes=None):
+    """The recipe's graph (None if it does not build: ``status`` "unbuilt", `check` carries the failure), its op kinds,
+    kinds and the axes to measure entered in ``record``; ``status`` "crashed" if reading the graph raises."""
     try:
         graph = build(recipe)
     except Exception:       # `check` records the build failure under every optimizer
-        graph, record["status"] = None, "unbuilt"
-    if graph is not None:
-        try:
-            record["kinds"], record["op_kinds"] = sorted({op.kind for op in graph.ops}), op_kinds(graph)
-            record["axes"] = [a for a in axes(recipe) if only_axes is None or a in only_axes]
-        except Exception as e:
-            record |= {"status": "crashed", "kinds": [], "op_kinds": {}, "axes": [], **failure_record(e)}
+        record["status"] = "unbuilt"
+        return None
+    try:
+        record["kinds"], record["op_kinds"] = sorted({op.kind for op in graph.ops}), op_kinds(graph)
+        record["axes"] = [a for a in axes(recipe) if only_axes is None or a in only_axes]
+    except Exception as e:
+        record |= {"status": "crashed", "kinds": [], "op_kinds": {}, "axes": [], **failure_record(e)}
+    return graph
+
+
+def measure_recipe(record: dict, recipe: Recipe, optimizers, measure: Callable, after: Callable | None = None) -> None:
+    """The recipe's outcome under each optimizer in ``record`` and, per derived one and axis of the record,
+    ``measure(optimizer, axis)``'s entry (a measurement refusal or crash is recorded with its family), then
+    ``after(optimizer)``."""
     for outcome in check(recipe, optimizers):
         entry = {"optimizer": outcome.optimizer, "status": outcome.status, "message": outcome.message[:2000]}
         if outcome.status != "derived":
@@ -187,12 +191,29 @@ def run_seed(seed: int, optimizers, only_axes=None) -> dict:
         optimizer = OPTIMIZERS[outcome.optimizer]
         for axis in record["axes"]:
             try:
-                run = {"stats": [encode_stat(s) for s in stats(recipe, optimizer, axis)]}
+                result = measure(optimizer, axis)
             except Exception as e:      # a measurement refusal or crash: recorded with its family
-                run = failure_record(e)
-            record["runs"].append({"optimizer": outcome.optimizer, "axis": axis, **run})
+                result = failure_record(e)
+            record["runs"].append({"optimizer": outcome.optimizer, "axis": axis, **result})
+        if after is not None:
+            after(optimizer)
+
+
+def run_seed(seed: int, optimizers, only_axes=None) -> dict:
+    """One recipe: its outcome under each optimizer, a gate run per derived optimizer and axis, TP along width.
+    ``status``: "measured", "unbuilt" or "crashed" (`prepare`)."""
+    start = time.time()
+    recipe = random_recipe(random.Random(seed))
+    record = {"seed": seed, "config": run_config(optimizers, only_axes), "recipe": recipe.to_json(),
+              "status": "measured", "kinds": [], "op_kinds": {}, "axes": [], "outcomes": [], "runs": [], "tp": []}
+    graph = prepare(record, recipe, only_axes)
+
+    def limit(optimizer) -> None:
         if "width" in record["axes"]:
             record["tp"].append(tp_entry(recipe, graph, optimizer, record["op_kinds"]))
+
+    measure_recipe(record, recipe, optimizers,
+                   lambda optimizer, axis: {"stats": [encode_stat(s) for s in stats(recipe, optimizer, axis)]}, limit)
     record["seconds"] = round(time.time() - start, 1)
     return record
 
@@ -345,26 +366,31 @@ def _map(fn, items, workers: int):
         yield from (future.result() for future in as_completed([pool.submit(fn, item) for item in items]))
 
 
+def check_config(existing: list[dict], config: dict, path: Path) -> set[int]:
+    """The seeds already in ``existing`` records; a record of another ``config`` raises (a file holds one config)."""
+    if mixed := [r["seed"] for r in existing if r["config"] != config]:
+        raise ValueError(f"{path} holds seeds {mixed[:5]} run with another config than {config}: use a new --out")
+    return {r["seed"] for r in existing}
+
+
+def append_lines(path: Path, results: Iterable[dict]) -> None:
+    """``results``, one JSON line each, appended as they are produced."""
+    with path.open("a") as f:
+        for result in results:
+            f.write(json.dumps(result) + "\n")
+            f.flush()
+
+
 def sweep(seeds, optimizers, out: Path, *, workers: int = 1, only_axes=None, budget: int = SHRINK_BUDGET,
           refusal_budget: int = REFUSAL_SHRINK_BUDGET) -> None:
     """Measure the seeds not yet in ``out``, then shrink what is pending (both resumable, one JSON line each)."""
     out.mkdir(parents=True, exist_ok=True)
     seeds_path, shrinks_path = out / SEEDS_FILE, out / SHRINKS_FILE
-    config = run_config(optimizers, only_axes)
-    existing = read_lines(seeds_path)
-    if mixed := [r["seed"] for r in existing if r["config"] != config]:
-        raise ValueError(f"{seeds_path} holds seeds {mixed[:5]} run with another config than {config}: use a new --out")
-    have = {r["seed"] for r in existing}
+    have = check_config(read_lines(seeds_path), run_config(optimizers, only_axes), seeds_path)
     todo = [(s, optimizers, only_axes) for s in seeds if s not in have]
-    with seeds_path.open("a") as f:
-        for record in _map(_seed_task, todo, workers):
-            f.write(json.dumps(record) + "\n")
-            f.flush()
+    append_lines(seeds_path, _map(_seed_task, todo, workers))
     tasks = pending_shrinks(read_lines(seeds_path), {s["key"] for s in read_lines(shrinks_path)})
-    with shrinks_path.open("a") as f:
-        for shrunk in _map(_shrink_task, [(t, budget, refusal_budget) for t in tasks], workers):
-            f.write(json.dumps(shrunk) + "\n")
-            f.flush()
+    append_lines(shrinks_path, _map(_shrink_task, [(t, budget, refusal_budget) for t in tasks], workers))
 
 
 # ----- the summary -------------------------------------------------------------------------------------------------
@@ -495,7 +521,8 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                          "tp": row["tp"], "verdict": row["verdict"], "gate": _gate_text(
                              width[(r["seed"], t["optimizer"])].get((row["quantity"], row["name"], row["step"])))})
     return {
-        "band": judge.tolerance, "provenance": judge.provenance, "axes": sorted(judge.axes), "seeds": len(records),
+        "band": judge.tolerance, "provenance": judge.provenance, "axes": sorted(judge.axes),
+        "optimizers": sorted(judge.optimizers), "seeds": len(records),
         "config": next((r["config"] for r in records), None),
         "record_status": dict(Counter(r["status"] for r in records)),
         "measured_kinds": {o: {axis: sorted(kinds) for axis, kinds in by_axis.items()}
@@ -557,7 +584,7 @@ def _findings_text(s: dict) -> list[str]:
 
 def _mismatches_text(s: dict) -> list[str]:
     lines = [f"mismatch groups {gate.FIRES} (quantity, op kind, step, verdict, sign of X, optimizer, axis; axes "
-             f"outside {sorted(s['axes'])} uncalibrated):"]
+             f"outside {sorted(s['axes'])} or optimizers outside {sorted(s['optimizers'])} uncalibrated):"]
     for key, g in sorted(s["mismatches"].items(), key=lambda kv: -len(kv[1]["occurrences"])):
         occ = g["occurrences"]
         dev = [o["deviation"] for o in occ if o["deviation"] is not None]
@@ -605,7 +632,7 @@ def format_summary(s: dict) -> str:
     lines.append("runs: " + _counts(s["runs"], lambda k: "/".join(k)))
     lines += [f"  run {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["run_errors"].items())]
     lines.append("verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
-                 + " (on uncalibrated axes: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
+                 + " (uncalibrated: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
     return "\n".join([*lines, *_findings_text(s), *_mismatches_text(s), *_tp_text(s)])
 
 
