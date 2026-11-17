@@ -423,10 +423,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
         CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, *orthogonal, SHARED_DAMPING, FULL_RANK_GRADIENT)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
-        from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+        from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE
         primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      RANDOM_FORWARD_INDEPENDENCE, UNIFORM_IDS, UPDATE_INPUT_ALIGNMENT, DENSE_GRADIENT_SUPPORT,
-                     declared_positions(Mono())}
+                     declared_positions(Mono()), ACT_GRADIENT_INDEPENDENCE}
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
