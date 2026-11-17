@@ -20,6 +20,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .linear_filter import Filter
+from .newton_schulz import positive_on_unit
 from .response_correction import rule_conditions
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
@@ -165,27 +166,24 @@ FIXED_MEAN_DOMINATED_RESPONSE = Stated(
 SPECTRAL_MEAN_DOMINATED_RESPONSE = Stated(
     "fixed-memory spectral mean-dominated response",
     "With the mean dominant in its filtered states (`two-moment dominance`), a spectral readout T(X) = U f(s / ||X||_F) "
-    "V^T of a fixed filter (`Transform.singular_value_rules`) is linearised at the filtered mean M (T's Frechet "
-    "derivative there) where each of M's force-carrying singular values stands above the filtered noise's spiked "
-    "(BBP) threshold sigma_f (nm)^1/4 with margin and f > 0 at it (as the polar factor's and, by claim "
-    "newton_schulz_band, the quintic's on (0, 1]): the drift T(M) descends, <T(M), M> = sum f(t_i) s_i > 0, with no "
-    "monotonicity needed, and m = r, Gamma = 2 (sigma_step - A + r) (an upper bound where f is flat, as the polar "
-    "factor is along its singular values), so lr = h - r as for `FIXED_MEAN_DOMINATED_RESPONSE`. Below the noise's "
-    "operator norm sigma_f (sqrt n + sqrt m) the step's singular vectors align with M's only to Theta(1), which sets "
-    "m's constant, not its exponent. M's null directions add an O(r) noise step (zero mean under a noise law invariant "
-    "under reflecting them, assumed) whose displacement at this lr is O(sqrt(B/D)) against the O(1) drift: subleading "
-    "in exponents, not removed. RMS dominance does not give the threshold: a rank-deficient or steeply decaying mean "
-    "spectrum can be RMS-dominant with force-carrying directions below it, which respond linearly and stop moving "
-    "along the family. Not checked (todo O10).",
+    "V^T of a fixed filter, f > 0 on (0, 1] (`newton_schulz.positive_on_unit`), is linearised at the filtered mean M "
+    "where the singular values carrying M's nuclear mass (the drift's descent <T(M), M> = sum f(t_i) s_i weights them "
+    "by s_i, not s_i^2) stand above the filtered noise's spiked (BBP) threshold sigma_f (nm)^1/4 with margin: m = r, "
+    "Gamma = 2 (sigma_step - A + r) (an upper bound where f is flat), so lr = h - r, no monotonicity needed. M's null "
+    "directions add an O(r) step of zero mean (under a noise law invariant under reflecting them, assumed) whose "
+    "displacement is O(sqrt(B/D)): subleading, not removed. RMS dominance does not give the threshold (a decaying "
+    "spectrum can be RMS-dominant with much of its nuclear mass below it). It must hold over the whole run, not only "
+    "at init: the force decays as the iterate relaxes, so a run starting mean-dominant can end noise-dominant (measured: "
+    "the optimal lr's local exponent 0.84 to 0.51 over D/B x1-16, flat spectrum).",
 )
 NORMALISED_MEAN_DOMINATED_RESPONSE = Stated(
     "normalised mean-dominated response",
-    "A manifold step rescaled to a fixed radius R after its filter, R T(X) / ||T(X)|| (per matrix or row), of a "
-    "readout T linearised at its filtered mean M keeps T's m and Gamma: the rescale is smooth at T(M) != 0 and "
-    "descends where T does (<R T(M) / ||T(M)||, M> = R <T(M), M> / ||T(M)||), and ||T(X)||'s relative fluctuation is "
-    "at most ||T(X) - T(M)|| / ||T(M)|| (triangle inequality), which T's premise bounds; a pure-noise part of T (a "
-    "spectral readout's null directions) enters the norm as a scalar noise on the whole step, subleading as that part "
-    "is (on paper, not formalised).",
+    "A sphere step rescaled to radius R after its filter, R T(X) / ||T(X)|| (per matrix or row), then retracted, of a "
+    "readout T linearised at its filtered mean M keeps T's m and Gamma if (a) ||T(X)|| concentrates at E ||T(X)|| "
+    "(relative fluctuation O((nm)^-1/2) over the entries or directions it sums; exact for the polar factor, "
+    "sqrt(rank)), so the rescale is a near-constant factor, and (b) its drift descends on the tangent space: "
+    "<P_w T(M), M> = <T(M), M> - <T(M), w> <w, M> / R^2 > 0 at the scale of <T(M), M>, i.e. M's radial share is "
+    "bounded below 1 (assumed; a weight used exactly scale-invariantly has tangent gradients).",
 )
 DECLARED_RESPONSE = Stated(
     "declared transform response",
@@ -1010,8 +1008,8 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
 
 def _mean_dominated_premises(data: TransformRuleData) -> tuple[tuple[Stated, ...], str | None]:
     """What linearising ``data``'s fixed-memory readout at a dominant filtered mean rests on, or why it is refused (with
-    the statements saying why): an entrywise readout not declared non-monotone, a spectral one, or either rescaled
-    to a fixed radius by a manifold."""
+    the statements saying why): an entrywise readout not declared non-monotone, a spectral one whose singular-value map
+    is proved positive (`newton_schulz.positive_on_unit`), or either rescaled to a fixed radius by a manifold."""
     name = data.transform.name
     if data.normalised is not None:
         premises, refusal = _mean_dominated_premises(data.normalised)
@@ -1021,7 +1019,11 @@ def _mean_dominated_premises(data: TransformRuleData) -> tuple[tuple[Stated, ...
             return ((data.monotonicity.why,), f"transform {name}: its readout is not monotone, so its value at a "
                                               "dominant mean need not descend")
         return (FIXED_MEAN_DOMINATED_RESPONSE,), None
-    if data.own_readout and data.transform.singular_value_rules() is not None:
+    rules = data.transform.singular_value_rules() if data.own_readout else None
+    if rules is not None:
+        if positive_on_unit(rules.singular_value_map) is None:
+            return (), (f"transform {name}: its singular-value map is not shown positive on (0, 1], so its value at a "
+                        "dominant mean need not descend")
         return (SPECTRAL_MEAN_DOMINATED_RESPONSE,), None
     return (), (f"transform {name}: its fixed-memory readout couples entries, so the mean's dominance in RMS does not "
                 "linearise it at the mean, which needs dominance in the readout's own geometry")
@@ -1088,12 +1090,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     faster than the run derives only under its certificate. Elsewhere on the iso-horizon family (A ~ sigma B^-1/2
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
     (pro answer p15 (4.7)), as does fixed memory with an entrywise readout not declared non-monotone or a spectral one,
-    linearised at the mean (`FIXED_MEAN_DOMINATED_RESPONSE`, `SPECTRAL_MEAN_DOMINATED_RESPONSE`), either also rescaled
-    to a fixed radius by a manifold (`NORMALISED_MEAN_DOMINATED_RESPONSE`; any other is refused). The displacement
-    Delta scales every lr by Delta (drift and diffusion both matched in units of Delta, claim sde_horizon_response).
-    Off the family (a fixed force; A below
-    sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
-    (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
+    linearised at the mean (`FIXED_MEAN_DOMINATED_RESPONSE`, `SPECTRAL_MEAN_DOMINATED_RESPONSE` with f > 0), either
+    also rescaled to a fixed radius by a manifold (`NORMALISED_MEAN_DOMINATED_RESPONSE`; any other is refused). The
+    displacement Delta scales every lr by Delta (drift and diffusion both matched in units of Delta, claim
+    sde_horizon_response). Off the family (a fixed force; A below sigma D^-1/2, where the drift vanishes and no class
+    has a nondegenerate joint limit, p16 (A)) every class is refused (`NO_ISO_HORIZON_FAMILY`,
+    `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
     ``betas``, ``eps``: the param group's base values (its eps is the base times a positive factor, so its sign).
     ``zero_init``: whether the parameter starts at zero (None: not given), which decay reads where Delta moves
