@@ -1,0 +1,15 @@
+== 3. (7.2) generating function ==
+PASS (7.2) == position-level (2.6) on (3,1,1),(5,2,1),abab,abcab, k=0..4, 4 beta marks: max rel err 4.62e-14
+PASS two-polynomial trick == sum_c w_c^2 E[Y_c^2 Z^k]: max rel err 2.67e-16
+PASS control: repeats as independent tokens fires: min rel err 0.0223
+  aaabc s2=0.15: e.g. k=4 F: exact 0.610197 MC 0.610045
+  aaaaabbc s2=0.1: e.g. k=4 F: exact 0.569083 MC 0.569080
+  abab s2=0.2: e.g. k=4 F: exact 0.859426 MC 0.858984
+PASS (7.2) and two-poly vs MC 8e6 (3 seqs x k=0..4 x 3 numerators): max |z| 1.56
+  bivariate distinct q: k=(3,3) DP 2.306039 pos-level 2.306039
+  bivariate same q: k=(3,3) DP 11.622666 pos-level 11.622666
+  bivariate same seq: k=(3,3) DP 2.122931 pos-level 2.122931
+PASS bivariate DP == position-level (2.6), 3 row pairs (cross-batch, same q, same seq), k1,k2<=3: max rel err 2.47e-14
+PASS bivariate DP vs MC 4e6 (48 moments): max |z| 1.98
+PASS control: tensorised rows (S12=0) fires: min rel err 0.0348
+0 FAIL

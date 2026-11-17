@@ -1,0 +1,82 @@
+=== Part A (6.1): unconditional MGF of beta^T h ===
+PASS (6.1) beta ~ e_7, x = 0.05: formula 1.22773766, chi2 quadrature 1.22773766, MC 1e7 1.227596 +- 3.1e-04 (z -0.46)
+PASS (6.1) beta ~ e_7, x = 0.1: formula 1.52415790, chi2 quadrature 1.52415790, MC 1e7 1.523811 +- 7.3e-04 (z -0.48)
+PASS (6.1) beta ~ e_7, x = 0.2: formula 2.44140625, chi2 quadrature 2.44140625, MC 1e7 2.440324 +- 3.8e-03 (z -0.28)
+PASS (6.1) beta ~ e_7, x = 0.24: formula 2.99740640, chi2 quadrature 2.99740640, MC 1e7 2.995039 +- 7.5e-03 (z -0.31)
+PASS (6.1) beta ~ e_7, x = 0.6: formula 39.06250000, chi2 quadrature 39.06250000
+PASS (6.1) beta ~ e_7, x = 0.95: formula 160000.00000000, chi2 quadrature 160000.00000000
+PASS (6.1) beta ~ e_0, x = 0.05: formula 1.22773766, chi2 quadrature 1.22773766, MC 1e7 1.227436 +- 3.1e-04 (z -0.99)
+PASS (6.1) beta ~ e_0, x = 0.1: formula 1.52415790, chi2 quadrature 1.52415790, MC 1e7 1.523831 +- 7.3e-04 (z -0.45)
+PASS (6.1) beta ~ e_0, x = 0.2: formula 2.44140625, chi2 quadrature 2.44140625, MC 1e7 2.443086 +- 4.0e-03 (z 0.42)
+PASS (6.1) beta ~ e_0, x = 0.24: formula 2.99740640, chi2 quadrature 2.99740640, MC 1e7 3.001392 +- 8.1e-03 (z 0.49)
+PASS (6.1) beta ~ e_0, x = 0.6: formula 39.06250000, chi2 quadrature 39.06250000
+PASS (6.1) beta ~ e_0, x = 0.95: formula 160000.00000000, chi2 quadrature 160000.00000000
+PASS (6.1) beta ~ e_0 - e_7, x = 0.05: formula 1.22773766, chi2 quadrature 1.22773766, MC 1e7 1.227685 +- 3.1e-04 (z -0.17)
+PASS (6.1) beta ~ e_0 - e_7, x = 0.1: formula 1.52415790, chi2 quadrature 1.52415790, MC 1e7 1.524589 +- 7.9e-04 (z 0.55)
+PASS (6.1) beta ~ e_0 - e_7, x = 0.2: formula 2.44140625, chi2 quadrature 2.44140625, MC 1e7 2.452535 +- 8.5e-03 (z 1.31)
+PASS (6.1) beta ~ e_0 - e_7, x = 0.24: formula 2.99740640, chi2 quadrature 2.99740640, MC 1e7 3.027347 +- 2.3e-02 (z 1.31)
+PASS (6.1) beta ~ e_0 - e_7, x = 0.6: formula 39.06250000, chi2 quadrature 39.06250000
+PASS (6.1) beta ~ e_0 - e_7, x = 0.95: formula 160000.00000000, chi2 quadrature 160000.00000000
+   x = 1.0: truncated chi2 integrals up to w = 1e2, 1e3, 1e4: 2.604e+05, 2.604e+09, 2.604e+13
+PASS (6.1) divergence at x = 1.0 >= 1 (truncated integral grows >10x per decade): 
+   x = 1.02: truncated chi2 integrals up to w = 1e2, 1e3, 1e4: 5.869e+05, 1.730e+13, 2.718e+55
+PASS (6.1) divergence at x = 1.02 >= 1 (truncated integral grows >10x per decade): 
+   x = 1.1: truncated chi2 integrals up to w = 1e2, 1e3, 1e4: 1.831e+07, 1.018e+30, 2.907e+228
+PASS (6.1) divergence at x = 1.1 >= 1 (truncated integral grows >10x per decade): 
+PASS (6.1) near threshold x = 0.99: quad 1.000000e+08 vs 1.000000e+08
+
+=== Part B (6.2): repeated-token counterexample, d=8, prefix A^(T-1) B, query at B ===
+PASS T=8 n=6: E[X R_2n | q] direct quadrature == E[X/Z^2] - exact E[X S_2n] (rho2 = 4..128): max rel diff 6.86e-23
+PASS T=8 n=4: E[X R_2n | q] direct quadrature == E[X/Z^2] - exact E[X S_2n] (rho2 = 4..128): max rel diff 6.72e-25
+PASS T=7 n=6: E[X R_2n | q] direct quadrature == E[X/Z^2] - exact E[X S_2n] (rho2 = 4..128): max rel diff 3.67e-23
+PASS (6.2) lower bound T=8 n=6 for vB >= log(2T)/(n+1/2) = 0.427: vB=0.427: 1.36 >= 0.01111 (x122.0); vB=1: 4.149e+6 >= 1887.0 (x2.2e+3); vB=2: 8.068e+16 >= 2.488e+12 (x3.24e+4); vB=5: 5.592e+46 >= 5.707e+39 (x9.8e+6); vB=10: 4.279e+93 >= 2.277e+85 (x1.88e+8); vB=30: 1.548e+276 >= 5.768e+267 (x2.68e+8); vB=100: 4.006e+914 >= 1.492e+906 (x2.68e+8)
+PASS (6.2) growth exponent d log E[XR|q] / d vB -> n(n+1)/2 = 21.0 (T=8, n=6): slope between vB=60 and 120: 21.0000
+PASS (6.2) lower bound T=8 n=4 for vB >= log(2T)/(n+1/2) = 0.616: vB=0.616: 5.457 >= 0.1157 (x47.1); vB=1: 1102.0 >= 5.378 (x205.0); vB=2: 1.968e+8 >= 1.184e+5 (x1.66e+3); vB=5: 1.247e+23 >= 1.266e+18 (x9.86e+4); vB=10: 5.335e+45 >= 6.563e+39 (x8.13e+5); vB=30: 4.973e+132 >= 4.742e+126 (x1.05e+6); vB=100: 5.043e+436 >= 4.81e+430 (x1.05e+6)
+PASS (6.2) growth exponent d log E[XR|q] / d vB -> n(n+1)/2 = 10.0 (T=8, n=4): slope between vB=60 and 120: 10.0000
+PASS (6.2) lower bound T=7 n=6 for vB >= log(2T)/(n+1/2) = 0.406: vB=0.406: 1.417 >= 0.01407 (x101.0); vB=1: 7.391e+6 >= 3678.0 (x2.01e+3); vB=2: 1.28e+17 >= 4.851e+12 (x2.64e+4); vB=5: 6.033e+46 >= 1.113e+40 (x5.42e+6); vB=10: 3.405e+93 >= 4.439e+85 (x7.67e+7); vB=30: 1.185e+276 >= 1.125e+268 (x1.05e+8); vB=100: 3.067e+914 >= 2.91e+906 (x1.05e+8)
+PASS (6.2) growth exponent d log E[XR|q] / d vB -> n(n+1)/2 = 21.0 (T=7, n=6): slope between vB=60 and 120: 21.0000
+PASS (6.2) lower bound T=16 n=6 for vB >= log(2T)/(n+1/2) = 0.533: vB=0.533: 0.9498 >= 0.003259 (x291.0); vB=1: 1.743e+5 >= 58.96 (x2.96e+3); vB=2: 5.204e+15 >= 7.775e+10 (x6.69e+4); vB=5: 2.132e+46 >= 1.783e+38 (x1.2e+8); vB=10: 1.228e+94 >= 7.115e+83 (x1.73e+10); vB=30: 6.193e+276 >= 1.802e+266 (x3.44e+10); vB=100: 1.603e+915 >= 4.664e+904 (x3.44e+10)
+PASS (6.2) growth exponent d log E[XR|q] / d vB -> n(n+1)/2 = 21.0 (T=16, n=6): slope between vB=60 and 120: 21.0000
+PASS T=7: E[p_B^2 | q] in [0,1] for rho2 = 1..4096: 0.021275 0.02771 0.081867 0.19159 0.3171 0.40347
+PASS T=8: E[p_B^2 | q] in [0,1] for rho2 = 1..4096: 0.016327 0.021639 0.07049 0.17854 0.30777 0.39825
+--- truncated outer integrals I(W) = int_0^W E[X R_2n | rho2] chi2_8(rho2) d rho2
+PASS T=8 n=6: n(n+1)2(1-1/T)^2 = 64.3125 >= 64 -> diverges: I(W) for W=100,1000,4000,16000,40000: 17039.0, 7.4796e+12, 1.398e+18, 6.8057e+32, 6.1017e+59; asymptotic log-integrand slope 0.00252 vs predicted rate 0.00244
+PASS T=16 n=6: n(n+1)2(1-1/T)^2 = 73.8281 >= 64 -> diverges: I(W) for W=100,1000,4000,16000,40000: 3.1938e+6, 5.9586e+44, 6.9825e+146, 1.7995e+549, 6.4703e+1351; asymptotic log-integrand slope 0.07686 vs predicted rate 0.07678
+PASS T=8 n=4: n(n+1)2(1-1/T)^2 = 30.6250 < 64 -> converges: I(W) for W=100,1000,4000,16000,40000: 0.056326, 0.056327, 0.056327, 0.056327, 0.056327; asymptotic log-integrand slope -0.26067 vs predicted rate -0.26074
+PASS T=7 n=6: n(n+1)2(1-1/T)^2 = 61.7143 < 64 -> converges: I(W) for W=100,1000,4000,16000,40000: 3577.4, 2.8327e+7, 2.833e+7, 2.833e+7, 2.833e+7; asymptotic log-integrand slope -0.01778 vs predicted rate -0.01786
+PASS T=8 n=8: n(n+1)2(1-1/T)^2 = 110.2500 >= 64 -> diverges: I(W) for W=100,1000,4000,16000,40000: 2.0929e+18, 3.6452e+167, 4.3815e+640, 1.0126e+2526, 2.5255e+6294; asymptotic log-integrand slope 0.36140 vs predicted rate 0.36133
+--- relevance: toy first-block queries and the general divergence threshold n(n+1) kappa R_tt / 64 >= 1
+   toy T=8: query variance R_tt = 0.99999900 (unit), kappa = max_u Var(h_u)/(rho^2/64) = 0.7760; smallest even n with divergent sixth-order-type remainder: n = 10; counterexample kappa = 2(1-1/T)^2 = 1.5312
+   toy T=32: query variance R_tt = 0.99999900 (unit), kappa = max_u Var(h_u)/(rho^2/64) = 0.9600; smallest even n with divergent sixth-order-type remainder: n = 8; counterexample kappa = 2(1-1/T)^2 = 1.8770
+PASS toy T=8, n=4: log|E X S_2,4| slope in rho2 -> n(n+1) kappa/128: slope 0.12138 vs 0.12125 (chi2 decay 0.5)
+
+=== Part C: chi_8 tail and (6.3) ===
+PASS Pr(chi_8 > 2.0) closed form: 8.571235e-01 vs scipy 8.571235e-01
+PASS Pr(chi_8 > 4.0) closed form: 4.238011e-02 vs scipy 4.238011e-02
+PASS Pr(chi_8 > 8.0) closed form: 7.606520e-11 vs scipy 7.606520e-11
+PASS Pr(R > 8) < 7.61e-11: 7.606520e-11
+PASS (6.3) E[R^0 1(R>4.0)]: formula 4.23801120e-02 quad 4.23801120e-02
+PASS (6.3) E[R^0 1(R>8.0)]: formula 7.60651997e-11 quad 7.60651997e-11
+PASS (6.3) E[R^1 1(R>4.0)]: formula 1.83364211e-01 quad 1.83364211e-01
+PASS (6.3) E[R^1 1(R>8.0)]: formula 6.18776651e-10 quad 6.18776651e-10
+PASS (6.3) E[R^2 1(R>4.0)]: formula 7.97059204e-01 quad 7.97059204e-01
+PASS (6.3) E[R^2 1(R>8.0)]: formula 5.03496828e-09 quad 5.03496828e-09
+PASS (6.3) E[R^4 1(R>4.0)]: formula 1.52988850e+01 quad 1.52988850e+01
+PASS (6.3) E[R^4 1(R>8.0)]: formula 3.33642271e-07 quad 3.33642271e-07
+PASS (6.3) E[R^6 1(R>4.0)]: formula 3.00839306e+02 quad 3.00839306e+02
+PASS (6.3) E[R^6 1(R>8.0)]: formula 2.21344329e-05 quad 2.21344329e-05
+
+=== Part D (6.3): conditional clip-and-integrate certificate for Omega_77, toy T=8 ===
+   GL-40: k used per node: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+   GL-60: k used per node: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+   GL-40: [0.3205825592, 0.3205826436] width 8.446e-08 (tail term 7.61e-11); GL-60: [0.3205825592, 0.3205826436]; GL 40 vs 60 change: lo 7.2e-16, hi 5.6e-16
+   conditional width (k=5) at rho: 0.01:0.0e+00, 0.27:0.0e+00, 0.89:0.0e+00, 1.80:2.2e-16, 2.93:1.2e-11, 4.16:6.8e-08, 5.37:3.6e-05, 6.45:1.8e-03, 7.30:1.6e-02, 7.83:4.6e-02
+   GH(8^7)-in-rho semi-exact Omega_77 = 0.3205826000 (GL60 0.3205826000)
+   head MC (4e7 heads, antithetic): Omega_77 = 0.3205821836 +- 1.3e-06
+PASS (6.3) certificate contains head MC: [0.3205825592, 0.3205826436] vs 0.3205821836
+PASS (6.3) certificate contains GH semi-exact value: 0.3205826000
+   closure Omega0 + Omega2 = 0.3113165166 + 0.0092495067 = 0.3205660234; Omega_77 - closure = 1.658e-05 = 0.18% of theta^2 Omega2 (MC-based 0.17% +- 0.01%)
+PASS (6.3) certified interval excludes the closure value and resolves its error to <10% of itself: certified width 8.446e-08 vs closure error 1.658e-05 (ratio 0.005); certified closure error in [0.179%, 0.180%] of Omega2
+
+[893s]
+0 FAIL

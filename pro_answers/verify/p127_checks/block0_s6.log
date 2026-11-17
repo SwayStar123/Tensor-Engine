@@ -1,0 +1,35 @@
+== 6. RoPE ==
+PASS RoPE Cov(G_iu,G_iv|q) = (1/64) sum_j ||q_j||^2 cos(w_j(u-v)) vs MC 2e6 (2 omega sets x 5 pairs): max |z| 2.19
+PASS control: ignoring rotation (cov = ||q||^2/64) fires: max |z| 1411
+  MC RoPE=real: 228s
+  MC RoPE=large: 226s
+  MC RoPE=none: 118s
+  RoPE=real Omega(0, 4)(0, 4) (aaab): Laplace 0.6326357 (lo diff 5.1e-07) MC 0.6326752 se 2.5e-05 z -1.59 [8s]
+  RoPE=real Omega(1, 4)(1, 4) (abab): Laplace 0.5229376 (lo diff 6.7e-07) MC 0.5229184 se 1.1e-05 z +1.79 [1s]
+  RoPE=real Omega(2, 4)(2, 4) (abcd): Laplace 0.2724688 (lo diff 6.8e-07) MC 0.2724657 se 7.5e-06 z +0.42 [0s]
+  RoPE=real Omega(1, 2)(1, 4) (ab|abab): Laplace 0.5226159 (lo diff 7.7e-08) MC 0.5226020 se 1.1e-05 z +1.26 [3s]
+  RoPE=real Omega(1, 4)(0, 4) (abab|aaab): Laplace 0.5179527 (lo diff 7.1e-08) MC 0.5179663 se 1.8e-05 z -0.77 [27s]
+  RoPE=large Omega(0, 4)(0, 4) (aaab): Laplace 0.6352071 (lo diff 1.2e-06) MC 0.6352339 se 2.3e-05 z -1.17 [6s]
+  RoPE=large Omega(1, 4)(1, 4) (abab): Laplace 0.5132962 (lo diff 1.7e-06) MC 0.5132929 se 6.8e-06 z +0.48 [1s]
+  RoPE=large Omega(2, 4)(2, 4) (abcd): Laplace 0.2724688 (lo diff 6.8e-07) MC 0.2724757 se 7.5e-06 z -0.92 [0s]
+  RoPE=large Omega(1, 2)(1, 4) (ab|abab): Laplace 0.5122609 (lo diff 1.1e-07) MC 0.5122548 se 8.0e-06 z +0.77 [3s]
+  RoPE=large Omega(1, 4)(0, 4) (abab|aaab): Laplace 0.5096479 (lo diff 1.2e-07) MC 0.5096533 se 1.4e-05 z -0.40 [26s]
+PASS RoPE Laplace (4 plane norms, per-token Laplace factor) vs MC 1e7: Omega_tt aaab/abab/abcd, cross-row abab(2,4), cross-batch abab|aaab (4,4); real and large omega: max |z| 1.79 over 10
+  control no-RoPE Laplace vs RoPE(real) MC, aaab: z = -34.4
+  control no-RoPE MC vs RoPE(real) MC, abab (2,4): z = +284.0
+  control no-RoPE Laplace vs RoPE(large) MC, aaab: z = -148.9
+  control no-RoPE MC vs RoPE(large) MC, abab (2,4): z = +1025.2
+PASS controls: ignoring RoPE on repeated-token rows fires: -34, +284, -149, +1025
+PASS all-distinct tokens: RoPE drops out (no-RoPE Laplace Omega_44 & Wishart Omega_34 of abcd vs RoPE MC): z = +0.42, -0.92, -1.49, -0.79, -0.86 (Omega_44 0.272469, Omega_34 0.250042)
+  Jacobian rank ('real', 'two distinct q, many offsets'): 12
+  Jacobian rank ('real', 'one row, many offsets'): 4
+  Jacobian rank ('real', 'one row aaab (offsets 0..3)'): 3
+  Jacobian rank ('real', 'no RoPE two q'): 3
+  Jacobian rank ('large', 'two distinct q, many offsets'): 12
+  Jacobian rank ('large', 'one row, many offsets'): 4
+  Jacobian rank ('large', 'one row aaab (offsets 0..3)'): 3
+  Jacobian rank ('large', 'no RoPE two q'): 3
+PASS dimension table: generic outer dims 4 (one row) / 12 (two distinct q) with RoPE, 3 without: {('real', 'two distinct q, many offsets'): 12, ('real', 'one row, many offsets'): 4, ('real', 'one row aaab (offsets 0..3)'): 3, ('real', 'no RoPE two q'): 3, ('large', 'two distinct q, many offsets'): 12, ('large', 'one row, many offsets'): 4, ('large', 'one row aaab (offsets 0..3)'): 3, ('large', 'no RoPE two q'): 3}
+PASS plane-wise (2 radii + signed relative angle) sufficient: common plane rotations invariant; reflection (sign of angle) changes integrand: rotation change 1.8e-15, reflection change 3.93
+PASS key-factor rank with RoPE <= 8 and = 8 for 12 occurrences (one row / two rows): [np.int64(8), np.int64(8), np.int64(8), np.int64(8)]
+0 FAIL

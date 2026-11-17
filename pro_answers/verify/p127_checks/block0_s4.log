@@ -1,0 +1,42 @@
+== 4. Gamma-Laplace vs MC ==
+  MC abcab|abd: 1.2e+07 samples, 118s
+  Omega(0, 5)(0, 5): Laplace 0.3835573557 (lo-nodes diff 5.2e-07) MC 0.3835412 se 1.2e-05 z +1.40 [0.1s]
+  Omega(1, 3)(1, 3): Laplace 0.3590980579 (lo-nodes diff 5.3e-07) MC 0.3590885 se 8.7e-06 z +1.09 [0.0s]
+  Omega(0, 4)(0, 5): Laplace 0.3488712762 (lo-nodes diff 5.9e-08) MC 0.3488784 se 1.0e-05 z -0.71 [27.4s]
+  Omega(0, 5)(1, 2): Laplace 0.4200584334 (lo-nodes diff 5.6e-08) MC 0.4200384 se 1.5e-05 z +1.37 [0.1s]
+  Omega(0, 5)(1, 3): Laplace 0.2653953981 (lo-nodes diff 5.1e-08) MC 0.2653903 se 1.4e-05 z +0.38 [20.3s]
+  Omega(0, 1)(0, 4): Laplace 0.4928595067 (lo-nodes diff 4.7e-08) MC 0.4928640 se 3.0e-05 z -0.15 [0.1s]
+  Omega(0, 3)(1, 3): Laplace 0.2222364553 (lo-nodes diff 4.7e-08) MC 0.2222192 se 1.3e-05 z +1.29 [21.1s]
+  E[p(0, 5)1*p(0, 5)4*p(0, 5)2*p(0, 5)3]: Laplace 1.428587e-03 MC 1.428612e-03 se 1.0e-07 z -0.24
+  E[p(0, 5)1*p(0, 5)2*p(1, 3)1*p(1, 3)3]: Laplace 4.026171e-03 MC 4.026026e-03 se 3.8e-07 z +0.38
+  E[p(0, 5)1*p(0, 5)5*p(1, 2)2*p(1, 2)2]: Laplace 9.884978e-03 MC 9.885423e-03 se 1.3e-06 z -0.35
+  E[p(0, 4)1*p(0, 4)3*p(0, 5)2*p(0, 5)5]: Laplace 2.521147e-03 MC 2.521105e-03 se 4.1e-07 z +0.10
+  MC abcab|aaab: 1.2e+07 samples, 146s
+  Omega(1, 4)(1, 4): Laplace 0.6318199965 (lo-nodes diff 3.8e-07) MC 0.6318438 se 2.3e-05 z -1.03 [0.0s]
+  Omega(0, 5)(1, 4): Laplace 0.4153048957 (lo-nodes diff 4.6e-08) MC 0.4153204 se 1.8e-05 z -0.86 [0.1s]
+  Omega(0, 3)(1, 4): Laplace 0.3333333260 (lo-nodes diff 3.1e-08) MC 0.3333414 se 1.8e-05 z -0.45 [17.8s]
+  Omega(0, 4)(1, 4): Laplace 0.4304946917 (lo-nodes diff 2.9e-08) MC 0.4305018 se 2.0e-05 z -0.35 [18.3s]
+  E[p(1, 4)1*p(1, 4)1*p(1, 4)4*p(1, 4)4]: Laplace 3.944787e-03 MC 3.944353e-03 se 4.5e-07 z +0.95
+  E[p(0, 5)2*p(0, 5)4*p(1, 4)3*p(1, 4)4]: Laplace 2.318094e-03 MC 2.317981e-03 se 1.9e-07 z +0.60
+  E[p(0, 3)1*p(0, 3)3*p(1, 4)1*p(1, 4)4]: Laplace 6.554954e-03 MC 6.554139e-03 se 6.7e-07 z +1.22
+PASS (8.1)-(8.3) Laplace vs MC (18 quantities: Omega_ii, Omega_ij same/distinct q, cross-batch, 7 degree-4 monomials): max |z| 1.40, mean |z| 0.72
+FAIL quadrature node-refinement differences < se/4: max |hi-lo|/se 0.257
+  theta=3 Omega(0, 5)(0, 5): Laplace 0.4995874 (lo diff 1.5e-08) MC 0.4994465 se 6.9e-05 z +2.03
+  theta=3 Omega(0, 5)(1, 3): Laplace 0.2584814 (lo diff 7.4e-08) MC 0.2584845 se 7.1e-05 z -0.04
+  theta=3 Omega(0, 4)(0, 5): Laplace 0.3447415 (lo diff 9.9e-08) MC 0.3447210 se 6.4e-05 z +0.32
+  theta=3 Omega(0, 3)(1, 3): Laplace 0.2225603 (lo diff 6.3e-08) MC 0.2224753 se 6.8e-05 z +1.24
+  theta=3 cross monomial: Laplace 2.403078e-03 MC 2.401418e-03 se 1.1e-06 z +1.49
+PASS theta=3 Laplace (incl. Wishart distinct-q) vs MC 4e6: z = +2.03, -0.04, +0.32, +1.24, +1.49
+  control drop lam^{r-1}/Gamma(r) (Omega_55): z = +2442.4
+  control drop lam^{r-1}/Gamma(r) (r=4 monomial): z = +4831.4
+  control repeats as independent keys (Omega_55): z = -679.2
+  control tensorised rows Omega(0, 5)(1, 3): z = -0.4
+  control tensorised rows Omega(0, 5)(1, 2): z = -1501.5
+  control tensorised rows Omega(0, 4)(0, 5): z = -5.2
+  control tensorised rows (cross-row monomial, distinct q): z = -0.8
+  control theta=3 tensorised rows Omega(0, 5)(1, 3): z = -3.9
+  control theta=3 tensorised rows Omega(0, 4)(0, 5): z = -18.7
+  control theta=3 tensorised rows Omega(0, 3)(1, 3): z = -3.7
+  control theta=3 tensorised rows (cross monomial): z = -4.0
+PASS controls fire (|z|>4): drop lam^{r-1}/Gamma(r) (Omega_55), drop lam^{r-1}/Gamma(r) (r=4 monomial), repeats as independent keys (Omega_55), tensorised rows Omega(0, 5)(1, 2), tensorised rows Omega(0, 4)(0, 5), theta=3 tensorised rows Omega(0, 4)(0, 5), theta=3 tensorised rows (cross monomial): not fired: tensorised rows Omega(0, 5)(1, 3), tensorised rows (cross-row monomial, distinct q), theta=3 tensorised rows Omega(0, 5)(1, 3), theta=3 tensorised rows Omega(0, 3)(1, 3)
+1 FAIL: quadrature node-refinement differences < se/4

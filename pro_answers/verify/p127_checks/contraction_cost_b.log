@@ -1,0 +1,32 @@
+== b. block-0 DP (7.2): counts and runtime ==
+  T=32: all-distinct count B*sum_t t*sum_k (k+1)(k+2)/2 = 1.7741e+05 (quoted 1.77e+05); with marked chain x3 = 5.322e+05
+PASS quoted 1.77e+05 multiply-adds (n=6,B=4,T=32) = unmarked all-prefix count, D_tok=t: 1.7741e+05
+  T=256: all-distinct count B*sum_t t*sum_k (k+1)(k+2)/2 = 1.1053e+07 (quoted 1.11e+07); with marked chain x3 = 3.316e+07
+PASS quoted 1.11e+07 multiply-adds (n=6,B=4,T=256) = unmarked all-prefix count, D_tok=t: 1.1053e+07
+PASS timed DP implementations reproduce gf_forward: max rel 4.4e-16
+  runtime (B=4, Zipf(1.1) V=5000 and all-distinct sequences; one query point):
+    zipf     T= 32 n=2: unmarked mult-adds 1.660e+04, total 4.980e+04; loop   0.08s, vectorised   0.00s
+    zipf     T= 32 n=4: unmarked mult-adds 5.810e+04, total 1.743e+05; loop   0.20s, vectorised   0.02s
+    zipf     T= 32 n=6: unmarked mult-adds 1.394e+05, total 4.183e+05; loop   0.29s, vectorised   0.04s
+    zipf     T= 32 n=8: unmarked mult-adds 2.739e+05, total 8.217e+05; loop   0.32s, vectorised   0.05s
+    zipf     T= 64 n=2: unmarked mult-adds 5.850e+04, total 1.755e+05; loop   0.48s, vectorised   0.03s
+    zipf     T= 64 n=4: unmarked mult-adds 2.048e+05, total 6.142e+05; loop   0.70s, vectorised   0.05s
+    zipf     T= 64 n=6: unmarked mult-adds 4.914e+05, total 1.474e+06; loop   0.93s, vectorised   0.15s
+    zipf     T= 64 n=8: unmarked mult-adds 9.652e+05, total 2.896e+06; loop   1.03s, vectorised   0.24s
+    zipf     T=128 n=2: unmarked mult-adds 2.301e+05, total 6.902e+05; loop   1.56s, vectorised   0.07s
+    zipf     T=128 n=4: unmarked mult-adds 8.053e+05, total 2.416e+06; loop   3.31s, vectorised   0.09s
+    zipf     T=128 n=6: unmarked mult-adds 1.933e+06, total 5.798e+06; loop   4.39s, vectorised   0.29s
+    zipf     T=128 n=8: unmarked mult-adds 3.796e+06, total 1.139e+07; loop   5.44s, vectorised   0.49s
+    zipf     T=256 n=2: unmarked mult-adds 7.268e+05, total 2.180e+06; loop   5.22s, vectorised   0.23s
+    zipf     T=256 n=4: unmarked mult-adds 2.544e+06, total 7.632e+06; loop   8.43s, vectorised   0.61s
+    zipf     T=256 n=6: unmarked mult-adds 6.105e+06, total 1.832e+07; loop  12.91s, vectorised   1.35s
+    zipf     T=256 n=8: unmarked mult-adds 1.199e+07, total 3.598e+07; loop  16.33s, vectorised   0.00s
+    distinct T= 32 n=6: unmarked mult-adds 1.774e+05, total 5.322e+05; loop   0.48s, vectorised   0.03s
+    distinct T= 64 n=6: unmarked mult-adds 6.989e+05, total 2.097e+06; loop   1.40s, vectorised   0.14s
+    distinct T=128 n=6: unmarked mult-adds 2.774e+06, total 8.322e+06; loop   5.98s, vectorised   0.28s
+    distinct T=256 n=6: unmarked mult-adds 1.105e+07, total 3.316e+07; loop  21.13s, vectorised   1.10s
+  zipf n=6: log-log slope in T: ops 1.83, loop time 1.86
+  distinct n=6: log-log slope in T: ops 1.99, loop time 1.84
+  zipf T=128: ops vs n slope (log(n+1)) 2.55 (O(n^3) claim)
+  bivariate (one T=32 Zipf pair, all k1,k2<=6, one marked numerator): D_tok=41, mult-adds <= 8.04e+05, time 0.18s
+0 FAIL

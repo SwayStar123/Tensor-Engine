@@ -1,0 +1,27 @@
+=== Taylor-coefficient extraction check ===
+PASS c_2 equals the finite-difference second derivative / 2: 2.4e-07
+PASS degree-4 Taylor polynomial at theta = 0.1 matches softmax to O(theta^5): 2.2e-06
+
+=== cross-row remainder from same-row quantities (MC estimates of each ingredient) ===
+PASS T=8: pathwise degree-2 coefficients reproduce the closed-form closure (67): max |MC - (67)| 4.84e-05, se 4.7e-05
+   T=8 (N=200000 antithetic, 135s): max|theta^2-closure error| 1.103e-03; max|theta^4-closure error| 1.755e-04 (max se 4.2e-06, 23/28 cross entries resolved)
+      same-row n(P4-a) max 1.206e-02, n(E5) max 1.964e-06; Cauchy-Schwarz cross bound: max 2.798e-04, median 2.307e-04; Frobenius 1.685e-03 vs ||Omega||_F 3.372 and ||theta^2-closure error||_F 1.440e-03
+PASS T=8: bound covers the degree-4 closure error on all cross entries: max |rem4|/bound 1.242
+      INFO T=8: bound/||Omega||_F = 5.00e-04; bound / theta^2-closure error = 1.170
+PASS T=32: pathwise degree-2 coefficients reproduce the closed-form closure (67): max |MC - (67)| 3.67e-04, se 3.3e-04
+   T=32 (N=4000 antithetic, 264s): max|theta^2-closure error| 1.067e-03; max|theta^4-closure error| 1.477e-04 (max se 1.6e-05, 114/496 cross entries resolved)
+      same-row n(P4-a) max 1.196e-02, n(E5) max 1.290e-06; Cauchy-Schwarz cross bound: max 3.314e-04, median 1.245e-04; Frobenius 4.522e-03 vs ||Omega||_F 5.736 and ||theta^2-closure error||_F 1.640e-03
+PASS T=32: bound covers the degree-4 closure error on all cross entries: max |rem4|/bound 1.271
+      INFO T=32: bound/||Omega||_F = 7.88e-04; bound / theta^2-closure error = 2.758
+PASS T=64: pathwise degree-2 coefficients reproduce the closed-form closure (67): max |MC - (67)| 9.75e-04, se 1.3e-03
+   T=64 (N=300 antithetic, 279s): max|theta^2-closure error| 1.148e-03; max|theta^4-closure error| 1.915e-04 (max se 8.9e-05, 3/2016 cross entries resolved)
+      same-row n(P4-a) max 1.260e-02, n(E5) max 1.535e-05; Cauchy-Schwarz cross bound: max 8.368e-04, median 6.804e-05; Frobenius 8.239e-03 vs ||Omega||_F 6.856 and ||theta^2-closure error||_F 2.197e-03
+PASS T=64: bound covers the degree-4 closure error on all cross entries: max |rem4|/bound 1.428
+      INFO T=64: bound/||Omega||_F = 1.20e-03; bound / theta^2-closure error = 3.749
+PASS T=128: pathwise degree-2 coefficients reproduce the closed-form closure (67): max |MC - (67)| 3.86e-03, se 4.5e-03
+   T=128 (N=60 antithetic, 1032s): max|theta^2-closure error| 2.441e-03; max|theta^4-closure error| 6.997e-04 (max se 5.5e-04, 0/8128 cross entries resolved)
+      same-row n(P4-a) max 1.386e-02, n(E5) max 1.171e-05; Cauchy-Schwarz cross bound: max 5.947e-04, median 3.800e-05; Frobenius 8.645e-03 vs ||Omega||_F 7.900 and ||theta^2-closure error||_F 3.725e-03
+PASS T=128: bound covers the degree-4 closure error on all cross entries: max |rem4|/bound 1.054
+      INFO T=128: bound/||Omega||_F = 1.09e-03; bound / theta^2-closure error = 2.321
+0 FAIL
+[1710s]

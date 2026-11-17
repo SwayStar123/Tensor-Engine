@@ -1,0 +1,61 @@
+=== Part 1: (9.4) RMSNorm derivative bounds on the feasible PSD tube ===
+PASS (9.4) |D^1 N_ij[E..]| <= 2/(1-r)^1 (60 random feasible points, extreme +-1 c-directions, mixed): max ratio to bound 0.8534
+PASS (9.4) |D^2 N_ij[E..]| <= 4/(1-r)^2 (60 random feasible points, extreme +-1 c-directions, mixed): max ratio to bound 0.5879
+PASS (9.4) |D^3 N_ij[E..]| <= 12/(1-r)^3 (60 random feasible points, extreme +-1 c-directions, mixed): max ratio to bound 0.3922
+PASS (9.4) control: the bound 1/(1-r) (dropping the diagonal term) is violated: fired: True
+[1s]
+
+=== Part 2: conditional floor enclosure of Omega_theta at the closure centres (T = 8) vs MC truth ===
+PASS block 0: MC truth inside the certified enclosure (all 36 entries, 4 se): max (outside distance / se) 0.04; max width 1.89e-04; Frobenius width 6.78e-04; max se 7.1e-06
+   block 0: delta_l (certified alpha^2 ||Omega - closure||_F) 4.378e-04 vs actual 3.621e-04 (1.21x); P126 (68) gave 3.9e-1..2.0e-1; time same-row 0.8s, cross-row 158.1s [165s]
+PASS block 0: certified delta_l separates (delta_l < 3x actual closure error): 4.378e-04 vs 3.621e-04
+PASS block 1: MC truth inside the certified enclosure (all 36 entries, 4 se): max (outside distance / se) 0.03; max width 1.13e-04; Frobenius width 4.09e-04; max se 5.2e-06
+   block 1: delta_l (certified alpha^2 ||Omega - closure||_F) 3.100e-04 vs actual 2.636e-04 (1.18x); P126 (68) gave 3.9e-1..2.0e-1; time same-row 0.7s, cross-row 158.0s [328s]
+PASS block 1: certified delta_l separates (delta_l < 3x actual closure error): 3.100e-04 vs 2.636e-04
+PASS block 2: MC truth inside the certified enclosure (all 36 entries, 4 se): max (outside distance / se) 0.01; max width 7.25e-05; Frobenius width 2.70e-04; max se 3.6e-06
+   block 2: delta_l (certified alpha^2 ||Omega - closure||_F) 2.311e-04 vs actual 1.974e-04 (1.17x); P126 (68) gave 3.9e-1..2.0e-1; time same-row 0.5s, cross-row 141.9s [477s]
+PASS block 2: certified delta_l separates (delta_l < 3x actual closure error): 2.311e-04 vs 1.974e-04
+PASS block 3: MC truth inside the certified enclosure (all 36 entries, 4 se): max (outside distance / se) 0.05; max width 4.93e-05; Frobenius width 1.89e-04; max se 2.9e-06
+   block 3: delta_l (certified alpha^2 ||Omega - closure||_F) 1.788e-04 vs actual 1.548e-04 (1.16x); P126 (68) gave 3.9e-1..2.0e-1; time same-row 0.6s, cross-row 153.6s [636s]
+PASS block 3: certified delta_l separates (delta_l < 3x actual closure error): 1.788e-04 vs 1.548e-04
+PASS outer quadrature converged (chi 40->60, Wishart 12x8x12 -> 16x10x16, U 8->12): max change < 1e-6: lo 3.58e-07, hi 3.82e-07  (NOT a validated quadrature error bound)
+[921s]
+
+=== Part 3: tube (9.1) with the computed local constants ===
+   per block: a_l = ||D F_closure(c_l)||_F->F, H_l (est. sup over 1e-2 ball), ||D(F - F_closure)E|| (CRN est., 3 dirs):
+      l=0: a 1.3016, H 0.071, D(F-Fcl) 3.06e-04, delta 4.378e-04
+      l=1: a 1.2587, H 0.046, D(F-Fcl) 2.10e-04, delta 3.100e-04
+      l=2: a 1.2271, H 0.037, D(F-Fcl) 7.51e-05, delta 2.311e-04
+      l=3: a 1.2027, H 0.033, D(F-Fcl) 8.90e-05, delta 1.788e-04
+PASS (9.1) radius r_L encloses the MC-true deviation ||C_L - c_L||_F: r_L 1.729e-03 vs actual 8.789e-04 (1.97x); ||C_L||_F 6.887 -> certified 0.0251% (P126 (80): 24.7%)
+   radii r_l: 0.000e+00, 4.378e-04, 8.614e-04, 1.288e-03, 1.729e-03
+   quadratic term share at the last block: 1.57e-05 (negligible: tube is linear at this scale)
+   control 'r_L = sum delta_l' (no amplification): 1.158e-03 vs actual 8.789e-04
+[955s]
+
+=== Part 4: kappa interval (10.3)-(10.5), toy readout group ===
+PASS (10.3) interval contains kappa(C_true): kappa_centre 1.506850, interval [1.503862, 1.509842] (rel half-width 1.98e-03), kappa(C_true) 1.506993
+PASS (10.4) equals the corner formula's half-width up to second order: (10.4) 2.992e-03 vs corners 2.990e-03
+PASS (10.5) direct B - kappa0 A route is no wider than (10.4): (10.5) 1.012e-03 vs (10.4) 2.992e-03 (ratio 0.338); true |kappa - kappa0| 1.432e-04
+[955s]
+
+=== Part 5: adjoint recursion (9.8), exact surrogate: F = closure map (theta=1), centre map = closure with Omega_2 x 0.97 ===
+   l=3: eta 3.639e-05, a^P 1.203, beta(r) 4.356e-05, bound e_l 2.031e-04, actual 1.036e-04 (1.96x)
+   l=2: eta 4.362e-05, a^P 1.227, beta(r) 3.711e-05, bound e_l 3.159e-04, actual 9.730e-05 (3.25x)
+   l=1: eta 5.369e-05, a^P 1.259, beta(r) 2.398e-05, bound e_l 4.673e-04, actual 1.076e-04 (4.34x)
+   l=0: eta 6.904e-05, a^P 1.302, beta(r) 0.000e+00, bound e_l 6.773e-04, actual 1.453e-04 (4.66x)
+PASS (9.8) adjoint radii enclose the actual adjoint deviation (surrogate): max actual/bound 0.510
+FAIL (9.8) control: without eta_l the recursion under-covers: under-covers: False
+[955s]
+
+=== Part 6: enclosure cost vs T (one same-row node, one cross-row Gram node; n_same = 6, n_cross = 4) ===
+   T=8: same-row states 24301, 4.7 ms/node (build 0.02s); cross-row states 138010, 40.1 ms/node (build 0.18s)
+   T=10: same-row states 92367, 22.4 ms/node (build 0.17s); cross-row states 458228, 78.0 ms/node (build 0.83s)
+   T=12: same-row states 293917, 58.3 ms/node (build 0.52s); cross-row states 1242697, 203.8 ms/node (build 2.37s)
+   T=14: same-row states 817175, 170.7 ms/node (build 1.80s); cross-row states 2919805, 563.3 ms/node (build 7.54s)
+   measured cost per state-evaluation: same-row 204 ns, cross-row 182 ns (incl. U loop)
+   toy (B=1, T=8, M=8, 4 attention blocks): forward enclosure, exact-moment floor (n_same 6, n_cross 4), one CPU core: same-row 3.56e-01s, cross-row 1.40e+02s per block; all blocks 5.63e+02s = 1.79e-05 core-years
+   tiny (B=4, T=32, M=128, 4 attention blocks): forward enclosure, exact-moment floor (n_same 6, n_cross 4), one CPU core: same-row 4.80e+04s, cross-row 5.04e+07s per block; all blocks 2.02e+08s = 6.40e+00 core-years
+   demo (B=2, T=256, M=512, 3 attention blocks): forward enclosure, exact-moment floor (n_same 6, n_cross 4), one CPU core: same-row 6.71e+12s, cross-row 1.37e+14s per block; all blocks 4.32e+14s = 1.37e+07 core-years
+1 FAIL: (9.8) control: without eta_l the recursion under-covers
+[973s]

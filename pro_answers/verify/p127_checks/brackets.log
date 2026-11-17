@@ -1,0 +1,168 @@
+=== Part 1 (5.1, 5.4): Gauss lower / Gauss-Radau upper brackets of E[X/Z^2 | rho] ===
+PASS T=3 rho2=4: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.555845393248 (tol 2.0e-15); widths 3.63e-04 5.44e-07 1.68e-09 9.09e-12 7.71e-14; ratios 0.001 0.003 0.005 0.008
+PASS T=3 rho2=8: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.561823726555 (tol 2.0e-15); widths 1.60e-03 1.04e-05 1.42e-07 3.36e-09 1.22e-10; ratios 0.006 0.014 0.024 0.036
+PASS T=3: occupancy (7.1) M_0..M_2 == direct multi-index sum: max rel diff 3.25e-17 (direct uses float Sigma)
+PASS T=3 rho2=16: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.573061275207 (tol 2.0e-15); widths 7.66e-03 2.25e-04 1.35e-05 1.31e-06 1.82e-07; ratios 0.029 0.060 0.097 0.139
+PASS T=3 rho2=32: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.593043458238 (tol 2.0e-15); widths 4.22e-02 5.42e-03 1.21e-03 3.91e-04 1.64e-04; ratios 0.129 0.224 0.323 0.420
+PASS T=3 rho2=64: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.625458483936 (tol 2.0e-15); widths 2.62e-01 1.11e-01 6.58e-02 4.79e-02 3.93e-02; ratios 0.422 0.595 0.727 0.821
+   [T=3 done, 1s]
+PASS T=4 rho2=4: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.477360393927 (tol 2.0e-15); widths 2.89e-04 3.53e-07 8.69e-10 3.80e-12 2.66e-14; ratios 0.001 0.002 0.004 0.007
+PASS T=4 rho2=8: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.483056078204 (tol 2.0e-15); widths 1.27e-03 6.86e-06 7.88e-08 1.65e-09 5.54e-11; ratios 0.005 0.011 0.021 0.034
+PASS T=4: occupancy (7.1) M_0..M_2 == direct multi-index sum: max rel diff 2.29e-17 (direct uses float Sigma)
+PASS T=4 rho2=16: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.494001950028 (tol 2.0e-15); widths 6.13e-03 1.59e-04 9.02e-06 8.88e-07 1.31e-07; ratios 0.026 0.057 0.099 0.148
+PASS T=4 rho2=32: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.514160916976 (tol 2.0e-15); widths 3.52e-02 4.56e-03 1.11e-03 4.03e-04 1.92e-04; ratios 0.129 0.244 0.363 0.477
+PASS T=4 rho2=64: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.548446333237 (tol 4.4e-15); widths 2.51e-01 1.18e-01 7.85e-02 6.26e-02 5.52e-02; ratios 0.470 0.665 0.797 0.881
+   [T=4 done, 3s]
+   [control near-miss] T=5 rho2=4 k=5: truth-G 1.04e-14, R-truth 1.17e-15, tol 2.0e-15
+PASS T=5 rho2=4: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.421687561440 (tol 2.0e-15); widths 2.38e-04 2.53e-07 5.30e-10 1.96e-12 1.16e-14; ratios 0.001 0.002 0.004 0.006
+PASS T=5 rho2=8: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.427066628701 (tol 2.0e-15); widths 1.04e-03 4.92e-06 4.88e-08 8.97e-10 2.73e-11; ratios 0.005 0.010 0.018 0.030
+PASS T=5: occupancy (7.1) M_0..M_2 == direct multi-index sum: max rel diff 5.88e-17 (direct uses float Sigma)
+PASS T=5 rho2=16: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.437554384527 (tol 2.0e-15); widths 5.05e-03 1.17e-04 6.12e-06 5.87e-07 8.76e-08; ratios 0.023 0.052 0.096 0.149
+PASS T=5 rho2=32: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.457342089969 (tol 2.3e-14); widths 2.98e-02 3.73e-03 9.41e-04 3.63e-04 1.86e-04; ratios 0.125 0.252 0.386 0.511
+PASS T=5 rho2=64: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.492176031522 (tol 9.1e-11); widths 2.35e-01 1.17e-01 8.22e-02 6.87e-02 6.26e-02; ratios 0.497 0.705 0.836 0.911
+   [T=5 done, 8s]
+   [control near-miss] T=6 rho2=4 k=5: truth-G 5.33e-15, R-truth 7.22e-16, tol 2.0e-15
+PASS T=6 rho2=4: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.378913133368 (tol 2.0e-15); widths 2.01e-04 1.93e-07 3.59e-10 1.17e-12 6.04e-15; ratios 0.001 0.002 0.003 0.005
+PASS T=6 rho2=8: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.384009376556 (tol 2.0e-15); widths 8.82e-04 3.75e-06 3.30e-08 5.37e-10 1.47e-11; ratios 0.004 0.009 0.016 0.027
+PASS T=6 rho2=16: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.394046574893 (tol 1.1e-13); widths 4.28e-03 8.98e-05 4.31e-06 3.94e-07 5.79e-08; ratios 0.021 0.048 0.091 0.147
+PASS T=6 rho2=32: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.413321888404 (tol 1.2e-10); widths 2.56e-02 3.06e-03 7.78e-04 3.11e-04 1.66e-04; ratios 0.120 0.254 0.399 0.533
+PASS T=6 rho2=64: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.448164764094 (tol 3.6e-08); widths 2.17e-01 1.11e-01 8.12e-02 6.98e-02 6.48e-02; ratios 0.512 0.731 0.860 0.928
+   [T=6 done, 17s]
+PASS T=7 rho2=4: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.344488733801 (tol 2.0e-15); widths 1.73e-04 1.53e-07 2.61e-10 7.66e-13 3.54e-15; ratios 0.001 0.002 0.003 0.005
+PASS T=7 rho2=8: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.349340065587 (tol 3.0e-13); widths 7.59e-04 2.97e-06 2.37e-08 3.46e-10 8.50e-12; ratios 0.004 0.008 0.015 0.025
+PASS T=7 rho2=16: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.358966143321 (tol 9.4e-11); widths 3.69e-03 7.12e-05 3.13e-06 2.69e-07 3.85e-08; ratios 0.019 0.044 0.086 0.143
+PASS T=7 rho2=32: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.377703380996 (tol 1.7e-08); widths 2.23e-02 2.53e-03 6.37e-04 2.59e-04 1.42e-04; ratios 0.114 0.252 0.406 0.547
+PASS T=7 rho2=64: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.412298517257 (tol 1.3e-06); widths 1.99e-01 1.04e-01 7.78e-02 6.80e-02 6.39e-02; ratios 0.521 0.749 0.875 0.939
+   [T=7 done, 42s]
+PASS T=8 rho2=4: GH truth vs MC 1e7 (antithetic): GH 0.3159480887 (n=9, |n-diff| 3.4e-15), MC 0.3159486433 +- 9.6e-07
+PASS T=8 rho2=4: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.315948088707 (tol 1.4e-14); widths 1.51e-04 1.25e-07 1.98e-10 5.34e-13 2.25e-15; ratios 0.001 0.002 0.003 0.004
+PASS T=8 rho2=8: GH truth vs MC 1e7 (antithetic): GH 0.3205859974 (n=9, |n-diff| 8.2e-13), MC 0.3205855926 +- 1.9e-06
+PASS T=8 rho2=8: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.320585997371 (tol 3.3e-12); widths 6.63e-04 2.42e-06 1.77e-08 2.36e-10 5.24e-12; ratios 0.004 0.007 0.013 0.022
+PASS T=8 rho2=16: GH truth vs MC 1e7 (antithetic): GH 0.3298410799 (n=9, |n-diff| 1.5e-10), MC 0.3298391200 +- 3.7e-06
+PASS T=8 rho2=16: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.329841079870 (tol 6.1e-10); widths 3.23e-03 5.78e-05 2.34e-06 1.88e-07 2.58e-08; ratios 0.018 0.041 0.080 0.137
+PASS T=8 rho2=32: GH truth vs MC 1e7 (antithetic): GH 0.3480499317 (n=9, |n-diff| 1.9e-08), MC 0.3480508869 +- 7.2e-06
+PASS T=8 rho2=32: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.348049931719 (tol 2.9e-05); widths 1.97e-02 2.11e-03 5.21e-04 2.13e-04 1.18e-04; ratios 0.107 0.247 0.408 0.555
+PASS T=8 rho2=64: GH truth vs MC 1e7 (antithetic): GH 0.3822615146 (n=9, |n-diff| 1.1e-06), MC 0.3822349413 +- 1.3e-05
+PASS T=8 rho2=64: G_k <= truth <= R_(k+1), k=1..5, and monotone (5.4): truth 0.382261514637 (tol 5.3e-05); widths 1.83e-01 9.62e-02 7.31e-02 6.47e-02 6.12e-02; ratios 0.524 0.760 0.885 0.946
+   [T=8 done, 138s]
+PASS control: Gauss as UPPER bound is violated (truth > G + tol) in >= 95% of cases with width > 3 tol: 147/147
+PASS control: Radau as LOWER bound is violated (truth < R - tol) in >= 95% of cases with width > 3 tol: 145/147
+   control: fixed node at interior point m=M1/M0: upper bound broken in 0/108 real-node cases
+PASS control: fixed node inside the support (m = M1/M0): interpolant drops below z^-2 on (1, m) (pointwise certificate lost) in every case: pointwise violation in 108/108; integrated value nonetheless stayed >= truth in 108/108 (not a failing control)
+   control: fixed node at 0 (T=8, rho2=32, k=3): node-0 weight 0.000154278 > 0 times f(0)=1/0^2=inf -> rule = +inf (trivially valid upper bound, not a failing control); without the node-0 term it is 0.3465415071 vs truth 0.3480499317
+   fixed node at 0.5 (outside support): 0.349386197079 >= truth 0.3480499317 (valid, looser than node 1: 0.348295166854)
+--- width table (T=8): k ->   1        2        3        4        5
+   rho2=  4 (v~0.055): 1.51e-04 1.25e-07 1.98e-10 5.34e-13 2.25e-15   rel width k=5 7.13e-15
+   rho2=  8 (v~0.109): 6.63e-04 2.42e-06 1.77e-08 2.36e-10 5.24e-12   rel width k=5 1.63e-11
+   rho2= 16 (v~0.219): 3.23e-03 5.78e-05 2.34e-06 1.88e-07 2.58e-08   rel width k=5 7.83e-08
+   rho2= 32 (v~0.438): 1.97e-02 2.11e-03 5.21e-04 2.13e-04 1.18e-04   rel width k=5 3.39e-04
+   rho2= 64 (v~0.875): 1.83e-01 9.62e-02 7.31e-02 6.47e-02 6.12e-02   rel width k=5 1.60e-01
+--- width table (T=3) for comparison
+   rho2=  4: 3.63e-04 5.44e-07 1.68e-09 9.09e-12 7.71e-14
+   rho2=  8: 1.60e-03 1.04e-05 1.42e-07 3.36e-09 1.22e-10
+   rho2= 16: 7.66e-03 2.25e-04 1.35e-05 1.31e-06 1.82e-07
+   rho2= 32: 4.22e-02 5.42e-03 1.21e-03 3.91e-04 1.64e-04
+   rho2= 64: 2.62e-01 1.11e-01 6.58e-02 4.79e-02 3.93e-02
+
+=== Part 2 (5.2): Gauss-Radau interval inside the Jensen-floor interval at n = 2k ===
+   T=3 rho2=  4 m=M1/M0: floor width / GR width, k=1..5: 1.02 2.46 8.75 34.2 146
+   T=3 rho2=  4 m=E Z  : floor width / GR width, k=1..5: 1.02 2.55 9.09 35.6 152
+   T=3 rho2=  4 m=m=1  : floor width / GR width, k=1..5: 2.09 6.64 23.6 90.8 382
+   T=3 rho2=  8 m=M1/M0: floor width / GR width, k=1..5: 1.04 2.74 11.2 55.2 324
+   T=3 rho2=  8 m=E Z  : floor width / GR width, k=1..5: 1.05 2.95 12.1 59.7 350
+   T=3 rho2=  8 m=m=1  : floor width / GR width, k=1..5: 2.2 7.61 31.2 152 892
+   T=3 rho2= 16 m=M1/M0: floor width / GR width, k=1..5: 1.09 3.55 21.4 186 2.27e+03
+   T=3 rho2= 16 m=E Z  : floor width / GR width, k=1..5: 1.15 4.16 25.3 221 2.73e+03
+   T=3 rho2= 16 m=m=1  : floor width / GR width, k=1..5: 2.48 10.7 66.3 599 7.75e+03
+   T=3 rho2= 32 m=M1/M0: floor width / GR width, k=1..5: 1.23 7.01 108 3.36e+03 2.1e+05
+   T=3 rho2= 32 m=E Z  : floor width / GR width, k=1..5: 1.47 10.1 163 5.37e+03 3.57e+05
+   T=3 rho2= 32 m=m=1  : floor width / GR width, k=1..5: 3.37 27.6 499 1.9e+04 1.49e+06
+   T=3 rho2= 64 m=M1/M0: floor width / GR width, k=1..5: 1.68 35.2 4.11e+03 2.26e+06 6.34e+09
+   T=3 rho2= 64 m=E Z  : floor width / GR width, k=1..5: 3.13 102 1.6e+04 1.21e+07 4.8e+10
+   T=3 rho2= 64 m=m=1  : floor width / GR width, k=1..5: 8.08 371 8.43e+04 9.56e+07 5.78e+11
+   T=8 rho2=  4 m=M1/M0: floor width / GR width, k=1..5: 1.01 1.96 5.86 20.2 74.5
+   T=8 rho2=  4 m=E Z  : floor width / GR width, k=1..5: 1.01 2.03 6.1 21 77.5
+   T=8 rho2=  4 m=m=1  : floor width / GR width, k=1..5: 4.3 15 49.7 168 596
+   T=8 rho2=  8 m=M1/M0: floor width / GR width, k=1..5: 1.02 2.1 6.86 26.4 113
+   T=8 rho2=  8 m=E Z  : floor width / GR width, k=1..5: 1.03 2.25 7.43 28.5 122
+   T=8 rho2=  8 m=m=1  : floor width / GR width, k=1..5: 4.47 16.2 56.4 207 832
+   T=8 rho2= 16 m=M1/M0: floor width / GR width, k=1..5: 1.05 2.49 10.4 60.4 516
+   T=8 rho2= 16 m=E Z  : floor width / GR width, k=1..5: 1.08 2.88 12.2 70.1 596
+   T=8 rho2= 16 m=m=1  : floor width / GR width, k=1..5: 4.85 19.2 80 424 3.37e+03
+   T=8 rho2= 32 m=M1/M0: floor width / GR width, k=1..5: 1.12 4.34 52.8 2.02e+03 2.7e+05
+   T=8 rho2= 32 m=E Z  : floor width / GR width, k=1..5: 1.29 5.96 73.1 2.85e+03 3.98e+05
+   T=8 rho2= 32 m=m=1  : floor width / GR width, k=1..5: 5.89 34.2 416 1.79e+04 3.08e+06
+   T=8 rho2= 64 m=M1/M0: floor width / GR width, k=1..5: 1.47 42 2.15e+04 2.03e+08 3.83e+13
+   T=8 rho2= 64 m=E Z  : floor width / GR width, k=1..5: 2.58 102 6.73e+04 8.61e+08 2.24e+14
+   T=8 rho2= 64 m=m=1  : floor width / GR width, k=1..5: 11.6 663 7.56e+05 1.86e+10 9.63e+15
+PASS (5.2) GR interval contained in floor interval for all T in {3,5,8}, rho2, k=1..5, m in {M1/M0, EZ, 1}: improvement factor min 1.01, median 36.9, max 9.63e+15
+PASS (2.4) truth inside floor interval in all cases: 
+
+=== Part 3 (5.3): exact rational certificates L <= z^-r <= U ===
+PASS (5.3) r=1 k=1 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (1, 2), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.410831865907 vs G 0.410831865907 (diff 3.35e-26); int U 0.418508603247 vs R 0.418508603247 (diff 7.5e-25)
+PASS (5.3) r=1 k=1 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (1, 2), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.410831859538 vs G 0.410831865907 (diff 6.37e-9); int U 0.418508603371 vs R 0.418508603247 (diff 1.24e-10)
+PASS (5.3) r=1 k=2 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (3, 4), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.416115542476 vs G 0.416115542476 (diff 1.48e-27); int U 0.416679364616 vs R 0.416679364616 (diff 3.93e-28)
+PASS (5.3) r=1 k=2 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (3, 4), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.416115542384 vs G 0.416115542476 (diff 9.23e-11); int U 0.416679364621 vs R 0.416679364616 (diff 5.12e-12)
+PASS (5.3) r=1 k=3 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (5, 6), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.416407391656 vs G 0.416407391656 (diff 2.25e-28); int U 0.416522580866 vs R 0.416522580866 (diff 3.53e-25)
+PASS (5.3) r=1 k=3 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (5, 6), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.416407390404 vs G 0.416407391656 (diff 1.25e-9); int U 0.416522580888 vs R 0.416522580866 (diff 2.26e-11)
+PASS (5.3) r=1 k=4 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (7, 8), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.416449814949 vs G 0.416449814949 (diff 2.23e-27); int U 0.41649219783 vs R 0.41649219783 (diff 1.11e-27)
+PASS (5.3) r=1 k=4 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (7, 8), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.416449814928 vs G 0.416449814949 (diff 2.03e-11); int U 0.416492197835 vs R 0.41649219783 (diff 4.37e-12)
+PASS (5.3) r=2 k=1 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (1, 2), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.334793574662 vs G 0.334793574662 (diff 8.19e-26); int U 0.354467416924 vs R 0.354467416924 (diff 2.43e-24)
+PASS (5.3) r=2 k=1 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (1, 2), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.334793559093 vs G 0.334793574662 (diff 1.56e-8); int U 0.354467417327 vs R 0.354467416924 (diff 4.03e-10)
+PASS (5.3) r=2 k=2 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (3, 4), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.346797866522 vs G 0.346797866522 (diff 5.2e-27); int U 0.348910506901 vs R 0.348910506901 (diff 1.72e-27)
+PASS (5.3) r=2 k=2 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (3, 4), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.346797866178 vs G 0.346797866522 (diff 3.44e-10); int U 0.348910506922 vs R 0.348910506901 (diff 2.16e-11)
+PASS (5.3) r=2 k=3 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (5, 6), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.347774166822 vs G 0.347774166822 (diff 9.75e-28); int U 0.348295166854 vs R 0.348295166854 (diff 1.79e-24)
+PASS (5.3) r=2 k=3 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (5, 6), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.347774161222 vs G 0.347774166822 (diff 5.6e-9); int U 0.348295166969 vs R 0.348295166854 (diff 1.15e-10)
+PASS (5.3) r=2 k=4 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (7, 8), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.347946037982 vs G 0.347946037982 (diff 1.16e-26); int U 0.348158739896 vs R 0.348158739896 (diff 6.1e-27)
+PASS (5.3) r=2 k=4 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (7, 8), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.347946037876 vs G 0.347946037982 (diff 1.06e-10); int U 0.34815873992 vs R 0.348158739896 (diff 2.4e-11)
+PASS (5.3) r=3 k=1 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (1, 2), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.272828733446 vs G 0.272828733446 (diff 1.34e-25); int U 0.306572891905 vs R 0.306572891905 (diff 4.95e-24)
+PASS (5.3) r=3 k=1 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (1, 2), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.272828708074 vs G 0.272828733446 (diff 2.54e-8); int U 0.306572892725 vs R 0.306572891905 (diff 8.2e-10)
+PASS (5.3) r=3 k=2 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (3, 4), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.291108610026 vs G 0.291108610026 (diff 1.1e-26); int U 0.295904072808 vs R 0.295904072808 (diff 4.42e-27)
+PASS (5.3) r=3 k=2 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (3, 4), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.291108609253 vs G 0.291108610026 (diff 7.73e-10); int U 0.295904072862 vs R 0.295904072808 (diff 5.4e-11)
+PASS (5.3) r=3 k=3 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (5, 6), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.293094625479 vs G 0.293094625479 (diff 2.45e-27); int U 0.294467205633 vs R 0.294467205633 (diff 5.21e-24)
+PASS (5.3) r=3 k=3 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (5, 6), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.293094610991 vs G 0.293094625479 (diff 1.45e-8); int U 0.294467205968 vs R 0.294467205633 (diff 3.35e-10)
+PASS (5.3) r=3 k=4 nodes rounded to 1/1000000: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (7, 8), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.293501920942 vs G 0.293501920942 (diff 3.43e-26); int U 0.294112271811 vs R 0.294112271811 (diff 1.89e-26)
+PASS (5.3) r=3 k=4 nodes rounded to 1/100: degrees, L<=z^-r<=U on grid, B formulas, int L <= G_k, int U >= R_k+1: deg (7, 8), Taylor>=0 True, grid True, identity True, B-formula True; int L 0.29350192063 vs G 0.293501920942 (diff 3.12e-10); int U 0.294112271885 vs R 0.294112271811 (diff 7.43e-11)
+PASS control k=1: drop (1-z) in Q_R (own Taylor B) breaks U >= z^-2: violated at 412/412 grid points; with B_R kept, 1-Q B_R not divisible by z^2: True (low coeffs ['0', '-1'])
+PASS control k=2: drop (1-z) in Q_R (own Taylor B) breaks U >= z^-2: violated at 412/412 grid points; with B_R kept, 1-Q B_R not divisible by z^2: True (low coeffs ['0', '-1'])
+PASS control k=3: drop (1-z) in Q_R (own Taylor B) breaks U >= z^-2: violated at 412/412 grid points; with B_R kept, 1-Q B_R not divisible by z^2: True (low coeffs ['0', '-1'])
+PASS control k=4: drop (1-z) in Q_R (own Taylor B) breaks U >= z^-2: violated at 412/412 grid points; with B_R kept, 1-Q B_R not divisible by z^2: True (low coeffs ['0', '-1'])
+
+=== Part 4 (5.5): explicit indeterminacy H ~ N(0,v), Z = cosh H, X = cosh 2H ===
+PASS v=0.125: E[e^(jH) h*(H)] = 0, j=-6..6: max |E e^(jH) h*| / E e^(jH) = 1.92e-64
+PASS v=0.125: |int z^-2 dmu+ - int z^-2 dmu-| = 2 D_v/(1+c) (5.1)-(5.2); table 5.29e-28: quadrature |diff| 5.29410965388e-28, formula 5.29410965388e-28, rel err 2.4e-34; moment diff (j=0..4) 1.17e-64; min(1 +- h*) 0.0; X/Z^2 identity err 4.67e-61
+   sign: int z^-2 dmu+ = 1.1015065280254409533; answer's '2 - E sech^2 - D/(1+c)' off by 0.0, '2 - E sech^2 + D/(1+c)' off by -5.29e-28
+   residues: E[sech^2 cos] - c E sech^2 = 2.64705482693858e-28; c*2*pi*i*sum Res = (-2.64705482693858e-28 + 0.0j); -D_v = -2.64705482693858e-28
+PASS v=0.25: E[e^(jH) h*(H)] = 0, j=-6..6: max |E e^(jH) h*| / E e^(jH) = 7.94e-58
+PASS v=0.25: |int z^-2 dmu+ - int z^-2 dmu-| = 2 D_v/(1+c) (5.1)-(5.2); table 1.88e-13: quadrature |diff| 1.88082978509e-13, formula 1.88082978509e-13, rel err 1.69e-44; moment diff (j=0..4) 3.97e-58; min(1 +- h*) 1.02e-34; X/Z^2 identity err 4.67e-61
+   sign: int z^-2 dmu+ = 1.1735161434322778095; answer's '2 - E sech^2 - D/(1+c)' off by -4.14e-57, '2 - E sech^2 + D/(1+c)' off by -1.88e-13
+   residues: E[sech^2 cos] - c E sech^2 = 9.40414892544475e-14; c*2*pi*i*sum Res = (-9.40414892544475e-14 + 0.0j); -D_v = -9.40414892544475e-14
+PASS v=0.5: E[e^(jH) h*(H)] = 0, j=-6..6: max |E e^(jH) h*| / E e^(jH) = 8.4e-54
+PASS v=0.5: |int z^-2 dmu+ - int z^-2 dmu-| = 2 D_v/(1+c) (5.1)-(5.2); table 2.11e-06: quadrature |diff| 2.1079255991e-6, formula 2.1079255991e-6, rel err 1.59e-47; moment diff (j=0..4) 4.2e-54; min(1 +- h*) 1.43e-17; X/Z^2 identity err 4.67e-61
+   sign: int z^-2 dmu+ = 1.2736752539739393589; answer's '2 - E sech^2 - D/(1+c)' off by -4.31e-53, '2 - E sech^2 + D/(1+c)' off by -2.11e-6
+PASS v=0.5: SIGN in the displayed int z^-2 dmu_pm = 2 - E sech^2 -/+ D_v/(1+c): answer's sign residual -4.308e-53, flipped-sign residual -2.108e-6 (D_v = 1.054e-6)
+   residues: E[sech^2 cos] - c E sech^2 = 1.05396279955011e-6; c*2*pi*i*sum Res = (-1.05396279955011e-6 + 0.0j); -D_v = -1.05396279955011e-6
+PASS v=1.0: E[e^(jH) h*(H)] = 0, j=-6..6: max |E e^(jH) h*| / E e^(jH) = 6.26e-51
+PASS v=1.0: |int z^-2 dmu+ - int z^-2 dmu-| = 2 D_v/(1+c) (5.1)-(5.2); table 4.20e-03: quadrature |diff| 0.00419607420043, formula 0.00419607420043, rel err 5.97e-48; moment diff (j=0..4) 3.13e-51; min(1 +- h*) 0.0; X/Z^2 identity err 4.67e-61
+   sign: int z^-2 dmu+ = 1.392196453297624063; answer's '2 - E sech^2 - D/(1+c)' off by -2.72e-50, '2 - E sech^2 + D/(1+c)' off by -0.0042
+PASS v=1.0: SIGN in the displayed int z^-2 dmu_pm = 2 - E sech^2 -/+ D_v/(1+c): answer's sign residual -2.721e-50, flipped-sign residual -0.004196 (D_v = 0.002098)
+   residues: E[sech^2 cos] - c E sech^2 = 0.00209803710582996; c*2*pi*i*sum Res = (-0.00209803710582996 + 0.0j); -D_v = -0.00209803710582996
+PASS v=2.0: E[e^(jH) h*(H)] = 0, j=-6..6: max |E e^(jH) h*| / E e^(jH) = 5.24e-49
+PASS v=2.0: |int z^-2 dmu+ - int z^-2 dmu-| = 2 D_v/(1+c) (5.1)-(5.2); table 1.12e-01: quadrature |diff| 0.111576002344, formula 0.111576002344, rel err 1.88e-47; moment diff (j=0..4) 2.62e-49; min(1 +- h*) 0.0; X/Z^2 identity err 4.67e-61
+   sign: int z^-2 dmu+ = 1.4641877444919209535; answer's '2 - E sech^2 - D/(1+c)' off by -1.12e-49, '2 - E sech^2 + D/(1+c)' off by -0.112
+PASS v=2.0: SIGN in the displayed int z^-2 dmu_pm = 2 - E sech^2 -/+ D_v/(1+c): answer's sign residual -1.122e-49, flipped-sign residual -0.1116 (D_v = 0.05579)
+   residues: E[sech^2 cos] - c E sech^2 = 0.0557908867052002; c*2*pi*i*sum Res = (-0.0557908867052002 + 0.0j); -D_v = -0.0557908867052002
+PASS cosh model v=1.0 (dps 250): rules valid, G_k <= 2 - E sech^2 <= R_k+1, widths >= 2D_v/(1+c) = 0.004196 (k=1..9): M_0 = 7.3891, truth 1.3942945; G_9 0.35148781 R_10 4.3803928; widths 4.981 4.351 4.144 4.071 4.044 4.034 4.031 4.029 4.029
+PASS cosh model v=1.0 (dps 500): rules valid, G_k <= 2 - E sech^2 <= R_k+1, widths >= 2D_v/(1+c) = 0.004196 (k=1..9): M_0 = 7.3891, truth 1.3942945; G_9 0.35148781 R_10 4.3803928; widths 4.981 4.351 4.144 4.071 4.044 4.034 4.031 4.029 4.029
+PASS cosh model v=2.0 (dps 500): rules valid, G_k <= 2 - E sech^2 <= R_k+1, widths >= 2D_v/(1+c) = 0.1116 (k=1..9): M_0 = 54.598, truth 1.5199757; G_9 0.012790622 R_10 46.400492; widths 47.37 46.52 46.41 46.39 46.39 46.39 46.39 46.39 46.39
+PASS cosh model v=2.0 (dps 900): rules valid, G_k <= 2 - E sech^2 <= R_k+1, widths >= 2D_v/(1+c) = 0.1116 (k=1..9): M_0 = 54.598, truth 1.5199757; G_9 0.012790622 R_10 46.400492; widths 47.37 46.52 46.41 46.39 46.39 46.39 46.39 46.39 46.39
+PASS cosh model v=0.5 (dps 300): rules valid, G_k <= 2 - E sech^2 <= R_k+1, widths >= 2D_v/(1+c) = 2.108e-6 (k=1..9): M_0 = 2.7183, truth 1.2736763; G_9 1.1502608 R_10 1.4081873; widths 1.11 0.6198 0.4343 0.35 0.3071 0.2836 0.2703 0.2625 0.2579
+--- engine-scale variance v (toy T=8): v = ||q||^2 Var(h_u|q=unit)/... at chi_8 quantiles of ||q||
+   tail 5e-01: ||q|| = 2.710 (||q||^2 = 7.34); v (prompt approx) = 0.1004, v (max_u (HRH)_uu exact) = 0.0890; gap 2D_v/(1+c) at that v: 3.29e-35
+   tail 1e-03: ||q|| = 5.111 (||q||^2 = 26.12); v (prompt approx) = 0.3572, v (max_u (HRH)_uu exact) = 0.3168; gap 2D_v/(1+c) at that v: 3.49e-09
+   tail 1e-06: ||q|| = 6.535 (||q||^2 = 42.70); v (prompt approx) = 0.5838, v (max_u (HRH)_uu exact) = 0.5177; gap 2D_v/(1+c) at that v: 1.99e-05
+   tail 1e-10: ||q|| = 7.962 (||q||^2 = 63.40); v (prompt approx) = 0.8668, v (max_u (HRH)_uu exact) = 0.7687; gap 2D_v/(1+c) at that v: 1.38e-03
+   max_u (HRH)_uu = 0.7760, min 0.6289 (prompt approx R_uu(1-1/T) = 0.8750)
+
+[407s]
+0 FAIL

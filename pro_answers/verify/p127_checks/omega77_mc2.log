@@ -1,0 +1,3 @@
+head MC 6e7 (seed 2027): 0.3205835900 +- 1.0e-06
+PASS second MC consistent with certified [0.3205825592, 0.3205826436]: z to interval 0.90
+0 FAIL

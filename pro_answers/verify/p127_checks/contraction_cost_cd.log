@@ -1,0 +1,22 @@
+== c. Laplace node counts for 1e-6 absolute at T=32 ==
+  Zipf row (T=32): distinct tokens 24, multiplicity profile [5, 2, 2, 2, 2, 1, 1, 1, 1, 1]...
+  reference Omega_tt (n_chi=80, ng=120, h=0.2) = 0.064699622798
+  cheapest same-row config with |err|<1e-6: Q_chi=4, Q_g=4, Q_lam=49 (h=0.6), Q_chi*Q_g*Q_lam=784, err 5.3e-07
+  Zipf pair: 8 (w_i,w_j) pattern classes from 42 tokens
+  reference Omega_ij (Wishart 14^3, ng=24^2, h=0.4) = 0.022347807888 [26s]
+  cheapest cross-row config with |err|<1e-6: Q_W=4^3, Q_g=6^2, Q_lam=38^2 (h=0.7), cost Q_W Q_lam^2 Q_g^2 D_pat = 2.66e+07, err 3.0e-07, time 0.02s
+PASS 1e-6 absolute reached by Laplace at T=32 (same-row and Wishart cross-row): same-row time 0.4 ms; cross-row time 0.02s
+== d. class counts on Zipf(1.1) / repeated-token batches, engine-scale extrapolation ==
+  B=4 T=32 zipf    : M=128, pairs 8128, same-row classes 85, cross-row classes 7.04e+03, mean patterns/pair 4.6, token-level deg-4 monomials 1.337e+08; est. Laplace time: Omega diag 0.0s, Omega off-diag 85.5s (1 core)
+  B=4 T=32 abab    : M=128, pairs 8128, same-row classes 32, cross-row classes 1.02e+03, mean patterns/pair 1.8, token-level deg-4 monomials 7.125e+04; est. Laplace time: Omega diag 0.0s, Omega off-diag 4.76s (1 core)
+  B=4 T=32 aaab    : M=128, pairs 8128, same-row classes 32, cross-row classes 1.02e+03, mean patterns/pair 2.0, token-level deg-4 monomials 6.533e+04; est. Laplace time: Omega diag 0.0s, Omega off-diag 5.42s (1 core)
+  B=4 T=32 distinct: M=128, pairs 8128, same-row classes 32, cross-row classes 1.52e+03, mean patterns/pair 2.0, token-level deg-4 monomials 2.904e+08; est. Laplace time: Omega diag 0.0s, Omega off-diag 8.07s (1 core)
+  B=2 T=256 zipf    : M=512, pairs 130816, same-row classes 505, cross-row classes ~1.31e+05, mean patterns/pair 13.6, token-level deg-4 monomials 1.730e+12; est. Laplace time: Omega diag 0.2s, Omega off-diag 4.71e+03s (1 core)
+  B=2 T=256 abab    : M=512, pairs 130816, same-row classes 256, cross-row classes ~1.04e+05, mean patterns/pair 1.7, token-level deg-4 monomials 1.176e+06; est. Laplace time: Omega diag 0.1s, Omega off-diag 483s (1 core)
+  B=2 T=256 aaab    : M=512, pairs 130816, same-row classes 256, cross-row classes ~1.04e+05, mean patterns/pair 2.0, token-level deg-4 monomials 1.164e+06; est. Laplace time: Omega diag 0.1s, Omega off-diag 552s (1 core)
+  B=2 T=256 distinct: M=512, pairs 130816, same-row classes 256, cross-row classes ~1.21e+05, mean patterns/pair 2.0, token-level deg-4 monomials 1.606e+13; est. Laplace time: Omega diag 0.1s, Omega off-diag 642s (1 core)
+  B=4 T=256 zipf    : M=1024, pairs 523776, same-row classes 994, cross-row classes ~5.24e+05, mean patterns/pair 14.2, token-level deg-4 monomials 5.622e+12; est. Laplace time: Omega diag 0.4s, Omega off-diag 1.97e+04s (1 core)
+  B=4 T=256 abab    : M=1024, pairs 523776, same-row classes 256, cross-row classes ~3.98e+05, mean patterns/pair 1.7, token-level deg-4 monomials 4.699e+06; est. Laplace time: Omega diag 0.1s, Omega off-diag 1.84e+03s (1 core)
+  B=4 T=256 aaab    : M=1024, pairs 523776, same-row classes 256, cross-row classes ~3.97e+05, mean patterns/pair 2.0, token-level deg-4 monomials 4.650e+06; est. Laplace time: Omega diag 0.1s, Omega off-diag 2.11e+03s (1 core)
+  B=4 T=256 distinct: M=1024, pairs 523776, same-row classes 256, cross-row classes ~4.41e+05, mean patterns/pair 2.0, token-level deg-4 monomials 6.414e+13; est. Laplace time: Omega diag 0.1s, Omega off-diag 2.34e+03s (1 core)
+0 FAIL

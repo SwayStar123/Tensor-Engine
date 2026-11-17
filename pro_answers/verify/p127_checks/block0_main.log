@@ -1,0 +1,82 @@
+== 1. (7.1) vs direct (2.6) ==
+  T=3 k=0 states=6 contraction=-4.147766836 direct=-4.147766836190089
+  T=3 k=1 states=10 contraction=0.7270480887 direct=0.7270480887233466
+  T=3 k=2 states=15 contraction=4.894617474 direct=4.894617473840839
+  T=3 k=3 states=21 contraction=-2070.667093 direct=-2070.6670930783994
+  T=3 k=4 states=28 contraction=127.3232703 direct=127.32327030011076
+  T=4 k=0 states=10 contraction=0.948284711 direct=0.9482847110182283
+  T=4 k=1 states=20 contraction=1.963735132 direct=1.9637351318271392
+  T=4 k=2 states=35 contraction=-2.97570928 direct=-2.975709280154863
+  T=4 k=3 states=56 contraction=-15.57123925 direct=-15.571239251372077
+  T=4 k=4 states=84 contraction=8.82449056 direct=8.824490560072764
+  T=5 k=0 states=15 contraction=2.960371143 direct=2.960371142740562
+  T=5 k=1 states=35 contraction=0.3708724716 direct=0.37087247156473546
+  T=5 k=2 states=70 contraction=-2.024139372 direct=-2.0241393723557595
+  T=5 k=3 states=126 contraction=-192.5618268 direct=-192.56182684893284
+  T=5 k=4 states=210 contraction=526.9001046 direct=526.9001045930257
+  T=6 k=0 states=21 contraction=-1.82967368 direct=-1.8296736798382818
+  T=6 k=1 states=56 contraction=1.47989269 direct=1.4798926896765645
+  T=6 k=2 states=126 contraction=14.8679181 direct=14.867918103019866
+  T=6 k=3 states=252 contraction=-2.743836365 direct=-2.7438363654339675
+  T=6 k=4 states=462 contraction=197.2391033 direct=197.2391033263528
+PASS (7.1) matrix == direct (2.6) tuple sum, T=3..6, k=0..4 (where T^(k+2)<=5e4): max rel err 6.41e-15
+PASS (7.1) contraction r^T R r - sum R_ii r_i == <R, direct>: max rel err 6.63e-15
+PASS control: drop -diag r fires: min rel err matrix 0.206, contraction 0.015
+PASS (7.1) vs MC 4e6 (T=4,k=2), all 16 entries within 4 se: max |z| = 1.78
+PASS enumerated occupancy count == C(T+D-1,D) (4 cases): exact
+  D=4 T=32: C(T+D-1,D)=52360  quoted=52360  OK
+  D=4 T=256: C(T+D-1,D)=183181376  quoted=183181376  OK
+  D=6 T=32: C(T+D-1,D)=2324784  quoted=2324784  OK
+  D=6 T=256: C(T+D-1,D)=414356272512  quoted=414356272512  OK
+  D=8 T=32: C(T+D-1,D)=61523748  quoted=61523748  OK
+  D=8 T=256: C(T+D-1,D)=509850594887712  quoted=509850594887712  OK
+  D=10 T=32: C(T+D-1,D)=1121099408  quoted=1121099408  OK
+  D=10 T=256: C(T+D-1,D)=396323862426048128  quoted=396323862426048128  OK
+PASS state-count table (8 quoted numbers): mismatches []
+PASS sum_t C(t+D-1,D) == C(T+D,D+1) for T<300, D<=12: exact integer identity
+PASS prefix totals at D=8 (273,438,880 ; 14,955,617,450,039,552): {32: 273438880, 256: 14955617450039552}
+== 2. section 7.2 ==
+PASS Omega_0,ts = 1/max(t,s) (distinct tokens, theta=0): max err 2.8e-17
+PASS Omega_0 is not Toeplitz (diagonal constant fails): |Om_12 - Om_89| etc max 0.389
+PASS sampler at theta=0 reproduces 1/max(t,s): max err 7.1e-15
+PASS stopping rule e <= tau/(1+tau)||Om_hat|| => e <= tau||Om|| (4000 trials incl. aligned worst case): violations 0; max e/(tau||Om||) admitted 1.0000 (1 = tight)
+PASS control: naive e <= tau||Om_hat|| admits e > tau||Om|| (fires): 399459 admissions
+== 3. (7.2) generating function ==
+PASS (7.2) == position-level (2.6) on (3,1,1),(5,2,1),abab,abcab, k=0..4, 4 beta marks: max rel err 4.62e-14
+PASS two-polynomial trick == sum_c w_c^2 E[Y_c^2 Z^k]: max rel err 2.67e-16
+PASS control: repeats as independent tokens fires: min rel err 0.0223
+  aaabc s2=0.3: e.g. k=4 F: exact 0.994768 MC 0.994824
+  aaaaabbc s2=0.6: e.g. k=4 F: exact 16.702756 MC 13.214937
+/home/user/p127/pro_answers/verify/p127_checks/block0.py:192: RuntimeWarning: invalid value encountered in scalar divide
+  zmax = max(zmax, abs(ex - mu) / se)
+  abab s2=1.0: e.g. k=4 F: exact 260.765766 MC 226.233789
+PASS (7.2) and two-poly vs MC 8e6 (3 seqs x k=0..4 x 3 numerators): max |z| 3.99
+  bivariate distinct q: k=(3,3) DP 1.741743 pos-level 1.741743
+  bivariate same q: k=(3,3) DP 11.502238 pos-level 11.502238
+  bivariate same seq: k=(3,3) DP 1.890163 pos-level 1.890163
+PASS bivariate DP == position-level (2.6), 3 row pairs (cross-batch, same q, same seq), k1,k2<=3: max rel err 2.88e-14
+PASS bivariate DP vs MC 4e6 (48 moments): max |z| 2.54
+PASS control: tensorised rows (S12=0) fires: min rel err 0.0323
+== 5. (8.4), (8.5), truncation, Gauss-Legendre, chi_8 tail ==
+  w=[1.0] s2=0.1 Omega_ii=1.000000 lower omitted(tau=0.1)=5.611e-03 bound=6.107e-03
+  w=[1.0] s2=0.5 Omega_ii=1.000000 lower omitted(tau=0.1)=1.098e-02 bound=1.359e-02
+  w=[1.0] s2=1.0 Omega_ii=1.000000 lower omitted(tau=0.1)=2.143e-02 bound=3.695e-02
+  w=[1.0] s2=2.0 Omega_ii=1.000000 lower omitted(tau=0.1)=4.918e-02 bound=2.730e-01
+  w=[0.4, 0.4, 0.2] s2=0.1 Omega_ii=0.379370 lower omitted(tau=0.1)=2.039e-03 bound=6.107e-03
+  w=[0.4, 0.4, 0.2] s2=0.5 Omega_ii=0.440723 lower omitted(tau=0.1)=4.268e-03 bound=1.359e-02
+  w=[0.4, 0.4, 0.2] s2=1.0 Omega_ii=0.495413 lower omitted(tau=0.1)=9.734e-03 bound=3.695e-02
+  w=[0.4, 0.4, 0.2] s2=2.0 Omega_ii=0.568070 lower omitted(tau=0.1)=3.184e-02 bound=2.730e-01
+  w=[0.5, 0.25, 0.25] s2=0.1 Omega_ii=0.391588 lower omitted(tau=0.1)=2.122e-03 bound=6.107e-03
+  w=[0.5, 0.25, 0.25] s2=0.5 Omega_ii=0.447249 lower omitted(tau=0.1)=4.424e-03 bound=1.359e-02
+  w=[0.5, 0.25, 0.25] s2=1.0 Omega_ii=0.499173 lower omitted(tau=0.1)=9.991e-03 bound=3.695e-02
+  w=[0.5, 0.25, 0.25] s2=2.0 Omega_ii=0.569829 lower omitted(tau=0.1)=3.211e-02 bound=2.730e-01
+PASS (8.4) lower Laplace tail <= K tau^r/r! e^{r^2 s^2/2} (3 rows x 4 s2 x 4 tau): violations 0; omitted/bound in [0.028, 0.999]
+PASS control (8.4) with e^{r s^2/2} instead of e^{r^2 s^2/2} fires: 17 violations
+PASS (8.5) upper Laplace tail <= K[Q(r,U z0) + Phi(log z0/sqrt v_av)] (3x4x3x4 cases): violations 0; omitted/bound in [7.31e-75, 0.252]
+PASS control (8.5) without the Phi term fires: 100 violations
+PASS Gaussian truncation error <= 2 r_g e^{b^T S b/2} Phi(-A) (81 1-D + 2 rank-2 cases): violations 0; err/bound in [2.80e-11, 0.711]
+PASS Gauss-Legendre error = C f^(2q)(xi): err in [C inf, C sup] (3 functions, q=1..7 where err>1e-12): err/(C sup) e.g. exp/q1:0.614, exp/q2:0.613, exp/q3:0.611, exp/q4:0.610
+PASS control: constant doubled (wrong) leaves the sandwich [C inf, C sup] (fires): err 8.241e-07 < 2C*inf 9.921e-07
+PASS Pr(chi_8 > 8) formula & < 7.61e-11: 7.606520e-11 vs scipy 7.606520e-11
+PASS (6.3) E[R^p 1{R>r}] = 2^{p/2} Gamma((8+p)/2, r^2/2)/Gamma(4): max rel err 4.0e-15
+0 FAIL

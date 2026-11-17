@@ -1,0 +1,16 @@
+== a. general-Sigma exact algorithm (7.1): occupancy enumeration ==
+PASS fast multiset enumerator == eq71 contraction: -2.46071607102 vs -2.46071607102, states 252
+  T= 16 D=4: states      3876 (C(T+D-1,D)=3876) time    0.00s -> 1.67e+06 states/s
+  T= 32 D=4: states     52360 (C(T+D-1,D)=52360) time    0.03s -> 1.70e+06 states/s
+  T= 16 D=6: states     54264 (C(T+D-1,D)=54264) time    0.11s -> 4.89e+05 states/s
+  T= 32 D=6: states   2324784 (C(T+D-1,D)=2324784) time    3.18s -> 7.31e+05 states/s
+  T= 12 D=8: states     75582 (C(T+D-1,D)=75582) time    0.20s -> 3.88e+05 states/s
+  T= 16 D=8: states    490314 (C(T+D-1,D)=490314) time    0.98s -> 5.01e+05 states/s
+  T= 20 D=8: states   2220075 (C(T+D-1,D)=2220075) time    5.34s -> 4.16e+05 states/s
+  rate at D=8 3.88e+05 states/s (1 core, numpy, O(D^2) per state; used for D=8 and, optimistically, D=10)
+  extrapolated D=8 T=32: one row 6.152e+07 states = 1.587e+02 s; all prefixes 2.734e+08 states = 7.055e+02 s per sequence per query point
+  extrapolated D=8 T=256: one row 5.099e+14 states = 1.316e+09 s; all prefixes 1.496e+16 states = 3.859e+10 s per sequence per query point
+  extrapolated D=10 T=32: one row 1.121e+09 states = 2.893e+03 s; all prefixes 4.281e+09 states = 1.104e+04 s per sequence per query point
+  extrapolated D=10 T=256: one row 3.963e+17 states = 1.023e+12 s; all prefixes 9.584e+18 states = 2.473e+13 s per sequence per query point
+PASS measured state counts equal C(T+D-1,D): see lines above
+0 FAIL
