@@ -68,7 +68,7 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
 from .equivalents import (HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT, Profile, Separable, SingularLaw,
                           UseBasis, balanced, divergence, divergence_traces, factored, frame_action, frame_rows,
                           frame_signs, inverse_moment, inverse_moment_factor, inverse_power_limit, moment_exponent,
-                          normalised_action, root_sum, row_normalised, singular_law, zeroed_rows)
+                          normalised_action, root_sum, row_normalised, sign_surrogate, singular_law, zeroed_rows)
 from .errors import DerivationError
 
 if TYPE_CHECKING:
@@ -898,39 +898,49 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
 
 SIGN_FIXED_RANK = Stated(
     "sign fixed rank",
-    "Newton-Schulz of Sign(G) on d isotropic uses reads its gain at the fixed-rank limit m, n -> infinity (P121 (75): "
-    "only Sign(G)'s degree-one spherical harmonic, at singular value lambda_1 = Gamma(d/2) / (sqrt(pi) Gamma((d + 1) / "
-    "2)), meets G): relative error measured about (nu / lambda_1)^2, nu = 1 / sqrt(rows) + 1 / sqrt(cols) the sign "
-    "matrix's noise floor (2-10% at d = 2-16, rows = cols = 128-512; within 2% at 2048, d <= 4), not proved; refused "
-    "where that rate exceeds 1/4 (K proportional to the widths).")
+    "Newton-Schulz of Sign(G) on d isotropic uses below `FREE_SIGN_USES` reads its gain at the fixed-rank limit m, n -> "
+    "infinity (P121 (75): only Sign(G)'s degree-one spherical harmonic, at singular value lambda_1 = Gamma(d/2) / "
+    "(sqrt(pi) Gamma((d + 1) / 2)), meets G): relative error measured about (nu / lambda_1)^2, nu = 1 / sqrt(rows) + 1 / "
+    "sqrt(cols) the sign matrix's noise floor (2-10% at d = 2-16, rows = cols = 128-512), not proved; refused where that "
+    "rate exceeds 1/4; its size not derived.")
+SIGN_SURROGATE = Stated(
+    "sign surrogate",
+    "Newton-Schulz of Sign(G) on at least `FREE_SIGN_USES` isotropic uses reads Sign(G) as the flat surrogate (alpha G / "
+    "sqrt K + beta E), alpha = sqrt(2 / pi), and its gain and size on that surrogate's free spectrum (P124 (47)-(48), "
+    "`equivalents.sign_surrogate`): within 1% of the executed Sign at 256-1024 and K >= m / 4, 0.7% at K = 64; a "
+    "diagonal row or column profile enters exactly as its mean sqrt (P124 (56)-(57)).")
+FREE_SIGN_USES = 64             # the uses from which the surrogate's free formulas hold (3.6-15% off below 16, P124 referee)
 
 
-def sign_orthogonal_gain(law: GradientLaw, singular_map: Callable) -> float:
-    """E <G, P(Sign G)> for P the orthogonaliser's singular-value map on d = K isotropic uses (`SIGN_FIXED_RANK`):
-    sqrt(E ||G||_F^2) (E chi_d)^2 / sqrt(d) p(lambda_1), times (mean sqrt r)(mean sqrt c) for positive row and column
-    profiles (they cancel from the signs). Refused for correlated (anisotropic) uses, inactive rows or columns, a
-    lookup and a population mean."""
+def sign_orthogonal_step(law: GradientLaw, singular_map: Callable) -> StepResponse:
+    """Newton-Schulz of Sign(G) on several isotropic uses: from `FREE_SIGN_USES` uses gain and size on the surrogate's
+    free spectrum (`SIGN_SURROGATE`), below it the gain at the fixed-rank limit and the size not derived
+    (`SIGN_FIXED_RANK`). Refused for correlated (anisotropic) uses, inactive rows or columns, a lookup and a population
+    mean."""
     _no_mean(law, "Newton-Schulz of Sign(M)")
     sep = separable(law)[0]
     d = law.uses
     if (law.x is None or sep.uses.values.size != 1 or sep.rows.positive < sep.rows.size
             or sep.cols.positive < sep.cols.size):
-        raise DerivationError("first-step gain of Newton-Schulz of Sign(M) on several uses: derived for isotropic uses "
-                              "on active rows and columns only")
+        raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on several uses: derived for isotropic "
+                              "uses on active rows and columns only")
+    profiles = (root_sum(sep.rows) / sep.rows.size / math.sqrt(sep.rows.total / sep.rows.size)
+                * root_sum(sep.cols) / sep.cols.size / math.sqrt(sep.cols.total / sep.cols.size))
+    if d >= FREE_SIGN_USES:
+        _state(law, SIGN_SURROGATE)
+        gain, size = sign_surrogate(int(sep.rows.size), int(sep.cols.size), int(round(d)), singular_map)
+        return StepResponse(math.sqrt(law.grad_f2()) * gain * profiles, size)
     lambda_1 = math.exp(math.lgamma(d / 2) - math.lgamma((d + 1) / 2)) / math.sqrt(math.pi)
     noise = 1 / math.sqrt(sep.rows.size) + 1 / math.sqrt(sep.cols.size)
     rate = (noise / lambda_1) ** 2
     if rate > 0.25:
         raise DerivationError(f"first-step gain of Newton-Schulz of Sign(M) on {d:g} uses: Sign(G)'s degree-one modes "
                               f"(singular value {lambda_1:.3g}) are near its noise floor {noise:.3g}, its stated rate "
-                              f"{rate:.3g} beyond 1/4: not derived (K ~ widths: Sign(G)'s spectrum is P123 (7.2)'s "
-                              "Marchenko-Pastur map, its overlap with G not derived; a flat surrogate, Newton-Schulz of "
-                              "a G / sqrt(K) + b E, measured within 0.6%)")
+                              f"{rate:.3g} beyond 1/4, and below {FREE_SIGN_USES} uses for the surrogate: not derived")
     _state(law, SIGN_FIXED_RANK)
     chi = math.sqrt(2) * math.exp(math.lgamma((d + 1) / 2) - math.lgamma(d / 2))
-    profiles = (root_sum(sep.rows) / sep.rows.size / math.sqrt(sep.rows.total / sep.rows.size)
-                * root_sum(sep.cols) / sep.cols.size / math.sqrt(sep.cols.total / sep.cols.size))
-    return math.sqrt(law.grad_f2()) * chi ** 2 / math.sqrt(d) * singular_map(lambda_1) * profiles
+    return StepResponse(math.sqrt(law.grad_f2()) * chi ** 2 / math.sqrt(d) * float(singular_map(lambda_1)) * profiles,
+                        None)
 
 
 def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:

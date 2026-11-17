@@ -17,9 +17,8 @@ off for probe spectra and skewed lookups; Haar frames under probe spectra under-
 The Stein ratio targets the ratio of expectations K E tr H^2 / (E tr H)^2 (E[R] is infinite at small square shapes,
 P121 (41)). The target itself is infinite in places (P123, refereed): Newton-Schulz where rank R x rank(Gamma^1/2
 S^1/2) <= 2, s^p (p < 1) where 2 (1 - p) >= nu, and the polar factor at equal row and column ranks <= K, where its
-divergence carries a jump term 2 v v^T delta(s_min) (+12.9% of E tr S_D at (8, 8, 32); square negative powers are
-refused by a named switch, P124 saying the jump is the polar factor's only, referee pending); there the ratio is
-refused (`stein_refusal`), and so is NorMuon's (a nonsymmetric divergence), while gains and sizes stand. Its
+divergence carries a jump term 2 v v^T delta(s_min) (+12.9% of E tr S_D at (8, 8, 32); for p < 0 the a.e. divergence is not integrable and the Stein
+mean its finite part, P124); there the ratio is refused (`stein_refusal`), and so is NorMuon's (a nonsymmetric divergence), while gains and sizes stand. Its
 mean alone is 10% short at K / cols = 1/4, 31-36% at K = cols, 40-60% above, and the equivalent's error (up to +9%) can
 cross the target, so a bracket ships (`STEIN_BRACKET`): below, the mean widened by the equivalent's rate (Jensen for a
 symmetric D); above, the independent-input Wick value (1.2-4.4x above, 5-35% below at 2-4 rows: a heuristic), capped
@@ -31,7 +30,10 @@ clipped; it is refused now. Negative Shampoo powers are under-stated one-sided (
 beyond named thresholds (`equivalents.inverse_power_limit`: P121 (22) at half its exponent, a finite second moment,
 and the hard-edge densities; P123 (5.1) confirms (22), including E Sum s^-2 = infinity at squares); at s^-1 the exact
 flat-law factor 1 / ((1 - 1/g_a)(1 - 1/g_b)) (P123 (5.9)) closes the +9% / +17% gaps. AdaMuon's gain on a few isotropic uses: its fixed-rank limit
-(P121 (75)), +1% to +4.5% at 256-512 (rate (nu / lambda_1)^2); its size stays underived. Adafactor's 10-row readout
+(P121 (75)), +1% to +4.5% at 256-512 (rate (nu / lambda_1)^2), its size underived; from 64 uses gain and size on
+the flat surrogate's free spectrum (P124 (47)-(48)), within 0.7% and 0.1%. Under a non-flat row profile the Stein
+template's divergence D is not the gain's D_R = E[F^T G | X] A^+ (-12% to -14% at a half-trace row spike, P124
+referee): refused. s^-1 and s^-2 read their exact finite-size moments (P124 (68), (70)). Adafactor's 10-row readout
 reads 18% high against the executed MLP (mean field +2% against its Gaussian law): the softmax residuals' tails,
 pinned with W_h1.
 

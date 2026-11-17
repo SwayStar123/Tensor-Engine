@@ -631,6 +631,41 @@ def balanced(law: Separable, iterations: int) -> tuple[float, float]:
     return scale * float(s.counts @ (s.values * rows * cols)), size
 
 
+def sign_surrogate(m: int, n: int, k: int, f, nodes: int = 256) -> tuple[float, float]:
+    """(gain over sqrt(m n K), size) of Newton-Schulz of Sign(G) for G = U V^T flat (U m x K, V n x K standard), read on
+    the surrogate W = (alpha G / sqrt K + beta E) / sqrt n, alpha = sqrt(2 / pi), beta^2 = 1 - alpha^2 (P124 (45)-(48)):
+    W W^T is a sample covariance over n columns with population T = beta^2 + alpha^2 U U^T / K, whose spectrum H_T is
+    the Marchenko-Pastur law of ratio m / K pushed through t = beta^2 + alpha^2 x (its zero atom at beta^2; the
+    continuous part on ``nodes`` Chebyshev nodes), so W's spectrum is `singular_law` of the lookup law with row profile
+    H_T; the size is Sum p(t)^2 over it and the gain alpha sqrt(n K) times its spectrum weighted by w(t) = (t - beta^2) /
+    (alpha^2 t) (`_density`'s trace with the weights)."""
+    alpha2 = 2 / math.pi
+    beta2 = 1 - alpha2
+    y = m / k
+    a, b = (1 - math.sqrt(y)) ** 2, (1 + math.sqrt(y)) ** 2
+    theta = (np.arange(nodes) + 0.5) * math.pi / nodes
+    x = (a + b) / 2 - (b - a) / 2 * np.cos(theta)
+    mass = np.sqrt((b - x) * (x - a)) / (2 * math.pi * y * x) * (b - a) / 2 * np.sin(theta) * math.pi / nodes
+    counts = m * mass * min(1.0, 1 / y) / mass.sum()            # the continuous part holds min(m, K) eigenvalues
+    values = beta2 + alpha2 * x
+    if m > k:
+        values, counts = np.r_[beta2, values], np.r_[m - k, counts]
+    rows = Profile(values, counts)
+    law = Separable(rows, Profile(np.ones(1), np.full(1, float(n))), None)
+    spectrum = singular_law(law)
+    t = spectrum.values
+    p = f(t)
+    size = math.sqrt(float(spectrum.weights @ p ** 2))
+    normal = law.rows.normalised()
+    kappa = _solve(Separable(normal, law.cols.normalised(), None), spectrum.nodes)[0]
+    z = spectrum.nodes * (1 + 1j * _AXIS)
+    w = (values - beta2) / (alpha2 * values)
+    density = (normal.counts * w / (kappa[:, None] * normal.values - z[:, None])).sum(axis=1).imag / math.pi
+    # sqrt(lambda) = sqrt(E ||W||_F^2) t with E ||W||_F^2 = tr T = m
+    gain = math.sqrt(alpha2 * n * k) * math.sqrt(m) * float(spectrum.measure @ (density * t * p))
+    return gain / math.sqrt(m * n * k), size
+
+
 _POWER_CAP = 4.0       # the largest inverse moment `zeroed_rows` reads (t^q over t = e^60 stays finite)
 
 

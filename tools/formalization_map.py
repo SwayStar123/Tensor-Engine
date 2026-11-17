@@ -784,7 +784,9 @@ ASSUMPTION_DISPOSITIONS = {
                            "bounds (`equivalents.zeroed_rows`), the realised mean row norm read at its expectation; "
                            "refused beyond the mean field's resolution"),
     "sign fixed rank": ("approximation, measured, not proved — Newton-Schulz of Sign(G)'s gain at its fixed-rank limit "
-                        "(`step_constants.sign_orthogonal_gain`, P121 (75)); refused near the noise floor"),
+                        "(`step_constants.sign_orthogonal_step`, P121 (75)); refused near the noise floor"),
+    "sign surrogate": ("approximation, measured, not proved — Newton-Schulz of Sign(G) on many uses read on the flat "
+                       "surrogate's free spectrum (`equivalents.sign_surrogate`, P124 (47)-(48))"),
     "grafted ratio of expectations": ("approximation, not measured — a grafted step's gain as a ratio of the two "
                                       "steps' expectations (`calculus.Grafted.first_step`)"),
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",

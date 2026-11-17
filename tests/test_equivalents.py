@@ -438,6 +438,22 @@ def test_newton_schulz_of_sign_gain_matches_its_executed_monte_carlo(shape):
     assert _within(gain, mean[0], se[0], rate), (gain, mean[0], se[0], rate)
 
 
+@pytest.mark.parametrize("shape", [(256, 256, 64), (128, 256, 128)], ids=str)
+def test_newton_schulz_of_sign_on_many_uses_reads_its_surrogates_free_spectrum(shape):
+    """From `FREE_SIGN_USES` uses, AdaMuon's direction's gain and size on the flat surrogate's free spectrum (P124
+    (47)-(48)): within 1% of the executed Newton-Schulz of Sign(G) (plus three standard errors)."""
+    from tensor_engine.update_norms import SignOrthogonal
+    law = _law(*shape)
+    step = SignOrthogonal().first_step(law, BETAS)
+
+    def executed(g, x):
+        u = Orthogonal().execute(torch.from_numpy(np.sign(g)), {}, 1, BETAS, 0.0).numpy()
+        return [float(np.sum(g * u)), float(np.linalg.norm(u))]
+    mean, se = _monte_carlo(law, executed, 10)
+    assert _within(step.gain, mean[0], se[0], 0.01), (step.gain, mean[0], se[0])
+    assert _within(step.size, mean[1], se[1], 0.01), (step.size, mean[1], se[1])
+
+
 def test_haar_frames_under_state_a_probes_step():
     """`HAAR_FRAMES` on a probe's spectra: NorMuon's row moment's gain is under-stated (one-sided, as stated), by at most
     the stated 17% without a spike."""

@@ -535,14 +535,15 @@ class SignOrthogonal(Orthogonal):
         """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =
         sqrt(nonzero), so the step is p(1) Sign(G) / sqrt(nonzero) (`SIGN_RANK_ONE_STEP`; p the orthogonaliser's
         singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several isotropic uses:
-        the gain's fixed-rank limit (`step_constants.sign_orthogonal_gain`), the size not derived (its limit is reached
-        only at very large widths; P121 (73))."""
-        from .step_constants import StepResponse, sign_orthogonal_gain
+        `step_constants.sign_orthogonal_step`."""
+        from .step_constants import StepResponse, sign_orthogonal_step
         if not law.matrix:
             raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         p = self.orthogonaliser.rules.singular_value_map
         if law.uses > 1:
-            return StepResponse(sign_orthogonal_gain(law, lambda t: float(p(t))), None)
+            import numpy as np
+
+            return sign_orthogonal_step(law, np.vectorize(lambda t: float(p(t))))
         nonzero = law.nonzero()
         one = float(p(1.0)) if nonzero > 0 else 0.0
         return StepResponse(one * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, one)

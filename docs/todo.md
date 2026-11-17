@@ -89,9 +89,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
     (b) Matrix first steps: done (`equivalents`, no seeded draw). Open: the Stein ratio's fluctuation term (bracketed;
     its V_X part through a conditional Stein identity, which needs support projections where A = X Gamma X^T is
-    rank-deficient, P124), square negative powers' Stein ratio (refused by a named switch pending P124's referee), NorMuon's Stein ratio (nonsymmetric D,
-    refused), Newton-Schulz of Sign(G)'s size and K ~ m gain (AdaMuon's entry moment refused on several uses;
-    P121 (70) certificate), a column / entry post-moment's action ratio, the mean field under probe spectra and
+    rank-deficient, P124), its template under a non-flat row profile (D_R, P124 (12); refused), NorMuon's Stein ratio
+    (nonsymmetric D, refused), Newton-Schulz of Sign(G)'s size below 64 uses (from 64 the surrogate, P124 (47)-(48);
+    AdaMuon's entry moment refused on several uses), exact s^-3, s^-4 moments (P124 (75)-(76)), a column / entry
+    post-moment's action ratio, the mean field under probe spectra and
     skewed lookups (P121 (55), (60)-(65) exact), non-Gaussian signals (Adafactor's readout +18%), Sinkhorn's tau beyond
     the mean field's resolution (refused), proved finite-size bounds; #235's routed draw → order-statistic integrals.
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
