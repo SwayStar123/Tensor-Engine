@@ -12,7 +12,8 @@ import pytest
 import torch
 
 from tensor_engine.calculus import Elementwise, Kronecker, Orthogonal
-from tensor_engine.equivalents import QUADRATURE_TOLERANCE, Profile, Separable, divergence, singular_law
+from tensor_engine.equivalents import (QUADRATURE_TOLERANCE, Profile, Separable, _psd_root, divergence, singular_law,
+                                       zeroed_rows)
 from tensor_engine.errors import DerivationError
 from tensor_engine.step_constants import (Column, GradientLaw, Stat, StepContext, _noise_f2, dense_columns,
                                           gradient_spectrum, muon_spectrum_response, ns_derivative,
@@ -60,9 +61,9 @@ def _sample(law, rng):
     coh = law.coherence
     gamma, s = ((dense(coh.signals, coh.batch), dense(coh.inputs, coh.batch)) if coh is not None
                 else (np.eye(k), np.eye(k)))
-    lg, ls = (np.linalg.cholesky(a + 1e-12 * np.eye(k)) for a in (gamma, s))
-    delta = rows * rng.standard_normal((m, k)) @ lg.T
-    x = np.sqrt(_profile(law.x, n))[:, None] * rng.standard_normal((n, k)) @ ls.T
+    lg, ls = (_psd_root(a) for a in (gamma, s))           # symmetric roots: strong correlations are near-singular
+    delta = rows * rng.standard_normal((m, k)) @ lg
+    x = np.sqrt(_profile(law.x, n))[:, None] * rng.standard_normal((n, k)) @ ls
     scale = math.sqrt(_noise_f2(law) / (_profile(law.delta, m).sum() * _profile(law.x, n).sum() * np.sum(gamma * s)))
     return scale * delta @ x.T, x
 
@@ -118,6 +119,15 @@ SHAPES = {
                           col_profile=np.geomspace(0.1, 4.0, 64)),
 }
 FLAT = {k: v for k, v in SHAPES.items() if k != "probe spectra"}
+# strong correlation (rho >= 0.8): a component all uses share carries most of the energy (K_eff ~ 1-2), several
+# sequences' components (K_eff ~ batch), and the laws the Stieltjes branch was lost on
+STRONG = {
+    "one shared component": dict(rows=32, cols=32, uses=64, batch=2, rho=0.9, across=0.9, signals=0.9),
+    "all 0.9": dict(rows=64, cols=64, uses=64, batch=4, rho=0.9, across=0.9, signals=0.9),
+    "sequences": dict(rows=64, cols=64, uses=64, batch=4, rho=0.95, across=0.0),
+    "few rows": dict(rows=8, cols=64, uses=32, batch=4, rho=0.95),
+    "wide": dict(rows=16, cols=128, uses=128, batch=8, rho=0.95),
+}
 
 
 @pytest.mark.parametrize("shape", SHAPES, ids=str)
@@ -306,6 +316,104 @@ def test_square_spectra_solve(shape):
     m, n, k = shape
     spectrum = singular_law(Separable(Profile.of(np.ones(m)), Profile.of(np.ones(n)), Profile.of(np.ones(k))))
     assert spectrum.error <= QUADRATURE_TOLERANCE and spectrum.weights.sum() == pytest.approx(min(m, n))
+
+
+@pytest.mark.parametrize("shape", STRONG, ids=str)
+def test_strongly_correlated_spectral_steps_match_their_executed_monte_carlo(shape):
+    """Uses correlated at rho >= 0.8 within (and up to rho across) sequences: Muon and the polar factor within
+    `SPECTRAL_EQUIVALENT`'s rate, whose K_eff term carries a shared component's weight fluctuation."""
+    law = _law(**STRONG[shape])
+    for transform, executed in ((Orthogonal(), Orthogonal()), (Kronecker(0.25, 0.25), Orthogonal(orthogonaliser="exact_polar"))):
+        step = transform.first_step(law, BETAS)
+        mean, se = _monte_carlo(law, _executed(executed), 60)
+        rate = _spectral_rate(law)
+        assert _within(step.gain, mean[0], se[0], rate), (step.gain, mean[0], se[0], rate)
+        assert _within(step.fro, mean[1], se[1], rate), (step.fro, mean[1], se[1], rate)
+
+
+def test_a_use_covariance_that_is_not_positive_semidefinite_is_refused():
+    """Inputs correlated more across sequences than within (across > rho + (1 - rho) / T) have no Gaussian law: refused,
+    not clipped."""
+    with pytest.raises(DerivationError, match="not positive semidefinite"):
+        Orthogonal().first_step(_law(64, 64, 64, batch=4, rho=0.5, across=0.8), BETAS)
+    Orthogonal().first_step(_law(64, 64, 64, batch=4, rho=0.5, across=0.5), BETAS)
+
+
+@pytest.mark.parametrize("shape", [(16, 16, 64), (32, 32, 128)], ids=str)
+def test_square_gradients_with_many_uses_match_their_executed_monte_carlo(shape):
+    """K >= 4 n square shapes (the hard edge the solve's accuracy is certified at): Muon within the spectral rate."""
+    law = _law(*shape)
+    step = Orthogonal().first_step(law, BETAS)
+    mean, se = _monte_carlo(law, _executed(Orthogonal()), 60)
+    assert _within(step.gain, mean[0], se[0], _spectral_rate(law)), (step.gain, mean[0], se[0])
+    assert _within(step.fro, mean[1], se[1], _spectral_rate(law)), (step.fro, mean[1], se[1])
+
+
+@pytest.mark.parametrize("shape, power, refused", [((32, 32, 32), -1.0, True), ((32, 32, 32), -0.4, True),
+                                                   ((32, 32, 32), -0.2, False), ((48, 48, 24), -1.0, False),
+                                                   ((16, 48, 8), -1.0, False), ((32, 32, 64), -1.0, True)], ids=str)
+def test_negative_powers_are_refused_at_the_hard_edge(shape, power, refused):
+    """Shampoo's s -> s^p, p < 0: refused where the size's expectation is infinite (2|p| >= min(e - d + 1, f - d + 1),
+    P121 (22)) or the equivalent's integral diverges at a square hard edge (2|p| >= 2/3 for three equal dimensions);
+    elsewhere derived."""
+    transform = Kronecker((1 - power) / 4, (1 - power) / 4)
+    if refused:
+        with pytest.raises(DerivationError, match="hard edge"):
+            transform.first_step(_law(*shape), BETAS)
+    else:
+        assert math.isfinite(transform.first_step(_law(*shape), BETAS).fro)
+
+
+@pytest.mark.parametrize("shape", [(64, 48, 16), (64, 48, 4), (64, 48, 1)], ids=str)
+def test_sinkhorn_thresholds_rows_below_its_certified_bound(shape):
+    """Sinkhorn zeroes rows below tau x the mean row norm: `equivalents.zeroed_rows` bounds their fraction from above
+    (the executed draws' fraction within three standard errors below it), the default tau is stated, and a tau whose
+    zeroed rows move the step beyond the mean field's resolution is refused."""
+    from tensor_engine.step_constants import SINKHORN_THRESHOLD
+    law = _law(*shape)
+    sep = separable(law)[0]
+    for tau in (0.3, 0.5):
+        bound, _ = zeroed_rows(sep, tau)
+
+        def fraction(g, x):
+            norms = np.linalg.norm(g, axis=1)
+            return [float(np.mean(norms <= tau * norms.mean()))]
+        mean, se = _monte_carlo(law, fraction, 200)
+        assert mean[0] - SDS * se[0] <= bound, (tau, mean[0], bound)
+    sc = StepContext(None, 1, 1, tracked=frozenset())
+    from dataclasses import replace
+    Balanced().first_step(replace(law, context=sc), BETAS)
+    assert SINKHORN_THRESHOLD in sc.stated
+    with pytest.raises(DerivationError, match="tau"):
+        Balanced(tau=0.9).first_step(law, BETAS)
+
+
+@pytest.mark.parametrize("shape", [(256, 256, 2), (512, 512, 4)], ids=str)
+def test_newton_schulz_of_sign_gain_matches_its_executed_monte_carlo(shape):
+    """AdaMuon's direction on a few isotropic uses: its gain's fixed-rank limit (P121 (75)) within its stated rate
+    (nu / lambda_1)^2 of the executed Newton-Schulz of Sign(G)."""
+    from tensor_engine.update_norms import SignOrthogonal
+    law = _law(*shape)
+    gain = SignOrthogonal().first_step(law, BETAS).gain
+    d = law.uses
+    lambda_1 = math.exp(math.lgamma(d / 2) - math.lgamma((d + 1) / 2)) / math.sqrt(math.pi)
+    rate = ((1 / math.sqrt(law.rows) + 1 / math.sqrt(law.cols)) / lambda_1) ** 2
+
+    def executed(g, x):
+        u = Orthogonal().execute(torch.from_numpy(np.sign(g)), {}, 1, BETAS, 0.0).numpy()
+        return [float(np.sum(g * u))]
+    mean, se = _monte_carlo(law, executed, 20)
+    assert _within(gain, mean[0], se[0], rate), (gain, mean[0], se[0], rate)
+
+
+def test_haar_frames_under_state_a_probes_step():
+    """`HAAR_FRAMES` on a probe's spectra: NorMuon's row moment's gain is under-stated (one-sided, as stated), by at most
+    the stated 17% without a spike."""
+    law = _law(**SHAPES["probe spectra"])
+    transform = PostSecondMoment(Orthogonal(), "rows", beta=0.95)
+    step = transform.first_step(law, BETAS)
+    mean, se = _monte_carlo(law, _executed(transform), 30)
+    assert step.gain <= mean[0] + SDS * se[0] and step.gain >= 0.83 * mean[0] - SDS * se[0], (step.gain, mean[0])
 
 
 def test_negative_controls_fire():
