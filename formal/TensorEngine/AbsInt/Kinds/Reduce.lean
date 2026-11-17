@@ -1,8 +1,7 @@
-/- Local soundness of `position_reduce` at init under `Pre.positionReduceOrthogonal`: the generated rule's exponent
-   where the op is not read coherent (x + size/2 + factor: `sumGains size "independent"`, claims.EQUICORRELATED_SUM,
-   read through `forwardNode_ok`) and the executed sum's exact second moment on positions orthogonal in L²,
-   E ms(y) = kf² K E ms(x). The orthogonality is a precondition only given the node's stated assumptions, which the
-   output's certificate carries. -/
+/- Local soundness of `position_reduce` at init under `Pre.positionReduceOrthogonal`, not read coherent: the generated
+   rule's exponent (x + size/2 + factor: `sumGains size "independent"`, claims.EQUICORRELATED_SUM, `forwardNode_ok`)
+   and the executed sum's exact second moment on positions orthogonal in L², E ms(y) = kf² K E ms(x). The
+   orthogonality is a precondition only given the node's stated assumptions, which the output's certificate carries. -/
 import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Obligation
