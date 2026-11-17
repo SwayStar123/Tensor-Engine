@@ -188,6 +188,8 @@ class _Interpreter(TorchDispatchMode):
                 self.numbers = {key: n for key, n in self.numbers.items() if n[1] != ptr}
                 self.ties = {key: t for key, t in self.ties.items() if ptr not in (t.storage, t.origin)}
         out = func(*args, **kwargs)
+        if any(t.is_nested for t in tree_flatten(out)[0] if isinstance(t, torch.Tensor)):
+            raise Refused(f"{func} returns a nested tensor: no strided entries to mark")
         written += [a for name in UNDECLARED_WRITES.get(func.overloadpacket, ())
                     if isinstance(a := _arg(func, args, kwargs, name), torch.Tensor)]
         if varying and any(not isinstance(o, torch.Tensor) for o in tree_flatten(out)[0] if o is not None):
@@ -387,7 +389,7 @@ TRANSPORT = {aten.view, aten._unsafe_view, aten.reshape, aten.permute, aten.tran
              aten.squeeze, aten.unsqueeze, aten.slice, aten.select, aten.cat, aten.stack, aten.clone, aten.alias,
              aten._to_copy, aten.detach, aten.lift_fresh_copy, aten.flip, aten.roll, aten.repeat, aten.index_select,
              aten.gather, aten.scatter_add, aten.scatter, aten.index, aten.index_put, aten.slice_backward,
-             aten.select_backward, aten.tril, aten.triu, aten.unfold, aten.as_strided, aten.split,
+             aten.select_backward, aten.tril, aten.triu, aten.unfold, aten.split,
              aten.split_with_sizes, aten.unbind, aten.diagonal, aten.narrow, aten.copy, aten.sum, aten.mean,
              aten.constant_pad_nd, aten.diag_embed, aten.unfold_backward, aten.index_add, aten.embedding,
              aten.embedding_dense_backward, aten.cumsum, aten.expand_copy, aten.permute_copy, aten.view_copy,

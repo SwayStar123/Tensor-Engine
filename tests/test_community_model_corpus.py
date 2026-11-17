@@ -481,6 +481,23 @@ def test_attention_projections_bind_every_slice(name, fused):
 
 
 @pytest.mark.slow
+def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
+    """`UserModule.live` executes GPT-2 at its example's shapes (the position axis no FX node records): softmax's shift
+    invariance proves the key third of c_attn.bias dead, so the dense check refutes it, resting on exact cancellation."""
+    case = next(case for case in CASES if case.name == "hf_gpt2")
+    require_pinned(case.package)
+    traced = traced_case(case.name)
+    d = derive_for(traced.graph, ADAM)
+    module = validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+    bias = "model.transformer.h.0.attn.c_attn.bias"
+    live = module.live()
+    third = live.params[f"{bias}__0"].numel() // 3
+    assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    found = validate.dense_gradient_support(module, seeds=3)
+    assert bias in found.refuted and found.failures[bias].endswith("assumes: exact cancellation")
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_gpt2", "hf_gemma", "hf_gemma3"])
 def test_tied_head_resolves_through_every_setup_entry(name):
     """A weight tied to the input embedding (the output head) is the traced parameter under its other name: setup of a

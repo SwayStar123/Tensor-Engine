@@ -225,12 +225,38 @@ def _written_without_grad(write):
 
 @pytest.mark.parametrize("write", [lambda y: y.mul_(0), lambda y: y.fill_(0.0), lambda y: y.copy_(torch.zeros(4)),
                                    lambda y: y.masked_fill_(torch.arange(4) < 2, 0.0), lambda y: y.data.zero_(),
-                                   lambda y: y.set_(torch.zeros(4, dtype=torch.float64))],
-                         ids=["mul_", "fill_", "copy_", "masked_fill_", "data zero_", "set_"])
+                                   lambda y: y.set_(torch.zeros(4, dtype=torch.float64)),
+                                   lambda y: torch.mul(y, 0, out=y), lambda y: torch.zeros(4, out=y)],
+                         ids=["mul_", "fill_", "copy_", "masked_fill_", "data zero_", "set_", "mul out=", "zeros out="])
 def test_a_write_autograd_does_not_record_proves_no_zero(write):
     # the values become 0, but autograd's graph keeps y = x0, so x0's gradient is x1 g
     ins = _zeros_hold(_written_without_grad(write), [((4,), None), ((4,), None)], torch.ones(4, dtype=torch.bool))
     assert not ins[0].zero.any()
+
+
+def test_an_as_strided_read_beyond_its_view_proves_no_zero():
+    # the offset is the storage's, not the view's: entries 3, 4 of the storage, x's last and a zero (no replay on a mask)
+    def run(xs, w):
+        return torch.cat([xs[0], torch.zeros(2, dtype=torch.float64)])[:3].as_strided((2,), (1,), 2) * xs[1]
+    ins = _zeros_hold(run, [((3,), None), ((2,), None)], torch.ones(2, dtype=torch.bool))
+    assert ins[1].nonzero[0] and not ins[1].zero.any()
+
+
+def test_a_nested_tensor_is_refused():
+    with pytest.raises(structural.Refused, match="nested tensor"):
+        structural.gradients(lambda xs, w: torch.nested.nested_tensor([xs[0], xs[1]]).to_padded_tensor(0.0),
+                             [((2,), None), ((3,), None)], None, torch.ones(2, 3, dtype=torch.bool))
+
+
+def test_an_out_write_makes_its_buffer_vary():
+    # a zero buffer an ``out=`` write fills with x1 + 1: x0's gradient is that buffer, not the zeros it held
+    def run(xs, w):
+        buffer = torch.zeros(4, dtype=torch.float64)
+        with torch.no_grad():
+            torch.add(xs[1], 1, out=buffer)
+        return xs[0] * buffer
+    ins = _zeros_hold(run, [((4,), None), ((4,), None)], torch.ones(4, dtype=torch.bool))
+    assert ins[0].nonzero.all()
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16, torch.float16])

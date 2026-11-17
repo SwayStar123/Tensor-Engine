@@ -134,9 +134,8 @@ points: a witness that it is not identically zero) or *open*. Liveness reads *ca
 - A *nonzero* shows the function is not identically zero on the region. Approximations: the margin (calibrated: a
   cancellation's float64 residue stays below 10⁻¹⁵ of the largest magnitude at probe sizes, `tests/test_structural.py`)
   and the finite seeds (they only leave entries open).
-- Agreement gate: a hand rule is deleted only after the derived fact equals or refines it on every executed instance of
-  the grid, the corpus and the liveness, lint and Lipschitz tests (a derived *zero* the hand rule calls live is a
-  refinement; a witnessed *nonzero* the hand rule calls zero is a hand-rule bug).
+- Every hand demand rule is deleted; no agreement table is kept. Where the derived demand is coarser than a deleted
+  rule (a positive router's never-selected member, `docs/todo.md` O13) a test pins it.
 
 ## Tie to the differential checks
 
