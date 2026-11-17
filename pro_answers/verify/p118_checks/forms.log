@@ -1,0 +1,38 @@
+PASS (2.5) lower/upper bounds on L_eps: min L/lower=1.0000, min upper/L=1.0000
+PASS L_eps(v)=K(eps/sqrt v)/sqrt v: 0.3144966981 vs 0.3144966981
+PASS L_eps cusp expansion (9.2 remark): (L - two terms)/v = [np.float64(2.9376319569540676), np.float64(2.979963739135893), np.float64(2.9936318854950628)]
+PASS (2.9) SGD specialisation of (2.7): max diff 4.1e-12
+PASS (2.9) Wick M2 by MC: max diff 0.011 scale 4.63
+PASS (2.10) sign moments rho=-0.95: z=-0.56, 0.23, 0.04, -0.17
+PASS (2.10) sign moments rho=-0.3: z=0.76, 0.60, 0.58, -0.28
+PASS (2.10) sign moments rho=0.0: z=0.59, 1.01, 1.15, 1.04
+PASS (2.10) sign moments rho=0.5: z=1.86, -0.23, -1.44, -2.69
+PASS (2.10) sign moments rho=0.99: z=0.57, -1.60, -1.68, -1.66
+PASS (2.11)/(2.12) tail bounds L=2.0: M0 tail 8.89e-02 <= 9.10e-02; M2 tail 3.83e-01 <= 1.24e+00
+PASS (2.11)/(2.12) tail bounds L=3.0: M0 tail 5.39e-03 <= 5.40e-03; M2 tail 3.33e-02 <= 9.75e-02
+PASS (2.11)/(2.12) tail bounds L=4.0: M0 tail 1.27e-04 <= 1.27e-04; M2 tail 2.60e-03 <= 8.07e-03
+PASS Th5 (4.1) Laplace eps=0.0 v=0.05: 3.5682482323 vs 3.5682482323
+PASS Th5 (4.1) Laplace eps=0.0 v=1.0: 0.7978845608 vs 0.7978845608
+PASS Th5 (4.1) Laplace eps=0.0 v=9.0: 0.2659615203 vs 0.2659615203
+PASS Th5 (4.1) Laplace eps=0.3 v=0.05: 1.6050974401 vs 1.6050974401
+PASS Th5 (4.1) Laplace eps=0.3 v=1.0: 0.6091586208 vs 0.6091586208
+PASS Th5 (4.1) Laplace eps=0.3 v=9.0: 0.2392006317 vs 0.2392006317
+PASS Th5 (4.1) Laplace eps=2.0 v=0.05: 0.4259984167 vs 0.4259984167
+PASS Th5 (4.1) Laplace eps=2.0 v=1.0: 0.2879012542 vs 0.2879012542
+PASS Th5 (4.1) Laplace eps=2.0 v=9.0: 0.1618279120 vs 0.1618279120
+PASS Th5 int w = 1/eps (eps=0.3): 3.33333333 vs 3.33333333
+PASS Th5 (4.2) bound eps=0.3: max w/bound=0.9934
+PASS Th5 int w = 1/eps (eps=2.0): 0.50000000 vs 0.50000000
+PASS Th5 (4.2) bound eps=2.0: max w/bound=0.9999
+PASS Th6 (4.3) r=3 rank(A)=2 eps=0.0: integral -1.993407 MC -1.987447 z=0.91
+PASS Th6 (4.3) r=3 rank(A)=2 eps=0.5: integral -1.191889 MC -1.189461 z=0.91
+PASS (4.4) truncation delta=0.001 T=100.0: err 7.38e-02 <= 1.15e+00 (ratio 0.064)
+PASS (4.4) truncation delta=0.01 T=10.0: err 2.36e-01 <= 3.64e+00 (ratio 0.065)
+PASS Th6 (4.3) r=6 rank(A)=2 eps=0.0: integral 0.579654 MC 0.581494 z=0.43
+PASS Th6 (4.3) r=6 rank(A)=2 eps=0.5: integral 0.389129 MC 0.387130 z=-1.05
+PASS (4.4) truncation delta=0.001 T=100.0: err 3.31e-02 <= 1.67e+00 (ratio 0.020)
+PASS (4.4) truncation delta=0.01 T=10.0: err 1.01e-01 <= 5.29e+00 (ratio 0.019)
+PASS (4.5) u-truncation bound: err 7.35e-05 <= 3.84e-02
+PASS (4.6) sign integrability bound (rank-one A): E|C L0(V)| = 0.6381 <= 0.7979
+PASS (4.7) product extension (sign, truncated at t,s<=3600): integral 0.35072 MC 0.35698 z=1.08
+0 FAIL

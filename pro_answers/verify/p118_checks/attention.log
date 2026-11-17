@@ -1,0 +1,22 @@
+PASS Sec1.2 do/dq at uniform softmax: do/dq=[0.  0.5] (answer: (0,1/2)) at zero logits
+PASS (5.1) J^q: max err 7.0e-11
+PASS (5.2) J^k: max err 1.2e-10
+PASS (5.6) Theta^o value integration: raw 0.92981 integrated 0.93048 z=-0.25
+PASS (5.7) Theta^q value integration: raw -0.023766 integrated -0.023687 z=-0.86
+PASS (5.8) Theta^k value integration: raw -0.035564 integrated -0.035356 z=-1.47
+PASS (5.11) characteristic function: pred 0.52317 MC 0.52400 z=0.98
+PASS Th7 (5.12)-(5.13) d=2 eps=0.0: pred -0.67113 MC -0.67146 z=-0.19
+PASS Th7 (5.12)-(5.13) d=8 eps=0.0: pred 0.91890 MC 0.91974 z=0.60
+PASS Th7 (5.12)-(5.13) d=8 eps=0.4: pred -1.67378 MC -1.67362 z=0.18
+PASS Th7 (5.12)-(5.13) d=3 eps=2.0: pred 0.09544 MC 0.09543 z=-0.17
+PASS Th8 (5.14) d=8 a=0.0156: pred E p1p2=0.242730 MC 0.242739 z=1.19; E p1 z=-0.86; E p1^2=0.2573>1/4
+PASS (5.15) tail L=1.0: 3.203e-02 <= 3.634e-02
+PASS (5.15) tail L=3.0: 8.969e-05 <= 1.705e-04
+PASS Th8 (5.14) d=8 a=0.562: pred E p1p2=0.151447 MC 0.151457 z=0.19; E p1 z=1.81; E p1^2=0.3486>1/4
+PASS Th8 (5.14) d=2 a=2.25: pred E p1p2=0.164734 MC 0.164772 z=0.65; E p1 z=-0.71; E p1^2=0.3353>1/4
+PASS Th8 (5.14) d=1 a=256: pred E p1p2=0.060147 MC 0.060175 z=0.46; E p1 z=1.54; E p1^2=0.4399>1/4
+PASS (5.16) |p_i''''| <= 66 S^4: max ratio 2.033 (bound 66)
+PASS (5.17) |(p_i p_j)''''| <= 538 S^4: max ratio 3.997 (bound 538)
+PASS (5.16)/(5.17) expansion remainder scale=0.3: |R_i|max=2.43e-05 vs 1.19e-03; |R_01|=2.88e-06 vs 9.67e-03; E||x||^4_inf=4.315e-04 <= 7.599e-04
+PASS (5.16)/(5.17) expansion remainder scale=1.0: |R_i|max=3.96e-02 vs 3.14e+01; |R_01|=7.43e-05 vs 2.56e+02; E||x||^4_inf=1.142e+01 <= 1.886e+01
+0 FAIL

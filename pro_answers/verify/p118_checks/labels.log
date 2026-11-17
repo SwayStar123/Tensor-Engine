@@ -1,0 +1,11 @@
+PASS (7.3) pattern probabilities W via Moebius: max diff 2.8e-16
+PASS (7.3) sum over patterns = 1: 1.000000000000000
+PASS (7.3) uniform: W = (K)_b / K^N: ok
+PASS Zipf p_m: ok
+PASS (7.4) Adam gain by equality patterns vs label sampling: exact 0.032987 sampled 0.032614 z=-1.28
+PASS (7.5) curvature by equality patterns vs label sampling: exact 0.029390 sampled 0.029376 z=-0.94
+PASS Sec7.3 variance for pattern [0, 0, 1]: 3.3333 = 4 - 4/K
+PASS Sec7.3 variance for pattern [0, 1, 0]: 2.3333 = 3 - 4/K
+PASS Th14 uniform labels give A=0 under Adam: A=4.4e-18
+PASS (10.1)-(10.2) label Gram bounds (200 random cases): PSD, trace, ||D||<=m_max, weighted bound
+0 FAIL

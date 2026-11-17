@@ -1,0 +1,14 @@
+PASS Th1 (2.1) Cov_R(G): max|emp-formula|=1.81e-02, scale 3.65e+00
+PASS Th2 (2.4) gain eps=0: exact -3.500854e-01 MC -3.447391e-01±4.0e-03 z=1.32
+PASS Th3 (2.7-2.8) curvature eps=0: exact 6.617671e+00 MC 6.625627e+00±6.7e-03 z=1.19
+PASS control: Th3 without -tr(C+E)M0 eps=0 fires: z=-59.6
+info Th4: squared-mean (3.2) at this finite n gives 3.148665e-01 vs E_R b 6.617671e+00; difference = tr(H0 Cov_R T) >= 0: True
+PASS Th2 (2.4) gain eps=0.446: exact -2.777898e-01 MC -2.835697e-01±2.7e-03 z=-2.16
+PASS Th3 (2.7-2.8) curvature eps=0.446: exact 2.982845e+00 MC 2.987684e+00±3.9e-03 z=1.25
+PASS control: Th3 without -tr(C+E)M0 eps=0.446 fires: z=-45.1
+info Th4: squared-mean (3.2) at this finite n gives 1.814112e-01 vs E_R b 2.982845e+00; difference = tr(H0 Cov_R T) >= 0: True
+PASS Th2 (2.4) gain eps=4.46: exact -1.106963e-01 MC -1.114638e-01±9.1e-04 z=-0.85
+PASS Th3 (2.7-2.8) curvature eps=4.46: exact 3.531585e-01 MC 3.540150e-01±6.8e-04 z=1.26
+PASS control: Th3 without -tr(C+E)M0 eps=4.46 fires: z=-28.7
+info Th4: squared-mean (3.2) at this finite n gives 2.369442e-02 vs E_R b 3.531585e-01; difference = tr(H0 Cov_R T) >= 0: True
+0 FAIL

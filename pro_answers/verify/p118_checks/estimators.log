@@ -1,0 +1,32 @@
+PASS Th11 (8.1) unbiased (t5 heads): mean 0.68929 target 0.69000 z=-0.21
+PASS Th11 (8.2) variance (t5 heads): empirical 4.42117 formula 4.42639 ratio 0.9988
+PASS control: (8.2) with 2/V fires: ratio 1.166
+PASS (8.4) plug-in bias tr(Sigma)/V: z=0.27
+PASS Th11 (8.1)-(8.2) t3 heads (infinite 4th moment): mean z=1.06 (using formula sd); empirical var/formula=1.013 (sample var converges slowly: U has infinite 4th moment)
+PASS (8.3) bounded-Z variance bound: 0.1755 <= 4.6667
+PASS (8.5) E r^-2 at d=8: pred 0.09862 MC 0.09864 z=0.39
+PASS (8.5) E r^-4 at d=8: pred 0.01459 MC 0.01458 z=-0.19
+PASS (8.5) E r^-6 at d=8: pred 0.00432 MC 0.00412 z=-1.89
+PASS (8.6) CV^2 d=6: 1.000000
+PASS (8.6) CV^2 d=8: 0.500000
+PASS (8.6) CV^2 d=12: 0.250000
+PASS (8.6)-(8.7) numbers: Var/B^2=0.000980437748, rel sd=0.0313, Chebyshev 95% half-width=0.14003
+PASS (8.6) relative U-stat variance by MC (d=8,V=16): MC rel var 0.1317 vs 0.1271; mean/B=1.0071
+PASS Th13 (9.3) unbiased F(mu): mean 0.30356 F(mu) 0.30748 z=-2.31
+PASS Th13 (9.3) second-moment bound: E U^2 1.829 <= 101.938
+PASS Th13 (9.4) expected draws: 2.203 vs 2.207 (16x = 35.3)
+PASS Th13 (9.2) level 1 bound: E D^2 1.76e-02 <= 6.75e+00
+PASS Th13 (9.2) level 3 bound: E D^2 3.20e-03 <= 4.22e-01
+PASS Th13 (9.2) level 5 bound: E D^2 3.02e-04 <= 2.64e-02
+PASS (9.5) bias bound V=2: |bias| 0.1147 <= 0.5000
+PASS (9.5) bias bound V=8: |bias| 0.0377 <= 0.1250
+PASS (9.6) Gaussian coupling bound: 0.0760 <= 0.2993
+PASS Th15 (10.3) coverage >= 1-delta: miss rate 0.0001 <= 0.05
+PASS (10.5) cube tail bound: 1.131e-01 <= 1.007e+00
+PASS Th16 (11.1) exact quadratic head correction: MC 7.98849 pred 7.99600 z=-0.89
+PASS Th17 (11.2) n Cov(G) = E[CC+CC] + d_h Cov(Z): Var G01 6.18000e-02 pred 6.09172e-02 ratio 1.0145
+PASS Th18 (11.5) remainder bound: 2.15e-04 <= 3.08e-02
+PASS Sec13 dimensions: 16384, 34816
+PASS Sec13 pairs and MACs: 65792, 1052672, 67371008, 98304, 6291456
+PASS Sec13 storage: scores 32 MiB, qkv 3 MiB, GDN sources 4.25 MiB, states 8 MiB, M^2 d_h^2 = 256 MiB (x64 = 16 GiB)
+0 FAIL

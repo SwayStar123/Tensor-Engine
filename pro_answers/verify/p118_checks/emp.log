@@ -1,0 +1,11 @@
+n=128 seeds=2048: kernel-fluctuation gap n(b_perseed/b(mean k) - 1) = 103.5 ± 2.6
+n=256 seeds=1536: kernel-fluctuation gap n(b_perseed/b(mean k) - 1) = 101.3 ± 2.7
+n=512 seeds=1024: kernel-fluctuation gap n(b_perseed/b(mean k) - 1) = 96.0 ± 2.7
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+n=128 seeds=2048: readout-side residual n(b_exec - b(k_s))/b(mean k) = 6.3 ± 3.5
+n=256 seeds=1024: readout-side residual n(b_exec - b(k_s))/b(mean k) = 7.5 ± 5.8
+
+real	1m4.760s
+user	2m11.724s
+sys	0m11.530s
