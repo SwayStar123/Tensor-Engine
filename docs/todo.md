@@ -39,8 +39,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
-  - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
-    two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
+  - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
+    `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
+    arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`
+    (unexplained excess along depth). Engine defects hit: `validate._checks` crashes on a dead parameter; a
+    fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's slice parts
     still cost ~1 ms of Python and an O(sources)-bit parity each (a GPT-2 vocabulary step: 3 min, 2.0 GB).
@@ -177,7 +180,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration (band 0.23 not re-measured).
+  and V4 open in task 81).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta

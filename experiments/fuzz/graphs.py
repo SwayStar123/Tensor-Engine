@@ -2,7 +2,7 @@
 
 A `Recipe` is graph-level settings (dims, sequence / position monomials, base sizes) plus an ordered tuple of `Step`s,
 each a call of one `Graph` builder on JSON-able arguments and earlier step values (``{"$ref": i}``). `build` replays it.
-How each builder is called with valid random arguments (`_Writer` and the motifs below) is fuzzer data: none of it is
+How each builder is called with valid random arguments (`Writer` and the motifs below) is fuzzer data: none of it is
 engine knowledge, and nothing measured on a recipe feeds the engine.
 """
 from __future__ import annotations
@@ -76,7 +76,7 @@ class Recipe:
         return json.dumps(asdict(self), sort_keys=True)
 
     @staticmethod
-    def from_json(text: str) -> "Recipe":
+    def from_json(text: str) -> Recipe:
         raw = _tupled(json.loads(text))
         return Recipe(**{**raw, "dims": tuple(DimSpec(**d) for d in raw["dims"]),
                          "steps": tuple(Step(**s) for s in raw["steps"])})
@@ -292,29 +292,29 @@ def smoke(recipe: Recipe, optimizer=ADAM) -> Outcome:
 # ----- the generator -------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class _V:
+class Value:
     """A step value (encoded as a reference)."""
     index: int
 
 
 @dataclass(frozen=True)
-class _P:
+class ParamRef:
     """The parameter of a step value's op (encoded as a reference: by name once built)."""
     index: int
 
 
 @dataclass(frozen=True)
-class _D:
+class DimRef:
     """A declared dim (encoded by name)."""
     name: str
 
 
 def _encode(v):
-    if isinstance(v, _V):
+    if isinstance(v, Value):
         return {REF: v.index}
-    if isinstance(v, _P):
+    if isinstance(v, ParamRef):
         return {PARAM: v.index}
-    if isinstance(v, _D):
+    if isinstance(v, DimRef):
         return {DIM: v.name}
     if isinstance(v, Mono):
         return {MONO: {a: str(p) for a, p in v.powers}}
@@ -328,7 +328,7 @@ def _encode(v):
 ACTIVATIONS = tuple(sorted(ACTIVATION_TABLE))
 
 
-class _Writer:
+class Writer:
     """Accumulates dims and steps; ``w(builder, *args, **kwargs)`` appends a step and returns its value."""
 
     def __init__(self, rng: random.Random):
@@ -341,7 +341,7 @@ class _Writer:
     def name(self, stem: str) -> str:
         return f"{stem}{len(self.steps)}"
 
-    def dim(self, stem: str, base: int | None = None, exact: bool = False, of: tuple = (), **axes) -> _D:
+    def dim(self, stem: str, base: int | None = None, exact: bool = False, of: tuple = (), **axes) -> DimRef:
         name = f"{stem}{len(self.dims)}"
         if of:
             parts = [self.bases[d.name] for d in of[1:]]
@@ -350,20 +350,20 @@ class _Writer:
             self.bases[name] = base
         self.dims.append(DimSpec(name, base, tuple((a, str(Fraction(p))) for a, p in axes.items()), exact,
                                  (of[0], *(d.name for d in of[1:])) if of else ()))
-        return _D(name)
+        return DimRef(name)
 
-    def __call__(self, builder: str, *args, attrs: dict | None = None, layout: tuple | None = None, **kwargs) -> _V:
+    def __call__(self, builder: str, *args, attrs: dict | None = None, layout: tuple | None = None, **kwargs) -> Value:
         self.steps.append(Step(builder, _encode(args), _encode(kwargs), _encode(attrs or {}),
                                None if layout is None else _encode(layout)))
-        return _V(len(self.steps) - 1)
+        return Value(len(self.steps) - 1)
 
     # ----- small helpers shared by the motifs
-    def lin(self, x: _V, out, **kwargs) -> _V:
+    def lin(self, x: Value, out, **kwargs) -> Value:
         name = self.name("W")
         y = self("linear", x, out, name, **kwargs)
         return self("bias", y, name + "_b", zero_init=self.p(0.5)) if self.p(0.2) else y
 
-    def act(self, x: _V, fn: str | None = None) -> _V:
+    def act(self, x: Value, fn: str | None = None) -> Value:
         fn = fn or self.rng.choice(ACTIVATIONS)
         # an on-range activation's input bounded first (`primitives.base.entry_tail`): its sub-Gaussian
         # (expectation-only) rule is left out on purpose, as below a width crossover its base constant sets the gate
@@ -374,17 +374,17 @@ class _Writer:
             x = self("act", x, "sigmoid", self.name("act"))
         return self("act", x, fn, self.name("act"))
 
-    def width_dim(self, stem: str, base: int) -> _D:
+    def width_dim(self, stem: str, base: int) -> DimRef:
         return self.dim(stem, base, width=1)
 
 
 # ----- branch motifs: (writer, input a with dims (D,), D, trunk ctx) -> a value with dims (D,) ----------------------
 
-def _mlp(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _mlp(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     F = w.width_dim("ff", 2 * w.bases[D.name])
     u = w("linear", a, F, w.name("W"))
     if w.p(0.4):        # a gated unit; sometimes its second map reuses the first's weight (a parameter used twice)
-        second = w("linear", a, F, w.name("W"), shared=_P(u.index)) if w.p(0.3) else w.lin(a, F)
+        second = w("linear", a, F, w.name("W"), shared=ParamRef(u.index)) if w.p(0.3) else w.lin(a, F)
         u = w("mul", w.act(u), second, w.name("glu"))
     else:
         u = w.act(u)
@@ -394,7 +394,7 @@ def _mlp(w: _Writer, a: _V, D: _D, ctx) -> _V:
     return w.lin(u, D)
 
 
-def _attention(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _attention(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     grow_heads = w.p(0.5)
     H = w.dim("heads", 2, **({"width": 1} if grow_heads else {}))
     hd = w.dim("hd", 4, **({} if grow_heads else {"width": 1}))
@@ -436,7 +436,7 @@ def _attention(w: _Writer, a: _V, D: _D, ctx) -> _V:
     return w.lin(o, D)
 
 
-def _delta(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _delta(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     heads, dk, dv = w.dim("heads", 2), w.width_dim("dk", 4), w.width_dim("dv", 4)
     hv = w.dim("hv", of=("prod", heads, dv), width=1)
     q, k = (w("norm", w.lin(a, (heads, dk)), w.name("qk"), gain=False, over=(dk,), kind="l2") for _ in range(2))
@@ -449,13 +449,13 @@ def _delta(w: _Writer, a: _V, D: _D, ctx) -> _V:
     return w.lin(w("reshape", o, (hv,), w.name("merge")), D)
 
 
-def _shortconv(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _shortconv(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     h = w.lin(a, w.width_dim("c", w.bases[D.name]))
     y = w.act(w("shortconv", h, w.dim("kernel", 3), w.name("conv"), zero_init=w.p(0.2)), "silu")
     return w.lin(y, D)
 
 
-def _moe(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _moe(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     E, K, F = w.dim("experts", 4, exact=True), w.dim("topk", 2, exact=True), w.width_dim("eff", 8)
     logits = w("linear", a, E, w.name("W_router"))
     if w.p(0.5):
@@ -468,7 +468,7 @@ def _moe(w: _Writer, a: _V, D: _D, ctx) -> _V:
     return w("route", scores, y, E, K, w.name("routed"), normalize=w.p(0.5))
 
 
-def _mix(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _mix(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     n, m = w.dim("n", 3), w.width_dim("mv", w.bases[D.name])
     if w.p(0.5):
         weights, values, over = w.act(w.lin(a, n), "sigmoid"), w.lin(a, (n, m)), n
@@ -478,7 +478,7 @@ def _mix(w: _Writer, a: _V, D: _D, ctx) -> _V:
     return w.lin(w("mix", weights, values, over, w.name("mix")), D)
 
 
-def _concat(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _concat(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     base = w.bases[D.name]
     F1, F2 = w.width_dim("f", base), w.width_dim("f", base // 2)
     C = w.dim("cat", of=("sum", F1, F2), width=1)
@@ -489,7 +489,7 @@ BRANCHES = {"mlp": (_mlp, 4), "attention": (_attention, 4), "delta_rule": (_delt
             "moe": (_moe, 2), "mix": (_mix, 1), "concat": (_concat, 1)}
 
 
-def _decorated(w: _Writer, b: _V, D: _D) -> _V:
+def _decorated(w: Writer, b: Value, D: DimRef) -> Value:
     """A branch output with optional elementwise extras."""
     if w.p(0.15):
         b = w("gain", b, w.name("g"), w.rng.choice(((D,), ())))
@@ -502,7 +502,7 @@ def _decorated(w: _Writer, b: _V, D: _D) -> _V:
     return b
 
 
-def _branch(w: _Writer, a: _V, D: _D, ctx) -> _V:
+def _branch(w: Writer, a: Value, D: DimRef, ctx) -> Value:
     motif = w.rng.choices(list(BRANCHES), [weight for _, weight in BRANCHES.values()])[0]
     b = BRANCHES[motif][0](w, a, D, ctx)
     if w.p(0.15):       # a parallel branch reading the same input (fan-out)
@@ -511,7 +511,7 @@ def _branch(w: _Writer, a: _V, D: _D, ctx) -> _V:
     return _decorated(w, b, D)
 
 
-def _prenorm(w: _Writer, h: _V, D: _D, ctx) -> _V:
+def _prenorm(w: Writer, h: Value, D: DimRef, ctx) -> Value:
     if w.p(0.1):        # AdaNorm: a normalised input times 1 + a map of the embedding (read by every block)
         scale = w("offset", w.lin(ctx.embedding, D, zero_init=w.p(0.5)), w.name("one_plus"), value=1.0)
         return w("mul", w("norm", h, w.name("ln"), gain=False), scale, w.name("ada"))
@@ -520,7 +520,7 @@ def _prenorm(w: _Writer, h: _V, D: _D, ctx) -> _V:
 
 # ----- trunks: (writer, h with dims (D,), D, ctx, sublayers) -> the trunk's output with dims (D,) -------------------
 
-def _plain(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
+def _plain(w: Writer, h: Value, D: DimRef, ctx, sublayers: int) -> Value:
     for _ in range(sublayers):
         b = _branch(w, _prenorm(w, h, D, ctx), D, ctx)
         if w.p(0.2):
@@ -530,7 +530,7 @@ def _plain(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
     return h
 
 
-def _stream(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
+def _stream(w: Writer, h: Value, D: DimRef, ctx, sublayers: int) -> Value:
     normalized = ctx.normalized_end = w.p(0.3)
     if normalized:      # nGPT: the stream kept at unit RMS, blocks read it directly
         h = w("norm", h, w.name("embed_norm"), gain=False)
@@ -549,7 +549,7 @@ def _stream(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
     return h
 
 
-def _hyper(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
+def _hyper(w: Writer, h: Value, D: DimRef, ctx, sublayers: int) -> Value:
     n = w.dim("copies", 2)
     name = w.name("stream")
     X = w("stream", w("expand", h, (n, D), w.name("copies"), new=(0,)), name, Mono.of(depth=1))
@@ -567,7 +567,7 @@ def _hyper(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
     return w("mix", pre, X, n, w.name("collapse"))
 
 
-def _depth_stack(w: _Writer, h: _V, D: _D, ctx, sublayers: int) -> _V:
+def _depth_stack(w: Writer, h: Value, D: DimRef, ctx, sublayers: int) -> Value:
     name = w.name("stack")
     stack = w("depth_stack", h, name, depth=Mono.of(depth=1))
     w.depth.append((name, 2))
@@ -585,7 +585,7 @@ TRUNKS = {"plain": (_plain, 3), "stream": (_stream, 3), "hyper": (_hyper, 1), "d
 
 # ----- heads: (writer, final h, D, ctx) add the main loss ---------------------------------------------------------
 
-def _readout(w: _Writer, h: _V, D: _D, ctx) -> None:
+def _readout(w: Writer, h: Value, D: DimRef, ctx) -> None:
     final = h if ctx.normalized_end else w("norm", h, w.name("ln_f"))
     if ctx.vocab is not None and w.p(0.3):   # tied to the embedding, used transposed with a derived multiplier
         w("loss", w("linear", final, ctx.vocab, w.name("unembed"), shared=ctx.embed, scale=None,
@@ -594,20 +594,20 @@ def _readout(w: _Writer, h: _V, D: _D, ctx) -> None:
         w("loss", w("linear", final, ctx.vocab or w.dim("classes", 8), w.name("W_out")))
 
 
-def _pool(w: _Writer, h: _V, D: _D, ctx) -> None:
+def _pool(w: Writer, h: Value, D: DimRef, ctx) -> None:
     P = w.width_dim("pv", w.bases[D.name])
     pooled = w("pool", w.lin(h, P), w("linear", h, P, w.name("W_z"), zero_init=True), w.dim("block", 2),
                w.name("pooled"))
     w("loss", w("linear", pooled, w.dim("classes", 8), w.name("W_out")))
 
 
-def _laid_out(w: _Writer, h: _V, out: _D, ctx) -> _V:
+def _laid_out(w: Writer, h: Value, out: DimRef, ctx) -> Value:
     """A map of ``h`` with its physical layout (batch, positions, out) recorded: the reductions over physical axes
     refuse a tensor without one, and the IR verifies none past a sum (an add, a residual)."""
     return w("linear", h, out, w.name("W"), layout=("batch", Mono.of(seq=1) if ctx.seq_axis else ONE, out))
 
 
-def _position_mean(w: _Writer, h: _V, D: _D, ctx) -> None:
+def _position_mean(w: Writer, h: Value, D: DimRef, ctx) -> None:
     laid = _laid_out(w, h, D, ctx)
     if w.p(0.5):        # a prefix sum or product over the fixed positions
         laid = w("scan", laid, w.name("prefix"), w.rng.choice(("sum", "prod")), 1)
@@ -615,7 +615,7 @@ def _position_mean(w: _Writer, h: _V, D: _D, ctx) -> None:
     w("loss", w("linear", mean, w.dim("classes", 8), w.name("W_out")))
 
 
-def _spatial(w: _Writer, h: _V, D: _D, ctx) -> None:
+def _spatial(w: Writer, h: Value, D: DimRef, ctx) -> None:
     """The positions read as a 2 x 2 image (`ctx.seq_len` 4), then one of the spatial ops (as their conformance
     graphs)."""
     batch, base = ctx.batch, w.bases[D.name]
@@ -652,13 +652,13 @@ HEADS = {"readout": (_readout, 8, True, None), "pool": (_pool, 1, False, None),
          "position_mean": (_position_mean, 1, False, None), "spatial": (_spatial, 2, False, 4)}
 
 
-def _probe(w: _Writer, h: _V, D: _D, ctx) -> None:
+def _probe(w: Writer, h: Value, D: DimRef, ctx) -> None:
     """An auxiliary head on the detached trunk with an objective of its own."""
     u = w.act(w.lin(w("stop_gradient", h, w.name("detached")), w.width_dim("probe", w.bases[D.name])))
     w("loss", w("linear", u, w.dim("probe_out", 4), w.name("W_probe_out")))
 
 
-def _feature_reduce(w: _Writer, h: _V, D: _D, ctx) -> None:
+def _feature_reduce(w: Writer, h: Value, D: DimRef, ctx) -> None:
     how = w.rng.choice(("mean", "sum"))
     P = w.width_dim("fr", w.bases[D.name])
     r = w("feature_reduce", _laid_out(w, h, P, ctx), P, w.dim("one", 1, exact=True), w.name(how), how, (2,),
@@ -674,9 +674,9 @@ class _Context:
     seq_len: int
     batch: int
     seq_axis: bool
-    vocab: _D | None = None
-    embed: _P | None = None
-    embedding: _V | None = None
+    vocab: DimRef | None = None
+    embed: ParamRef | None = None
+    embedding: Value | None = None
     normalized_end: bool = False                # the trunk ends normalised (nGPT): no final norm
     tie: bool = False
 
@@ -686,7 +686,7 @@ def random_recipe(rng: random.Random, *, blocks: tuple[int, int] = (1, 3), width
     """A random small graph: an input embedding, a trunk (`TRUNKS`) of ``blocks`` sublayers each a random branch
     (`BRANCHES`), a head (`HEADS`) and sometimes auxiliary losses. ``seq_axis``: the probability that the number of
     positions grows (on an axis ``seq``), where nothing fixes it."""
-    w = _Writer(rng)
+    w = Writer(rng)
     head = rng.choices(list(HEADS), [h[1] for h in HEADS.values()])[0]
     _, _, keeps_positions, fixed_len = HEADS[head]
     ctx = _Context(seq_len=fixed_len or rng.choice((4, 8)), batch=2,
@@ -698,7 +698,7 @@ def random_recipe(rng: random.Random, *, blocks: tuple[int, int] = (1, 3), width
     else:
         x = w("input", "x", (w.dim("in", 8),), "dense")
     h = w("linear", x, D, w.name("embed"))
-    ctx.embed = _P(h.index)
+    ctx.embed = ParamRef(h.index)
     if w.p(0.15):       # a learned absolute position table, added
         grows = {"seq": 1} if ctx.seq_axis else {}
         pos = w("input", "pos", (w.dim("ctx", ctx.seq_len, **grows),), "position_index")
@@ -714,10 +714,10 @@ def random_recipe(rng: random.Random, *, blocks: tuple[int, int] = (1, 3), width
     seq = (("seq", "1"),) if ctx.seq_axis else ()
     recipe = Recipe(tuple(w.dims), tuple(w.steps), seq=seq, executed=seq, depth=tuple(w.depth),
                     seq_len=ctx.seq_len, batch=ctx.batch)
-    return _tied(recipe) if ctx.tie else recipe
+    return tied(recipe) if ctx.tie else recipe
 
 
-def _tied(recipe: Recipe) -> Recipe:
+def tied(recipe: Recipe) -> Recipe:
     """The recipe with every parameter of its stream's block shared by all layers (a looped network): one
     ``tie_depth`` step per parameter, naming it by the step that creates it."""
     from tensor_engine import roles
@@ -725,10 +725,10 @@ def _tied(recipe: Recipe) -> Recipe:
         graph, values = replay(recipe)
     except RecipeError:
         return recipe       # left untied: `check` records the recipe's own refusal
-    tied = {op.param.name for b in roles.blocks(graph).values() for op in b.ops if op.param is not None}
+    shared = {op.param.name for b in roles.blocks(graph).values() for op in b.ops if op.param is not None}
     owners = {}
     for i, v in enumerate(values):
         if v is not None and v.producer is not None and v.producer.param is not None:
             owners.setdefault(v.producer.param.name, i)
-    steps = tuple(Step("tie_depth", ({PARAM: owners[name]},)) for name in sorted(tied))
+    steps = tuple(Step("tie_depth", ({PARAM: owners[name]},)) for name in sorted(shared))
     return replace(recipe, steps=recipe.steps + steps)
