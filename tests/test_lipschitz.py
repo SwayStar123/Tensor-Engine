@@ -31,7 +31,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.norm import couples_slots
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import _draw_inputs
+from tensor_engine.validate import draw_inputs
 
 from .lipschitz_harness import OpCheck
 from .patching import patch_claim
@@ -550,7 +550,7 @@ def graph_case(graph, base=None, seq: int = SEQ, evaluating: bool = False):
     def make():
         model = build(graph(), base).train(not evaluating)
         torch.manual_seed(0)
-        inputs = _draw_inputs(model, 2, seq)
+        inputs = draw_inputs(model, 2, seq)
         _, recorded = model(None, record=True, inputs=inputs)
         values = {**inputs, **{name: per_layer[0] for name, per_layer in recorded.items()}}
         return Made(model, L.certify(model, seq), values, seq)
@@ -817,7 +817,7 @@ def test_composed_certificate_holds(name, graph, base):
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)
-    inputs = _draw_inputs(model, 2, SEQ)
+    inputs = draw_inputs(model, 2, SEQ)
     dense = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
     norms = L.weight_norms(certificate, model)
     heads = L.spread_operands(certificate, model, inputs)
@@ -872,7 +872,7 @@ def test_composed_certificate_holds_on_the_l1_ball_of_a_one_hot_input(name, grap
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)
-    inputs = _draw_inputs(model, 2, SEQ)
+    inputs = draw_inputs(model, 2, SEQ)
     hot = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "one_hot"]
     assert hot and not [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
     norms = L.weight_norms(certificate, model)
@@ -990,7 +990,7 @@ def test_projected_norms_hold_through_training(constraint):
     model = model.double()
     opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
     certificate = L.certify(model, SEQ)
-    inputs = _draw_inputs(model, 4, SEQ)
+    inputs = draw_inputs(model, 4, SEQ)
     projected_any = False
     for _ in range(5):
         opt.zero_grad()
@@ -1204,7 +1204,7 @@ def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
     assert bound.evaluate(values) == math.inf
     (why,) = certificate.explain(bound, values)
     assert why.startswith("premise 1/rms|") and "normalises has RMS at least" in why
-    floors = L.measured_floors(certificate, model, _draw_inputs(model, 2, SEQ))
+    floors = L.measured_floors(certificate, model, draw_inputs(model, 2, SEQ))
     assert math.isfinite(bound.evaluate(values | floors)) and certificate.explain(bound, values | floors) == []
 
 
@@ -1278,7 +1278,7 @@ def test_exp_certificate_holds_and_grows_by_its_input_range(bounded):
     assert {label: g["width"] if bounded else g["width"].kind for label, g in rows.items()} == \
         dict.fromkeys(rows, G.power(0) if bounded else "faster")
     torch.manual_seed(1)
-    inputs = _draw_inputs(model, 2, SEQ)
+    inputs = draw_inputs(model, 2, SEQ)
     norms, y = L.weight_norms(certificate, model), _logits(model, inputs)
     for trial in range(6):
         moved = inputs | {"x": inputs["x"] + 10.0 ** (-3 + trial / 2) * torch.randn_like(inputs["x"])}
@@ -1820,7 +1820,7 @@ def _norm_changes(graph, base, d, ratios, seed):
                 init.append({s: of(op).weight_norm(op, w, model.ctx) for s, (op, _, w) in uses.items()})
             sizes = {s: (w.numel(), bool((w == w.flatten()[0]).all())) for s, (_, _, w) in uses.items()}
             opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, base_betas=(0.9, 0.99)))
-            inputs = _draw_inputs(model, *samples)
+            inputs = draw_inputs(model, *samples)
             dead = set(liveness(model, inputs=inputs).dead)
             for _ in range(count):
                 opt.zero_grad()

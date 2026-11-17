@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _inputs, _mean_loss, _ratios
+from tensor_engine.validate import BASE_EPS, _inputs, mean_loss, _ratios
 from tensor_engine.model_zoo import models as M
 
 
@@ -71,7 +71,7 @@ def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int,
                 for p in model.parameters():
                     p.grad = None
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                _mean_loss(graph, logits, targets, 2).backward()
+                mean_loss(graph, logits, targets, 2).backward()
                 if step == steps:
                     break
                 opt.step()
@@ -104,7 +104,7 @@ def shared_gradients(optimizer, steps: int, lr: float, base_width: int, ratios, 
                 for p in model.parameters():
                     p.grad = None
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                _mean_loss(graph, logits, targets, 2).backward()
+                mean_loss(graph, logits, targets, 2).backward()
                 if step == steps:
                     break
                 opt.step()

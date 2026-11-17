@@ -39,7 +39,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import _mean_loss, measure_noise_layers
+from tensor_engine.validate import mean_loss, measure_noise_layers
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 
 D_IN, D_OUT, VOCAB = 32, 10, 64
@@ -62,14 +62,14 @@ def build(graph, d, rules, base: dict, ratios: dict, base_depth: dict | None = N
 
 
 def train(model, batches, steps: int, base_lr: float = BASE_LR):
-    """``steps`` Adam steps (EngineOptimizer on param_groups) of the mean loss (`validate._mean_loss`, the engine's
+    """``steps`` Adam steps (EngineOptimizer on param_groups) of the mean loss (`validate.mean_loss`, the engine's
     use-mean step) on ``batches(step) -> (inputs, targets)``; dropout on (the model's training mode)."""
     opt = EngineOptimizer(param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99)))
     model.train()
     for step in range(steps):
         inputs, targets = batches(step)
         logits, _ = model(None, inputs=inputs)
-        loss = _mean_loss(model.graph, logits, targets, targets.shape[0])
+        loss = mean_loss(model.graph, logits, targets, targets.shape[0])
         opt.zero_grad()
         loss.backward()
         opt.step()

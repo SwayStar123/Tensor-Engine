@@ -1,0 +1,260 @@
+"""First-step rules of `feature_softmax` and `sink_softmax` (`Primitive.first_step`) against the shipped execution.
+
+Gains: predictions from the primitives' rules (`step_constants.step_constants`), measurements from the shipped path
+(`validate.measure_first_step`: `GraphModel`, `EngineOptimizer`, float64) at hashed seeds. Error budget per gain: the
+model error `TOLERANCES` states per configuration (at most 25%, the documented accuracy of the covered primitives'
+first-step rules, `NEW_PRIMITIVES` in `tests/step_constants_cases.py`) plus the sampling margin of the seed sample (`assert_gains_within`). Each rule has a
+mutant the comparison catches. Op-level statistics: the rule's moments against the executed op by Monte Carlo, at a
+stated sampling tolerance.
+"""
+import functools
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
+from tensor_engine.claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
+from tensor_engine.graph import DENSE
+from tensor_engine.primitives import feature_softmax, sink_softmax, softmax
+from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.softmax import row_law, softmax_draws
+from tensor_engine.step_constants import Stat, StepContext
+from tensor_engine.validate import backward_pass, measure_first_step
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
+
+GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
+SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
+# Model error per configuration (the sampling margin comes on top). Achieved |predicted / measured - 1| at 100 seeds
+# (theory leaves the first-step model's finite-batch error open, so these are measured bounds just above the worst
+# parameter): gate Adam 8x4 worst 0.115 (readout); gate SGD 8x4 0.058; sink Adam 4x8 0.132 (the sink logit's own
+# gradient). The rest stay at 0.25 because the worst parameter is near it: gate Adam 1x1 0.244 (W_gate: one use,
+# non-Gaussian rows), sink SGD 4x8 0.233 (W_k); the 16x8 SGD pins sit beyond it.
+TOLERANCE = 0.25
+TOLERANCES = {("gate", ADAM, 8, 4): 0.15, ("gate", SGD, 8, 4): 0.10, ("sink", ADAM, 4, 8): 0.15}
+SEED_BLOCK = 5          # `hashed_seeds` block; 0-3 are step_constants_cases'
+
+
+def gated_mlp() -> Graph:
+    """A feature-softmax gate over n fixed entries on an MLP branch: out(softmax(W_gate h) * W_val h)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    gate = g.feature_softmax(g.linear(h, n, "W_gate"), n, "gate")
+    g.loss(g.linear(g.mul(gate, g.linear(h, n, "W_val"), "gated"), vocab, "out"))
+    return g
+
+
+def sink_attention(keys: str = "dense", values: str = "dense", zero_init: bool = True, sink: bool = True) -> Graph:
+    """Causal attention with a learned sink per head (``sink``; else a plain softmax, the control); queries from dense
+    inputs, keys and values from dense inputs (uncorrelated across positions) or a token lookup (``"tokens"``: two
+    positions share a token, so correlated)."""
+    g = Graph()
+    feats, vocab, d = g.dim("feats"), g.dim("vocab"), g.dim("d", width=1)
+    heads, hd = g.dim("heads"), g.dim("head_dim", width=1)
+    dense = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
+    embed = g.linear(g.input("tokens", vocab), d, "embed") if "tokens" in (keys, values) else None
+    source = {"dense": dense, "tokens": embed}
+    q, k, v = (g.linear(x, (heads, hd), name) for x, name in ((dense, "W_q"), (source[keys], "W_k"),
+                                                              (source[values], "W_v")))
+    scores = g.contract(q, k, over=hd, name="scores", scale=Mono.of(width=-1))
+    probs = (g.sink_softmax(scores, "probs", sink="sink", mask="causal", zero_init=zero_init) if sink
+             else g.softmax(scores, "probs"))
+    g.loss(g.linear(g.attend(probs, v, "attended"), g.dim("classes"), "W_out"))
+    return g
+
+
+GRAPHS = {"gate": (gated_mlp, GATE_BASE), "sink": (sink_attention, SINK_BASE),
+          "plain": (functools.partial(sink_attention, sink=False), SINK_BASE)}
+
+
+@functools.cache
+def _measured(name, optimizer, batch, seq, count):
+    graph, base = GRAPHS[name]
+    derivation = derive_for(graph(), optimizer, init_independent_of=("depth",))
+    return tuple(measure_first_step(graph(), optimizer, base, {"width": 1.0}, batch=batch, seq=seq, seed=s,
+                                    derivation=derivation) for s in hashed_seeds(count, SEED_BLOCK))
+
+
+def _check(name, optimizer, batch, seq, count=100, keep=lambda key: True, gaps=()):
+    graph, base = GRAPHS[name]
+    sc = predict(graph(), optimizer, base, {"width": 1.0}, batch, seq)
+    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), keep,
+                       lambda key: TOLERANCES.get((name, optimizer, batch, seq), TOLERANCE), gaps)
+    return sc
+
+
+# ----- feature_softmax ------------------------------------------------------------------------------------------------
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer, batch, seq", [(ADAM, 8, 4), (SGD, 8, 4), (ADAM, 1, 1)])
+def test_a_feature_softmax_gate_has_the_measured_first_step(optimizer, batch, seq):
+    sc = _check("gate", optimizer, batch, seq)
+    assert feature_softmax.LOGIT_LAW in sc.rules_stated
+
+
+@pytest.mark.slow
+def test_an_uncentred_feature_softmax_backward_fails_the_comparison(monkeypatch):
+    """Mutant: dx = p g (dropping -p <p, g>): the backward energy E Sum p^2 in place of the claim's."""
+    true = feature_softmax.member_moments
+
+    def uncentred(n, rms):
+        m = true(n, rms)
+        return feature_softmax.MemberMoments(m.sum_p2, m.sum_p4, m.sum_p2, m.root, m.energy_sq)
+    monkeypatch.setattr(feature_softmax, "member_moments", uncentred)
+    with pytest.raises(AssertionError, match="W_gate"):
+        _check("gate", SGD, 8, 4)
+
+
+def _correlated_logits(rng, samples, n, rms, rho):
+    a = rng.standard_normal((samples, n))
+    b = rho * a + math.sqrt(1 - rho * rho) * rng.standard_normal((samples, n))
+    return torch.tensor(np.stack([a, b], axis=1) * rms)
+
+
+@pytest.mark.parametrize("n, rms, rho, rho_g", [(8, 1.0, 0.5, 0.3), (4, 2.0, 0.9, -0.4), (16, 0.5, 0.0, 0.6)])
+def test_the_feature_softmax_rule_has_the_executed_ops_moments(n, rms, rho, rho_g):
+    """Two uses' logits correlated rho entry by entry, their weights' gradients rho_g, independent of the logits: the
+    rule's forward and backward statistics against `FeatureSoftmax.run` and its autograd (500k draws: each moment within
+    2%, the correlations within 0.01, several standard errors)."""
+    g = Graph()
+    over = g.dim("n")
+    gate = g.feature_softmax(g.input("x", over, encoding=DENSE), over, "gate")
+    op = gate.producer
+    sc = StepContext(SimpleNamespace(size=lambda dim: n), batch=1, seq_len=2)
+    rule = feature_softmax.FeatureSoftmax().first_step(op, [Stat(rms, rho)], None, sc)
+    back = rule.backward(Stat(1.0, rho_g))[0]
+    rng = np.random.default_rng(11)
+    x = _correlated_logits(rng, 500000, n, rms, rho).requires_grad_(True)
+    p = feature_softmax.FeatureSoftmax().run(op, [x], None, None)
+    upstream = _correlated_logits(rng, 500000, n, 1.0, rho_g)
+    p.backward(upstream)
+    dx, p = x.grad.numpy(), p.detach().numpy()
+    ms = (p ** 2).mean()
+    assert rule.abs_mean == pytest.approx(np.abs(p).mean(), rel=1e-9)
+    assert rule.kurt == pytest.approx((p ** 4).mean() / ms ** 2, rel=0.02)
+    assert rule.uses.within[0, 1] == pytest.approx((p[:, 0] * p[:, 1]).sum(-1).mean() / (p ** 2).sum(-1).mean(),
+                                                   abs=0.01)
+    dms = (dx ** 2).mean()
+    assert back.rms ** 2 == pytest.approx(dms, rel=0.02)
+    assert back.abs == pytest.approx(np.abs(dx).mean(), rel=0.02)
+    assert back.kurt == pytest.approx((dx ** 4).mean() / dms ** 2, rel=0.02)
+    assert back.uses.within[0, 1] == pytest.approx((dx[:, 0] * dx[:, 1]).mean() / dms, abs=0.01)
+
+
+def test_a_grouped_feature_softmax_is_still_refused():
+    grouped = SimpleNamespace(kind="feature_softmax", attrs={"over": (), "axis": 1, "groups": (0, 0, 1)})
+    with pytest.raises(UnsupportedFirstStepError, match="groups of a position axis"):
+        feature_softmax.FeatureSoftmax().first_step(grouped, [Stat(1.0)], None, None)
+
+
+# ----- sink_softmax ---------------------------------------------------------------------------------------------------
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_sink_attention_has_the_measured_first_step(optimizer):
+    sc = _check("sink", optimizer, 4, 8)
+    assert sink_softmax.SINK_ROWS in sc.rules_stated
+
+
+# the attention layer's open SGD gap at 16 x 8 uses (readout and values under-predicted: 0.64 with the sink, 0.56 with
+# a plain softmax): not the sink's, pinned so that it shows when it closes
+OPEN_LARGE_BATCH = {("W_out", 0), ("W_v", 0)}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["sink", "plain"])
+def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
+    _check(name, SGD, 16, 8, 150, gaps=OPEN_LARGE_BATCH)
+
+
+@functools.cache
+def _score_energy(sink, count=300):
+    """The executed E Sum_k dS_tk^2 (per row) over E dP_tk^2 (per entry) at the attention layer (``sink``; else the
+    plain-softmax control), 4 x 8 uses: (ratio of the means, its relative standard error)."""
+    graph = sink_attention(sink=sink)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rows, entries = [], []
+    for seed in hashed_seeds(count, SEED_BLOCK + 1):
+        _, _, _, rec, _ = backward_pass(graph, ADAM, SINK_BASE, {"width": 1.0}, batch=4, seq=8, seed=seed,
+                                         base_depth=None, data=None, derivation=derivation,
+                                         init_independent_of=("depth",))
+        rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))
+        entries.append(float((rec["probs"][0].grad ** 2).mean()))
+    per_seed = np.array(rows) / np.array(entries)
+    return float(np.mean(rows) / np.mean(entries)), float(per_seed.std() / math.sqrt(count) / per_seed.mean())
+
+
+def _check_score_energy(sink):
+    """The engine's score-gradient row energy per unit weight-gradient variance (`ScoreRows.energy`: the claims' row
+    energy over the row law) against the executed one, within 10% plus the sampling margin (the plain softmax's
+    measured error on this quantity here is 4%, the sink's 6.5%)."""
+    sc = predict(sink_attention(sink=sink), ADAM, SINK_BASE, {"width": 1.0}, 4, 8)
+    ratio, error = _score_energy(sink)
+    predicted = sc.backward["scores"][0] / sc.backward["probs"][0]
+    assert abs(predicted / ratio - 1) <= 0.10 + sampling_sds(300, 1) * error, (predicted, ratio, error)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("sink", [True, False])
+def test_the_score_rows_energy_is_the_executed_one(sink):
+    _check_score_energy(sink)
+
+
+@pytest.mark.slow
+def test_score_rows_without_the_sink_slot_fail_the_energy_check(monkeypatch):
+    """Mutant: the rows' energy averaged over draws without the sink slot (17% above the sink rows' here)."""
+    true = softmax._mean_row_energy.__wrapped__
+    monkeypatch.setattr(softmax, "_mean_row_energy", lambda g, c, rms, sink, energy: true(g, c, rms, None, energy))
+    with pytest.raises(AssertionError):
+        _check_score_energy(True)
+
+
+@pytest.mark.slow
+def test_a_sink_gradient_without_its_population_part_fails_the_comparison(monkeypatch):
+    """Mutant: the sink's population gradient (it shrinks every weight, coherently over the uses) dropped. At 16 x 8
+    uses it is most of the sink's SGD gain: the rule passes there (the other gains: the pinned gap above) and the
+    mutant does not."""
+    def sink(key):
+        return key[0] == "sink"
+    _check("sink", SGD, 16, 8, 150, sink)
+    monkeypatch.setattr(sink_softmax, "sink_shrink", lambda law, values: np.zeros(len(law.visible)))
+    with pytest.raises(AssertionError, match="'sink'"):
+        _check("sink", SGD, 16, 8, 150, sink)
+
+
+@pytest.mark.parametrize("keys, values, zero_init, reason", [
+    ("tokens", "dense", True, "keys correlated across positions"),
+    ("dense", "tokens", True, "values correlated across positions"),
+    ("dense", "dense", False, "a drawn sink logit")])
+def test_sink_attention_refuses_what_its_row_law_does_not_carry(keys, values, zero_init, reason):
+    with pytest.raises(UnsupportedFirstStepError, match=reason):
+        predict(sink_attention(keys, values, zero_init), ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
+
+
+def test_the_sink_claim_is_the_executed_ops_backward():
+    """`sink_softmax`'s autograd Jacobian J (scores and sink): for uncorrelated unit weight gradients E dS_k^2 = Sum_j
+    J_jk^2 is the claim's per-key form, summed its row energy, and E db^2 its part 2, exactly."""
+    s, b = torch.tensor([0.3, -1.2, 0.8, 2.0], dtype=torch.float64), torch.tensor(0.4, dtype=torch.float64)
+
+    def weights(scores, sink):
+        return sink_softmax.sink_softmax(scores.view(1, 1, 4), sink.view(()))[0, 0]
+    js, jb = torch.autograd.functional.jacobian(weights, (s, b))
+    p = weights(s, b).numpy()
+    sink_weight = 1 - p.sum()
+    keys = (js.numpy() ** 2).sum(axis=0)
+    assert keys == pytest.approx(p ** 2 * (1 - 2 * p + (p ** 2).sum()), rel=1e-12)
+    assert keys.sum() == pytest.approx(SINK_SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p), rel=1e-12)
+    assert (jb.numpy() ** 2).sum() == pytest.approx(sink_weight ** 2 * (p ** 2).sum(), rel=1e-12)
+
+
+def test_the_sink_moments_diagonal_is_the_claims_part_two_on_the_row_law():
+    """`sink_moments`' M_tt at independent unit values is E[p_sink^2 Sum p^2] over the same draws (claim part 2)."""
+    visible = np.tril(np.ones((5, 5), dtype=bool))
+    law = row_law(visible, 1.3, 4, sink=0.0)
+    within, _ = sink_softmax.sink_moments(law, np.eye(5))
+    for t in range(5):
+        p = softmax_draws(t + 1, 1.3, sink=0.0)
+        assert within[t, t] == pytest.approx(float(((1 - p.sum(1)) ** 2 * (p ** 2).sum(1)).mean()), rel=1e-9)

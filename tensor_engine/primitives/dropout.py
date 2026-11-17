@@ -19,17 +19,18 @@ from __future__ import annotations
 
 import functools
 import math
+from dataclasses import replace
 from typing import Literal, get_args
 
 from .. import rulelang, rules
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import DerivationError, LimitRefusal
+from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
+from .base import CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 from .dependence import pointwise
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
@@ -59,6 +60,7 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
     elementwise = True
     layout_preserving = True
 
@@ -172,8 +174,8 @@ class Dropout(Primitive):
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:
             if ctx.training:
-                raise DerivationError("prediction of dropout on attention probabilities: dropped softmax weights "
-                                      "are not supported by the attention moment rules")
+                raise FirstStepRefused("prediction of dropout on attention probabilities: dropped softmax weights "
+                                       "are not supported by the attention moment rules")
             ctx.notes[op.output] = ctx.notes[op.inputs[0]]
         x, rho = xs[0]
         if not ctx.training:
@@ -184,21 +186,19 @@ class Dropout(Primitive):
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
-        import numpy as np
-
         from ..step_constants import StepRule
         from ..use_kernels import Uses
+        import numpy as np
+
         x = xs[0]
         if not sc.ctx.training:
             return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
         if op.attrs["per"] != "coordinate":
-            raise DerivationError("first-step coefficients of dropout with one mask per example: the mask scales a whole "
-                                  "example's gradient at once, so the gradient entries are not independent given the mask")
+            raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
+                                   "example's gradient at once, so the gradient entries are not independent given the mask")
         if op.inputs[0] in sc.ctx.notes:
-            raise DerivationError("first-step coefficients of dropout on attention probabilities: attend reads the "
-                                  "softmax's weights (`ctx.notes`), not the dropped ones")
+            raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
+                                   "softmax's weights (`ctx.notes`), not the dropped ones")
         q = 1.0 - rate(op, sc.ctx)
 
         def masked(stat):
@@ -212,7 +212,8 @@ class Dropout(Primitive):
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
                            uses=Uses(within, across), score_rows=None)
         out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses)
+        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
+                        **({} if q == 1 else _dropped(xs[0], q)))
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
@@ -282,8 +283,6 @@ class Dropout(Primitive):
     def dropped(builder, node, x, rates, training, per: str, name: str | None = None):
         """``x`` through the dropout the call (or module) is in each build: ``rates`` and ``training`` per build, base
         first (the op is named ``name``, default the node's). Identity when no build drops."""
-        from dataclasses import replace
-
         from ..errors import FrontendError
         if len(set(training)) != 1:
             raise FrontendError(f"{node.name}: the training flag differs between builds")
@@ -335,6 +334,15 @@ def rate(op, ctx) -> float:
     p0 = op.attrs["p"]
     r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
     return r * r / (1 + r * r)
+
+
+def _dropped(x, kept: float) -> dict:
+    """A mask's atoms: entries at 0 on top of the input's per-entry mass, no floor; a row at its atom stays there only
+    as the zero row (floor 0)."""
+    from ..step_constants import PointMass
+    held = 0.0 if x.atom is None else x.atom.mass
+    return {"atom": PointMass(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
+            "row_atom": None if x.row_atom is None else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
 
 
 def _masked(model, x, mask, shape: tuple, name: str):

@@ -50,7 +50,7 @@ import torch.nn.functional as F
 
 from .. import roles
 from .. import torch_ops as ops
-from ..assumptions import NORM_EPS_DOMINANCE, Stated
+from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
@@ -64,7 +64,7 @@ from ..primitives.base import weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
-from . import BASE_EPS
+from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
@@ -77,6 +77,7 @@ from .updates import Hyper, take_unreached
 
 SATURATED = ("a Gaussian basis spans all of a side's particles: its Z-dot regressions fit any input in-sample, so "
              "their coefficients are Monte Carlo noise (`GaussianMatrix.fill`); the limit needs more particles")
+
 
 INDEPENDENT_COORDINATES = Stated(
     "independent summed coordinates",
@@ -160,6 +161,10 @@ def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
     return degree, same(fn(-x), -y)
 
 
+class LogitsGrow(RuntimeError):
+    """The loss inputs grow with width (`LimitModel.backward`): the limit has no finite loss."""
+
+
 @dataclass
 class Trace:
     """What a limit run recorded. values[t][(tensor, layer)]: Series of the tensor in the forward pass
@@ -171,7 +176,7 @@ class Trace:
     grads: list = field(default_factory=list)
     updates: list = field(default_factory=list)
     fluctuations: dict = field(default_factory=dict)
-    issues: list = field(default_factory=list)     # stated approximations the run rests on (`LimitModel.issue`)
+    stated: list = field(default_factory=list)     # (where, Stated): approximations it rests on (`LimitModel.rests_on`)
     refusals: list = field(default_factory=list)   # what the limit could not determine (`Tape.refuse`)
     refused: dict = field(default_factory=dict)    # ("value" / "grad" / "delta", t, key) or ("update", t, param key): the
                                                    # refusals it reads, where any (`Node.refused`)
@@ -206,7 +211,8 @@ class GrownMatrix:
         self.sampled = False                      # whether the last `act` read a sampled moment
         self.read: frozenset[str] = frozenset()   # the refusals the last `act` read (`act`)
         self.refused: frozenset[str] = frozenset()    # the refusals its updates read
-        self.applied: frozenset[str] = frozenset()    # those of every vector its Gaussian saw: products condition on them
+        self.applied = {False: frozenset(), True: frozenset()}  # per side (transpose), the refusals of the vectors its
+                                                                # Gaussian saw there: a product conditions on its side's
         self.uses: list = []                      # this step's (output node, input node)
         # the parities that can zero a moment over the input side and over the output side, its vectors also varying
         # along the growing dims ``columns`` (`Layout.along`)
@@ -233,10 +239,11 @@ class GrownMatrix:
         (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
         r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot
         r^((p_in - p_out) / 2) (p: a side's number of growing dims). ``sampled`` records whether a Z-dot regression or
-        an update (sampled moments both) contributed, ``read`` the refusals it read: its updates', its applied vectors'
-        and `SATURATED` where the side it applies saturates."""
+        an update (sampled moments both) contributed, ``read`` the refusals it read: its updates', its side's applied
+        vectors' (the other side's too where a Z-dot regressed on them) and `SATURATED` where the side it applies
+        saturates."""
         out = Series()
-        self.sampled = False
+        self.sampled = regressed = False
         # a product conditions on the basis before it, and regresses on the Z-dot basis it brings up to date first
         saturated = self.gauss is not None and self.gauss.side_fill(transpose, ("basis",)) >= 1
         if self.gauss is not None:
@@ -250,6 +257,7 @@ class GrownMatrix:
                 for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
                     if part is not None:
                         self.sampled |= part is parts.dot
+                        regressed |= part is parts.dot
                         z, par, dependencies = part
                         out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
@@ -257,7 +265,8 @@ class GrownMatrix:
             self.sampled |= applied.prune().top is not None
             out = out + applied
         saturated = saturated or self.gauss is not None and self.gauss.side_fill(transpose, ("regression",)) >= 1
-        self.read = self.refused | self.applied | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
+        conditioned = self.applied[transpose] | (self.applied[not transpose] if regressed else frozenset())
+        self.read = self.refused | conditioned | ({f"{self.key}: {SATURATED}"} if saturated else frozenset())
         return out.prune()
 
     def discard(self) -> None:
@@ -410,7 +419,10 @@ class LimitModel:
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
-        self.issues: list = []                 # `Trace.issues`
+        self.stated: list = []                 # `Trace.stated`
+        self._degenerate: dict = {}            # op output -> (why its rule degenerates at init, on which entries)
+        self._init_inputs: dict = {}           # op output -> its input at init (`init_input`)
+        self.smooth_reach: dict = {}           # op output -> how far into its smooth region the last step reached
         self._fluct_step = 0
         self.init_values: dict = {}
         self.init_batch: dict = {}              # the init pass's inputs (`_on_init_batch`)
@@ -535,6 +547,7 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
+        self.values = {}                # the previous pass's arrays are released before this one's are built
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
@@ -603,7 +616,7 @@ class LimitModel:
         if isinstance(value, BufferFamily):
             if op is None:
                 raise ValueError(f"buffer {name!r}: its width family needs the consuming op")
-            self.issue(f"{name}: assumed joint buffer law: {value.law}")
+            self.rests_on(name, buffer_law(value.law))
             value = value.sample(op, self.ctx)
         return torch.as_tensor(value, dtype=self.dtype)
 
@@ -814,11 +827,6 @@ class LimitModel:
         if carried is not None:
             self.fluctuations[out.name] = carried
 
-    def issue(self, message: str) -> None:
-        """Record an approximation the limit rests on (`Trace.issues`), once."""
-        if message not in self.issues:
-            self.issues.append(message)
-
     def refuse(self, message: str) -> None:
         """Record something the limit could not determine (`Tape.refuse`): `compare` decides no row reading it."""
         self.tape.refuse(message)
@@ -827,6 +835,74 @@ class LimitModel:
     def refusals(self) -> list[str]:
         """`Trace.refusals` (`Tape.refusals`)."""
         return self.tape.refusals
+
+    def init_input(self, name: str, x: Series) -> Series:
+        """At init, record ``x`` as the input of the rule producing ``name``; return the recorded one."""
+        if self.at_init:
+            self._init_inputs[name] = x
+        elif name not in self._init_inputs:
+            raise ValueError(f"{name}: a forward after init, but no init forward reached it")
+        return self._init_inputs[name]
+
+    def degenerate_at_init(self, name: str, why: str | None, where=None) -> None:
+        """At init, record that the rule producing ``name`` degenerates at its input (``why``; None: it does not), on
+        the entries of its reach that ``where`` marks (None: all)."""
+        if why is None:
+            self._degenerate.pop(name, None)
+        else:
+            self._degenerate[name] = (why, where)
+
+    def record_reach(self, name: str, reach) -> None:
+        """After init, record the distance ratio (a float, or per entry) toward its nearest singularity (1 its edge) to
+        which this forward's change takes the input of the rule producing ``name`` (`smooth_reach`, its largest; its
+        rounding zeroed by the rule); a reach above 0 where the rule is degenerate at init is refused (`refuse`: the
+        value being computed reads it)."""
+        reach = torch.as_tensor(reach, dtype=torch.float64)
+        self.smooth_reach[name] = reach.max().item()
+        why, where = self._degenerate.get(name, (None, None))
+        if why is not None and (reach if where is None or not reach.dim() else reach[where]).gt(0).any():
+            self.refuse(f"{name}: {why}, and the step moves it")
+
+    def crossing_reach(self, axes, shape, gap0: Series, gap: Series, at: float = 0.0) -> torch.Tensor:
+        """Per entry (over ``axes`` of ``shape``), how far the step takes the series ``gap`` - ``at`` (a kink's input minus
+        the kink; ``gap0`` at init) toward a sign change in the limit's lexicographic order:
+        |change| / |gap0| at gap0's highest nonzero order (the entry's deciding order), infinite where a higher order
+        moves (a tie the step breaks). An entry whose deciding order varies along a growing dim (in gap0 or gap) is
+        averaged (the limit reads its law, smooth in the step), so only an infinite one counts (an atom at the kink); a
+        fixed-size tensor's, or one constant there along its growing dims, keeps its kink. A change within `MOVED_TOL`
+        of gap0's largest entry is rounding. An undetermined gap (`Series.undetermined`, its value refused already) is
+        infinite: its deciding order is unknown."""
+        if gap0.undetermined or gap.undetermined:
+            return torch.full(shape, math.inf, dtype=torch.float64)
+
+        def coef(s: Series, e):
+            c = s.coef(e)
+            c = torch.zeros((), dtype=torch.float64) if c is None else c.double()
+            return c - at if e == 0 else c
+        orders = sorted(gap0.terms.keys() | gap.terms.keys() | ({Fraction(0)} if at else set()), reverse=True)
+        scale = max((coef(gap0, e).abs().max().item() for e in orders), default=0.0)
+        grows = [i for i, a in enumerate(axes) if isinstance(a, Dim) and self.layout.grows(a)]
+        reach = torch.zeros(shape, dtype=torch.float64)
+        settled = torch.zeros(shape, dtype=torch.bool)
+        averaged = torch.zeros(shape, dtype=torch.bool)
+        for e in orders:
+            a0 = coef(gap0, e).expand(shape)
+            change = (coef(gap, e) - coef(gap0, e)).expand(shape)
+            change = torch.where(change.abs() > MOVED_TOL * scale, change, 0.0)
+            deciding, moved = ~settled & (a0 != 0), ~settled & (a0 == 0) & (change != 0)
+            reach = torch.where(deciding, change.abs() / a0.abs(), torch.where(moved, math.inf, reach))
+            varies = torch.zeros(shape, dtype=torch.bool)
+            for c in (a0, a0 + change):
+                for i in grows:
+                    varies |= (c.amax(i, keepdim=True) > c.amin(i, keepdim=True)).expand(shape)
+            averaged |= deciding & varies
+            settled |= deciding | moved
+        return torch.where(averaged & ~reach.isinf(), 0.0, reach)
+
+    def rests_on(self, where: str, stated: Stated) -> None:
+        """Record that the value at ``where`` rests on ``stated`` (`Trace.stated`), once."""
+        if (where, stated) not in self.stated:
+            self.stated.append((where, stated))
 
     def record_fluctuation(self, name: str, fn, a: Series, b: Series, summed, scale: Scalar) -> None:
         """At init, a moment the tape dropped a nonzero CLT part of (`Tape.dropped`: no fluctuations) records its RMS
@@ -839,8 +915,8 @@ class LimitModel:
             self.fluctuations[name] = (best[0] + scale.exp, best[1] * abs(scale.coef))
 
     def read_independent(self, name: str) -> None:
-        """Record (`issue`) that ``name``'s init fluctuation rests on `INDEPENDENT_COORDINATES`."""
-        self.issue(f"{name}: {INDEPENDENT_COORDINATES.statement}")
+        """Record (`rests_on`) that ``name``'s init fluctuation rests on `INDEPENDENT_COORDINATES`."""
+        self.rests_on(name, INDEPENDENT_COORDINATES)
 
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
         """Estimate the CLT-order exponent and RMS coefficient of a zero-limit moment at init.
@@ -884,18 +960,19 @@ class LimitModel:
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         if w.gauss is not None:
-            w.applied |= x.refused
+            w.applied[transpose] |= x.refused
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         self._read(w)
         node = Node(value, axes, out_shape, name)
-        w.uses.append((node, x))
+        if self.tape.recording:      # a use the backward reaches (`GrownMatrix.step`)
+            w.uses.append((node, x))
         node.set_noise(self._grown_noise(x, w.sampled, name))
 
         def vjp(g: Series):
             g_cols = g.map(lambda c: c.reshape(m, -1).T)
             w.pairs.append((cols, g_cols) if transpose else (g_cols, cols))
             if w.gauss is not None:
-                w.applied |= node.grad_refused
+                w.applied[not transpose] |= node.grad_refused
             back = w.act(g_cols, not transpose)
             self._read(w)
             return [back.map(lambda c: c.T.reshape(x.shape))]
@@ -927,14 +1004,15 @@ class LimitModel:
             cols = x.value.map(lambda c, g=g: columns(c, g))
             xs_cols.append(cols)
             if member.gauss is not None:
-                member.applied |= x.refused
+                member.applied[False] |= x.refused
             value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
             sampled |= member.sampled
             self._read(member)
         node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
         node.set_noise(self._grown_noise(x, sampled, name))
-        for member in w.members:
-            member.uses.append((node, x))
+        if self.tape.recording:
+            for member in w.members:
+                member.uses.append((node, x))
 
         def vjp(grad: Series):
             back = Series()
@@ -942,7 +1020,7 @@ class LimitModel:
                 g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
                 member.pairs.append((g_cols, xs_cols[g]))
                 if member.gauss is not None:
-                    member.applied |= node.grad_refused
+                    member.applied[True] |= node.grad_refused
                 n_in = math.prod(x.shape[2:]) // (members if batched else 1)
                 back = back + member.act(g_cols, True).map(
                     lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))
@@ -953,7 +1031,7 @@ class LimitModel:
     # ----- loss, backward, update ----------------------------------------------------------------
     @_kept
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
-                 loss_grads: dict[str, torch.Tensor] | None = None) -> None:
+                 loss_grads: dict[str, torch.Tensor] | None = None, release: bool = False) -> None:
         """Seed every loss input and differentiate the tape once. A loss input's seed is its loss gradient expanded over
         its full logits series (`series.smooth`, ``all_orders``), so the logits' fluctuations reach the backward; a
         window whose exact Taylor degree exceeds `series.DIRECTIONAL_JVP_DEGREE` raises LimitRefusal. Explicit
@@ -962,19 +1040,23 @@ class LimitModel:
         fewer, e.g. after a pooling), or, for a pairwise (batch, queries, keys, *dims) tensor (an auxiliary objective
         such as a top-k selector's, `keymask.objective`), the cross-entropy over its visible keys against a uniformly
         random visible key per row; the loss is their sum divided by B T, T the loss inputs' common position count (a
-        pairwise input's: its queries), as `validate._mean_loss` (different counts raise, as there). ``weights`` (batch,
-        positions), summing to 1: the loss is instead the weighted sum of the positions' cross-entropies, and
-        ``targets`` may then be target distributions (batch, positions, classes): a batch of repeated examples given by
-        their counts, at the cost of its distinct ones."""
+        pairwise input's: its queries), as `validate.mean_loss` (different counts raise, as there). ``weights`` (batch,
+        positions), summing to 1: the loss is instead the weighted sum of the positions' cross-entropies (renormalised
+        over the positions a loss input reads), and ``targets`` may then be target distributions (batch, positions,
+        classes): a batch of repeated examples given by their counts, at the cost of its distinct ones; not with
+        ``loss_grads`` or a pairwise input. ``release``: the activations' gradient arrays are dropped as consumed
+        (`Tape.backward`); the parameters' stay."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
+        if weights is not None and loss_grads is not None:
+            raise ValueError("position weights apply to the cross-entropy seed, not to explicit loss gradients")
         seeds, counts = [], set()
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
             if lead is not None and lead > 0:
-                raise RuntimeError(f"logits {t.name} grow like r^{lead}")
+                raise LogitsGrow(f"logits {t.name} grow like r^{lead}")
             base = node.zeros(self.dtype)
             if loss_grads is not None:
                 grad = loss_grads[t.name].to(self.dtype)
@@ -984,6 +1066,8 @@ class LimitModel:
                 seeds.append((node, Series.of(grad, 0, par_generic(*parities))))      # a caller's gradient: any logit source
                 continue
             if "K" in node.axes:
+                if weights is not None:
+                    raise LimitRefusal(f"position weights on the pairwise loss input {t.name!r}")
                 batch, positions = self._loss_rows(node)
                 counts.add(positions)
                 fn = self._objective_seed(node, batch * positions)
@@ -994,7 +1078,7 @@ class LimitModel:
             node.grad_refused |= node.refused       # the cross-entropy gradient reads the logits
         if len(counts) > 1:
             raise LimitRefusal(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
-        self.tape.backward(seeds)
+        self.tape.backward(seeds, release)
 
     @staticmethod
     def _loss_rows(node: Node) -> tuple[int, int]:
@@ -1028,7 +1112,10 @@ class LimitModel:
             if weights.ndim != len(expected) or any(have < want for have, want in zip(weights.shape, expected)):
                 raise ValueError(f"logits {t.name!r}: weights shape {tuple(weights.shape)} cannot weight "
                                  f"physical target shape {tuple(expected)}")
-            weight = weights[slices].to(self.dtype).unsqueeze(-1)
+            weight = weights[slices].to(self.dtype)
+            if weight.sum() == 0:
+                raise ValueError(f"logits {t.name!r}: weights are zero on every row this loss input reads")
+            weight = (weight / weight.sum()).unsqueeze(-1)
         else:
             batch, positions = self._loss_rows(node)
             counts.add(positions)
@@ -1127,7 +1214,7 @@ class LimitModel:
         trace = Trace()
         take_unreached()
         self.fluctuations = trace.fluctuations
-        self.issues, self.tape.refusals = trace.issues, trace.refusals
+        self.stated, self.tape.refusals = trace.stated, trace.refusals
         for t in range(steps + 1):
             self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:

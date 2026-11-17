@@ -316,6 +316,11 @@ class Activation:
         """phi(x) where x lies on a `flat` piece or its ends (phi is continuous there), else None."""
         return float(self.numpy(float(x))) if any(low <= x <= high for low, high in self.flat) else None
 
+    @property
+    def zero_pieces(self) -> tuple[tuple[float, float], ...]:
+        """The `flat` pieces on which phi is exactly 0."""
+        return tuple(p for p in self.flat if self.flat_value(p[1] if math.isfinite(p[1]) else p[0]) == 0.0)
+
     def overflow(self, dtype) -> float:
         """The input bound past which an on-range phi exceeds ``dtype``'s largest finite value (`reaches`)."""
         import torch

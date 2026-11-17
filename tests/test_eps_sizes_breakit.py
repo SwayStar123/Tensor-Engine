@@ -14,7 +14,7 @@ from tensor_engine.assumptions import EPS_DAMPED_ONSET, GradientScale
 from tensor_engine.errors import DerivationError
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
+from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
 
 BASE = {"in": 8, "hidden": 8, "out": 4, "rank": 2, "cat": 16, "cat2": 16}
 RATIOS = (2, 4, 8, 16, 32)
@@ -75,7 +75,7 @@ def slopes(d, optimizer, reads: dict[str, tuple | None]) -> dict[str, np.ndarray
                 inputs = _inputs(d.graph, shape, BATCH, SEQ)
                 targets = torch.randint(0, _classes(d.graph, shape), (BATCH, SEQ))
                 opt.zero_grad()
-                _mean_loss(d.graph, model(None, inputs=inputs)[0], targets, BATCH).backward()
+                mean_loss(d.graph, model(None, inputs=inputs)[0], targets, BATCH).backward()
                 opt.step()
                 for group in opt.param_groups:
                     param = group["name"].rsplit("__", 1)[0]

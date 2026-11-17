@@ -40,7 +40,7 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
-from .errors import DerivationError, LimitRefusal
+from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, is_mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
 from .working_precision import working_dtype
@@ -531,7 +531,7 @@ class SignOrthogonal(Orthogonal):
         gradient's draw (`drawn_step`)."""
         from .step_constants import StepResponse, drawn_step
         if not law.matrix:
-            raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
+            raise FirstStepRefused("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         if law.uses > 1:
             return drawn_step(law, self, betas)
         nonzero = law.nonzero()
@@ -723,7 +723,7 @@ class PostSecondMoment(Wrapper):
         sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs' agreement on the gradient's draw
         (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails; row and column blocks are read on the
         draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_signs, drawn_step
+        from .step_constants import StepResponse, drawn_signs, drawn_step, profile_active, profile_root
         scale = 1 / math.sqrt(1 - self._beta(betas))
         direction = self.inner.one_use_direction
         rank_one = law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
@@ -733,12 +733,12 @@ class PostSecondMoment(Wrapper):
             if self.block is SecondMoment.ENTRY:
                 gain, size = l1, nonzero
             elif self.block is SecondMoment.ROWS:
-                size = law.rows * law.cols
+                size = law.rows * profile_active(law.delta) * law.cols          # a zero row steps by zero
                 x2 = sum(c.count * c.energy for c in law.columns)        # E ||x||^2
-                gain = (k * law.rows * law.delta.abs * math.sqrt(law.cols * x2) if along
+                gain = (k * law.rows * profile_root(law.delta) * law.delta.abs * math.sqrt(law.cols * x2) if along
                         else l1 * math.sqrt(law.cols / law.active_cols()))
             else:
-                size = nonzero
+                size = law.rows * law.active_cols() if nonzero else 0.0      # each active column of norm sqrt(m)
                 # E ||x||_1 (one-hot: x^2 = |x|)
                 x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1

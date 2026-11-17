@@ -16,7 +16,7 @@ import multiprocessing as mp
 import os
 from pathlib import Path
 import sys
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 from unittest import mock
 
 import numpy as np
@@ -265,14 +265,57 @@ def law_offsets():
     return verdicts.STEP * np.arange(-half, half + 1)
 
 
-def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0):
-    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior minimum on the registered grid), with
-    noise covariance ``sigma`` and divergence probability ``diverge``: at ``slope`` 0 each shifted along log lr so its
-    own argmin is ``centre``; otherwise the own argmins on a line through ``centre`` whose slope λ puts the estimand's θ
-    (`law_theta`) at ``slope``, or where θ jumps across it (the C⁰ interpolant's argmin jumps across knots) just on the
-    null side of the jump."""
-    offsets = law_offsets()
-    grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
+class GateDesign(NamedTuple):
+    """A design of gate 2.1 for `gate_rates`: its τ, the widths its calibration laws live at, the registered grid's
+    offsets (`curve_law` places a law's argmins on it and reads θ there), every offset its runs can reach, an arm's log2
+    lr at offset 0, its registered looks (compared seeds at each), and ``decide(law, looks, arm, loss)``: the runs of
+    seed 1 and compared seeds 2..looks[-1] + 1 at ``law``'s widths (``loss(k, log2 lr, seed)``, inf where diverged) and
+    the shipped gate's decision on them at ``looks``, as (passed, per width the compared seeds' block, the index of the
+    look it stopped at)."""
+    tau: float
+    widths: tuple
+    grid: np.ndarray
+    offsets: np.ndarray
+    centre: Callable
+    looks: Callable
+    decide: Callable
+
+
+def _release_decision(law, looks, arm, loss):
+    """`collect._arm21` (Llama) on the sweep's runs: seed 1 on W's registered grid plus `sweep.extension_lrs`, the
+    compared seeds on `sweep.finite_block` of seed 1's, W's widths ``law``'s."""
+    registered = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"][arm], sweep.PROTOCOL["grid_points"]["W"])
+
+    def row(k, lr, seed):
+        value = loss(k, lr, seed)
+        return {"stage": "W", "arch": "llama", "arm": arm, "width": law.widths[k], "log2_lr": lr, "seed": seed,
+                "val_loss": float(value) if math.isfinite(value) else None, "name": f"d{law.widths[k]} lr{lr:g} s{seed}"}
+
+    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths)), mock.patch.object(verdicts, "DRIFT_LOOKS", looks):
+        runs, blocks = [], []
+        for k in range(len(law.widths)):
+            first = [row(k, lr, 1) for lr in registered]
+            first += [row(k, lr, 1) for lr in sweep.extension_lrs("W", "llama", arm, first)]
+            first.sort(key=analyze.log2_lr)
+            block = sweep.finite_block([r["log2_lr"] for r in first], [analyze.measured_loss(r) for r in first])
+            runs += first + [row(k, lr, seed) for seed in range(2, looks[-1] + 2) for lr in block]
+            blocks.append(block)
+        status, _, walk = collect._arm21(runs, "llama", arm)
+        return status == "PASS", blocks, walk.look
+
+
+RELEASE = GateDesign(analyze.drift_tolerance("llama"), tuple(sweep.PROTOCOL["widths"]),
+                     np.asarray(sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])), law_offsets(),
+                     lambda arm: sweep.PROTOCOL["centres"]["llama"][arm], lambda: verdicts.DRIFT_LOOKS, _release_decision)
+
+
+def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0, design=RELEASE):
+    """`GateLaw` of curves ``shape(k, x)`` (width index k, offsets x; an interior minimum on ``design``'s registered
+    grid) over ``design``'s offsets, with noise covariance ``sigma`` and divergence probability ``diverge``: at ``slope``
+    0 each shifted along log lr so its own argmin is ``centre``; otherwise the own argmins on a line through ``centre``
+    whose slope λ puts the estimand's θ (`law_theta`) at ``slope``, or where θ jumps across it (the C⁰ interpolant's
+    argmin jumps across knots) just on the null side of the jump."""
+    offsets, grid = design.offsets, design.grid
     xs = np.linspace(grid[0], grid[-1], 3001)
     axis = np.log2(widths) - np.mean(np.log2(widths))
     own = []
@@ -288,17 +331,16 @@ def curve_law(widths, shape, slope, sigma, diverge=0.0, centre=0.0):
 
     if slope == 0:
         return law(0.0)
-    drift = brentq(lambda d: law_theta(law(d)) - slope, *sorted((0.0, 2 * slope)), xtol=1e-14)
+    drift = brentq(lambda d: law_theta(law(d), grid) - slope, *sorted((0.0, 2 * slope)), xtol=1e-14)
     step = math.ulp(drift) * 2**10
-    null = [d for d in (drift, drift + step, drift - step) if abs(law_theta(law(d))) >= abs(slope)]
+    null = [d for d in (drift, drift + step, drift - step) if abs(law_theta(law(d), grid)) >= abs(slope)]
     if not null:
         raise ValueError(f"no drift puts the estimand's θ on the null side of {slope}")
     return law(null[0])
 
 
-def law_theta(law):
-    """θ = Σ a_k m*_k of ``law``'s mean on the registered grid (`verdicts.interpolant_minimum`)."""
-    grid = sweep.half_grid(0.0, sweep.PROTOCOL["grid_points"]["W"])
+def law_theta(law, grid):
+    """θ = Σ a_k m*_k of ``law``'s mean on the registered ``grid`` (`verdicts.interpolant_minimum`)."""
     index = [int(np.argmin(np.abs(law.offsets - x))) for x in grid]
     z = np.log2(law.widths) - np.mean(np.log2(law.widths))
     return float(sum(z_k / (z @ z) * verdicts.interpolant_minimum(grid, mean[index])[0]
@@ -315,8 +357,8 @@ def _double_well(k, x):
 
 
 # PROTOCOL "Gate 2.1, size and power"'s synthetic laws at W's widths: `curve_law` shape, noise sd per run, per-seed tilt sd
-# per octave of offset common to all widths, centre; from the top grid point on (`law_offsets` >= 1.5) a run diverges
-# with probability ``diverge`` (at random) or where its loss exceeds its mean by ``excess`` of its sd (on its loss: MNAR)
+# per octave of offset common to all widths, centre; from the design's top grid point on (the release's 1.5) a run
+# diverges with probability ``diverge`` (at random) or where its loss exceeds its mean by ``excess`` of its sd (MNAR)
 CALIBRATION_LAWS = {
     "cubic": dict(shape=_cubic(1), sd=0.3, tilt=0.1),
     "quartic": dict(shape=_double_well, sd=0.01, tilt=0.005),
@@ -326,17 +368,20 @@ CALIBRATION_LAWS = {
 }
 
 
-def calibration_law(name, slope, record=None):
-    """`GateLaw` of the named calibration law at drift ``slope``; "toy" is the CPU record ``record``'s registered design."""
+def calibration_law(name, slope, record=None, design=RELEASE, noise=1.0):
+    """`GateLaw` of the named calibration law at drift ``slope``, ``design``'s widths and offsets, its noise sd and tilt
+    times ``noise``; "toy" is the CPU record ``record``'s registered design, on the release's W grid."""
     if name == "toy":
+        if design is not RELEASE or noise != 1.0:
+            raise ValueError("the toy law is the CPU record's, on the release's W grid")
         return loss_law(losses_cube(json.loads(Path(record).read_text()), "registered"), GRID, WIDTHS, slope)
     spec = dict(CALIBRATION_LAWS[name])
-    widths = sweep.PROTOCOL["widths"]
-    offsets = np.tile(law_offsets(), len(widths))
-    sigma = spec.pop("sd")**2 * np.eye(len(offsets)) + spec.pop("tilt")**2 * np.outer(offsets, offsets)
-    top = law_offsets() >= 1.5
+    offsets = np.tile(design.offsets, len(design.widths))
+    sigma = (noise * spec.pop("sd"))**2 * np.eye(len(offsets)) + (noise * spec.pop("tilt"))**2 * np.outer(offsets, offsets)
+    top = design.offsets >= design.grid[-1]
     excess = spec.pop("excess", np.inf)
-    law = curve_law(widths, slope=slope, sigma=sigma, diverge=np.where(top, spec.pop("diverge", 0.0), 0.0), **spec)
+    law = curve_law(design.widths, slope=slope, sigma=sigma, diverge=np.where(top, spec.pop("diverge", 0.0), 0.0),
+                    design=design, **spec)
     spread = np.sqrt(np.diag(sigma)).reshape(law.mean.shape)
     return law._replace(ceiling=np.where(top, law.mean + excess * spread, np.inf))
 
@@ -351,17 +396,17 @@ def _rate(rate, reps):
     return f"{rate:.3f} [{low:.3f}, {high:.3f}]"
 
 
-def calibration_rows(names, reps, null_reps, record=None, seed=7):
-    """PROTOCOL's calibration table rows of the registered gate (`gate_rates`): per law the size (pass rate among null
+def calibration_rows(names, reps, null_reps, record=None, seed=7, design=RELEASE):
+    """PROTOCOL's calibration table rows of ``design``'s gate (`gate_rates`): per law the size (pass rate among null
     draws of the Engine's test at drift ±τ and of SP's at 0, ``null_reps`` draws each), the Engine's drift-0 pass rate,
     expected compared seeds, pass share per look and share of draws with a compared divergence inside seed 1's block,
     and SP's pass rate and expected seeds at drifts −τ and −2τ (``reps`` draws each; a larger fall moves the synthetic
     cubics' minima off the grid); rates with 95 % Clopper–Pearson intervals."""
-    tau = analyze.drift_tolerance("llama")
+    tau = design.tau
     rows = []
     for name in names:
         def rates(slope, test, draws):
-            return gate_rates(calibration_law(name, slope, record), draws, seed, test=test)
+            return gate_rates(calibration_law(name, slope, record, design), draws, seed, test, design=design)
 
         size = [rates(slope, test, null_reps) for slope, test in ((tau, "fixed"), (-tau, "fixed"), (0.0, "falls"))]
         size = ["–" if r["null pass"] is None else _rate(r["null pass"], round(r["null"] * null_reps)) for r in size]
@@ -374,23 +419,25 @@ def calibration_rows(names, reps, null_reps, record=None, seed=7):
     return rows
 
 
-def gate_rates(law, reps, seed=0, arch="llama", test="fixed", looks=None):
+def calibration_counts(names, reps, record=None, seed=7, design=RELEASE):
+    """Per law, `law_count` of its Engine test at drift 0 under ``design``."""
+    return {name: law_count(calibration_law(name, 0.0, record, design), reps, seed, design=design) for name in names}
+
+
+def gate_rates(law, reps, seed=0, test="fixed", looks=None, design=RELEASE):
     """{"pass", "seeds", "looks", "diverged", "diverged seeds", "null", "null pass"}: over ``reps`` draws of ``law``'s
-    runs, W's widths and compared seeds 2..cap + 1 standing in for the protocol's, the rate at which the collector
-    (`collect._arm21`; Engine rows for ``test`` "fixed", SP rows for "falls") passes gate 2.1 at the registered looks
-    (``looks`` in their place where given: an analysis of another schedule, never the gate), the mean compared seeds its
-    decision read, the pass rate at each look, the share of draws with a compared run diverged inside seed 1's block
-    among the seeds read, the mean count per width of compared seeds read with such a run, the share of draws whose
-    truth is in the test's null, and the pass rate among those. The runs are the sweep's: seed 1 on the registered grid
-    plus `sweep.extension_lrs`, the compared seeds on `sweep.finite_block` of seed 1's. The truth is the OLS slope of
-    `verdicts.interpolant_minimum`'s argmin of ``law``'s mean on those blocks; null: |slope| ≥ τ (fixed), slope ≥ 0
-    (falls). Seed s's draw is the same under every schedule (common random numbers)."""
-    looks = verdicts.DRIFT_LOOKS if looks is None else tuple(looks)
+    runs at seed 1 and compared seeds 2..cap + 1, the rate at which ``design``'s gate (`GateDesign.decide`; Engine rows
+    for ``test`` "fixed", SP rows for "falls") passes at its registered looks (``looks`` in their place where given: an
+    analysis of another schedule, never the gate), the mean compared seeds its decision read, the pass rate at each
+    look, the share of draws with a compared run diverged inside seed 1's block among the seeds read, the mean count per
+    width of compared seeds read with such a run, the share of draws whose truth is in the test's null, and the pass
+    rate among those. The truth is the OLS slope of `verdicts.interpolant_minimum`'s argmin of ``law``'s mean on the
+    compared blocks; null: |slope| ≥ τ (fixed), slope ≥ 0 (falls). Seed s's draw is the same under every schedule
+    (common random numbers)."""
+    looks = design.looks() if looks is None else tuple(looks)
     n = looks[-1]
     arm = "engine" if test == "fixed" else "sp"
-    tau = analyze.drift_tolerance(arch)
-    centre = sweep.PROTOCOL["centres"][arch][arm]
-    registered = sweep.half_grid(centre, sweep.PROTOCOL["grid_points"]["W"])
+    centre = design.centre(arm)
     index = {centre + x: j for j, x in enumerate(law.offsets)}
     u, s, _ = np.linalg.svd(np.asarray(law.sigma, dtype=float))
     root, shape = u * np.sqrt(s), np.shape(law.mean)
@@ -403,41 +450,24 @@ def gate_rates(law, reps, seed=0, arch="llama", test="fixed", looks=None):
     def optimum(k, block):    # width k's interpolant argmin on a block: a draw's blocks repeat across draws
         return verdicts.interpolant_minimum(np.asarray(block) - centre, law.mean[k][[index[x] for x in block]])[0]
 
-    with mock.patch.dict(sweep.PROTOCOL, widths=list(law.widths)), mock.patch.object(verdicts, "DRIFT_LOOKS", looks):
-        for rep in range(reps):
-            losses = (np.ravel(law.mean) + np.random.default_rng([seed, rep]).standard_normal((n + 1, len(s))) @ root.T)
-            losses = losses.reshape(n + 1, *shape)
-            at_random = np.random.default_rng([seed, rep, 1]).random((n + 1, *shape)) < law.diverge
-            losses[at_random | (losses > law.ceiling)] = np.inf
-
-            def row(k, lr, seed_index):
-                loss = losses[seed_index, k, index[lr]]
-                return {"stage": "W", "arch": arch, "arm": arm, "width": law.widths[k], "log2_lr": lr,
-                        "seed": seed_index + 1, "val_loss": float(loss) if math.isfinite(loss) else None,
-                        "name": f"d{law.widths[k]} lr{lr:g} s{seed_index + 1}"}
-
-            runs, blocks = [], []
-            for k in range(len(law.widths)):
-                first = [row(k, lr, 0) for lr in registered]
-                first += [row(k, lr, 0) for lr in sweep.extension_lrs("W", arch, arm, first)]
-                first.sort(key=analyze.log2_lr)
-                block = sweep.finite_block([r["log2_lr"] for r in first], [analyze.measured_loss(r) for r in first])
-                runs += first + [row(k, lr, i) for i in range(1, n + 1) for lr in block]
-                blocks.append(block)
-            status, _, walk = collect._arm21(runs, arch, arm)
-            passed = status == "PASS"
-            read = looks[walk.look]
-            truth = sum(a_k * optimum(k, tuple(block)) for k, (a_k, block) in enumerate(zip(a, blocks)))
-            null = bool(abs(truth) >= tau - 1e-9 if test == "fixed" else truth >= -1e-9)
-            hits["pass"] += passed
-            hits["seeds"] += read
-            at_look[walk.look] += passed
-            lost = [(~np.isfinite(losses[1:read + 1, k, [index[x] for x in grid]])).any(axis=1).sum()
-                    for k, grid in enumerate(blocks)]    # per width, the compared seeds read with a diverged run
-            hits["diverged"] += any(lost)
-            hits["diverged seeds"] += np.mean(lost)
-            hits["null"] += null
-            hits["null pass"] += passed and null
+    for rep in range(reps):
+        losses = (np.ravel(law.mean) + np.random.default_rng([seed, rep]).standard_normal((n + 1, len(s))) @ root.T)
+        losses = losses.reshape(n + 1, *shape)
+        at_random = np.random.default_rng([seed, rep, 1]).random((n + 1, *shape)) < law.diverge
+        losses[at_random | (losses > law.ceiling)] = np.inf
+        passed, blocks, look = design.decide(law, looks, arm, lambda k, lr, run: losses[run - 1, k, index[lr]])
+        read = looks[look]
+        truth = sum(a_k * optimum(k, tuple(block)) for k, (a_k, block) in enumerate(zip(a, blocks)))
+        null = bool(abs(truth) >= design.tau - 1e-9 if test == "fixed" else truth >= -1e-9)
+        hits["pass"] += passed
+        hits["seeds"] += read
+        at_look[look] += passed
+        lost = [(~np.isfinite(losses[1:read + 1, k, [index[x] for x in grid]])).any(axis=1).sum()
+                for k, grid in enumerate(blocks)]    # per width, the compared seeds read with a diverged run
+        hits["diverged"] += any(lost)
+        hits["diverged seeds"] += np.mean(lost)
+        hits["null"] += null
+        hits["null pass"] += passed and null
     return {**{key: float(hits[key] / reps) for key in ("pass", "seeds", "diverged", "diverged seeds", "null")},
             "looks": [count / reps for count in at_look],
             "null pass": hits["null pass"] / hits["null"] if hits["null"] else None}
@@ -465,12 +495,13 @@ def loss_law(cube, grid, widths, slope):
                    np.zeros((len(widths), len(offsets))), np.full((len(widths), len(offsets)), np.inf))
 
 
-def law_count(law, reps, seed=0, test="fixed"):
-    """The compared-seed count n in [2, COUNT_CAP] at which `gate_rates`' pass rate of ``test`` on ``law`` with one look
-    at n (spending half of each share: `verdicts.drift_levels`) reaches verdicts.POWER (a `coupling_stats.estimate` over
-    ``reps`` draws); None above the cap. A design comparison: the registered gate's looks are `verdicts.DRIFT_LOOKS`."""
-    return cs.estimate(lambda n: gate_rates(law, reps, seed, test=test, looks=(n,))["pass"], verdicts.POWER, reps, 2,
-                       COUNT_CAP)
+def law_count(law, reps, seed=0, test="fixed", design=RELEASE):
+    """The compared-seed count n in [2, COUNT_CAP] at which `gate_rates`' pass rate of ``test`` on ``law`` under
+    ``design`` with one look at n (spending half of each share: `verdicts.drift_levels`) reaches verdicts.POWER (a
+    `coupling_stats.estimate` over ``reps`` draws); None above the cap. A design comparison: the registered gate's looks
+    are `verdicts.DRIFT_LOOKS`."""
+    return cs.estimate(lambda n: gate_rates(law, reps, seed, test, looks=(n,), design=design)["pass"], verdicts.POWER,
+                       reps, 2, COUNT_CAP)
 
 
 def gate_count(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):

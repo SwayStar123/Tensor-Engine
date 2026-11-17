@@ -105,6 +105,7 @@ class Rule:
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
+    update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -205,7 +206,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()})
-    descriptors = update_descriptors(optimizer, d.params) if d.exchange_certificates else {}
+    descriptors = update_descriptors(optimizer, d.params)
     premises = coefficient_premises(d)
     unruled = [name for name in d.unstepped if name not in d.params]
     source_roles = parameter_roles(d.source) if unruled else {}
@@ -279,7 +280,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
-                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
+                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
+                           update=descriptors[name])
     return {name: rules[name] for name in d.source.params if name in rules}
 
 

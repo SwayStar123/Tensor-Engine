@@ -101,6 +101,25 @@
   `over` from them.
 - **Crossed-fan "stable" (O8, 2026-11-15).** A held crossed init's verdict now reads the attributed failed
   requirements its rows enter (`Derivation.violations`, `rests_on`): `NotDerived` there. No known zoo graph reaches it.
+- **Depth stack gradients (O7, 2026-11-15).** Every gradient is read at the stack's earliest entries'
+  (`earliest_gradient`, `EARLY_READS`): AttnRes's embedding and block 1's parameters L^0 at init, measured flat;
+  entries below the first and random queries stated.
+- **Position-count lineage (GA2-Q-1, 2026-11-15).** `counts.position_counts` derives each tensor's positions;
+  `solve.mean_shares` scales a use's gradient by its positions over its loss's (`USE_POSITIONS` where not derived).
+  A pre-pool weight's gradient is compression^0, as executed.
+- **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
+  layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
+  and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with
+  `unresolved == []`, every shared rule equals dense's; κ undetermined at every hybrid group (L2 norm). Gate 2.1's seeds
+  in weighted-Bonferroni looks after evaluating estimators, blinded re-estimation and two spendings; the EMA weights' loss
+  read by every verdict (`RunConfig.ema_halflife`). Predictions frozen; no GPU run yet.
+- **Cross-architecture transfer, the architecture part (task 134, 2026-11-12).** `architecture_part(source, target,
+  ...)` exports Theorem S's κ_h, e_h, the structural group match and the shares for any pair of traced models, theory
+  only. First-step rules for concat / slice (per-coordinate gradient profile), pool, feature and sink softmax,
+  hyper_residual and sinkhorn (quadrature through the executed op); `roles.shares`,
+  `roles.factor_chains`, the stated first-order split `FACTORISED_RATE_SPLIT`. The norm reads its statistic by a row
+  law (chi² for Gaussian rows): QK-norm's κ sign flip fixed. PROTOCOL: the unit-gauge arm was identical to μP's
+  (Proposition 4) and is dropped; arm (d-init) registered (cannot run as registered). Lean: sink softmax backward, weighted fourth moment.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
