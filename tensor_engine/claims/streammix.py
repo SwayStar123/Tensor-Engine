@@ -386,6 +386,8 @@ HYPER_DEPTH_BOUND = Claim(
 
 HYPER_DEPTH_SUM_COHERENT = Claim(
     name="hyper_depth_sum_coherent",
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the "
              "constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading"),
     statement=("The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with "
