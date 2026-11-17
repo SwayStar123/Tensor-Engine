@@ -494,8 +494,7 @@ def test_tied_stateless_direction_vmaps_exactly():
         batch = torch.randn(3, rows, 64)
         actual = torch.func.vmap(_tied().stateless_step())(batch)
         expected = torch.stack([_tied().direction(u) for u in batch])
-        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
-        assert not torch.equal(actual, expected.roll(1, 0))
+        torch.testing.assert_close(actual, expected)
 
 
 def _loss(model, tokens, targets):

@@ -108,8 +108,14 @@ def test_equilibrium_experiment_uses_explicit_direction_maps(monkeypatch, direct
 
     monkeypatch.setattr(experiment, "MeasuredMap", LinearMeasurement)
     with mp.workdps(60):
-        ratio = mp.mpf(experiment.A) * mp.mpf(beta)
-        expected = float((1 + ratio) / (1 - ratio))
+        a, mu = mp.mpf(experiment.A), mp.mpf(beta)
+        if direction == "adam":
+            expected = float((1 + a * mu) / (1 - a * mu))
+        else:       # Nesterov momentum's coefficients on the gradient sequence: (1 + mu), mu^2, mu^3, ...
+            taps = [1 + mu] + [mu ** (k + 1) for k in range(1, 300)]
+            energy = sum(c * c for c in taps)
+            lags = (sum(taps[i] * taps[i + d] for i in range(len(taps) - d)) / energy for d in range(200))
+            expected = float(1 + 2 * sum(a ** d * r for d, r in enumerate(lags) if d))
     actual = experiment.predicted_factor(direction, beta)
     assert actual == pytest.approx(expected, rel=1e-14, abs=0)
     assert actual != pytest.approx(2 * expected, rel=1e-14, abs=0)
