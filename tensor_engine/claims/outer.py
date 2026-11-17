@@ -27,8 +27,8 @@ _PROGRAM = ("NE⊗OR⊤ program in G-var form (`Programs.Outer.xO r ψ σ`, exec
 
 NEXORT_LANGUAGE = Claim(
     name="nexort_language",
-    used_by=("the NE⊗OR⊤ language: an outer program is a general NETSOR⊤ program with an abstract input map (exact "
-             "resampling holds), and NETSOR⊤⁺ is a special case"),
+    used_by=("No rule reads it: research on the NE⊗OR⊤ language (an outer program is a general NETSOR⊤ program with "
+             "an abstract input map, exact resampling holds; NETSOR⊤⁺ is a special case)"),
     statement=(_PROGRAM + "(0) With measurable kernels (`Programs.Outer.KernMeas`), the law of the G-vars at every "
                "width is that of the resampled program (`Programs.GenX.resampleGen_law`), no rank hypothesis. "
                "(1)-(3) NETSOR⊤⁺ is the special case of order-1 registers that ignore the outer row (P73 §7): the "
@@ -67,7 +67,8 @@ _FR = "Programs.Outer.frG mat tr σ r ψ K n {k} Ws"
 
 NEXORT_MASTER = Claim(
     name="nexort_master",
-    used_by="TP IVb's NE⊗OR⊤ master theorem (Thm 2.6.10, Gaussian setup) in probability, every test degree",
+    used_by=("No rule reads it: research on TP IVb's NE⊗OR⊤ master theorem (Thm 2.6.10, Gaussian setup) in "
+             "probability, every test degree"),
     statement=(_PROGRAM + "The limit: frozen registers H_b(u) = ∫ ψ_b(rowF u; rowF(Z ξ₁), …) dξ, ξ_l iid "
                "N(0, I_b) (`Programs.Outer.frz`, by `Programs.Outer.vlim`), rowF u = (u, H_c(u^(<c)))_(c<b), Z the "
                "limit G-var row map of the moment-free NETSOR⊤ program with inputs σ_a H_a "
