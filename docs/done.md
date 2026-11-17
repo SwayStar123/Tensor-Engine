@@ -1964,3 +1964,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   cross-entropy gradient's E|p|² are certified quadratures (`softmax_moments`: Gamma identity → 1-D outer integral of
   powers of 1-D Gaussian integrals, Trefethen–Weideman bounds made relative by a cos θ rescaling, ≤ 1e-10 relative);
   top-k visibility is hypergeometric over the kinds of keys seen. The fixed-seed Monte Carlo and σ rounding are gone.
+- **`attend_out` exact at unequal row powers (2026-11-17).** Its correlation is the covariance ratio from the exact row
+  moments, not the live rows' mean cosine (0.557 → 0.554 at ρ = 0.5, block causality with a sink); both xfails pass
+  at 4 SE, with cases over six masks and six value shares and a negative control.

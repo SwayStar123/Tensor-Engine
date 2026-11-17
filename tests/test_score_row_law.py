@@ -290,38 +290,84 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     assert (np.diag(mass)[:2] == 0).all() and (np.diag(mass)[2:] < 1).all()       # the sink keeps part of each row
 
 
-_UNEQUAL_POWERS = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean "
-    "(0.665 against the covariance ratio 0.652 at rho = 1, 0.557 against 0.554 at 0.5): docs/todo.md"))
+def _drawn(mask, queries, keys, gen):
+    """Per sample, the keys each row sees under ``mask``'s `KeyDraw`: a uniformly random ``count``-subset of each group."""
+    draw = mask.draw(queries, keys)
+    rank = torch.rand(SAMPLES, queries, keys, generator=gen, dtype=torch.float64)
+    seen = torch.zeros(SAMPLES, queries, keys, dtype=torch.bool)
+    for g in range(draw.count.shape[1]):
+        group = torch.tensor(draw.group == g)
+        order = rank.masked_fill(~group, float("inf")).argsort(-1).argsort(-1)
+        seen |= group & (order < torch.tensor(draw.count[:, g])[:, None])
+    return seen
 
 
-@pytest.mark.parametrize("value_rho", [0.0, 0.09, *(pytest.param(r, marks=_UNEQUAL_POWERS) for r in (0.5, 1.0))])
-def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
-    """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
-    give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
-    `attend_out`'s RMS and correlation against the shipped sink softmax, the latter as its consumers read it (a uniform
-    off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Tolerance:
-    4 SE of the measurement, from the spread of 10 batches (the engine's moments are exact)."""
-    from tensor_engine.primitives.attend import attend_out
-    mask = Visibility("blocks", block=2, sink=0.0)
-    visible = mask.mask(8, 4)
-    gen = torch.Generator().manual_seed(4)
+def _attend_statistics(mask, queries, keys, value_rho, seed):
+    """(measured (RMS, covariance ratio), its standard error over 50 batches) of Sum_k p_tk v_k: the shipped softmax
+    (sink softmax with a sink) of unit Gaussian scores on each sample's drawn keys, values with a common part of share
+    ``value_rho``. The covariance ratio Sum_{t != u} cov_tu / ((T - 1) Sum_t cov_tt) is the correlation as consumers
+    read it (a uniform off-diagonal covariance rho rms^2)."""
+    gen = torch.Generator().manual_seed(seed)
+    seen = _drawn(mask, queries, keys, gen)
+    scores = torch.randn(SAMPLES, queries, keys, generator=gen, dtype=torch.float64).masked_fill(~seen, float("-inf"))
     with torch.no_grad():
-        p = _weights(visible, np.zeros(4, dtype=bool), np.ones(8), gen, sink=0.0)[1]
+        p = (softmax(scores.unsqueeze(-1), "none").squeeze(-1) if mask.sink is None
+             else sink_softmax(scores, torch.tensor(mask.sink, dtype=torch.float64)))
     common = torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
-    values = value_rho ** 0.5 * common + (1 - value_rho) ** 0.5 * torch.randn(SAMPLES, 4, generator=gen,
+    values = value_rho ** 0.5 * common + (1 - value_rho) ** 0.5 * torch.randn(SAMPLES, keys, generator=gen,
                                                                              dtype=torch.float64)
     out = torch.einsum("ntk,nk->nt", p, values).numpy()
-    batches = 10
+    batches = 50
 
     def statistics(o):
         cov = o.T @ o / len(o)
         power = np.diag(cov)
         return np.array([np.sqrt(power.mean()), (cov.sum() - power.sum()) / ((len(power) - 1) * power.sum())])
-    measured = statistics(out)
     spread = np.std([statistics(o) for o in np.split(out, batches)], axis=0, ddof=1)
-    predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
-    assert (np.abs(predicted - measured) < 4 * spread / np.sqrt(batches)).all(), (predicted, measured, spread)
+    return statistics(out), spread / np.sqrt(batches)
+
+
+ATTEND_MASKS = {
+    "blocks_sink": (Visibility("blocks", block=2, sink=0.0), 8, 4),
+    "causal": (Visibility("causal"), 8, 8),
+    "none": (Visibility("none"), 6, 6),
+    "window": (Visibility("window", count=3), 8, 8),
+    "topk_causal": (Visibility("topk", count=3, within=Visibility("causal")), 8, 8),
+    "topk_sink": (Visibility("topk", count=2, sink=1.0), 6, 6),
+}
+
+
+@pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.3, 0.5, 0.8, 1.0])
+@pytest.mark.parametrize("name", ATTEND_MASKS)
+def test_attend_output_matches_the_shipped_attention(name, value_rho):
+    """Row t's output is its weights' noise plus the common part times its row mass m_t (below 1, 0 on a keyless row,
+    with a sink): power (1 - rho) E Sum p^2 + rho E m_t^2, cross terms (1 - rho) E[p_t . p_u] + rho E[m_t m_u]
+    (`weight_moments`). `attend_out`'s RMS and correlation against the measurement, rows of unequal power included.
+    Tolerance: 4 SE of the measurement (the engine's moments are exact)."""
+    from tensor_engine.primitives.attend import attend_out
+    mask, queries, keys = ATTEND_MASKS[name]
+    measured, se = _attend_statistics(mask, queries, keys, value_rho, 4)
+    predicted = np.array(attend_out(queries, keys, 1.0, 1.0, value_rho, mask))
+    # plus float rounding where the statistic has no spread (rho = 1 without a sink: every output is the common value)
+    assert (np.abs(predicted - measured) < 4 * se + 1e-12).all(), (predicted, measured, se)
+
+
+@pytest.mark.parametrize("value_rho", [0.5, 1.0])
+def test_the_rows_mean_cosine_misreads_unequal_powers(value_rho):
+    """Negative control: the live rows' mean cosine (each pair over its own powers, the reading `attend_out` replaced)
+    of the same exact covariance is outside the measurement's 4 SE where the rows' powers differ, so the test above can
+    tell the readings apart."""
+    from tensor_engine.primitives.attend import attend_moments
+    mask, queries, keys = ATTEND_MASKS["blocks_sink"]
+    _, overlap, mass = attend_moments(queries, keys, 1.0, mask)
+    cov = (1 - value_rho) * overlap + value_rho * mass
+    power = np.diag(cov)
+    live = np.flatnonzero(power > 0)
+    assert np.ptp(power[live]) > 0
+    cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
+    cosine = (cos.sum() - np.trace(cos)) / (len(live) * (queries - 1))
+    measured, se = _attend_statistics(mask, queries, keys, value_rho, 4)
+    assert abs(cosine - measured[1]) > 4 * se[1], (cosine, measured, se)
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])

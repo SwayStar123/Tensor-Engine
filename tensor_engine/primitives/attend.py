@@ -367,9 +367,8 @@ def _transport_uses(uses, law: RowLaw, scale):
 
 
 def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
-    """The rows' mean off-diagonal covariance over their mean power, as consumers read it (exact for equal live powers):
-    the mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
-    (L - 1) / (T - 1) for L such rows of T; ``single`` for one row."""
+    """The mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
+    (L - 1) / (T - 1) for L such rows of T; ``single`` for one row. The covariance ratio where powers are equal."""
     live = np.flatnonzero(power > 0)
     if not live.size:
         raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
@@ -385,12 +384,17 @@ def attend_overlap(law: RowLaw) -> float:
 
 
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
-    # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
-    # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
-    power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho * mass,
-                                                                     power, 1.0)
+    """(RMS, correlation) of the outputs for values with a common part of share ``value_rho``: row t's output is its own
+    weights' noise plus the common part times its row mass (below 1 with a sink), so cov_tu = (1 - rho) M_tu + rho R_tu
+    (`weight_moments`). The correlation is as consumers read it, a uniform off-diagonal covariance rho rms^2:
+    Sum_{t != u} cov_tu / ((T - 1) Sum_t cov_tt) (1 for one row)."""
+    _, overlap, mass = attend_moments(queries, keys, score_rms, mask)
+    cov = (1 - value_rho) * overlap + value_rho * mass
+    total = float(np.trace(cov))
+    if total <= 0:
+        raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
+    rho = 1.0 if queries == 1 else float((cov.sum() - total) / ((queries - 1) * total))
+    return value_rms * math.sqrt(total / queries), rho
 
 
 def attend_across(law: RowLaw, value_across, power):

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — attend_out reads the covariance ratio: exact at every value share and mask
+
+The unequal-power reading (2026-11-17, below) was `attend_out`'s correlation: the live rows' mean cosine, each pair
+over its own powers, exact only when every live row's output power (1 − ρ) E Σp_t² + ρ E m_t² is the same. Causal,
+window, block, top-k and sink rows see different key counts, so they differ. Consumers read a uniform off-diagonal
+covariance ρ rms² (e.g. `pool.predict`), so the correlation is now Σ_{t≠u} cov_tu / ((T − 1) Σ_t cov_tt) from the exact
+row moments. Matches the shipped attention within 4 SE at ρ ∈ {0, 0.09, 0.3, 0.5, 0.8, 1} under six masks (block +
+sink, causal, none, window, top-k in causal, top-k + sink); the mean cosine fails at ρ = 0.5 and 1 (negative control).
+
 ## 2026-11-17 — Exact softmax moments expose attend_out's unequal-power reading at a half-shared value
 
 With certified moments (`softmax_moments`, todo O17) the sink test's tolerance is the measurement's own: at value
