@@ -32,7 +32,7 @@ _USED_BY = ("claims.coefficient_certificates (nondegeneracy: the limiting coeffi
 
 COEFFICIENT_CERTIFICATE = Claim(
     name="coefficient_certificate",
-    used_by="not yet consumed by the engine; would be read by " + _USED_BY,
+    used_by="not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator " + _USED_BY,
     statement=("Soundness of exact rational interval arithmetic, as an executable check (`Coefficients.check`, "
                "exact `Rat`): a certificate lists a box (one rational interval per configuration constant θ_i) and "
                "coefficients, each an expression tree over θ (rational literals, θ_i, +, *, negation, inverse, π, "
@@ -62,7 +62,7 @@ COEFFICIENT_CERTIFICATE = Claim(
 
 ATOM_SQRT_ENCLOSURE = Claim(
     name="atom_sqrt_enclosure",
-    used_by=f"not yet consumed by the engine; would be read by {_USED_BY}: the sqrt atom (e.g. E|Z| = sqrt(2/π), E|x| = sqrt(2 ms(x) / π) of a Gaussian coordinate)",
+    used_by=f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: the sqrt atom (e.g. E|Z| = sqrt(2/π), E|x| = sqrt(2 ms(x) / π) of a Gaussian coordinate)",
     statement=("The sqrt atom's check (`Coefficients.atomOk .sqrt`): if out.lo <= 0 or out.lo^2 <= arg.lo, and "
                "0 <= out.hi and arg.hi <= out.hi^2 (rational comparisons), then Real.sqrt x lies in [out.lo, "
                "out.hi] for every real x in [arg.lo, arg.hi] (Mathlib's sqrt, 0 on negatives). Exact."),
@@ -75,7 +75,7 @@ ATOM_SQRT_ENCLOSURE = Claim(
 
 ATOM_PI_ENCLOSURE = Claim(
     name="atom_pi_enclosure",
-    used_by=f"not yet consumed by the engine; would be read by {_USED_BY}: the constant π (Gaussian absolute moments E|Z| = sqrt(2/π))",
+    used_by=f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: the constant π (Gaussian absolute moments E|Z| = sqrt(2/π))",
     statement=("π lies in the checker's enclosure [3141592/10^6, 3141593/10^6] (Mathlib's `Real.pi_gt_d6`, "
                "`Real.pi_lt_d6`). Exact."),
     terms=(),
@@ -86,7 +86,7 @@ Coefficients.piInterval.Mem Real.pi
 
 COEF_ALGEBRAIC_ANALYTIC = Claim(
     name="coef_algebraic_analytic",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: no engine reader or certificate depends on it; it is the analyticity step toward "
+    used_by=(f"not yet consumed by the engine; no certificate cites it today ({_USED_BY} is its generator); it is the analyticity step toward "
              "a coefficient vanishing only on a measure-zero set of constants (the zero-set step is not formalised)"),
     statement=("Every coefficient expression is a real-analytic function of the constants wherever it is regular: "
                "for k constants (θ : Fin k → ℝ, extended by 0 to ℕ → ℝ), an expression whose constant indices are "
@@ -125,7 +125,7 @@ CROSS_ENTROPY_UNIFORM_GRADIENT = Claim(
 
 ATOM_GAUSS_ENCLOSURE = Claim(
     name="atom_gauss_enclosure",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: the Gaussian-moment atoms (E phi(z)^2, E phi'(z)^2 of tanh / silu / sigmoid / gelu / relu at a "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: the Gaussian-moment atoms (E phi(z)^2, E phi'(z)^2 of tanh / silu / sigmoid / gelu / relu at a "
              "pre-activation variance; tensor_engine/claims/act_lower.py)"),
     statement=("The gauss atom's check (`Coefficients.atomOk (.gauss m)` = `ActLower.bracketOk m`): if it accepts the "
                "enclosure [out.lo, out.hi] for the variance interval [arg.lo, arg.hi], the moment m (E phi(z)^2 or "
@@ -141,7 +141,7 @@ ATOM_GAUSS_ENCLOSURE = Claim(
 
 ATOM_CDF_ENCLOSURE = Claim(
     name="atom_cdf_enclosure",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: the standard normal CDF atom Phi (a readout's init constant through a relu layer shifted by an "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: the standard normal CDF atom Phi (a readout's init constant through a relu layer shifted by an "
              "Adam step: the Gaussian tail P(s >= L) = 1 - Phi(L / sqrt(v)); coefficient_certificates: "
              "_readout_coefficient)"),
     statement=("The cdf atom's check (`Coefficients.atomOk (.cdf m)` = `ActLower.cdfOk m`): if it accepts the enclosure "
@@ -159,7 +159,7 @@ ATOM_CDF_ENCLOSURE = Claim(
 
 ATOM_ARCTAN_ENCLOSURE = Claim(
     name="atom_arctan_enclosure",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: the arctan atom (the orthant probability P(Z1 > 0, Z2 > 0) = 1/4 + arcsin(rho) / (2 pi) = "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: the arctan atom (the orthant probability P(Z1 > 0, Z2 > 0) = 1/4 + arcsin(rho) / (2 pi) = "
              "1/4 + arctan(sqrt(v) / tau) / (2 pi) of a relu layer shifted by an SGD step; coefficient_certificates: "
              "_readout_coefficient)"),
     statement=("The arctan atom's check (`Coefficients.atomOk .arctan`): the enclosure [out.lo, out.hi] of arctan over "
@@ -179,7 +179,7 @@ ATOM_ARCTAN_ENCLOSURE = Claim(
 
 RELU_SHIFT_TAIL_LOWER = Claim(
     name="relu_shift_tail_lower",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: a readout's init constant through a relu layer shifted by an Adam step "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: a readout's init constant through a relu layer shifted by an Adam step "
              "(coefficient_certificates: _readout_coefficient, the Phi atom's argument L / sqrt(v))"),
     statement=("For a ~ N(0, v) (v > 0, `gaussianReal 0 v.toNNReal`) and L >= 0: E[min(L, max(a, 0))] >= L (1 - Phi(L / "
                "sqrt v)), Phi = `cdf (gaussianReal 0 1)`. min(L, max(a, 0)) = 1[a > 0] min(L, a) is the change of a relu "
@@ -196,7 +196,7 @@ RELU_SHIFT_TAIL_LOWER = Claim(
 
 GAUSSIAN_REGRESSION = Claim(
     name="gaussian_regression",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: the coherent mean of a readout's sum, E[W_ij G_j] = (Cov(W_ij, u_j) / Var u_j) E[u_j G_j] "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: the coherent mean of a readout's sum, E[W_ij G_j] = (Cov(W_ij, u_j) / Var u_j) E[u_j G_j] "
              "(coefficient_certificates: _readout_coefficient)"),
     statement=("Gaussian regression with an independent variable. On a product probability space (P1 x P2): (X, Y) "
                "jointly Gaussian on the first factor (`HasGaussianLaw`, any covariance) with E X = E Y = 0 and Var Y > "
@@ -227,7 +227,7 @@ GAUSSIAN_REGRESSION = Claim(
 
 ADAM_STEP_LOWER = Claim(
     name="adam_step_lower",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: Adam's first step on a gradient entry g, psi(g) = g / (|g| + eps) (m_hat / (sqrt(v_hat) + eps) at "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: Adam's first step on a gradient entry g, psi(g) = g / (|g| + eps) (m_hat / (sqrt(v_hat) + eps) at "
              "step 1), in a readout through an identity chain (a norm gain: coefficient_certificates: "
              "_readout_coefficient)"),
     statement=("For every real g and eps >= 0: g psi(g) >= |g| - eps, with psi(g) = g / (|g| + eps) (Lean's division, "
@@ -242,7 +242,7 @@ ADAM_STEP_LOWER = Claim(
 
 ADAM_STEP_HALF = Claim(
     name="adam_step_half",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: Adam's first step is at least half the learning rate where the gradient entry is at least eps "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: Adam's first step is at least half the learning rate where the gradient entry is at least eps "
              "(readouts through relu, tanh, sigmoid: coefficient_certificates: _readout_coefficient)"),
     statement=("For every real g != 0 and eps with 0 <= eps <= |g|: |psi(g)| >= 1/2, psi(g) = g / (|g| + eps) "
                "(first Adam step). Exact: |g| / (|g| + eps) >= 1/2 iff eps <= |g|."),
@@ -254,7 +254,7 @@ ADAM_STEP_HALF = Claim(
 
 FIXED_NORM_OUTPUT_LOWER = Claim(
     name="fixed_norm_output_lower",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: an RMS norm over a FIXED number d of coordinates (qk-norm over head_dim): the mean square of "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: an RMS norm over a FIXED number d of coordinates (qk-norm over head_dim): the mean square of "
              "its output stays random (coefficient_certificates: _forward, norm)"),
     statement=("For d coordinates x_0, ..., x_{d-1} on a probability space (measurable; only x_0 is constrained: x_0 ~ "
                "N(0, v), v > 0; the others arbitrary, e.g. dependent), ms = (1/d) sum_i x_i^2, eps >= 0 and any 0 < delta "
@@ -280,7 +280,7 @@ FIXED_NORM_OUTPUT_LOWER = Claim(
 
 SMOOTH_SHIFT_LOWER = Claim(
     name="smooth_shift_lower",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: a readout through a smooth activation F (silu, gelu; tanh, sigmoid under SGD) whose input a bias "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: a readout through a smooth activation F (silu, gelu; tanh, sigmoid under SGD) whose input a bias "
              "step shifts: first order minus a Taylor remainder (coefficient_certificates: _readout_coefficient)"),
     statement=("For F differentiable with an S2-Lipschitz derivative (|F''| <= S2 for a twice differentiable F; S2 >= 0 "
                "follows): (1) Taylor, |F(s + d) - F(s) - F'(s) d| <= S2 d^2 / 2 (monotonicity of F(s + t) - F(s) - F'(s) t "
@@ -307,7 +307,7 @@ SMOOTH_SHIFT_LOWER = Claim(
 
 ACTIVATION_DERIVATIVE_SUPS = Claim(
     name="activation_derivative_sups",
-    used_by=(f"not yet consumed by the engine; would be read by {_USED_BY}: the elementary suprema behind the smooth-activation readout and backward readings "
+    used_by=(f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: the elementary suprema behind the smooth-activation readout and backward readings "
              "(coefficient_certificates: SUP_DERIVATIVE = sup |F'|, in E|F'| >= E F'^2 / sup |F'|, and SUP_SECOND / "
              "TAYLOR_SECOND = S2 of `smooth_shift_lower`, the Lipschitz constant of F'); they are computed from this "
              "claim's constants"),
@@ -350,7 +350,7 @@ def _smooth_readout_bracket_claim(activation: str) -> Claim:
     derivative = facts.derivative
     return Claim(
         name=f"smooth_readout_bracket_{activation}",
-        used_by=f"not yet consumed by the engine; would be read by {_USED_BY}: lower bound for the hidden-update readout under executed {activation}",
+        used_by=f"not yet consumed by the engine (no rule computes from it); cited today only by the certificate generator {_USED_BY}: lower bound for the hidden-update readout under executed {activation}",
         statement=(f"For every real shift coefficient c and all centred Gaussian variances, including zero, the nested "
                    f"expectation of the executed {activation} derivative D(s) D(s-c D(s)u) is at least 1/16. The "
                    "shipped coefficient certificate uses this theorem only on its eta <= 10 box."),
