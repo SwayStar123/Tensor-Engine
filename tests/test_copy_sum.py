@@ -211,7 +211,8 @@ def _copy_graph(site: str, read: str) -> Graph:
     averaged ("gelu": apart by the bias's data input), contracted with a per-copy weight W2 ("weight"), shifted by a
     random per-copy bias and averaged ("random_bias"), gated by a map of a per-copy weight Wp of a token and averaged
     ("gate_sigmoid": even in Wp; "gate_tanh": odd; "gate_tanh_relu": odd, then a relu), or by its square times its
-    mean over d broadcast back ("shared_odd": odd in Wp only through a factor every copy shares)."""
+    mean over d ("shared_odd") or a random map of it ("shared_odd_matrix") broadcast back: odd in Wp only through a
+    factor every copy shares."""
     g = Graph()
     d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
     if site == "expand":
@@ -227,10 +228,12 @@ def _copy_graph(site: str, read: str) -> Graph:
         gated = g.mul(copies, _gate(g, (d, f), fn), "gated")
         out = g.feature_reduce(g.act(gated, *after, "after") if after else gated, d, (one, f), "mean", "mean", (2,),
                                True)
-    elif read == "shared_odd":
+    elif read.startswith("shared_odd"):
         gate = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, f), "Wp")
         gate.layout = ("batch", ONE, d, f)
-        mean = g.expand(g.feature_reduce(gate, d, (f,), "S", "mean", (2,), False), (d, f), "Sb", new=(0,))
+        shared = (g.linear(gate, (f,), "Wm", over=(d, f)) if read.endswith("matrix")
+                  else g.feature_reduce(gate, d, (f,), "S", "mean", (2,), False))
+        mean = g.expand(shared, (d, f), "Sb", new=(0,))
         gated = g.mul(g.mul(copies, g.mul(gate, gate, "sq"), "m1"), mean, "m2")
         out = g.feature_reduce(gated, d, (one, f), "mean", "mean", (2,), True)
     elif read == "random_bias":
@@ -261,14 +264,15 @@ COPY_SEEDS = validate.powered_seeds(46)        # 46 needed (the weight-read bias
                                                  ("bias", "gate_tanh", "mean-zero"),
                                                  ("expand", "gate_tanh_relu", "bound"),
                                                  ("expand", "random_bias", "bound"),
-                                                 ("expand", "shared_odd", "bound")])
+                                                 ("expand", "shared_odd", "bound"),
+                                                 ("expand", "shared_odd_matrix", "bound")])
 def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, reading):
     """Copies nothing separates (a mean over them) have identical gradients: their sum is coherent at init, not a CLT
     sum; copies apart by data alone (a gelu of the bias's input) have no derived zero mean: read coherent, an upper
     bound, stated; a per-copy random weight leaves the copies' gradients mean zero where each copy's summed term is odd
-    in its own draw: the CLT reading, unchanged. A relu after the odd gate, a random bias (added, not multiplied), or
-    an odd factor every copy shares leaves a common part: a bound. The engine's init-scale gradient of the parameter reading the sum against its execution at
-    init."""
+    in its own draw: the CLT reading. A relu after the odd gate, a random bias (added, not multiplied), or an odd
+    factor every copy shares leaves a common part: a bound. The engine's init-scale gradient of the parameter reading
+    the sum against its execution at init."""
     param, name = COPY_SITES[site]
     graph = _copy_graph(site, read)
     (c,) = (c for c in provenance.copy_sums(graph) if c.site == name)

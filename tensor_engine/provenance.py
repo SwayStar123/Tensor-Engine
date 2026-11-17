@@ -1787,8 +1787,8 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             bound = None
             if not all(zero for _, zero in paths):
                 bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor, on every "
-                         "path, odd in each copy's own draw of a sign-symmetric weight (unseparated, apart by data, an "
-                         "even map, a shared odd factor), so their mean is not derived zero and its size is not derived")
+                         "path, odd in each copy's own draw of a sign-symmetric weight (unseparated, apart by data, "
+                         "an even map, a shared odd factor), so their mean and its size are not derived")
             common = op.param is None and bound is None and _trained_after(graph, op)
             out.append(CopySum(op.output.name, over, False, common, bound))
         return out
@@ -1879,15 +1879,12 @@ def random_sources(graph: Graph) -> frozenset[str]:
 COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 
-def shared_along(graph: Graph, t: Tensor, axis: int, gradient: tuple[Tensor, int] | None = None) -> str | None:
-    """What ``t``'s entries along feature ``axis`` share, from the sources it reads apart there (`read_apart`) and its
-    init parity in them, the data's flips included (`InitProvenance.data_parity`): None where it is odd in one through
-    entries of its own (no entry read at two, `lineage.repeated_along`: independent per entry, the declared P_eff
-    reading); `COPIES` where it
-    reads none apart and no trained parameter apart (one zero or constant at init that training could move per entry
-    leaves a common part); otherwise `COMMON` where it reads a random source only as copies, or a sign-symmetric one
-    apart through an even map while nothing separates the ``gradient`` its entries meet along it (a weight use's
-    output axis, `separated`: its terms g x^T then share g x's mean), else None."""
+def shared_along(graph: Graph, t: Tensor, axis: int, prefix: bool = False) -> str | None:
+    """What ``t``'s entries along feature ``axis`` share (`read_apart`, `InitProvenance.data_parity`): None where it is
+    odd in a source through entries of its own (independent per entry, the declared P_eff reading); `COPIES` where it
+    reads none apart and no trained parameter apart; `COMMON` where it reads a random source only as copies or, along
+    a ``prefix``, a sign-symmetric one apart but not odd (an even map: a common mean a sign step acts on coherently,
+    whatever the gradient side); else None."""
     provenance = init_provenance(graph)
     read, parity = provenance.lineage[t.name], provenance.data_parity[t.name]
     apart, copied = read_apart(graph, t, axis), lineage.copied_along(read, axis)
@@ -1899,8 +1896,7 @@ def shared_along(graph: Graph, t: Tensor, axis: int, gradient: tuple[Tensor, int
     from .roles import symmetric_draw
     symmetric = {op.param.name for op in graph.ops if op.param is not None and symmetric_draw(op)} | {
         x.name for x in graph.tensors.values() if x.producer is None and _symmetric(x)}
-    even = gradient is not None and apart & symmetric and not any(r for r, _ in separated(graph, *gradient))
-    return COMMON if copied & random_sources(graph) or even else None
+    return COMMON if copied & random_sources(graph) or prefix and apart & symmetric else None
 
 
 TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)
@@ -1911,9 +1907,9 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     sources separating them (empty: none: an op's parameter drawn per entry along them, an operand of a non-affine op
     read apart, `read_apart`) and whether they are mean zero. A path ends at the loss (separated by its targets,
     `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean zero where each copy's summed
-    term is odd in its own draw of a separating sign-symmetric weight (`own_odd`): its gradient, the term's derivative,
-    is then too. Inputs given no gradient (`Primitive.backward_zero`) are not followed; a stream's last update carries
-    the copies into its next block."""
+    term is odd in its own draw of a separating sign-symmetric weight (`own_odd`) no factor met on the way shares
+    (`shared_by`): its gradient, the term's derivative, is then too. Inputs given no gradient
+    (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next block."""
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
@@ -1944,28 +1940,40 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                                for y, j in ins))
         return frozenset(w for w in weights if term.get(w) == -1) - shared
 
-    paths, seen, todo = set(), set(), [(t, axis, apart)]
+    def shared_by(op, i, group) -> frozenset[str]:
+        """The weights another input of ``op`` depends on without reading them apart along the copies (unlinked, or
+        an entry read at two of them): a factor the copies share, so not each copy's own draw."""
+        axes = {s[1]: s[2] for s in group if s[0] == "in"}
+        out = set()
+        for m, y in enumerate(op.inputs):
+            own = (read_apart(graph, y, axes[m]) - set(lineage.repeated_along(
+                provenance.lineage[y.name], axes[m], y.dims[axes[m]].base_size))) if m in axes else frozenset()
+            out |= (weights & provenance.parity[y.name].keys()) - own if m != i else set()
+        return frozenset(out)
+
+    paths, seen, todo = set(), set(), [(t, axis, apart, frozenset())]
     while todo:
-        x, k, carried = todo.pop()
-        if (x.name, k, carried) in seen:
+        x, k, carried, common = todo.pop()
+        if (x.name, k, carried, common) in seen:
             continue
-        seen.add((x.name, k, carried))
+        seen.add((x.name, k, carried, common))
         if x.name in loss:
             paths.add((carried | {TARGETS}, False))
         if x.name in streams:
-            todo.append((streams[x.name], k, carried))
+            todo.append((streams[x.name], k, carried, common))
         for op in (op for op in graph.ops if op.output.name in live and x in op.inputs):
             linked = linked_slots(op, of(op).axis_links(op))
             cut, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
                 read = carried.union(*(sources(op, slot) for slot in group))
+                held = common | shared_by(op, i, group)
                 outs = [slot[1] for slot in group if slot[0] == "out"]
                 if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
                     outs = list(range(len(op.output.dims)))
-                todo += [(op.output, m, read) for m in outs]
+                todo += [(op.output, m, read, held) for m in outs]
                 if not outs:
-                    paths.add((read, bool(own_odd(op, i, group) & read)))
+                    paths.add((read, bool(own_odd(op, i, group) & read - held)))
     return paths
 
 

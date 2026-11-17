@@ -1,8 +1,8 @@
 # Done
-- **#296 review and break-it fixes (2026-11-17).** Copies are mean zero only where each copy's summed term is odd in a
-  sign-symmetric per-copy weight (`separated`: an even map after the weight, a random bias or a pretrained weight leave
-  a common part); an even map of a sign-symmetric source is a shared part of P_eff where the gradient along the
-  prefix is not separated (`shared_along`).
+- **#296 review and break-it fixes (2026-11-17).** Copies are mean zero only where each copy's summed term is odd in its
+  own draw of a sign-symmetric weight no factor shares (`separated`: an even map after the weight, a random bias, a
+  pretrained weight or a shared odd factor leave a common part); an even map of a sign-symmetric source along a
+  prefix is a shared part of P_eff (`shared_along`).
 - **O1 fuzzer findings fixed (2026-11-16).** Copies read as one structural reading (`provenance.copy_sums`,
   `shared_along`; findings 2026-11-16 "Copies are one reading"): expand's backward, broadcast means, a weight's prefix
   terms and P_eff / sign-step fan-in; the first step refuses a coherent broadcast use. Keyless softmax / attend / keymask
