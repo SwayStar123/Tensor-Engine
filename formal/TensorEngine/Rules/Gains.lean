@@ -21,9 +21,7 @@ open Claims
 @[simp high] theorem linearIndependentInput_exponent (σ f x k : Exp) :
     LINEAR_INDEPENDENT_INPUT.exponent [("sigma", σ), ("fan_in", f), ("x", x), ("factor", k)]
       = LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", f), ("x", x), ("factor", k)] := by
-  first
-  | simp [Claim.exponent, Claim.termValue, LINEAR_INDEPENDENT_INPUT, LINEAR_INIT_FORWARD]
-  | rfl
+  rfl
 
 /-- `exponents.mono_max` of a nonempty list (Python's `mono_max` of an empty one is `None`). -/
 def maxOf (terms : List Exp) : RuleM Exp := need (Exp.maxList terms) "a term (max of an empty list)"
