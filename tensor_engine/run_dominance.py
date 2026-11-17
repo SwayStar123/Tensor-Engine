@@ -60,7 +60,7 @@ RUN_LONG_DOMINANCE = Stated(
     "the declared box of at least one filter memory, is within the slope tolerance of 1; else within it of 1/2, which "
     "is emitted; else the lr is undetermined, with the corners' interval and P125 (14.4)'s drift calibration at init. "
     "The tolerance bounds the surrogate's exponent, not the executed one: the spectral surrogate's corner exponents "
-    "are within 0.027 of the shipped optimizer's final-loss optimum (32x32 flat and rank-one offsets; the quintic, "
+    "are within 0.031 of the shipped optimizer's final-loss optimum (32x32 flat and rank-one offsets; the quintic, "
     "normalised or not, and the polar factor) and within 0.07 of P125's executed run at its first octave (findings "
     "2026-11-17). Not validated on a "
     "decaying spectrum: on a four-block k^-1 profile it misses P125's late exponents by up to 0.37 (the rule reads "

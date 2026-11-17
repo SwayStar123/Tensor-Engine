@@ -48,20 +48,20 @@ Local exponents per halving of B/D on P125 c5's family (executed: the referee's 
 The decaying spectrum's late rise is missed (cost limits the profile to four blocks); the rule reads only the flat
 spectrum it states.
 
-Against the shipped optimizer's final-loss optimum (fixed_batch, 32x32, seed 0, corners D/B x1-x4 / x4-x16; both
+Against the shipped optimizer's final-loss optimum (fixed_batch, 32x32, seeds 0-2, corners D/B x1-x4 / x4-x16; both
 optima the least point of a 1/128-octave grid; normalised: the shipped quintic's direction rescaled to
 sqrt(min(n, m)) per matrix, no retraction):
 
 | setup | surrogate | executed | wrong-spectrum surrogate |
 |---|---|---|---|
-| NS5 flat, A/sigma 4 | 0.937 / 0.775 | 0.933 / 0.802 | 1.025 / 1.046 |
-| polar flat, 4 | 0.996 / 0.810 | 0.992 / 0.826 | 0.995 / 0.987 |
-| NS5 normalised flat, 4 | 0.988 / 0.809 | 0.973 / 0.832 | 1.000 / 1.045 |
-| NS5 rank one, 2 | 1.037 / 1.047 | 1.049 / 1.043 | 0.908 / 0.687 |
+| NS5 flat, A/sigma 4 | 0.937 / 0.775 | 0.933 / 0.802-0.806 | 1.025 / 1.046 |
+| polar flat, 4 | 0.996 / 0.810 | 0.992 / 0.826-0.830 | 0.995 / 0.987 |
+| NS5 normalised flat, 4 | 0.988 / 0.809 | 0.973 / 0.832-0.836 | 1.000 / 1.045 |
+| NS5 rank one, 2 | 1.037 / 1.047 | 1.041-1.049 / 1.043-1.051 | 0.908 / 0.687 |
 
-Largest gap 0.027. Both readers first took a parabola's vertex: at 256 steps the optimum is the arrival cusp, where the
+Largest gap 0.031. Both readers first took a parabola's vertex: at 256 steps the optimum is the arrival cusp, where the
 loss kinks, and the executed vertex read it 0.06 octave high (NS5 flat's x4-x16 gap 0.045; seeds 0-2 at 0.809-0.811,
-so not noise). The remaining gap (surrogate low by 0.016-0.027 at x4-x16 on every flat map, polar's included) is not
+so not noise). The remaining gap (surrogate low by 0.016-0.031 at x4-x16 on every flat map, polar's included) is not
 the quintic's non-monotone response; its source is open. The final-loss optimum drifts far more than the cusp does.
 Over x16 at A/sigma 4 / 2, the optimum's exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (vertex readers, 07a0815). The
 cusp is within 0.035 of 1 (sphere task, #312). So the cusp-based "passing" setup did not certify the tuned lr.
