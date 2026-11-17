@@ -99,10 +99,8 @@ def _ratio_within(value, mean, se, rate):
 
 
 def _spectral_rate(law):
-    """`SPECTRAL_EQUIVALENT`'s stated rate: 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff."""
-    uses = separable(law)[0].uses
-    keff = 1.0 if uses is None else uses.total ** 2 / float(uses.counts @ uses.values ** 2)
-    return 1.0 / min(law.rows, law.cols, law.uses) + (2.0 / law.rows + 2.0 / law.cols) / keff
+    """`SPECTRAL_EQUIVALENT`'s stated rate (`Separable.rate`)."""
+    return separable(law)[0].rate
 
 
 def _field_rate(law):
@@ -226,7 +224,8 @@ def _exact_divergence(g, x, steps=5):
     return xv.T @ (c[:, None] * xv)
 
 
-@pytest.mark.parametrize("shape", ["correlated", "shared spike", "few uses correlated", "K = cols", "K > cols"], ids=str)
+@pytest.mark.parametrize("shape", ["correlated", "shared spike", "few uses correlated", "K = cols", "K > cols",
+                                   "8 cubed", "6 cubed strong"], ids=str)
 def test_the_stein_ratio_brackets_its_ratio_of_expectations(shape):
     """The Stein ratio's bracket (`STEIN_BRACKET`): its mean's equivalent's share on the direction all uses share,
     1^T S_D 1 / tr(S_D M) (what the divergence suppresses), is the executed draws' within the spectral rate, and the
@@ -234,9 +233,12 @@ def test_the_stein_ratio_brackets_its_ratio_of_expectations(shape):
     mean-only value is 31-60% short of it (K >= cols)."""
     spec = dict(SHAPES, **{"few uses correlated": dict(rows=64, cols=48, uses=8, batch=2, rho=0.5, across=0.3),
                            "K = cols": dict(rows=16, cols=16, uses=16, batch=2, rho=0.5, across=0.3),
-                           "K > cols": dict(rows=16, cols=8, uses=32, batch=4, rho=0.5, across=0.3)})[shape]
+                           "K > cols": dict(rows=16, cols=8, uses=32, batch=4, rho=0.5, across=0.3),
+                           "8 cubed": dict(rows=8, cols=8, uses=8, batch=2, rho=0.5, across=0.3),
+                           "6 cubed strong": dict(rows=6, cols=6, uses=6, batch=2, rho=0.9, across=0.5)})[shape]
     law = _law(**spec)
     lower, upper = muon_spectrum_response(law).shared
+    assert 1.0 <= lower <= upper
     coh = law.coherence
     gram = dense(coh.signals, coh.batch)
 
@@ -244,7 +246,7 @@ def test_the_stein_ratio_brackets_its_ratio_of_expectations(shape):
         sd = _exact_divergence(g, x)
         sm = sd @ gram
         return [float(sd.sum()), float(np.trace(sm)), float(np.sum(sm * sm.T))]
-    mean, se = _monte_carlo(law, moments, 200)
+    mean, se = _monte_carlo(law, moments, 400 if law.rows < 16 else 200)
     _, basis = separable(law)
     weights = divergence(gradient_spectrum(law), lambda t: ns_iterate(5, t), lambda t: ns_derivative(5, t),
                          lambda a, b: ns_divided_difference(5, a, b), True)
@@ -256,7 +258,7 @@ def test_the_stein_ratio_brackets_its_ratio_of_expectations(shape):
     k = law.uses
     assert lower <= k * (mean[2] + SDS * se[2]) / (mean[1] - SDS * se[1]) ** 2, (lower, k * mean[2] / mean[1] ** 2)
     assert upper >= k * (mean[2] - SDS * se[2]) / (mean[1] + SDS * se[1]) ** 2, (upper, k * mean[2] / mean[1] ** 2)
-    if shape.startswith("K "):              # the mean-only side alone is far short there: the upper side is needed
+    if shape.startswith(("K ", "8")):       # the mean-only side alone is far short there: the upper side is needed
         assert lower < 0.8 * k * mean[2] / mean[1] ** 2
 
 
@@ -315,7 +317,33 @@ def test_square_spectra_solve(shape):
     and first moment."""
     m, n, k = shape
     spectrum = singular_law(Separable(Profile.of(np.ones(m)), Profile.of(np.ones(n)), Profile.of(np.ones(k))))
-    assert spectrum.error <= QUADRATURE_TOLERANCE and spectrum.weights.sum() == pytest.approx(min(m, n))
+    assert spectrum.error <= QUADRATURE_TOLERANCE           # the unrescaled mass and first moment against the exact ones
+
+
+def test_the_solve_and_the_integrals_refuse_rather_than_fall_back(monkeypatch):
+    """Without continuation steps the Newton path from eta = 1 leaves the Stieltjes branch on a strongly correlated law:
+    refused, as is a Gaussian integral whose quadrature error exceeds `INTEGRAL_TOLERANCE`."""
+    from tensor_engine import equivalents
+    law = separable(_law(**STRONG["few rows"]))[0]
+    monkeypatch.setattr(equivalents, "_SUBDIVISIONS", 0)
+    equivalents._singular_law.cache_clear()
+    with pytest.raises(DerivationError, match="Stieltjes branch"):
+        singular_law(law)
+    monkeypatch.setattr(equivalents, "INTEGRAL_TOLERANCE", 0.0)
+    with pytest.raises(DerivationError, match="quadrature error"):
+        equivalents.gaussian_root(Profile.of(np.ones(5)))
+    equivalents._singular_law.cache_clear()
+
+
+def test_the_inverse_power_limit_is_the_hard_edges():
+    """P121 (22) and the equivalent's hard edge: a < 2/3 at three equal dimensions, 1 at two, e - d + 1 otherwise."""
+    from tensor_engine.equivalents import inverse_power_limit
+
+    def limit(m, n, k):
+        return inverse_power_limit(Separable(Profile.of(np.ones(m)), Profile.of(np.ones(n)), Profile.of(np.ones(k))))
+    assert limit(32, 32, 32) == pytest.approx(2 / 3)
+    assert limit(32, 32, 64) == 1.0 and limit(32, 64, 32) == 1.0
+    assert limit(48, 48, 24) == 25.0 and limit(16, 48, 8) == 9.0
 
 
 @pytest.mark.parametrize("shape", STRONG, ids=str)
@@ -380,6 +408,8 @@ def test_sinkhorn_thresholds_rows_below_its_certified_bound(shape):
             return [float(np.mean(norms <= tau * norms.mean()))]
         mean, se = _monte_carlo(law, fraction, 200)
         assert mean[0] - SDS * se[0] <= bound, (tau, mean[0], bound)
+        if law.uses == 1:           # one use: |delta_i| below a threshold, the small-ball bound is near tight
+            assert bound <= 1.1 * mean[0] + SDS * se[0], (tau, mean[0], bound)
     sc = StepContext(None, 1, 1, tracked=frozenset())
     from dataclasses import replace
     Balanced().first_step(replace(law, context=sc), BETAS)
@@ -414,6 +444,16 @@ def test_haar_frames_under_state_a_probes_step():
     step = transform.first_step(law, BETAS)
     mean, se = _monte_carlo(law, _executed(transform), 30)
     assert step.gain <= mean[0] + SDS * se[0] and step.gain >= 0.83 * mean[0] - SDS * se[0], (step.gain, mean[0])
+
+
+def test_a_rank_one_divergence_is_its_one_singular_directions():
+    """A rank-one gradient (one positive use class) has no density for `use_densities` to integrate: its use class holds
+    the one right singular vector, so E Y^T D Y is D's value there, (rows - 1) f(1) for a normalised map, exactly."""
+    law = Separable(Profile.of(np.ones(16)), Profile.of(np.ones(12)), Profile(np.array([0.0, 1.0]), np.array([3.0, 1.0])))
+    spectrum = singular_law(law)
+    g = divergence(spectrum, lambda t: ns_iterate(5, t), lambda t: ns_derivative(5, t),
+                   lambda a, b: ns_divided_difference(5, a, b), True)
+    assert g[1] == pytest.approx(15 * ns_iterate(5, 1.0), rel=1e-12)
 
 
 def test_negative_controls_fire():

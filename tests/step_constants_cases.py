@@ -1553,7 +1553,7 @@ def test_newton_schulz_of_sign_on_several_uses_derives_only_its_fixed_rank_gain(
         step.size
     with pytest.raises(DerivationError, match="not derived"):
         SignOrthogonal().action_ratio(law, DEFAULT_BETAS)
-    with pytest.raises(DerivationError, match="noise floor"):
+    with pytest.raises(DerivationError, match="beyond 1/4"):
         SignOrthogonal().first_step(_law(), DEFAULT_BETAS)
     with pytest.raises(DerivationError, match="not spectral"):
         PostSecondMoment(SignOrthogonal(), SecondMoment.ENTRY, beta=None).first_step(_law(), DEFAULT_BETAS)

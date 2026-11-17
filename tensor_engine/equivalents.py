@@ -51,7 +51,7 @@ SPECTRAL_EQUIVALENT = Stated(
     "(`inverse_power_limit`); the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
     "error is certified against the exact mass and first moment; a shared component is read as its equivalent's bump, "
     "whose mass above the normalised singular value 1 (its normalisation by the expected norm instead of the "
-    "realised one) is read at 1.")
+    "realised one) is read at 1, refused beyond the rate.")
 NORMALISED_MEAN_FIELD = Stated(
     "normalised mean field",
     "a factored (Adafactor) or alternating (Sinkhorn) normalisation of a several-use gradient reads each row's "
@@ -125,6 +125,13 @@ class Separable:
     def size(self) -> float:
         """min(rows, cols, K): the equivalent's dimension."""
         return min([self.rows.size, self.cols.size] + ([] if self.uses is None else [self.uses.size]))
+
+    @property
+    def rate(self) -> float:
+        """`SPECTRAL_EQUIVALENT`'s stated relative error: 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff, K_eff =
+        (tr Sigma)^2 / tr Sigma^2 (1 for a lookup)."""
+        keff = 1.0 if self.uses is None else self.uses.total ** 2 / float(self.uses.counts @ self.uses.values ** 2)
+        return 1.0 / self.size + (2.0 / self.rows.size + 2.0 / self.cols.size) / keff
 
     @property
     def rank(self) -> float:
@@ -214,9 +221,9 @@ class SingularLaw:
 
     @property
     def values(self) -> np.ndarray:
-        """The normalised singular values t = s / ||G||_F, at most 1 as for every matrix (the equivalent's mass above 1, at
-        small shapes, is its normalisation by the expected norm instead of the realised one: a finite-size error, refused
-        by `singular_law` beyond 1 / min(rows, cols, K) of the first moment)."""
+        """The normalised singular values t = s / ||G||_F, at most 1 as for every matrix (the equivalent's mass above 1, a
+        shared component's bump normalised by the expected norm instead of the realised one, is read at 1; refused by
+        `singular_law` where its share of the first moment exceeds the stated rate, `Separable.rate`)."""
         return np.minimum(np.sqrt(self.nodes), 1.0)
 
     def above(self, threshold: float) -> float:
@@ -226,10 +233,11 @@ class SingularLaw:
 
 # relative tolerance of the quadrature against its exact mass and first moment; a larger deviation is refused
 QUADRATURE_TOLERANCE = 1e-3
-_LEVELS = np.geomspace(1.0, 1e-13, 14)
-# the solve's certified relative accuracy (its last Newton step: residuals reach rounding, and the Jacobian's condition, up
-# to ~1e6 at a square hard edge, leaves steps near 1e-9); far below `QUADRATURE_TOLERANCE`
-SOLVE_ACCURACY = 1e-7          # the relative imaginary parts the solve continues through to the axis
+_LEVELS = np.geomspace(1.0, 1e-13, 14)          # the relative imaginary parts the solve continues through to the axis
+# the largest last Newton step the solve accepts, relative (a first-order forward-error estimate, not a certificate:
+# residuals reach rounding and the Jacobian's condition, up to ~1e6 at a square hard edge, leaves steps near 1e-9); the
+# quadrature's mass and first moment are what is checked, at `QUADRATURE_TOLERANCE`
+SOLVE_ACCURACY = 1e-7
 
 
 def singular_law(law: Separable) -> SingularLaw:
@@ -269,8 +277,11 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
         raise DerivationError(f"singular-value equivalent: quadrature mass {mass:.6g} against rank {rank:g}, first "
                               f"moment {moment:.6g} against 1")
     scale = rank / mass
-    first = float(w @ x) * scale
-    out = SingularLaw(x / first, w * scale, dx * scale, error, law)
+    out = SingularLaw(x / (moment * scale), w * scale, dx * scale, error, law)
+    excess = float(out.weights @ np.clip(out.nodes - 1.0, 0.0, None))
+    if excess > law.rate:
+        raise DerivationError(f"singular-value equivalent: {excess:.3g} of E ||G||_F^2 lies above the normalised singular "
+                              f"value 1, beyond the stated rate {law.rate:.3g}")
     return out
 
 
@@ -456,20 +467,26 @@ def gaussian_root(w: Profile) -> float:
 def tilted(w: Profile, power: float, pairs: bool = False):
     """For Q = Sum_k w_k g_k^2 (g i.i.d. N(0, 1) over the classes' counts): E Q^-p and E[g_k^2 Q^-p] per class; with
     ``pairs`` also E[g_k^2 g_l^2 Q^-p] for distinct coordinates k, l as a class matrix and E[g_k^4 Q^-p] per class. By
-    Q^-p = int t^(p - 1) e^(-tQ) dt / Gamma(p), under which g_k has variance tau_k = 1 / (1 + 2 t w_k)."""
+    Q^-p = int t^(p - 1) e^(-tQ) dt / Gamma(p), under which g_k has variance tau_k = 1 / (1 + 2 t w_k). E Q^-p is
+    infinite where p reaches half Q's positive count (returned as such, the finite terms integrated without it)."""
     n = w.values.size
+    finite = power < float(w.counts[w.values > 0].sum()) / 2
 
     def f(t):
         tau = 1.0 / (1 + 2 * t * w.values)
         lap = laplace(w, t)
-        out = [[lap], lap * tau]
+        out = ([[lap]] if finite else []) + [lap * tau]
         if pairs:
             out += [lap * np.outer(tau, tau).ravel(), 3 * lap * tau ** 2]
         return np.concatenate(out)
     out = _integral(f, power)
+    if finite:
+        inverse, out = float(out[0]), out[1:]
+    else:
+        inverse = math.inf
     if not pairs:
-        return float(out[0]), out[1:n + 1]
-    return float(out[0]), out[1:n + 1], out[n + 1:n + 1 + n * n].reshape(n, n), out[n + 1 + n * n:]
+        return inverse, out[:n]
+    return inverse, out[:n], out[n:n + n * n].reshape(n, n), out[n + n * n:]
 
 
 def root_sum(p: Profile) -> float:
@@ -547,7 +564,7 @@ _POWER_CAP = 4.0       # the largest inverse moment `zeroed_rows` reads (t^q ove
 
 
 def zeroed_rows(law: Separable, tau: float) -> tuple[float, float]:
-    """(p, mean): a certified upper bound p on the expected fraction of active rows with ||G_i|| <= tau x the mean row norm
+    """(p, mean): an upper bound p on the expected fraction of active rows with ||G_i|| <= tau x the mean row norm
     (Sinkhorn's threshold, the mean over all rows read at its expectation gamma ``mean``), ||G_i||^2 = gamma^2 r_i A B with
     A = Sum sigma g^2 and B = Sum c h^2 independent (module docstring; a lookup has A = 1): P(A B <= x) is at most
     x^q E A^-q E B^-q (Markov, any q below half of each factor's positive count) and, for either factor's largest class
@@ -658,26 +675,66 @@ def divergence(spectrum: SingularLaw, f, df, divided, normalised: bool) -> np.nd
     if spectrum.values.size == 0:
         return np.zeros_like(law.uses.values)
     c, c0 = _divergence(spectrum, f, df, divided, normalised)
+    if law.rank == 1:
+        mass = _rank_one_uses(law)
+        return mass * c[0] + _remainder(1.0, mass) * _null_reach(law, law.uses.values > 0) * c0
     phi = use_densities(spectrum)
-    atom = np.clip(1.0 - spectrum.measure @ phi, 0.0, None)
+    atom = _remainder(1.0, spectrum.measure @ phi)
     return spectrum.measure @ (phi * c[:, None]) + atom * _null_reach(law, law.uses.values > 0) * c0
+
+
+def _rank_one_uses(law: Separable) -> np.ndarray:
+    """Per use class, E (Y_k . v)^2 for G's one right singular vector v (rank one: no density to integrate). One active
+    column: 1. Otherwise v ~ Sum_l a_l sqrt(sigma_l) Y_l (one active row's latents a, or one positive use class), so a
+    class of sigma_k > 0 holds sigma_k E[a_k^2 / Sum sigma a^2] (`tilted`) and an independent one (sigma_k = 0) the
+    column profile's tr C^2 (normalised), both as the columns' count grows (O(1 / cols))."""
+    if law.cols.positive == 1:
+        return np.ones_like(law.uses.values)
+    s = law.uses
+    keep = s.values > 0
+    mass = np.full(s.values.size, float(law.cols.counts @ law.cols.values ** 2))
+    positive = Profile(s.values[keep], s.counts[keep])
+    mass[keep] = positive.values * tilted(positive, 1.0)[1]
+    return mass
+
+
+def _rank_one_columns(law: Separable, q: int) -> float:
+    """tr(C^q v v^T) for G's one right singular vector v ~ C^1/2 z: tr C^(q + 1) / tr C (normalised profile), as the
+    columns' count grows (exact for one active column)."""
+    return float(law.cols.counts @ law.cols.values ** (q + 1))
+
+
+def _remainder(total, part):
+    """total - part, a mass the equivalent leaves to G's null space: a negative value within `QUADRATURE_TOLERANCE` of
+    the total is rounding (0), beyond it refused."""
+    rest = np.asarray(total - part, dtype=float)
+    if np.any(rest < -QUADRATURE_TOLERANCE * np.abs(total)):
+        raise DerivationError("Stein divergence: the equivalent's mass on G's row space exceeds its total")
+    return np.clip(rest, 0.0, None)
 
 
 def divergence_traces(spectrum: SingularLaw, f, df, divided, normalised: bool) -> tuple[float, float]:
     """(tr(D C), tr(D^2 C^2)) for the projected divergence of `divergence` (C the normalised column profile), on the
     equivalent: tr(C^q E_lambda) over G^T G's spectral measure from the transposed solve, Sum c_j^q / (kappa' c_j - z)
-    (as `_density`), and the null space's share of tr C^q by `_null_reach` (a vector of the column profile's law)."""
+    (as `_density`; rank one: `_rank_one_columns`), and the null space's share of tr C^q by `_null_reach` (a vector of
+    the column profile's law)."""
     law = spectrum.law
     c, c0 = _divergence(spectrum, f, df, divided, normalised)
     cols = law.cols
-    kappa = _solve(Separable(cols, law.rows, law.uses), spectrum.nodes)[0]
-    z = spectrum.nodes * (1 + 1j * _LEVELS[-1])
+    if law.rank > 1:
+        kappa = _solve(Separable(cols, law.rows, law.uses), spectrum.nodes)[0]
+        z = spectrum.nodes * (1 + 1j * _LEVELS[-1])
     out = []
-    for q, weight in ((1, c), (2, c ** 2)):
-        density = (cols.counts * cols.values ** q / (kappa[:, None] * cols.values - z[:, None])).sum(axis=1).imag / math.pi
-        on_rows = float(spectrum.measure @ density)
-        null = max(float(cols.counts @ cols.values ** q) - on_rows, 0.0) * float(_null_reach(law, False))
-        out.append(float(spectrum.measure @ (density * weight)) + null * (c0 if q == 1 else c0 ** 2))
+    for q, weight, null_weight in ((1, c, c0), (2, c ** 2, c0 ** 2)):
+        if law.rank == 1:
+            on_rows = _rank_one_columns(law, q)
+            rows = on_rows * float(weight[0])
+        else:
+            density = (cols.counts * cols.values ** q / (kappa[:, None] * cols.values - z[:, None])).sum(axis=1).imag
+            on_rows = float(spectrum.measure @ density) / math.pi
+            rows = float(spectrum.measure @ (density * weight)) / math.pi
+        null = float(_remainder(float(cols.counts @ cols.values ** q), on_rows)) * float(_null_reach(law, False))
+        out.append(rows + null * null_weight)
     return out[0], out[1]
 
 

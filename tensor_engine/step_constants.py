@@ -66,8 +66,9 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
 from .equivalents import (HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT, Profile, Separable, SingularLaw,
-                          UseBasis, balanced, divergence, divergence_traces, factored, inverse_power_limit, zeroed_rows, frame_action, frame_rows, frame_signs,
-                          normalised_action, root_sum, row_normalised, singular_law)
+                          UseBasis, balanced, divergence, divergence_traces, factored, frame_action, frame_rows,
+                          frame_signs, inverse_power_limit, normalised_action, root_sum, row_normalised, singular_law,
+                          zeroed_rows)
 from .errors import DerivationError
 
 if TYPE_CHECKING:
@@ -676,12 +677,13 @@ STEIN_BRACKET = Stated(
     "the coherence ratio of a spectral step's uses targets the ratio of expectations K E tr(H^2) / (E tr H)^2, H = "
     "M^1/2 X^T D X M^1/2 (finite, unlike E[K tr H^2 / (tr H)^2], which is infinite for Muon at small square shapes), "
     "and is reported as a bracket (`stein_shared`): below, the mean-only K tr((E H)^2) / (tr E H)^2 on the deterministic "
-    "equivalent of E X^T D X (a lower bound by Jensen, up to that equivalent's error: measured 10% short at K / cols = "
-    "1/4, 31-36% at K ~ cols, 40-60% above, and 1.8% above the target at (24, 24, K = 8, rho = 0.95)); above, the "
-    "independent-input Wick value with X independent of D (answer P121 (45); measured 1.2-4.4x above the target, not "
-    "proved a bound); the fluctuation term E tr((H - E H)^2) that would close it is not derived. rms reads the lower "
-    "side, greedy the upper (the safe side: a lower ratio raises the greedy lr); cross-parameter overlaps read the mean "
-    "templates (no bound direction).")
+    "equivalent of E X^T D X (a lower bound by Jensen; measured 10% short at K / cols = 1/4, 31-36% at K ~ cols, 40-60% "
+    "above), widened by ((1 - e) / (1 + e))^2 for the equivalent's stated rate e on E H (its error, up to +9%, put the "
+    "bare value 1.8% above the target at (24, 24, K = 8, rho = 0.95)), and at least 1; above, the independent-input "
+    "Wick value with X independent of D (P121 (45); measured 1.2-4.4x above the target, a heuristic, not proved a "
+    "bound); the fluctuation term E tr((H - E H)^2) that would close it is not derived (P123). rms reads the lower side; "
+    "greedy reads the side giving the smaller lr (an unproved bracket's conservative end); cross-parameter overlaps "
+    "read the mean templates (no bound direction).")
 
 
 def _state(law: GradientLaw, stated: Stated) -> None:
@@ -762,8 +764,10 @@ def stein_shared(law: GradientLaw, spectrum: SingularLaw, f: Callable, df: Calla
     k = law.uses
     s_m = Block.of(coh.inputs, coh.batch) @ gram
     own = k * (s_m @ s_m).trace() / s_m.trace() ** 2
-    # the mean-only value less the equivalent's rate on E S_D, and at least 1 (K E tr H^2 >= E (tr H)^2 >= (E tr H)^2)
-    lower = max(float(k * (sm @ sm).trace() / tr ** 2) * (1 - 1 / spectrum.law.size), 1.0)
+    # the mean-only value widened by the equivalent's rate e on E H (numerator down by (1 - e)^2, denominator up by
+    # (1 + e)^2), and at least 1 (K E tr H^2 >= E (tr H)^2 >= (E tr H)^2)
+    e = spectrum.law.rate
+    lower = max(float(k * (sm @ sm).trace() / tr ** 2) * ((1 - e) / (1 + e)) ** 2, 1.0) if e < 1 else 1.0
     upper = float(own + k * trace_d2c2 / trace_dc ** 2 * (1 + own / k))
     # the signals' data-law covariance Gamma is not applied here (unlike `use_kernels.coherence`): the divergence weights
     # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions Gamma
@@ -831,7 +835,7 @@ SIGN_FIXED_RANK = Stated(
     "only Sign(G)'s degree-one spherical harmonic, at singular value lambda_1 = Gamma(d/2) / (sqrt(pi) Gamma((d + 1) / "
     "2)), meets G): relative error measured about (nu / lambda_1)^2, nu = 1 / sqrt(rows) + 1 / sqrt(cols) the sign "
     "matrix's noise floor (2-10% at d = 2-16, rows = cols = 128-512; within 2% at 2048, d <= 4), not proved; refused "
-    "where lambda_1 < 2 nu (K proportional to the widths).")
+    "where that rate exceeds 1/4 (K proportional to the widths).")
 
 
 def sign_orthogonal_gain(law: GradientLaw, singular_map: Callable) -> float:
@@ -848,9 +852,11 @@ def sign_orthogonal_gain(law: GradientLaw, singular_map: Callable) -> float:
                               "on active rows and columns only")
     lambda_1 = math.exp(math.lgamma(d / 2) - math.lgamma((d + 1) / 2)) / math.sqrt(math.pi)
     noise = 1 / math.sqrt(sep.rows.size) + 1 / math.sqrt(sep.cols.size)
-    if lambda_1 < 2 * noise:
+    rate = (noise / lambda_1) ** 2
+    if rate > 0.25:
         raise DerivationError(f"first-step gain of Newton-Schulz of Sign(M) on {d:g} uses: Sign(G)'s degree-one modes "
-                              f"(singular value {lambda_1:.3g}) do not clear its noise floor {noise:.3g}: not derived")
+                              f"(singular value {lambda_1:.3g}) are near its noise floor {noise:.3g}, its stated rate "
+                              f"{rate:.3g} beyond 1/4: not derived")
     _state(law, SIGN_FIXED_RANK)
     chi = math.sqrt(2) * math.exp(math.lgamma((d + 1) / 2) - math.lgamma(d / 2))
     profiles = (root_sum(sep.rows) / sep.rows.size / math.sqrt(sep.rows.total / sep.rows.size)
@@ -914,9 +920,11 @@ def balanced_step(law: GradientLaw, iterations: int, rows_last: bool) -> StepRes
 SINKHORN_THRESHOLD = Stated(
     "sinkhorn threshold",
     "Sinkhorn's rows below tau x the mean row norm, zeroed before balancing, are read as kept: their expected fraction "
-    "is at most p (certified, `equivalents.zeroed_rows`), which moves the size by at most p / (1 + sqrt(1 - p)) and the "
-    "gain by at most tau x the mean row norm x sqrt(cols) x rows x p (`sinkhorn_threshold`); refused where either "
-    "exceeds the mean field's resolution 1 / rows + 1 / cols.")
+    "is at most p (`equivalents.zeroed_rows`, a bound with the realised mean row norm read at its expectation), which "
+    "moves the size by at most p / (1 + sqrt(1 - p)) and the gain by the zeroed rows' own part, at most tau x the mean "
+    "row norm x sqrt(cols) x rows x p, plus the other rows' through the column normalisations, whose energies lose at "
+    "most a share tau^2 p (`sinkhorn_threshold`); refused where either exceeds the mean field's resolution 1 / rows + "
+    "1 / cols.")
 
 
 def sinkhorn_threshold(law: GradientLaw, response: StepResponse, tau: float, rows_last: bool) -> None:
@@ -929,7 +937,8 @@ def sinkhorn_threshold(law: GradientLaw, response: StepResponse, tau: float, row
     p, mean = zeroed_rows(side, tau)
     rows, cols = side.rows.positive, side.cols.positive
     size = p / (1 + math.sqrt(1 - p))
-    gain = tau * _scale(law, sep) * mean * math.sqrt(side.cols.size) * rows * p / response.gain if response.gain else 0.0
+    own = tau * _scale(law, sep) * mean * math.sqrt(side.cols.size) * rows * p / response.gain if response.gain else 0.0
+    gain = own + tau ** 2 * p
     resolution = 1 / rows + 1 / cols
     if max(size, gain) > resolution:
         raise DerivationError(f"Sinkhorn's tau = {tau:g} zeroes up to {p:.3g} of the rows, moving the first step by up "
@@ -1154,9 +1163,10 @@ class StepConstants:
         parameters). ``curvature``: the second-order term of the loss along the step, per unit lr squared, at vanishing logits
         (p = 1/V, so the mean cross-entropy's Hessian on the logits is (1/K V) (I - 11'/V) per use) for an isotropic change:
         (1 - 1/V) rms^2 (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
-        of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms). A
-        spectral step's coherence ratio is a bracket (`STEIN_BRACKET`): rms and curvature read its lower side, greedy its
-        upper (the safe side)."""
+        of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms).
+        A spectral step's coherence ratio is a bracket (`STEIN_BRACKET`): rms and curvature read its lower side; greedy is
+        gain over the larger curvature of the two sides (the ratio raises the coherent energy and lowers the incoherent
+        remainder, so either side can be the larger), the bracket's conservative end."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)
@@ -1181,9 +1191,9 @@ class StepConstants:
                        0.0)
                    for p in params]
             return (coherent + sum(own)) / (k * v)
-        low, high = rms_sq(0), rms_sq(1)
+        low = rms_sq(0)
         curvature = (1 - 1 / v) * low if v > 1 else 0.0
-        safe = (1 - 1 / v) * high if v > 1 else 0.0
+        safe = (1 - 1 / v) * max(low, rms_sq(1)) if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(low), curvature=curvature,
                     greedy=gain / safe if safe else math.inf)
 

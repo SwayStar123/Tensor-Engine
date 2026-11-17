@@ -945,8 +945,8 @@ class Wrapper(Transform):
 
 GRAFTED_RATIO = Stated(
     "grafted ratio of expectations",
-    "a grafted step's first-step gain E[||Q1|| <G, Q2> / ||Q2||] is read as E||Q1|| E<G, Q2> / E||Q2|| (the sizes "
-    "concentrate over several uses; their correlation with the gain is dropped).")
+    "a grafted step's first-step gain E[||Q1|| <G, Q2> / ||Q2||] is read as E||Q1|| E<G, Q2> / E||Q2|| on several "
+    "uses (the sizes' fluctuation and correlation with the gain dropped; not measured).")
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
@@ -2516,10 +2516,11 @@ class Kronecker(Transform):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
         Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
         vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
-        (`step_constants.spectral_response`; refused where the eps = 0 size is infinite). Taken at eps = 0, an upper bound: the damping added to L and R only lowers
+        (`step_constants.spectral_response`). Taken at eps = 0, an upper bound: the damping added to L and R only lowers
         the gain and size. `eps`'s exponents keep eps / s_j^2 = Theta(1) where the init gradient is not below the training
         one; below it by a deficit (`damping`), the bound is loose by deficit^(2 (e_left + e_right)) ((eps / s_j^2)^(e_left +
-        e_right)). Unexecuted blocks have no such first step."""
+        e_right)); refused where the eps = 0 size is infinite (a negative power at the hard edge). Unexecuted blocks have
+        no such first step."""
         if self.block is not None:
             raise DerivationError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
