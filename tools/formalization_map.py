@@ -766,11 +766,11 @@ ASSUMPTION_DISPOSITIONS = {
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "haar singular frames": ("approximation, no error bound for a probe's spectra — a post-step second moment reads the "
                              "gradient's singular frames as Haar and independent of its singular values "
-                             "(`equivalents.frame_rows`, `frame_signs`, `frame_action`); exact for flat profiles by "
-                             "bi-orthogonal invariance, not proved in Lean"),
+                             "(`equivalents.frame_rows`, `equivalents.frame_signs`, `equivalents.frame_action`); "
+                             "exact for flat profiles by bi-orthogonal invariance, not proved in Lean"),
     "normalised mean field": ("approximation, rate stated, not proved — factored and Sinkhorn normalisations read each "
                               "row's and column's normaliser at its law of large numbers (`equivalents.factored`, "
-                              "`balanced`, `normalised_action`): O(1 / rows + 1 / cols)"),
+                              "`equivalents.balanced`, `equivalents.normalised_action`): O(1 / rows + 1 / cols)"),
     "spectral deterministic equivalent": ("approximation, rate stated, not proved — a spectral first step reads the "
                                           "double-scattering deterministic equivalent of the gradient's singular "
                                           "values (`equivalents.SingularLaw`): O(1 / min(rows, cols, K))"),
