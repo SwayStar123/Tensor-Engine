@@ -336,8 +336,8 @@ def test_the_solve_and_the_integrals_refuse_rather_than_fall_back(monkeypatch):
 
 
 def test_the_inverse_power_limit_is_the_hard_edges():
-    """Half P121 (22)'s exponent (a finite second moment) and the equivalent's hard edge: a < 1/2 at three or two equal
-    dimensions, (e - d + 1) / 2 otherwise."""
+    """The named thresholds at their current values: P121 (22)'s exponent over `INVERSE_MOMENT_ORDER` and
+    `HARD_EDGE_EXPONENT`."""
     from tensor_engine.equivalents import inverse_power_limit
 
     def limit(m, n, k):
@@ -382,8 +382,8 @@ def test_square_gradients_with_many_uses_match_their_executed_monte_carlo(shape)
                                                    ((16, 48, 8), -1.0, False), ((32, 32, 64), -1.0, True),
                                                    ((8, 9, 100), -0.9, True), ((8, 9, 100), -0.4, False)], ids=str)
 def test_negative_powers_are_refused_at_the_hard_edge(shape, power, refused):
-    """Shampoo's s -> s^p, p < 0: refused where the size's second moment is infinite (4|p| >= min(e - d + 1, f - d +
-    1), P121 (22)) or the equivalent's integral diverges at a square hard edge; elsewhere derived."""
+    """Shampoo's s -> s^p, p < 0: refused at or beyond `equivalents.inverse_power_limit`'s named thresholds; elsewhere
+    derived."""
     transform = Kronecker((1 - power) / 4, (1 - power) / 4)
     if refused:
         with pytest.raises(DerivationError, match="hard edge"):

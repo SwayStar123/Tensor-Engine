@@ -10,19 +10,24 @@ Gaussian draws of the law (tests/test_equivalents.py: K from 4 to 256 at 16-128 
 to rho = 0.95 within and across sequences, probe spectra, lookups, squares with K >= 4n). Muon and the polar factor:
 within 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff (a component all uses share carries its weight's
 chi-square fluctuation: +3% at 64 x 64, +5% at 32 x 32 with K_eff ~ 1; of 113 laws at rho >= 0.8, none outside it, 3
-outside the rate without that term). Row and column steps: exact. Adafactor and Sinkhorn: mean field, flat laws
-within 1 / rows + 1 / cols (gain one-sided +3-4%), far off for probe spectra and skewed lookups; Haar frames under probe spectra under-state (-5% to -17%). The Stein ratio's
-target is the ratio of expectations K E tr H^2 / (E tr H)^2 (E[R] is infinite at small square shapes, P121 (41)): its
-mean alone is 10% short at K / cols = 1/4, 31-36% at K = cols, 40-60% above (P121 referee), and its equivalent's own
-error (up to +9%) can cross the target, so a bracket ships (`STEIN_BRACKET`): below, the mean less the equivalent's
-rate; above, the independent-input Wick value (1.2-4.4x above, but 5-35% below at 2-4 rows: a heuristic, not a
-bound); greedy reads the side giving the smaller lr.
+outside the rate without that term; up to 1.2x the rate at the inputs' positive-semidefinite edge). Row and column
+steps: exact. Adafactor and Sinkhorn: mean field, flat laws within 1 / rows + 1 / cols (gain one-sided +3-4%), far
+off for probe spectra and skewed lookups; Haar frames under probe spectra under-state (-5% to -17%).
+
+The Stein ratio targets the ratio of expectations K E tr H^2 / (E tr H)^2 (E[R] is infinite at small square shapes,
+P121 (41); the target's own finiteness is contested by P123, referee pending). Its mean alone is 10% short at K / cols
+= 1/4, 31-36% at K = cols, 40-60% above (P121 referee), and the equivalent's own error (up to +9%) can cross the target,
+so a bracket ships (`STEIN_BRACKET`): below, the mean widened by the equivalent's rate (Jensen for a spectral map's
+symmetric D); above, the independent-input Wick value (1.2-4.4x above, but 5-35% below at 2-4 rows: a heuristic, not a
+bound), capped by tr X^2 <= (tr X)^2 for a positive semidefinite D; greedy reads the side giving the smaller lr.
+
 Break-it #297: a -14% Muon gain at across = 0.8 was a non-PSD input law (across > rho + (1 - rho) / T) silently
-clipped; it is refused now. Negative Shampoo powers are under-stated one-sided (-9% to -15% where admitted) and
-refused where the size's second moment is infinite or near a square hard edge (-73% at (8, 9, 100), s^-0.9). AdaMuon's gain on a few isotropic uses: its
-fixed-rank limit (P121 (75)), +1% to +4.5% at 256-512 (rate (nu / lambda_1)^2); its size stays underived.
-Adafactor's 10-row readout reads 18% high against the executed MLP (mean field +2% against its Gaussian law): the
-softmax residuals' tails, pinned with W_h1.
+clipped; it is refused now. Negative Shampoo powers are under-stated one-sided (-9% to -15% where admitted) and refused
+beyond named thresholds (`equivalents.inverse_power_limit`: P121 (22) at half its exponent, the hard-edge densities;
+P123 contests (22) at square shapes, referee pending). AdaMuon's gain on a few isotropic uses: its fixed-rank limit
+(P121 (75)), +1% to +4.5% at 256-512 (rate (nu / lambda_1)^2); its size stays underived. Adafactor's 10-row readout
+reads 18% high against the executed MLP (mean field +2% against its Gaussian law): the softmax residuals' tails,
+pinned with W_h1.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

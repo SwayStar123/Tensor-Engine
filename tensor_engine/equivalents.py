@@ -286,17 +286,26 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
     return out
 
 
+# The negative-power thresholds, each one named quantity (P121 (22) and its hard-edge densities; contested by P123,
+# whose referee is pending): Sum s^-a is read only for a below MOMENT_EXPONENT(d, e, f) / INVERSE_MOMENT_ORDER and below
+# HARD_EDGE_EXPONENT[number of other dimensions equal to the smallest]
+INVERSE_MOMENT_ORDER = 2        # the moment of Sum s^-a required finite (2: its variance; with a heavier tail the mean
+                                # sits far above the equivalent, -73% at (8, 9, 100), a = 1.8)
+HARD_EDGE_EXPONENT = {0: math.inf, 1: 1.0, 2: 2.0 / 3.0}       # the equivalent's density ~ x^-1/2, x^-2/3 at 0
+
+
+def moment_exponent(d: float, others) -> float:
+    """P121 (22)'s finiteness exponent of E Sum s^-a: min(e - d + 1, f - d + 1), d the smallest active dimension."""
+    return min(e - d + 1 for e in others)
+
+
 def inverse_power_limit(law: Separable) -> float:
-    """The exponent a below which Sum s^-a over G's nonzero singular values is read on the equivalent: half the
-    finiteness exponent min(e - d + 1, f - d + 1) (d the smallest active dimension of rows, cols and uses, e and f the
-    others; P121 (22), profiles strictly positive), so that its second moment is finite too (with a heavier tail the
-    mean sits far above the equivalent: -73% at (8, 9, 100), a = 1.8), and below the equivalent's own hard edge, a < 1
-    where d equals one other dimension (density ~ x^-1/2 in the squared value) and a < 2/3 where it equals both
-    (x^-2/3)."""
+    """The exponent a below which Sum s^-a over G's nonzero singular values is read on the equivalent (the named
+    thresholds above; d the smallest active dimension of rows, cols and uses, e and f the others, profiles strictly
+    positive)."""
     dims = sorted([law.rows.positive, law.cols.positive] + ([] if law.uses is None else [law.uses.positive]))
     d, others = dims[0], dims[1:]
-    finite = min(e - d + 1 for e in others) / 2
-    return min(finite, {0: math.inf, 1: 1.0, 2: 2.0 / 3.0}[sum(e == d for e in others)])
+    return min(moment_exponent(d, others) / INVERSE_MOMENT_ORDER, HARD_EDGE_EXPONENT[sum(e == d for e in others)])
 
 
 def _edge(law: Separable, outside: float, inside: float) -> float:

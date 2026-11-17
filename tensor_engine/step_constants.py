@@ -675,9 +675,10 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 STEIN_BRACKET = Stated(
     "stein ratio bracket",
     "the coherence ratio of a spectral step's uses targets the ratio of expectations K E tr(H^2) / (E tr H)^2, H = "
-    "M^1/2 X^T D X M^1/2 (finite, unlike E[K tr H^2 / (tr H)^2], which is infinite for Muon at small square shapes), "
+    "M^1/2 X^T D X M^1/2 (E[K tr H^2 / (tr H)^2] is infinite for Muon at small square shapes; the target's own "
+    "finiteness is not established), "
     "and is reported as a bracket (`stein_shared`): below, the mean-only K tr((E H)^2) / (tr E H)^2 on the deterministic "
-    "equivalent of E X^T D X (a lower bound by Jensen; measured 10% short at K / cols = 1/4, 31-36% at K ~ cols, 40-60% "
+    "equivalent of E X^T D X (a lower bound by Jensen for a symmetric D, a spectral map's; measured 10% short at K / cols = 1/4, 31-36% at K ~ cols, 40-60% "
     "above), widened by ((1 - e) / (1 + e))^2 for the equivalent's stated rate e on E H (its error, up to +9%, put the "
     "bare value 1.8% above the target at (24, 24, K = 8, rho = 0.95)), and at least 1; above, the independent-input "
     "Wick value with X independent of D (P121 (45); a heuristic, not proved a bound: measured 1.2-4.4x above the "
@@ -807,15 +808,14 @@ def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
 def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     """The first step of a transform that maps each singular value s_j of the gradient to s_j^power (the same singular
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the nonzero singular values of
-    `gradient_spectrum`; the singular directions the gradient does not have stay zero. A negative power reaching the
-    hard edge's limit (`equivalents.inverse_power_limit`: the size's expectation infinite, or the equivalent's integral
-    divergent) is refused."""
+    `gradient_spectrum`; the singular directions the gradient does not have stay zero. A negative power at or beyond
+    `equivalents.inverse_power_limit` (its named thresholds) is refused."""
     if power < 0:
         limit = inverse_power_limit(separable(law)[0])
         if 2 * -power >= limit:
             raise DerivationError(f"a spectral step s -> s^{power:g}: its size reads Sum s^{2 * power:g}, at or beyond the "
-                                  f"hard edge's limit (exponent {limit:.3g}), where its expectation is infinite or its "
-                                  "deterministic equivalent diverges: not derived")
+                                  f"hard edge's limit (exponent {limit:.3g}, `equivalents.inverse_power_limit`): not "
+                                  "derived")
     spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
     t = spectrum.values
 
