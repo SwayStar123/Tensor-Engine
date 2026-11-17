@@ -1466,11 +1466,16 @@ def test_a_reader_contracting_another_axis_keeps_the_statement(optimizer, init):
     """W reads y over out, not over the joined rows, so neither its init part nor its grown one is alike over the
     parts: the rows' downstream weights put c's slice n^1/2 above the reading. Nothing is stated, and it really fails:
     measured, W_c's change per step grows with width above the engine's delta (its SGD lr sized by the under-read
-    gradient)."""
+    gradient). A zero-init W grows only by its own steps, whose prefix sum over the rows (apart by data) is a stated
+    bound: its smaller lr keeps W_c's change within the engine's delta."""
     graph = _row_weighted_reader()
     d = derive_for(graph, optimizer, init_independent_of=("depth",), init=init)
     (measured,) = _step_change_slopes(graph, optimizer, d, ("W_c",))
-    assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
+    if init is None:
+        assert measured > float(d.delta["W_c"].get("width")) + 0.3, measured
+    else:
+        assert "broadcast gradient mean at W" in {s.name for s in d.param_stated["W"]}
+        assert measured < float(d.delta["W_c"].get("width")) + 0.3, measured
     assert INPUT_PROPORTIONAL_UPDATE in d.stated
 
 
