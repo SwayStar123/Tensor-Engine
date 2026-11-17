@@ -148,8 +148,8 @@ the Lean VJPs are separate definitions from ATen's: not planned.
 
 ## Migration
 
-Each phase adds the derivation, passes the agreement gate, deletes the hooks it replaces (no fallbacks); a hand rule
-survives only for an instance the interpreter leaves open, with a test naming it.
+Each phase adds the derivation and deletes the hooks it replaces (no fallbacks); where the derived fact is coarser than
+a deleted rule, a test pins it.
 
 1. Memo.
 2. Interpreter core; derived `demand` (hooks deleted); the dense-gradient-support check.

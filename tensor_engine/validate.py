@@ -2193,8 +2193,8 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
 
 def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> bool:
     """Whether a coordinate ``live`` proves dead was witnessed nonzero: per stored copy where its label is a liveness
-    key (the shipped model's), among the required coordinates; else (a module's labels) by count, except for a lookup,
-    which requires only the columns its seeds reach."""
+    key (the shipped model's), among the required coordinates; else (a module's labels) by count, a necessary check
+    only (more proved than zero at every seed), except for a lookup, which requires only the columns its seeds reach."""
     shared = [label for label in counts if label in live.params]
     if not shared:
         return not lookup and dead > missing

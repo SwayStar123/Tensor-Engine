@@ -111,7 +111,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
                                  "follows fails to execute")], set()
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set] = {}
-    relies: dict[str, dict] = {}                    # parameter -> what its invariance zeros rest on (ordered set)
+    relies: dict[str, tuple] = {}                   # parameter -> what its invariance zeros rest on
     copies: dict[str, int] = {}
     alive: dict[str, bool] = {}                     # parameter -> whether some copy has a live entry
     for key, mask in live.params.items():
@@ -124,7 +124,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         layers.setdefault(name, {})[int(layer)] = ("all of it" if not mask.any() else
                                                    slices or f"{int((~mask).sum())} of {mask.numel()} entries")
         reasons.setdefault(name, set()).update(live.reasons[key])
-        relies.setdefault(name, {}).update(dict.fromkeys(live.relies.get(key, ())))
+        relies[name] = (*relies.get(name, ()), *live.relies.get(key, ()))
     found, geometry = unused, param_geometry(graph)
     for name, per_layer in layers.items():
         where = (next(iter(per_layer.values())) if copies[name] == 1 else

@@ -83,9 +83,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`structural`: index-level gradient zero support; all 37 `demand` rules and the hook deleted; a dense-support
     refutation needs a liveness proof). Given up with the hand rules: a constant-zero member of a positive router is
     never selected (positivity is not derived: its score entry reads live, no parameter changes), and a single
-    normalised score's router is live (s / s = 1 leaves a residue a scale-invariant step makes full-size). Coarse,
-    not unsound (break-it, read open): `add(x, x, alpha=-1)`, differences of reductions, `embedding_bag`'s padding,
-    rfft's real bins' imaginary part.
+    normalised score's router is live (s / s = 1 leaves a residue a scale-invariant step makes full-size). Until
+    phase 3 the derivation states dense support where the check refutes it with proof (a fused qkv bias's key slice).
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
