@@ -83,13 +83,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
     of 5), residual_forward's base scales, the norm eps moment's base value.
-  - **O18 Kimi K3's search and convergence.** (a) Done: the desiderata case split bounds on its relaxation's objectives
-    (`kimi_k3_residual/adam` 3148 s, 4.7 GB -> 120 s, 1.8 GB; no other replica has the pattern). Open: the rest of
-    the frontier's time is outside the splits (DeepSeek Adam 370-515 s, splits ≤ 91 s). (b) The routers' held inits are a real divergence of the stream-gradient
-    bound (findings 2026-11-17). Open: the held-init issue should name the aligned score-gradient reading it rests on;
-    whether a stream gain a/L per MoE layer with a growing on other axes compounds over depth unflagged (the fixed point
-    flags only gains above 1); the issue calls the fan bound "the largest init its uses' fans keep stable", which the
-    evaluation refutes.
+  - **O18 Kimi K3's search and convergence.** (a) The frontier's remaining time is outside the case splits (DeepSeek
+    Adam 360-480 s, its splits ≤ 91 s): unprofiled. (b) The routers' held inits (findings 2026-11-17): the issue should
+    name the aligned score-gradient reading its divergence rests on and stop calling the fan bound stable; and does a
+    stream gain a/L per MoE layer, a growing on other axes, compound over depth unflagged (the fixed point flags only
+    gains above 1)?
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
