@@ -446,6 +446,18 @@ def test_haar_frames_under_state_a_probes_step():
     assert step.gain <= mean[0] + SDS * se[0] and step.gain >= 0.83 * mean[0] - SDS * se[0], (step.gain, mean[0])
 
 
+def test_a_positive_divergence_caps_the_upper_stein_side_at_a_hard_edge():
+    """The polar map's divergence is positive semidefinite, so rho_A = tr(D C D C) / tr(D C)^2 <= 1 and the upper side is
+    at most R_S + K (1 + R_S / K), R_S the inputs' own ratio, also where the equivalent's integral of c^2 diverges (a
+    hard edge, K = cols: the uncapped value was 7301 on parallel_block's W_v)."""
+    law = _law(32, 8, 8, batch=2, rho=0.5, across=0.3)
+    lower, upper = Kronecker(0.25, 0.25).first_step(law, BETAS).shared
+    coh = law.coherence
+    s_m = Block.of(coh.inputs, coh.batch) @ Block.of(coh.signals, coh.batch)
+    own = law.uses * (s_m @ s_m).trace() / s_m.trace() ** 2
+    assert 1.0 <= lower <= upper <= own + law.uses * (1 + own / law.uses) + 1e-9
+
+
 def test_a_rank_one_divergence_is_its_one_singular_directions():
     """A rank-one gradient (one positive use class) has no density for `use_densities` to integrate: its use class holds
     the one right singular vector, so E Y^T D Y is D's value there, (rows - 1) f(1) for a normalised map, exactly."""

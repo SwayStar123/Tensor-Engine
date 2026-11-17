@@ -734,7 +734,8 @@ def divergence_traces(spectrum: SingularLaw, f, df, divided, normalised: bool) -
     """(tr(D C), tr(D^2 C^2)) for the projected divergence of `divergence` (C the normalised column profile), on the
     equivalent: tr(C^q E_lambda) over G^T G's spectral measure from the transposed solve, Sum c_j^q / (kappa' c_j - z)
     (as `_density`; rank one: `_rank_one_columns`), and the null space's share of tr C^q by `_null_reach` (a vector of
-    the column profile's law)."""
+    the column profile's law); for a positive semidefinite D the second is at most the first squared. Its
+    tr(D^2 C^2) bounds tr(D C D C) from above (`step_constants.stein_shared`)."""
     law = spectrum.law
     c, c0 = _divergence(spectrum, f, df, divided, normalised)
     cols = law.cols
@@ -752,6 +753,10 @@ def divergence_traces(spectrum: SingularLaw, f, df, divided, normalised: bool) -
             rows = float(spectrum.measure @ (density * weight)) / math.pi
         null = float(_remainder(float(cols.counts @ cols.values ** q), on_rows)) * float(_null_reach(law, False))
         out.append(rows + null * null_weight)
+    if c.min() >= 0 and c0 >= 0:
+        # D positive semidefinite: X = C^1/2 D C^1/2 is too, so tr(D C D C) = tr X^2 <= (tr X)^2 (the equivalent's integral
+        # of c^2 diverges at a hard edge where dd does, e.g. the polar map's 1 / (s + t))
+        out[1] = min(out[1], out[0] ** 2)
     return out[0], out[1]
 
 
