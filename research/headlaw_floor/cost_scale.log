@@ -1,0 +1,27 @@
+=== Part 1: time per outer node of one exact moment E[num Z^k] (single row) / E[num Z_t^i Z_s^j] (pair) ===
+   rows=1 degs=(1,): p=16: 0.32 ms, p=32: 0.49 ms, p=64: 0.88 ms, p=128: 2.11 ms, p=256: 5.55 ms  -> exponent 1.33 (last 3)
+   rows=1 degs=(2,): p=16: 0.36 ms, p=32: 1.15 ms, p=64: 6.62 ms, p=128: 41.66 ms, p=256: 388.95 ms  -> exponent 2.94 (last 3)
+   rows=1 degs=(3,): p=8: 0.28 ms, p=16: 0.89 ms, p=32: 8.61 ms, p=48: 41.84 ms, p=64: 138.40 ms  -> exponent 4.00 (last 3)
+   rows=1 degs=(4,): p=8: 0.35 ms, p=16: 3.64 ms, p=24: 24.34 ms, p=32: 75.96 ms, p=40: 274.50 ms  -> exponent 4.71 (last 3)
+   rows=2 degs=(1, 1): p=16: 0.61 ms, p=32: 1.28 ms, p=64: 4.13 ms, p=128: 40.39 ms, p=256: 408.90 ms  -> exponent 3.32 (last 3)
+   rows=2 degs=(2, 0): p=16: 0.41 ms, p=32: 1.17 ms, p=64: 5.95 ms, p=128: 43.46 ms  -> exponent 2.61 (last 3)
+   predicted clique exponent: k + 2 for one row (k Z-indices + 2 numerator indices), i + j + 2 for a pair
+
+=== Part 2: brackets at T = 128, 256 on selected rows (theta = 1) ===
+[    3.7s]    T=128 t=3: idea1 n=2 [0.48141229, 0.48333072] width/entry 3.99e-03; Stieltjes K=2 width/entry 3.65e-03; Stieltjes K=3 width/entry 4.90e-04  (0.0s)
+[    3.7s]    T=128 t=15: idea1 n=2 [0.19243780, 0.19286633] width/entry 2.23e-03; Stieltjes K=2 width/entry 2.13e-03; Stieltjes K=3 width/entry 3.00e-04  (0.0s)
+[    6.8s]    T=128 t=63: idea1 n=2 [0.05561312, 0.05565686] width/entry 7.87e-04; Stieltjes K=2 width/entry 7.74e-04; Stieltjes K=3 width/entry 1.02e-04  (3.1s)
+[   41.1s]    T=128 t=127: idea1 n=2 [0.02847044, 0.02848220] width/entry 4.13e-04; Stieltjes K=2 width/entry 4.09e-04; Stieltjes K=3 width/entry 5.21e-05  (34.3s)
+[  194.8s]    T=128 pair (127,126): idea1 n=2 tangent [0.02760266, 0.02761094] half-width/entry 1.50e-04 (153.7s, 12x12x6 nodes)
+[  268.0s]    T=128 pair (127,64): idea1 n=2 tangent [0.02702884, 0.02703943] half-width/entry 1.96e-04 (73.3s, 12x12x6 nodes)
+[  284.0s]    T=128 pair (64,63): idea1 n=2 tangent [0.05335565, 0.05338541] half-width/entry 2.79e-04 (16.0s, 12x12x6 nodes)
+[  284.1s]    T=256 t=3: idea1 n=2 [0.48141229, 0.48333072] width/entry 3.99e-03; Stieltjes K=2 width/entry 3.65e-03; Stieltjes K=3 width/entry 4.90e-04  (0.0s)
+[  284.1s]    T=256 t=15: idea1 n=2 [0.19243780, 0.19286633] width/entry 2.23e-03; Stieltjes K=2 width/entry 2.13e-03; Stieltjes K=3 width/entry 3.00e-04  (0.0s)
+[  321.7s]    T=256 t=127: idea1 n=2 [0.02847044, 0.02848220] width/entry 4.13e-04; Stieltjes K=2 width/entry 4.09e-04; Stieltjes K=3 width/entry 5.21e-05  (37.7s)
+[  326.2s]    T=256 t=255: idea1 n=2 [0.01440315, 0.01440619] width/entry 2.11e-04; Stieltjes K=2 width/entry 2.10e-04  (4.4s)
+
+=== Part 3: full-matrix cost extrapolation (flop-model from the measured per-node times) ===
+   T=32: same-row n=2 (all rows) ~5.4e-01 s; cross n=2 (all pairs, 1024 nodes) ~4.3e+02 s
+   T=128: same-row n=2 (all rows) ~1.2e+02 s; cross n=2 (all pairs, 1024 nodes) ~6.6e+05 s
+   T=256: same-row n=2 (all rows) ~1.8e+03 s; cross n=2 (all pairs, 1024 nodes) ~2.6e+07 s
+0 FAIL

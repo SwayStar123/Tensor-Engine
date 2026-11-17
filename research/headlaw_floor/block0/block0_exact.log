@@ -1,0 +1,48 @@
+[    0.0s] QUICK=False NMC=1000000 NTASK=400 BASE={'ni': 32, 'no': 40, 'n3': 8, 'h': 0.25, 'u0': -26.0, 'u1': 8.0, 'n4': 6, 'nir': 16} FINE={'ni': 64, 'no': 80, 'n3': 16, 'h': 0.125, 'u0': -33.0, 'u1': 12.0, 'n4': 12, 'nir': 32}
+[  103.4s] MC real rope=False done (103s)
+[  113.3s] MC cons rope=False done (10s)
+[  214.6s] MC real rope=True done (101s)
+[  222.5s] MC rope4 rope=True done (8s)
+[  222.6s] [real] B,T=(4, 32) M=128 distinct tokens=77: upper-tri entries 8256, distinct classes 6129 (0.742; of the full M^2=16384: 0.374); exact-zero entries (no shared token) 0; diag classes 81/128; sameq off-diag pairs 119
+[  222.6s] [cons] B,T=(3, 12) M=36 distinct tokens=10: upper-tri entries 666, distinct classes 425 (0.638; of the full M^2=1296: 0.328); exact-zero entries (no shared token) 0; diag classes 27/36; sameq off-diag pairs 98
+[  326.5s] [cons] exact full matrix: 425 classes; cost diag 0.0s sameq 17.9s diffq 86.0s
+PASS cons: exact Omega (all entries) vs MC: n=666 (det 6), max|z|=3.15 at [25 27], max|diff|=3.184e-04, det max|diff|=7.8e-15
+PASS cons: exact vs MC [diag]: n=36 (det 3), max|z|=3.06 at [26 26], max|diff|=2.262e-04, det max|diff|=7.8e-15
+PASS cons: exact vs MC [sameq]: n=98 (det 3), max|z|=3.15 at [25 27], max|diff|=2.202e-04, det max|diff|=7.8e-15
+PASS cons: exact vs MC [diffq]: n=532 (det 0), max|z|=2.75 at [0 31], max|diff|=3.184e-04, det max|diff|=0.0e+00
+[  355.3s] [real] subset: 333 entries (128 diag, 119 sameq (all), 6 exact-zero, 80 sampled diffq) in 268 classes; cost diag 0.0s, sameq 7.2s, diffq 21.5s (0.27s/class); full matrix needs 5940 diffq classes -> ~27 min at BASE
+PASS real: exact Omega (subset) vs MC: n=333 (det 16), max|z|=2.70 at [35 113], max|diff|=1.045e-04, det max|diff|=7.8e-15
+PASS real: exact vs MC [diag]: n=128 (det 4), max|z|=2.00 at [65 65], max|diff|=7.603e-05, det max|diff|=7.8e-15
+PASS real: exact vs MC [sameq same-seq]: n=24 (det 0), max|z|=1.77 at [13 28], max|diff|=4.082e-05, det max|diff|=0.0e+00
+PASS real: exact vs MC [sameq cross-seq]: n=101 (det 12), max|z|=2.21 at [36 97], max|diff|=1.045e-04, det max|diff|=7.8e-15
+PASS real: exact vs MC [diffq same-seq]: n=40 (det 0), max|z|=2.67 at [38 46], max|diff|=6.046e-05, det max|diff|=0.0e+00
+PASS real: exact vs MC [diffq cross-seq]: n=40 (det 0), max|z|=2.70 at [35 113], max|diff|=4.713e-05, det max|diff|=0.0e+00
+PASS real: exact vs MC [deterministic off-diag]: n=12 (det 12), max|z|=0.00 at None, max|diff|=7.772e-15, det max|diff|=7.8e-15
+PASS real: quadrature convergence [diag] outer x2: 80 classes, max rel change 6.66e-16 (0s)
+PASS real: quadrature convergence [diag] inner x2, h/2, wider u: 80 classes, max rel change 5.55e-15 (0s)
+PASS real: quadrature convergence [sameq] outer x2: 8 classes, max rel change 1.33e-15 (7s)
+PASS real: quadrature convergence [sameq] inner x2, h/2, wider u: 8 classes, max rel change 2.51e-10 (78s)
+PASS real: quadrature convergence [diffq] outer x2: 4 classes, max rel change 7.02e-14 (37s)
+PASS real: quadrature convergence [diffq] inner x2, h/2, wider u: 4 classes, max rel change 2.15e-10 (51s)
+PASS control (a) repeats as independent tokens [real diag] FIRES: n=124 (det 0), max|z|=271.49 at [63 63], max|diff|=2.772e-03, det max|diff|=0.0e+00
+FAIL control (c) mean-field |q| (no chi_d outer) [real diag] FIRES: n=124 (det 0), max|z|=17.56 at [65 65], max|diff|=6.673e-04, det max|diff|=0.0e+00
+PASS control (b) shared query ignored (independent queries) [real sameq] FIRES: n=28 (det 0), max|z|=1095.13 at [15 24], max|diff|=1.855e-02, det max|diff|=0.0e+00
+PASS control (d) keys independent across sequences [real cross-seq] FIRES: n=129 (det 0), max|z|=702.63 at [1 33], max|diff|=2.733e-02, det max|diff|=0.0e+00
+[  607.4s] [RoPE] inner dims over (row, token) factors: {1: 1727, 2: 158, 3: 23}; distinct multi-occurrence kernels 16; min eigen-ratio by dim {2: '2.27e-03', 3: '1.15e-03'}; cost 59s
+PASS RoPE: exact same-row (4 plane norms, rank-m GH) vs RoPE MC: n=128 (det 4), max|z|=2.75 at 7, max|diff|=4.561e-05, det max|diff|=8.7e-15
+PASS RoPE: exact vs MC [rows with repeats]: n=67 (det 0), max|z|=2.36 at 19, max|diff|=2.240e-05, det max|diff|=0.0e+00
+PASS RoPE == NoPE on rows without repeats (two different outer quadratures): max diff 3.6e-12
+PASS RoPE code at omega=0 reproduces NoPE same-row: max rel diff 6.82e-08 (3s)
+PASS control RoPE (e) NoPE identical-repeat formula FIRES: n=67 (det 0), max|z|=175.37 at 63, max|diff|=1.149e-03, det max|diff|=0.0e+00
+[  612.1s] [RoPE] exact - total-norm twin on repeat rows: max|diff|=5.74e-06, max |diff|/se=1.32; exact - NoPE twin: max|diff|=1.15e-03
+FAIL control RoPE (f) one total norm split equally over planes FIRES: n=67 (det 0), max|z|=2.73 at 19, max|diff|=2.253e-05, det max|diff|=0.0e+00
+[  858.7s] [RoPE stress] inner dims {1: 70, 2: 15, 3: 12, 4: 5}; cost 247s
+PASS RoPE stress batch: exact same-row vs MC: n=24 (det 2), max|z|=3.41 at 5, max|diff|=2.026e-04, det max|diff|=8.7e-15
+[  865.7s] [RoPE stress] exact - total-norm twin: max|diff|=9.21e-06
+PASS control RoPE stress (e) NoPE formula FIRES: n=19 (det 0), max|z|=64.84 at 21, max|diff|=1.880e-03, det max|diff|=0.0e+00
+FAIL control RoPE stress (f) one total norm FIRES: n=19 (det 0), max|z|=3.40 at 5, max|diff|=2.047e-04, det max|diff|=0.0e+00
+PASS RoPE quadrature convergence (outer 6->12 per plane): row [31], max rel change 2.00e-15 (261s)
+PASS RoPE quadrature convergence (inner GH 16->32 per occurrence dim): row [31], max rel change 1.52e-14 (57s)
+PASS RoPE quadrature convergence (Laplace h/2 + wider u range, 1-D GH 32->64): row [31], max rel change 4.88e-15 (38s)
+[ 1221.9s] costs (s): MC real rope=False=103.3, MC cons rope=False=10.0, MC real rope=True=101.2, MC rope4 rope=True=8.0, diag=0.1, sameq=25.0, diffq=107.5, convergence=172.8, rope same-row exact=59.2, rope stress batch exact=246.7, rope convergence=609.8
+SUMMARY: 30 PASS, 3 FAIL: control (c) mean-field |q| (no chi_d outer) [real diag] FIRES; control RoPE (f) one total norm split equally over planes FIRES; control RoPE stress (f) one total norm FIRES

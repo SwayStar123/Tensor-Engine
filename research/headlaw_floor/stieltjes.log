@@ -1,0 +1,119 @@
+=== Part 1: conditional brackets at fixed |q|: Stieltjes (Gauss / Radau) vs idea 1 (Taylor + floor), equal moment order ===
+   T=8 t=2 q2=8.0 K=2: Gauss 0.5603471687 Radau 0.5619444234 width 1.597e-03; idea 1 (n=2) width 1.685e-03
+   T=8 t=2 q2=8.0 K=3: Gauss 0.5618144369 Radau 0.5619444234 width 1.300e-04
+   T=8 t=2 q2=8.0 K=4: Gauss 0.5618144369 Radau 0.5618248088 width 1.037e-05; idea 1 (n=4) width 3.061e-05
+   T=8 t=2 q2=8.0 K=5: Gauss 0.5618236037 Radau 0.5618248088 width 1.205e-06
+   T=8 t=2 q2=8.0 K=6: Gauss 0.5618236037 Radau 0.5618237454 width 1.418e-07; idea 1 (n=6) width 1.719e-06
+PASS T=8 t=2 q2=8.0: brackets nested (K=6 inside K=2): [0.56034717,0.56194442] vs [0.56182360,0.56182375]
+   T=8 t=2 q2=26.1 K=2: Gauss 0.5667504906 Radau 0.5918564117 width 2.511e-02; idea 1 (n=2) width 3.322e-02
+   T=8 t=2 q2=26.1 K=3: Gauss 0.5845196050 Radau 0.5918564117 width 7.337e-03
+   T=8 t=2 q2=26.1 K=4: Gauss 0.5845196050 Radau 0.5866457358 width 2.126e-03; idea 1 (n=4) width 1.508e-02
+   T=8 t=2 q2=26.1 K=5: Gauss 0.5858064976 Radau 0.5866457358 width 8.392e-04
+   T=8 t=2 q2=26.1 K=6: Gauss 0.5858064976 Radau 0.5861373662 width 3.309e-04; idea 1 (n=6) width 2.595e-02
+PASS T=8 t=2 q2=26.1: brackets nested (K=6 inside K=2): [0.56675049,0.59185641] vs [0.58580650,0.58613737]
+   T=8 t=7 q2=8.0 K=2: Gauss 0.3199765740 Radau 0.3206396274 width 6.631e-04; idea 1 (n=2) width 6.825e-04
+   T=8 t=7 q2=8.0 K=3: Gauss 0.3205838217 Radau 0.3206396274 width 5.581e-05
+   T=8 t=7 q2=8.0 K=4: Gauss 0.3205838217 Radau 0.3205862381 width 2.416e-06; idea 1 (n=4) width 5.428e-06
+   T=8 t=7 q2=8.0 K=5: Gauss 0.3205859818 Radau 0.3205862381 width 2.563e-07
+   T=8 t=7 q2=8.0 K=6: Gauss nan Radau nan width nan; idea 1 (n=6) width 1.317e-07
+PASS T=8 t=7 q2=8.0: brackets nested (K=5 inside K=2): [0.31997657,0.32063963] vs [0.32058598,0.32058624]
+   T=8 t=7 q2=26.1 K=2: Gauss 0.3332139239 Radau 0.3443772426 width 1.116e-02; idea 1 (n=2) width 1.336e-02
+   T=8 t=7 q2=26.1 K=3: Gauss 0.3409398391 Radau 0.3443772426 width 3.437e-03
+   T=8 t=7 q2=26.1 K=4: Gauss 0.3409398391 Radau 0.3416347764 width 6.949e-04; idea 1 (n=4) width 3.025e-03
+   T=8 t=7 q2=26.1 K=5: Gauss 0.3413384131 Radau 0.3416347764 width 2.964e-04
+   T=8 t=7 q2=26.1 K=6: Gauss 0.3413384131 Radau 0.3414420478 width 1.036e-04; idea 1 (n=6) width 3.370e-03
+PASS T=8 t=7 q2=26.1: brackets nested (K=6 inside K=2): [0.33321392,0.34437724] vs [0.34133841,0.34144205]
+   T=32 t=2 q2=8.0 K=2: Gauss 0.5603471687 Radau 0.5619444234 width 1.597e-03; idea 1 (n=2) width 1.685e-03
+   T=32 t=2 q2=8.0 K=3: Gauss 0.5618144369 Radau 0.5619444234 width 1.300e-04
+   T=32 t=2 q2=8.0 K=4: Gauss 0.5618144369 Radau 0.5618248088 width 1.037e-05; idea 1 (n=4) width 3.061e-05
+   T=32 t=2 q2=8.0 K=5: Gauss 0.5618236037 Radau 0.5618248088 width 1.205e-06
+   T=32 t=2 q2=8.0 K=6: Gauss 0.5618236037 Radau 0.5618237454 width 1.418e-07; idea 1 (n=6) width 1.719e-06
+PASS T=32 t=2 q2=8.0: brackets nested (K=6 inside K=2): [0.56034717,0.56194442] vs [0.56182360,0.56182375]
+   T=32 t=2 q2=26.1 K=2: Gauss 0.5667504906 Radau 0.5918564117 width 2.511e-02; idea 1 (n=2) width 3.322e-02
+   T=32 t=2 q2=26.1 K=3: Gauss 0.5845196050 Radau 0.5918564117 width 7.337e-03
+   T=32 t=2 q2=26.1 K=4: Gauss 0.5845196050 Radau 0.5866457358 width 2.126e-03; idea 1 (n=4) width 1.508e-02
+   T=32 t=2 q2=26.1 K=5: Gauss 0.5858064976 Radau 0.5866457358 width 8.392e-04
+   T=32 t=2 q2=26.1 K=6: Gauss 0.5858064976 Radau 0.5861373662 width 3.309e-04; idea 1 (n=6) width 2.595e-02
+PASS T=32 t=2 q2=26.1: brackets nested (K=6 inside K=2): [0.56675049,0.59185641] vs [0.58580650,0.58613737]
+   T=32 t=31 q2=8.0 K=2: Gauss 0.1060424683 Radau 0.1061465315 width 1.041e-04; idea 1 (n=2) width 1.054e-04
+   T=32 t=31 q2=8.0 K=3: Gauss 0.1061375066 Radau 0.1061465315 width 9.025e-06
+   T=32 t=31 q2=8.0 K=4: Gauss 0.1061375066 Radau 0.1061376494 width 1.428e-07; idea 1 (n=4) width 2.646e-07
+   T=32 t=31 q2=8.0 K=5: Gauss 0.1061376361 Radau 0.1061376494 width 1.327e-08
+   T=32 t=31 q2=8.0 K=6: Gauss nan Radau nan width nan; idea 1 (n=6) width 1.680e-09
+PASS T=32 t=31 q2=8.0: brackets nested (K=5 inside K=2): [0.10604247,0.10614653] vs [0.10613764,0.10613765]
+   T=32 t=31 q2=26.1 K=2: Gauss 0.1161082478 Radau 0.1178871719 width 1.779e-03; idea 1 (n=2) width 1.943e-03
+   T=32 t=31 q2=26.1 K=3: Gauss 0.1173804058 Radau 0.1178871719 width 5.068e-04
+   T=32 t=31 q2=26.1 K=4: Gauss 0.1173804058 Radau 0.1174176816 width 3.728e-05; idea 1 (n=4) width 9.999e-05
+   T=32 t=31 q2=26.1 K=5: Gauss 0.1174051910 Radau 0.1174176816 width 1.249e-05
+   T=32 t=31 q2=26.1 K=6: Gauss 0.1174051910 Radau 0.1174070022 width 1.811e-06; idea 1 (n=6) width 1.823e-05
+PASS T=32 t=31 q2=26.1: brackets nested (K=6 inside K=2): [0.11610825,0.11788717] vs [0.11740519,0.11740700]
+
+=== Part 2: brackets contain the control-variate MC truth; control: swapped orientation must fail ===
+PASS T=8 t=7 q2=26.1 K=3: Gauss <= truth <= Radau: 0.3409398391 <= 0.3413635613 (+-5.4e-05) <= 0.3443772426
+PASS T=8 t=7 q2=26.1 K=4: Gauss <= truth <= Radau: 0.3409398391 <= 0.3413635613 (+-5.4e-05) <= 0.3416347764
+PASS T=8 t=7 q2=26.1 K=5: Gauss <= truth <= Radau: 0.3413384131 <= 0.3413635613 (+-5.4e-05) <= 0.3416347764
+PASS T=8 t=7: control 'Gauss_2 is an upper bound' must FAIL (truth - Gauss > 5 se): truth - Gauss = 4.24e-04, se 5.4e-05
+PASS T=8 t=7: control 'Radau_1 is a lower bound' must FAIL (Radau - truth > 5 se): Radau - truth = 3.01e-03, se 5.4e-05
+PASS T=32 t=31 q2=26.1 K=3: Gauss <= truth <= Radau: 0.1173804058 <= 0.1174037315 (+-9.5e-07) <= 0.1178871719
+PASS T=32 t=31 q2=26.1 K=4: Gauss <= truth <= Radau: 0.1173804058 <= 0.1174037315 (+-9.5e-07) <= 0.1174176816
+PASS T=32 t=31 q2=26.1 K=5: Gauss <= truth <= Radau: 0.1174051910 <= 0.1174037315 (+-9.5e-07) <= 0.1174176816
+PASS T=32 t=31: control 'Gauss_2 is an upper bound' must FAIL (truth - Gauss > 5 se): truth - Gauss = 2.33e-05, se 9.5e-07
+PASS T=32 t=31: control 'Radau_1 is a lower bound' must FAIL (Radau - truth > 5 se): Radau - truth = 4.83e-04, se 9.5e-07
+PASS T=8 t=2 q2=26.1 K=3: Gauss <= truth <= Radau: 0.5845196050 <= 0.5860988900 (+-2.2e-04) <= 0.5918564117
+PASS T=8 t=2 q2=26.1 K=4: Gauss <= truth <= Radau: 0.5845196050 <= 0.5860988900 (+-2.2e-04) <= 0.5866457358
+PASS T=8 t=2 q2=26.1 K=5: Gauss <= truth <= Radau: 0.5858064976 <= 0.5860988900 (+-2.2e-04) <= 0.5866457358
+PASS T=8 t=2: control 'Gauss_2 is an upper bound' must FAIL (truth - Gauss > 5 se): truth - Gauss = 1.58e-03, se 2.2e-04
+PASS T=8 t=2: control 'Radau_1 is a lower bound' must FAIL (Radau - truth > 5 se): Radau - truth = 5.76e-03, se 2.2e-04
+
+=== Part 3: integrated over |q| (chi_8 quadrature): same-row widths / Omega_tt, Stieltjes vs idea 1 ===
+   T=8: max over rows of width/Omega_tt (and median)
+      F2: max 4.520e-03 (row 1), median 3.675e-03
+      S2: max 3.967e-03 (row 1), median 3.398e-03
+      S3: max 5.210e-04 (row 2), median 4.606e-04
+      F4: max 5.008e-04 (row 1), median 2.206e-04
+      S4: max 8.774e-05 (row 1), median 5.791e-05
+      S5: max 2.121e-05 (row 2), median 1.590e-05
+PASS T=8: all brackets of the last row overlap (consistent): max lower 0.3205820500, min upper 0.3205854447
+   T=32: max over rows of width/Omega_tt (and median)
+      F2: max 4.520e-03 (row 1), median 2.153e-03
+      S2: max 3.967e-03 (row 1), median 2.064e-03
+      S3: max 5.210e-04 (row 2), median 2.904e-04
+      F4: max 5.008e-04 (row 1), median 4.582e-05
+      S4: max 8.774e-05 (row 1), median 1.721e-05
+      S5: max 2.121e-05 (row 2), median 4.270e-06
+PASS T=32: all brackets of the last row overlap (consistent): max lower 0.1061669016, min upper 0.1061670566
+
+=== Part 4: where the brackets stall (indeterminate moment problem); mpmath, 60 digits ===
+   p=2 s=0.125 (|q|^2 = 8 at theta = 1): relative width K=2: 0.00292, K=4: 2.39e-5, K=6: 3.77e-7, K=8: 9.39e-9, K=10: 3.33e-10, K=14: 9.33e-13, K=18: 5.92e-15, K=22: 7.02e-17, K=26: 1.37e-18, K=30: 4.06e-20
+      width ratio per +2 moments: 0.008, 0.016, 0.025, 0.035, 0.047, 0.060, 0.073, 0.087, 0.102, 0.117, 0.132, 0.148, 0.164, 0.180
+   p=2 s=1.0 (|q|^2 = 64 at theta = 1): relative width K=2: 0.408, K=4: 0.111, K=6: 0.0481, K=8: 0.0269, K=10: 0.0178, K=14: 0.0107, K=18: 0.00823, K=22: 0.00716, K=26: 0.00665, K=30: 0.0064
+      width ratio per +2 moments: 0.322, 0.451, 0.567, 0.666, 0.746, 0.809, 0.858, 0.895, 0.923, 0.943, 0.959, 0.970, 0.978, 0.984
+   p=2 s=4.0 (|q|^2 = 256 at theta = 1): relative width K=2: 111.0, K=4: 71.2, K=6: 63.9, K=8: 62.1, K=10: 61.6, K=14: 61.5, K=18: 61.4, K=22: 61.4, K=26: 61.4, K=30: 61.4
+      width ratio per +2 moments: 0.931, 0.981, 0.995, 0.999, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000
+   p=3 s=1.0 (|q|^2 = 64 at theta = 1): relative width K=2: 0.542, K=4: 0.194, K=6: 0.111, K=8: 0.0794, K=10: 0.0647, K=14: 0.0527, K=18: 0.0487, K=22: 0.0473, K=26: 0.0467, K=30: 0.0465
+      width ratio per +2 moments: 0.422, 0.595, 0.727, 0.821, 0.885, 0.927, 0.954, 0.971, 0.982, 0.989, 0.993, 0.996, 0.997, 0.998
+   p=3 s=4.0 (|q|^2 = 256 at theta = 1): relative width K=2: 919.0, K=4: 713.0, K=6: 689.0, K=8: 685.0, K=10: 685.0, K=14: 684.0, K=18: 684.0, K=22: 684.0, K=26: 684.0, K=30: 684.0
+      width ratio per +2 moments: 0.980, 0.997, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000, 1.000
+
+=== Part 5: float64 Stieltjes rules vs the same rules in 50-digit arithmetic ===
+   p=8 q2=8.0 K=3: moments rel. err 1.1e-15; |float64 - exact| 5.55e-16 vs width 5.58e-05
+PASS p=8 q2=8.0 K=3: float64 round-off < 1% of the bracket width: 5.55e-16 vs 5.58e-05
+   p=8 q2=8.0 K=4: moments rel. err 1.1e-15; |float64 - exact| 2.28e-15 vs width 2.42e-06
+PASS p=8 q2=8.0 K=4: float64 round-off < 1% of the bracket width: 2.28e-15 vs 2.42e-06
+   p=8 q2=8.0 K=5: moments rel. err 1.1e-15; |float64 - exact| 3.00e-15 vs width 2.56e-07
+PASS p=8 q2=8.0 K=5: float64 round-off < 1% of the bracket width: 3.00e-15 vs 2.56e-07
+   p=8 q2=2.0 K=3: moments rel. err 6.6e-16; |float64 - exact| 5.55e-16 vs width 7.32e-07
+PASS p=8 q2=2.0 K=3: float64 round-off < 1% of the bracket width: 5.55e-16 vs 7.32e-07
+   p=8 q2=2.0 K=4: float64 rule declined (round-off guard); exact width 7.14e-9
+   p=8 q2=2.0 K=5: float64 rule declined (round-off guard); exact width 1.76e-10
+   p=8 q2=0.5 K=3: moments rel. err 8.7e-16; |float64 - exact| 1.55e-15 vs width 1.10e-08
+PASS p=8 q2=0.5 K=3: float64 round-off < 1% of the bracket width: 1.55e-15 vs 1.10e-08
+   p=8 q2=0.5 K=4: float64 rule declined (round-off guard); exact width 2.61e-11
+   p=8 q2=0.5 K=5: float64 rule declined (round-off guard); exact width 1.58e-13
+   p=4 q2=26.1 K=3: moments rel. err 6.0e-16; |float64 - exact| 1.11e-16 vs width 6.22e-03
+PASS p=4 q2=26.1 K=3: float64 round-off < 1% of the bracket width: 1.11e-16 vs 6.22e-03
+   p=4 q2=26.1 K=4: moments rel. err 6.0e-16; |float64 - exact| 5.55e-16 vs width 1.68e-03
+PASS p=4 q2=26.1 K=4: float64 round-off < 1% of the bracket width: 5.55e-16 vs 1.68e-03
+   p=4 q2=26.1 K=5: moments rel. err 6.0e-16; |float64 - exact| 2.11e-15 vs width 7.00e-04
+PASS p=4 q2=26.1 K=5: float64 round-off < 1% of the bracket width: 2.11e-15 vs 7.00e-04
+0 FAIL

@@ -1,0 +1,197 @@
+=== Part A: closed-form conditional moments vs MC; Jensen floor ===
+PASS rows [6]: Jensen floor min Z~ >= 1: min 1.000273
+   rows [6] degs (0,): closed 0.53046797  MC 0.53043503 +- 1.4e-04  z +0.23
+   rows [6] degs (1,): closed 0.61444570  MC 0.61439553 +- 2.5e-04  z +0.20
+   rows [6] degs (2,): closed 0.71927421  MC 0.71920825 +- 4.3e-04  z +0.15
+   rows [6] degs (4,): closed 1.02647664  MC 1.02636076 +- 1.5e-03  z +0.08
+PASS rows [6]: closed-form E[num Z^k] vs MC, max |z| < 4: max |z| 0.23
+PASS rows [6]: control 'E e^X = e^Var' must FAIL (|z| > 8): max |z| 1122.4
+PASS rows [6]: degree-4 numerator E[num^2 Z] vs MC |z| < 4: 0.36066919 vs 0.36062391, z +0.10
+PASS rows [6, 4]: Jensen floor min Z~ >= 1: min 1.000004
+   rows [6, 4] degs (0, 0): closed 0.47918078  MC 0.47920756 +- 8.6e-05  z -0.31
+   rows [6, 4] degs (1, 1): closed 0.59824148  MC 0.59820051 +- 1.9e-04  z +0.22
+   rows [6, 4] degs (2, 0): closed 0.63240279  MC 0.63231505 +- 2.4e-04  z +0.37
+   rows [6, 4] degs (2, 2): closed 0.75938977  MC 0.75917858 +- 4.0e-04  z +0.53
+PASS rows [6, 4]: closed-form E[num Z^k] vs MC, max |z| < 4: max |z| 0.53
+PASS rows [6, 4]: control 'E e^X = e^Var' must FAIL (|z| > 8): max |z| 1620.3
+PASS control: uncentred Z = mean e^g violates the floor (P(Z < 1) > 0.1): P(Z<1) = 0.380, min 0.192
+
+=== Part B: conditional brackets at fixed |q| (same row) vs control-variate MC truth ===
+   T=8 t=2 |q|^2=8.0: n=2 true remainder 1.488e-03 +- 3.8e-06, bound 1.685e-03 (ratio 1.13); bound/E[num/Z^2] 3.00e-03
+PASS T=8 t=2 q2=8.0 n=2: 0 <= remainder <= bound: 1.488e-03 in [0, 1.685e-03] (se 3.8e-06)
+PASS T=8 t=2 q2=8.0: control 'zero remainder' must FAIL (true rem > 5 se): z 393.5
+   T=8 t=2 |q|^2=8.0: n=4 true remainder 2.476e-05 +- 5.0e-07, bound 3.061e-05 (ratio 1.24); bound/E[num/Z^2] 5.45e-05
+PASS T=8 t=2 q2=8.0 n=4: 0 <= remainder <= bound: 2.476e-05 in [0, 3.061e-05] (se 5.0e-07)
+   T=8 t=2 |q|^2=8.0: n=6 true remainder 1.394e-06 +- 1.8e-07, bound 1.719e-06 (ratio 1.23); bound/E[num/Z^2] 3.06e-06
+PASS T=8 t=2 q2=8.0 n=6: 0 <= remainder <= bound: 1.394e-06 in [0, 1.719e-06] (se 1.8e-07)
+   T=8 t=2 |q|^2=26.1: n=2 true remainder 2.050e-02 +- 8.1e-05, bound 3.322e-02 (ratio 1.62); bound/E[num/Z^2] 5.67e-02
+PASS T=8 t=2 q2=26.1 n=2: 0 <= remainder <= bound: 2.050e-02 in [0, 3.322e-02] (se 8.1e-05)
+PASS T=8 t=2 q2=26.1: control 'zero remainder' must FAIL (true rem > 5 se): z 254.4
+   T=8 t=2 |q|^2=26.1: n=4 true remainder 6.571e-03 +- 2.6e-04, bound 1.508e-02 (ratio 2.29); bound/E[num/Z^2] 2.57e-02
+PASS T=8 t=2 q2=26.1 n=4: 0 <= remainder <= bound: 6.571e-03 in [0, 1.508e-02] (se 2.6e-04)
+   T=8 t=2 |q|^2=26.1: n=6 true remainder 7.967e-03 +- 1.7e-03, bound 2.595e-02 (ratio 3.26); bound/E[num/Z^2] 4.43e-02
+PASS T=8 t=2 q2=26.1 n=6: 0 <= remainder <= bound: 7.967e-03 in [0, 2.595e-02] (se 1.7e-03)
+   T=8 t=7 |q|^2=8.0: n=2 true remainder 6.109e-04 +- 1.1e-06, bound 6.825e-04 (ratio 1.12); bound/E[num/Z^2] 2.13e-03
+PASS T=8 t=7 q2=8.0 n=2: 0 <= remainder <= bound: 6.109e-04 in [0, 6.825e-04] (se 1.1e-06)
+PASS T=8 t=7 q2=8.0: control 'zero remainder' must FAIL (true rem > 5 se): z 535.3
+   T=8 t=7 |q|^2=8.0: n=4 true remainder 4.478e-06 +- 4.8e-08, bound 5.428e-06 (ratio 1.21); bound/E[num/Z^2] 1.69e-05
+PASS T=8 t=7 q2=8.0 n=4: 0 <= remainder <= bound: 4.478e-06 in [0, 5.428e-06] (se 4.8e-08)
+   T=8 t=7 |q|^2=8.0: n=6 true remainder 9.658e-08 +- 4.0e-09, bound 1.317e-07 (ratio 1.36); bound/E[num/Z^2] 4.11e-07
+PASS T=8 t=7 q2=8.0 n=6: 0 <= remainder <= bound: 9.658e-08 in [0, 1.317e-07] (se 4.0e-09)
+   T=8 t=7 |q|^2=26.1: n=2 true remainder 8.612e-03 +- 2.8e-05, bound 1.336e-02 (ratio 1.55); bound/E[num/Z^2] 3.91e-02
+PASS T=8 t=7 q2=26.1 n=2: 0 <= remainder <= bound: 8.612e-03 in [0, 1.336e-02] (se 2.8e-05)
+PASS T=8 t=7 q2=26.1: control 'zero remainder' must FAIL (true rem > 5 se): z 308.5
+   T=8 t=7 |q|^2=26.1: n=4 true remainder 1.412e-03 +- 4.3e-05, bound 3.025e-03 (ratio 2.14); bound/E[num/Z^2] 8.86e-03
+PASS T=8 t=7 q2=26.1 n=4: 0 <= remainder <= bound: 1.412e-03 in [0, 3.025e-03] (se 4.3e-05)
+   T=8 t=7 |q|^2=26.1: n=6 true remainder 9.074e-04 +- 1.1e-04, bound 3.370e-03 (ratio 3.71); bound/E[num/Z^2] 9.87e-03
+PASS T=8 t=7 q2=26.1 n=6: 0 <= remainder <= bound: 9.074e-04 in [0, 3.370e-03] (se 1.1e-04)
+   T=32 t=2 |q|^2=8.0: n=2 true remainder 1.480e-03 +- 3.7e-06, bound 1.685e-03 (ratio 1.14); bound/E[num/Z^2] 3.00e-03
+PASS T=32 t=2 q2=8.0 n=2: 0 <= remainder <= bound: 1.480e-03 in [0, 1.685e-03] (se 3.7e-06)
+PASS T=32 t=2 q2=8.0: control 'zero remainder' must FAIL (true rem > 5 se): z 398.7
+   T=32 t=2 |q|^2=8.0: n=4 true remainder 2.409e-05 +- 3.6e-07, bound 3.061e-05 (ratio 1.27); bound/E[num/Z^2] 5.45e-05
+PASS T=32 t=2 q2=8.0 n=4: 0 <= remainder <= bound: 2.409e-05 in [0, 3.061e-05] (se 3.6e-07)
+   T=32 t=2 |q|^2=8.0: n=6 true remainder 1.199e-06 +- 7.1e-08, bound 1.719e-06 (ratio 1.43); bound/E[num/Z^2] 3.06e-06
+PASS T=32 t=2 q2=8.0 n=6: 0 <= remainder <= bound: 1.199e-06 in [0, 1.719e-06] (se 7.1e-08)
+   T=32 t=2 |q|^2=26.1: n=2 true remainder 2.057e-02 +- 8.2e-05, bound 3.322e-02 (ratio 1.61); bound/E[num/Z^2] 5.67e-02
+PASS T=32 t=2 q2=26.1 n=2: 0 <= remainder <= bound: 2.057e-02 in [0, 3.322e-02] (se 8.2e-05)
+PASS T=32 t=2 q2=26.1: control 'zero remainder' must FAIL (true rem > 5 se): z 250.3
+   T=32 t=2 |q|^2=26.1: n=4 true remainder 6.757e-03 +- 2.7e-04, bound 1.508e-02 (ratio 2.23); bound/E[num/Z^2] 2.57e-02
+PASS T=32 t=2 q2=26.1 n=4: 0 <= remainder <= bound: 6.757e-03 in [0, 1.508e-02] (se 2.7e-04)
+   T=32 t=2 |q|^2=26.1: n=6 true remainder 8.622e-03 +- 1.7e-03, bound 2.595e-02 (ratio 3.01); bound/E[num/Z^2] 4.43e-02
+PASS T=32 t=2 q2=26.1 n=6: 0 <= remainder <= bound: 8.622e-03 in [0, 2.595e-02] (se 1.7e-03)
+   T=32 t=31 |q|^2=8.0: n=2 true remainder 9.539e-05 +- 1.4e-07, bound 1.054e-04 (ratio 1.10); bound/E[num/Z^2] 9.93e-04
+PASS T=32 t=31 q2=8.0 n=2: 0 <= remainder <= bound: 9.539e-05 in [0, 1.054e-04] (se 1.4e-07)
+PASS T=32 t=31 q2=8.0: control 'zero remainder' must FAIL (true rem > 5 se): z 676.9
+   T=32 t=31 |q|^2=8.0: n=4 true remainder 2.314e-07 +- 1.6e-09, bound 2.646e-07 (ratio 1.14); bound/E[num/Z^2] 2.49e-06
+PASS T=32 t=31 q2=8.0 n=4: 0 <= remainder <= bound: 2.314e-07 in [0, 2.646e-07] (se 1.6e-09)
+   T=32 t=31 |q|^2=8.0: n=6 true remainder 1.380e-09 +- 3.1e-11, bound 1.680e-09 (ratio 1.22); bound/E[num/Z^2] 1.58e-08
+PASS T=32 t=31 q2=8.0 n=6: 0 <= remainder <= bound: 1.380e-09 in [0, 1.680e-09] (se 3.1e-11)
+   T=32 t=31 |q|^2=26.1: n=2 true remainder 1.343e-03 +- 3.2e-06, bound 1.943e-03 (ratio 1.45); bound/E[num/Z^2] 1.66e-02
+PASS T=32 t=31 q2=26.1 n=2: 0 <= remainder <= bound: 1.343e-03 in [0, 1.943e-03] (se 3.2e-06)
+PASS T=32 t=31 q2=26.1: control 'zero remainder' must FAIL (true rem > 5 se): z 424.7
+   T=32 t=31 |q|^2=26.1: n=4 true remainder 6.185e-05 +- 1.2e-06, bound 9.999e-05 (ratio 1.62); bound/E[num/Z^2] 8.52e-04
+PASS T=32 t=31 q2=26.1 n=4: 0 <= remainder <= bound: 6.185e-05 in [0, 9.999e-05] (se 1.2e-06)
+   T=32 t=31 |q|^2=26.1: n=6 true remainder 9.660e-06 +- 8.2e-07, bound 1.823e-05 (ratio 1.89); bound/E[num/Z^2] 1.55e-04
+PASS T=32 t=31 q2=26.1 n=6: 0 <= remainder <= bound: 9.660e-06 in [0, 1.823e-05] (se 8.2e-07)
+   T=128 t=2 |q|^2=8.0: n=2 true remainder 1.488e-03 +- 3.7e-06, bound 1.685e-03 (ratio 1.13); bound/E[num/Z^2] 3.00e-03
+PASS T=128 t=2 q2=8.0 n=2: 0 <= remainder <= bound: 1.488e-03 in [0, 1.685e-03] (se 3.7e-06)
+PASS T=128 t=2 q2=8.0: control 'zero remainder' must FAIL (true rem > 5 se): z 400.8
+   T=128 t=2 |q|^2=8.0: n=4 true remainder 2.421e-05 +- 3.3e-07, bound 3.061e-05 (ratio 1.26); bound/E[num/Z^2] 5.45e-05
+PASS T=128 t=2 q2=8.0 n=4: 0 <= remainder <= bound: 2.421e-05 in [0, 3.061e-05] (se 3.3e-07)
+   T=128 t=2 |q|^2=8.0: n=6 true remainder 1.140e-06 +- 5.1e-08, bound 1.719e-06 (ratio 1.51); bound/E[num/Z^2] 3.06e-06
+PASS T=128 t=2 q2=8.0 n=6: 0 <= remainder <= bound: 1.140e-06 in [0, 1.719e-06] (se 5.1e-08)
+   T=128 t=2 |q|^2=26.1: n=2 true remainder 2.054e-02 +- 8.0e-05, bound 3.322e-02 (ratio 1.62); bound/E[num/Z^2] 5.67e-02
+PASS T=128 t=2 q2=26.1 n=2: 0 <= remainder <= bound: 2.054e-02 in [0, 3.322e-02] (se 8.0e-05)
+PASS T=128 t=2 q2=26.1: control 'zero remainder' must FAIL (true rem > 5 se): z 256.5
+   T=128 t=2 |q|^2=26.1: n=4 true remainder 6.573e-03 +- 1.8e-04, bound 1.508e-02 (ratio 2.29); bound/E[num/Z^2] 2.57e-02
+PASS T=128 t=2 q2=26.1 n=4: 0 <= remainder <= bound: 6.573e-03 in [0, 1.508e-02] (se 1.8e-04)
+   T=128 t=2 |q|^2=26.1: n=6 true remainder 6.988e-03 +- 6.4e-04, bound 2.595e-02 (ratio 3.71); bound/E[num/Z^2] 4.43e-02
+PASS T=128 t=2 q2=26.1 n=6: 0 <= remainder <= bound: 6.988e-03 in [0, 2.595e-02] (se 6.4e-04)
+   T=128 t=127 |q|^2=8.0: n=2 true remainder 7.730e-06 +- 2.0e-08, bound 8.460e-06 (ratio 1.09); bound/E[num/Z^2] 2.97e-04
+PASS T=128 t=127 q2=8.0 n=2: 0 <= remainder <= bound: 7.730e-06 in [0, 8.460e-06] (se 2.0e-08)
+PASS T=128 t=127 q2=8.0: control 'zero remainder' must FAIL (true rem > 5 se): z 385.3
+   T=128 t=127 |q|^2=26.1: n=2 true remainder 1.049e-04 +- 3.4e-07, bound 1.426e-04 (ratio 1.36); bound/E[num/Z^2] 4.43e-03
+PASS T=128 t=127 q2=26.1 n=2: 0 <= remainder <= bound: 1.049e-04 in [0, 1.426e-04] (se 3.4e-07)
+PASS T=128 t=127 q2=26.1: control 'zero remainder' must FAIL (true rem > 5 se): z 306.1
+
+=== Part C: full Omega bracket, T=8, theta=1.0 ===
+[   62.9s] T=8: diagonal 0.1s, cross 11.8s (28 pairs)
+PASS T=8 theta=1.0: every method's bracket is consistent (max lower <= min upper): min (up - lo) 3.05e-14
+   quadrature convergence (refined grids, 4 entries): max change 2.36e-07
+PASS T=8 theta=1.0: quadrature converged to < 1e-2 of the narrowest bracket: max change 2.36e-07 vs narrowest off-diagonal width 2.35e-04
+PASS T=8 theta=1.0: CV-MC Omega inside [lo, up] (+-4 se) on all 36 entries: 0 outside; max se 2.8e-05; plain MC max se 9.7e-05
+PASS T=8 theta=1.0: CV estimate agrees with plain MC (max |z| < 5): max |z| 2.08
+PASS T=8 theta=1.0: control 'Omega = n=2 main term (no remainder)' must FAIL (max |z| > 8): max |z| 202.7
+   T=8 theta=1.0: max|Omega| 1.0000, ||Omega||_F 3.3722, max|Omega-Omega_0| 1.209e-02
+   certified half-width (best method per entry): max 6.999e-04; max/max|Omega| 6.999e-04; ||.||_F/||Omega||_F 8.570e-04; ||.||_op/||Omega||_op 8.047e-04; max/max|Omega-Omega_0| 5.788e-02
+   diagonal taylor2    : half-width/Omega_tt max 2.252e-03, median 1.832e-03 (7 rows)
+   diagonal taylor4    : half-width/Omega_tt max 2.503e-04, median 1.103e-04 (7 rows)
+   diagonal stieltjes2 : half-width/Omega_tt max 1.977e-03, median 1.694e-03 (7 rows)
+   diagonal stieltjes3 : half-width/Omega_tt max 2.605e-04, median 2.303e-04 (7 rows)
+   diagonal stieltjes4 : half-width/Omega_tt max 4.387e-05, median 2.895e-05 (7 rows)
+   off-diag tangent    : half-width/entry max 1.351e-03, median 1.093e-03; max half-width/max|Omega| 7.536e-04
+   off-diag cs         : half-width/entry max 1.270e-03, median 1.065e-03; max half-width/max|Omega| 7.085e-04
+   off-diag product    : half-width/entry max 1.254e-03, median 1.059e-03; max half-width/max|Omega| 6.999e-04
+   off-diagonal: (upper - main)/true remainder (entries > 5 se, 28): median 1.19, max 1.21
+   control (T=8, entry (7,6)): bracket [0.319859, 0.320532]; independent-query variant [0.316819, 0.317431]
+PASS T=8 control 'independent queries across rows' must leave the true bracket: CV-MC 0.320431 +- 2.5e-06
+
+=== Part C: full Omega bracket, T=8, theta=0.5 ===
+[   75.1s] T=8: diagonal 0.1s, cross 9.3s (28 pairs)
+PASS T=8 theta=0.5: every method's bracket is consistent (max lower <= min upper): min (up - lo) 3.05e-14
+PASS T=8 theta=0.5: CV-MC Omega inside [lo, up] (+-4 se) on all 36 entries: 0 outside; max se 1.8e-06; plain MC max se 7.1e-05
+PASS T=8 theta=0.5: CV estimate agrees with plain MC (max |z| < 5): max |z| 1.73
+PASS T=8 theta=0.5: control 'Omega = n=2 main term (no remainder)' must FAIL (max |z| > 8): max |z| 172.5
+   T=8 theta=0.5: max|Omega| 1.0000, ||Omega||_F 3.3582, max|Omega-Omega_0| 3.144e-03
+   certified half-width (best method per entry): max 3.679e-05; max/max|Omega| 3.679e-05; ||.||_F/||Omega||_F 4.568e-05; ||.||_op/||Omega||_op 4.266e-05; max/max|Omega-Omega_0| 1.170e-02
+   diagonal taylor2    : half-width/Omega_tt max 1.043e-04, median 8.785e-05 (7 rows)
+   diagonal taylor4    : half-width/Omega_tt max 4.223e-07, median 1.380e-07 (7 rows)
+   diagonal stieltjes2 : half-width/Omega_tt max 1.018e-04, median 8.682e-05 (7 rows)
+   diagonal stieltjes3 : half-width/Omega_tt max 3.152e-06, median 2.594e-06 (7 rows)
+   diagonal stieltjes4 : half-width/Omega_tt max 1.504e-07, median 7.473e-08 (7 rows)
+   off-diag tangent    : half-width/entry max 7.106e-05, median 5.821e-05; max half-width/max|Omega| 3.951e-05
+   off-diag cs         : half-width/entry max 6.618e-05, median 5.591e-05; max half-width/max|Omega| 3.679e-05
+   off-diagonal: (upper - main)/true remainder (entries > 5 se, 28): median 1.04, max 1.04
+
+=== Part C: full Omega bracket, T=8, theta=2.0 ===
+/home/user/hlf/research/headlaw_floor/stieltjes.py:60: RuntimeWarning: divide by zero encountered in scalar divide
+  if 2.3e-16 * 2 ** K * raw[0] * m ** even / abs(nu[even]) > tol:
+[   82.1s] T=8: diagonal 0.1s, cross 6.1s (28 pairs)
+PASS T=8 theta=2.0: every method's bracket is consistent (max lower <= min upper): min (up - lo) 3.05e-14
+PASS T=8 theta=2.0: CV-MC Omega inside [lo, up] (+-4 se) on all 36 entries: 0 outside; max se 9.6e-03; plain MC max se 2.5e-04
+PASS T=8 theta=2.0: CV estimate agrees with plain MC (max |z| < 5): max |z| 1.63
+PASS T=8 theta=2.0: control 'Omega = n=2 main term (no remainder)' must FAIL (max |z| > 8): max |z| 90.4
+   T=8 theta=2.0: max|Omega| 1.0000, ||Omega||_F 3.4227, max|Omega-Omega_0| 4.765e-02
+   certified half-width (best method per entry): max 2.584e-02; max/max|Omega| 2.584e-02; ||.||_F/||Omega||_F 3.387e-02; ||.||_op/||Omega||_op 3.348e-02; max/max|Omega-Omega_0| 5.423e-01
+   diagonal taylor2    : half-width/Omega_tt max 1.132e-01, median 1.086e-01 (7 rows)
+   diagonal taylor4    : half-width/Omega_tt max 2.355e-01, median 1.972e-01 (7 rows)
+   diagonal stieltjes2 : half-width/Omega_tt max 6.026e-02, median 5.909e-02 (7 rows)
+   diagonal stieltjes3 : half-width/Omega_tt max 3.969e-02, median 3.716e-02 (7 rows)
+   diagonal stieltjes4 : half-width/Omega_tt max 2.480e-02, median 2.265e-02 (7 rows)
+   off-diag tangent    : half-width/entry max 5.154e-02, median 4.014e-02; max half-width/max|Omega| 2.586e-02
+   off-diag cs         : half-width/entry max 5.145e-02, median 4.012e-02; max half-width/max|Omega| 2.584e-02
+   off-diagonal: (upper - main)/true remainder (entries > 5 se, 28): median 2.43, max 2.97
+
+=== Part C: full Omega bracket, T=32, theta=1.0 ===
+[  422.6s] T=32: diagonal 8.6s, cross 330.9s (496 pairs)
+PASS T=32 theta=1.0: every method's bracket is consistent (max lower <= min upper): min (up - lo) 3.05e-14
+   quadrature convergence (refined grids, 4 entries): max change 9.80e-08
+PASS T=32 theta=1.0: quadrature converged to < 1e-2 of the narrowest bracket: max change 9.80e-08 vs narrowest off-diagonal width 2.93e-05
+PASS T=32 theta=1.0: CV-MC Omega inside [lo, up] (+-4 se) on all 528 entries: 0 outside; max se 6.3e-05; plain MC max se 1.4e-04
+PASS T=32 theta=1.0: CV estimate agrees with plain MC (max |z| < 5): max |z| 2.50
+PASS T=32 theta=1.0: control 'Omega = n=2 main term (no remainder)' must FAIL (max |z| > 8): max |z| 199.6
+   T=32 theta=1.0: max|Omega| 1.0000, ||Omega||_F 5.7356, max|Omega-Omega_0| 1.210e-02
+   certified half-width (best method per entry): max 7.085e-04; max/max|Omega| 7.085e-04; ||.||_F/||Omega||_F 7.892e-04; ||.||_op/||Omega||_op 7.797e-04; max/max|Omega-Omega_0| 5.856e-02
+   diagonal taylor2    : half-width/Omega_tt max 2.252e-03, median 1.074e-03 (31 rows)
+   diagonal taylor4    : half-width/Omega_tt max 2.503e-04, median 2.291e-05 (31 rows)
+   diagonal stieltjes2 : half-width/Omega_tt max 1.977e-03, median 1.030e-03 (31 rows)
+   diagonal stieltjes3 : half-width/Omega_tt max 2.605e-04, median 1.452e-04 (31 rows)
+   diagonal stieltjes4 : half-width/Omega_tt max 4.387e-05, median 8.604e-06 (31 rows)
+   off-diag tangent    : half-width/entry max 1.351e-03, median 7.054e-04; max half-width/max|Omega| 7.536e-04
+   off-diag cs         : half-width/entry max 1.270e-03, median 6.843e-04; max half-width/max|Omega| 7.085e-04
+   off-diagonal: (upper - main)/true remainder (entries > 5 se, 496): median 1.19, max 1.23
+
+=== Part D: degree-4 monomials, T=8, theta=1 ===
+   Psi_tt t=1: MC 0.477658 +- 4.0e-05; taylor2 half/val 1.25e-02; taylor4 half/val 5.58e-03; stieltjes2 half/val 9.06e-03; stieltjes3 half/val 1.91e-03; stieltjes4 half/val 5.07e-04  (0.0s)
+PASS T=8 Psi_11 inside the degree-4 bracket: [0.477264, 0.477748] best stieltjes4
+   Psi_tt t=3: MC 0.233435 +- 2.1e-05; taylor2 half/val 1.01e-02; taylor4 half/val 3.92e-03; stieltjes2 half/val 7.92e-03; stieltjes3 half/val 1.86e-03; stieltjes4 half/val 4.36e-04  (0.0s)
+PASS T=8 Psi_33 inside the degree-4 bracket: [0.233313, 0.233516] best stieltjes4
+   Psi_tt t=7: MC 0.102882 +- 1.1e-05; taylor2 half/val 7.24e-03; taylor4 half/val 1.86e-03; stieltjes2 half/val 6.06e-03; stieltjes3 half/val 1.43e-03; stieltjes4 half/val 2.50e-04  (0.1s)
+PASS T=8 Psi_77 inside the degree-4 bracket: [0.102850, 0.102902] best stieltjes4
+PASS T=8 t=7: control 'Psi_tt = Omega_tt^2' must FAIL (|z| > 8): Omega^2 0.102771 vs Psi 0.102882, z -10.1
+   Psi_ts (7,6): MC 0.102798 +- 1.1e-05; tangent half/val 3.94e-03; cs half/val 3.59e-03  (3.4s)
+PASS T=8 Psi_(7,6) inside the two-floor degree-4 bracket: [0.102275, 0.103013]
+   Psi_ts (7,0): MC 0.073348 +- 3.4e-05; tangent half/val 1.57e-03; cs half/val 1.57e-03  (1.5s)
+PASS T=8 Psi_(7,0) inside the two-floor degree-4 bracket: [0.073193, 0.073423]
+   Psi_ts (5,2): MC 0.141312 +- 3.3e-05; tangent half/val 4.25e-03; cs half/val 4.15e-03  (1.4s)
+PASS T=8 Psi_(5,2) inside the two-floor degree-4 bracket: [0.140427, 0.141601]
+
+=== Part D: degree-4 monomials, T=32, theta=1 ===
+   Psi_tt t=3: MC 0.233454 +- 1.3e-05; taylor2 half/val 1.01e-02; taylor4 half/val 3.92e-03; stieltjes2 half/val 7.92e-03; stieltjes3 half/val 1.86e-03; stieltjes4 half/val 4.36e-04  (0.0s)
+PASS T=32 Psi_33 inside the degree-4 bracket: [0.233313, 0.233516] best stieltjes4
+   Psi_tt t=15: MC 0.037222 +- 2.9e-06; taylor2 half/val 5.01e-03; taylor4 half/val 6.19e-04; stieltjes2 half/val 4.40e-03; stieltjes3 half/val 1.02e-03; stieltjes4 half/val 1.14e-04  (0.4s)
+PASS T=32 Psi_1515 inside the degree-4 bracket: [0.037219, 0.037228] best stieltjes4
+   Psi_tt t=31: MC 0.011287 +- 8.9e-07; taylor2 half/val 3.00e-03; stieltjes2 half/val 2.75e-03  (0.5s)
+PASS T=32 Psi_3131 inside the degree-4 bracket: [0.011238, 0.011301] best stieltjes2
+PASS T=32 t=31: control 'Psi_tt = Omega_tt^2' must FAIL (|z| > 8): Omega^2 0.011271 vs Psi 0.011287, z -17.3
+0 FAIL
