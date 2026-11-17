@@ -1,4 +1,9 @@
 # Done
+- **O6 batch 7 (2026-11-17).** 62 → 64 of 184: `add_forward` read where `measurable.orthogonal_sum` decides
+  E[XY] = 0 (an odd product under a certified flip, no grown part), `residual_forward` where `uncorrelated_write`
+  decides a martingale-difference write (Lean identity now over a random start); elsewhere the stated twins. Fixed on
+  the way: a stream start read after its block is the final stream (`Graph.executed`) for every init analysis and
+  `evaluate` (executed contract ratio 23 → 337 over n = 64 → 1024, read n^-1/2 before).
 - **O6 batch 6 (2026-11-17).** 59 → 62 of 182: `act_bounded_forward`, `act_backward` read as the upper bounds they
   are, every activation's ATTAINS entry a lower bound (`act_backward_lower` now covers all 14 backward maps, one
   Gaussian pairing lemma) whose premises are stated (`activation gradient independence`, `Gaussian activation input`;

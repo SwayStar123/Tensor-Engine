@@ -51,15 +51,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     1200 s on master.
   - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
     KDA's per-channel decay energy stated, not computed (P54).
-  - **O6 Lean for the engine's own claims first.** 62 of the 182 claims the engine reads are credited. Open, each
+  - **O6 Lean for the engine's own claims first.** 64 of the 184 claims the engine reads are credited. Open, each
     needing new theory: `act_lipschitz` (the solver reads an act change as attained through `Claim.unattained` where
     ATTAINS says upper_only; routing it through the table (`cl-act-attains-table`) drops the tanh non-laziness
     desideratum, so it needs change lower bounds: deterministic for tanh / sigmoid / leaky_relu on the stated range,
     under a Gaussian-independence premise for the kinked ones); the same silent lower read for credited "bound" claims
     with upper_only entries (`add_bound`, `mul_delta`, `gain_delta`, `lerp_*`, `delta_rule_*`, `shortconv_window`,
     ...) and `act_softplus_backward` / `act_sqrt_backward` (a check in `_demoted` would demote them);
-    `linear_backward_random` (P51 Theorem 1A, task 123); `add_forward` / `residual_forward` (a decided split: odd
-    parity product, `roles.unproved_writes`); `mul_forward` (independence, decided nowhere in the zoo; a GLU lemma
+    `linear_backward_random` (P51 Theorem 1A, task 123); `add_orthogonal_parts` / `residual_uncorrelated_writes` (the
+    undecided uses: grown, pretrained or even parts); `mul_forward` (independence, decided nowhere in the zoo; a GLU lemma
     for an entrywise f); `gain_*` (op flag `bounded_multiplier`, Lean rule-model work); `lipschitz_composition`
     (certify's grid constants; prove the tight ones); `delta_rule_contraction` and the decay gate's float32 contraction
     certificate (`_upstream`: the unit-gauge write strength). R3 (TP master theorems) resumes after.
