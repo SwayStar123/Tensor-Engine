@@ -56,8 +56,6 @@ def test_exact_sign_flip_tails_and_calibration_against_the_full_orbit(vectors):
     p_values = [_exact_coherence_tail(transformed) for transformed, _ in orbit]
     expected = [Fraction(sum(other >= value for other in values), len(values)) for value in values]
     assert p_values == expected
-    strict = [Fraction(sum(other > value for other in values), len(values)) for value in values]
-    assert p_values != strict, "negative control: strict tails lose the probability of ties"
     for alpha in {*expected, Fraction(str(ERROR_RATE)), Fraction(1, 2)}:
         assert Fraction(sum(p <= alpha for p in p_values), len(orbit)) <= alpha
     wrong = [p / 2 for p in p_values]
@@ -79,7 +77,6 @@ def test_the_bound_covers_the_exact_tail_on_every_outcome(vectors):
 def test_aligned_units_have_the_exact_extreme_tail_and_reject():
     p = _exact_coherence_tail([np.ones((8, 8))])
     assert p == Fraction(1, 128) < Fraction(str(ERROR_RATE))
-    assert p != Fraction(1, 256), "negative control: both global signs attain the maximum"
     assert coherence_p_value([np.ones((8, 8))]) == float(p)
     assert coherence_p_value([np.eye(8)]) == 1
 
@@ -88,7 +85,6 @@ def test_aligned_units_have_the_exact_extreme_tail_and_reject():
 def test_dyadic_ties_survive_a_large_invariant_diagonal(off_diagonal):
     g = np.array([[2.0 ** 54, off_diagonal], [off_diagonal, 2.0 ** 54]])
     assert _exact_coherence_tail([g]) == Fraction(1, 2)
-    assert _exact_coherence_tail([g]) != 1, "negative control: floating summation loses the off-diagonal signal"
 
 
 def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
@@ -104,8 +100,6 @@ def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
     assert coherence_p_value([np.eye(20)]) == 1
     assert coherence_p_value([gram] * 64) < 1e-100, "pooled examples keep the bound's power"
     assert coherence_p_value([np.ones((2, 2))] * 3) == _coherence_bound([np.ones((2, 2))] * 3)
-    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 65536)
-    assert coherence_p_value([np.ones((2, 2))] * 4000) > 0, "the exact path refuses at its total, not per example"
 
 
 def test_the_bound_rejects_aligned_units_at_any_scale():

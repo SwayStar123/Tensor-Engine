@@ -2198,8 +2198,8 @@ KEY_AXIS = 2                # of executed scores and weights, (batch, queries, k
 
 
 def _inflated(bound: float) -> float:
-    """A float-evaluated bound raised by 1e-9 relative (exponents up to 745 carry under 1e-12), floored at the smallest
-    normal, so it stays a bound."""
+    """A float-evaluated bound raised by 1e-9 relative: exp's error is the exponent's (under 1e-12 up to 745) and the
+    arguments' rounding is far inside the Chernoff slack, floored at the smallest normal."""
     return min(1.0, max(bound * (1 + 1e-9), float(np.finfo(float).tiny)))
 
 
@@ -2265,7 +2265,7 @@ def collision_p_value(ids, size: int) -> float:
     uniform over ``size``: exact where the count is affordable (`_exact_collision_tail`), else a conservative bound
     (`_collision_bound`, inflated by float error), never sampled; floored at the smallest normal."""
     ids = np.asarray(ids).ravel()
-    if not np.isfinite(size) or size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
+    if not math.isfinite(size) or size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
         raise ValueError("ids must be integers in a nonempty vocabulary")
     try:
         return _rounded_up(_exact_collision_tail(ids, int(size)))
@@ -2511,17 +2511,18 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
     """Inclusive sign-flip tail of pooled sum_b 1' G_b 1 (the trace denominator is invariant).
     Recorded binary floats are exact dyadics; the DP retains each signed sum's pairings with future units.
     Global sign symmetry fixes each example's first sign. Refuses above `EXACT_NULL_STATES` states or convolution
-    terms in total, or an example of over `EXACT_NULL_STATES.bit_length() + 1` units (each state holds one integer
-    per later unit).
+    terms in total, an example of over `EXACT_NULL_STATES.bit_length() + 1` units (each state holds one integer per
+    later unit), or more than `EXACT_NULL_STATES` Gram entries in all (the edges are built first).
     """
-    if any(len(g) - 1 > EXACT_NULL_STATES.bit_length() for g in grams):
+    if (any(len(g) - 1 > EXACT_NULL_STATES.bit_length() for g in grams)
+            or sum(len(g) ** 2 for g in grams) > EXACT_NULL_STATES):
         raise _TooLarge
     edges = [[[Fraction(float(g[i, j])) + Fraction(float(g[j, i])) for j in range(i + 1, len(g))]
               for i in range(len(g))] for g in grams]
     denominator = max((x.denominator for g in edges for row in g for x in row), default=1)
     edges = [[[x.numerator * (denominator // x.denominator) for x in row] for row in g] for g in edges]
     observed = sum(x for g in edges for row in g for x in row)
-    pooled, terms = {0: 1}, 0
+    pooled, terms, states_seen = {0: 1}, 0, 0
     for g in edges:
         if not g:
             continue
@@ -2535,6 +2536,9 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
                     if len(following) > EXACT_NULL_STATES:
                         raise _TooLarge
             states = following
+            states_seen += len(states)
+            if states_seen > EXACT_NULL_STATES * len(grams):
+                raise _TooLarge
         energies = {state[0]: ways for state, ways in states.items()}
         terms += len(pooled) * len(energies)
         if terms > EXACT_NULL_STATES:

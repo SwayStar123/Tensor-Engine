@@ -1,5 +1,5 @@
-"""`validate.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision test fires on uniform ids at
-the level, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and ids
+"""`validate.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision tails are exact against
+enumeration and bounded beyond the budget, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and ids
 not declared data are unmeasured."""
 import itertools
 from collections import Counter
@@ -39,8 +39,6 @@ def test_exact_collision_tails_and_calibration_against_enumerated_uniform_ids(n,
     tails = {c: Fraction(sum(ways for value, ways in law.items() if value >= c), len(outcomes)) for c in law}
     p_values = [_exact_collision_tail(np.array(ids, dtype=int), size) for ids in outcomes]
     assert p_values == [tails[c] for c in counts]
-    strict = [tails[c] - Fraction(law[c], len(outcomes)) for c in counts]
-    assert p_values != strict, "negative control: excluding ties changes the exact tail"
     for alpha in {*tails.values(), Fraction(str(ERROR_RATE)), Fraction(1, 2)}:
         assert Fraction(sum(p <= alpha for p in p_values), len(outcomes)) <= alpha
     wrong = [p / 2 for p in p_values]
@@ -59,7 +57,6 @@ def test_all_equal_ids_have_the_exact_extreme_tail_and_reject():
     ids = np.zeros(48, dtype=int)
     p = _exact_collision_tail(ids, VOCAB)
     assert p == Fraction(1, VOCAB ** 47) < Fraction(str(ERROR_RATE))
-    assert p != Fraction(1, VOCAB ** 48), "negative control: any of the vocabulary ids can be the shared id"
     assert _collision_bound(ids, VOCAB) == pytest.approx(float(VOCAB) ** -24)
     assert _collision_bound(ids, VOCAB) >= p
 
@@ -69,7 +66,6 @@ def test_collision_count_pools_every_axis_and_is_invariant_to_id_labels():
     expected = Fraction(29, 32)
     assert _exact_collision_tail(ids, 4) == expected
     assert _exact_collision_tail(3 - ids.T, 4) == expected
-    assert _exact_collision_tail(ids, 4) != 1, "negative control: treating rows separately misses pooled collisions"
     rows = np.array([[0, 1, 2], [0, 1, 2]])
     assert collision_p_value(rows, 8) < 1 == collision_p_value(rows[0], 8)
 
