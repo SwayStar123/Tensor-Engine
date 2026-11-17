@@ -536,40 +536,12 @@ def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
 
 # ----- the standing gates: what the fuzzer confirms on master, and what a planted control adds ----------------
 
-# The under-statements the hunts below confirm on master, keyed by tensor or parameter name (recipes are deterministic),
-# each with its mechanism (findings 2026-11-16). A new confirmation fails; a fix forces its entries off the list. A
-# mechanism's pattern (experiments/fuzz/controls.py) places the bug by structure: every entry's name must be where its
-# own mechanism's pattern, and no other's, puts one (`test_every_known_entry_is_where_its_mechanism_places_a_bug`).
-MECHANISMS = {
-    "weight along copies": controls.weight_along_copies,       # finding 1; the copy_axis_gradient control
-    "weight over copies": controls.weight_over_copies,         # finding 4: the sign step's fan-in dilution
-    "copies read alike": controls.copies_read_alike,           # finding 2: expand's backward read CLT
-}
-
-
-def known(seed: int, mechanism: str, *entries) -> dict:
-    """{(seed, quantity, name, step, optimizer, axis): mechanism} of (quantity, name, step) entries, adam, width."""
-    return {(seed, *entry, "adam", "width"): mechanism for entry in entries}
-
-
-ALONG, OVER, _ = MECHANISMS        # copies read alike: no live entry (seed 35 W3 fixed by 82ffe0997)
-KNOWN_FAST = known(175, ALONG, ("delta", "W11", 1), ("delta", "W11", 3), ("delta", "sum12", 1), ("delta", "sum12", 3),
-                   ("param", "W11", 1))
-KNOWN_OPS = {
-    **known(2, OVER, ("delta", "W5", 1), ("delta", "sum6", 1)),
-    **known(27, ALONG, ("delta", "W7", 1), ("delta", "W7", 3), ("delta", "reshape11", 1), ("delta", "reshape11", 3),
-            ("param", "W7", 1)),
-    **known(28, ALONG, ("param", "W7", 1)),
-    **known(32, ALONG, ("delta", "copies17", 1), ("delta", "ln16", 1), ("param", "W11", 1)),
-}
-KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing
-
-
-def test_every_known_entry_is_where_its_mechanism_places_a_bug():
-    for (seed, _, name, *_), mechanism in {**KNOWN_FAST, **KNOWN_OPS}.items():
-        graph = build(random_ops_recipe(random.Random(seed)))
-        placing = {m for m, pattern in MECHANISMS.items() if name in pattern(graph)}
-        assert placing == {mechanism}, (seed, name, mechanism, placing)
+# The under-statements the hunts below confirm on master, keyed by (seed, quantity, name, step, optimizer, axis) (recipes
+# are deterministic). A new confirmation fails; a fix forces its entries off the list. Empty since #296 (findings
+# 2026-11-16: weights along and over copies, expand's backward).
+KNOWN_FAST = set()
+KNOWN_OPS = set()
+KNOWN_ARCH = set()         # the six smallest `arch` recipes confirm nothing
 
 
 def hunted_records(out, seeds, generator, plant=None, workers=1):
@@ -578,9 +550,9 @@ def hunted_records(out, seeds, generator, plant=None, workers=1):
     return [understate.read_lines(out / f) for f in (understate.SEEDS_FILE, understate.CONFIRMS_FILE)]
 
 
-def standing(confirmed: set, known: dict) -> tuple[set, set]:
+def standing(confirmed: set, known: set) -> tuple[set, set]:
     """(new, gone): the confirmations a known list lacks, and its entries no longer confirmed."""
-    return confirmed - known.keys(), known.keys() - confirmed
+    return confirmed - known, known - confirmed
 
 
 def test_a_new_under_statement_on_a_second_op_of_the_same_kind_fails_the_gate(tmp_path, monkeypatch):
@@ -599,7 +571,7 @@ def test_a_new_under_statement_on_a_second_op_of_the_same_kind_fails_the_gate(tm
         monkeypatch.setattr(understate, "confirm_stats", lambda *args, **kwargs: stats())
         return understate.confirmed(*hunted_records(tmp_path / label, SEEDS[:1], "arch"))
     one, both, moved = hunted("one", {first}), hunted("both", {first, second}), hunted("moved", {second})
-    known = dict.fromkeys(one, "its mechanism")
+    known = set(one)
     assert len(one) == 1 and standing(one, known) == (set(), set())
     assert standing(both, known) == (both - one, set()) and len(both - one) == 1
     (new,), (gone,) = standing(moved, known)
@@ -612,7 +584,7 @@ def test_the_hunt_confirms_exactly_the_known_under_statements_and_a_plant_adds_i
     """Ops seed 175 (a weight applied along a copy axis) on master, and again with the copy_axis_clt plant: the
     confirmed set is `KNOWN_FAST`, and every row the plant adds is where its pattern places the bug."""
     master = hunted_records(tmp_path / "master", (175,), "ops")
-    assert KNOWN_FAST and standing(understate.confirmed(*master), KNOWN_FAST) == (set(), set())
+    assert standing(understate.confirmed(*master), KNOWN_FAST) == (set(), set())
     planted = hunted_records(tmp_path / "planted", (175,), "ops", plant="copy_axis_clt")
     found = controls.detected(planted, master)
     control = next(c for c in controls.CONTROLS if c.name == "copy_axis_clt")
@@ -633,7 +605,7 @@ def test_a_longer_hunt_confirms_exactly_the_known_under_statements(tmp_path):
 
 # One ops seed per planted control whose derivation its plant changes and where a hunt detects it: from
 # `python -m experiments.fuzz.controls --plant NAME --seeds lo:hi --out DIR`, which reproduces the detection rates.
-PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 234, "fixed_norm_of_copies": 2186, "data_mean_clt": 386}
+PLANT_SEEDS = {"copy_axis_clt": 64, "broadcast_bias": 442, "fixed_norm_of_copies": 2186, "data_mean_clt": 386}
 
 
 @pytest.mark.slow

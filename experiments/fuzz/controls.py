@@ -67,6 +67,15 @@ def _no_copy_axes():
     return _replaced(provenance, "correlated", lambda t, parity, shared, out: False)
 
 
+_BROADCAST_AXES = provenance.broadcast_axes
+
+
+def _no_prefix_sums():
+    """Pre-#296 `provenance.copy_sums`: a matrix use's gradient reads no sum of its terms over its prefix (one use)."""
+    return _replaced(provenance, "broadcast_axes",
+                     lambda op, linked: () if op.param.is_matrix else _BROADCAST_AXES(op, linked))
+
+
 def _copy_axis(w):
     """summed[b] = sum_c W u_c, u_c = W_in embed copied along c: C W u, coherent."""
     vocab = w.dim("vocab", 16)
@@ -363,7 +372,7 @@ CONTROLS = (
     Control("contract_of_copies", ("e6fe6f7 (#239)",), _no_contract_copies, _recipe(_contracted_copies), "adam",
             "width", ("forward", "summed"), contract_of_copies),
     # found building these: dW = sum_c g_c u_c^T = C g u^T, rows' gradient and u both copies along c
-    Control("copy_axis_gradient", (), None, _recipe(_copy_axis), "adam", "width", ("param", "W"),
+    Control("copy_axis_gradient", ("#296",), _no_prefix_sums, _recipe(_copy_axis), "adam", "width", ("param", "W"),
             weight_along_copies),
     Control("first_matching_axis", ("465006fc2", "fdad9b5d2"), _first_matching_axis,
             _recipe(_second_axis_copies), "adam", "width", ("forward", "s"), repeated_dim_summed),

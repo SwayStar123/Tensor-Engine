@@ -11,7 +11,7 @@ from tensor_engine.calculus import ADAM
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-COVERAGE_SEEDS = range(300)
+COVERAGE_SEEDS = range(450)       # the broadcast_bias pattern first at seed 365
 DERIVE_SEEDS = range(50)
 # Graph builders each soup entry emits (a few soup entries add steps of other builders around their own)
 EMITTED = {"linear", "bias", "act", "mul", "add", "norm", "reshape", "expand", "contract", "feature_reduce",
@@ -51,10 +51,10 @@ def test_every_activation_is_drawn():
 
 
 def test_fixed_seeds_derive_but_the_known_refusals():
-    """Seeds 18, 21, 45 have no stable parameterization; 19, 24 an imposed residual scale: refused loudly."""
+    """Seeds 18, 21, 45 have no stable parameterization; 24 an imposed residual scale: refused loudly."""
     statuses = {seed: check(r, (ADAM,))[0].status for seed, r in zip(DERIVE_SEEDS, recipes(DERIVE_SEEDS))}
     refused = {seed: s for seed, s in statuses.items() if s != "derived"}
-    assert refused == dict.fromkeys((18, 19, 21, 24, 45), "rejected")
+    assert refused == dict.fromkeys((18, 21, 24, 45), "rejected")
 
 
 def test_every_op_reaches_a_loss():
@@ -66,13 +66,13 @@ def test_every_op_reaches_a_loss():
 def test_fixed_seeds_screen():
     """The understatement screen (`gate.slopes` with its gradient scales) runs on live recipes or refuses loudly."""
     outcomes = {}
-    for seed in (1, 2, 3, 18, 19):
+    for seed in (1, 2, 3, 18, 24):
         try:
             understate.screen(random_ops_recipe(random.Random(seed)), ADAM, "width")
             outcomes[seed] = "screened"
         except REFUSALS as e:
             outcomes[seed] = type(e).__name__
-    assert outcomes == {1: "screened", 2: "screened", 3: "screened", 18: "Infeasible", 19: "DerivationError"}
+    assert outcomes == {1: "screened", 2: "screened", 3: "screened", 18: "Infeasible", 24: "DerivationError"}
 
 
 def test_recipes_shrink():

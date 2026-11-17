@@ -14,7 +14,7 @@ from fractions import Fraction
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 
-from .graphs import ACTIVATIONS, DimRef, Recipe, Value, Writer, consumes, replay, tied
+from .graphs import ACTIVATIONS, DimRef, Recipe, Value, Writer, consumes, replay, replay_steps, tied
 from .shrink import kept, signatures
 
 MAX_EXPONENT = 2        # the most width growth a tensor or a weight may carry, so execution stays cheap
@@ -69,6 +69,11 @@ class _Soup:
         t = _T(v, dims, laid)
         self.pool.append(t)
         return t
+
+    def keyed(self, x: _T) -> bool:
+        """Whether ``x`` has a key axis (`Tensor.keyed`: a pairwise contraction's scores and what keeps them), read off
+        the recipe so far: a softmax reads one, a stream, its update and a contract's operands must have none."""
+        return replay_steps(Recipe(tuple(self.w.dims), tuple(self.w.steps)))[1][x.v.index].keyed
 
     def pick(self, keep=lambda t: True) -> _T | None:
         """A live tensor satisfying ``keep``, the recent ones likelier."""
@@ -242,15 +247,17 @@ class _Soup:
         over = x.dims[len(x.dims) - self.rng.randint(1, len(x.dims) - 1):]
         q = x if self.p(0.4) else self.linear(x, x.dims, x.dims)
         k = x if q is x and self.p(0.5) else self.partner(x) if self.p(0.3) else self.linear(x, x.dims, x.dims)
-        if q is None or k is None:
+        if q is None or k is None or self.keyed(q) or self.keyed(k):
             return None
         scale = {"scale": None, "free_axes": ("width",)} if self.p(0.5) else {}
         dims = x.dims[:len(x.dims) - len(over)]
         return self.add(self.w("contract", q.v, k.v, over, self.w.name("scores"), **scale), dims)
 
-    def b_softmax(self) -> _T:
-        x = self.pick()
-        return self.add(self.w("softmax", x.v, self.w.name("probs"), mask=self.rng.choice(("causal", "none"))), x.dims)
+    def b_softmax(self) -> _T | None:
+        x, mask = self.pick(), self.rng.choice(("causal", "none"))
+        if not self.keyed(x):
+            return None
+        return self.add(self.w("softmax", x.v, self.w.name("probs"), mask=mask), x.dims)
 
     def b_feature_softmax(self) -> _T | None:
         x = self.pick(lambda t: not self.exps[t.dims[-1].name])     # a softmax over a growing dim is refused
@@ -301,6 +308,8 @@ class _Soup:
 
     def b_stream(self) -> _T | None:
         x = self.pick()
+        if self.keyed(x):
+            return None
         name = self.w.name("stream")
         h = _T(self.w("stream", x.v, name, Mono.of(depth=1)), x.dims)
         self.w.depth.append((name, 2))
@@ -329,7 +338,8 @@ class _Soup:
         for _ in range(self.rng.randint(1, 3)):
             self.step(STREAMLESS)
         x = self.pick()
-        return self.linear(x, h.dims, x.dims)
+        branch = self.linear(x, h.dims, x.dims)
+        return None if branch is None or self.keyed(branch) else branch
 
     def contract_read(self) -> None:
         """Query and key maps of the stream's read, contracted: a product of two reads of the same stream."""

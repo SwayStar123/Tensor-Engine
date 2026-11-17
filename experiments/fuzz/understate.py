@@ -217,7 +217,7 @@ def held_out_rates(judge: OneSided, span: float, seed_offset: int = gate.LOOKS[-
 
 # `reselect(CONFIRM_SPAN)`, checked by tests/test_fuzz_understate.py.
 _POOL_ZERO = "delta W_in: unexpected zero RMS"
-CONFIRMATION = OneSided(0.24, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
+CONFIRMATION = OneSided(0.18, gate.ALPHA, _provenance(CONFIRM_SPAN, {"pool/compression/adam": _POOL_ZERO,
                                                                     "pool/compression/muon": _POOL_ZERO}),
                         frozenset({"depth", "experts", "groups", "width"}), optimizers=frozenset({"adam", "muon"}),
                         over_tolerance=0.19)
