@@ -1046,3 +1046,12 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
     assert "forward scales of W_down," in tied["attained divisors"]
     assert "init stream/branch orthogonality" not in tied
+
+
+@pytest.mark.parametrize("claim", ["act_bounded_forward", "act_backward"])
+def test_an_act_bound_the_solver_reads_attained_is_attained_in_the_table(claim):
+    """The solver reads these claims' lower side as attained (empty `Claim.unattained`); their "bound" reading is honest
+    only while every activation's entry is a lower bound (premises stated through READINGS) or exact."""
+    assert not CLAIMS[claim].unattained and CLAIMS[claim].terms_kind == "bound"
+    entries = {key[4]: how for key, (how, _) in attainment.attains_table().items() if key[2] == claim}
+    assert entries and {how for how in entries.values()} <= {"lower", "exact"}, entries
