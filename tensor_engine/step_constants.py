@@ -525,7 +525,7 @@ class StepResponse:
         return self.fro
 
     def scaled(self, factor: float) -> "StepResponse":
-        """Times a positive ``factor``: its coherence ratio, templates and refusal are scale-free and kept."""
+        """Times a non-negative ``factor``: its coherence ratio, templates and refusal are scale-free and kept."""
         return replace(self, gain=factor * self.gain, fro=None if self.fro is None else factor * self.fro)
 
 
@@ -739,9 +739,10 @@ def gradient_spectrum(law: GradientLaw) -> SingularLaw:
 
 
 # the Stein ratio of expectations' finiteness (P123 (2.6)-(2.7), its referee's power-map rule), each a named quantity:
-# a map with r D bounded (Newton-Schulz) needs rank R x rank(Gamma^1/2 S^1/2) above STEIN_BOUNDED_RANK; s -> s^p, p < 1,
-# needs 2 (1 - p) below P121 (22)'s exponent nu (its (m - r) s^(p - 1) terms), and f(0+) != 0 is refused where the active
-# row and column ranks are equal and at most K (the polar factor's jump across det G = 0 adds 2 v v^T delta(s_min))
+# a map with r D bounded (Newton-Schulz) needs rank R x rank(Gamma^1/2 S^1/2) above STEIN_BOUNDED_RANK; s -> s^p needs
+# 2 (1 - p) below P121 (22)'s exponent nu (its (m - r) s^(p - 1) terms; derived and measured for p <= 0, extended to p < 1
+# by the same divergence of s^(p - 1)), which at equal active row and column ranks at most K (nu = 1) refuses every map
+# with f(0+) != 0, where the polar factor's jump across det G = 0 also adds 2 v v^T delta(s_min) (P123 section 4.1)
 STEIN_BOUNDED_RANK = 2
 
 
@@ -753,15 +754,14 @@ def stein_refusal(sep: Separable, power: float | None) -> str:
             return (f"Stein ratio: rank R x rank(Gamma^1/2 S^1/2) = {rows * uses:g} <= {STEIN_BOUNDED_RANK}, where its "
                     "ratio of expectations is infinite (P123 (2.6)-(2.7))")
         return ""
-    if power <= 0 and rows == cols <= uses:
-        return ("Stein ratio: a map with f(0+) != 0 at equal active row and column ranks at most K: its divergence "
-                "carries the boundary term 2 v v^T delta(s_min) (P123 section 4.1), the ratio of expectations infinite")
     if power < 1:
         dims = sorted([rows, cols, uses])
         nu = moment_exponent(dims[0], dims[1:])
         if 2 * (1 - power) >= nu:
+            square = " (equal row and column ranks: also the boundary term 2 v v^T delta(s_min))" if (
+                power <= 0 and rows == cols <= uses) else ""
             return (f"Stein ratio: s -> s^{power:g} with 2 (1 - p) = {2 * (1 - power):g} >= nu = {nu:g}, where its ratio "
-                    "of expectations is infinite (P123 referee)")
+                    f"of expectations is infinite{square}")
     return ""
 
 
@@ -861,7 +861,8 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
         return np.where(same, (power + 1) * a ** (power - 1) / 2, (b ** (power + 1) - a ** (power + 1)) / safe)
     stein = stein_shared(law, spectrum, lambda x: x ** power, lambda x: power * x ** (power - 1), divided, False,
                          power)
-    size_sq = float(spectrum.weights @ t ** (2 * power)) * (inverse_square_correction(sep) if power == -1 else 1.0)
+    size_sq = float(spectrum.weights @ t ** (2 * power)) * (inverse_square_correction(sep) if math.isclose(power, -1.0)
+                                                           else 1.0)
     return StepResponse(frob ** (1 + power) * float(spectrum.weights @ t ** (1 + power)), frob ** power * math.sqrt(size_sq),
                         **stein)
 
@@ -1208,7 +1209,7 @@ class StepConstants:
         parameters). ``curvature``: the second-order term of the loss along the step, per unit lr squared, at vanishing logits
         (p = 1/V, so the mean cross-entropy's Hessian on the logits is (1/K V) (I - 11'/V) per use) for an isotropic change:
         (1 - 1/V) rms^2 (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
-        of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms).
+        of the loss along the step: the best one-step lr of the group alone (above the true one by rms's lower bound).
         A spectral step's coherence ratio is a bracket (`STEIN_BRACKET`): rms and curvature read its lower side; greedy is
         gain over the larger curvature of the two sides (the ratio raises the coherent energy and lowers the incoherent
         remainder, so either side can be the larger), the bracket's conservative end."""

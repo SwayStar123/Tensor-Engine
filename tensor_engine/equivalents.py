@@ -49,7 +49,8 @@ SPECTRAL_EQUIVALENT = Stated(
     "of its weight; +5% at 32 x 32 with one shared component; up to 1.2x the rate where the inputs sit at the "
     "positive-semidefinite edge, 192 x 192); a negative power's size is under-stated, one-sided, by O(1 / (e - r)) (-9% to -15% "
     "where admitted: 32^3 at s^-0.2, 8 x 9 x 100 at s^-0.4; at s^-1 the exact flat-law factor of P123 (5.9)-(5.10) "
-    "is applied, `inverse_square_correction`), and refused beyond `inverse_power_limit`; the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
+    "is applied, `inverse_square_correction`, the leading term for other profiles: 1% short on a two-level row profile), "
+    "and refused beyond `inverse_power_limit`; the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
     "error is certified against the exact mass and first moment; a shared component is read as its equivalent's bump, "
     "whose mass above the normalised singular value 1 (its normalisation by the expected norm instead of the "
     "realised one) is read at 1, refused beyond the rate.")
@@ -289,8 +290,8 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
 # The negative-power thresholds, each one named quantity (P121 (22) and its hard-edge densities; contested by P123,
 # whose referee is pending): Sum s^-a is read only for a below MOMENT_EXPONENT(d, e, f) / INVERSE_MOMENT_ORDER and below
 # HARD_EDGE_EXPONENT[number of other dimensions equal to the smallest]
-INVERSE_MOMENT_ORDER = 2        # the moment of Sum s^-a required finite (2: its variance; with a heavier tail the mean
-                                # sits far above the equivalent, -73% at (8, 9, 100), a = 1.8)
+INVERSE_MOMENT_ORDER = 2        # the moment of Sum s^-a required finite: its variance, so that the mean the equivalent
+                                # reads is a typical value (a choice, not a finiteness condition)
 HARD_EDGE_EXPONENT = {0: math.inf, 1: 1.0, 2: 2.0 / 3.0}       # the equivalent's density ~ x^-1/2, x^-2/3 at 0
 
 
@@ -669,9 +670,9 @@ def _divergence(spectrum: SingularLaw, f, df, divided, normalised: bool) -> tupl
     law = spectrum.law
     fs, dfs = f(t), df(t)
     dd = divided(t[:, None], t[None, :])
-    # Sum over the other singular values read as the integral over the law: the one value's own term is O(1 / rank)
-    # where dd is bounded and diverges at a hard edge (dd(t, t) = 1 / 2t for the polar map), so it is not subtracted;
-    # rank one has no other value
+    # Sum over the other singular values read as the integral over the law, the one value's own term not subtracted:
+    # O(1 / rank) where dd is bounded, and where it is not (dd(t, t) = 1 / 2t for the polar factor at a hard edge) the
+    # Stein ratio is refused (`step_constants.stein_refusal`); rank one has no other value
     others = dd @ spectrum.weights if law.rank > 1 else 0.0
     c = dfs + others + (law.rows.positive - law.rank) * fs / t
     if normalised:
@@ -733,8 +734,8 @@ def _rank_one_columns(law: Separable, q: int) -> float:
 
 
 # the relative error allowed a mass integrated over the singular law's nodes for another density (`use_densities`, the
-# columns' traces): those nodes are placed for G's own density, measured within ~1e-3 on the others
-DENSITY_TOLERANCE = 1e-2
+# columns' traces): ten times `QUADRATURE_TOLERANCE`, as those nodes are placed for G's own density (measured 1e-3 off)
+DENSITY_TOLERANCE = 10 * QUADRATURE_TOLERANCE
 
 
 def _remainder(total, part):

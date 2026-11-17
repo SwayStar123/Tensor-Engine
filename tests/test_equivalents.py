@@ -337,14 +337,16 @@ def test_the_solve_and_the_integrals_refuse_rather_than_fall_back(monkeypatch):
 
 
 def test_the_inverse_power_limit_is_the_hard_edges():
-    """The named thresholds at their current values: P121 (22)'s exponent over `INVERSE_MOMENT_ORDER` and
-    `HARD_EDGE_EXPONENT`."""
-    from tensor_engine.equivalents import inverse_power_limit
+    """The named thresholds: P121 (22)'s exponent over `INVERSE_MOMENT_ORDER`, and `HARD_EDGE_EXPONENT` by how many
+    other dimensions equal the smallest."""
+    from tensor_engine.equivalents import HARD_EDGE_EXPONENT, INVERSE_MOMENT_ORDER, inverse_power_limit
 
     def limit(m, n, k):
         return inverse_power_limit(Separable(Profile.of(np.ones(m)), Profile.of(np.ones(n)), Profile.of(np.ones(k))))
-    assert limit(32, 32, 32) == 0.5 and limit(32, 32, 64) == 0.5 and limit(32, 64, 32) == 0.5
-    assert limit(48, 48, 24) == 12.5 and limit(16, 48, 8) == 4.5 and limit(8, 9, 100) == 1.0
+    assert limit(32, 32, 32) == min(1 / INVERSE_MOMENT_ORDER, HARD_EDGE_EXPONENT[2])
+    assert limit(32, 32, 64) == limit(32, 64, 32) == min(1 / INVERSE_MOMENT_ORDER, HARD_EDGE_EXPONENT[1])
+    assert limit(48, 48, 24) == 25 / INVERSE_MOMENT_ORDER and limit(16, 48, 8) == 9 / INVERSE_MOMENT_ORDER
+    assert limit(8, 9, 100) == 2 / INVERSE_MOMENT_ORDER
 
 
 @pytest.mark.parametrize("shape", STRONG, ids=str)
@@ -496,12 +498,34 @@ def test_the_inverse_square_reads_its_exact_flat_factor(shape):
 
 def test_a_post_step_moments_coherence_ratio_is_refused_not_read_entrywise():
     """NorMuon's row moment over Newton-Schulz on correlated uses: its divergence is not symmetric (P123 (4.3)), so its
-    coherence ratio is refused rather than read as the entrywise steps' (`ParamStep.shared_factor` raises on it); its
-    gain and size stand, and on independent uses there is nothing to refuse."""
+    coherence ratio is refused rather than read as the entrywise steps': kept through a rescaling wrapper, raised by
+    `ParamStep.shared_factor` and `cross_factor`; its gain and size stand, and on independent uses nothing is refused."""
+    from tensor_engine.step_constants import ParamStep
+    from tensor_engine.update_norms import UnitRMS
+    law = _law(**SHAPES["correlated"])
     transform = PostSecondMoment(Orthogonal(), "rows", beta=0.95)
-    step = transform.first_step(_law(**SHAPES["correlated"]), BETAS)
+    step = UnitRMS(transform, 0.2, by="actual").first_step(law, BETAS)
     assert "nonsymmetric" in step.refused and math.isfinite(step.gain)
+    param = ParamStep("W", 0, law, step, 1.0, False, "normuon", mixed=True, coherence=law.coherence)
+    with pytest.raises(DerivationError, match="nonsymmetric"):
+        param.shared_factor()
+    with pytest.raises(DerivationError, match="nonsymmetric"):
+        param.cross_factor(replace(param, name="V"), law.uses)
     assert not transform.first_step(_law(**SHAPES["few uses"]), BETAS).refused
+
+
+def test_mass_above_the_normalised_value_one_is_refused_beyond_the_rate(monkeypatch):
+    """A dominant shared component's bump above t = 1 is read at 1 within `Separable.rate`, refused beyond it."""
+    from tensor_engine import equivalents
+    law = separable(_law(**STRONG["one shared component"]))[0]
+    equivalents._singular_law.cache_clear()
+    spectrum = singular_law(law)
+    assert spectrum.weights @ np.clip(spectrum.nodes - 1, 0, None) > 0
+    monkeypatch.setattr(Separable, "rate", property(lambda self: 0.0))
+    equivalents._singular_law.cache_clear()
+    with pytest.raises(DerivationError, match="above the normalised singular value 1"):
+        singular_law(law)
+    equivalents._singular_law.cache_clear()
 
 
 def test_newton_schulz_stein_ratio_is_refused_at_rank_two():
