@@ -416,8 +416,9 @@ class RowLaw:
     """Independent softmax rows over each query row's visible keys (`keymask.KeyDraw`: fixed, or a uniformly random
     subset per group). A key's kind is its draw group and its score class: Gaussian (scores i.i.d. N(0, score_rms_t^2))
     or constant (score exactly 0, so one common weight); a sink logit's weight is dropped. Every expectation is exact
-    under this law: the moments are certified quadratures (`softmax_moments.row_moments`, each within 1e-10 relative or
-    1e-30), the draws enter by hypergeometric weights over how many keys of each kind a row sees. Built by `row_law`."""
+    under this law: the moments are certified quadratures (`softmax_moments.row_moments`, each within 1e-10 relative; one
+    that cannot be certified so raises), the draws enter by hypergeometric weights over how many keys of each kind a row
+    sees. Built by `row_law`."""
     draw: KeyDraw
     score_rms: tuple                # per row
     constant: np.ndarray            # (keys,) bool
