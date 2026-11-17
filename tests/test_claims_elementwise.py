@@ -20,12 +20,13 @@ from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
+                                  ADD_ORTHOGONAL_PARTS,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                                   RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD, SELECT_BACKWARD_SCATTER, SELECT_FORWARD,
-                                  RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
+                                  RESIDUAL_BACKWARD, RESIDUAL_FORWARD, RESIDUAL_UNCORRELATED_WRITES,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
 from tensor_engine.rulelang import Claim, walk
@@ -394,13 +395,24 @@ def test_act_backward_claim_drives_the_rule(monkeypatch):
     assert rules.backward(_act("relu"), [X], G, None, None, TRAINING) == [G * 2]
 
 
+def _decided(field, *ops):
+    """A context whose `Assumptions` field ``field`` names ``ops`` (the uses `measurable` decides)."""
+    ctx = _Ctx()
+    ctx.assumptions = replace(TRAINING, **{field: tuple(op.output.name for op in ops)})
+    return ctx
+
+
 # needs rule integration
-def test_add_forward_claim_drives_the_rule(monkeypatch):
-    patch_claim(monkeypatch, rules, "ADD_FORWARD", _scaled(ADD_FORWARD, 1, "b", 2))
-    assert rules.forward(ADD_OP, [X, Y], None, _Ctx()) == [X, Y * 2]
-    assert rules.forward(OFFSET_OP, [X], None, _Ctx()) == [X, ONE]
+@pytest.mark.parametrize("name,decided", [("ADD_FORWARD", True), ("ADD_ORTHOGONAL_PARTS", False)])
+def test_add_forward_claim_drives_the_rule(monkeypatch, name, decided):
+    """A sum reads `add_forward` where its parts are decided orthogonal (`Assumptions.orthogonal_sums`), else
+    `add_orthogonal_parts`."""
+    patch_claim(monkeypatch, rules, name, _scaled(getattr(claims, name), 1, "b", 2))
+    ctx = _decided("orthogonal_sums", *((ADD_OP, OFFSET_OP, MLP_BIAS) if decided else ()))
+    assert rules.forward(ADD_OP, [X, Y], None, ctx) == [X, Y * 2]
+    assert rules.forward(OFFSET_OP, [X], None, ctx) == [X, ONE]
     p = rules.ParamScales(SIGMA, MU)
-    assert rules.forward(MLP_BIAS, [X], p, _Ctx()) == [X, SIGMA * 2]
+    assert rules.forward(MLP_BIAS, [X], p, ctx) == [X, SIGMA * 2]
 
 
 # needs rule integration
@@ -478,12 +490,15 @@ def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
 
 
 # needs rule integration
-def test_residual_forward_claim_drives_the_rule(monkeypatch):
-    """The kept stream term comes from claims.RESIDUAL_FORWARD; the depth constraint reads claims.RESIDUAL_DEPTH_BOUND
-    (round 2; its drive test is in tests/test_claims_composition.py)."""
-    patch_claim(monkeypatch, rules, "RESIDUAL_FORWARD", _scaled(RESIDUAL_FORWARD, 0, "stream", 2))
+@pytest.mark.parametrize("name,decided", [("RESIDUAL_FORWARD", True), ("RESIDUAL_UNCORRELATED_WRITES", False)])
+def test_residual_forward_claim_drives_the_rule(monkeypatch, name, decided):
+    """The kept stream term comes from claims.RESIDUAL_FORWARD where the writes are decided uncorrelated
+    (`Assumptions.uncorrelated_writes`), else RESIDUAL_UNCORRELATED_WRITES; the depth constraint reads
+    claims.RESIDUAL_DEPTH_BOUND (round 2; its drive test is in tests/test_claims_composition.py)."""
+    patch_claim(monkeypatch, rules, name, _scaled(getattr(claims, name), 0, "stream", 2))
     stream, branch = Mono.of(width=F(1, 4)), Mono.of(width=F(-1, 4))
-    assert rules.forward(RESIDUAL_OP, [stream, branch], None, _Ctx()) == [stream * 2]
+    ctx = _decided("uncorrelated_writes", *((RESIDUAL_OP,) if decided else ()))
+    assert rules.forward(RESIDUAL_OP, [stream, branch], None, ctx) == [stream * 2]
 
 
 # needs rule integration
@@ -1044,3 +1059,180 @@ def test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads(fn):
             for x in (spike, half):
                 assert float((x ** 2).mean()) <= m * (1 + 1e-12)
                 assert float((phi(x) ** 2).mean()) >= floor
+
+
+# ----- sums and streams: the credited claims where `measurable` decides their premises -------------------------------
+
+def _sum_graph(kind: str) -> tuple[Graph, str]:
+    """x -> a sum named "s" (`measurable.orthogonal_sum` decides the first two kinds, not the rest)."""
+    from tensor_engine.exponents import Mono as M
+    g = Graph()
+    x, w = g.input("x", g.dim("din", width=1), encoding="dense"), g.dim("w", width=1)
+    if kind == "add(W1 x, W2 x)":
+        s = g.add(g.linear(x, w, "W1"), g.linear(x, w, "W2"), name="s")
+    elif kind == "offset(W x, 1)":
+        s = g.offset(g.linear(x, w, "W"), "s", value=1.0)
+    elif kind == "bias(W x, b)":
+        s = g.bias(g.linear(x, w, "W"), "s", zero_init=False)
+    elif kind == "add(W x, W (-x))":        # one weight on x and on -x: the parts cancel
+        s = g.add(g.linear(x, w, "W"), g.linear(g.scale(x, M(), "neg", base_factor=-1.0), w, "W'", shared="W"),
+                  name="s")
+    elif kind == "offset(relu(W x), 1)":    # relu's mean
+        s = g.offset(g.act(g.linear(x, w, "W"), "relu", name="act"), "s", value=1.0)
+    else:                                   # a zero-init bias, read at its grown size
+        s = g.bias(g.linear(x, w, "W"), "s")
+    g.loss(g.linear(s, g.dim("out"), "W_out"))
+    return g, s.name
+
+
+SUM_KINDS = {"add(W1 x, W2 x)": True, "offset(W x, 1)": True, "bias(W x, b)": True, "add(W x, W (-x))": False,
+             "offset(relu(W x), 1)": False, "bias(W x, 0)": False}
+
+
+@pytest.mark.parametrize("kind,decided", SUM_KINDS.items())
+def test_a_sum_reads_add_forward_exactly_where_its_parts_are_decided_orthogonal(kind, decided):
+    """`add_forward` where a certified flip makes the parts' product odd (its premise decided), else
+    `add_orthogonal_parts` with `orthogonal summands` stated; the decision is the graph's (a supplied tuple is
+    recomputed)."""
+    from tensor_engine import measurable
+    from tensor_engine.assumptions import ORTHOGONAL_SUMMANDS
+    from tensor_engine.claims.core import claims_used
+    from tensor_engine.solve import resolve_assumptions
+    g, name = _sum_graph(kind)
+    op = g.tensors[name].producer
+    a = resolve_assumptions(g, rules.Assumptions())
+    assert (name in a.orthogonal_sums) is decided
+    for supplied in ((), (name,)):
+        assert resolve_assumptions(g, rules.Assumptions(orthogonal_sums=supplied)).orthogonal_sums == a.orthogonal_sums
+    assert (ORTHOGONAL_SUMMANDS in measurable.stated(op, measurable.analyse(g), a)) is not decided
+    ctx = _Ctx()
+    ctx.assumptions = a
+    p = None if op.param is None else rules.ParamScales(SIGMA, None, Mono.of(width=F(1, 2)))
+    with claims_used() as used:
+        rules.forward(op, [X] * len(op.inputs), p, ctx)
+    assert (ADD_FORWARD in used, ADD_ORTHOGONAL_PARTS in used) == (decided, not decided)
+
+
+def _sum_ratio(kind: str, n: int = 256, seeds: range = range(8)) -> float:
+    """The executed ms(x + y) over ms(x) + ms(y) (`add_forward`'s reading; y = 1 for an offset, the bias for a
+    bias), pooled over seeds. A zero-init bias is read after one SGD step on inputs equal across the batch, the loss
+    ms(s) / 2, at lr 1 / (batch multiplier^2): the bias learns -x."""
+    from tensor_engine.calculus import SGD
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.solve import derive_for
+    from tensor_engine.torch_model import GraphModel, Shape
+    g, name = _sum_graph(kind)
+    d = derive_for(g, SGD)
+    op = g.tensors[name].producer
+    num = den = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        m = GraphModel(g, d, parameterize(d, SGD), Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
+        xs = torch.randn(8, 1, n, dtype=torch.float64)
+        if kind == "bias(W x, 0)":
+            xs = xs[:1].expand(8, 1, n).clone()
+            _, rec = m(None, inputs={"x": xs}, record=True)
+            (rec[name][0].pow(2).sum() / 2).backward()
+            bias = m.params[m._key(op, 0)]
+            with torch.no_grad():
+                bias -= bias.grad / (8 * m.use_multiplier(op) ** 2)
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        parts = [rec[t.name][0] for t in op.inputs]
+        second = (rec[name][0] - parts[0]).pow(2).mean() if len(parts) == 1 else parts[1].pow(2).mean()
+        num += rec[name][0].pow(2).mean().item()
+        den += parts[0].pow(2).mean().item() + second.item()
+    return num / den
+
+
+@pytest.mark.parametrize("kind,decided", SUM_KINDS.items())
+def test_executed_sums_meet_add_forward_where_decided_and_break_it_just_outside(kind, decided):
+    """Executed through `GraphModel`: where the engine decides the parts orthogonal the sum's mean square is the sum of
+    the parts' (ratio 1); just outside the guard it is not: x + (-x) cancels (0), relu's mean adds 2 E relu (1.53),
+    a zero-init bias trained against a shared x cancels it (0), and the engine states `orthogonal summands` there."""
+    ratio = _sum_ratio(kind)
+    if decided:
+        assert abs(ratio - 1) < 0.1, ratio
+    else:
+        assert abs(ratio - 1) > 0.3, ratio
+
+
+def _stream_graph(write: str) -> Graph:
+    """A stream x0 = W_in x written L times at L^-1 by ``write`` of an input c: each block's own projection W_c c
+    (decided), the same projection tied across depth, relu of each block's own projection (a mean kept over depth),
+    or c's norm (the same vector in every block)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    if write == "free":
+        w = g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False)
+    else:
+        w = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c")
+        if write == "relu":
+            w = g.act(w, "relu", name="act")
+    h = g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    if write == "tied":
+        g.tie_depth("W_c")
+    return g
+
+
+STREAM_WRITES = {"per block": True, "tied": False, "relu": False, "free": False}
+
+
+@pytest.mark.parametrize("write,decided", STREAM_WRITES.items())
+def test_a_residual_reads_residual_forward_exactly_where_its_writes_are_decided_uncorrelated(write, decided):
+    """`residual_forward` where each write is odd under a per-block draw its stream is invariant under, else
+    `residual_uncorrelated_writes` with `stream writes uncorrelated` stated."""
+    from tensor_engine import derive_for, measurable
+    from tensor_engine.assumptions import STREAM_WRITES_UNCORRELATED
+    from tensor_engine.calculus import ADAM
+    from tensor_engine.claims.core import claims_used
+    g = _stream_graph(write)
+    op = g.tensors["res_c"].producer
+    with claims_used() as used:
+        d = derive_for(g, ADAM)
+    assert ("res_c" in d.assumptions.uncorrelated_writes) is decided
+    assert (STREAM_WRITES_UNCORRELATED in measurable.stated(op, measurable.analyse(g), d.assumptions)) is not decided
+    assert (STREAM_WRITES_UNCORRELATED.name in {s.name for s in d.stated}) is not decided
+    assert (RESIDUAL_FORWARD in used, RESIDUAL_UNCORRELATED_WRITES in used) == (decided, not decided)
+
+
+def _stream_moments(write: str, depth: int = 16, seeds: range = range(4)) -> tuple[float, float]:
+    """`residual_forward`'s two orthogonalities, executed: ms(sum_l w_l) over sum_l ms(w_l) (the writes add their
+    second moments: 1) and the correlation of the start x0 with sum_l w_l (0), the writes read off consecutive stream
+    records, pooled over seeds."""
+    from tensor_engine import parameterize
+    from tensor_engine.calculus import ADAM
+    from tensor_engine.solve import derive_for
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    g = _stream_graph(write)
+    d = derive_for(g, ADAM)
+    shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
+    summed = separate = cross = start = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+        inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
+        with torch.no_grad():
+            _, rec = model(None, record=True, inputs=inputs)
+        stream = [rec["W_in"][0], *rec["res_c"]]
+        writes = stream[-1] - stream[0]
+        summed += writes.pow(2).mean().item()
+        separate += sum((b - a).pow(2).mean().item() for a, b in zip(stream, stream[1:]))
+        cross += (stream[0] * writes).mean().item()
+        start += stream[0].pow(2).mean().item()
+    return summed / separate, cross / math.sqrt(start * summed)
+
+
+@pytest.mark.parametrize("write,decided", STREAM_WRITES.items())
+def test_executed_streams_meet_residual_forward_where_decided_and_break_it_just_outside(write, decided):
+    """Executed through `GraphModel` at L = 16: decided per-block writes add their second moments (ratio 1) and are
+    uncorrelated with the start; a write tied across depth or the same in every block adds coherently (ratio L), relu's
+    mean kept over depth adds ~1 + 0.32 (L - 1); the engine states `stream writes uncorrelated` there."""
+    ratio, correlation = _stream_moments(write)
+    if decided:
+        assert abs(ratio - 1) < 0.1 and abs(correlation) < 0.05, (ratio, correlation)
+    else:
+        assert ratio > 3, ratio

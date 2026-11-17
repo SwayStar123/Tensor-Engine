@@ -658,6 +658,11 @@ ASSUMPTION_DISPOSITIONS = {
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "random forward independence": "conditional modelling assumption — parity does not prove weight-input independence or factorisation of joint second products",
+    "orthogonal summands": ("conditional modelling assumption — stated where no certified flip makes the parts' "
+                            "product odd (shared draws, x + (-x), a part read at its grown size): they can cancel"),
+    "stream writes uncorrelated": ("conditional modelling assumption — stated where no per-block draw makes a write odd "
+                                   "with its stream invariant (tied or reused weights, identical or grown writes): "
+                                   "writes can add coherently over depth or cancel the stream"),
     "multiplier scale bounds": ("conditional modelling assumption — positive lower and finite upper bounds on "
                                  "squared multipliers at their declared scale, uniform over entries and sizes; "
                                  "a multiplier's RMS alone gives no attained product scale"),

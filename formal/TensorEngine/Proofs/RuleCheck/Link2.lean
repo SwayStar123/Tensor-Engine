@@ -111,7 +111,7 @@ theorem forward_residual_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
       fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩ (fun N hN => ?_)
   have hLpos : (0 : ℝ) < L N := count_pos_c hL N hN
   have hP : (0 : ℝ) < N ^ val A r d := Real.rpow_pos_of_pos (by linarith) _
-  rw [residual_forward_identity_holds (L N) (a N) (x0 N) (b N) (hb2 N) (horth N) (hb0 N)]
+  rw [residual_forward_identity_fixed_start (L N) (a N) (x0 N) (b N) (hb2 N) (horth N) (hb0 N)]
   unfold sizeRatio
   field_simp
 

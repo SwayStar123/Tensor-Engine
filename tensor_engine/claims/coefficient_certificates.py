@@ -27,7 +27,8 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   E|y| = E|z|/2 = sqrt(v / (2 pi)) (`act_abs_mean`), both monotone in v;
 * rms norm over a growing dim: ms = g^2 c / (c + eps_norm) (`rms_norm_output`), a lower bound when c is
   (`rms_norm_output_lower`: x / (x + eps) increases);
-* stream / residual at init: at least the stream's first term (orthogonal branches, `residual_forward`): a lower bound;
+* stream / residual at init: at least the stream's first term (orthogonal branches, `residual_forward`;
+  `residual_uncorrelated_writes` where the writes are not decided uncorrelated): a lower bound;
   and at most the start plus the depth sum of the branches (E out^2 = start + a^2 sum_l E b_l^2 over L = blocks N^depth blocks,
   a the derived factor): every depth-decaying term is retained at its supremum over N >= 1 (`_stream_upper_bounds`).
   `prenorm_init_depth` proves the analogous infinite-width pre-norm recursion is uniform for alpha >= 1/2; this general
@@ -960,7 +961,14 @@ def _independent_reading(op: Op, cfg: Config) -> str:
     return "linear_init_forward" if decided else "linear_independent_input"
 
 
+def _writes_reading(updates: list[Op], cfg: Config) -> str:
+    """The claim the residual forward rule reads at ``updates`` (`Assumptions.uncorrelated_writes`)."""
+    decided = all(op.output.name in (cfg.d.assumptions.uncorrelated_writes or ()) for op in updates)
+    return "residual_forward" if decided else "residual_uncorrelated_writes"
+
+
 def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
+    from ..roles import blocks
     from ..rules import init_coherent
     stream_hi = stream_hi or {}
     k, p = op.kind, op.param.name if op.param is not None else None
@@ -1038,7 +1046,8 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         # upper bound: the start's plus the depth sum of the branches (`stream_hi`)
         x = xs[0]
         law = "gaussian" if x.law == "gaussian" and op.output.name not in non_gaussian_streams else "other"
-        return _reading(x.ms, stream_hi.get(op.output.name), law, x.cites + ("residual_forward",),
+        updates = blocks(cfg.d.graph)[op.output.name].updates
+        return _reading(x.ms, stream_hi.get(op.output.name), law, x.cites + (_writes_reading(updates, cfg),),
                         x.assumptions + ("gp_limit",))
     if k == "residual":
         if op.attrs.get("normalized"):
@@ -1048,7 +1057,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         hi = None
         if x.ms_hi is not None and isinstance(b, Reading) and b.ms_hi is not None:
             hi = _q_add_upper(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)    # uniform supremum of the orthogonal sum
-        return _reading(x.ms, hi, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+        return _reading(x.ms, hi, law, x.cites + (_writes_reading([op], cfg),), x.assumptions + ("gp_limit",))
     if k == "reshape":
         return xs[0]
     if k == "contract":

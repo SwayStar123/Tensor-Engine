@@ -214,6 +214,10 @@ FLAGS: dict[str, Callable] = {
     "init_coherent": lambda env: rules.init_coherent(env.op, env.a),
     # the use's weight is a random draw its input is independent of (`Assumptions.independent_draws`)
     "independent_draw": lambda env: env.op.output.name in (env.a.independent_draws or ()),
+    # a sum whose parts are orthogonal at init (`Assumptions.orthogonal_sums`)
+    "orthogonal_sum": lambda env: env.op.output.name in (env.a.orthogonal_sums or ()),
+    # a stream update whose write is uncorrelated with its stream and the other writes (`Assumptions.uncorrelated_writes`)
+    "uncorrelated_writes": lambda env: env.op.output.name in (env.a.uncorrelated_writes or ()),
     "coherent_average": lambda env: rules.average_coherence(env.op, env.a, Coherence.INDEPENDENT) == Coherence.ALIGNED,
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),

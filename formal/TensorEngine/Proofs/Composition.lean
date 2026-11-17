@@ -164,7 +164,7 @@ theorem residual_depth_bound_scaling_holds : residual_depth_bound_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1; ring
 
-/-- The depth-scaled stack's second moment, L ≥ 1 uncorrelated mean-zero branches (`residual_forward_identity_holds`):
+/-- The depth-scaled stack's second moment, L ≥ 1 uncorrelated mean-zero branches (`residual_forward_identity_fixed_start`):
     x0² + L^(1-2α) c² m, m the branches' mean second moment. -/
 theorem residual_depth_stack_eq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (L : ℕ) (c α x0 : ℝ) (b : Fin L → Ω → ℝ) (hL2 : ∀ l, MemLp (b l) 2)
@@ -172,7 +172,7 @@ theorem residual_depth_stack_eq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
     ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
       = x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * ((∑ l, ∫ ω, (b l ω) ^ 2) / L)) := by
   have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (by omega)
-  rw [residual_forward_identity_holds L (c * (L : ℝ) ^ (-α)) x0 b hL2 horth hmean, mul_pow, rpow_sq_eq hLpos,
+  rw [residual_forward_identity_fixed_start L (c * (L : ℝ) ^ (-α)) x0 b hL2 horth hmean, mul_pow, rpow_sq_eq hLpos,
     show (1 : ℝ) - 2 * α = 1 + 2 * (-α) by ring, Real.rpow_add hLpos, Real.rpow_one]
   field_simp
 

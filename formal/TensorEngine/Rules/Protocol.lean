@@ -89,6 +89,8 @@
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      idr (independent_draws: the output names of the uses whose weight is a draw independent of their input),
+     os (orthogonal_sums: the output names of the sums whose parts are orthogonal at init), uw (uncorrelated_writes:
+     the output names of the stream updates whose writes are uncorrelated at init),
      vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
      (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
@@ -218,6 +220,10 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
   let idr := str f "idr" "-"
   let independentDraws := if idr == "-" then [] else idr.splitOn "|"
+  let os := str f "os" "-"
+  let orthogonalSums := if os == "-" then [] else os.splitOn "|"
+  let uw := str f "uw" "-"
+  let uncorrelatedWrites := if uw == "-" then [] else uw.splitOn "|"
   let cc := str f "cc" "_"
   let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
   let bm := str f "bm" "-"
@@ -230,7 +236,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, acrossOverlaps, depthTied,
-           independentDraws, copyCommon,
+           independentDraws, orthogonalSums, uncorrelatedWrites, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -288,6 +294,7 @@ def flagOf : String → Except String Flag
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "selectsEntries" => pure .selectsEntries
   | "repeatsEntries" => pure .repeatsEntries | "independentDraw" => pure .independentDraw
+  | "orthogonalSum" => pure .orthogonalSum | "uncorrelatedWrites" => pure .uncorrelatedWrites
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String

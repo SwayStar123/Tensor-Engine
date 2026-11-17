@@ -31,6 +31,8 @@ structure Assumptions where
   acrossOverlaps : List (String × Exp) := []   -- per average reading its score-value covariance: P^1/2's exponent
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   independentDraws : List String := []   -- output names of the uses whose weight is a draw independent of the input
+  orthogonalSums : List String := []   -- output names of the sums whose parts are orthogonal at init
+  uncorrelatedWrites : List String := []   -- output names of the stream updates whose writes are uncorrelated at init
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
   broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it
   heldSelection : Bool := false   -- every top-k selection held over the step (no re-selection)

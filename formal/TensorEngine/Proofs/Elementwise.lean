@@ -1049,6 +1049,13 @@ theorem add_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabil
     (add_forward_identity_holds X Y c).1 hX hY (Elementwise.orth_of_indepFun hX hY hind hmean),
     (add_forward_identity_holds X Y c).2⟩
 
+/-- `add_forward`'s identity, read where the parts' orthogonality is a stated premise. -/
+theorem add_orthogonal_parts_identity_holds : add_orthogonal_parts_identity :=
+  add_forward_identity_holds
+
+theorem add_orthogonal_parts_scaling_holds : add_orthogonal_parts_scaling :=
+  add_forward_scaling_holds
+
 /-! ### Gain, scale -/
 
 theorem gain_forward_scaling_holds : gain_forward_scaling := by
@@ -1187,22 +1194,37 @@ theorem residual_forward_scaling_holds : residual_forward_scaling := by
   congr 2 <;> ring
 
 theorem residual_forward_identity_holds : residual_forward_identity := by
-  intro Ω _ _ L a x0 b hL2 horth hmean
+  intro Ω _ _ L a x0 b hx0 hL2 horthX horth
   have hsum := Elementwise.second_moment_weighted_orth L b (fun _ => a) hL2 horth
   have hXL2 : MemLp (fun ω => ∑ l, b l ω * a) 2 := memLp_finsetSum _ fun l _ => (hL2 l).mul_const a
-  have hXint : Integrable (fun ω => ∑ l, b l ω * a) := hXL2.integrable one_le_two
-  have hXmean : ∫ ω, ∑ l, b l ω * a = 0 := by
-    rw [integral_finsetSum _ fun l _ => ((hL2 l).integrable one_le_two).mul_const _]
-    simp [integral_mul_const, hmean]
+  have hcross : ∫ ω, x0 ω * ∑ l, b l ω * a = 0 := by
+    have hsplit : ∀ ω, x0 ω * ∑ l, b l ω * a = ∑ l, x0 ω * b l ω * a := fun ω => by
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun l _ => by ring
+    simp_rw [hsplit]
+    rw [integral_finsetSum _ fun l _ => (hx0.integrable_mul (hL2 l)).mul_const _]
+    simp [integral_mul_const, horthX]
   simp only [residualStack_eq]
-  have hexp : ∀ ω, (x0 + ∑ l, b l ω * a) ^ 2
-      = x0 ^ 2 + (2 * x0) * (∑ l, b l ω * a) + (∑ l, b l ω * a) ^ 2 := fun ω => by ring
+  have hexp : ∀ ω, (x0 ω + ∑ l, b l ω * a) ^ 2
+      = x0 ω ^ 2 + 2 * (x0 ω * ∑ l, b l ω * a) + (∑ l, b l ω * a) ^ 2 := fun ω => by ring
   simp_rw [hexp]
-  have h1 : Integrable (fun ω => x0 ^ 2 + (2 * x0) * (∑ l, b l ω * a)) :=
-    (integrable_const _).add (hXint.const_mul _)
-  rw [integral_add h1 hXL2.integrable_sq, integral_add (integrable_const _) (hXint.const_mul _),
-    integral_const, integral_const_mul, hXmean, hsum, Finset.mul_sum]
-  simp only [probReal_univ, one_smul, mul_zero, add_zero]
+  have hint : Integrable (fun ω => x0 ω * ∑ l, b l ω * a) := hx0.integrable_mul hXL2
+  have h1 : Integrable (fun ω => x0 ω ^ 2 + 2 * (x0 ω * ∑ l, b l ω * a)) :=
+    hx0.integrable_sq.add (hint.const_mul 2)
+  rw [integral_add h1 hXL2.integrable_sq, integral_add hx0.integrable_sq (hint.const_mul 2),
+    integral_const_mul, hcross, hsum, Finset.mul_sum]
+  simp
+
+/-- `residual_forward_identity` from a fixed start x0 with mean-zero branches (the round-2 statement). -/
+theorem residual_forward_identity_fixed_start {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ)
+    (hL2 : ∀ l, MemLp (b l) 2) (horth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0)
+    (hmean : ∀ l, ∫ ω, b l ω = 0) :
+    ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2 := by
+  have h := residual_forward_identity_holds L a (fun _ => x0) b (memLp_const x0) hL2
+    (fun l => by simp [integral_const_mul, hmean l]) horth
+  simpa using h
 
 /-- `residual_forward_identity` for a common second moment s² (the round-2 statement). -/
 theorem residual_forward_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
@@ -1211,7 +1233,7 @@ theorem residual_forward_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ l, MemLp (b l) 2) (horth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0)
     (hmean : ∀ l, ∫ ω, b l ω = 0) (hvar : ∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + (L : ℝ) * (a ^ 2 * s ^ 2) := by
-  rw [residual_forward_identity_holds L a x0 b hL2 horth hmean]
+  rw [residual_forward_identity_fixed_start L a x0 b hL2 horth hmean]
   simp only [hvar, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   ring
 
@@ -1225,6 +1247,13 @@ theorem residual_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
     ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + (L : ℝ) * (a ^ 2 * s ^ 2) :=
   residual_forward_identity_equal_moments L a x0 s b hL2 (Elementwise.orth_of_iIndepFun b hL2 hind hmean)
     hmean hvar
+
+/-- `residual_forward`'s identity, read where the writes' orthogonality is a stated premise. -/
+theorem residual_uncorrelated_writes_identity_holds : residual_uncorrelated_writes_identity :=
+  residual_forward_identity_holds
+
+theorem residual_uncorrelated_writes_scaling_holds : residual_uncorrelated_writes_scaling :=
+  residual_forward_scaling_holds
 
 theorem residual_backward_scaling_holds : residual_backward_scaling := by
   intro N γ κ hN

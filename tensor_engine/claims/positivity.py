@@ -792,7 +792,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
+    ('add', 'forward', 'add_orthogonal_parts', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
+    ('add', 'forward', 'add_orthogonal_parts', 1, 'x1'): 'exact',
     ('add', 'delta', 'add_bound', 0, 'dx0'): 'upper_only: ' + _TIES,
     ('add', 'delta', 'add_bound', 1, 'dx1'): 'upper_only: ' + _TIES,
     ('add', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
@@ -835,8 +837,11 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('attend', 'backward', 'attend_backward_values', 1, 'in1: g+x0'): 'exact',
     # ----- bias -----
     ('bias', 'forward', 'add_forward', 0, 'x0'): 'exact',
+    ('bias', 'forward', 'add_orthogonal_parts', 0, 'x0'): 'exact',
     ('bias', 'forward', 'add_forward', 1, 'grown'): 'upper_only: a zero-init bias is exactly 0 at init; ' + _GROWN,
+    ('bias', 'forward', 'add_orthogonal_parts', 1, 'grown'): 'upper_only: a zero-init bias is exactly 0 at init; ' + _GROWN,
     ('bias', 'forward', 'add_forward', 1, 'sigma'): 'exact',
+    ('bias', 'forward', 'add_orthogonal_parts', 1, 'sigma'): 'exact',
     ('bias', 'forward', 'add_bound', 1, 'grown'): "upper_only: a pretrained bias's accumulated update: " + _GROWN,
     ('bias', 'delta', 'add_bound', 0, 'dx0'): 'upper_only: ' + _TIES,
     ('bias', 'delta', 'add_bound', 1, 'mu'):
@@ -1192,7 +1197,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'param_activation', 'l2_norm_output', 0, '1'): 'exact',
     # ----- offset -----
     ('offset', 'forward', 'add_forward', 0, 'x0'): 'lower: offset_lower',
+    ('offset', 'forward', 'add_orthogonal_parts', 0, 'x0'): 'lower: offset_lower',
     ('offset', 'forward', 'add_forward', 1, '1'): 'lower: offset_lower',
+    ('offset', 'forward', 'add_orthogonal_parts', 1, '1'): 'lower: offset_lower',
     ('offset', 'delta', 'add_bound', 0, 'dx0'): 'exact',
     ('offset', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     # ----- reshape -----
@@ -1244,6 +1251,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): 'lower: normalized_residual_forward_lower',
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
+    ('residual', 'forward', 'residual_uncorrelated_writes', 0, 'x0'): 'exact',
     ('residual', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
         ("upper_only: a pretrained step's accumulated update times the stream, summed over depth "
          '(the stated depth-coherence policy); '

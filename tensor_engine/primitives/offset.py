@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang
+from .. import measurable, provenance, rulelang
+from ..assumptions import ORTHOGONAL_SUMMANDS
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import LimitRefusal
@@ -12,6 +13,7 @@ from ..lipschitz import OpBound, const, no_rule
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import (KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums, every_entry,
                    loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
+from .add import orthogonal_parts
 from .dependence import pointwise
 
 
@@ -57,11 +59,16 @@ class Offset(Primitive):
 
     # ----- theory: x + c, c a fixed O(1) constant ------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
-        "offset", forward=claim("ADD_FORWARD", a=X, b=ONE_), delta=present("ADD_BOUND", a=DX),
+        "offset", forward=orthogonal_parts(a=X, b=ONE_), delta=present("ADD_BOUND", a=DX),
         backward=(claim("ADD_BACKWARD", g=G),))
     claims = rule_set.claims()
 
-    stated = loaded_table_stated
+    def stated(self, op, assumptions=None):
+        return loaded_table_stated(self, op, assumptions) + (ORTHOGONAL_SUMMANDS,)
+
+    def certificates(self, op):
+        return {ORTHOGONAL_SUMMANDS: measurable.orthogonal_sum}
+
     entry_tail = loaded_table_tail
 
     def entry_floor(self, op, floors):

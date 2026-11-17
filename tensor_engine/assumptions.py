@@ -552,6 +552,25 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
+ORTHOGONAL_SUMMANDS = Stated(
+    "orthogonal summands",
+    "A sum x + y at init (add, bias, offset) is read at the max of its parts' scales, which needs the parts not to "
+    "cancel: E[x y] = 0 (for a constant y, E[x] = 0). Decided at a use read at init whose parts' product is odd under "
+    "a certified sign flip (`measurable.orthogonal_sum`), where the rule reads `add_forward`; correlated parts (a "
+    "shared weight, x + (-x)) or parts read at their grown size can cancel.",
+    consequence=("add_orthogonal_parts",),
+)
+
+STREAM_WRITES_UNCORRELATED = Stated(
+    "stream writes uncorrelated",
+    "A residual's output is read at its stream's scale (the start plus the L writes, the writes' second moments "
+    "adding), which needs each write uncorrelated with the stream it is added to and with the other blocks' writes. "
+    "Decided at a use read at init whose write is odd under a certified flip the stream is invariant under, a "
+    "per-block draw (`measurable.uncorrelated_write`), where the rule reads `residual_forward`; a write identical in "
+    "every block, built from a depth-tied or reused weight, or read at its grown size can add coherently or cancel.",
+    consequence=("residual_uncorrelated_writes",),
+)
+
 UNDRAWN_INIT_READING = Stated(
     "undrawn init read as a draw",
     "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
@@ -1765,6 +1784,13 @@ class Assumptions:
         hold there by construction; the other uses read LINEAR_INDEPENDENT_INPUT under the stated premises. A fact
         of the graph, not a choice: `derive` and `evaluate` recompute it on every graph they read (a given value, or one
         carried from another graph's derivation, is replaced), so no input can make a use read the credited claim.
+    orthogonal_sums: output names of the sums (add, bias, offset) whose parts are orthogonal at init
+        (`measurable.orthogonal_sum`): their forward reads claims.ADD_FORWARD, the others ADD_ORTHOGONAL_PARTS under
+        `ORTHOGONAL_SUMMANDS`. A fact of the graph, recomputed as ``independent_draws``.
+    uncorrelated_writes: output names of the stream updates whose write is uncorrelated with the stream and with the
+        other blocks' writes at init (`measurable.uncorrelated_write`): their forward reads claims.RESIDUAL_FORWARD,
+        the others RESIDUAL_UNCORRELATED_WRITES under `STREAM_WRITES_UNCORRELATED`. A fact of the graph, recomputed as
+        ``independent_draws``.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -1790,6 +1816,8 @@ class Assumptions:
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     independent_draws: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    orthogonal_sums: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    uncorrelated_writes: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     sinkhorn_defect_decay: Mono = field(default=Mono(), metadata=UNNAMED)

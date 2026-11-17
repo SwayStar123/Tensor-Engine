@@ -36,6 +36,7 @@ inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
   | memberValues | heldSelection | selectsAll | subgaussianInput | selectsEntries | repeatsEntries | independentDraw
+  | orthogonalSum | uncorrelatedWrites
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -274,6 +275,8 @@ def Env.flag (env : Env) : Flag → Bool
   | .selectsEntries => env.op.selectsEntries
   | .repeatsEntries => env.op.repeatsEntries
   | .independentDraw => independentDraw env.op env.ctx.assumptions
+  | .orthogonalSum => env.ctx.assumptions.orthogonalSums.contains env.op.outputName
+  | .uncorrelatedWrites => env.ctx.assumptions.uncorrelatedWrites.contains env.op.outputName
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

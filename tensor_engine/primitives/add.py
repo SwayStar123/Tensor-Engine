@@ -1,16 +1,23 @@
 """add: a + b of two activations with the same dims."""
 from __future__ import annotations
 
-from .. import provenance, rulelang
+from .. import measurable, provenance, rulelang
+from ..assumptions import ORTHOGONAL_SUMMANDS
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
-from ..rulelang import DX, G, X, Change, Input, claim, present
+from ..rulelang import DX, G, X, Change, Flag, If, Input, claim, present
 from .base import (KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence, Primitive,
                    Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
                    union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
+
+
+def orthogonal_parts(**parts):
+    """A sum's forward: claims.ADD_FORWARD where its parts are orthogonal at init (`measurable.orthogonal_sum`), else
+    ADD_ORTHOGONAL_PARTS under `ORTHOGONAL_SUMMANDS`."""
+    return If(Flag("orthogonal_sum"), claim("ADD_FORWARD", **parts), claim("ADD_ORTHOGONAL_PARTS", **parts))
 
 
 class Add(Primitive):
@@ -59,11 +66,15 @@ class Add(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
-        "add", forward=claim("ADD_FORWARD", a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
+        "add", forward=orthogonal_parts(a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
 
-    stated = released_zeros_stated
+    def stated(self, op, assumptions=None):
+        return released_zeros_stated(self, op, assumptions) + (ORTHOGONAL_SUMMANDS,)
+
+    def certificates(self, op):
+        return {ORTHOGONAL_SUMMANDS: measurable.orthogonal_sum}
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == MASKED else RELEASED       # -inf + y = -inf for a finite y; 0 + y is not 0 (stated)

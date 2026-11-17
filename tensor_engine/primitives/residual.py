@@ -7,9 +7,9 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence,
-                           Stated)
+from .. import measurable, provenance, rulelang, rules
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
+                           STREAM_WRITES_UNCORRELATED, Coherence, Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import UnsupportedMeasurementError
@@ -87,14 +87,16 @@ class Residual(Primitive):
 
     rule_set = rulelang.RuleSet(
         "residual",
-        # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD); the
+        # At init writes uncorrelated with the stream and each other add like a random sum (CLT: claims.RESIDUAL_FORWARD
+        # where `measurable.uncorrelated_write` decides it, else RESIDUAL_UNCORRELATED_WRITES under the premise); the
         # stream at a typical layer must not be dominated by them (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 +
         # branch - stream <= 0). The branch outputs of blocks sharing their weights (near-identical inputs), or built
         # from nothing that differs across blocks, are the same vector (`roles.depth_tied_residuals`): a coherent sum
         # (L), not the random one; a write's part identical in every block beside a mean-zero rest is read so at that
         # part's scale too (`solve._write_means`). A normalised residual is renormalised to unit RMS.
         forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"),
-                   Let("kept", Term(claim("RESIDUAL_FORWARD", **SUMMED), 0, 2),
+                   Let("kept", Term(If(Flag("uncorrelated_writes"), claim("RESIDUAL_FORWARD", **SUMMED),
+                                       claim("RESIDUAL_UNCORRELATED_WRITES", **SUMMED)), 0, 2),
                        Do(Require(If(Flag("depth_tied"), Sub(Sum(K, SumGains(DEPTH, "aligned"), BRANCH), STREAM),
                                      claim("RESIDUAL_DEPTH_BOUND", **SUMMED)),
                                   "branches of {name} summed over depth stay within the stream's scale at init"),
@@ -236,8 +238,11 @@ class Residual(Primitive):
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         if not _normalized(op):
-            return ()
+            return (STREAM_WRITES_UNCORRELATED,)
         return NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT
+
+    def certificates(self, op):
+        return {} if _normalized(op) else {STREAM_WRITES_UNCORRELATED: measurable.uncorrelated_write}
 
     def issues(self, op, assumptions):
         if not _normalized(op) or _floored_end(op.inputs[1]):

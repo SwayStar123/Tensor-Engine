@@ -81,9 +81,11 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] Weaken independence to pairwise uncorrelated (round 2): `sum_of_mean_plus_noise`, `linear_init_forward` (random x;
   W's row uncorrelated, independent of x; read where `measurable.independent_of_weight` decides that, else
   `linear_independent_input` under the stated premises), `linear_backward_random`, `attend_mean_plus_noise`, `contract_init_forward`,
-  contract / attend backward; elementwise `add_forward`, `lerp_forward` (only ∫XY = 0), `broadcast_backward_sum`,
-  `gain_param_gradient`, `residual_forward` (pairwise orthogonal, per-term second moments; equal-moment and round-1
-  independent forms kept as corollaries `*_independent` / `*_of_indep` / `*_equal_moments`). `mul_forward` keeps
+  contract / attend backward; elementwise `add_forward` (read where `measurable.orthogonal_sum` decides ∫XY = 0, else
+  `add_orthogonal_parts`), `lerp_forward` (only ∫XY = 0), `broadcast_backward_sum`, `gain_param_gradient`,
+  `residual_forward` (random start; writes orthogonal to it and to each other, per-term second moments; read where
+  `measurable.uncorrelated_write` decides that, else `residual_uncorrelated_writes`; fixed-start, equal-moment and
+  round-1 independent forms kept as corollaries `*_fixed_start` / `*_independent` / `*_of_indep` / `*_equal_moments`). `mul_forward` keeps
   independence (X, Y uncorrelated is not enough: E[(XY)²] needs X², Y² uncorrelated; tested)
 - [x] Diluted / fractional sums: `equicorrelated_sum` (unit terms, pairwise correlation c: E[(Σ)²] = K + K(K−1)c, within
   a factor 2 of K + K²c); routes `rules.sum_gains` / `_effective_count`. Justifies the reading max(k − k_eff/2, k/2) for

@@ -48,6 +48,7 @@ class Facts:
     draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     grown: set[str] = field(default_factory=set)
+    unproved: frozenset[str] = frozenset()  # the stream updates `roles.unproved_writes` names (stated over depth)
 
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
@@ -108,7 +109,7 @@ def _certified_flips(graph: Graph, draws: frozenset[str]) -> frozenset[str]:
 
 def _analyse(graph: Graph, init: dict) -> Facts:
     from . import onset
-    from .roles import blocks
+    from .roles import blocks, unproved_writes
     zero = provenance.zero_params(graph, init)
     zeros = onset.zero_at_init(graph, zero)[1]
     streams = blocks(graph)
@@ -117,8 +118,9 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     flips = _certified_flips(graph, draws)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple] = {}
+    unproved = frozenset(unproved_writes(graph))
     for sweeps in range(SWEEP_BUDGET + 1):
-        facts = _sweep(graph, written, zero, zeros, values, flips)
+        facts = _sweep(graph, written, zero, zeros, values, flips, unproved)
         settled = {name: _layers(facts, block, local[name]) for name, block in streams.items()}
         if settled == written:
             return facts
@@ -153,9 +155,10 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
     return atoms, Parity.of(facts.parity[name]).without(provenance.source_mask(local)), name in facts.grown
 
 
-def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset) -> Facts:
+def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset,
+           unproved: frozenset) -> Facts:
     from .primitives import of
-    facts = Facts(draws=_random_draws(values), flips=flips)
+    facts = Facts(draws=_random_draws(values), flips=flips, unproved=unproved)
     atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
     for t in graph.tensors.values():
         if t.producer is None:
@@ -277,6 +280,43 @@ def independent_draws(graph: Graph) -> tuple[str, ...]:
     """The output names of the parameter uses `independent_of_weight` decides (`Assumptions.independent_draws`)."""
     facts = analyse(graph)
     return tuple(op.output.name for op in graph.ops if op.param is not None and independent_of_weight(facts, op))
+
+
+def decided_uses(graph: Graph, query) -> tuple[str, ...]:
+    """The output names of the uses whose certificates hold ``query`` and where it holds (an `Assumptions` field)."""
+    from .primitives import of
+    facts = analyse(graph)
+    return tuple(op.output.name for op in graph.ops if query in of(op).certificates(op).values() and query(facts, op))
+
+
+def _masked(t: Tensor) -> bool:
+    from .primitives.base import MASKED, visible_keys
+    return (r := visible_keys(t)) is not None and r.hidden == MASKED
+
+
+def orthogonal_sum(facts: Facts, op: Op) -> bool:
+    """A sum read at init (not grown) of two parts with E[x y] = 0 exactly (claims.ADD_FORWARD): the operands, the
+    input and the parameter, or the input and a constant (then E[x] = 0), whose product is odd under a certified flip
+    (`provenance.odd_product`). No operand holds masked logits (not in L^2)."""
+    if op.output.name in facts.grown or any(_masked(t) for t in op.inputs):
+        return False
+    parts = [facts.parity[t.name] for t in op.inputs]
+    if op.param is not None:
+        parts.append({op.param.name: -1} if op.param.name in facts.flips else {})
+    if len(parts) == 1:
+        parts.append({})                                # x + c: a constant, invariant under every flip
+    return len(parts) == 2 and provenance.odd_product(*parts)
+
+
+def uncorrelated_write(facts: Facts, op: Op) -> bool:
+    """A stream update read at init (not grown) whose write (input 1) is odd under a certified flip its stream (input
+    0) is invariant under: a per-block draw, so the write is mean zero given the stream and every earlier block's
+    writes, and uncorrelated with them (claims.RESIDUAL_FORWARD). Not one `roles.unproved_writes` names (a per-layer
+    buffer feeding it)."""
+    if op.output.name in facts.grown or op.output.name in facts.unproved:
+        return False
+    stream, write = (facts.parity[t.name] for t in op.inputs[:2])
+    return any(write.get(k) == -1 and k not in stream for k in facts.flips)
 
 
 def symmetric_input(facts: Facts, op: Op) -> bool:

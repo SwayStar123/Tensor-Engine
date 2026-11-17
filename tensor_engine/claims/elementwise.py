@@ -734,9 +734,25 @@ MUL_DELTA = Claim(
 
 # ----- sums: bias, add, offset ---------------------------------------------------------------------------
 
+# x + y with orthogonal parts (`add_forward`, `add_orthogonal_parts`)
+_ADD_IDENTITY = PROBABILITY + """
+  (X Y : Ω → ℝ) (c : ℝ),
+  (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
+    ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
+  (MemLp X 2 → ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
+"""
+_ADD_SCALING = """
+∀ (N α β : ℝ), 0 < N →
+  (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ({c0_a} * α)) ^ 2 + (N ^ ({c1_b} * β)) ^ 2
+"""
+
 ADD_FORWARD = Claim(
     name="add_forward",
-    used_by="rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1])",
+    bounds=Bounds.EXACT,
+    used_by=("rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1]) where the parts are orthogonal at init "
+             "(`Flag(\"orthogonal_sum\")`, `measurable.orthogonal_sum`: their product odd under a certified sign flip, "
+             "so E[XY] = 0 exactly; neither read at its grown size; tensors in L^2, as every reading presumes); "
+             "elsewhere `add_orthogonal_parts` under the stated premise"),
     statement=("The sum of two tensors as executed (`Ops.biasAdd`: x + b; the `add` op; `Ops.offsetBy` for a "
                "constant): for random entries X, Y with finite second moments that are orthogonal, "
                "E[XY] = 0 (the only property the identity uses: e.g. uncorrelated with one of them mean "
@@ -750,16 +766,23 @@ ADD_FORWARD = Claim(
     terms=((("a", F(1)),), (("b", F(1)),)),
     counts=(),
     terms_kind="identity",
-    lean_identity=PROBABILITY + """
-  (X Y : Ω → ℝ) (c : ℝ),
-  (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
-    ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
-  (MemLp X 2 → ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
-""",
-    lean_scaling="""
-∀ (N α β : ℝ), 0 < N →
-  (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ({c0_a} * α)) ^ 2 + (N ^ ({c1_b} * β)) ^ 2
-""",
+    lean_identity=_ADD_IDENTITY,
+    lean_scaling=_ADD_SCALING,
+)
+
+ADD_ORTHOGONAL_PARTS = Claim(
+    name="add_orthogonal_parts",
+    bounds=Bounds.EXACT,
+    used_by=("rules.forward (bias, add, offset) where the parts are not decided orthogonal at init (correlated or "
+             "unknown parts, a part read at its grown size: `Flag(\"orthogonal_sum\")` false): the parts read as "
+             "orthogonal, which the stated premise carries"),
+    statement=("`add_forward`'s identity, read where its hypothesis E[XY] = 0 (E[X] = 0 for a constant part) is an "
+               "assumption, not a fact of the construction: E[(X + Y)^2] = E[X^2] + E[Y^2]. Exponent max(a, b)."),
+    terms=ADD_FORWARD.terms,
+    counts=(),
+    terms_kind="identity",
+    lean_identity=_ADD_IDENTITY,
+    lean_scaling=_ADD_SCALING,
 )
 
 ADD_BOUND = Claim(
@@ -999,51 +1022,66 @@ GAIN_PARAM_GRADIENT = Claim(
 
 # ----- residual -------------------------------------------------------------------------------------------
 
+# a residual stack with orthogonal writes (`residual_forward`, `residual_uncorrelated_writes`)
+_RESIDUAL_IDENTITY = PROBABILITY + """
+  (L : ℕ) (a : ℝ) (x0 : Ω → ℝ) (b : Fin L → Ω → ℝ),
+  MemLp x0 2 →
+  (∀ l, MemLp (b l) 2) →
+  (∀ l, ∫ ω, x0 ω * b l ω = 0) →
+  (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
+  ∫ ω, (Ops.residualStack a (x0 ω) (fun l => b l ω)) ^ 2 = (∫ ω, (x0 ω) ^ 2) + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
+"""
+_RESIDUAL_SCALING = """
+∀ (N ς k κ β : ℝ), 0 < N →
+  (N ^ ς) ^ 2 + N ^ k * ((N ^ κ) ^ 2 * (N ^ β) ^ 2)
+    = (N ^ ({c0_stream} * ς)) ^ 2 + (N ^ ({c1_factor} * κ + {c1_depth} * k + {c1_branch} * β)) ^ 2
+"""
+
 RESIDUAL_FORWARD = Claim(
     name="residual_forward",
-    used_by="rules.forward (residual: branches summed over depth stay within the stream's scale at init)",
+    bounds=Bounds.EXACT,
+    used_by=("rules.forward (residual) where each write is odd under a per-block sign-symmetric draw its stream is "
+             "invariant under (`Flag(\"uncorrelated_writes\")`, `measurable.uncorrelated_write`): mean zero given "
+             "the stream and every earlier block's writes, so orthogonal to the start and to the other writes; read "
+             "at init (not grown); tensors in L^2. Elsewhere `residual_uncorrelated_writes` under the stated premises"),
     statement=("A stream x0 through L residual blocks as executed (`Ops.residualStack`: L applications of "
-               "`Ops.residualAdd`, h <- h + factor * branch_l, = torch_ops.residual L times) whose branches b_l "
-               "are mean zero, of finite second moment s_l^2 = E[b_l^2] and pairwise uncorrelated, "
-               "E[b_l b_l'] = 0 for l != l': E[(output)^2] = x0^2 + factor^2 sum_l s_l^2; for a common s_l = s, "
-               "x0^2 + L factor^2 s^2 (`residual_forward_identity_equal_moments`). This is the CLT stack identity "
-               "the rule's depth term rests on. x0 is a fixed number; for a random start apply the identity "
-               "given x0: when the branches' last weights are independent of x0 (below) the hypotheses hold "
-               "given x0, so E[out^2 | x0] = x0^2 + factor^2 sum_l E[b_l^2 | x0], and averaging gives "
-               "E[x0^2] + factor^2 sum_l s_l^2 (the equal-moment form needs s_l not to depend on x0, which holds "
-               "for pre-norm blocks with Gaussian weights, since |norm(h)|^2 = d up to the norm's eps). Only "
-               "second moments enter: independent branches satisfy the hypothesis "
-               "(`residual_forward_identity_of_indep`), but it does not need independence, and that matters, "
-               "since block l's branch is computed from the stream, which contains the earlier branches, so the "
-               "branches are in general dependent (single-token pre-norm blocks with Gaussian weights give "
-               "exactly independent branches; dependence comes from blocks without a norm, norm gains, several "
-               "tokens sharing the weights). At init the uncorrelatedness is exact for branches whose last op is "
-               "a random matrix W_l with E[W_l] = 0 entrywise, independent of x0, of all earlier blocks' weights "
-               "and of the block's own other weights, with f(h_l) b_l' integrable: b_l = W_l f(h_l) gives "
-               "E[b_l b_l'] = E[W_l] E[f(h_l) b_l'] = 0 for l' < l, and E[b_l] = 0. The per-branch moments may "
-               "differ (without a norm they grow with depth, as the stream does); the exponent reading takes them "
-               "at one scale N^branch (sum_l s_l^2 = L s^2): an upper bound with s^2 the largest s_l^2 if they "
-               "differ, exact up to a constant when all are of that scale (equal for pre-norm blocks). Exponent: "
-               "max(stream, factor + depth/2 + branch); the rule requires the second term to be <= the first "
-               "(the stream is not dominated by the branches) and returns [stream]. For branches that share a "
-               "common part (what training aligns) the sum is coherent, L^2 instead of L: "
+               "`Ops.residualAdd`, h <- h + factor * branch_l, = torch_ops.residual L times) whose start x0 and "
+               "branches b_l are in L^2, each branch orthogonal to the start, E[x0 b_l] = 0, and to the other "
+               "branches, E[b_l b_l'] = 0 for l != l': E[(output)^2] = E[x0^2] + factor^2 sum_l E[b_l^2]; a fixed "
+               "start with mean-zero branches is the special case (`residual_forward_identity_fixed_start`), "
+               "independent branches satisfy it (`residual_forward_identity_of_indep`). It does not need "
+               "independence, which matters: block l's branch is computed from the stream, which holds the earlier "
+               "branches. A branch odd under a sign flip of block l's own draw, which neither the stream nor any "
+               "earlier block reads, has E[b_l | stream, earlier blocks] = 0, so both orthogonalities hold. Exponent: "
+               "max(stream, factor + depth/2 + branch), the branch moments at one scale N^branch (sum_l E[b_l^2] = "
+               "Theta(L s^2), the template's one scale, as `residual_depth_bound`); the rule keeps the first term "
+               "(E[out^2] >= E[x0^2], attained) and requires the second to be <= it (`residual_depth_bound`). For "
+               "branches that share a common part (what training aligns) the sum is coherent, L^2 instead of L: "
                "`sum_of_mean_plus_noise` (the rule's `sum_gains`)."),
     terms=((("stream", F(1)),), (("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)))),
     counts=("depth",),
     terms_kind="identity",
-    term_constants=(1.0, 1.0),          # x0^2 + L factor^2 s^2 at equal moments
-    lean_identity=PROBABILITY + """
-  (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ),
-  (∀ l, MemLp (b l) 2) →
-  (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
-  (∀ l, ∫ ω, b l ω = 0) →
-  ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
-""",
-    lean_scaling="""
-∀ (N ς k κ β : ℝ), 0 < N →
-  (N ^ ς) ^ 2 + N ^ k * ((N ^ κ) ^ 2 * (N ^ β) ^ 2)
-    = (N ^ ({c0_stream} * ς)) ^ 2 + (N ^ ({c1_factor} * κ + {c1_depth} * k + {c1_branch} * β)) ^ 2
-""",
+    term_constants=(1.0, 1.0),          # E x0^2 + L factor^2 s^2 at equal moments
+    lean_identity=_RESIDUAL_IDENTITY,
+    lean_scaling=_RESIDUAL_SCALING,
+)
+
+RESIDUAL_UNCORRELATED_WRITES = Claim(
+    name="residual_uncorrelated_writes",
+    bounds=Bounds.EXACT,
+    used_by=("rules.forward (residual) where a write is not decided uncorrelated with its stream and the other "
+             "blocks' writes (a depth-tied or reused weight, a write identical in every block, one fed by a "
+             "per-layer buffer, one read at its grown size: `Flag(\"uncorrelated_writes\")` false): the writes read "
+             "as orthogonal, which the stated premises carry"),
+    statement=("`residual_forward`'s identity, read where its hypotheses (each branch orthogonal to the start and to "
+               "the other branches) are assumptions, not facts of the construction: E[(output)^2] = E[x0^2] + "
+               "factor^2 sum_l E[b_l^2]. Exponent max(stream, factor + depth/2 + branch); the rule keeps the first."),
+    terms=RESIDUAL_FORWARD.terms,
+    counts=("depth",),
+    terms_kind="identity",
+    term_constants=(1.0, 1.0),
+    lean_identity=_RESIDUAL_IDENTITY,
+    lean_scaling=_RESIDUAL_SCALING,
 )
 
 RESIDUAL_BACKWARD = Claim(
@@ -1338,10 +1376,10 @@ CLAIMS: tuple[Claim, ...] = (
     ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
-    ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,
+    ADD_FORWARD, ADD_ORTHOGONAL_PARTS, ADD_BOUND, ADD_BACKWARD,
     GAIN_FORWARD, GAIN_BACKWARD, GAIN_DELTA,
     BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT,
-    RESIDUAL_FORWARD, RESIDUAL_BACKWARD,
+    RESIDUAL_FORWARD, RESIDUAL_UNCORRELATED_WRITES, RESIDUAL_BACKWARD,
     LERP_FORWARD, LERP_BACKWARD, LERP_DELTA,
     RESHAPE_FORWARD, RESHAPE_BACKWARD_SCATTER, SELECT_FORWARD, SELECT_BACKWARD_SCATTER, CONCAT_FORWARD,
     EXPAND_FORWARD,
@@ -1359,7 +1397,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("gaussian_relu_sq", "integral_odd_gaussian", 
                                    # the common-second-moment (s^2) forms of the per-term-moment identities
                                    "broadcast_backward_sum_identity_equal_moments",
                                    "gain_param_gradient_identity_equal_moments",
-                                   "residual_forward_identity_equal_moments")
+                                   "residual_forward_identity_equal_moments",
+                                   # the fixed-start form (mean-zero branches) of the random-start identity
+                                   "residual_forward_identity_fixed_start")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

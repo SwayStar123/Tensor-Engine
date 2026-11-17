@@ -171,6 +171,10 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
 @pytest.mark.parametrize("python_name,area,premise,bounds", [
     ("LINEAR_INDEPENDENT_INPUT", "Linear", "random forward independence", Bounds.EXACT),
     ("LINEAR_INDEPENDENT_INPUT", "Linear", "vanishing Z-dot", Bounds.EXACT),
+    ("ADD_ORTHOGONAL_PARTS", "Elementwise", "orthogonal summands", Bounds.EXACT),
+    ("RESIDUAL_UNCORRELATED_WRITES", "Elementwise", "stream writes uncorrelated", Bounds.EXACT),
+    ("RESIDUAL_UNCORRELATED_WRITES", "Elementwise", "writes mean zero over depth", Bounds.EXACT),
+    ("RESIDUAL_UNCORRELATED_WRITES", "Elementwise", "per-layer buffers differ", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward product law", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward moments", Bounds.EXACT),
     ("GAIN_FORWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),

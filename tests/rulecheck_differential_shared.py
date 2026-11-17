@@ -659,6 +659,8 @@ def _assumption_fields(a: Assumptions) -> dict:
             "ao": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.across_overlaps or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "idr": "|".join(_name(n) for n in a.independent_draws or ()) or "-",
+            "os": "|".join(_name(n) for n in a.orthogonal_sums or ()) or "-",
+            "uw": "|".join(_name(n) for n in a.uncorrelated_writes or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
             "bm": "|".join(f"{_name(n)}>{_o(m.exponent)}>{int(m.training_only)}" for n, m in a.broadcast_means or ())
             or "-", "hs": str(int(a.held_selection)), "rme": str(a.route_margin_exponent)}

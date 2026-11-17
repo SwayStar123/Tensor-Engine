@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import lineage, provenance, rulelang
+from .. import lineage, measurable, provenance, rulelang
+from ..assumptions import ORTHOGONAL_SUMMANDS
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
@@ -14,6 +15,7 @@ from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELE
                    weight_gradient, weight_std, param_axes, same_axes, suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
+from .add import orthogonal_parts
 from .dependence import param_copies, pointwise
 
 
@@ -101,10 +103,10 @@ class Bias(Primitive):
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies
+    # x + b: zero init, downstream sees its grown size (`orthogonal_parts`); its gradient sums over its copies
     # (claims.BROADCAST_BACKWARD_SUM)
     rule_set = rulelang.RuleSet(
-        "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
+        "bias", forward=orthogonal_parts(a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
         delta=present("ADD_BOUND", a=DX, b=UPDATE),
         backward=(claim("ADD_BACKWARD", g=G),),
         param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
@@ -119,7 +121,11 @@ class Bias(Primitive):
     def carried(self, op):
         return op.inputs
 
-    stated = released_zeros_stated
+    def stated(self, op, assumptions=None):
+        return released_zeros_stated(self, op, assumptions) + (ORTHOGONAL_SUMMANDS,)
+
+    def certificates(self, op):
+        return {ORTHOGONAL_SUMMANDS: measurable.orthogonal_sum}
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == MASKED else RELEASED       # -inf + b = -inf for a finite b; 0 + b is not 0 (stated)

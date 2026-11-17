@@ -4226,8 +4226,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
     ``copy_common`` None -> the sums over copies whose gradients have a common part
-    (`provenance.copy_common`); ``independent_draws`` None -> the uses whose weight is a random draw independent of
-    their input (`measurable.independent_draws`; always recomputed: a given or carried tuple is replaced)."""
+    (`provenance.copy_common`); ``independent_draws``, ``orthogonal_sums``, ``uncorrelated_writes`` -> the uses
+    `measurable` decides (`independent_draws`, `decided_uses`; always recomputed: a given or carried tuple is
+    replaced)."""
 
     from . import roles
     decay = assumptions.sinkhorn_defect_decay
@@ -4241,9 +4242,11 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
-    decided = measurable.independent_draws(graph)
-    if assumptions.independent_draws != decided:     # a fact of this graph: assumptions carried from another recompute
-        assumptions = replace(assumptions, independent_draws=decided)
+    decided = {"independent_draws": measurable.independent_draws(graph),
+               "orthogonal_sums": measurable.decided_uses(graph, measurable.orthogonal_sum),
+               "uncorrelated_writes": measurable.decided_uses(graph, measurable.uncorrelated_write)}
+    if any(getattr(assumptions, name) != uses for name, uses in decided.items()):     # facts of this graph
+        assumptions = replace(assumptions, **decided)
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)
@@ -6284,7 +6287,7 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "(`GraphModel.fixed_buffer`) the graph does not hold, so the buffers' part is read as a "
                              "CLT sum (sqrt L; what is identical in every block whatever they hold adds coherently); "
                              "if their values coincide it adds coherently (L) and this reading under-estimates it",
-                             consequence=("residual_forward", "residual_depth_bound")))
+                             consequence=("residual_uncorrelated_writes", "residual_depth_bound")))
     unproved = [f"{name} ({why})" for name, why in roles.unproved_writes(graph).items()
                 if name not in (a.depth_tied or ())]
     if unproved:
@@ -6294,7 +6297,7 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "part neither identical in every block nor shown mean zero given the earlier blocks (a "
                              "sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a mean it keeps "
                              "across blocks would add coherently",
-                             consequence=("residual_forward", "residual_depth_bound")))
+                             consequence=("residual_uncorrelated_writes", "residual_depth_bound")))
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their "
