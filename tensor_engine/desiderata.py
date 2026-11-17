@@ -212,8 +212,7 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     """One piece of the case split: the lexicographic maximum over the rows and ``pending`` desiderata, ``budget``
     (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`), unless its relaxation's
     objectives are at most ``floor`` (`dominated`): then None, as no point of the piece beats the incumbent (also
-    when every sub-piece is dominated or infeasible). A returned
-    maximum's objectives exceed ``floor``."""
+    when every sub-piece is dominated or infeasible). A returned maximum's objectives exceed ``floor``."""
     from . import solve
     plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
     choices = [d for d in pending if len(d.alternatives) > 1]
