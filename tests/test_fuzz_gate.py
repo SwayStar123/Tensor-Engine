@@ -107,14 +107,21 @@ def test_a_persistent_half_offset_fires_through_the_calibrated_band():
         assert [v.verdict for v in CALIBRATED.judge(stats)][-1] == "mismatch"
 
 
+# A planted finite-size bias's slope shift as a share of the calibrated band: the rest is room for the sequential
+# looks' half-width
+FINITE_SIZE_SHARE = 0.5
+
+
 def test_a_finite_size_bias_leaves_the_slope_of_its_profile():
-    """A log-RMS bias of 0.5 at the base decaying like 1/size (or 1/sqrt(size)) shifts X by the least-squares slope
-    of its profile over the ratios (-0.16, or -0.13), inside the calibrated band: it agrees."""
+    """A log-RMS bias at the base decaying like 1/size (or 1/sqrt(size)) shifts X by the least-squares slope of its
+    profile over the ratios; sized to shift it by `FINITE_SIZE_SHARE` of the calibrated band, it agrees."""
     rng = np.random.default_rng(3)
+    x = np.log(np.array(RATIOS, dtype=float))
     for power in (1, 0.5):
-        bias = 0.5 * np.array(RATIOS, dtype=float) ** -power
-        expected = float(np.polyfit(np.log(np.array(RATIOS, dtype=float)), bias, 1)[0])
-        (v,) = CALIBRATED.judge([synthetic(rng, bias, 0.02)])
+        profile = np.array(RATIOS, dtype=float) ** -power
+        amplitude = FINITE_SIZE_SHARE * CALIBRATED.tolerance / abs(np.polyfit(x, profile, 1)[0])
+        expected = float(np.polyfit(x, amplitude * profile, 1)[0])
+        (v,) = CALIBRATED.judge([synthetic(rng, amplitude * profile, 0.02)])
         assert abs(v.deviation - expected) <= v.half_width and v.verdict == "agree", (v, expected)
 
 
