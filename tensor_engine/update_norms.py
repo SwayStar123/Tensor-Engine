@@ -308,8 +308,7 @@ class Balanced(Transform):
     aligned): on an input it acts with gain fan_in - min(R, fan_in, fan_out)/2, so the rank dilutes it only down
     to the smaller fan, and not at all on a matrix with a fixed fan (embedding, head), unlike Adam's entrywise sign.
     Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
-    balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is measured at each shape
-    (`stateless_step`)."""
+    balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); experiments can measure its stateless step."""
     rank: str | Mono = "full"
     momentum: float = 0.95
     tau: float = 1e-3
@@ -447,10 +446,6 @@ SIGN_SHARED_INPUT = Stated(
     "The spread Sign step acts coherently on an input part its terms share (a nonzero mean, e.g. relu's), which the "
     "flat rule undercounts (measured on relu inputs, not on zero-mean sin; tests/test_update_norms.py); Muon's "
     "action-ratio correction is not derived for Sign.")
-SIGN_CORRELATION_MAP = Stated(
-    "sign_correlation_map",
-    "The step correlation reads Sign's exact entry map 2/pi arcsin(rho), then Newton-Schulz's Gaussian map, valid "
-    "for sign matrices only by universality (not proved).")
 
 
 @dataclass(frozen=True)
@@ -490,7 +485,7 @@ class SignOrthogonal(Orthogonal):
     @property
     def assumes(self):
         regime = (RANK_ONE_GRADIENT,) if self.cap == ONE else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, self.spectrum_assumption, *self.capture_assumptions)
+        return (SIGN_RANK_ONE_STEP, *regime, self.spectrum_assumption, *self.capture_assumptions)
 
     def resolved(self, geometry):
         if not self.unresolved_rank:
@@ -545,11 +540,6 @@ class SignOrthogonal(Orthogonal):
             return 1.0
         from .step_constants import drawn_action
         return drawn_action(law, self, betas)
-
-    def correlation_map(self, rows, cols):
-        import numpy as np
-        f = super().correlation_map(rows, cols)
-        return lambda rho: f(2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0)))     # `SIGN_CORRELATION_MAP`
 
     def stateless_step(self):
         return lambda g: self.orthogonaliser(g.sign())

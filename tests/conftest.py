@@ -296,7 +296,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
     "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
-    "test_sde_post_filter.py::test_fixed_beta_transfer_prediction_and_measurements",
+    "test_sde_post_filter.py::test_fixed_beta_transfer_measurements_and_exact_prediction_aggregation",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adam_mini-deep_modern]",

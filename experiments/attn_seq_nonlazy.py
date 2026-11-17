@@ -4,7 +4,7 @@ Validates the derived coefficients on the shipped path (GraphModel + EngineOptim
 the attention output, and its change after one step. Tokens are uniform over ~seq^distinct embeddings (default 1/2), so the
 values attention averages have Var(mean) ~ seq^-1/2 (beta = 1/2). Run from a checkout to measure its coefficients.
 
-Also measured: the W_v / W_o gradients' P_eff (`probes.linear_effective_positions`; the graph declares it fixed along
+Also measured: the W_v / W_o gradients' P_eff (`linear_positions`; the graph declares it fixed along
 seq), the sign law's tested-use ratio at that P_eff, and the two terms of the attention output's change: the
 probabilities' change on the values (dP v) and the attention average of W_v's own change (P own), the latter against a
 null whose keys' changes are made independent by random signs (a CLT sum: seq^-1/2 of the change; the engine reads it
@@ -27,12 +27,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, Assumptions, derive_for, parameterize
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.attend import attend
-from tensor_engine.probes import linear_effective_positions, tested_use_noncancellation
+from tensor_engine.probes import tested_use_noncancellation
 from tensor_engine.tp.finite import finite_trace, rms
 
 BASE = {"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32}
 BASE_SEQ, BATCH = 16, 4
 ASSUME = Assumptions(activation_alignment="independent", value_independence="1/2")
+
+
+def linear_positions(values, signals):
+    """Reciprocal mean squared cosine between input rows and their summed-gradient rows."""
+    x, g = values.detach().double(), signals.detach().double()
+    gradient = g.T @ x
+    denominator = x.square().sum(-1)[:, None] * gradient.square().sum(-1)[None, :]
+    numerator = (x @ gradient.T).square()
+    coherence = (numerator / denominator.masked_fill(denominator == 0, 1)).masked_fill(denominator == 0, 0)
+    return coherence.mean().reciprocal()
 
 
 def stats(seq, seed, steps, lr, distinct, width=1):
@@ -63,7 +73,7 @@ def stats(seq, seed, steps, lr, distinct, width=1):
         out[key + " / own"] = out[key] / out["own W_v"]
     for name, x, update in (("W_v", a, d_v.flatten(0, 1)), ("W_o", merge, d_o)):
         x = x.reshape(-1, x.shape[-1])
-        p_eff = linear_effective_positions([[(x, grads[(name, 0)].reshape(len(x), -1))]]).forward.item()
+        p_eff = linear_positions(x, grads[(name, 0)].reshape(len(x), -1)).item()
         out[f"P_eff {name}"] = p_eff
         out[f"tested {name}"] = tested_use_noncancellation(update, x, p_eff).item()
     return out

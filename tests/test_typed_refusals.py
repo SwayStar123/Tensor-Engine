@@ -432,12 +432,6 @@ def test_a_tangent_step_with_a_zero_vector_on_a_per_row_sphere_is_an_unsupported
         optimizer.step()
 
 
-def test_a_linear_probe_of_a_zero_gradient_is_an_unsupported_measurement():
-    from tensor_engine.probes import linear_effective_positions
-    with pytest.raises(UnsupportedMeasurementError, match="linear probe has zero gradient diagonal energy"):
-        linear_effective_positions([[(torch.zeros(3, 4), torch.randn(3, 5))]])
-
-
 def test_a_seeded_factor_used_twice_is_refused_and_an_unused_name_is_bad_input():
     from tensor_engine.seeded import pair_path
     from tests.test_seeded import _twice_used_pair

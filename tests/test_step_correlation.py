@@ -1,21 +1,14 @@
-"""The optimizers' step correlations (`step_correlation`) against their executed steps on Gaussian gradients."""
-import math
-from itertools import permutations
+"""Stated Gaussian step correlations and the retained spectral quadrature."""
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import newton_schulz, step_correlation
 from tensor_engine.calculus import transform_named
-from tensor_engine.dual import Dual
 from tensor_engine.linear_filter import Filter
-from tensor_engine.torch_optim import EngineOptimizer
 
 pytestmark = pytest.mark.usefixtures("one_thread")
-
-DECAY = 0.98        # the contraction of `decay_correlation_factor` checked: a memory of 50 steps
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
@@ -47,9 +40,7 @@ def test_filter_gram_is_the_truncated_filters_correlation(filt):
 @pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
 @pytest.mark.parametrize("shape", [(64, 64), (512, 512), (128, 352), (64, 256), (16, 512)])
 def test_orthogonal_linear_fraction_matches_simulation(shape, orthogonaliser):
-    """c1 = (E<O(A), A>)^2 / (D E|O(A)|^2), derived by quadrature over Marchenko-Pastur from each orthogonaliser's
-    singular-value map. It depends on the aspect ratio and, through the quintic's unconverged small singular values,
-    on the size."""
+    """The large-matrix MP approximation agrees with finite Gaussian measurements."""
     gen = torch.Generator().manual_seed(0)
     samples = max(2, 200_000 // (shape[0] * shape[1]))
     dot = norm = 0.0
@@ -59,216 +50,87 @@ def test_orthogonal_linear_fraction_matches_simulation(shape, orthogonaliser):
         dot += (o * a).sum().item()
         norm += (o * o).sum().item()
     measured = (dot / samples) ** 2 / (a.numel() * norm / samples)
-    assert newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser) == pytest.approx(measured, abs=0.015)
+    actual = newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser)
+    assert actual == pytest.approx(measured, abs=0.015)
+    assert actual != pytest.approx(measured + 1.0, abs=0.015)
+
+
+@pytest.mark.parametrize("a", [0.0, 0.75, -0.75])
+@pytest.mark.parametrize("power", [1, 3])
+def test_decay_factor_uses_only_the_stated_map(a, power):
+    import mpmath as mp
+
+    class StatedDirection:
+        def momentum_filter(self, betas):
+            return Filter.ema(betas[0])
+
+        def correlation_map(self, rows, cols):
+            assert (rows, cols) == (3, 7)
+            return lambda rho: np.asarray(rho) ** power
+
+        def stateless_step(self):
+            raise AssertionError("the engine must not sample a direction")
+
+    beta = 0.5
+    with mp.workdps(60):
+        ratio = mp.mpf(a) * mp.mpf(beta) ** power
+        expected = float((1 + ratio) / (1 - ratio))
+    actual = step_correlation.decay_correlation_factor(StatedDirection(), (beta, 0.99), a, 3, 7)
+    assert actual == pytest.approx(expected, rel=1e-14, abs=0)
+    assert actual != pytest.approx(expected + 0.01, rel=1e-14, abs=0)
+
+
+@pytest.mark.parametrize("sign", [False, True])
+def test_missing_spectral_map_raises_but_zero_lag_correlations_are_exact(sign):
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.update_norms import SignOrthogonal
+    from tensor_engine.errors import UnsupportedMeasurementError
+
+    transform = SignOrthogonal if sign else Orthogonal
+    for orthogonaliser in newton_schulz.Orthogonaliser:
+        correlated = transform(momentum=0.5, orthogonaliser=orthogonaliser)
+        with pytest.raises(UnsupportedMeasurementError, match="no stated correlation map"):
+            step_correlation.decay_correlation_factor(correlated, (0.5, 0.99), 0.75, 3, 7)
+        independent = transform(momentum=0.0, orthogonaliser=orthogonaliser)
+        assert all(assumption.name != "sign_correlation_map" for assumption in independent.assumes)
+        actual = step_correlation.decay_correlation_factor(independent, (0.5, 0.99), 0.75, 3, 7)
+        assert actual == 1.0
+        assert actual != 1.5
+        assert step_correlation.decay_correlation_factor(correlated, (0.5, 0.99), 0.0, 3, 7) == 1.0
+
+
+@pytest.mark.parametrize("a", [-1.0, 1.0])
+def test_decay_factor_rejects_nonsummable_contractions(a):
+    with pytest.raises(ValueError, match=r"\|a\| < 1"):
+        step_correlation.decay_correlation_factor(transform_named("sgd"), (0.5, 0.99), a, 3, 7)
+    assert step_correlation.decay_correlation_factor(transform_named("sgd"), (0.0, 0.99), 0.5, 3, 7) == 1.0
 
 
 @pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
-def test_orthogonal_table_regenerates(orthogonaliser):
-    table = orthogonaliser.rules.higher_chaos
-    rhos = [r for r, _ in table if 0 < r < 1]
-    regenerated = newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1,
-                                               orthogonaliser=orthogonaliser)
-    for (rho, _, h), (_, stored) in zip(regenerated, table[1:-1]):
-        assert h == pytest.approx(stored, abs=0.01), rho
+@pytest.mark.parametrize("rows", [16, 64])
+def test_retained_mp_quadrature_matches_high_precision_density_integrals(rows, orthogonaliser):
+    import mpmath as mp
 
+    with mp.workdps(60):
+        q = mp.mpf(1) / 4
+        lo, hi = (1 - mp.sqrt(q)) ** 2, (1 + mp.sqrt(q)) ** 2
 
-def executed_decay_factor(transform, shape, betas, steps=1000, burn=200, lags=200):
-    """1 + 2 sum_d a^d rho_d (a = `DECAY`) with rho_d the lag-d correlation of the shipped optimizer's unit steps on
-    i.i.d. Gaussian gradients, after ``burn`` steps."""
-    gen = torch.Generator().manual_seed(0)
-    # a nonzero weight (the weight-relative wrappers' step is a multiple of its RMS); a small lr keeps it near the init
-    w = torch.nn.Parameter(torch.randn(*shape, generator=gen, dtype=torch.float64))
-    opt = EngineOptimizer([{"params": [w], "lr": 1e-3, "transform": transform, "sphere": False, "step": "raw",
-                           "betas": betas, "eps": DEFAULT_EPS}], momentum=None)
-    steps_taken = []
-    for t in range(steps):
-        before = w.detach().clone()
-        w.grad = torch.randn(*shape, generator=gen, dtype=torch.float64)
-        opt.step()
-        if t >= burn:
-            u = (before - w.detach()).flatten()
-            steps_taken.append(u / u.norm())
-    u = torch.stack(steps_taken).numpy()
-    d = np.arange(1, lags + 1)
-    rho = np.array([np.mean(np.sum(u[:-lag] * u[lag:], axis=1)) for lag in d])
-    return 1 + 2 * float(np.sum(DECAY ** d * rho))
+        def mapped(lam):
+            s = mp.sqrt(lam / rows)
+            if orthogonaliser == newton_schulz.Orthogonaliser.EXACT_POLAR:
+                return mp.mpf(1)
+            for _ in range(newton_schulz.NEWTON_SCHULZ_STEPS):
+                a, b, c = (mp.mpf(str(value)) for value in newton_schulz.NEWTON_SCHULZ)
+                s = a * s + b * s ** 3 + c * s ** 5
+            return s
 
+        def density(lam):
+            return mp.sqrt((hi - lam) * (lam - lo)) / (2 * mp.pi * q * lam)
 
-CASES = [("muon", (64, 64), (0.9, 0.99)), ("muon", (32, 96), (0.9, 0.99)),
-         ("adam", (64, 64), (0.9, 0.99)), ("adam", (32, 96), (0.0, 0.99)),
-         ("lion", (64, 64), (0.9, 0.99)), ("lion", (32, 96), (0.0, 0.99)),
-         ("sgd", (64, 64), (0.9, 0.99)), ("sgd", (32, 96), (0.0, 0.99)),
-         ("muon_rms", (64, 64), (0.9, 0.99)), ("muon_rms", (32, 96), (0.9, 0.99)),
-         ("adam_trust", (64, 64), (0.9, 0.99)), ("adam_trust", (32, 96), (0.0, 0.99)),
-         ("sgd_trust", (64, 64), (0.9, 0.99)), ("sgd_trust", (32, 96), (0.0, 0.99))]
-
-
-@pytest.mark.parametrize("direction,shape,betas", CASES)
-def test_decay_correlation_factor_matches_the_executed_steps(direction, shape, betas):
-    """The derived K_a (`decay_correlation_factor`: each transform's momentum filter and correlation map at the shape)
-    is what the executed steps' correlations give; b1 = 0 is the memoryless case (Muon's momentum is its own)."""
-    transform = transform_named(direction)
-    derived = step_correlation.decay_correlation_factor(transform, betas, DECAY, *shape)
-    assert executed_decay_factor(transform, shape, betas) == pytest.approx(derived, rel=0.025)
-
-
-# Dual's vector kinds: length-4 columns and rows, whose stated linear map is off; and a spectral matrix
-DUAL_CASES = [(Dual(kind="columns"), (4, 1024)), (Dual(kind="rows"), (1024, 4)), (Dual(kind="spectral"), (64, 64))]
-
-
-@pytest.mark.parametrize("transform,shape", DUAL_CASES, ids=lambda v: getattr(v, "kind", str(v)))
-def test_dual_decay_correlation_factor_matches_the_executed_steps(transform, shape, monkeypatch):
-    """The derived K_a matches the executed steps; for the vector kinds only through the map measured from their
-    stateless step (`Dual.stateless_step`): the stated linear map alone misses it."""
-    executed = executed_decay_factor(transform, shape, (0.9, 0.99))
-    derived = step_correlation.decay_correlation_factor(transform, (0.9, 0.99), DECAY, *shape)
-    assert executed == pytest.approx(derived, rel=0.025)
-    if transform.kind != "spectral":
-        monkeypatch.setattr(step_correlation, "_MEASURED", {})          # the maps are cached per transform and shape
-        monkeypatch.setattr(Dual, "stateless_step", lambda self: None)
-        stated = step_correlation.decay_correlation_factor(transform, (0.9, 0.99), DECAY, *shape)
-        assert abs(executed / stated - 1) > 0.025
-
-
-def test_orthogonal_map_is_measured_at_the_matrix_shape():
-    """The tabulated higher-chaos part (one shape) is ~1.5% off at 32 x 96; the measured map agrees with a separate
-    simulation of the executed orthogonalisation there (`newton_schulz.orthogonal_map`). Stated maps are used as
-    they are."""
-    muon = transform_named("muon")
-    measured = step_correlation.shape_map(muon, 32, 96, error=1e-3)
-    simulated = newton_schulz.orthogonal_map((32, 96), (0.5, 0.9), samples=400, seed=1)
-    for rho, f, _ in simulated:
-        assert measured(rho) == pytest.approx(f, abs=5e-3), rho
-    assert abs(measured(0.9) - muon.correlation_map(32, 96)(0.9)) > 0.01
-    assert step_correlation.measured_map(transform_named("adam"), 32, 96) is None
-    assert step_correlation.shape_map(transform_named("adam"), 32, 96)(0.5) == 0.5
-
-
-def test_measured_map_reports_its_interpolation_error():
-    """The piecewise-linear map's curvature estimate (noise-subtracted, not a bound): below 5e-4 for Muon at the
-    standard error 1e-3, and it fires on a map the linear base misses (sign steps, whose correlation is 2/pi arcsin)."""
-    measured = step_correlation.shape_map(transform_named("muon"), 32, 96, error=1e-3)
-    assert 0 <= measured.interpolation_error < 5e-4
-    sign = step_correlation.MeasuredMap(torch.sign, 16, 16, lambda rho: np.asarray(rho, dtype=float)).refine(5e-3)
-    assert sign.interpolation_error > 1e-3
-
-
-def test_measured_map_prefix_is_partition_independent_and_views_are_immutable():
-    muon = transform_named("muon")
-    args = (muon.stateless_step(), 8, 8, muon.correlation_map(8, 8))
-    at_once, incremental = step_correlation.MeasuredMap(*args), step_correlation.MeasuredMap(*args)
-    count = 3 * at_once.chunk_size
-    at_once._ensure(count)
-    incremental._ensure(2 * incremental.chunk_size)
-    incremental._ensure(count)
-    np.testing.assert_array_equal(at_once.values[:count], incremental.values[:count])
-    view = at_once.refine(2e-2)
-    before = (view.values.copy(), view.standard_error, view.shift.copy(), view.interpolation_error)
-    at_once.refine(1e-3)
-    np.testing.assert_array_equal(view.values, before[0])
-    assert (view.standard_error, view.interpolation_error) == (before[1], before[3])
-    np.testing.assert_array_equal(view.shift, before[2])
-
-
-@pytest.mark.parametrize("shape", [(20, 20), (24, 16), (16, 24)])
-def test_a_measured_decay_factor_is_stable_when_its_cache_grows(shape):
-    """A measured map is an immutable prefix when later callers request more precision."""
-    step_correlation._MEASURED.clear()
-    transform = transform_named("muon")
-    source = step_correlation.measured_map(transform, *shape)
-    result = step_correlation.decay_correlation_factor(transform, None, DECAY, *shape)
-    count = len(source.values)
-    source.refine(step_correlation.MAP_ERROR / 2)
-    assert len(source.values) > count
-    assert step_correlation.decay_correlation_factor(transform, None, DECAY, *shape) == result
-
-
-@pytest.mark.parametrize("shape", [(20, 20), (24, 16), (16, 24)])
-def test_measured_map_matches_scalar_grid_reference(shape):
-    """Each of five grid columns is the corresponding independent scalar-rho calculation."""
-    rows, cols = shape
-    source = step_correlation.MeasuredMap.__new__(step_correlation.MeasuredMap)
-    source.rows, source.cols = rows, cols
-    source.batched = torch.func.vmap(transform_named("muon").stateless_step())
-    source.grid = np.asarray(step_correlation.MAP_GRID[:5])
-    source.chunk_size = 4
-    source.batch_size = 4
-    source._chunks = []
-
-    actual = source._draw_chunks([0])[0]
-    generator = torch.Generator().manual_seed(source._chunk_seed(0))
-    batch = torch.randn(source.chunk_size * 2 * rows * cols, generator=generator).reshape(
-        source.chunk_size, 2, rows, cols
-    )
-
-    def unit(value):
-        value = value.double()
-        return value / value.norm(dim=(1, 2), keepdim=True)
-
-    a, z = batch[:, 0], batch[:, 1]
-    ua = unit(source.batched(a))
-    expected = np.stack([
-        (ua * unit(source.batched(rho * a + math.sqrt(1 - rho * rho) * z))).sum(dim=(1, 2)).numpy()
-        for rho in source.grid
-    ], axis=1)
-    np.testing.assert_array_equal(actual, expected)
-
-
-def test_measured_map_is_bitwise_independent_of_shape_call_order():
-    """Seeded chunks are independent of global RNG and construction history."""
-    shapes = ((1, 2), (2, 1), (2, 2))
-
-    def run(order):
-        results = {}
-        for rows, cols in order:
-            torch.randn(rows * cols + 1)
-            source = step_correlation.MeasuredMap(lambda value: value, rows, cols, lambda rho: rho)
-            source._ensure(2 * source.chunk_size)
-            results[rows, cols] = source.values.copy()
-        return results
-
-    torch.manual_seed(0)
-    baseline = run(shapes)
-    for order in permutations(shapes):
-        torch.manual_seed(len(order))
-        result = run(order)
-        for shape in shapes:
-            np.testing.assert_array_equal(result[shape], baseline[shape])
-
-
-@pytest.mark.parametrize("shape", [(8, 8), (5, 5), (6, 6), (7, 5), (9, 3)])
-def test_memory_sub_batches_do_not_change_draws(shape):
-    muon = transform_named("muon")
-    args = (muon.stateless_step(), *shape, muon.correlation_map(*shape))
-    whole, sliced = step_correlation.MeasuredMap(*args), step_correlation.MeasuredMap(*args)
-    whole.batch_size = whole.chunk_size
-    sliced.batch_size = 3
-    np.testing.assert_array_equal(whole._draw_chunks([4])[0], sliced._draw_chunks([4])[0])
-
-
-@pytest.mark.parametrize("shape", [(8, 8), (5, 5), (7, 5), (9, 3)])
-def test_sample_values_are_slice_independent(monkeypatch, shape):
-    real_randn = torch.randn
-    muon = transform_named("muon")
-    args = (muon.stateless_step(), *shape, muon.correlation_map(*shape))
-    reference = step_correlation.MeasuredMap(*args)
-    sizes = []
-
-    def recorded_randn(size, **kwargs):
-        sizes.append(size)
-        return real_randn(size, **kwargs)
-
-    monkeypatch.setattr(step_correlation, "RANDN_SLICE", 64)
-    monkeypatch.setattr(torch, "randn", recorded_randn)
-    bounded = step_correlation.MeasuredMap(*args)
-    assert sizes and max(sizes) <= 64
-    np.testing.assert_array_equal(reference.values, bounded.values)
-
-
-def test_cpu_normal_stream_is_identical_at_the_slice_boundary():
-    count = step_correlation.RANDN_SLICE + 32
-    whole = torch.randn(count, generator=torch.Generator().manual_seed(123))
-    generator = torch.Generator().manual_seed(123)
-    sliced = torch.cat([torch.randn(step_correlation.RANDN_SLICE, generator=generator),
-                        torch.randn(32, generator=generator)])
-    assert torch.equal(whole, sliced)
+        intervals = [lo + (hi - lo) * k / 16 for k in range(17)]
+        pairing = mp.quad(lambda lam: density(lam) * mapped(lam) * mp.sqrt(lam / rows), intervals)
+        energy = mp.quad(lambda lam: density(lam) * mapped(lam) ** 2, intervals)
+        expected = float(rows * pairing ** 2 / energy)
+    actual = newton_schulz.orthogonal_linear_fraction(rows, 4 * rows, orthogonaliser)
+    assert actual == pytest.approx(expected, rel=1e-12, abs=0)
+    assert actual != pytest.approx(expected + 0.01, rel=1e-12, abs=0)

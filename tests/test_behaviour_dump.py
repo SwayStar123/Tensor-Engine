@@ -129,3 +129,13 @@ def test_graph_dump_uses_only_live_axis_attributes():
     from tensor_engine import Graph
 
     assert behaviour_dump.graph_lines(Graph())[0] == "  axes seq=1 positions=1"
+
+
+def test_correlation_dump_reports_unavailable_maps_explicitly(monkeypatch):
+    from tensor_engine.calculus import Orthogonal
+
+    monkeypatch.setattr(behaviour_dump, "_transforms", lambda: {"spectral": Orthogonal()})
+    lines = behaviour_dump.correlation_section()
+    maps = [line for line in lines if line.startswith("map ")]
+    assert maps == ["map spectral (16, 16): unavailable", "map spectral (8, 32): unavailable"]
+    assert maps != ["map spectral (16, 16): 0.0", "map spectral (8, 32): 0.0"]

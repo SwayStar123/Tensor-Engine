@@ -36,7 +36,7 @@ _EXPORTS = {
     "frontend": ("trace", "Traced"),
     "errors": ("FrontendError",),
     "torch_optim": ("EngineOptimizer",),
-    "probes": ("linear_effective_positions", "optimizer_response_fraction"),
+    "probes": ("optimizer_response_fraction",),
     "linting": ("lint",),
     "findings": ("Finding",),
     "precision.lint": ("Precision",),

@@ -511,40 +511,6 @@ def test_batch_norm_native_reduction_matches_through_residual_stack():
     trace(ResidualNorms, lambda _: (torch.randn(2, 3, 4, 4),), (4, 8), {"x": "BCHW"})
 
 
-def test_probe_reports_effective_positions_without_fitting_an_exponent():
-    class RepeatedPositions(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    def example(model):
-        width = model.proj.in_features
-        row = torch.arange(1, width + 1, dtype=torch.float32)
-        return (row.repeat(1, width, 1),)
-
-    def loss(output):
-        return (output * torch.eye(output.shape[1], output.shape[2])[None]).sum()
-
-    traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
-    op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
-    assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0, 16.0))
-    assert op.attrs["positions"] == Mono()
-    assert "action_positions" not in op.attrs
-    assert "backward_action_positions" not in op.attrs
-    assert op.attrs["probed_effective_positions"].joint[0][0] != example(RepeatedPositions(4))[0].shape[1]
-    before = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
-    op.attrs["probed_effective_positions"] = ((1000.0, 0.01), (7.0, 19.0))
-    after = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
-    assert before == after
-    assert any("Finite-size joint-gradient covariance P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
-
-    assert before.lr == Mono.of(width=-1)
-
-
 # rank "auto" reads the traced base counts (`calculus.read_rank`): batch x seq = 2 x 3 at the base below a base width
 # of 8 reads the use count (exactly), above one of 4 reads "full"
 @pytest.mark.parametrize(("widths", "rank"), [((8, 16), ExactRank(Mono.of(batch=1, seq=1))), ((4, 8), "full")])
@@ -657,318 +623,6 @@ def test_traced_elementwise_parameter_owners_record_hard_uses():
         parameter_uses = uses + (Mono.of(width=1) if name == "blend" else Mono())
         assert op.attrs.get("uses") == parameter_uses, (name, op.attrs)
         assert param_geometry(traced.graph)[name].uses == parameter_uses
-
-
-def test_probe_handles_a_biased_linear_executed_output():
-    class Biased(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    traced = trace(Biased, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-                   probe_loss=lambda y: y.sum())
-    op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
-
-
-def test_probe_accepts_finite_non_power_law_diagnostics():
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    torch.manual_seed(7)
-    traced = trace(Projection, lambda m: (torch.randn(2, 5, m.proj.in_features),), (8, 16), {"x": "BTF"},
-                   probe_loss=lambda y: y.square().sum())
-    measured = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert all(math.isfinite(value) for action in measured.joint for value in action)
-
-
-@pytest.mark.parametrize("sign", [-1, 1])
-def test_probe_sums_shared_parameter_uses_before_measuring(sign):
-    class Shared(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x) + sign * self.proj(x)
-
-    traced = trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-                   probe_loss=lambda y: y.sum())
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    for first, second in zip(report.uses[0], report.uses[1]):
-        assert first == pytest.approx(second)
-    if sign < 0:
-        assert all(math.isinf(value) for action in report.joint for value in action)
-        assert all(value < 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((0.0, 0.0, 0.0))
-    else:
-        assert all(math.isfinite(value) for action in report.joint for value in action)
-        assert all(value > 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((12.0, 12.0, 12.0))
-    assert report.diagonal_gradient_energy == pytest.approx((192.0, 768.0, 3072.0))
-
-
-@pytest.mark.parametrize("case, expected", [("orthogonal", 1.0), ("coherent", 2.0), ("cancelling", 0.0)])
-def test_probe_reports_hand_computed_shared_gradient_coherence(case, expected):
-    class Shared(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, first, second):
-            sign = -1 if case == "cancelling" else 1
-            return self.proj(first) + sign * self.proj(second)
-
-    def example(model):
-        first = torch.zeros(1, 1, model.proj.in_features)
-        first[..., 0] = 1
-        second = first.clone()
-        if case == "orthogonal":
-            second.zero_()
-            second[..., 1] = 1
-        return first, second
-
-    traced = trace(Shared, example, (4, 8), {"first": "BTF", "second": "BTF"},
-                   probe_loss=lambda output: output.sum())
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
-    expected_energy = tuple(expected * value for value in report.diagonal_gradient_energy)
-    assert report.joint_gradient_energy == pytest.approx(expected_energy)
-
-
-@pytest.mark.parametrize("dtype", [torch.int32, torch.int64])
-@pytest.mark.parametrize("options, expected", [({}, 5 / 3), ({"padding_idx": 0}, 1.0),
-                                                 ({"scale_grad_by_freq": True}, 4 / 3)])
-def test_probe_lookup_options_match_autograd(dtype, options, expected):
-    class Lookup(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embedding = nn.Embedding(4, width, **options)
-
-        def forward(self, ids):
-            return self.embedding(ids)
-
-    ids = torch.tensor([[0, 1, 0]], dtype=dtype)
-    traced = trace(Lookup, lambda _model: (ids,), (4, 8), {"ids": "BT"},
-                   probe_loss=lambda output: output.sum())
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
-
-
-def test_probe_combines_tied_embedding_and_linear_head():
-    class Tied(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embedding = nn.Embedding(7, width)
-
-        def forward(self, tokens):
-            hidden = self.embedding(tokens)
-            return F.linear(hidden, self.embedding.weight)
-
-    traced = trace(Tied, lambda _m: (torch.tensor([[0, 1, 0], [2, 1, 3]]),), (4, 8), {"tokens": "BT"},
-                   probe_loss=lambda logits: logits.square().sum())
-    uses = [op for op in traced.graph.ops if op.kind == "linear"]
-    report = uses[0].attrs["probed_effective_positions"]
-    assert uses[1].attrs["probed_effective_positions"] == report
-    assert all(math.isfinite(value) for action in report.joint for value in action)
-    assert report.cross_use_gradient_energy[0] != pytest.approx(0.0)
-
-
-def test_probe_preserves_exact_tied_lookup_read_cancellation():
-    vocab = 7
-
-    class Tied(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embedding = nn.Embedding(vocab, width)
-            nn.init.ones_(self.embedding.weight)
-
-        def forward(self, tokens):
-            hidden = self.embedding(tokens)
-            return hidden, F.linear(hidden, self.embedding.weight)
-
-    tokens = torch.arange(vocab)[None]
-    traced = trace(Tied, lambda _m: (tokens,), (4, 8), {"tokens": "BT"},
-                   probe_loss=lambda output: output[1].sum() - 2 * vocab * output[0].sum())
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    measured_uses = [value for use in report.uses for state in use for value in state]
-    assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
-    assert all(math.isinf(value) for action in report.joint for value in action)
-    assert report.joint_gradient_energy == pytest.approx((0.0, 0.0, 0.0))
-    measured_energies = [value for state in report.use_gradient_energies for value in state]
-    assert measured_energies == pytest.approx(
-        [vocab ** 3 * 4, vocab ** 3 * 4, vocab ** 3 * 8, vocab ** 3 * 8, vocab ** 3 * 16, vocab ** 3 * 16]
-    )
-    assert report.cross_use_gradient_energy == pytest.approx(
-        (-2 * vocab ** 3 * 4, -2 * vocab ** 3 * 8, -2 * vocab ** 3 * 16)
-    )
-
-
-def test_probe_combines_a_reused_block_parameter():
-    class SharedBlock(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.block = nn.Linear(width, width, bias=False)
-            with torch.no_grad():
-                values = torch.arange(1, width**2 + 1, dtype=self.block.weight.dtype).reshape(width, width)
-                self.block.weight.copy_(values / width**2)
-
-        def forward(self, x):
-            return self.block(self.block(x))
-
-    def example(model):
-        width = model.block.in_features
-        return (torch.arange(1, 2 * 2 * width + 1, dtype=torch.float32).reshape(2, 2, width) / width,)
-
-    expected = []
-    for width in (2, 3, 4):     # the traced pair and its third build (`frontend._third_value`)
-        model = SharedBlock(width)
-        x = example(model)[0]
-        first = model.block(x)
-        first.retain_grad()
-        output = model.block(first)
-        output.square().sum().backward()
-        uses = ((x, first.grad), (first.detach(), 2 * output.detach()))
-        contributions = tuple(signal.reshape(-1, width).T @ value.reshape(-1, width) for value, signal in uses)
-        joint = contributions[0] + contributions[1]
-        torch.testing.assert_close(joint, model.block.weight.grad, rtol=0, atol=0)
-
-        coherences = []
-        per_use = []
-        for values, signals in uses:
-            flat_values = values.detach().double().reshape(-1, width)
-            flat_signals = signals.detach().double().reshape(-1, width)
-            forward = (flat_values @ joint.double().T / width).square()
-            forward /= flat_values.square().mean(1)[:, None] * joint.double().square().mean(1)[None, :]
-            backward = (flat_signals @ joint.double() / width).square()
-            backward /= flat_signals.square().mean(1)[:, None] * joint.double().T.square().mean(1)[None, :]
-            coherences.append((forward, backward))
-
-            own = flat_signals.T @ flat_values
-            own_forward = (flat_values @ own.T / width).square()
-            own_forward /= flat_values.square().mean(1)[:, None] * own.square().mean(1)[None, :]
-            own_backward = (flat_signals @ own / width).square()
-            own_backward /= flat_signals.square().mean(1)[:, None] * own.T.square().mean(1)[None, :]
-            per_use.append((1 / own_forward.mean().item(), 1 / own_backward.mean().item()))
-
-        expected.append({
-            "joint": (
-                1 / torch.cat([value[0].reshape(-1) for value in coherences]).mean().item(),
-                1 / torch.cat([value[1].reshape(-1) for value in coherences]).mean().item(),
-            ),
-            "uses": tuple(per_use),
-            "joint_gradient_energy": joint.double().square().sum().item(),
-            "use_gradient_energies": tuple(value.double().square().sum().item() for value in contributions),
-            "cross_use_gradient_energy": (
-                joint.double().square().sum() - sum(value.double().square().sum() for value in contributions)
-            ).item(),
-        })
-
-    traced = trace(SharedBlock, example, (2, 3), {"x": "BTF"},
-                   probe_loss=lambda y: y.square().sum())
-    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.joint[0] == pytest.approx(tuple(value["joint"][0] for value in expected))
-    assert report.joint[1] == pytest.approx(tuple(value["joint"][1] for value in expected))
-    for use_index in range(2):
-        for orientation in range(2):
-            assert tuple(state[orientation] for state in report.uses[use_index]) == pytest.approx(
-                tuple(value["uses"][use_index][orientation] for value in expected)
-            )
-    assert report.joint_gradient_energy == pytest.approx(
-        tuple(value["joint_gradient_energy"] for value in expected)
-    )
-    for use_index in range(2):
-        assert tuple(state[use_index] for state in report.use_gradient_energies) == pytest.approx(
-            tuple(value["use_gradient_energies"][use_index] for value in expected)
-        )
-    assert report.cross_use_gradient_energy == pytest.approx(
-        tuple(value["cross_use_gradient_energy"] for value in expected)
-    )
-
-
-def test_probe_checks_joint_gradient_against_autograd(monkeypatch):
-    import tensor_engine.probes as probes
-
-    original = probes.linear_effective_positions
-
-    def corrupt(states):
-        first, second = states[0]
-        values, signals = first
-        return original([[(values, 2 * signals), second]])
-
-    monkeypatch.setattr(probes, "linear_effective_positions", corrupt)
-
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x) + self.proj(x)
-
-    with pytest.raises(FrontendError, match=r"proj\.weight.*joint use gradient differs from autograd"):
-        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-              probe_loss=lambda y: 1e-7 * y.sum())
-
-
-def test_probe_rejects_nonfinite_derived_diagnostic(monkeypatch):
-    import tensor_engine.probes as probes
-
-    original = probes.linear_effective_positions
-
-    def corrupt(states):
-        return replace(original(states), cross_use=torch.tensor(torch.inf))
-
-    monkeypatch.setattr(probes, "linear_effective_positions", corrupt)
-
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    with pytest.raises(FrontendError, match=r"proj\.weight.*derived gradient diagnostic is non-finite"):
-        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
-              probe_loss=lambda y: y.sum())
-
-
-def test_probe_rejects_large_finite_values_that_overflow_a_reduction():
-    class Projection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(width, width, bias=False, dtype=torch.float64)
-            nn.init.zeros_(self.proj.weight)
-
-        def forward(self, x):
-            return self.proj(x)
-
-    with pytest.raises(FrontendError, match=r"proj\.weight.*diagonal gradient energy is non-finite"):
-        trace(Projection, lambda m: (torch.full((1, 1, m.proj.in_features), 1e308, dtype=torch.float64),),
-              (1, 2), {"x": "BTF"}, probe_loss=lambda y: y.sum())
-
-
-def test_probe_rejects_a_nondense_layout_with_the_missing_rule():
-    class Convolution(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.conv = nn.Conv2d(width, width, 3)
-
-        def forward(self, x):
-            return self.conv(x)
-
-    with pytest.raises(FrontendError, match=r"conv.*weight.*missing joint-gradient rule.*non-dense"):
-        trace(Convolution, lambda m: (torch.ones(2, m.conv.in_channels, 5, 5),), (4, 8), {"x": "BCSS"},
-              probe_loss=lambda y: y.sum())
 
 
 def test_backward_action_positions_changes_the_transposed_derivation():
@@ -9867,3 +9521,24 @@ def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(ba
     undeclared.base_uses.clear()
     assert (parameterize(derive_for(graph, HYPERP), HYPERP)["hidden.weight"].lr
             == parameterize(derive_for(undeclared, given), given)["hidden.weight"].lr)
+
+
+def test_trace_declares_positions_without_loss_diagnostics():
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    traced = trace(Projection, lambda model: (torch.ones(2, 3, model.proj.in_features),),
+                   (4, 8), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["positions"] == Mono()
+    assert op.attrs["positions"] != Mono.of(width=1)
+    assert "probed_effective_positions" not in op.attrs
+    assert all(stated.name != "probed effective positions" for stated in traced.graph.stated)
+    with pytest.raises(TypeError, match="probe_loss"):
+        trace(Projection, lambda model: (torch.ones(2, 3, model.proj.in_features),),
+              (4, 8), {"x": "BTF"}, probe_loss=lambda output: output.sum())

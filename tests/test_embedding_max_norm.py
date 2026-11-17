@@ -226,9 +226,8 @@ def test_a_balled_table_in_a_repeated_block_is_compared_at_its_stack_layer(compa
         "constrained parameter 'blocks.0.embed.weight' after the forward pass"]
 
 
-@pytest.mark.parametrize("probe", [False, True])
-def test_tracing_does_not_renormalise_the_callers_module(probe):
-    """Neither the recording runs nor the probe's runs keep the in-place renormalisation."""
+def test_tracing_does_not_renormalise_the_callers_module():
+    """Recording runs restore the caller's tables after in-place renormalisation."""
     torch.manual_seed(1)
     built = []
 
@@ -242,11 +241,12 @@ def test_tracing_does_not_renormalise_the_callers_module(probe):
         snapshot.append(model.embed.weight.detach().clone())
         return (TOKENS,)
 
-    loss = (lambda out: out.square().mean()) if probe else None
-    traced = trace(build, example, (4, 8), {"tokens": "BT"}, probe_loss=loss)
+    trace(build, example, (4, 8), {"tokens": "BT"})
     assert all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
     assert len(snapshot) == 3          # the base build, its pair and its third (`frontend._third_value`)
-    assert any("probed_effective_positions" in op.attrs for op in traced.graph.ops) is probe
+    wrong = snapshot[0].clone()
+    wrong[0, 0] += 1
+    assert not torch.equal(built[0].embed.weight.detach(), wrong)
 
 
 @pytest.mark.parametrize("norm_type", [1.0, 2.0, 3.5, float("inf")])

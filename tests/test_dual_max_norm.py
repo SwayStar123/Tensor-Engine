@@ -476,21 +476,26 @@ def test_the_max_norm_step_is_degree_zero_and_degree_one_below_its_damping(rows,
     assert 0 < max(norm_value(use, 0, small) for use in norm.uses) < 1e-4
 
 
-def test_the_correlation_map_is_the_governing_use_s_and_raises_only_for_the_admm_solve():
-    """The rescaled step has its governing use's correlations (a positive rescale), so its map is that use's, and it
-    vmaps (`step_correlation.shape_map` samples it); `solve` raises where it solves instead of returning a wrong
-    map."""
-    spectral = Dual(kind="spectral", flipped=True)
+def test_spectral_correlation_requires_a_derived_law_and_convex_solve_still_raises():
     for rows in (4, 16):
-        assert _tied().correlation_map(rows, 64)(0.5) == spectral.correlation_map(rows, 64)(0.5)
+        for transform in (_tied(), Dual(kind="spectral", flipped=True)):
+            with pytest.raises(UnsupportedMeasurementError, match="no stated correlation map"):
+                transform.correlation_map(rows, 64)
     with pytest.raises(DerivationError, match="convex solve"):
         _tied(solve=True).correlation_map(4, 64)
-    assert _tied(solve=True).correlation_map(16, 64)(0.5) == spectral.correlation_map(16, 64)(0.5)
+    with pytest.raises(UnsupportedMeasurementError, match="no stated correlation map"):
+        _tied(solve=True).correlation_map(16, 64)
+    assert Dual(kind="sign").correlation_map(4, 64)(1.0) == 1.0
+
+
+def test_tied_stateless_direction_vmaps_exactly():
     torch.manual_seed(2)
     for rows in (4, 16):
         batch = torch.randn(3, rows, 64)
-        torch.testing.assert_close(torch.func.vmap(_tied().stateless_step())(batch),
-                                   torch.stack([_tied().direction(u) for u in batch]))
+        actual = torch.func.vmap(_tied().stateless_step())(batch)
+        expected = torch.stack([_tied().direction(u) for u in batch])
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        assert not torch.equal(actual, expected.roll(1, 0))
 
 
 def _loss(model, tokens, targets):

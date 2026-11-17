@@ -403,15 +403,6 @@ def test_executed_balanced_momentum_is_its_stated_filter():
     assert out == pytest.approx(list(filt(np.arange(6))))
 
 
-def test_balanced_correlation_map_is_nearly_linear():
-    """On Gaussian noise the balancing is a near-scalar normalisation: the stated (linear) map is within ~1e-2 of the
-    executed one, measured from its stateless step (`step_correlation.measured_map`)."""
-    from tensor_engine.step_correlation import measured_map
-    f = measured_map(Balanced(), 32, 48).refine(3e-3)
-    for rho in (0.3, 0.6, 0.9):
-        assert abs(f(rho) - rho) < 0.02
-
-
 def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
     """nn.Embedding stores (vocab, d): the engine's (d, vocab) side "out" becomes "in" on the stored rows, so every
     token row has unit RMS, as DeepSeek-V4.1-Flash normalises it."""

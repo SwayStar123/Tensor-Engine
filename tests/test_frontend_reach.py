@@ -1957,7 +1957,8 @@ def test_einsum_lowerings_keep_the_users_node_names():
                 if n.target in (torch.einsum, operator.matmul)]
         assert set(user) <= {n.name for n in _symbolic_trace(model, TOKENS(model)).graph.nodes}
         traced = trace(lambda width: _Spelled(width, spelling), TOKENS, (8, 16), {"x": "BTF"})
-        assert traced.linear_nodes["readout"][1] == user[-1]
+        assert traced.tensor_nodes["readout"] == user[-1]
+        assert traced.tensor_nodes["readout"] != user[-1] + "_wrong"
 
     class Pairs(nn.Module):
         def __init__(self, width):

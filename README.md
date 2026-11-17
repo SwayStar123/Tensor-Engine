@@ -354,7 +354,7 @@ nonzero decay (its radius replaces it).
 
 ### Structural probes
 
-`tensor_engine.probes` measures the structural inputs the theory takes as assumptions (gradient noise scale, `P_eff`,
+`tensor_engine.probes` provides standalone diagnostics for stated assumptions (gradient noise scale, covariance `P_eff`,
 position correlation, attention `K_eff`, Muon rank, SOAP spectral decay) from ordinary forward/backward passes,
 like shapes and never fitted to losses. See [`docs/probes.md`](docs/probes.md).
 
