@@ -20,7 +20,7 @@ from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
-from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
+from tensor_engine.lp import SearchCertificate, SearchNode, search_check, verify as verify_certificate
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
                                             readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
@@ -1418,7 +1418,6 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
 def test_a_search_leaf_lists_its_pins_in_the_order_lean_checks(infeasible):
     """`lp.search_check` (Lean's `Solver.searchCheck`) reads a leaf's pins sorted; pinned in another order (b before a),
     a feasible or an infeasible leaf's certificate must still pass it."""
-    from tensor_engine.lp import search_check
     a, b, c = (Var("sigma", name) for name in "abc")
     w = Affine(Mono.of(width=1))
     rows = [(Affine.var(c) + w, "c <= -1")] + [(w - Affine.var(c), "c >= 1")] * infeasible
@@ -1751,3 +1750,47 @@ def test_desiderata_that_bind_only_together_are_stated_on_each():
     points = {(): {**mixed, x: F(1), x2: F(1)}, (degenerate, split): {**mixed, x: F(1)}, (lazy, split): mixed}
     assert solve._bound_by(mixed, (lazy, degenerate, split), lambda kept: points[kept]) == {
         "non_lazy": frozenset({x, x2}), "nondegenerate": frozenset({x2})}
+
+
+def _searched(rows, variables, order, pinned, pending):
+    """The case split's result (or failure type), its node count and its certified search tree."""
+    nodes = [0]
+    split = desiderata_module.split
+
+    def counted(*args):
+        nodes[0] += 1
+        return split(*args)
+
+    with mock.patch.object(desiderata_module, "split", counted), solve._certifying():
+        try:
+            result = solve._solve_axis(rows, variables, order, "width", pinned, pending)
+        except (solve.Infeasible, solve.Unbounded) as error:
+            return type(error), nodes[0], None
+        search = solve._certify_branches(*solve._branch_requests.get()[0])
+    return result, nodes[0], search
+
+
+def test_bounding_the_case_split_returns_the_exhaustive_searchs_maximum():
+    """Random disjunctive LPs: pruning pieces whose relaxation is no better than the incumbent returns exactly the
+    exhaustive search's point (non-objective coordinates included), with a certificate both checkers accept."""
+    rng = np.random.default_rng(0)
+    variables = [Var("sigma", f"x{i}") for i in range(4)]
+    pruned = 0
+    for _ in range(40):
+        box = [_row({v: s}, 3) for v in variables for s in (1, -1)]
+        rows = box + [_row({v: int(c) for v, c in zip(variables, rng.integers(-2, 3, 4)) if c}, int(rng.integers(-1, 4)))
+                      for _ in range(3)]
+        pending = tuple(solve.Desideratum("non_lazy", tuple(
+            _alt({v: int(c) for v, c in zip(variables, rng.integers(-2, 3, 4)) if c}, int(rng.integers(-4, 3)))
+            for _ in range(2)), f"d{k}") for k in range(4))
+        order = variables[:int(rng.integers(1, 4))]
+        pinned = {variables[3]: F(int(rng.integers(-1, 2)))} if rng.random() < 0.3 else {}
+        bounded, nodes, search = _searched(rows, variables, order, pinned, pending)
+        with mock.patch.object(desiderata_module, "dominated", lambda *args: False), \
+                mock.patch.object(solve, "_dominated", lambda *args: False):
+            exhaustive, every, _ = _searched(rows, variables, order, pinned, pending)
+        assert bounded == exhaustive and nodes <= every
+        if search is not None:
+            assert verify_certificate(search) == [] and search_check(search)
+        pruned += nodes < every
+    assert pruned
