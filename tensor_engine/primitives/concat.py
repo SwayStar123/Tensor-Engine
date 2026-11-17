@@ -324,7 +324,7 @@ class Concat(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         if op.attrs.get("along") != "positions":
             return super().first_step(op, xs, y, sc)
-        if any(pairwise_contractions(t) for t in op.inputs):
+        if sum(bool(pairwise_contractions(t)) and x.rms > 0 for t, x in zip(op.inputs, xs)) > 1:
             raise UnsupportedFirstStepError(self.kind, op, "score blocks joined along the keys need their joint law: "
                                                            "their uses share every query")
         from ..step_constants import StepRule, restrict_gradient

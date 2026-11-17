@@ -572,17 +572,25 @@ class GraphModel(torch.nn.Module):
 
 
 def _key_sources(graph: Graph) -> set[str]:
-    """The graph inputs an attention's key count reads (`graph.count_value`): sources of their own extent, the others
-    being the sequence."""
+    """The graph inputs on a key axis of their own extent: those an op's key count reads (`graph.count_value`) and those
+    its key-side operands (all but the first) are computed from; the others are the sequence."""
     names = set()
-
-    def leaf(expr):
-        if isinstance(expr, tuple):
-            names.add(expr[1])
-        return 1
     for op in graph.ops:
+        read = set()
         if op.attrs.get("position_count") is not None:
-            count_value(op.attrs["position_count"], leaf)
+            count_value(op.attrs["position_count"], lambda expr: read.add(expr[1]) or 1 if isinstance(expr, tuple) else 1)
+        if not read:
+            continue
+        names |= read
+        pending, seen = list(op.inputs[1:]), set()
+        while pending:
+            t = pending.pop()
+            if id(t) not in seen:
+                seen.add(id(t))
+                if t.producer is None:
+                    names.add(t.name)
+                else:
+                    pending.extend(t.producer.inputs)
     return names
 
 
