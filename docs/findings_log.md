@@ -14,7 +14,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   n ≈ rank(h), 16 feats here). Master's case folded it into a hand-set offset of 1 (W_z +1.29): it exists there.
 - The case now derives the deviation for every parameter reaching the loss only through a pool's logits, measured
   over a span of 16 (the default span sees the maps at +0.24). Gate excess 0.15 / 0.13 (adam / muon), so
-  `calibrate` re-selects the band 0.16 (it selected 0.32 with the pool's 0.31; 0.23 was stored).
+  `calibrate` selects 0.16 (0.32 with the pool's 0.31; 0.23 is stored). At 0.16 the held-out rate fails its
+  ceiling (2 of 23 runs, upper 0.28) and a planted finite-size bias stays unresolved, so the band stays 0.23 and
+  `test_the_band_is_the_one_calibration_selects` stays red as on the base: one run sets the 25th of 26 excesses.
 - Break-it: W_z ms × B·T is constant over B·T 256–4096 (noise); local slopes +0.45 to +0.50 to r = 128; under a
   mean-building loss after 20 Adam steps every weight is flat (the engine's 0). The path selection is not the whole
   set: a bias after the pool reads +0.51, and with random logits W_in / W_v / W_out grow (todo).

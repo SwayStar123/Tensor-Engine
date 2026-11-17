@@ -165,7 +165,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
   part and P_eff) and gate every case by it.
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81) and fuzzer calibration (band re-measured 0.16 on 2026-11-17).
+  and V4 open in task 81) and fuzzer calibration (band 0.23 not reproduced: `calibrate` selects 0.32 on the O7 base, 0.16 with the pool fix, where the held-out rate fails its ceiling, 2 of 23 runs, upper 0.28; findings 2026-11-17).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta
