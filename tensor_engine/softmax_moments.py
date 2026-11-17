@@ -18,7 +18,7 @@ for f analytic on |Im| < b with int |f(x + iy)| dx <= M there):
   integrand prod q^l c^e <= 1), with d' = (1 + d) / (1 - d - T) - 1: relative, uniform in sigma and n.
 * Outer: the inner-discretised integrand is a positive combination of e^{mu - e^u Z(w)}, so its modulus on |Im u| <= `BETA`
   is <= cos(BETA)^-m times itself shifted: relative error 2 cos(BETA)^-m / (e^{2 pi BETA / h} - 1). Every Z(w) lies in
-  [n e^{-sigma REACH} + C + B, n e^{sigma REACH} + C + B], and t^m e^{l.s} e^{-tZ} <= (tZ)^m e^{-tZ} (C >= 1 when e > 0),
+  [n e^{-R} + C + B, n e^{R} + C + B] (R the largest node score), and t^m e^{l.s} e^{-tZ} <= (tZ)^m e^{-tZ} (C >= 1 when e > 0),
   so the nodes cut on either side sum to at most a regularised incomplete gamma function (`TAIL` each).
 * Rounding: every term's relative rounding error is bounded from its arguments' sizes (float64, elementary functions
   accurate to 1 ulp: not checked), sums add (16 + log2 terms) eps.
@@ -145,10 +145,9 @@ def _factors(inner: _Inner, u: np.ndarray, degree: int, hat: bool = False) -> di
     return out
 
 
-def _span(n: int, flat: float, sigma: float, m: int) -> tuple[int, int, float]:
-    """(first, last outer node index, the cut nodes' bound) for degree-m moments of rows of n Gaussian keys and
-    constant mass ``flat`` = C + B: Z in [n e^{-sigma REACH} + flat, n e^{sigma REACH} + flat]."""
-    reach = sigma * REACH
+def _span(n: int, flat: float, reach: float, m: int) -> tuple[int, int, float]:
+    """(first, last outer node index, the cut nodes' bound) for degree-m moments of rows of n Gaussian keys whose node
+    scores lie within +-``reach``, and constant mass ``flat`` = C + B: Z in [n e^{-reach} + flat, n e^{reach} + flat]."""
     log_sup = math.log(n) + reach + math.log1p(flat / n * math.exp(-reach))
     log_inf = float(np.logaddexp(math.log(n) - reach, math.log(flat) if flat else -np.inf))
     # left: P(m, e^u Z_sup) <= (e^u Z_sup)^m / m!, also within the rising part (e^u Z_sup <= m)
@@ -212,7 +211,7 @@ def row_moments(gaussian: int, constant: int, score_rms: float, degree: int,
             out[parts, e] = Certified(value, 8 * EPS * value)
         return out
     inner = _inner(float(score_rms))
-    spans = [_span(gaussian, flat, score_rms, sum(p) + e) for p, e in live]
+    spans = [_span(gaussian, flat, float(np.abs(inner.scaled).max()), sum(p) + e) for p, e in live]
     first, last = min(s[0] for s in spans), max(s[1] for s in spans)
     u = STEP * np.arange(first, last + 1)
     logs = _factors(inner, u, degree)
@@ -275,7 +274,7 @@ def overlap(n: int, score_rms: float, rho: float) -> Certified:
             refine *= 2
         shared = _rule(STEP / (refine * sw), STEP / refine, _discretisation(sw, STEP / (refine * sw)))
     own = _inner(sy)
-    first, last, cut = _span(n, 0.0, sw + sy, 1)
+    first, last, cut = _span(n, 0.0, float(np.abs(shared.scaled).max() + np.abs(own.scaled).max()), 1)
     reach = len(shared.scaled) // 2
     fine = (STEP / refine) * np.arange(first * refine - reach, last * refine + reach + 1)
     tables = _factors(own, fine, 1, hat=True)                   # log B_0 and log of e^v B_1 at v = u + w score
