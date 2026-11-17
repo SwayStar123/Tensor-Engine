@@ -21,8 +21,8 @@ from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
-from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
-                  parameter_exposures, parameter_schedules)
+from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, ResponseStatus, TrainingScale,
+                  Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .solve import QUALIFYING_KINDS, Derivation, ParamResult, steps_grow_with_gradient
 from .roles import ParamRole, parameter_roles
@@ -91,6 +91,7 @@ class Rule:
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
+    response_status: tuple[ResponseStatus, ...] = field(default=(), kw_only=True)   # its √(B/D) reading's conditions
     biased_drift: str | None = field(default=None, kw_only=True)
     augmented_state: str | None = field(default=None, kw_only=True)
     memory_class: str | None = field(default=None, kw_only=True)
@@ -269,6 +270,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            assumes=tuple(dict.fromkeys(scheduled + stated + decay)), decided=decided,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
+                           response_status=() if extra is None else extra.response_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,
                            memory_class=None if extra is None else

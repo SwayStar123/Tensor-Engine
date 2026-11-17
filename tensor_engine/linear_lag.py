@@ -31,11 +31,11 @@ LINEAR_RESPONSE_QUADRATIC = Stated(
     "the recursion keeps that part exactly, and the filter's lag behind a drifting mean (claim affine_drift_filter: "
     "tau = beta^2 / (1 - beta) for Nesterov) with it; the nonlinear readout's response to them is not derived.")
 SLOPE_TOLERANCE = 0.02      # an lr exponent's allowed deviation from 1/2 (a stated tolerance, not derived)
-RUNG = 2 ** 0.25            # the duration ladder's ratio
-REACH = 128                 # the ladder's top, in filter memories 1 / (1 - slowest)
-ZOOM_ROUNDS = 10            # each shrinks the bracket of log2 eta by ZOOM
-ZOOM = 4
+RUNG = 2 ** 0.5             # the duration ladder's ratio
+REACH = 64                  # the ladder's top, in filter memories 1 / (1 - slowest)
+STEP_BUDGET = 2 ** 14       # the longest run (D / B_min steps) the ladder evaluates at derivation time
 COARSE = np.arange(-24, 6.01, 0.25)     # log2 eta searched first; the optimum must be interior
+FINE = np.linspace(-0.25, 0.25, 51)     # then about the best coarse point, a parabola through the best fine three
 
 
 @dataclass(frozen=True)
@@ -120,17 +120,21 @@ def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bo
 
 @functools.cache
 def optimum(filter_: Filter, y0: float, steps: int) -> float:
-    """log2 eta minimising the expected final loss: the `COARSE` grid, then `ZOOM_ROUNDS` grids shrinking about the
-    best point (deterministic; cached)."""
+    """log2 eta minimising the expected final loss: the `COARSE` grid, the `FINE` one about its best point, and the
+    vertex of the parabola through the best fine point and its neighbours (deterministic, two recursions; cached)."""
+    if steps < 1:
+        raise ValueError(f"a run of {steps} steps has no optimum")
     loss = _run(filter_, y0, steps, COARSE).loss
     best = int(np.argmin(loss))
     if not 0 < best < len(COARSE) - 1:
         raise ValueError(f"optimum at the edge of log2 eta in [{COARSE[0]}, {COARSE[-1]}]")
-    centre, width = COARSE[best], COARSE[1] - COARSE[0]
-    for _ in range(ZOOM_ROUNDS):
-        grid = centre + width * np.linspace(-1, 1, 2 * ZOOM + 1)
-        centre, width = grid[int(np.argmin(_run(filter_, y0, steps, grid).loss))], width / ZOOM
-    return float(centre)
+    grid = COARSE[best] + FINE
+    loss = np.log(_run(filter_, y0, steps, grid).loss)
+    i = min(max(int(np.argmin(loss)), 1), len(grid) - 2)
+    left, centre, right = loss[i - 1:i + 2]
+    curvature = left - 2 * centre + right
+    shift = 0.0 if curvature <= 0 else (left - right) / (2 * curvature)
+    return float(grid[i] + shift * (grid[1] - grid[0]))
 
 
 def slope_lin(filter_: Filter, ratio: float, tokens: float, batches=(1, 2, 4)) -> float:
@@ -190,26 +194,30 @@ def stationary_snr(filter_: Filter, a: float) -> float:
     return float(real.q @ cov @ real.q / filter_.power_sum(2))
 
 
-def duration_ladder(filter_: Filter) -> tuple[int, ...]:
-    """The runs K_min `passing_from` evaluates: one memory 1 / (1 - slowest) to `REACH` memories, ratio `RUNG`."""
+def duration_ladder(filter_: Filter, spread: float = 4.0) -> tuple[int, ...]:
+    """The runs K_min `passing_from` evaluates: one memory 1 / (1 - slowest) to `REACH` memories, ratio `RUNG`, cut
+    where the longest run, K_min times the batch range's ``spread`` B_max / B_min, passes `STEP_BUDGET`."""
     memory = 1 / (1 - filter_.slowest)
-    top = math.ceil(REACH * memory)
-    return tuple(sorted({min(top, math.ceil(memory * RUNG ** j)) for j in range(math.ceil(math.log(REACH, RUNG)) + 1)}))
+    top = min(math.ceil(REACH * memory), math.floor(STEP_BUDGET / spread))
+    return tuple(sorted({min(top, math.ceil(memory * RUNG ** j))
+                         for j in range(math.ceil(math.log(REACH, RUNG)) + 1)} - {0}))
 
 
 @functools.cache
 def passing_from(filter_: Filter, ratio: float, batches=(1, 2, 4), theta: float = SLOPE_TOLERANCE) -> int:
     """The smallest rung K of `duration_ladder` at and above which every rung has |`slope_lin` - 1/2| <= ``theta``
-    (K = D / max(batches)), scanned down from the top: the next rung below fails. Between rungs nothing is evaluated
-    (the deviation is not monotone in K: it crosses 1/2 and returns). Refused if the top rung fails."""
-    top = max(batches)
-    ladder = duration_ladder(filter_)
+    (K = D / max(batches)), scanned down from the top: the next rung below fails. Between rungs and past the top
+    nothing is evaluated (the deviation is not monotone in K: it crosses 1/2 and returns). Refused if the top rung
+    fails or the budget leaves no rung."""
+    top, spread = max(batches), max(batches) / min(batches)
+    ladder = duration_ladder(filter_, spread)
     passing = None
     for k in reversed(ladder):
         if abs(slope_lin(filter_, ratio, k * top, batches) - 0.5) > theta:
             break
         passing = k
     if passing is None:
-        raise ValueError(f"A / sigma {ratio:g}: the lag slope is not within {theta:g} of 1/2 at the ladder's top, "
-                         f"K = {ladder[-1]} ({REACH} filter memories)")
+        raise ValueError(f"A / sigma {ratio:g}: the lag slope is not within {theta:g} of 1/2 at the ladder's top "
+                         f"K = {ladder[-1] if ladder else 0} (at most {REACH} filter memories and {STEP_BUDGET} steps "
+                         "a run)")
     return passing

@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, MOVING_BETA_STEP_BOUND,
                           REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS, Choice, Decided, Decision, Stated)
@@ -310,6 +310,15 @@ class CertificateStatus(Choice):
     UNCHECKED = "unchecked"
 
 
+class ResponseStatus(NamedTuple):
+    """One condition of a fixed-memory spectral readout's √(B/D) reading (`response_correction.rule_conditions`):
+    passed, failed or not evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
+    as a failed offset certificate does; it does not discard the exponents."""
+    name: str
+    status: CertificateStatus
+    reading: str
+
+
 @dataclass(frozen=True)
 class TrainingScale:
     """Inputs for batch/duration scaling and its certificates."""
@@ -461,6 +470,7 @@ class ScheduleExponents:
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
     biased_drift: str | None = field(default=None, repr=False)
     augmented_state: str | None = field(default=None, repr=False)
+    response_status: tuple[ResponseStatus, ...] = field(default=(), repr=False)
 
     @property
     def axes(self) -> frozenset[str]:
@@ -1161,6 +1171,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             decided.append(record)
     response_source = "transform"
     offset_certificate_status = CertificateStatus.UNCHECKED
+    response_status: tuple[ResponseStatus, ...] = ()
 
     damping = data.damping
     output = data.output
@@ -1313,7 +1324,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             response_source = "underived" if refusal else "transform_declared"
             moment_error = moment_error or refusal
             if memory is MemoryClass.FIXED and not moment_error and data.transform.singular_value_rules() is not None:
-                assumptions.extend(rule_conditions(data, scale, betas, eps is None or eps == step_noise))
+                conditions = rule_conditions(data, scale, betas, exposure)
+                assumptions.extend(c.stated for c in conditions)
+                response_status = tuple(ResponseStatus(c.stated.name, CertificateStatus.UNCHECKED if c.holds is None
+                                                       else CertificateStatus.PASSED if c.holds
+                                                       else CertificateStatus.FAILED, c.reading) for c in conditions)
         else:
             response_source = "underived"
             monotonicity = data.monotonicity
@@ -1397,4 +1412,4 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"
-                             if memory is MemoryClass.SLOW else None)
+                             if memory is MemoryClass.SLOW else None, response_status=response_status)

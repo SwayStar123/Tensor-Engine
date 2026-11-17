@@ -1,6 +1,10 @@
 """`response_correction`: P99 (29) against its quadrature and the round-2 Muon referee's predictions, and the rule's
 conditions on a TrainingScale (`cl-referee-muon-r2:referee/muon_r2/p99_predict.out`, `delta_nl_summary.out`)."""
+import json
 import math
+import time
+import tracemalloc
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -10,10 +14,12 @@ from tensor_engine import Mono, derive_for
 from tensor_engine.calculus import MUON, Orthogonal
 from tensor_engine.cubic_response import cubic_response, purity
 from tensor_engine.graph import Graph
+from tensor_engine.parameterization import parameterize
 from tensor_engine.linear_lag import contraction
-from tensor_engine.response_correction import (FIRST_ORDER_CORRECTION, NOT_EVALUATED, exponent_shift, first_order,
-                                               response_conditions)
-from tensor_engine.sde import TrainingScale, parameter_schedules, schedule
+from tensor_engine.response_correction import (FIRST_ORDER_CORRECTION, exponent_shift, first_order,
+                                               response_conditions, worst_shift)
+from tensor_engine.rules_data import export_rules, load_rules
+from tensor_engine.sde import CertificateStatus, Exposure, TrainingScale, parameter_schedules, schedule
 from tensor_engine.torch_optim import DEFAULT_BETAS
 
 Q = MUON.transform.singular_value_rules().singular_value_map
@@ -23,7 +29,7 @@ DECIMALS = 1.5e-4       # four printed decimals and the seeded Monte Carlo's j, 
 
 @pytest.fixture(scope="module")
 def square8():
-    return cubic_response(Q, 8, 8)
+    return cubic_response(Q, 8, 8, rel_se=0)
 
 
 def _root(big_r):
@@ -114,7 +120,7 @@ def test_engine_fixed_batch_correction_has_the_opposite_sign(square8):
 def test_conditions_need_a_ratio_and_a_batch_range(square8):
     filter_ = MUON.transform.momentum_filter(None)
     for training in (TrainingScale(), TrainingScale.weak_force()):
-        assert [c.holds for c in response_conditions(filter_, square8, training)] == [None]
+        assert [c.holds for c in response_conditions(filter_, square8, training, Exposure())] == [None]
 
 
 @pytest.mark.slow
@@ -123,7 +129,7 @@ def test_conditions_report_the_correction_outside_the_linear_regime(square8):
     kappa A_max > 0.3, so Delta_1 is an upper estimate) and the reading names the derived correction."""
     training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 4), ("tokens", 2048, 8192)),
                              mean_noise_ratio=RATIO * math.sqrt(2048))
-    lag, nonlinear, induced = response_conditions(MUON.transform.momentum_filter(None), square8, training)
+    lag, nonlinear, induced = response_conditions(MUON.transform.momentum_filter(None), square8, training, Exposure())
     assert lag.holds and nonlinear.holds is False
     assert FIRST_ORDER_CORRECTION in nonlinear.stated.entails
     assert "times the derived correction" in nonlinear.stated.statement
@@ -135,7 +141,7 @@ def test_conditions_report_the_correction_outside_the_linear_regime(square8):
 def test_without_a_base_shape_only_the_lag_is_evaluated():
     training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 4), ("tokens", 2048, 8192)),
                              mean_noise_ratio=RATIO * math.sqrt(2048))
-    lag, nonlinear = response_conditions(MUON.transform.momentum_filter(None), None, training)
+    lag, nonlinear = response_conditions(MUON.transform.momentum_filter(None), None, training, Exposure())
     assert lag.holds and nonlinear.holds is None and "not evaluated" in nonlinear.stated.statement
 
 
@@ -150,7 +156,7 @@ def test_condition_gates_on_the_derived_shift_not_on_the_leading_proxy(square8):
     tau = purity(Quadratic()._unit_offset().numpy())
     amplitude = filter_.amplification ** 2 * square8.size * ratio ** 2 * 64
     proxy = abs(square8.kappa(tau)) * amplitude / contraction(filter_, ratio * 8, 4)
-    nonlinear = response_conditions(filter_, square8, training, tau=tau)[1]
+    nonlinear = response_conditions(filter_, square8, training, Exposure(), tau=tau)[1]
     assert proxy > 0.02 and nonlinear.holds
     assert "Delta_1 = +0.017" in nonlinear.stated.statement
 
@@ -161,23 +167,99 @@ def _scale(batches, tokens, ratio):
 
 
 def test_schedule_states_the_conditions_unevaluated_without_a_batch_range():
-    """A batch range 1-1 (the weak-force convention's): the conditions are stated as not evaluated, at no cost; (d)
-    and (e) are still attached."""
-    assumes = schedule(Orthogonal(), _scale((1, 1), (1, 1), 0.05), betas=DEFAULT_BETAS).assumes
-    assert NOT_EVALUATED in assumes
-    assert {"susceptibility premise unverified", "fixed beta, co-scaled eps"} <= {a.name for a in assumes}
+    """A batch range 1-1 (the weak-force convention's): the conditions are not evaluated, at no cost, and say so in
+    the schedule's status; (d) unverified and (e) passed are still attached."""
+    scheduled = schedule(Orthogonal(), _scale((1, 1), (1, 1), 0.05), betas=DEFAULT_BETAS)
+    status = {c.name: c for c in scheduled.response_status}
+    assert status["linear-response duration"].status is CertificateStatus.UNCHECKED
+    assert "batch range" in status["linear-response duration"].reading
+    assert status["susceptibility premise unverified"].reading == "premise unverified"
+    assert status["fixed beta, co-scaled eps"].status is CertificateStatus.PASSED
+
+
+def _graph(m, n):
+    """A hidden m x n matrix W with base sizes recorded, as a trace records them."""
+    g = Graph()
+    hidden = g.act(g.linear(g.input("x", g.dim("in", base_size=8)), g.dim("hidden", base_size=n), "W_in"), "relu")
+    g.loss(g.linear(hidden, g.dim("out", base_size=m), "W"))
+    return g
+
+
+def _status(m, n, training):
+    schedules = parameter_schedules(derive_for(_graph(m, n), MUON), MUON, training, base_betas=DEFAULT_BETAS)
+    return schedules["W"], {c.name: c for c in schedules["W"].response_status}
+
+
+def test_degenerate_ranges_are_refused_with_a_reason():
+    """Tokens 2-3 at B up to 4: a corner runs under one step; the conditions are not evaluated, the schedule
+    completes."""
+    _, status = _status(8, 8, _scale((1, 4), (2, 3), 0.01))
+    assert status["linear-response duration"].status is CertificateStatus.UNCHECKED
+    assert "less than one step" in status["linear-response duration"].reading
+
+
+def test_a_failed_lag_qualifies_the_rule_in_its_status():
+    """Tokens 4-8 at B up to 4 run one or two steps against K* = 320: the lag fails, the exponents stay (as a failed
+    offset certificate leaves them) and the status carries the reason."""
+    scheduled, status = _status(8, 8, _scale((1, 4), (4, 8), 0.01))
+    assert scheduled.lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert status["linear-response duration"].status is CertificateStatus.FAILED
+    assert "shortest run 1" in status["linear-response duration"].reading
+
+
+def test_the_status_travels_with_the_exported_rules():
+    """The rule and its JSON export carry each condition's status and reading; loading restores them."""
+    training = _scale((1, 4), (4, 8), 0.01)
+    derivation = derive_for(_graph(8, 8), MUON)
+    rules = parameterize(derivation, MUON, training=training, base_betas=DEFAULT_BETAS)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=MUON, training=training,
+                                              base_sizes={"width": 1, "batch": 1, "tokens": 4}, base_betas=DEFAULT_BETAS)))
+    exported = {c["name"]: c for c in data["parameters"]["W"]["diagnostics"]["response_status"]}
+    assert exported["linear-response duration"]["status"] == "failed"
+    assert load_rules(data).rules["W"].response_status == rules["W"].response_status != ()
+
+
+def test_a_large_base_shape_is_left_to_validate_in_bounded_time_and_memory():
+    """A 256x1024 Muon layer: (b) and (c) are not evaluated at derivation time (cost), the schedule completes in
+    seconds and little memory."""
+    tracemalloc.start()
+    start = time.perf_counter()
+    _, status = _status(256, 1024, _scale((1, 4), (8192, 32768), 0.025 * math.sqrt(8192)))
+    elapsed, peak = time.perf_counter() - start, tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert status["initial-SNR nonlinearity"].status is CertificateStatus.UNCHECKED
+    assert "cost" in status["initial-SNR nonlinearity"].reading and "self-induced filtered SNR" not in status
+    assert elapsed < 30 and peak < 2 ** 28
+
+
+def test_exposure_reads_the_conditions_at_the_parameters_data(square8):
+    """An expert seeing a quarter of the data (`Exposure(constant=1/4)`) with A ~ D^-1/4: its per-sample A / sigma is
+    read at D / 4 and its batches are B / 4."""
+    training = _scale((1, 4), (8192, 32768), 0.05)
+    training = TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=training.axis_ranges, mean_noise_ratio=0.05)
+    filter_ = MUON.transform.momentum_filter(None)
+    whole = response_conditions(filter_, None, training, Exposure())[0].stated.statement
+    expert = response_conditions(filter_, None, training, Exposure(constant=Fraction(1, 4)))[0].stated.statement
+    assert f"A / sigma {0.05 * 8192 ** -0.25:.3g}," in whole
+    assert f"D = 2048: A / sigma {0.05 * 2048 ** -0.25:.3g}," in expert and expert != whole
+
+
+def test_worst_shift_is_the_worse_endpoint_not_the_largest_kappa(square8):
+    """8x8, z0 = 0.5 (below ln 2: Delta_1's kappa coefficient changes sign), A_max = 10: kappa(1) gives -0.018, the
+    flat endpoint kappa(1/8) +0.023, and the worse one is taken."""
+    rank_one = exponent_shift(first_order(10 / 4, 0.5, square8.kappa(1.0), square8.nu, 64))
+    shift, tau = worst_shift(square8, 10.0, 0.5, (1.0, 2.0, 4.0))
+    assert (round(rank_one, 3), round(shift, 3), tau) == (-0.018, 0.023, 1 / 8)
 
 
 @pytest.mark.slow
 def test_schedule_reads_the_base_shape_from_the_geometry():
     """An 8x8 hidden matrix (base sizes recorded, as a trace records them) at the 0.95 arm's TrainingScale: (a)-(c) evaluated at the base shape its geometry records,
     (b) failing at kappa's rank-one extreme, so the rule reads √(B/D) times the derived correction."""
-    g = Graph()
-    hidden = g.act(g.linear(g.input("x", g.dim("in", base_size=8)), g.dim("hidden", base_size=8), "W_in"), "relu")
-    g.loss(g.linear(hidden, g.dim("out", base_size=8), "W"))
-    training = _scale((1, 4), (8192, 32768), 0.025 * math.sqrt(8192))
-    schedules = parameter_schedules(derive_for(g, MUON), MUON, training, base_betas=DEFAULT_BETAS)
-    stated = {a.name: a.statement for a in schedules["W"].assumes}
+    scheduled, status = _status(8, 8, _scale((1, 4), (8192, 32768), 0.025 * math.sqrt(8192)))
+    stated = {a.name: a.statement for a in scheduled.assumes}
+    assert status["initial-SNR nonlinearity"].status is CertificateStatus.FAILED
+    assert "times the derived correction" in status["initial-SNR nonlinearity"].reading
     assert "at the base shape 8x8" in stated["initial-SNR nonlinearity"]
     assert "times the derived correction, exponent shift Delta_1 = +0.037" in stated["initial-SNR nonlinearity"]
     assert "self-induced filtered SNR" in stated and "K* = 270" in stated["linear-response duration"]

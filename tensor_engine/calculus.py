@@ -203,10 +203,7 @@ class Optimizer:
             second_moment_sized=self.second_moment_sized(param, geometry),
             memory_clocks=self.memory_clocks_for(param, geometry),
         )
-        try:
-            fans = (geometry.base_fan_out, geometry.base_read_fan_in)
-        except ValueError:          # a lookup's read rows differ by scaling ray: no single base shape
-            fans = (None, None)
+        fans = (geometry.base_fan_out, geometry.base_read_fan_in)
         data = dataclasses.replace(data, base_shape=None if geometry.vector or None in fans else fans)
         monotonicity = data.monotonicity
         if monotonicity is not None and monotonicity.unit_dimension is not None and geometry.unit_dimension:
