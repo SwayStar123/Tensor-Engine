@@ -1,0 +1,15 @@
+PASS B_* value  B_*=29998.1365954 L=484.876287100183 L^2=235105.013792059
+PASS (49) lower: Lt-p>=0 on (0,1]  min(Lt-p)=1.44e-20 (float)
+PASS (49) upper: ratio (Lt-p)/(L B_* t^3) <= 1 (t>=1e-4; ratio->1 as t->0: bound is tight at leading order)  max ratio=0.999852 at t=0.000100005 (float64 grid; tiny t unreliable)
+PASS (49) mp-precision ratio sup over test points  max (ratio-1)=-1.55e-08 (must be <=0; ->0 at tiny t)
+PASS q([0,1.203]) within [0,1.203]  min q=0 max q=1.20237 (q(1.203)=0.949021)
+   critical points of q (t>0): [0.55452879 1.05013608]  q at them: [1.20236861 0.68183146]
+PASS max_[0,1] p <= 1.203  max p=1.202369 ; p(1)=0.696436
+PASS (50) 0<=L^2-||F||^2<=2L^2 B* eta (random spectra)  max ratio=0.0005961
+PASS (51) ||F-LZ||^2<=L^2 B* eta  max ratio=0.001164
+   flat rank 1: ||F||^2=0.48502, bound 1.203^2 r=1.4472, L^2 B* eta bound 2L^2B*eta=1.41e+10
+   flat rank 10: ||F||^2=12.853, bound 1.203^2 r=14.472, L^2 B* eta bound 2L^2B*eta=1.41e+09
+   flat rank 1000: ||F||^2=1286.1, bound 1.203^2 r=1447.2, L^2 B* eta bound 2L^2B*eta=1.41e+07
+   flat rank 10000: ||F||^2=4884.9, bound 1.203^2 r=14472, L^2 B* eta bound 2L^2B*eta=1.41e+06
+PASS ||F(Z)||^2 <= 1.203^2 rank (random spectra)  max ||F||^2 / (1.203^2 rank) = 0.8655
+FAILS: 0

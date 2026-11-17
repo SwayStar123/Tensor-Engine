@@ -1,0 +1,40 @@
+PASS (80) s=0.5 shape(e,f,d)=(20,20,12) g=(8,8): P_- <= y^s <= P_+ on fine grid after 1e-12 shift (LP grid slack before: -1.59e-04,-7.18e-06) min_slack_lo=9.752199e-13 min_slack_hi=9.9742437e-13
+PASS (80) s=0.5 (20,20,12) bracket contains MC value lo=1.1744875 mc=2.0979945 se=0.0011532677 hi=2.6004877
+FAIL (80) s=0.5 (20,20,12) bracket informative (width<10% of MC) rel_width=0.67969679 half_width_rel=0.33984839
+   coeffs hi [ 0.4138186   0.62901209 -0.03527711  0.00070558  0.        ] lo [-1.59269606e-04  6.29763249e-01 -3.89504910e-02  3.41945205e-04
+ -8.06186386e-07] mu [1.00000000e+00 8.16326531e+00 4.22448980e+02 7.01402536e+04
+ 8.64850368e+07]
+PASS (80) s=0.25 shape(e,f,d)=(20,20,12) g=(8,8): P_- <= y^s <= P_+ on fine grid after 1e-12 shift (LP grid slack before: -1.59e-04,-5.03e-06) min_slack_lo=1.0738077e-12 min_slack_hi=9.9875663e-13
+PASS (80) s=0.25 (20,20,12) bracket contains MC value lo=0.44580125 mc=1.3365251 se=0.00027603845 hi=1.5967182
+FAIL (80) s=0.25 (20,20,12) bracket informative (width<10% of MC) rel_width=0.8611263 half_width_rel=0.43056315
+   coeffs hi [ 6.85441312e-01  3.43900343e-01 -2.30361659e-02  4.75617860e-04
+  0.00000000e+00] lo [-1.58660523e-04  4.74364170e-01 -3.75803142e-02  3.35497042e-04
+ -7.95262324e-07] mu [1.00000000e+00 8.16326531e+00 4.22448980e+02 7.01402536e+04
+ 8.64850368e+07]
+PASS (80) s=0.5 shape(e,f,d)=(24,24,12) g=(12,12): P_- <= y^s <= P_+ on fine grid after 1e-12 shift (LP grid slack before: -2.90e-05,-5.05e-06) min_slack_lo=1.0009771e-12 min_slack_hi=9.9964481e-13
+PASS (80) s=0.5 (24,24,12) bracket contains MC value lo=1.2499986 mc=1.7506577 se=0.0007142025 hi=1.950015
+FAIL (80) s=0.5 (24,24,12) bracket informative (width<10% of MC) rel_width=0.39985906 half_width_rel=0.19992953
+   coeffs hi [ 0.36759588  0.7270859  -0.08284247  0.0038394   0.        ] lo [-2.90040508e-05  9.75154779e-01 -1.65007787e-01  1.14941978e-02
+ -2.56596517e-04] mu [1.00000000e+00 4.76033058e+00 8.81542700e+01 3.40938927e+03
+ 2.47317661e+05]
+PASS (80) s=0.25 shape(e,f,d)=(24,24,12) g=(12,12): P_- <= y^s <= P_+ on fine grid after 1e-12 shift (LP grid slack before: -3.75e-05,-3.94e-06) min_slack_lo=9.9742437e-13 min_slack_hi=1.0000889e-12
+PASS (80) s=0.25 (24,24,12) bracket contains MC value lo=0.6475495 mc=1.2498741 se=0.00020817172 hi=1.3733948
+FAIL (80) s=0.25 (24,24,12) bracket informative (width<10% of MC) rel_width=0.58073478 half_width_rel=0.29036739
+   coeffs hi [ 0.64761897  0.42238635 -0.05923703  0.00285486  0.        ] lo [-3.75160750e-05  9.05714460e-01 -1.95787179e-01  1.42297191e-02
+ -3.22612811e-04] mu [1.00000000e+00 4.76033058e+00 8.81542700e+01 3.40938927e+03
+ 2.47317661e+05]
+PASS (80) s=0.5 shape(e,f,d)=(20,22,10) g=(10,12): P_- <= y^s <= P_+ on fine grid after 1e-12 shift (LP grid slack before: -3.84e-05,-3.67e-06) min_slack_lo=9.9742437e-13 min_slack_hi=1.0000889e-12
+PASS (80) s=0.5 (20,22,10) bracket contains MC value lo=1.1982611 mc=1.7077362 se=0.00079999107 hi=1.9021749
+FAIL (80) s=0.5 (20,22,10) bracket informative (width<10% of MC) rel_width=0.41219115 half_width_rel=0.20609557
+   coeffs hi [ 0.37619313  0.71024058 -0.07692909  0.00338435  0.        ] lo [-3.84442450e-05  9.41114786e-01 -1.45353620e-01  8.48796946e-03
+ -1.54632775e-04] mu [1.00000000e+00 4.44444444e+00 7.52733686e+01 2.82755664e+03
+ 2.32566016e+05]
+PASS (80) s=0.25 shape(e,f,d)=(20,22,10) g=(10,12): P_- <= y^s <= P_+ on fine grid after 1e-12 shift (LP grid slack before: -4.86e-05,-2.83e-06) min_slack_lo=1.0018653e-12 min_slack_hi=1.0000889e-12
+PASS (80) s=0.25 (20,22,10) bracket contains MC value lo=0.62697474 mc=1.2377195 se=0.00023883452 hi=1.3589098
+FAIL (80) s=0.25 (20,22,10) bracket informative (width<10% of MC) rel_width=0.5913578 half_width_rel=0.2956789
+   coeffs hi [ 0.65513001  0.40784476 -0.05435918  0.00248659  0.        ] lo [-4.85599054e-05  8.59922019e-01 -1.69648817e-01  1.03051100e-02
+ -1.90390469e-04] mu [1.00000000e+00 4.44444444e+00 7.52733686e+01 2.82755664e+03
+ 2.32566016e+05]
+   control bracket from wrong moments: lo,hi 1.2447463043483251 2.0560982399009142 mc 2.0995833039994154
+PASS control: bracket from wrong moments excludes the true MC value 
+FAILS: 6

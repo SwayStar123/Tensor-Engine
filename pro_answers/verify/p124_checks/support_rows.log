@@ -1,0 +1,22 @@
+p'(0) = 484.876287, p(1) = 0.696436
+== (a) answer (5)
+PASS (5) m=3: FD D_22 599.929647 vs 599.929652; pseudoinverse identity gives 0
+PASS (5) m=5: FD D_22 697.770635 vs 697.770637; pseudoinverse identity gives 0
+== (b) (7) per draw: ambient null block at rank r < min(m, n)
+PASS (7) m=4 n=3 r=2: FD null block diag [353.6138] vs (7) 353.6138; Daleckii-Krein c0 without (m-r)p'(0): 1.4418 (control fires)
+PASS (c) ker A invisible to H m=4 n=3: tr(D Q) 3.313101 = tr(P_A D P_A Q) 3.313101
+PASS (7) m=5 n=4 r=2: FD null block diag [293.4039 293.4039] vs (7) 293.4039; Daleckii-Krein c0 without (m-r)p'(0): 0.5191 (control fires)
+PASS (c) ker A invisible to H m=5 n=4: tr(D Q) 2.984795 = tr(P_A D P_A Q) 2.984795
+PASS (7) m=3 n=5 r=2: FD null block diag [58.3043 58.3043 58.3043] vs (7) 58.3043; Daleckii-Krein c0 without (m-r)p'(0): 0.4063 (control fires)
+PASS (c) ker A invisible to H m=3 n=5: tr(D Q) 7.830991 = tr(P_A D P_A Q) 7.830991
+== (d) rows: identities (2), (3) on one X by MC with Daleckii-Krein D and FD D_R
+PASS (3) E[D_R] A = E[F^T G]: tr: 16.3841 vs 17.0260 (max entry gap 0.3582, scale 4.786)
+PASS (2) E[D] A = E[F^T R^-1 G]: tr: 16.9957 vs 16.9439
+INFO E[D] A vs E[F^T G] at a row spike (NS5, 6x4): same shape within noise, tr ratio 0.998; max |normalised gap| 0.0066 vs D_R-noise 0.0121
+== (d) mean-only Stein ratio K tr(E H)^2 / (tr E H)^2 with D vs D_R, block-form uses (B sequences x T positions),
+   M = Gamma; rows spiked (share of tr R in one row), K >= n so A invertible. Split-half estimator tr(E H_1 E H_2)
+   (two independent halves of the X draws) removes the Monte-Carlo noise bias of tr (E H)^2; same draws for D, D_R
+  16x16, K=32: split-half ratio D 6.1552, D_R 7.0156 (D/D_R - 1 = -12.26%); naive one-half D 6.1574, D_R 7.0279; tr E H: D 377.9887, D_R 275.4609
+  32x16, K=32: split-half ratio D 5.7415, D_R 6.6786 (D/D_R - 1 = -14.03%); naive one-half D 5.7630, D_R 6.7056; tr E H: D 580.5849, D_R 407.6373
+  16x16, K=32, share .2: split-half ratio D 6.3333, D_R 6.5029 (D/D_R - 1 = -2.61%); naive one-half D 6.3751, D_R 6.5435; tr E H: D 312.4785, D_R 298.2156
+FAILS: 0

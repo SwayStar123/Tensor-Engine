@@ -1,0 +1,34 @@
+== (36) a(R) and (34) vs (32)
+PASS (36) a(R) iid n=4: quad 1.00000 vs sphere MC 1.00000
+PASS (33)/(34) = (32) iid n=4: quad [0.47 0.47 0.47 0.47] vs sphere [0.4695 0.4702 0.4699 0.4703]
+PASS B(I,I) = c_n/n: 0.469993 vs 0.469993
+PASS (36) a(R) aniso n=4: quad 1.31065 vs sphere MC 1.31043
+PASS (33)/(34) = (32) aniso n=4: quad [0.1919 0.5117 0.788  1.8787] vs sphere [0.1919 0.5111 0.7886 1.8787]
+PASS (36) a(R) spike n=6: quad 1.09812 vs sphere MC 1.09819
+PASS (33)/(34) = (32) spike n=6: quad [0.166  0.2664 0.384  0.4677 0.7011 1.0695] vs sphere [0.166  0.2664 0.3838 0.4671 0.7015 1.0702]
+== (1) + (32): B_MC = E[F^T R^-1 G] A^-1 - E D_ae vs (34); control: the R = I identity E[F^T G] A^-1
+  iid n=4: B_MC diag [0.4709 0.4693 0.4705 0.4707] +- [0.0007 0.0007 0.0007 0.0007]; (34) [0.47 0.47 0.47 0.47]; tr B / tr E D_ae = 0.3991
+PASS B_MC = (34) iid n=4: max |z| 1.29, off-diagonal max 0.7 SE
+  aniso n=4: B_MC diag [0.1914 0.5114 0.7885 1.8808] +- [0.0006 0.001  0.0012 0.002 ]; (34) [0.1919 0.5117 0.788  1.8787]; tr B / tr E D_ae = 0.5733
+PASS B_MC = (34) aniso n=4: max |z| 1.08, off-diagonal max 2.9 SE
+PASS control R^-1 dropped fires aniso n=4: max |z| 317.3
+  spike n=6: B_MC diag [0.1658 0.266  0.3843 0.4652 0.6972 1.0663] +- [0.0008 0.001  0.0012 0.0014 0.0017 0.0021]; (34) [0.166  0.2664 0.384  0.4677 0.7011 1.0695]; tr B / tr E D_ae = 0.2956
+PASS B_MC = (34) spike n=6: max |z| 2.35, off-diagonal max 1.4 SE
+PASS control R^-1 dropped fires spike n=6: max |z| 447.6
+== (35) tail bound and (37)/(38) expansion
+PASS (35) n=4 U=2.0: tail 8.980e-04 <= bound 1.211e-03 (ratio 0.741)
+PASS (35) n=4 U=4.0: tail 3.498e-05 <= bound 3.785e-05 (ratio 0.924)
+PASS (37)/(38) n=4: eps_i in [2.81e-03, 8.91e-03], bound max 1.73e-02; first-order error alone max 5.01e-02
+PASS (35) n=16 U=2.0: tail 2.419e-10 <= bound 6.079e-10 (ratio 0.398)
+PASS (35) n=16 U=4.0: tail 3.646e-15 <= bound 4.638e-15 (ratio 0.786)
+PASS (37)/(38) n=16: eps_i in [1.65e-03, 2.99e-03], bound max 8.35e-03; first-order error alone max 2.31e-02
+PASS (35) n=64 U=2.0: tail 6.245e-34 <= bound 2.771e-32 (ratio 0.023)
+PASS (35) n=64 U=4.0: tail 2.782e-52 <= bound 7.510e-52 (ratio 0.370)
+PASS (37)/(38) n=64: eps_i in [5.23e-04, 6.23e-04], bound max 1.84e-03; first-order error alone max 5.99e-03
+== (40): X = C^1/2 Z (n x K), Gamma = gamma I, K >= n: E[X^T B(R, gamma X X^T) X] = scalar I_K
+/home/user/v124/pro_answers/verify/p124_checks/polar_boundary.py:42: IntegrationWarning: The integral is probably divergent, or slowly convergent.
+  out.append(2 * aR / (math.sqrt(math.pi) * ai) * integrate.quad(f, 0, np.inf, limit=400)[0])
+PASS (40) n=4 K=4 gamma=1.0: MC tr/K 0.37158 +- 0.00362 vs 0.37122 (z 0.10)
+PASS (40) n=4 K=7 gamma=2.0: MC tr/K 0.29515 +- 0.00114 vs 0.29548 (z -0.29)
+PASS (40) n=6 K=10 gamma=0.5: MC tr/K 0.66710 +- 0.00209 vs 0.66842 (z -0.63)
+FAILS: 0

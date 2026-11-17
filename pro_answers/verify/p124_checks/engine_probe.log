@@ -1,0 +1,20 @@
+rows 16 cols 16 uses 32 p +0.00: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^0 with 2 (1 - p) = 2 >= nu = 1, where its ratio of expectations is infinite (equal row and column ranks: also the boundary term 2 v v^T delta(s_min))
+rows 16 cols 16 uses 32 p -0.25: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-0.25 with 2 (1 - p) = 2.5 >= nu = 1, where its ratio of expectations is infinite (equal row and column ranks: also the boundary term 2 v v^T delta(s_min))
+rows 16 cols 16 uses 32 p -0.50: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-0.5 with 2 (1 - p) = 3 >= nu = 1, where its ratio of expectations is infinite (equal row and column ranks: also the boundary term 2 v v^T delta(s_min))
+rows 16 cols 16 uses 32 p -1.00: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-1 with 2 (1 - p) = 4 >= nu = 1, where its ratio of expectations is infinite (equal row and column ranks: also the boundary term 2 v v^T delta(s_min))
+rows 16 cols 32 uses 16 p +0.00: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^0 with 2 (1 - p) = 2 >= nu = 1, where its ratio of expectations is infinite
+rows 16 cols 32 uses 16 p -0.25: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-0.25 with 2 (1 - p) = 2.5 >= nu = 1, where its ratio of expectations is infinite
+rows 16 cols 32 uses 16 p -0.50: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-0.5 with 2 (1 - p) = 3 >= nu = 1, where its ratio of expectations is infinite
+rows 16 cols 32 uses 16 p -1.00: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-1 with 2 (1 - p) = 4 >= nu = 1, where its ratio of expectations is infinite
+rows 32 cols 16 uses 16 p +0.00: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^0 with 2 (1 - p) = 2 >= nu = 1, where its ratio of expectations is infinite
+rows 32 cols 16 uses 16 p -0.25: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-0.25 with 2 (1 - p) = 2.5 >= nu = 1, where its ratio of expectations is infinite
+rows 32 cols 16 uses 16 p -0.50: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-0.5 with 2 (1 - p) = 3 >= nu = 1, where its ratio of expectations is infinite
+rows 32 cols 16 uses 16 p -1.00: size limit 2|p| < 0.5; stein_refusal: Stein ratio: s -> s^-1 with 2 (1 - p) = 4 >= nu = 1, where its ratio of expectations is infinite
+rows 16 cols 32 uses 64 p +0.00: size limit 2|p| < 8.5; stein_refusal: (none)
+rows 16 cols 32 uses 64 p -0.25: size limit 2|p| < 8.5; stein_refusal: (none)
+rows 16 cols 32 uses 64 p -0.50: size limit 2|p| < 8.5; stein_refusal: (none)
+rows 16 cols 32 uses 64 p -1.00: size limit 2|p| < 8.5; stein_refusal: (none)
+rows 17 cols 16 uses 32 p +0.00: size limit 2|p| < 1; stein_refusal: Stein ratio: s -> s^0 with 2 (1 - p) = 2 >= nu = 2, where its ratio of expectations is infinite
+rows 17 cols 16 uses 32 p -0.25: size limit 2|p| < 1; stein_refusal: Stein ratio: s -> s^-0.25 with 2 (1 - p) = 2.5 >= nu = 2, where its ratio of expectations is infinite
+rows 17 cols 16 uses 32 p -0.50: size limit 2|p| < 1; stein_refusal: Stein ratio: s -> s^-0.5 with 2 (1 - p) = 3 >= nu = 2, where its ratio of expectations is infinite
+rows 17 cols 16 uses 32 p -1.00: size limit 2|p| < 1; stein_refusal: Stein ratio: s -> s^-1 with 2 (1 - p) = 4 >= nu = 2, where its ratio of expectations is infinite

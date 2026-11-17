@@ -1,0 +1,54 @@
+PASS flat24,24,12 (68) vs recursion-contraction formula=4.7603306 recursion=4.7603306
+PASS flat24,24,12 (70) vs recursion-contraction formula=88.15427 recursion=88.15427
+PASS flat24,24,12 (68) vs MC of real G value=4.7603306 mc=4.7567815 se=0.0051980055 z=-0.68276995 rel=-0.00074554528
+PASS flat24,24,12 (70) vs MC of real G value=88.15427 mc=88.293388 se=0.48365251 z=0.28764047 rel=0.0015781202
+PASS flat24,24,12 control: free(-1) vs MC fires z=145.59075 free=4
+   info mu-2: exact 88.15426997245179 free(71) 48.0 MC 88.29338800802749 +- 0.4836525101566763 z_vs_free 83.31061487714535 wrong(+1) z 0.7736878874346594
+PASS flat40,48,24 (68) vs recursion-contraction formula=5.5652174 recursion=5.5652174
+PASS flat40,48,24 (70) vs recursion-contraction formula=125.87992 recursion=125.87992
+PASS flat40,48,24 (68) vs MC of real G value=5.5652174 mc=5.5705891 se=0.0034222197 z=1.5696502 rel=0.00096522518
+PASS flat40,48,24 (70) vs MC of real G value=125.87992 mc=126.26376 se=0.29510438 z=1.3007004 rel=0.0030492741
+PASS flat40,48,24 control: free(-1) vs MC fires z=166.7307 free=5
+   info mu-2: exact 125.879917184265 free(71) 87.5 MC 126.2637595538521 +- 0.2951043787107 z_vs_free 131.35609753813046 wrong(+1) z 1.6460935963004095
+PASS flat32,40,16 (68) vs recursion-contraction formula=3.7101449 recursion=3.7101449
+PASS flat32,40,16 (70) vs recursion-contraction formula=42.537559 recursion=42.537559
+PASS flat32,40,16 (68) vs MC of real G value=3.7101449 mc=3.7104388 se=0.0024695907 z=0.11898415 rel=7.9199643e-05
+PASS flat32,40,16 (70) vs MC of real G value=42.537559 mc=42.510075 se=0.10390766 z=-0.26450286 rel=-0.00064610839
+PASS flat32,40,16 control: free(-1) vs MC fires z=152.69957 free=3.3333333
+   info mu-2: exact 42.53755905929819 free(71) 29.62962962962963 MC 42.51007518534076 +- 0.10390766252326196 z_vs_free 123.96049764691382 wrong(+1) z 0.1714699424088607
+PASS nonflat24,24,12 (68) vs recursion-contraction formula=19.430619 recursion=19.430619
+PASS nonflat24,24,12 (70) vs recursion-contraction formula=2097.8875 recursion=2097.8875
+PASS nonflat24,24,12 (68) vs MC of real G value=19.430619 mc=19.424228 se=0.025707969 z=-0.24859341 rel=-0.00032890519
+PASS nonflat24,24,12 (70) vs MC of real G value=2097.8875 mc=2089.4205 se=11.575063 z=-0.7314834 rel=-0.0040359489
+PASS nonflat24,24,12 control: free(-1) vs MC fires z=120.47279 free=16.327117
+   info mu-2: exact 2097.8874982589273 free(71) 1147.8700754942313 MC 2089.4205314688506 +- 11.57506344637035 z_vs_free 81.34300605236561 wrong(+1) z 0.04878937886455934
+PASS nonflat32,40,16 (68) vs recursion-contraction formula=11.311414 recursion=11.311414
+PASS nonflat32,40,16 (70) vs recursion-contraction formula=570.55599 recursion=570.55599
+PASS nonflat32,40,16 (68) vs MC of real G value=11.311414 mc=11.309003 se=0.009238467 z=-0.26088528 rel=-0.00021307505
+PASS nonflat32,40,16 (70) vs MC of real G value=570.55599 mc=570.33131 se=1.6630697 z=-0.13510066 rel=-0.0003937945
+PASS nonflat32,40,16 control: free(-1) vs MC fires z=124.09042 free=10.162598
+   info mu-2: exact 570.555991885791 free(71) 399.22408620339166 MC 570.331310076545 +- 1.6630697190959753 z_vs_free 102.88638047367323 wrong(+1) z 0.4216279896509596
+PASS (71) vs independent free-prob algebra d=200 f71=17.175482 free_alg=17.175482
+PASS large-d MC mu-1 vs exact (68) d=200 value=2.4287979 mc=2.429123 se=0.0020338409 z=0.15984817 rel=0.00013385459
+   d=200: free mu-1=2.4086, exact(68)=2.4288, ratio exact/free=1.00839=1/((1-1/ge)(1-1/gf))=1.00839
+   d=200: MC mu-2=17.6236+-0.047; free(71)=17.1755; exact(70)=17.6366; free(71)-with-minus-t1^2-variant=17.1755
+PASS large-d MC mu-2 vs exact (70) d=200 value=17.636591 mc=17.623587 se=0.046817848 z=-0.27775492 rel=-0.00073732433
+PASS large-d: |MC-free(71)| larger than |MC-exact| (finite-size correction visible) d=200 free=17.175482
+PASS (71) vs independent free-prob algebra d=160 f71=39.977428 free_alg=39.977428
+PASS large-d MC mu-1 vs exact (68) d=160 value=3.3395135 mc=3.3408352 se=0.0044906143 z=0.29432276 rel=0.00039577322
+   d=160: free mu-1=3.29099, exact(68)=3.33951, ratio exact/free=1.01475=1/((1-1/ge)(1-1/gf))=1.01475
+   d=160: MC mu-2=42.01+-0.18; free(71)=39.9774; exact(70)=41.8899; free(71)-with-minus-t1^2-variant=39.9774
+PASS large-d MC mu-2 vs exact (70) d=160 value=41.889912 mc=42.009978 se=0.1784646 z=0.67277089 rel=0.002866222
+PASS large-d: |MC-free(71)| larger than |MC-exact| (finite-size correction visible) d=160 free=39.977428
+PASS (73)=(70)/(71) ge=7 gf=11 d=24 ratio=2.5575569 r73=2.5575569
+PASS (73)=(70)/(71) ge=13 gf=21 d=9 ratio=1.5492906 r73=1.5492906
+PASS (73)=(70)/(71) ge=15 gf=22 d=9 ratio=1.4744325 r73=1.4744325
+PASS (73)=(70)/(71) ge=18 gf=8 d=23 ratio=2.0321056 r73=2.0321056
+PASS (73)=(70)/(71) ge=38 gf=26 d=16 ratio=1.2384462 r73=1.2384462
+grid points 3960
+PASS (74) upper: max (ratio-(1+4t-a0))/t^2 <= 23 maxval=21.025738 at=(8, 100000, 1000000000, 1000000000.0)
+PASS (74) lower: min ratio-(1+4t-a0) >= 0 minval=2.900126e-09 at=(100000, 100000, 1, 1.0)
+PASS limit 2.7167346938 at ge=gf=8 flat d->inf ratio=2.7167347
+PASS 23 t^2 at g=8,8 equals 1.4375 v=1.4375
+   g=8,8 flat: ratio 2.716734693877342 1+4t-a0 1.81249999999975 dev 0.904234693877592 dev/t^2 14.467755102041473
+FAILS: 0

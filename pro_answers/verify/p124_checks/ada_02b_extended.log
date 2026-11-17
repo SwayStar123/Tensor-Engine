@@ -1,0 +1,24 @@
+FAIL m=16 n=16 K=4  free S=12.889 G=50.372 | rel vs real: S +0.1483 G +0.1113 | vs surrogate: S +0.0023 G +0.0260 | MC rel.se 0.0050 0.0076 | MC 0s free(real-axis) 11.3s
+PASS m=16 n=16 K=16  free S=13.24 G=139.98 | rel vs real: S -0.0033 G -0.0031 | vs surrogate: S +0.0047 G +0.0276 | MC rel.se 0.0033 0.0046 | MC 0s free(real-axis) 10.9s
+PASS m=32 n=64 K=8  free S=24.831 G=307.02 | rel vs real: S -0.0239 G +0.0208 | vs surrogate: S -0.0074 G -0.0036 | MC rel.se 0.0015 0.0038 | MC 0s free(real-axis) 11.2s
+PASS m=32 n=32 K=32  free S=25.505 G=546.31 | rel vs real: S +0.0038 G +0.0031 | vs surrogate: S +0.0004 G +0.0020 | MC rel.se 0.0019 0.0024 | MC 0s free(real-axis) 10.7s
+PASS m=64 n=64 K=16  free S=51.511 G=764.41 | rel vs real: S +0.0019 G +0.0245 | vs surrogate: S +0.0057 G +0.0035 | MC rel.se 0.0013 0.0027 | MC 0s free(real-axis) 11.1s
+PASS m=64 n=256 K=8  free S=53.15 G=905.4 | rel vs real: S -0.0277 G +0.0346 | vs surrogate: S -0.0002 G +0.0019 | MC rel.se 0.0008 0.0030 | MC 0s free(real-axis) 11.3s
+PASS m=256 n=64 K=64  free S=49.214 G=4484.2 | rel vs real: S -0.0027 G +0.0012 | vs surrogate: S +0.0016 G +0.0049 | MC rel.se 0.0012 0.0016 | MC 1s free(real-axis) 10.9s
+FAIL m=256 n=256 K=4  free S=222.3 G=1098.6 | rel vs real: S +0.0711 G +0.1399 | vs surrogate: S +0.0009 G +0.0002 | MC rel.se 0.0006 0.0050 | MC 1s free 0.3s
+PASS m=256 n=256 K=16  free S=217.13 G=3178.4 | rel vs real: S +0.0078 G +0.0364 | vs surrogate: S +0.0015 G +0.0011 | MC rel.se 0.0005 0.0027 | MC 1s free 0.3s
+PASS m=512 n=512 K=8  free S=428.22 G=3699.2 | rel vs real: S +0.0270 G +0.0115 | vs surrogate: S +0.0009 G -0.0020 | MC rel.se 0.0004 0.0058 | MC 2s free 0.3s
+PASS m=1024 n=1024 K=32  free S=836.05 G=27660 | rel vs real: S +0.0048 G +0.0103 | vs surrogate: S +0.0001 G +0.0015 | MC rel.se 0.0008 0.0027 | MC 5s free 0.3s
+PASS m=2048 n=2048 K=512  free S=1622.5 G=8.2177e+05 | rel vs real: S +0.0000 G -0.0001 | vs surrogate: S -0.0007 G -0.0018 | MC rel.se 0.0001 0.0010 | MC 15s free 0.3s
+PASS m=256 n=1024 K=64  free S=227.02 G=23508 | rel vs real: S -0.0003 G +0.0073 | vs surrogate: S +0.0014 G +0.0015 | MC rel.se 0.0010 0.0046 | MC 0s free 0.3s
+PASS m=1024 n=256 K=64  free S=227.02 G=23508 | rel vs real: S -0.0012 G +0.0029 | vs surrogate: S -0.0004 G -0.0033 | MC rel.se 0.0008 0.0028 | MC 4s free 0.4s
+timing free() m=4096 n=4096 K=1024: 0.34s  S=3303.3 G=3.3796e+06 mass=1.000000 mean=1.000000
+timing free() m=4096 n=1024 K=4096: 0.33s  S=906.95 G=2.9289e+06 mass=1.000000 mean=1.000000
+timing free() m=16 n=4096 K=16: 8.35s  S=14.091 G=2613.8 mass=0.999956 mean=0.999982
+timing free() m=32 n=32 K=32: 7.90s  S=25.505 G=546.31 mass=1.000000 mean=1.000001
+timing free() m=64 n=64 K=16: 7.94s  S=51.511 G=764.41 mass=1.000000 mean=1.000001
+FAILS: 2
+
+real	2m14.720s
+user	1m50.195s
+sys	0m19.147s

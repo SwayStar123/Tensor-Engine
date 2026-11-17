@@ -1,0 +1,9 @@
+PASS (45) regression matrix, sample cov vs alpha sqrt(nK) A0 T^-1  max rel dev 0.003697 ; wrong-variant (A0 T) dev 0.358
+PASS (46)-type identity phi=NS5 (m,n,K)=(8,6,3)  mean lhs=14.8671 mean diff=0.01027 z=0.98 ; wrong-variant (A0T) z=-190.7
+PASS (46)-type identity phi=tanh^3 (m,n,K)=(8,6,3)  mean lhs=31.3740 mean diff=-0.02377 z=-1.18 ; wrong-variant (A0T) z=-151.8
+PASS (46)-type identity phi=NS5 (m,n,K)=(6,10,4)  mean lhs=20.8699 mean diff=0.008919 z=0.69 ; wrong-variant (A0T) z=-178.0
+PASS (46)-type identity phi=tanh^3 (m,n,K)=(6,10,4)  mean lhs=37.5926 mean diff=-0.01594 z=-0.74 ; wrong-variant (A0T) z=-148.2
+PASS (46)-type identity phi=NS5 (m,n,K)=(10,10,10)  mean lhs=52.8102 mean diff=-0.01021 z=-0.37 ; wrong-variant (A0T) z=-300.5
+PASS (46)-type identity phi=tanh^3 (m,n,K)=(10,10,10)  mean lhs=100.5129 mean diff=-0.02428 z=-0.55 ; wrong-variant (A0T) z=-257.6
+PASS (46) W F(W)^T = B^{1/2} p(B^{1/2}/sqrt(tr B))  max abs dev 3.8e-08 (scale 2.57)
+FAILS: 0

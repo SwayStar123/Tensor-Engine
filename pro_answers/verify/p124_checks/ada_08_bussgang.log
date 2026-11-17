@@ -1,0 +1,12 @@
+MC cov(eps):
+ [[ 3.63174962e-01  2.78201297e-02 -3.05287472e-03]
+ [ 2.78201297e-02  3.63380642e-01  1.30381384e-04]
+ [-3.05287472e-03  1.30381384e-04  3.63459368e-01]] 
+formula alpha^2(arcsin S - S):
+ [[ 3.63380228e-01  2.76936660e-02 -2.98743633e-03]
+ [ 2.76936660e-02  3.63380228e-01  1.06583622e-04]
+ [-2.98743633e-03  1.06583622e-04  3.63380228e-01]]
+PASS (60) Cov eps = alpha^2 (arcsin Sigma - Sigma)  max abs dev 2.05e-04 (MC se ~ 2.2e-04); wrong control (no alpha^2) dev 0.208 ; wrong (2 alpha^2) dev 0.364
+PASS (60) E[eps z^T]=0  max |E eps z^T| = 1.65e-04
+PASS alpha^2 = 2/pi, E[sign z_i sign z_j] = (2/pi) arcsin Sigma  alpha^2=0.636619772368
+FAILS: 0

@@ -1,0 +1,96 @@
+== part 1: E tr F^T G - E[tr D_ae, singular term cut at s_min > eps] vs c_n eps^p (finite part) and c_n (finite jump)
+  n=1 p=+0.00 eps=0.2    gap=   0.7976 +- 0.0003   c_n eps^p=   0.7979   gap - c_n eps^p=-0.0003   gap/c_n=0.9996
+  n=1 p=+0.00 eps=0.1    gap=   0.7976 +- 0.0003   c_n eps^p=   0.7979   gap - c_n eps^p=-0.0003   gap/c_n=0.9996
+  n=1 p=+0.00 eps=0.05   gap=   0.7976 +- 0.0003   c_n eps^p=   0.7979   gap - c_n eps^p=-0.0003   gap/c_n=0.9996
+  n=1 p=+0.00 eps=0.025  gap=   0.7976 +- 0.0003   c_n eps^p=   0.7979   gap - c_n eps^p=-0.0003   gap/c_n=0.9996
+PASS finite-part n=1 p=0.0: gap - c_n eps^p = -0.0003 (c_n = 0.7979) at eps = 0.025
+PASS polar jump mass n=1: gap 0.7976 vs c_n 0.7979 (z = -1.0)
+  n=1 p=-0.25 eps=0.2    gap=   1.1968 +- 0.0003   c_n eps^p=   1.1931   gap - c_n eps^p=+0.0037   gap/c_n=1.4999
+  n=1 p=-0.25 eps=0.1    gap=   1.4199 +- 0.0003   c_n eps^p=   1.4189   gap - c_n eps^p=+0.0010   gap/c_n=1.7796
+  n=1 p=-0.25 eps=0.05   gap=   1.6871 +- 0.0006   c_n eps^p=   1.6873   gap - c_n eps^p=-0.0002   gap/c_n=2.1145
+  n=1 p=-0.25 eps=0.025  gap=   2.0048 +- 0.0012   c_n eps^p=   2.0066   gap - c_n eps^p=-0.0017   gap/c_n=2.5127
+PASS finite-part n=1 p=-0.25: gap - c_n eps^p = -0.0017 (c_n = 0.7979) at eps = 0.025
+PASS jump-model control fires n=1 p=-0.25: gap 2.0048 vs c_n 0.7979: z = 994.2; growth gap(eps)/gap(4 eps) = 1.412 (eps^p ratio 1.414)
+  n=1 p=-0.50 eps=0.2    gap=   1.7970 +- 0.0005   c_n eps^p=   1.7841   gap - c_n eps^p=+0.0129   gap/c_n=2.2522
+  n=1 p=-0.50 eps=0.1    gap=   2.5275 +- 0.0012   c_n eps^p=   2.5231   gap - c_n eps^p=+0.0044   gap/c_n=3.1678
+  n=1 p=-0.50 eps=0.05   gap=   3.5676 +- 0.0027   c_n eps^p=   3.5682   gap - c_n eps^p=-0.0006   gap/c_n=4.4713
+  n=1 p=-0.50 eps=0.025  gap=   5.0374 +- 0.0059   c_n eps^p=   5.0463   gap - c_n eps^p=-0.0088   gap/c_n=6.3135
+PASS finite-part n=1 p=-0.5: gap - c_n eps^p = -0.0088 (c_n = 0.7979) at eps = 0.025
+PASS jump-model control fires n=1 p=-0.5: gap 5.0374 vs c_n 0.7979: z = 724.4; growth gap(eps)/gap(4 eps) = 1.993 (eps^p ratio 2.000)
+  n=2 p=+0.00 eps=0.2    gap=   1.2531 +- 0.0007   c_n eps^p=   1.2533   gap - c_n eps^p=-0.0002   gap/c_n=0.9998
+  n=2 p=+0.00 eps=0.1    gap=   1.2531 +- 0.0007   c_n eps^p=   1.2533   gap - c_n eps^p=-0.0002   gap/c_n=0.9998
+  n=2 p=+0.00 eps=0.05   gap=   1.2531 +- 0.0007   c_n eps^p=   1.2533   gap - c_n eps^p=-0.0002   gap/c_n=0.9998
+  n=2 p=+0.00 eps=0.025  gap=   1.2531 +- 0.0007   c_n eps^p=   1.2533   gap - c_n eps^p=-0.0002   gap/c_n=0.9998
+PASS finite-part n=2 p=0.0: gap - c_n eps^p = -0.0002 (c_n = 1.2533) at eps = 0.025
+PASS polar jump mass n=2: gap 1.2531 vs c_n 1.2533 (z = -0.3)
+  n=2 p=-0.25 eps=0.2    gap=   1.8902 +- 0.0006   c_n eps^p=   1.8741   gap - c_n eps^p=+0.0160   gap/c_n=1.5081
+  n=2 p=-0.25 eps=0.1    gap=   2.2337 +- 0.0006   c_n eps^p=   2.2287   gap - c_n eps^p=+0.0049   gap/c_n=1.7822
+  n=2 p=-0.25 eps=0.05   gap=   2.6502 +- 0.0008   c_n eps^p=   2.6504   gap - c_n eps^p=-0.0002   gap/c_n=2.1146
+  n=2 p=-0.25 eps=0.025  gap=   3.1512 +- 0.0015   c_n eps^p=   3.1519   gap - c_n eps^p=-0.0007   gap/c_n=2.5143
+PASS finite-part n=2 p=-0.25: gap - c_n eps^p = -0.0007 (c_n = 1.2533) at eps = 0.025
+PASS jump-model control fires n=2 p=-0.25: gap 3.1512 vs c_n 1.2533: z = 1298.6; growth gap(eps)/gap(4 eps) = 1.411 (eps^p ratio 1.414)
+  n=2 p=-0.50 eps=0.2    gap=   2.8562 +- 0.0008   c_n eps^p=   2.8025   gap - c_n eps^p=+0.0537   gap/c_n=2.2789
+  n=2 p=-0.50 eps=0.1    gap=   3.9807 +- 0.0014   c_n eps^p=   3.9633   gap - c_n eps^p=+0.0174   gap/c_n=3.1761
+  n=2 p=-0.50 eps=0.05   gap=   5.6132 +- 0.0032   c_n eps^p=   5.6050   gap - c_n eps^p=+0.0083   gap/c_n=4.4787
+  n=2 p=-0.50 eps=0.025  gap=   7.9171 +- 0.0071   c_n eps^p=   7.9267   gap - c_n eps^p=-0.0095   gap/c_n=6.3169
+PASS finite-part n=2 p=-0.5: gap - c_n eps^p = -0.0095 (c_n = 1.2533) at eps = 0.025
+PASS jump-model control fires n=2 p=-0.5: gap 7.9171 vs c_n 1.2533: z = 942.0; growth gap(eps)/gap(4 eps) = 1.989 (eps^p ratio 2.000)
+  n=4 p=+0.00 eps=0.2    gap=   1.8779 +- 0.0017   c_n eps^p=   1.8800   gap - c_n eps^p=-0.0021   gap/c_n=0.9989
+  n=4 p=+0.00 eps=0.1    gap=   1.8779 +- 0.0017   c_n eps^p=   1.8800   gap - c_n eps^p=-0.0021   gap/c_n=0.9989
+  n=4 p=+0.00 eps=0.05   gap=   1.8779 +- 0.0017   c_n eps^p=   1.8800   gap - c_n eps^p=-0.0021   gap/c_n=0.9989
+  n=4 p=+0.00 eps=0.025  gap=   1.8779 +- 0.0017   c_n eps^p=   1.8800   gap - c_n eps^p=-0.0021   gap/c_n=0.9989
+PASS finite-part n=4 p=0.0: gap - c_n eps^p = -0.0021 (c_n = 1.8800) at eps = 0.025
+PASS polar jump mass n=4: gap 1.8779 vs c_n 1.8800 (z = -1.2)
+  n=4 p=-0.25 eps=0.2    gap=   2.8621 +- 0.0015   c_n eps^p=   2.8112   gap - c_n eps^p=+0.0509   gap/c_n=1.5224
+  n=4 p=-0.25 eps=0.1    gap=   3.3596 +- 0.0015   c_n eps^p=   3.3431   gap - c_n eps^p=+0.0164   gap/c_n=1.7870
+  n=4 p=-0.25 eps=0.05   gap=   3.9757 +- 0.0017   c_n eps^p=   3.9757   gap - c_n eps^p=+0.0001   gap/c_n=2.1148
+  n=4 p=-0.25 eps=0.025  gap=   4.7258 +- 0.0025   c_n eps^p=   4.7279   gap - c_n eps^p=-0.0021   gap/c_n=2.5137
+PASS finite-part n=4 p=-0.25: gap - c_n eps^p = -0.0021 (c_n = 1.8800) at eps = 0.025
+PASS jump-model control fires n=4 p=-0.25: gap 4.7258 vs c_n 1.8800: z = 1129.6; growth gap(eps)/gap(4 eps) = 1.407 (eps^p ratio 1.414)
+  n=4 p=-0.50 eps=0.2    gap=   4.3828 +- 0.0016   c_n eps^p=   4.2037   gap - c_n eps^p=+0.1791   gap/c_n=2.3313
+  n=4 p=-0.50 eps=0.1    gap=   6.0116 +- 0.0025   c_n eps^p=   5.9450   gap - c_n eps^p=+0.0666   gap/c_n=3.1977
+  n=4 p=-0.50 eps=0.05   gap=   8.4327 +- 0.0053   c_n eps^p=   8.4075   gap - c_n eps^p=+0.0252   gap/c_n=4.4855
+  n=4 p=-0.50 eps=0.025  gap=  11.8919 +- 0.0117   c_n eps^p=  11.8900   gap - c_n eps^p=+0.0019   gap/c_n=6.3256
+PASS finite-part n=4 p=-0.5: gap - c_n eps^p = +0.0019 (c_n = 1.8800) at eps = 0.025
+PASS jump-model control fires n=4 p=-0.5: gap 11.8919 vs c_n 1.8800: z = 855.3; growth gap(eps)/gap(4 eps) = 1.978 (eps^p ratio 2.000)
+  n=8 p=+0.00 eps=0.2    gap=   2.7345 +- 0.0046   c_n eps^p=   2.7416   gap - c_n eps^p=-0.0071   gap/c_n=0.9974
+  n=8 p=+0.00 eps=0.1    gap=   2.7345 +- 0.0046   c_n eps^p=   2.7416   gap - c_n eps^p=-0.0071   gap/c_n=0.9974
+  n=8 p=+0.00 eps=0.05   gap=   2.7345 +- 0.0046   c_n eps^p=   2.7416   gap - c_n eps^p=-0.0071   gap/c_n=0.9974
+  n=8 p=+0.00 eps=0.025  gap=   2.7345 +- 0.0046   c_n eps^p=   2.7416   gap - c_n eps^p=-0.0071   gap/c_n=0.9974
+PASS finite-part n=8 p=0.0: gap - c_n eps^p = -0.0071 (c_n = 2.7416) at eps = 0.025
+PASS polar jump mass n=8: gap 2.7345 vs c_n 2.7416 (z = -1.5)
+  n=8 p=-0.25 eps=0.2    gap=   4.2497 +- 0.0042   c_n eps^p=   4.0997   gap - c_n eps^p=+0.1500   gap/c_n=1.5501
+  n=8 p=-0.25 eps=0.1    gap=   4.9243 +- 0.0041   c_n eps^p=   4.8754   gap - c_n eps^p=+0.0489   gap/c_n=1.7961
+  n=8 p=-0.25 eps=0.05   gap=   5.8167 +- 0.0042   c_n eps^p=   5.7978   gap - c_n eps^p=+0.0188   gap/c_n=2.1216
+  n=8 p=-0.25 eps=0.025  gap=   6.9013 +- 0.0051   c_n eps^p=   6.8948   gap - c_n eps^p=+0.0065   gap/c_n=2.5172
+PASS finite-part n=8 p=-0.25: gap - c_n eps^p = +0.0065 (c_n = 2.7416) at eps = 0.025
+PASS jump-model control fires n=8 p=-0.25: gap 6.9013 vs c_n 2.7416: z = 810.3; growth gap(eps)/gap(4 eps) = 1.401 (eps^p ratio 1.414)
+  n=8 p=-0.50 eps=0.2    gap=   6.6573 +- 0.0041   c_n eps^p=   6.1305   gap - c_n eps^p=+0.5268   gap/c_n=2.4282
+  n=8 p=-0.50 eps=0.1    gap=   8.8755 +- 0.0054   c_n eps^p=   8.6698   gap - c_n eps^p=+0.2057   gap/c_n=3.2373
+  n=8 p=-0.50 eps=0.05   gap=  12.3321 +- 0.0096   c_n eps^p=  12.2609   gap - c_n eps^p=+0.0712   gap/c_n=4.4981
+  n=8 p=-0.50 eps=0.025  gap=  17.3817 +- 0.0212   c_n eps^p=  17.3396   gap - c_n eps^p=+0.0421   gap/c_n=6.3399
+PASS finite-part n=8 p=-0.5: gap - c_n eps^p = +0.0421 (c_n = 2.7416) at eps = 0.025
+PASS jump-model control fires n=8 p=-0.5: gap 17.3817 vs c_n 2.7416: z = 689.8; growth gap(eps)/gap(4 eps) = 1.958 (eps^p ratio 2.000)
+== part 1b: the a.e. divergence alone (no truncation) has no finite mean for p < 0: its singular part
+  n=2 p=-0.25: E[p s_min^(p-1) 1{s_min>eps}] at eps = 1e-1, 1e-2, 1e-3: -0.824, -2.559, -5.638
+PASS a.e. mean diverges n=2 p=-0.25: decreasing without bound (~ -c_n eps^p)
+  n=2 p=-0.5: E[p s_min^(p-1) 1{s_min>eps}] at eps = 1e-1, 1e-2, 1e-3: -2.338, -10.922, -38.524
+PASS a.e. mean diverges n=2 p=-0.5: decreasing without bound (~ -c_n eps^p)
+  n=4 p=-0.25: E[p s_min^(p-1) 1{s_min>eps}] at eps = 1e-1, 1e-2, 1e-3: -1.018, -3.601, -8.295
+PASS a.e. mean diverges n=4 p=-0.25: decreasing without bound (~ -c_n eps^p)
+  n=4 p=-0.5: E[p s_min^(p-1) 1{s_min>eps}] at eps = 1e-1, 1e-2, 1e-3: -2.987, -15.826, -56.568
+PASS a.e. mean diverges n=4 p=-0.5: decreasing without bound (~ -c_n eps^p)
+== part 2: numerator. regularised f_e(s) = s (s^2 + e^2)^((p-1)/2): e^(1-2p) E tr D_e^2
+  n=1 polar: e E tr D_e^2: e=0.04: 0.4677+-0.0014, e=0.02: 0.4670+-0.0019, e=0.01: 0.4688+-0.0028   (3 pi/16) c_n = 0.4700
+PASS (42) polar n=1: Richardson e -> 0: 0.4705 +- 0.0059 vs 0.4700
+  n=1 p=-0.5: e^(1-2p) E tr D_e^2: e=0.04: 0.3574+-0.0012, e=0.02: 0.3581+-0.0017, e=0.01: 0.3560+-0.0024  (stable => E tr D_e^2 ~ e^(2p-1), diverges)
+PASS numerator rate n=1 p=-0.5: scaled values stable
+  n=2 polar: e E tr D_e^2: e=0.04: 0.8442+-0.0026, e=0.02: 0.7897+-0.0036, e=0.01: 0.7622+-0.0050   (3 pi/16) c_n = 0.7383
+PASS (42) polar n=2: Richardson e -> 0: 0.7346 +- 0.0106 vs 0.7383
+  n=2 p=-0.5: e^(1-2p) E tr D_e^2: e=0.04: 0.5669+-0.0022, e=0.02: 0.5669+-0.0031, e=0.01: 0.5653+-0.0044  (stable => E tr D_e^2 ~ e^(2p-1), diverges)
+PASS numerator rate n=2 p=-0.5: scaled values stable
+  n=4 polar: e E tr D_e^2: e=0.04: 1.6856+-0.0050, e=0.02: 1.3956+-0.0065, e=0.01: 1.2544+-0.0089   (3 pi/16) c_n = 1.1074
+PASS (42) polar n=4: Richardson e -> 0: 1.1132 +- 0.0190 vs 1.1074
+  n=4 p=-0.5: e^(1-2p) E tr D_e^2: e=0.04: 0.8744+-0.0038, e=0.02: 0.8583+-0.0054, e=0.01: 0.8515+-0.0076  (stable => E tr D_e^2 ~ e^(2p-1), diverges)
+PASS numerator rate n=4 p=-0.5: scaled values stable
+FAILS: 0

@@ -1,0 +1,21 @@
+p(1)^2=0.485024  p(alpha)^2=1.244712  L^2 beta^2=85432.51  formula (59)=85433.76
+m=256 n=256 K=64: real size=0.485024 (p(1)^2=0.485024); uncorrected surrogate size MC=220.22 +-0.76 ; formula(59)=85433.8 ; top normalised sv of W=0.8260 (alpha=0.7979)
+PASS (58) real size = p(1)^2, m=256  0.485024 vs 0.485024
+FAIL (59) surrogate size ~ p(alpha)^2+L^2 beta^2 at m=256 (within 20%)  MC=220.22 formula=85433.8 ratio MC/formula=0.002578
+m=512 n=512 K=64: real size=0.485024 (p(1)^2=0.485024); uncorrected surrogate size MC=430.22 +-0.84 ; formula(59)=85433.8 ; top normalised sv of W=0.8322 (alpha=0.7979)
+PASS (58) real size = p(1)^2, m=512  0.485024 vs 0.485024
+FAIL (59) surrogate size ~ p(alpha)^2+L^2 beta^2 at m=512 (within 20%)  MC=430.22 formula=85433.8 ratio MC/formula=0.005036
+m=1024 n=1024 K=64: real size=0.485024 (p(1)^2=0.485024); uncorrected surrogate size MC=826.66 +-10.75 ; formula(59)=85433.8 ; top normalised sv of W=0.7486 (alpha=0.7979)
+PASS (58) real size = p(1)^2, m=1024  0.485024 vs 0.485024
+FAIL (59) surrogate size ~ p(alpha)^2+L^2 beta^2 at m=1024 (within 20%)  MC=826.66 formula=85433.8 ratio MC/formula=0.009676
+m=2048 n=2048 K=64: real size=0.485024 (p(1)^2=0.485024); uncorrected surrogate size MC=1515.60 +-6.61 ; formula(59)=85433.8 ; top normalised sv of W=0.8125 (alpha=0.7979)
+PASS (58) real size = p(1)^2, m=2048  0.485024 vs 0.485024
+FAIL (59) surrogate size ~ p(alpha)^2+L^2 beta^2 at m=2048 (within 20%)  MC=1515.60 formula=85433.8 ratio MC/formula=0.01774
+m=256 n=512 K=64: real size=0.485024 (p(1)^2=0.485024); uncorrected surrogate size MC=221.81 +-1.11 ; formula(59)=85433.8 ; top normalised sv of W=0.8178 (alpha=0.7979)
+PASS (58) real size = p(1)^2, m=256  0.485024 vs 0.485024
+FAIL (59) surrogate size ~ p(alpha)^2+L^2 beta^2 at m=256 (within 20%)  MC=221.81 formula=85433.8 ratio MC/formula=0.002596
+   proxy m=256: p(alpha)^2 + sum p(beta s_i/sqrt m)^2 = 222.29 (diffuse singular values only; not exact)
+   proxy m=512: p(alpha)^2 + sum p(beta s_i/sqrt m)^2 = 428.41 (diffuse singular values only; not exact)
+   proxy m=1024: p(alpha)^2 + sum p(beta s_i/sqrt m)^2 = 843.78 (diffuse singular values only; not exact)
+   proxy m=2048: p(alpha)^2 + sum p(beta s_i/sqrt m)^2 = 1510.07 (diffuse singular values only; not exact)
+FAILS: 5

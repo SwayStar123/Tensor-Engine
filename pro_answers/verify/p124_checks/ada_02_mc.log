@@ -1,0 +1,59 @@
+m=n=256 K=64  (MC 2s)
+   S_real    MC=207.97 +-0.2   free=208.77   rel.err(free/MC-1)=+0.0038
+   S_sur     MC=208.56 +-0.24   free=208.77   rel.err(free/MC-1)=+0.0010
+   G_real    MC=11614 +-19   free=11727   rel.err(free/MC-1)=+0.0097
+   G_sur     MC=11674 +-19   free=11727   rel.err(free/MC-1)=+0.0045
+   G_sur_cv  MC=11672 +-17   free=11727   rel.err(free/MC-1)=+0.0047
+   CONTROL unweighted-nu gain: 17278 (vs G_sur_cv 11672)  rel +0.480 ; wrong arg-scale 2m: S=213.28 G=11734 (rel S +0.023)
+PASS m=256 K=64 free vs surrogate MC size/gain within 2%  relS=+0.0010 relG=+0.0047
+PASS m=256 K=64 free vs REAL Sign MC size/gain within 5%  relS=+0.0038 relG=+0.0097
+m=n=256 K=128  (MC 2s)
+   S_real    MC=207.82 +-0.14   free=208.16   rel.err(free/MC-1)=+0.0016
+   S_sur     MC=207.87 +-0.17   free=208.16   rel.err(free/MC-1)=+0.0014
+   G_real    MC=20043 +-17   free=20048   rel.err(free/MC-1)=+0.0002
+   G_sur     MC=20070 +-27   free=20048   rel.err(free/MC-1)=-0.0011
+   G_sur_cv  MC=20060 +-25   free=20048   rel.err(free/MC-1)=-0.0006
+   CONTROL unweighted-nu gain: 25268 (vs G_sur_cv 20060)  rel +0.260 ; wrong arg-scale 2m: S=214.4 G=21482 (rel S +0.031)
+PASS m=256 K=128 free vs surrogate MC size/gain within 2%  relS=+0.0014 relG=-0.0006
+PASS m=256 K=128 free vs REAL Sign MC size/gain within 5%  relS=+0.0016 relG=+0.0002
+m=n=256 K=256  (MC 2s)
+   S_real    MC=207.25 +-0.16   free=207.55   rel.err(free/MC-1)=+0.0014
+   S_sur     MC=207.11 +-0.16   free=207.55   rel.err(free/MC-1)=+0.0021
+   G_real    MC=32457 +-40   free=32491   rel.err(free/MC-1)=+0.0011
+   G_sur     MC=32470 +-50   free=32491   rel.err(free/MC-1)=+0.0007
+   G_sur_cv  MC=32405 +-43   free=32491   rel.err(free/MC-1)=+0.0027
+   CONTROL unweighted-nu gain: 36686 (vs G_sur_cv 32405)  rel +0.132 ; wrong arg-scale 2m: S=218.07 G=35585 (rel S +0.053)
+PASS m=256 K=256 free vs surrogate MC size/gain within 2%  relS=+0.0021 relG=+0.0027
+PASS m=256 K=256 free vs REAL Sign MC size/gain within 5%  relS=+0.0014 relG=+0.0011
+m=n=1024 K=256  (MC 5s)
+   S_real    MC=830.27 +-0.17   free=830.07   rel.err(free/MC-1)=-0.0002
+   S_sur     MC=830.17 +-0.21   free=830.07   rel.err(free/MC-1)=-0.0001
+   G_real    MC=2.0923e+05 +-3e+02   free=2.094e+05   rel.err(free/MC-1)=+0.0008
+   G_sur     MC=2.0908e+05 +-3.3e+02   free=2.094e+05   rel.err(free/MC-1)=+0.0015
+   G_sur_cv  MC=2.0899e+05 +-3.5e+02   free=2.094e+05   rel.err(free/MC-1)=+0.0020
+   CONTROL unweighted-nu gain: 2.8951e+05 (vs G_sur_cv 2.0899e+05)  rel +0.385 ; wrong arg-scale 2m: S=811.23 G=2.0544e+05 (rel S -0.023)
+PASS m=1024 K=256 free vs surrogate MC size/gain within 2%  relS=-0.0001 relG=+0.0020
+PASS m=1024 K=256 free vs REAL Sign MC size/gain within 5%  relS=-0.0002 relG=+0.0008
+m=n=1024 K=512  (MC 5s)
+   S_real    MC=855.15 +-0.2   free=855.03   rel.err(free/MC-1)=-0.0001
+   S_sur     MC=854.56 +-0.18   free=855.03   rel.err(free/MC-1)=+0.0005
+   G_real    MC=3.6739e+05 +-1.6e+02   free=3.6779e+05   rel.err(free/MC-1)=+0.0011
+   G_sur     MC=3.6774e+05 +-2.6e+02   free=3.6779e+05   rel.err(free/MC-1)=+0.0001
+   G_sur_cv  MC=3.6754e+05 +-2.8e+02   free=3.6779e+05   rel.err(free/MC-1)=+0.0007
+   CONTROL unweighted-nu gain: 4.3772e+05 (vs G_sur_cv 3.6754e+05)  rel +0.191 ; wrong arg-scale 2m: S=824.31 G=3.5164e+05 (rel S -0.035)
+PASS m=1024 K=512 free vs surrogate MC size/gain within 2%  relS=+0.0005 relG=+0.0007
+PASS m=1024 K=512 free vs REAL Sign MC size/gain within 5%  relS=-0.0001 relG=+0.0011
+m=n=1024 K=1024  (MC 5s)
+   S_real    MC=858.06 +-0.74   free=858.11   rel.err(free/MC-1)=+0.0001
+   S_sur     MC=857.56 +-0.35   free=858.11   rel.err(free/MC-1)=+0.0006
+   G_real    MC=5.7905e+05 +-2.5e+02   free=5.7906e+05   rel.err(free/MC-1)=+0.0000
+   G_sur     MC=5.7933e+05 +-1.2e+02   free=5.7906e+05   rel.err(free/MC-1)=-0.0005
+   G_sur_cv  MC=5.7922e+05 +-2.1e+02   free=5.7906e+05   rel.err(free/MC-1)=-0.0003
+   CONTROL unweighted-nu gain: 6.3462e+05 (vs G_sur_cv 5.7922e+05)  rel +0.096 ; wrong arg-scale 2m: S=838.57 G=5.7312e+05 (rel S -0.022)
+PASS m=1024 K=1024 free vs surrogate MC size/gain within 2%  relS=+0.0006 relG=-0.0003
+PASS m=1024 K=1024 free vs REAL Sign MC size/gain within 5%  relS=+0.0001 relG=+0.0000
+FAILS: 0
+
+real	0m21.572s
+user	0m19.884s
+sys	0m0.735s

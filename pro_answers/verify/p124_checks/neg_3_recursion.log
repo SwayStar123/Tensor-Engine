@@ -1,0 +1,55 @@
+PASS N_k=(2k-1)!!: N_4=105 N3=15 N4=105
+PASS recursion k=2 reproduces (72) c=[0.0162037  0.00231481 0.00231481]
+PASS E trW^-k d=4 g=16 k=1 value=0.26666667 mc=0.26678286 se=8.9927122e-05 z=1.2920297 rel=0.00043570692
+PASS E trW^-k d=4 g=16 k=2 value=0.024358974 mc=0.024376916 se=2.3956134e-05 z=0.74894506 rel=0.00073655927
+PASS E trW^-k d=4 g=16 k=3 value=0.0029960236 mc=0.0029965489 se=7.7289176e-06 z=0.067970268 rel=0.00017534461
+PASS E trW^-k d=4 g=16 k=4 value=0.0004838299 mc=0.00048281714 se=3.9074497e-06 z=-0.25918618 rel=-0.0020932087
+PASS E trW^-k d=6 g=12 k=1 value=0.54545455 mc=0.54517729 se=0.00019729932 z=-1.405278 rel=-0.00050831073
+PASS E trW^-k d=6 g=12 k=2 value=0.085858586 mc=0.085712999 se=0.00011271473 z=-1.2916358 rel=-0.0016956531
+PASS E trW^-k d=6 g=12 k=3 value=0.021700522 mc=0.021593454 se=9.5452961e-05 z=-1.1216804 rel=-0.0049338774
+PASS E trW^-k d=6 g=12 k=4 (HEAVY TAIL: variance infinite, mean-only check, tol 10%) value=0.0083971584 mc=0.0081874955 se=0.00012604302 z=-1.6634233 hill_alpha=1.3229967 tail_index_theory=3.25
+PASS E trW^-k d=4 g=10 k=1 value=0.44444444 mc=0.4444325 se=0.00021349269 z=-0.055969483 rel=-2.688542e-05
+PASS E trW^-k d=4 g=10 k=2 value=0.082539683 mc=0.08246148 se=0.00015309216 z=-0.51082296 rel=-0.00094745931
+PASS E trW^-k d=4 g=10 k=3 (HEAVY TAIL: variance infinite, mean-only check, tol 10%) value=0.025512266 mc=0.025284793 se=0.00019220913 z=-1.183466 hill_alpha=1.5352859 tail_index_theory=3.6666667
+PASS E trW^-k d=4 g=10 k=4 (HEAVY TAIL: variance infinite, mean-only check, tol 10%) value=0.014037999 mc=0.012904275 se=0.00038608721 z=-2.9364455 hill_alpha=1.1437741 tail_index_theory=2.75
+PASS E trW^-k d=5 g=8 k=1 value=0.71428571 mc=0.71386733 se=0.00038911917 z=-1.075204 rel=-0.00058573549
+PASS E trW^-k d=5 g=8 k=2 value=0.21428571 mc=0.21346329 se=0.00061587833 z=-1.3353646 rel=-0.0038379698
+PASS E trW^-k d=5 g=8 k=3 (HEAVY TAIL: variance infinite, mean-only check, tol 10%) value=0.13492063 mc=0.13110542 se=0.0023910068 z=-1.5956512 hill_alpha=1.3307203 tail_index_theory=3
+   INFO (mean marginally finite, MC unreliable, not counted) d=5 g=8 k=4 value 0.2708994708994709 mc 0.1767778998893103 se 0.014009379446339554 hill 0.992704492410908
+PASS E trW^-1 = d/(g-1) 
+PASS E trW^-2 = ((g-2)d+d+d^2)/(g(g-1)(g-3)) (from (72) contracted) value=0.024358974
+PASS large-g E trU^3 -> d g^-k ratio=1.000015
+PASS large-g E trU^4 -> d g^-k ratio=1.000028
+PASS flat d=6 e=f=22 (g=16) E(1/d)trZ^-3 value=72.893407 mc=71.638963 se=0.4764211 z=-2.6330578 rel=-0.017209297
+PASS flat d=6 e=f=22 (g=16) E(1/d)trZ^-4 value=838.429 mc=796.35494 se=16.047999 z=-2.6217635 rel=-0.050182017
+PASS flat d=6 e=f=22 (g=16) control (gap+1) fires z=56.626955
+PASS nonflat d=6 e=20,f=24 E(1/d)trZ^-3 value=2152.1801 mc=2153.4453 se=17.828216 z=0.070968655 rel=0.00058788971
+PASS nonflat d=6 e=20,f=24 E(1/d)trZ^-4 (heavy tail, 10% tol) value=86271.003 mc=84712.501 se=2048.8617 z=-0.76066751 hill=1.2493377
+PASS nonflat d=6 e=20,f=24 control (gap+1) fires z=46.759422
+PASS flat d=5 e=17 f=20 (g=12,15) E(1/d)trZ^-3 value=93.465824 mc=94.26103 se=1.131294 z=0.70291677 rel=0.0085079818
+PASS flat d=5 e=17 f=20 (g=12,15) E(1/d)trZ^-4 (heavy tail, 10% tol) value=1427.9345 mc=1415.7901 se=58.455387 z=-0.20775442 hill=1.1198082
+PASS flat d=5 e=17 f=20 (g=12,15) control (gap+1) fires z=38.540675
+PASS (77) k=2 g=8.0: ||T||_inf=2(k-1) and kappa<=bound normT=2 kappa=1.8 bound=1.8
+PASS (78) k=2 g=8.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.4375
+PASS (77) k=2 g=12.0: ||T||_inf=2(k-1) and kappa<=bound normT=2 kappa=1.4444444 bound=1.4444444
+PASS (78) k=2 g=12.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.45833333
+PASS (77) k=2 g=30.0: ||T||_inf=2(k-1) and kappa<=bound normT=2 kappa=1.1481481 bound=1.1481481
+PASS (78) k=2 g=30.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.48333333
+PASS (77) k=3 g=8.0: ||T||_inf=2(k-1) and kappa<=bound normT=4 kappa=3.6666667 bound=3.6666667
+PASS (78) k=3 g=8.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.16203704
+PASS (77) k=3 g=12.0: ||T||_inf=2(k-1) and kappa<=bound normT=4 kappa=2.1428571 bound=2.1428571
+PASS (78) k=3 g=12.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.19038462
+PASS (77) k=3 g=30.0: ||T||_inf=2(k-1) and kappa<=bound normT=4 kappa=1.32 bound=1.32
+PASS (78) k=3 g=30.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.22551843
+PASS (77) k=4 g=8.0: ||T||_inf=2(k-1) and kappa<=bound normT=6 kappa=13 bound=13
+PASS (78) k=4 g=8.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.056837607
+PASS (77) k=4 g=12.0: ||T||_inf=2(k-1) and kappa<=bound normT=6 kappa=3.4 bound=3.4
+PASS (78) k=4 g=12.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.098062016
+PASS (77) k=4 g=30.0: ||T||_inf=2(k-1) and kappa<=bound normT=6 kappa=1.5217391 bound=1.5217391
+PASS (78) k=4 g=30.0: Neumann remainder <= bound (max err/bound) worst_ratio=0.13942087
+PASS T_2 has all row/col sums = 2(k-1) (sum of 2(k-1) perms) rows=2
+PASS T_3 has all row/col sums = 2(k-1) (sum of 2(k-1) perms) rows=4
+PASS T_4 has all row/col sums = 2(k-1) (sum of 2(k-1) perms) rows=6
+PASS (79) k=4,g=8: kappa bound 13 bound=13
+PASS (79) actual kappa_inf(k=4,g=8)<=13 kappa=13
+FAILS: 0

@@ -1,0 +1,15 @@
+c1=0.4 c2=0.3 support of free law Z: (np.float64(0.07366076575185015), np.float64(3.6392151410391222))
+PASS free moment mu_-1 from contour equals closed form (c1=0.4,c2=0.3) contour=2.3809524 closed=2.3809524
+PASS (83) B_-1 equals lim d*(exact-free)  (c1=0.4,c2=0.3) B_p_candidate=2.6077098 B_p_exact=2.6077098 ratio=0.99999999 imag=0
+PASS control: dropping b_A term (b_B only) fails to match, p=-1 (c1=0.4,c2=0.3) B_B_only=1.0204082 exact=2.6077098
+PASS free moment mu_-2 from contour equals closed form (c1=0.4,c2=0.3) contour=11.877767 closed=11.877767
+PASS (83) B_-2 equals lim d*(exact-free)  (c1=0.4,c2=0.3) B_p_candidate=40.968012 B_p_exact=40.968013 ratio=0.99999997 imag=0
+PASS control: dropping b_A term (b_B only) fails to match, p=-2 (c1=0.4,c2=0.3) B_B_only=16.312648 exact=40.968013
+c1=0.2 c2=0.5 support of free law Z: (np.float64(0.0618033988749922), np.float64(3.599999999999975))
+PASS free moment mu_-1 from contour equals closed form (c1=0.2,c2=0.5) contour=2.5 closed=2.5
+PASS (83) B_-1 equals lim d*(exact-free)  (c1=0.2,c2=0.5) B_p_candidate=3.125 B_p_exact=3.125 ratio=0.99999999 imag=0
+PASS control: dropping b_A term (b_B only) fails to match, p=-1 (c1=0.2,c2=0.5) B_B_only=2.5 exact=3.125
+PASS free moment mu_-2 from contour equals closed form (c1=0.2,c2=0.5) contour=14.0625 closed=14.0625
+PASS (83) B_-2 equals lim d*(exact-free)  (c1=0.2,c2=0.5) B_p_candidate=57.8125 B_p_exact=57.812502 ratio=0.99999997 imag=0
+PASS control: dropping b_A term (b_B only) fails to match, p=-2 (c1=0.2,c2=0.5) B_B_only=48.4375 exact=57.812502
+FAILS: 0

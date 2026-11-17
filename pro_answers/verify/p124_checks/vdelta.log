@@ -1,0 +1,36 @@
+== (17)/(18) one quintic step: h(x) = a + b x + c x^2, F = G h(G^T G / t) / sqrt t
+PASS (18) 5x3: rel err 6.3e-11
+PASS (18) 3x5: rel err 2.1e-10
+PASS (18) 4x4: rel err 1.3e-10
+== (19) eigenvalue form vs Daleckii-Krein (ns.divergence) for NS5, m >= n full rank
+PASS (19) 6x4: rel err 4.7e-15
+PASS (19) 12x8: rel err 4.4e-15
+PASS (19) 8x8: rel err 5.4e-16
+== (14) and (26), fixed anisotropic R, A
+PASS (14): MC 0.08716 vs 0.08731
+PASS (26): MC 0.028953 +- 0.000009 vs 0.028951
+== (20)-(22): V_Delta|X vs tr(Q^2 C_D) (replicas: V = E||H1-H2||^2/2, tr(Q^2 C_D) = E tr(Q^2 (D1-D2)^2)/2)
+PASS (20)/(22) flat 8^3: V_Delta 338.1; (20) bound 937.2 (x2.77); (22) lower 3.87; (22) width lambda_max^2/lambda_min^2 median 3.67e+05
+PASS (20)/(22) flat 16^3: V_Delta 998.9; (20) bound 2681 (x2.68); (22) lower 0.487; (22) width lambda_max^2/lambda_min^2 median 1.01e+07
+PASS (20)/(22) 16x8x32 flat: V_Delta 655.4; (20) bound 802.6 (x1.22); (22) lower 80.5; (22) width lambda_max^2/lambda_min^2 median 36.5
+PASS (20)/(22) block 16x16, K=32: V_Delta 3101; (20) bound 2.926e+04 (x9.44); (22) lower 19.6; (22) width lambda_max^2/lambda_min^2 median 2.18e+06
+PASS (20)/(22) block 32x32, K=64 rho .95: V_Delta 2.515e+04; (20) bound 9.146e+05 (x36.36); (22) lower 0.0923; (22) width lambda_max^2/lambda_min^2 median 8.29e+11
+== (24) Chebyshev interpolants of h on [0, 1]: eps0, eps1 by degree; relative error proxy (m eps0 + 2 eps1) / (m h(1/n))
+  sup |h| = 484.9, sup |h'| = 1.455e+07 (h'(0+) = -1.455e+07)
+  degree 50: eps0 414, eps1 1.45e+07; (24) relative to m h(1/n) at 1024^2: 792
+  degree 50: eps0 414, eps1 1.45e+07; (24) relative to m h(1/n) at 4096^2: 130
+  degree 200: eps0 119, eps1 1.04e+07; (24) relative to m h(1/n) at 1024^2: 563
+  degree 200: eps0 119, eps1 1.04e+07; (24) relative to m h(1/n) at 4096^2: 89.8
+  degree 300: eps0 9.58, eps1 1.76e+06; (24) relative to m h(1/n) at 1024^2: 94.9
+  degree 300: eps0 9.58, eps1 1.76e+06; (24) relative to m h(1/n) at 4096^2: 15
+  degree 400: eps0 0.0661, eps1 2.13e+04; (24) relative to m h(1/n) at 1024^2: 1.15
+  degree 400: eps0 0.0661, eps1 2.13e+04; (24) relative to m h(1/n) at 4096^2: 0.181
+  degree 500: eps0 4.01e-06, eps1 2.17; (24) relative to m h(1/n) at 1024^2: 0.000117
+  degree 500: eps0 4.01e-06, eps1 2.17; (24) relative to m h(1/n) at 4096^2: 1.84e-05
+  degree 600: eps0 2.66e-09, eps1 0.168; (24) relative to m h(1/n) at 1024^2: 9.07e-06
+  degree 600: eps0 2.66e-09, eps1 0.168; (24) relative to m h(1/n) at 4096^2: 1.42e-06
+  degree 800: eps0 2.7e-09, eps1 0.166; (24) relative to m h(1/n) at 1024^2: 8.92e-06
+  degree 800: eps0 2.7e-09, eps1 0.166; (24) relative to m h(1/n) at 4096^2: 1.4e-06
+  degree 1562: eps0 8.62e-09, eps1 0.18; (24) relative to m h(1/n) at 1024^2: 9.71e-06
+  degree 1562: eps0 8.62e-09, eps1 0.18; (24) relative to m h(1/n) at 4096^2: 1.52e-06
+FAILS: 0

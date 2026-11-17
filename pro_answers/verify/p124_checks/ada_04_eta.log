@@ -1,0 +1,27 @@
+PASS kappa_K <= 1/K, K=1  kappa=1.00000000 1/K=1.00000000
+PASS kappa_K <= 1/K, K=2  kappa=0.33333333 1/K=0.50000000
+PASS kappa_K <= 1/K, K=3  kappa=0.18943053 1/K=0.33333333
+PASS kappa_K <= 1/K, K=4  kappa=0.13069097 1/K=0.25000000
+PASS kappa_K <= 1/K, K=8  kappa=0.05751456 1/K=0.12500000
+PASS kappa_K <= 1/K, K=16  kappa=0.02697920 1/K=0.06250000
+PASS kappa_K <= 1/K, K=64  kappa=0.00643255 1/K=0.01562500
+PASS (52) eta_S (m,n,K)=(8,6,3)  formula=0.408960 MC=0.408874+-1.9e-04 z=-0.44 | wrong control (no (1-1/m)(1-1/n)) 0.460264 z=-264.4
+PASS (52) eta_S (m,n,K)=(16,16,4)  formula=0.235959 MC=0.235973+-6.7e-05 z=0.21 | wrong control (no (1-1/m)(1-1/n)) 0.251785 z=-236.2
+PASS (52) eta_S (m,n,K)=(5,9,1)  formula=1.000000 MC=1.000000+-0.0e+00 z=0.00 | wrong control (no (1-1/m)(1-1/n)) 1.288889 z=-288888888888888755355239892614081792041707775107856631627448800763963693397387547188663792316136472873572056380531394715688794359806819343061082076670033460406475970028214876116066911683618053970732269726995655182437189487224708980802251215681810127168558504126652564504278425766465451606820056465408.0
+PASS (52) eta_S (m,n,K)=(12,7,2)  formula=0.476190 MC=0.476017+-1.9e-04 z=-0.90 | wrong control (no (1-1/m)(1-1/n)) 0.547619 z=-369.9
+PASS (52) eta_S (m,n,K)=(32,32,8)  formula=0.115499 MC=0.115492+-3.3e-05 z=-0.24 | wrong control (no (1-1/m)(1-1/n)) 0.119038 z=-108.4
+PASS (53) b2 formula (m,n,K)=(8,6,3)  formula=0.495441 MC=0.494518+-9.2e-04
+PASS (53) v formula (m,n,K)=(8,6,3)  formula=0.126101 MC=0.125740 (rel -0.0029, MC var noise ~0.004)
+PASS (53) eta_W <= min(1,4b2+4v)  eta_W MC=0.40535 bound=1.00000
+PASS (53) b2 formula (m,n,K)=(16,16,4)  formula=0.244080 MC=0.243999+-2.3e-04
+PASS (53) v formula (m,n,K)=(16,16,4)  formula=0.033934 MC=0.033920 (rel -0.0004, MC var noise ~0.004)
+PASS (53) eta_W <= min(1,4b2+4v)  eta_W MC=0.22713 bound=1.00000
+PASS (53) b2 formula (m,n,K)=(10,20,2)  formula=0.391078 MC=0.391324+-5.8e-04
+PASS (53) v formula (m,n,K)=(10,20,2)  formula=0.072819 MC=0.072873 (rel +0.0007, MC var noise ~0.004)
+PASS (53) eta_W <= min(1,4b2+4v)  eta_W MC=0.33343 bound=1.00000
+PASS (53) b2 formula (m,n,K)=(24,12,24)  formula=0.147646 MC=0.147685+-6.8e-05
+PASS (53) v formula (m,n,K)=(24,12,24)  formula=0.011283 MC=0.011360 (rel +0.0068, MC var noise ~0.004)
+PASS (53) eta_W <= min(1,4b2+4v)  eta_W MC=0.14529 bound=0.63572
+   practical shape (256,256,64): v=0.0001297 b2=0.01421  4b2+4v=0.05736 -> bound is <1
+   practical shape (1024,1024,256): v=8.095e-06 b2=0.00354  4b2+4v=0.01419 -> bound is <1
+FAILS: 0

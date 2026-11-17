@@ -1,0 +1,11 @@
+PASS K>d rank-def m7 n9 K12 rank4 moment1 real-vs-rep value=2.5310657 mc=2.5342408 se=0.0079934593 z=0.39721103 rel=0.0012544479
+PASS K>d rank-def m7 n9 K12 rank4 moment2 real-vs-rep value=17.257682 mc=17.336542 se=0.14820339 z=0.53210194 rel=0.0045695191
+PASS K>d rank-def m7 n9 K12 rank4 moment3 real-vs-rep value=182.39455 mc=184.2057 se=3.497932 z=0.51777788 rel=0.0099298574
+PASS K>d rank-def m7 n9 K12 rank4 control(D0->D0^2) fires maxz=253.51393
+PASS K>d rank-def m7 n9 K12 rank4 control(D0->D0^1/2, i.e. singular values not squared) fires maxz=151.71479
+PASS K=d general m8 n10 K5 moment1 real-vs-rep value=2.4777152 mc=2.476397 se=0.0083038111 z=-0.15873535 rel=-0.00053198544
+PASS K=d general m8 n10 K5 moment2 real-vs-rep value=23.486369 mc=23.582366 se=0.23069003 z=0.41612935 rel=0.004087345
+PASS K=d general m8 n10 K5 moment3 real-vs-rep value=356.84578 mc=363.17785 se=8.3581375 z=0.75759354 rel=0.017744559
+PASS K=d general m8 n10 K5 control(D0->D0^2) fires maxz=266.53024
+PASS K=d general m8 n10 K5 control(D0->D0^1/2, i.e. singular values not squared) fires maxz=174.7297
+FAILS: 0

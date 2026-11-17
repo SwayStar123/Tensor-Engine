@@ -1,0 +1,27 @@
+sum r=256.000  sum sqrt(r)/m = 0.74992
+/usr/local/lib/python3.13/site-packages/numpy/_core/fromnumeric.py:3862: RuntimeWarning: Mean of empty slice
+  return _methods._mean(a, axis=axis, dtype=dtype,
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:219: RuntimeWarning: Degrees of freedom <= 0 for slice
+  ret = _var(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:178: RuntimeWarning: invalid value encountered in divide
+  arrmean = um.true_divide(arrmean, div, out=arrmean,
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:211: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+   S_real   208.38 +- 0.13
+   G_real   8752 +- 12
+   G_real0  11671 +- 15
+   S_corr   208.45 +- 0.11
+   G_corr   8790.3 +- 18
+   G_corr0  11730 +- 17
+   S_unc    210.65 +- 0.15
+   G_unc    8380.1 +- 37
+   S_sur0   nan +- nan
+   G_sur0   nan +- nan
+PASS (57) corrected-surrogate gain = fac * E<G0,F(W0)> (exchangeability)  G_corr=8790.3  fac*G_corr0=8796.2
+PASS (57) real Sign gain = fac * E<G0,F(S)>  G_real=8752 fac*G_real0=8752.5
+   rel err vs REAL: corrected size +0.0003 gain +0.0044 | uncorrected size +0.0109 gain -0.0425
+PASS corrected (56) closer to real than uncorrected (size and gain)  |corr| 0.0003/0.0044 < |unc| 0.0109/0.0425
+PASS corrected within 2% of real  size +0.0003 gain +0.0044
+FAILS: 0

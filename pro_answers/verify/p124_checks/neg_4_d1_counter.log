@@ -1,0 +1,30 @@
+PASS (84) m=6 n=9 p=1 value=1 mc=1.0004518 se=0.00056228654 z=0.80345523 rel=0.00045177206
+PASS (84) m=6 n=9 p=2 value=1.6296296 mc=1.6332361 se=0.0023048303 z=1.5647248 rel=0.0022130337
+PASS (84) m=6 n=9 p=0.5 value=0.93313895 mc=0.93326661 se=0.00025442602 z=0.50177201 rel=0.0001368112
+PASS (84) m=6 n=9 p=-0.5 value=1.2597376 mc=1.2594062 se=0.00041192746 z=-0.80438672 rel=-0.00026303016
+PASS (84) m=6 n=9 p=-1 value=1.9285714 mc=1.9254725 se=0.0017738818 z=-1.7469639 rel=-0.0016068409
+PASS (84) m=6 n=9 p=-2 value=10.414286 mc=10.000758 se=0.13749378 z=-3.0076107 rel=-0.039707741
+PASS (84) literal-G svd p=1 m=6 n=9 value=1 mc=0.9954784 se=0.0055312314 z=-0.81746632 rel=-0.0045215954
+PASS control: wrong formula (e/2 -> e/2+1) fires 
+   pole location p -> -min(e,f)/2 = -3.0 : f84 at p=-min/2+0.01 = 9083.978630450623
+PASS (84) m=12 n=14 p=1 value=1 mc=0.99969666 se=0.00040808776 z=-0.74332681 rel=-0.00030334257
+PASS (84) m=12 n=14 p=2 value=1.3333333 mc=1.3324646 se=0.0012463144 z=-0.6970044 rel=-0.00065151495
+PASS (84) m=12 n=14 p=0.5 value=0.96208597 mc=0.96194964 se=0.00019280761 z=-0.70707283 rel=-0.00014170149
+PASS (84) m=12 n=14 p=-0.5 value=1.1302828 mc=1.1303506 se=0.00024712219 z=0.27444675 rel=6.0004346e-05
+PASS (84) m=12 n=14 p=-1 value=1.4 mc=1.3998313 se=0.00069669009 z=-0.24211511 rel=-0.00012048514
+PASS (84) m=12 n=14 p=-2 value=2.94 mc=2.9302819 se=0.0051596366 z=-1.8834852 rel=-0.0033054759
+PASS (84) literal-G svd p=1 m=12 n=14 value=1 mc=0.9967587 se=0.0040398683 z=-0.80232904 rel=-0.0032413036
+PASS control: wrong formula (e/2 -> e/2+1) fires 
+   pole location p -> -min(e,f)/2 = -6.0 : f84 at p=-min/2+0.01 = 6050718.775519806
+PASS 5.6 formula algebra d=4: ef t1/((ge-1)(gf-1)) value=119.11111
+PASS 5.6 counterexample d=4 exact vs MC of real G (tail heavy: g=d) value=119.11111 mc=119.61772 se=0.42466511 z=1.1929589 rel=0.0042532389
+   d=4: exact=119.111  ~4d^2=64  free(limiting delta_1 law)=4  free(empirical spectrum)=67  MC=119.618+-0.425
+PASS 5.6 free(limiting law)=4 differs from MC by >> z=272.25622
+PASS 5.6 ratio exact/4d^2 -> 1 (d=4) [info] ratio=1.8611111
+PASS 5.6 formula algebra d=8: ef t1/((ge-1)(gf-1)) value=338.93878
+PASS 5.6 counterexample d=8 exact vs MC of real G (tail heavy: g=d) value=338.93878 mc=338.07402 se=0.7303466 z=-1.1840282 rel=-0.0025513486
+   d=8: exact=338.939  ~4d^2=256  free(limiting delta_1 law)=4  free(empirical spectrum)=259.5  MC=338.074+-0.73
+PASS 5.6 free(limiting law)=4 differs from MC by >> z=457.41847
+PASS 5.6 ratio exact/4d^2 -> 1 (d=8) [info] ratio=1.3239796
+PASS 5.6 asymptotic exact/(4d^2)->1 at d=1e6 
+FAILS: 0

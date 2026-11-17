@@ -1,0 +1,11 @@
+m=n=1024 K=256: kappa=0.00159 eta_S=0.00354 mu_K=0.99902  L*alpha*mu_K=386.498
+   (54): actual real-Sign normalised gain=12.801, |gain-L a mu_K|=373.697, RHS bound=4995.5  (bound/(L alpha)=12.9)
+   (55): surrogate normalised gain=12.812, |gain-L alpha|=374.064, RHS bound=10006.6 (bound/(L alpha)=25.9)
+PASS (54) holds (true but vacuous: bound > L*alpha*mu_K)  dev 373.70 <= bound 4995.5 ; gain/Lalpha=0.0331
+PASS (55) holds (true but vacuous: bound > L*alpha)  dev 374.06 <= bound 10006.6 ; gain/Lalpha=0.0331
+m=n=1024 K=1024: kappa=0.00040 eta_S=0.00235 mu_K=0.99976  L*alpha*mu_K=386.781
+   (54): actual real-Sign normalised gain=17.670, |gain-L a mu_K|=369.111, RHS bound=4069.0  (bound/(L alpha)=10.5)
+   (55): surrogate normalised gain=17.664, |gain-L alpha|=369.211, RHS bound=8150.2 (bound/(L alpha)=21.1)
+PASS (54) holds (true but vacuous: bound > L*alpha*mu_K)  dev 369.11 <= bound 4069.0 ; gain/Lalpha=0.0457
+PASS (55) holds (true but vacuous: bound > L*alpha)  dev 369.21 <= bound 8150.2 ; gain/Lalpha=0.0457
+FAILS: 0

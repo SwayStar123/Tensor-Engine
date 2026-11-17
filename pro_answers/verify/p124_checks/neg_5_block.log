@@ -1,0 +1,36 @@
+PASS (85) spectrum B=3 q=4 ranks E,F,ES=None,None,None npos=12 npos_pred=12 maxdiff=2.5011104e-12
+PASS    D0 = eig(Gam^1/2 S Gam^1/2) = sv^2 of T=Gam^1/2 S^1/2 (consistency) maxdiff=1.1368684e-12
+PASS    (85) tr Lambda^1 lhs=3.5549191 rhs=3.5549191
+PASS    (85) tr Lambda^2 lhs=3.0261341 rhs=3.0261341
+PASS    (85) tr Lambda^3 lhs=3.2897944 rhs=3.2897944
+PASS    control (F without factor B) fires 
+PASS    alt order D_perp spectrum identical (no commutation needed) 
+PASS (85) spectrum B=3 q=5 ranks E,F,ES=3,2,None npos=11 npos_pred=11 maxdiff=2.2737368e-13
+PASS    D0 = eig(Gam^1/2 S Gam^1/2) = sv^2 of T=Gam^1/2 S^1/2 (consistency) maxdiff=1.1368684e-13
+PASS    (85) tr Lambda^1 lhs=5.9906119 rhs=5.9906119
+PASS    (85) tr Lambda^2 lhs=8.6490365 rhs=8.6490365
+PASS    (85) tr Lambda^3 lhs=14.213812 rhs=14.213812
+PASS    control (F without factor B) fires 
+PASS    alt order D_perp spectrum identical (no commutation needed) 
+PASS (85) spectrum B=3 q=4 ranks E,F,ES=None,2,2 npos=8 npos_pred=8 maxdiff=4.2632564e-13
+PASS    D0 = eig(Gam^1/2 S Gam^1/2) = sv^2 of T=Gam^1/2 S^1/2 (consistency) maxdiff=1.1368684e-13
+PASS    (85) tr Lambda^1 lhs=2.9935736 rhs=2.9935736
+PASS    (85) tr Lambda^2 lhs=5.0961293 rhs=5.0961293
+PASS    (85) tr Lambda^3 lhs=10.175587 rhs=10.175587
+PASS    control (F without factor B) fires 
+PASS    alt order D_perp spectrum identical (no commutation needed) 
+PASS (85) spectrum B=4 q=3 ranks E,F,ES=None,None,None npos=12 npos_pred=12 maxdiff=1.0658141e-13
+PASS    D0 = eig(Gam^1/2 S Gam^1/2) = sv^2 of T=Gam^1/2 S^1/2 (consistency) maxdiff=2.5579538e-13
+PASS    (85) tr Lambda^1 lhs=545.13605 rhs=545.13605
+PASS    (85) tr Lambda^2 lhs=98886.53 rhs=98886.53
+PASS    (85) tr Lambda^3 lhs=17953321 rhs=17953321
+PASS    control (F without factor B) fires 
+PASS    alt order D_perp spectrum identical (no commutation needed) 
+PASS (85) spectrum B=2 q=4 ranks E,F,ES=2,3,3 npos=6 npos_pred=6 maxdiff=1.2789769e-13
+PASS    D0 = eig(Gam^1/2 S Gam^1/2) = sv^2 of T=Gam^1/2 S^1/2 (consistency) maxdiff=1.9895197e-13
+PASS    (85) tr Lambda^1 lhs=0.34083496 rhs=0.34083496
+PASS    (85) tr Lambda^2 lhs=0.034751775 rhs=0.034751775
+PASS    (85) tr Lambda^3 lhs=0.0042965239 rhs=0.0042965239
+PASS    control (F without factor B) fires 
+PASS    alt order D_perp spectrum identical (no commutation needed) 
+FAILS: 0

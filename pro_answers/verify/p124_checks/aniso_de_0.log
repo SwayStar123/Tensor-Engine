@@ -1,0 +1,7 @@
+     solve residual 1.0e-12; lam_max / tau = 0.953; max mass beyond x = 1.25: 0.0e+00
+  64x48 R spike .5: mass on [0, lam_max] min 0.8929; Phi rel err max 0.0199 median 0.0015 (MC rel SE 0.0020); D-bar rel err max 0.0079 median 0.0034; control Phi A^-1 for D-bar: max 0.4329
+     tr: Phi DE 233.603 MC 233.148; D-bar DE 521.967 MC 521.168
+PASS (12) 64x48 R spike .5: max rel err 0.0199
+PASS (13) 64x48 R spike .5: max rel err 0.0079
+PASS control fires 64x48 R spike .5: 0.4329 vs 0.0079
+FAILS: 0

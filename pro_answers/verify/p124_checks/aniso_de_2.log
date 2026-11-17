@@ -1,0 +1,6 @@
+     solve residual 1.0e-12; lam_max / tau = 0.118; max mass beyond x = 1.25: 0.0e+00
+  128x96 R flat: mass on [0, lam_max] min 0.9855; Phi rel err max 0.0029 median 0.0010 (MC rel SE 0.0007); D-bar rel err max 0.0031 median 0.0012; control Phi A^-1 for D-bar: max 0.0029
+     tr: Phi DE 775.223 MC 774.457; D-bar DE 1093.292 MC 1092.051
+PASS (12) 128x96 R flat: max rel err 0.0029
+PASS (13) 128x96 R flat: max rel err 0.0031
+FAILS: 0

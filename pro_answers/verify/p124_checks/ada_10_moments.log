@@ -1,0 +1,8 @@
+mu_2=0.18943053 mu_3=0.04690242 (K=3; kappa_3=0.18943053)
+PASS (66) |M_j-mu_j| <= j(j-1)(1/m+1/n), j=2 m=n=64 K=3  M_j=0.214521+-1.7e-04 mu_j=0.189431 dev=0.02509 bound=0.06250 (dev/bound=0.401) sign of M-mu: +0.02509
+PASS (66) |M_j-mu_j| <= j(j-1)(1/m+1/n), j=3 m=n=64 K=3  M_j=0.060759+-1.3e-04 mu_j=0.046902 dev=0.01386 bound=0.18750 (dev/bound=0.074) sign of M-mu: +0.01386
+PASS (66) |M_j-mu_j| <= j(j-1)(1/m+1/n), j=2 m=n=256 K=3  M_j=0.195799+-9.2e-05 mu_j=0.189431 dev=0.00637 bound=0.01562 (dev/bound=0.408) sign of M-mu: +0.00637
+PASS (66) |M_j-mu_j| <= j(j-1)(1/m+1/n), j=3 m=n=256 K=3  M_j=0.050300+-6.3e-05 mu_j=0.046902 dev=0.00340 bound=0.04688 (dev/bound=0.072) sign of M-mu: +0.00340
+PASS (66) |M_j-mu_j| <= j(j-1)(1/m+1/n), j=2 m=n=1024 K=3  M_j=0.191029+-8.6e-05 mu_j=0.189431 dev=0.00160 bound=0.00391 (dev/bound=0.409) sign of M-mu: +0.00160
+PASS (66) |M_j-mu_j| <= j(j-1)(1/m+1/n), j=3 m=n=1024 K=3  M_j=0.047756+-5.8e-05 mu_j=0.046902 dev=0.00085 bound=0.01172 (dev/bound=0.073) sign of M-mu: +0.00085
+FAILS: 0
