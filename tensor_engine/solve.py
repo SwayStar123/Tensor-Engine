@@ -2310,10 +2310,9 @@ class RowLog:
         self.builds[id(rows)] = (rows, sources, calls, dict(built.pieces))
 
     def extended(self, rows: list, longer: list) -> None:
-        """``longer``, ``rows`` and the rows a solve added (`_solve_rows`' exchange and symmetric points), has its
-        build's log: the added rows have no source."""
-        if rows is not longer and id(rows) in self.builds:
-            self.builds[id(longer)] = (longer, *self.builds[id(rows)][1:])
+        """Logs ``longer`` (``rows`` plus the solve's added rows, which have no source) as ``rows``' build."""
+        _, sources, calls, pieces = self.builds[id(rows)]
+        self.builds[id(longer)] = (longer, sources + [(None, "", None)] * (len(longer) - len(rows)), calls, pieces)
 
 
 class AxisSolve(NamedTuple):
@@ -4695,7 +4694,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         nonlocal rows, values
         since.keep((lambda c: False, lambda r: False))
         longer = [*rows, *extra]
-        if (log := _row_log.get()) is not None:
+        if (log := _row_log.get()) is not None and id(rows) in log.builds:
             log.extended(rows, longer)
         rows = longer
         order[:] = ordered
