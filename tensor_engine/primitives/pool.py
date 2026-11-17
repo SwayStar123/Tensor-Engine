@@ -287,17 +287,26 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        # gradients through the logits, p_j (v_j - out) g, are centred over each block: at init their mean over the
-        # P_eff = T / r blocks is noise, +1/2 along compression. The logit weights approach it from below (a block's
-        # coherent W_v term competes: +0.24 / +0.29 here, inside the allowance, so not a seen deviation, `stale`)
+        # a parameter whose gradient reaches the loss only through a pool's logits (its bias, the logits' maps) reads
+        # p_j (v_j - out) g, centred over each block: at init its mean over the P_eff = T / r blocks is noise, +1/2
+        # along compression (the bias's offset). The logits' maps approach it from below: their sum over a block adds
+        # coherently through Cov(h, v) of the input h the logits and values share (Theta(1) per block), its incoherent
+        # part (n^-1/2) competing up to n ~ rank(h) (the 16 feats here); measured over a span of 16 to see it
         graph = conformance_graph()
-        offsets = {op.param.name: float(-self.gradient_positions(op, graph).get("compression") / 2)
-                   for op in graph.ops if op.kind == self.kind and op.param is not None}
+        offsets = {}
+        for op in graph.ops:
+            if op.kind == self.kind and op.param is not None:
+                values = set(Graph.upstream_ops(op.inputs[:1]))
+                offset = float(-self.gradient_positions(op, graph).get("compression") / 2)
+                offsets |= {p.param.name: offset for p in Graph.upstream_ops(op.inputs[1:2])
+                            if p.param is not None and p not in values} | {op.param.name: offset}
         pooled = ("a gradient through the logits, p_j (v_j - out) g, is centred over each block: at init its mean over "
                   "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
-                  "(`rules.param_activation`; measured +0.57 to +0.71)")
+                  "(`rules.param_activation`; measured +0.6 to +0.7 for the bias, +0.3 to +0.4 for the logits' maps, "
+                  "which approach it from below)")
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
-                               kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14)),
+                               kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
+                                       ("seeds", 14)),
                                deviations=lambda: tuple(
                                    Deviation("param", name, "lower", pooled, axis="compression", offset=offset)
                                    for name, offset in offsets.items()))
