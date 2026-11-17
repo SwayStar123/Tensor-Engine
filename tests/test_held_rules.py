@@ -94,7 +94,7 @@ def test_a_crossed_init_held_above_its_joint_bound_is_not_derived():
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
     assert isinstance(solve._crossed_init_held(graph, {}, "merge", d.params["merge"].sigma, "why", []), NotMaximal)
     above = solve._crossed_init_held(graph, {}, "merge", bound + Mono.of(width=1, outer=1), "why", [])
-    assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds the largest stable init" in above
+    assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds its uses' fan bound" in above
 
 
 @pytest.mark.parametrize("moved, failing, refused", [

@@ -3964,8 +3964,9 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
     scales = {name: _returned_scales(s, d.params[name].sigma, d.params[name].mu) for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
-        failed = [*(f"{why}{_reading_note(graph, scales, d)}" for why in returned.unsettled[:1]),
-                  *returned.unsettled[1:], *(i for i in returned.issues if i not in d.issues and i not in returned.unsettled)]
+        failed = [i for i in returned.issues if i not in d.issues and i not in returned.unsettled]
+        if returned.unsettled:      # the reading the whole evaluation rests on, told with its first reason
+            failed = [returned.unsettled[0] + _reading_note(graph, scales, d), *returned.unsettled[1:], *failed]
     except ScaleTooComplex as error:    # the engine's limit: a failed evaluation, as an unsettled one is
         failed = [f"outgrew the scale cap ({error})"]
     if failed and refuse:
@@ -4831,7 +4832,7 @@ PARAMETRIC_REGION_BUDGET = 256
 
 def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
     """fan_out / fan_in of each use that is a readout along one axis and an input layer along another, by parameter: its
-    largest stable init min(fan_in^-1/2, fan_out^1/2 / fan_in) is no product of per-axis rules."""
+    fan bound min(fan_in^-1/2, fan_out^1/2 / fan_in) is no product of per-axis rules."""
     gaps: dict[str, list[Mono]] = {}
     for op in graph.ops:
         if op.param is None or op.param.zero_init:
@@ -7677,7 +7678,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 
 
 def _stream_gradients(stream_of: dict, grad: dict, centered: dict) -> dict:
-    """Each stream's gradient (the largest over its stream ops') and, by (stream, copy axis), its centered part."""
+    """Each stream's gradient (the largest over its stream ops'), keyed by its name, and its centered parts, keyed by
+    (stream, copy axis)."""
     found: dict = {}
     for op, stream in stream_of.items():
         values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
@@ -7689,19 +7691,26 @@ def _stream_gradients(stream_of: dict, grad: dict, centered: dict) -> dict:
 
 
 def _independent_feedback(graph: Graph, assumptions: Assumptions) -> bool:
-    """Whether some residual stream's feedback is read independently over depth (`_check_depth_feedback`: an untied
-    block reading its stream)."""
+    """Whether some residual stream's feedback is read independently over depth (`_check_depth_feedback`)."""
     from .roles import blocks
-    return any(_feedback_reads(graph, block) and not primitives.of(block.stream.producer).keeps_history(
-        block.stream.producer) and not any(rules.stream_depth_tied(op, assumptions) for op in block.updates)
-        for block in blocks(graph).values())
+    return any(_feedback_coherence(graph, block, assumptions) == Coherence.INDEPENDENT for block in blocks(graph).values())
 
 
 def _feedback_reads(graph: Graph, block) -> list[tuple[Op, int]]:
     """(op, input index) where an op of ``block`` other than a stream op reads the block's own stream: the block's
-    feedback into the stream's gradient."""
+    feedback into the stream's gradient. A read of another stream is not one (not summed over this stream's depth)."""
     return [(op, i) for op in block.ops if not _in_stream(op) for i, t in enumerate(op.inputs)
             if t.producer is not None and _in_stream(t.producer) and graph.stream_of(t) is block.stream]
+
+
+def _feedback_coherence(graph: Graph, block, a: Assumptions) -> Coherence | None:
+    """How a residual stream's block feedback sums over depth: as the transpose of the blocks' propagated stream change
+    (`Channel.PROP`, `rules.depth_coherence`), independent through untied blocks' init maps, aligned where the block's
+    writes are depth tied. None: no feedback read, or a depth stack's (summed as its reads, `_repeated_reads`)."""
+    start = block.stream.producer
+    if primitives.of(start).keeps_history(start) or not _feedback_reads(graph, block):
+        return None
+    return rules.depth_coherence(Channel.PROP, any(rules.stream_depth_tied(op, a) for op in block.updates))
 
 
 def _check_depth_feedback(graph: Graph, fwd, scales, ctx, stream_of: dict, streams: dict, ignored: frozenset[str],
@@ -7709,17 +7718,16 @@ def _check_depth_feedback(graph: Graph, fwd, scales, ctx, stream_of: dict, strea
     """Requires each stream's settled gradient to hold over depth: one more sweep from it with every block's feedback
     into its stream summed over the L blocks (`_repeated_reads` with ``feedback``) returns at most it. The fixed point
     reads each block's feedback once (gain c per block), which settles wherever c <= 1; unrolled, the blocks compound
-    it, (1 + c)^L coherent or (1 + c^2)^(L/2) independent, past every power of L once c L or c^2 L grows. A requirement,
-    not the iteration's map, as the forward's depth bound is: the evaluations a derivation passes through keep their
-    fixed points, and a failed check is a violated requirement of the one it returns."""
-    summed = _repeated_reads(graph, ctx.assumptions, feedback=True)
-    if summed.keys() == _repeated_reads(graph, ctx.assumptions).keys():
+    it, (1 + c)^L coherent or (1 + c^2)^(L/2) independent, without bound in L once c L or c^2 L grows (exponentially
+    where the stream's scale does not grow with depth). The independent sum's grown parts, coherent over the blocks,
+    rest on `grown-map near identity` (transposed). A requirement, not the iteration's map, as the forward's depth
+    bound is: the evaluations a derivation passes through keep their fixed points, and a failed check is a violated
+    requirement of the one it returns."""
+    from .roles import blocks
+    if not any(_feedback_coherence(graph, block, ctx.assumptions) for block in blocks(graph).values()):
         return
-    checking, ctx.checking = ctx.checking, False     # the sweep's own requirements were checked by the fixed point's
-    try:
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, summed, stream_of, streams, ignored, None, symmetry)
-    finally:
-        ctx.checking = checking
+    summed = _repeated_reads(graph, ctx.assumptions, feedback=True)
+    grad, centered = _backward_sweep(graph, fwd, scales, ctx, summed, stream_of, streams, ignored, None, symmetry)
     for key, value in _stream_gradients(stream_of, grad, centered).items():
         name = key if isinstance(key, str) else f"{key[0]}'s part centered along {key[1]}"
         ctx.require_le(value, streams[key], f"{name}'s gradient holds over depth: its blocks' feedback summed over the "
@@ -7811,8 +7819,7 @@ def _repeated_reads(graph: Graph, a: Assumptions, feedback: bool = False) -> dic
         inside = {op.output for op in block.ops}
         out.update({(id(op), i): gains for op in block.ops for i, t in enumerate(op.inputs)
                     if (t.producer is None or not _in_stream(t.producer)) and t not in inside})
-        if history or feedback:
-            tied = any(rules.stream_depth_tied(op, a) for op in block.updates)
-            through = gains if history else rules.sum_gains(depth, rules.depth_coherence(Channel.PROP, tied))
+        if history or feedback and (coherence := _feedback_coherence(graph, block, a)) is not None:
+            through = gains if history else rules.sum_gains(depth, coherence)
             out.update({(id(op), i): through for op, i in _feedback_reads(graph, block)})
     return out

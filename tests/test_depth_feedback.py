@@ -1,6 +1,7 @@
 """`solve._check_depth_feedback`: a block's feedback into its stream's gradient compounds over the L blocks, so the
 stream gradient's fixed point (one block's feedback per sweep) must hold with that feedback summed over them."""
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
@@ -15,9 +16,10 @@ HALF = Mono.of(depth="-1/2")
 
 
 def _depth_issues(scale: Mono, tied: bool) -> list[str]:
-    """The depth check's issues of a pre-norm ReLU stack whose branch multiplier is ``scale``, its gradients read at unit
-    activations with the scales of its alpha = 1/2 derivation: one block's feedback is then ``scale`` (W_b^T at unit
-    gain), each block read once. ``tied``: its writes read as one vector over depth (`Assumptions.depth_tied`)."""
+    """The depth check's issues on the ReLU stack of `prenorm_mlp_stack` with branch multiplier ``scale``, its gradients
+    read at unit activations (a stream whose scale does not grow with depth) with the scales of its alpha = 1/2
+    derivation: one block's feedback is then ``scale``. ``tied``: its writes read as one vector over depth
+    (`Assumptions.depth_tied`)."""
     base = derive(prenorm_mlp_stack(branch_scale=HALF))
     graph = prenorm_mlp_stack(branch_scale=scale)
     assumptions = solve.resolve_assumptions(graph, replace(base.assumptions, depth_tied=("res",) if tied else ()))
@@ -27,16 +29,13 @@ def _depth_issues(scale: Mono, tied: bool) -> list[str]:
     return [issue for issue in ctx.issues if CHECK in issue]
 
 
-@pytest.mark.parametrize("alpha, tied, compounds", [
-    ("1/4", False, True),       # independent: (1 + L^-1/2)^(L/2) = e^(L^1/2 / 2)
-    ("1/2", False, False),      # independent: (1 + L^-1)^(L/2), bounded
-    ("1/2", True, True),        # coherent: (1 + L^-1/2)^L = e^(L^1/2)
-    ("1", True, False),         # coherent: (1 + L^-1)^L, bounded
-])
-def test_a_feedback_the_blocks_compound_fails_the_depth_check(alpha, tied, compounds):
-    """Each block feeds back c = L^-alpha; the fixed point settles for every alpha >= 0, the unrolled stack only for
-    c^2 L (independent blocks) or c L (tied blocks) bounded. The check sums the feedback over depth as the transposed
-    propagated change (`rules.depth_coherence`): independent through untied blocks' init maps, aligned where tied."""
+@pytest.mark.parametrize("alpha", ["1/4", "1/2", "3/4", "1"])
+@pytest.mark.parametrize("tied", [False, True])
+def test_a_feedback_the_blocks_compound_fails_the_depth_check(alpha, tied):
+    """Each block feeds back c = L^-alpha; the fixed point settles for every alpha >= 0, the unrolled stack only where
+    c L (tied blocks, coherent) or c^2 L (independent blocks) stays bounded: alpha >= 1, or alpha >= 1/2. The check
+    sums the feedback over depth as the transposed propagated change (`rules.depth_coherence`)."""
+    compounds = Fraction(alpha) < (1 if tied else Fraction(1, 2))
     issues = _depth_issues(Mono.of(depth=f"-{alpha}"), tied)
     assert bool(issues) == compounds, issues
 
@@ -48,11 +47,12 @@ def test_alpha_half_derives_with_its_feedback_read_independently():
 
 
 def test_a_training_state_read_without_copy_symmetry_is_refused_where_its_feedback_compounds():
-    """The multi-stream residual's training-state reading (`solve.state`, onset's) reads no copy symmetry: through the
-    mixing gates' logits each block feeds back the whole stream gradient, which the L blocks compound (L^1/2 over
-    the gradient), so the state is refused instead of read at the per-block fixed point. The evaluation with copy
+    """Conservative by construction: the multi-stream residual's training-state reading (`solve.state`, onset's) reads no
+    copy symmetry, so through the mixing gates' logits each block feeds back the whole stream gradient, which the L
+    blocks would compound; the state is refused rather than read at a fixed point its own reading does not support
+    (executed, the stack's stream gradient stays flat: findings 2026-11-17, todo O18 b). The evaluation with copy
     symmetry centres that path and passes."""
     d = derive(conformance_graph())
     assert not [i for i in d.issues if CHECK in i]
-    with pytest.raises(solve.InvalidState, match=rf"stream's {CHECK}.*\(scale L\^\(1/2\) n\^-1\)"):
+    with pytest.raises(solve.InvalidState, match=f"stream's {CHECK}"):
         solve.state(d, d.scales, d.assumptions)
