@@ -1,0 +1,230 @@
+"""Certified softmax moments (`softmax_moments`) against independent high-precision integration, exact identities, and
+negative controls that show each check fires; the row law's top-k draws against enumeration of the subsets."""
+import itertools
+import math
+
+import mpmath as mp
+import numpy as np
+import pytest
+from scipy.special import roots_hermitenorm
+
+from tensor_engine import softmax_moments as sm
+from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+from tensor_engine.constants import cross_entropy_gradient_ms
+from tensor_engine.primitives.keymask import KeyDraw, Visibility
+from tensor_engine.primitives.softmax import _drawn, build_score_rows, row_law
+
+mp.mp.dps = 30
+
+
+def _contains(certified, reference):
+    """The certified bound holds the reference and is as tight as `softmax_moments` promises."""
+    assert abs(certified.value - float(reference)) <= certified.bound, (certified, reference)
+    assert certified.bound <= sm.RTOL * abs(certified.value) + sm.ATOL
+
+
+def _one_key(sigma, l, e, constant, sink):
+    """E[q^l c^e] for one Gaussian key beside ``constant`` zero keys and a sink: a 1-D mpmath integral."""
+    flat = constant + (mp.e ** sink if sink is not None else 0)
+    return mp.quad(lambda z: mp.npdf(z) * mp.exp(l * sigma * z) / (mp.exp(sigma * z) + flat) ** (l + e),
+                   [-mp.inf, -5, 0, 5, mp.inf])
+
+
+@pytest.mark.parametrize("sigma", [0.5, 3.0, 10.0])
+@pytest.mark.parametrize("constant, sink", [(1, None), (2, 0.7), (0, -1.0)])
+def test_one_gaussian_key_against_mpmath(sigma, constant, sink):
+    table = sm.row_moments(1, constant, sigma, 4, sink)
+    for (parts, e), certified in table.items():
+        if len(parts) > 1 or (e and not constant) or not (parts or e):
+            continue
+        _contains(certified, _one_key(sigma, parts[0] if parts else 0, e, constant, sink))
+
+
+def test_the_rare_event_moment_against_a_2d_mpmath_integral():
+    """E c^4 at score RMS 3 (fixed-seed Monte Carlo was 24% off here) for two Gaussian keys and one zero key."""
+    mp.mp.dps = 20
+    try:
+        reference = mp.quad(lambda a, b: mp.npdf(a) * mp.npdf(b) / (mp.exp(3 * a) + mp.exp(3 * b) + 1) ** 4,
+                            [-mp.inf, 0, mp.inf], [-mp.inf, 0, mp.inf])
+    finally:
+        mp.mp.dps = 30
+    _contains(sm.row_moments(2, 1, 3.0, 4)[(), 4], reference)
+
+
+def _hermite(keys, sigma, constant, sink, nodes):
+    """Every degree <= 4 moment of a row of ``keys`` <= 3 Gaussian keys by a tensor Gauss-Hermite rule (independent of
+    the Gamma identity)."""
+    x, w = roots_hermitenorm(nodes)
+    w = w / w.sum()
+    s = sigma * np.stack(np.meshgrid(*[x] * keys, indexing="ij"))
+    weight = math.prod(np.meshgrid(*[w] * keys, indexing="ij"))
+    z = np.exp(s).sum(axis=0) + constant + (0.0 if sink is None else math.exp(sink))
+    out = {}
+    for (parts, e) in sm.row_moments(keys, constant, sigma, 4, sink):
+        if len(parts) <= keys and (constant or not e):
+            term = np.exp(sum(l * s[i] for i, l in enumerate(parts))) / z ** (sum(parts) + e)
+            out[parts, e] = float((weight * term).sum())
+    return out
+
+
+@pytest.mark.parametrize("keys, nodes", [(2, 400), (3, 200)])
+@pytest.mark.parametrize("sigma, constant, sink", [(1.0, 0, None), (2.5, 1, None), (1.5, 2, 0.3)])
+def test_every_moment_against_gauss_hermite(keys, nodes, sigma, constant, sink):
+    table = sm.row_moments(keys, constant, sigma, 4, sink)
+    for key, reference in _hermite(keys, sigma, constant, sink, nodes).items():
+        assert table[key].value == pytest.approx(reference, rel=1e-11, abs=1e-15), key
+
+
+def _identity(table, gaussian, flat, r):
+    """E[(sum_k q_k + flat c)^r], which is exactly 1 (the weights and the constant mass sum to 1), from the table: the
+    multinomial expansion over distinct Gaussian keys (falling factorial counts) and the constant mass."""
+    total = 0.0
+    for j in range(r + 1):
+        e = r - j
+        for (parts, ee), certified in table.items():
+            if ee != e or sum(parts) != j or len(parts) > gaussian:
+                continue
+            ways = math.factorial(j) / math.prod(math.factorial(p) for p in parts)
+            ways /= math.prod(math.factorial(parts.count(p)) for p in set(parts))
+            total += math.comb(r, j) * flat ** e * ways * math.perm(gaussian, len(parts)) * certified.value
+    return total
+
+
+@pytest.mark.parametrize("gaussian, constant, sigma, sink", [(8, 1, 3.0, None), (5, 3, 10.0, 0.5), (12, 0, 2.0, None),
+                                                             (3, 1, 0.01, -2.0)])
+def test_the_weights_sum_to_one_in_every_power(gaussian, constant, sigma, sink):
+    table = sm.row_moments(gaussian, constant, sigma, 4, sink)
+    flat = constant + (math.exp(sink) if sink is not None else 0.0)
+    for r in range(1, 5):
+        assert _identity(table, gaussian, flat, r) == pytest.approx(1.0, rel=1e-11)
+
+
+def test_the_identity_fires_on_a_wrong_moment():
+    table = dict(sm.row_moments(8, 1, 3.0, 4))
+    table[(), 4] = sm.Certified(table[(), 4].value * 1.01, 0.0)      # E c^4 one percent off
+    with pytest.raises(AssertionError):
+        assert _identity(table, 8, 1.0, 4) == pytest.approx(1.0, rel=1e-11)
+
+
+def test_a_vocabulary_row_keeps_its_weights_summing_to_one():
+    """50 257 Gaussian logits: the i.i.d. factor's power F_0^(V - 1) is where precision is lost."""
+    table = sm.row_moments(50257, 0, 1.5, 2)
+    assert 50257 * table[(1,), 0].value == pytest.approx(1.0, rel=1e-11)
+    assert _identity(table, 50257, 0.0, 2) == pytest.approx(1.0, rel=1e-11)
+
+
+def test_a_lying_discretisation_bound_is_caught(monkeypatch):
+    """Negative control: a per-factor bound that claims a coarse step is fine gives a value its bound does not hold."""
+    reference = _one_key(3.0, 0, 4, 1, None)
+    monkeypatch.setattr(sm, "_discretisation", lambda sigma, k: sm.INNER / 10)
+    sm.row_moments.cache_clear()
+    sm._inner.cache_clear()
+    try:
+        with pytest.raises(AssertionError):
+            _contains(sm.row_moments(1, 1, 3.0, 4)[(), 4], reference)
+    finally:
+        sm.row_moments.cache_clear()
+        sm._inner.cache_clear()
+
+
+def _pair(sigma, rho):
+    """E sum_e p_e p'_e for two logits per row: p_1 = logistic(d) with d, d' the rows' logit differences, bivariate
+    normal of variance 2 sigma^2 and correlation rho (a 2-D mpmath integral)."""
+    mp.mp.dps = 20
+    try:
+        def f(a, b):
+            d, dd = sigma * math.sqrt(2) * a, sigma * math.sqrt(2) * (rho * a + math.sqrt(1 - rho * rho) * b)
+            p, q = 1 / (1 + mp.exp(-d)), 1 / (1 + mp.exp(-dd))
+            return mp.npdf(a) * mp.npdf(b) * (p * q + (1 - p) * (1 - q))
+        return mp.quad(f, [-mp.inf, 0, mp.inf], [-mp.inf, 0, mp.inf])
+    finally:
+        mp.mp.dps = 30
+
+
+@pytest.mark.parametrize("sigma, rho", [(1.0, 0.5), (2.0, -0.3), (3.0, 0.9)])
+def test_overlap_against_mpmath(sigma, rho):
+    _contains(sm.overlap(2, sigma, rho), _pair(sigma, rho))
+
+
+@pytest.mark.parametrize("n", [3, 64, 2000])
+def test_overlap_limits(n):
+    """Independent rows overlap 1 / n exactly; identical rows give E sum p^2 (`sum_p2`)."""
+    assert sm.overlap(n, 1.3, 0.0).value == pytest.approx(1 / n, rel=1e-11)
+    assert sm.overlap(n, 1.3, 1.0).value == pytest.approx(sm.sum_p2(n, 1.3).value, rel=1e-11)
+
+
+@pytest.mark.parametrize("sigma", [0.3, 2.0])
+def test_cross_entropy_gradient_against_mpmath(sigma):
+    """V = 2: E|p|^2 = E[l(d)^2 + l(-d)^2], l the logistic, d ~ N(0, 2 sigma^2)."""
+    square = mp.quad(lambda z: mp.npdf(z) * (1 / (1 + mp.exp(-sigma * math.sqrt(2) * z)) ** 2
+                                            + 1 / (1 + mp.exp(sigma * math.sqrt(2) * z)) ** 2), [-mp.inf, 0, mp.inf])
+    assert cross_entropy_gradient_ms(2, sigma) == pytest.approx(float((square - 1 + 1) / 2), rel=1e-11)
+    assert cross_entropy_gradient_ms(2, 0.0) == 1 / 4                   # the uniform claim
+
+
+# ----- the row law: top-k draws, the claim's formula ------------------------------------------------------------------
+
+def test_hypergeometric_draws_sum_to_one_and_hold_the_needed_keys():
+    groups = ((3, 2, 2), (4, 0, 4))                   # 3 Gaussian + 2 constant, 2 seen; a fixed group of 4
+    assert sum(_drawn(groups, ((0, 0), (0, 0))).values()) == pytest.approx(1.0, rel=1e-15)
+    # one specific Gaussian and one specific constant key both seen: 1 / C(5, 2) of the subsets
+    assert sum(_drawn(groups, ((1, 1), (0, 0))).values()) == pytest.approx(1 / 10, rel=1e-15)
+
+
+def _enumerated(draw, constant, score_rms, statistic):
+    """``statistic`` of the row law averaged over every subset each row may see (rows independent, uniform subsets)."""
+    per_row = []
+    for t in range(len(draw.group)):
+        options = []
+        for g in range(draw.count.shape[1]):
+            keys = np.flatnonzero(draw.group[t] == g)
+            options.append(list(itertools.combinations(keys, min(draw.count[t, g], len(keys)))))
+        per_row.append([sum(choice, ()) for choice in itertools.product(*options)])
+    total, count = 0.0, 0
+    for choice in itertools.product(*per_row):
+        visible = np.zeros(draw.group.shape, dtype=bool)
+        for t, keys in enumerate(choice):
+            visible[t, list(keys)] = True
+        total = total + statistic(row_law(visible, score_rms, 4, constant))
+        count += 1
+    return total / count
+
+
+def test_top_k_rows_match_enumeration_over_the_subsets():
+    """Two rows: a top-2 of five keys (one constant) beside a fixed key, and a top-3 of four: the law's pair and
+    single-row degree-4 sums equal the average over every subset."""
+    group = np.array([[0, 0, 0, 0, 0, 1], [-1, 0, 0, 0, 0, -1]])
+    draw = KeyDraw(group, np.array([[2, 1], [3, 0]]))
+    constant = np.arange(6) == 4
+    rms = np.array([1.2, 0.8])
+    v = np.random.default_rng(0).standard_normal((6, 6))
+    v = v @ v.T
+    stats = [lambda law: law.pairs("a", "b", [(v, "ab")], "tu"),
+             lambda law: law.within("ab", "cd", [(v, "bc"), (v, "ad")], "t")]
+    law = row_law(draw, rms, 4, constant)
+    for statistic in stats:
+        np.testing.assert_allclose(statistic(law), _enumerated(draw, constant, rms, statistic), rtol=1e-11, atol=1e-14)
+
+
+def test_a_top_k_visibility_draws_rather_than_masks():
+    topk = Visibility("topk", count=2, within=Visibility("blocks", block=2))
+    with pytest.raises(ValueError):
+        topk.mask(8)
+    draw = Visibility.join((Visibility("window", count=3), topk)).draw(8)
+    assert draw.count.shape == (8, 2)
+    assert (draw.seen == np.minimum(np.arange(8) + 1, 3) + np.minimum(np.arange(8) // 2, 2)).all()
+
+
+@pytest.mark.parametrize("sigma", [0.0, 1.0, 3.0])
+def test_the_claims_formula_is_the_laws_sandwich_at_independent_values(sigma):
+    """`RowLaw.mean_of` of the claim's row energy (its polynomial, monomial by monomial) equals the law's own
+    Sum_t tr E[A_t A_t]: the two exact readings of one moment; a changed formula moves it."""
+    visible = np.c_[Visibility("causal").mask(4, 4), np.ones(4, dtype=bool)]
+    constant = np.arange(5) == 4
+    formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
+    rows = build_score_rows(visible, sigma, formula, constant)
+    eye = np.eye(5)
+    sandwich = rows._within(eye, [(eye, "ji")], "t").sum() / 4
+    assert rows.unit_energy == pytest.approx(sandwich, rel=1e-12)
+    shifted = build_score_rows(visible, sigma, lambda p: 1.001 * formula(p), constant)
+    assert shifted.unit_energy == pytest.approx(1.001 * sandwich, rel=1e-12)
