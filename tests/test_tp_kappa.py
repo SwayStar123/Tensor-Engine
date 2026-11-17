@@ -305,9 +305,9 @@ def test_a_layer_norm_of_a_large_constant_refuses_a_step_moving_its_statistic():
 
 def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving_it():
     """LayerNorm of 1e6 S x copied over the hidden entries (a cancellation), S also read by R: S's Adam eps is
-    n^(1/2) (the copy sum read as coherent), so its step leaves r^0 unmoved and S is undetermined for that alone
-    (`_NO_MOVE`), not for moving the statistic; the shift's rounding is tested at `_reach`
-    (`test_a_uniform_shift_of_a_large_row_is_rounding_not_movement`)."""
+    n^(1/2) (the copy sum read as coherent), so its step leaves r^0 unmoved; S has no growing dim, so its Adam step on
+    particle-averaged gradient entries is refused before any forward (`_averaged`), not for moving the statistic; the
+    shift's rounding is tested at `_reach` (`test_a_uniform_shift_of_a_large_row_is_rounding_not_movement`)."""
     g = Graph()
     x, n, one, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one"), g.dim("out")
     s = g.linear(x, one, "S")
@@ -315,7 +315,8 @@ def test_a_step_shifting_a_large_near_constant_equally_is_not_refused_for_moving
     g.loss(g.add(g.linear(g.norm(e, "ln", gain=False, kind="layer", eps=1e-12), out, "W"),
                  g.linear(s, out, "R"), "logits"))
     found = first_steps(_model(g, ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=2, groups={"S"})["S"]
-    assert isinstance(found, Undetermined) and found.reason == kappa._NO_MOVE, found
+    assert isinstance(found, Undetermined) and found.reason.startswith("a step not linear in the gradient on a "
+                                                                       "parameter of no growing dim"), found
 
 
 def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first_step():
