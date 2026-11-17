@@ -45,10 +45,11 @@ def test_every_constraint_leaves_the_run_long_condition_unread(constraint):
 
 def test_the_sphere_step_moves_lr_per_entry_along_the_tangent():
     """At a small lr the normalised sphere step moves lr R / sqrt(nm) = lr per entry, of which the retraction keeps the
-    tangent share cos(theta_0 / 2) (the force's angle to the tangent plane), to O(lr) (the rescale to R adds
-    lr sin(theta_0 / 2)): the scale the sphere setup's optimum search is centred on (`move_per_lr`)."""
-    expected = SETUP.rendered.group["lr"] * math.cos(SETUP.quad.angle / 2)
-    assert move_per_lr(SETUP) == pytest.approx(expected, rel=SMALL_LR)
+    tangent share cos(theta_0 / 2) (the force's angle to the tangent plane), times 1 + lr sin(theta_0 / 2) from the
+    rescale to R, to O(lr^2): the scale the sphere setup's optimum search is centred on (`move_per_lr`)."""
+    lr, angle = SETUP.rendered.group["lr"], SETUP.quad.angle
+    expected = lr * math.cos(angle / 2) * (1 + lr * SMALL_LR * math.sin(angle / 2))
+    assert move_per_lr(SETUP) == pytest.approx(expected, rel=SMALL_LR ** 2)
 
 
 @pytest.mark.parametrize("name", sorted(SETUPS))
