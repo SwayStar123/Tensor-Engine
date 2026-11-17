@@ -1,0 +1,2164 @@
+The fresh-sample \(N^{-3/2}\) theorem **does go through**, and it can be extended to the forward/adjoint construction without pretending that empirical adjoints stay inside a deterministic population bound.
+
+There are, however, two genuine gaps in an unconditional “covers every engine case” claim:
+
+1. **First-block conditioning needs a lower-tail theorem for the actual head law.** Rank counting and population positive definiteness do not provide negative eigenvalue moments. Moreover, quotienting identical prefixes is insufficient even for the first attention block.
+2. **Persistent particles need regularity of a functional of the entire seed law.** Smoothness of the fresh-stage population maps does not establish that regularity. Under suitable flat derivatives, there is an explicit \(1/V+1/V^2\) expansion and an antithetic \(V^{-2}\) theorem. Without those hypotheses, both conclusions can fail.
+
+Below I give the constructions, explicit recursions, counterexamples, and certificates. “Proved” always means under the hypotheses displayed with the statement. Work counts are arithmetic counts, not runtime benchmarks.
+
+---
+
+# 1. Discontinuous fresh-stage maps
+
+## 1.1 The \(N^{-3/2}\) theorem — **proved**
+
+Use \(n\) for the size of **each coarse path**, and \(2n\) for the fine path. This avoids a factor-of-two ambiguity in the level constant.
+
+Work in finite-dimensional Hilbert spaces, with Frobenius norms for matrix states. Write
+\[
+f_j(x,Z)=\mu_j(x)+\xi_j(x,Z),
+\qquad
+\mathbb E_Z\xi_j(x,Z)=0.
+\]
+
+Assume, on a convex domain containing the paths and their interpolation segments,
+\[
+\|D\mu_j\|\le L_j,\qquad
+\|D^2\mu_j\|\le H_j,
+\]
+\[
+\mathbb E\|\xi_j(x,Z)\|^2\le \sigma_j^2,\qquad
+\mathbb E\|\xi_j(x,Z)\|^4\le M_{4,j},
+\]
+and
+\[
+\mathbb E\|\xi_j(x,Z)-\xi_j(y,Z)\|^2
+\le w_j^2\|x-y\|.
+\tag{1}
+\]
+
+The initial state is deterministic. Samples are fresh at each stage. At every stage, each coarse path uses one of the two disjoint halves of the fine samples.
+
+Fix a minimum coarse size \(n_0\). Define
+\[
+K_j^4=
+3\sigma_j^4+
+\frac{(M_{4,j}-3\sigma_j^4)_+}{n_0},
+\]
+and
+\[
+b_0=a_0=0,
+\]
+\[
+b_{j+1}^2=L_j^2b_j^2+\sigma_j^2,
+\qquad
+a_{j+1}=L_ja_j+K_j.
+\tag{2}
+\]
+
+For the population trajectory \(x_{j+1}=\mu_j(x_j)\),
+\[
+\|X_j^n-x_j\|_{L^2}\le b_jn^{-1/2},
+\qquad
+\|X_j^n-x_j\|_{L^4}\le a_jn^{-1/2}.
+\tag{3}
+\]
+
+Now define \(d_0=0\) and
+\[
+\boxed{
+d_{j+1}^2=
+\left(
+L_jd_j+\frac{H_j}{2}a_j^2n_0^{-1/4}
+\right)^2
++
+\frac{w_j^2}{2}
+\sqrt{d_j^2n_0^{-1/2}+\frac{b_j^2}{2}}.
+}
+\tag{4}
+\]
+
+Then, for every \(n\ge n_0\),
+\[
+\boxed{
+\mathbb E\left\|
+X_j^{2n}-\frac{X_j^{n,a}+X_j^{n,b}}2
+\right\|^2
+\le d_j^2n^{-3/2}.
+}
+\tag{5}
+\]
+
+If \(N\) denotes the **fine** size, the corresponding constant is
+\[
+D_j^2=2^{3/2}d_j^2.
+\]
+
+### Proof
+
+For independent centered Hilbert-valued variables \(U_i\),
+\[
+\mathbb E\left\|\frac1n\sum_iU_i\right\|^4
+\le
+\frac{M_4}{n^3}
++\frac{3(n-1)\sigma^4}{n^3}.
+\tag{6}
+\]
+Expand the fourth power: terms containing an index exactly once vanish, and the remaining covariance inner-product terms are at most \(\sigma^4\). Conditional application of (6) proves the \(L^4\) recursion. Conditional centering gives the sharper squared \(L^2\) recursion in (2).
+
+At one stage, abbreviate
+\[
+X=X_j^{2n},\quad Y=X_j^{n,a},\quad Z=X_j^{n,b},
+\]
+\[
+W=(Y+Z)/2,\qquad A=X-W,\qquad D=(Y-Z)/2.
+\]
+The next antithetic difference is \(B+\eta\), where
+\[
+B=\mu_j(X)-\frac{\mu_j(Y)+\mu_j(Z)}2
+\]
+and \(\eta\) is conditionally centered.
+
+Taylor’s theorem gives
+\[
+\|B\|_{L^2}
+\le L_j\|A\|_{L^2}+\frac{H_j}{2}\|D\|_{L^4}^2.
+\tag{7}
+\]
+The coarse paths are independent and identically distributed, so
+\[
+\mathbb E\|D\|^2
+=\frac12\mathbb E\|Y-\mathbb EY\|^2
+\le \frac{b_j^2}{2n},
+\qquad
+\|D\|_{L^4}\le \frac{a_j}{\sqrt n}.
+\tag{8}
+\]
+
+Define the centered variogram
+\[
+v_j(x,y)=\mathbb E_Z\|\xi_j(x,Z)-\xi_j(y,Z)\|^2.
+\]
+The exact conditional noise variance is
+\[
+\mathbb E(\|\eta\|^2\mid X,Y,Z)
+=\frac{v_j(X,Y)+v_j(X,Z)}{4n}.
+\tag{9}
+\]
+Using (1), the parallelogram identity, and Cauchy–Schwarz,
+\[
+\mathbb E\|\eta\|^2
+\le
+\frac{w_j^2}{2n}
+\sqrt{\mathbb E\|A\|^2+\mathbb E\|D\|^2}.
+\tag{10}
+\]
+Finally,
+\[
+\mathbb E\|B+\eta\|^2
+=\mathbb E\|B\|^2+\mathbb E\|\eta\|^2.
+\]
+Insert (7)–(10) and the induction hypothesis. The result is exactly (4). ∎
+
+A terminal functional \(F\) with derivative bounds \(L_F,H_F\) is a deterministic extra stage:
+\[
+d_F
+\le L_Fd_J+\frac{H_F}{2}a_J^2n_0^{-1/4}.
+\tag{11}
+\]
+
+## 1.2 The general exponent — **proved**
+
+If the centered sample map instead satisfies
+\[
+\|\xi_j(x,Z)-\xi_j(y,Z)\|_{L^2}
+\le w_j\|x-y\|^\eta,\qquad 0<\eta\le1,
+\]
+the same proof gives variance exponent
+\[
+\boxed{\beta_{\rm ML}=1+\eta.}
+\]
+
+An explicit recursion is
+\[
+d_{j+1}^2=
+\left(
+L_jd_j+\frac{H_j}{2}a_j^2n_0^{-(1-\eta)/2}
+\right)^2
++
+\frac{w_j^2}{2}
+\left(d_j^2n_0^{-\eta}+\frac{b_j^2}{2}\right)^\eta.
+\tag{12}
+\]
+
+Thus:
+
+| Centered sample regularity | Level second moment |
+|---|---:|
+| \(L^2\)-Lipschitz | \(n^{-2}\) |
+| \(L^2\)-Hölder-\(1/2\) | \(n^{-3/2}\) |
+| \(L^2\)-Hölder-\(1/4\) | \(n^{-5/4}\) |
+
+The last rate still permits finite variance and finite expected linear work.
+
+## 1.3 Density and fourth moments alone are insufficient — **proved counterexample**
+
+Let \(Z\) be uniform on \((-1,1)\), let \(U\) be an independent Rademacher variable, and take
+\[
+f(x,Z,U)=U|Z|^{-a}1_{\{Z>x\}},
+\qquad 0<a<1/4.
+\]
+Then \(\mu(x)=0\), the crossing variable has bounded density, and
+\[
+\sup_x\mathbb E|f(x,Z,U)|^4<\infty.
+\]
+Nevertheless, for \(x>0\),
+\[
+\mathbb E|f(x,Z,U)-f(0,Z,U)|^2
+=\frac{x^{1-2a}}{2(1-2a)}.
+\]
+No finite \(w\) bounds this by \(w^2x\).
+
+For a weighted indicator, the right hypothesis is a **weighted crossing bound**
+\[
+\mathbb E\!\left[
+\|B(Z)\|^2\,1_{\{\text{crossing}\}}
+\right]\le K\|x-y\|.
+\tag{13}
+\]
+Independent Gaussian value factors can often be integrated before establishing (13). Applying Cauchy–Schwarz using only a fourth-moment bound generally loses an exponent.
+
+---
+
+# 2. Explicit clamp constants
+
+## 2.1 A general common-Gaussian coupling — **proved**
+
+For
+\[
+\psi(q)=\frac{q}{\max(\|q\|,c)},
+\]
+the Jacobian, away from the sphere, is
+\[
+J(q)=
+\begin{cases}
+I/c,&\|q\|<c,\\[1mm]
+I/\|q\|-qq^\top/\|q\|^3,&\|q\|>c.
+\end{cases}
+\tag{14}
+\]
+Its jump has Frobenius norm \(1/c\).
+
+A marginal law \(q\sim N(0,A(C)A(C)^\top)\) does not by itself specify a multilevel coupling. Use
+\[
+q=A(C)Z,\qquad q'=A(D)Z.
+\]
+
+Restrict the latent Gaussian to the span of the rows of the two factors. Its dimension \(r\) is at most \(2d\). Let
+\[
+B_r=\sup_{u>0}u^2f_{\chi_r}(u)
+=
+\frac{(r+1)^{(r+1)/2}e^{-(r+1)/2}}
+{2^{r/2-1}\Gamma(r/2)}.
+\]
+Then
+\[
+\boxed{
+\Pr\{\text{clamp statuses differ}\}
+\le
+\frac{B_r}{c\sqrt r}\|A(C)-A(D)\|_F.
+}
+\tag{15}
+\]
+
+This does **not** require the rectangular factors to be invertible.
+
+**Proof.** Write \(Z=RU\), with \(R\sim\chi_r\) independent of a uniform sphere direction. Conditional on \(U\), the crossing probability is
+\[
+\left|F_{\chi_r}\!\left(\frac c{\|AU\|}\right)
+-F_{\chi_r}\!\left(\frac c{\|BU\|}\right)\right|.
+\]
+The derivative with respect to the directional scale has absolute value at most \(B_r/c\). Also,
+\[
+\mathbb E\|(A-B)U\|\le \|A-B\|_F/\sqrt r.
+\]
+This proves (15). ∎
+
+A deterministic Jacobian bound is
+\[
+\|J(q)-J(q')\|_F
+\le
+L_c\|q-q'\|+\frac1c1_{\{\text{crossing}\}},
+\qquad
+L_c=\frac{\sqrt{d-1}+\sqrt2}{c^2}.
+\tag{16}
+\]
+It follows by separating radial changes from changes of the rank-one projector.
+
+Suppose
+\[
+\|A(C)-A(D)\|_F\le K_F\|C-D\|.
+\]
+For \(\delta=\|C-D\|\), centering cannot increase the \(L^2\) norm, and
+\[
+\boxed{
+\mathbb E\|\widetilde J(C,Z)-\widetilde J(D,Z)\|_F^2
+\le
+2L_c^2K_F^2\delta^2+
+\frac{2B_rK_F}{c^3\sqrt r}\delta,
+}
+\tag{17}
+\]
+where \(\widetilde J=J-\mathbb EJ\).
+
+This mixed bound is preferable to folding everything into one Hölder constant: its first term contributes the faster \(n^{-2}\) rate.
+
+On a domain of diameter \(D_0\), a pure Hölder constant is
+\[
+\boxed{
+w_J
+\le
+L_cK_F\sqrt{D_0}
++\frac1c\sqrt{\frac{B_rK_F}{c\sqrt r}}.
+}
+\tag{18}
+\]
+
+For the principal square-root map itself, on \(C,D\succeq c_0I\),
+\[
+\|\sqrt C-\sqrt D\|_F
+\le \frac{\|C-D\|_F}{2\sqrt{c_0}}.
+\tag{19}
+\]
+For a token extraction from a full Gaussian tape, include the extraction, channel replication, and covariance-normalizer derivatives in \(K_F\).
+
+## 2.2 A much better certificate for a small clamp — **proved**
+
+The \(c^{-2}\) term above is often a poor description of the actual constant at \(d=8\). A radial calculation avoids it.
+
+Consider a linear factor interpolation
+\[
+q_t=a_t\cdot G,\qquad a_t=(1-t)a_0+ta_1,
+\]
+with independent Gaussian channels and
+\[
+v_t=\|a_t\|^2\in[v_*,v^*],\qquad v_*>0.
+\]
+Set
+\[
+\delta_F=(\mathbb E\|q_1-q_0\|^2)^{1/2}.
+\]
+
+Define
+\[
+K_\times=
+\sup_{v\in[v_*,v^*]}
+\frac{f_{\chi_d}(c/\sqrt v)}{\sqrt{dv}}
+\left(\frac c{\sqrt v}+\sqrt{\frac2\pi}\right).
+\tag{20}
+\]
+Gaussian regression conditional on \(\|q_t\|=c\), followed by integration along the path, gives
+\[
+\Pr\{\text{endpoint crossing}\}\le K_\times\delta_F.
+\tag{21}
+\]
+
+Define
+\[
+\ell_d(r)^2=
+\frac{4r^2}{c^6}1_{\{r<c\}}
++\frac{\max(d-1,2)}{r^4}1_{\{r>c\}},
+\]
+and
+\[
+K_{\rm sm}^2=
+\sup_{v\in[v_*,v^*]}
+\mathbb E_{R=\sqrt v\,\chi_d}
+\left[
+\ell_d(R)^2\left(1+\frac{R^2}{dv}\right)
+\right].
+\tag{22}
+\]
+Then
+\[
+\boxed{
+\mathbb E\|J(q_1)-J(q_0)\|_F^2
+\le
+2K_{\rm sm}^2\delta_F^2
++\frac{2dK_\times}{c^2}\delta_F.
+}
+\tag{23}
+\]
+
+To prove the smooth part, use the continuous matrix function
+\[
+K(q)=
+\begin{cases}
+-qq^\top/c^3,&\|q\|\le c,\\
+J(q)-I/c,&\|q\|\ge c.
+\end{cases}
+\]
+Its derivative is bounded by \(\ell_d(\|q\|)\). Conditional Gaussian regression bounds the squared path velocity by
+\[
+\delta_F^2\left(1+\frac{\|q_t\|^2}{dv_t}\right).
+\]
+The remaining discontinuous part has norm at most \(\sqrt d/c\), giving (23).
+
+Every integral in (22) is a one-dimensional incomplete-gamma expression. For example,
+\[
+\mathbb E[R^k1_{\{R<c\}}]
+=
+v^{k/2}2^{k/2}
+\frac{\gamma((d+k)/2,c^2/(2v))}{\Gamma(d/2)}.
+\]
+
+At fixed \(v\), for \(d=8\),
+\[
+\boxed{
+\lim_{c\downarrow0}K_{\rm sm}^2=\frac7{16v^2},
+\qquad
+K_\times/c^2\longrightarrow0.
+}
+\tag{24}
+\]
+Thus a small clamp does not inherently cause the enormous constants suggested by a global \(c^{-4}\) derivative estimate.
+
+For weighted Jacobian products, insert the other factors’ **conditional second moments** into these radial integrals. That is the practical route to \(w\).
+
+---
+
+# 3. The joint forward/adjoint chain
+
+## 3.1 What must be sampled independently
+
+The following construction is valid for the population recursions in the question:
+
+1. Generate and retain the full forward covariance tape.
+2. Compute the terminal adjoint boundary.
+3. Run the adjoint recursion using fresh samples at every backward layer, independent of the forward construction.
+4. Apply the same fine/coarse split coupling in the backward pass.
+
+This does not authorize splitting a required joint head expectation into a product of expectations. Correlated train/held-out quantities, tangent factors, and optimizer factors must remain together inside their sample map.
+
+## 3.2 Joint moment bounds — **proved**
+
+Write the backward sample operator as
+\[
+\mathcal B_j(C,Z)p,\qquad A_j(C)=\mathbb E_Z\mathcal B_j(C,Z).
+\]
+Assume
+\[
+\|A_j\|\le A_{0,j},\quad
+\|DA_j\|\le A_{1,j},\quad
+\|D^2A_j\|\le A_{2,j}.
+\tag{25}
+\]
+
+Use action moments, which are usually substantially smaller than moments of the random operator norm:
+\[
+\|\mathcal B_j(C,Z)p\|_{L^r}
+\le B_{r,j}\|p\|,\qquad r=2,4.
+\tag{26}
+\]
+For \(\Xi_j=\mathcal B_j-A_j\), assume
+\[
+\mathbb E\|\Xi_j(C,Z)p\|^2\le s_j^2\|p\|^2,
+\]
+\[
+\mathbb E\|\Xi_j(C,Z)p\|^4\le Q_{4,j}\|p\|^4,
+\]
+\[
+\mathbb E\|[\Xi_j(C,Z)-\Xi_j(D,Z)]p\|^2
+\le u_j^2\|C-D\|\|p\|^2.
+\tag{27}
+\]
+
+For the terminal boundary \(P_L=g(C_L)\), assume
+\[
+\|g(C)\|\le g_0,\qquad
+\|Dg\|\le L_g,\qquad \|D^2g\|\le H_g.
+\tag{28}
+\]
+
+On \(\|P\|\le\rho\), the centered joint map satisfies
+\[
+\|(\xi_h,\Xi P)\|_{L^4}
+\le
+\left(M_{4,h}^{1/2}+\rho^2Q_4^{1/2}\right)^{1/2},
+\tag{29}
+\]
+and
+\[
+\|\Xi(C)P-\Xi(D)Q\|_{L^2}
+\le s\|P-Q\|+u\rho\|C-D\|^{1/2}.
+\tag{30}
+\]
+The population adjoint map obeys
+\[
+\|D(A(C)P)\|\le A_0+\rho A_1,
+\qquad
+\|D^2(A(C)P)\|\le2A_1+\rho A_2
+\tag{31}
+\]
+in the product sum norm.
+
+A raw uniform moment bound for a state containing the identity update \(C\mapsto C+\cdots\) is impossible on the unbounded set \(C\succeq c_0I\). The useful bounds are centered noise bounds, bounds relative to the input, and adjoint action bounds such as (26).
+
+### Obtaining the GDN forward moments without a blind \(T^4\) bound
+
+For the stated scalar-decay scan, assume
+\[
+0\le\alpha_t,\beta_t\le1,\qquad \|k_t\|,\|q_t\|\le1,
+\qquad S_0=0.
+\]
+Let
+\[
+D_t=\alpha_t(I-\beta_tk_tk_t^\top).
+\]
+Then
+\[
+o_t=\sum_{s\le t}L_{ts}v_s,
+\qquad
+L_{ts}=\beta_sk_s^\top D_{s+1}\cdots D_tq_t.
+\]
+
+There is an energy bound
+\[
+\boxed{\sum_{s\le t}L_{ts}^2\le\|q_t\|^2\le1.}
+\tag{32}
+\]
+
+Indeed, for \(y_s=D_sy_{s+1}\),
+\[
+\|y_{s+1}\|^2-\|y_s\|^2
+\ge
+(2\beta_s-\beta_s^2\|k_s\|^2)(k_s^\top y_{s+1})^2
+\ge L_{ts}^2.
+\]
+Sum over \(s\).
+
+Conditional on queries, keys and independent gates, Gaussian values give
+\[
+O=LV,\qquad K_O=LRL^\top.
+\]
+In particular,
+\[
+(K_O)_{tt}\le\|R\|_{\rm op}.
+\]
+For \(d\) independent value channels and \(h=OO^\top/d\), put \(t_j=\operatorname{tr}(K_O^j)\). Then
+\[
+\boxed{
+\mathbb E_v\|h\|_F^4
+\le
+t_1^4+\frac{12}{d}t_1^2t_2
++\frac{12}{d^2}t_2^2
++\frac{32}{d^2}t_1t_3
++\frac{48}{d^3}t_4.
+}
+\tag{33}
+\]
+This is the fourth moment of \(\operatorname{tr}h\), obtained from the Gaussian quadratic-form cumulants. It is computable from the actual scan propagators.
+
+The analogous per-value-channel decay calculation uses one covariance \(K_{O,a}\) per channel. For other KDA decay placements, check the contraction ordering in (32); “per channel” alone does not specify that ordering.
+
+Backward action moments follow by differentiating the finite scan and integrating Gaussian value factors by Wick contraction. For example, when
+\[
+\mathcal B[P]=J^\top PJ,
+\]
+a valid fallback is
+\[
+B_4\le \|\|J\|_{\rm op}\|_{L^8}^{\,2}.
+\]
+Directly contracting \(J^\top PJ\) is preferable. The clamp’s bounded Jacobian, finite sequence length, smooth gates with controlled derivatives, and Gaussian moments establish finiteness. Useful constants come from the actual propagator products and radial integrals, rather than replacing every propagator by its worst-case norm.
+
+## 3.3 Removing pathwise localization of empirical adjoints — **proved**
+
+Conditional on the complete forward tapes,
+\[
+\boxed{
+\|P_j\|_{L^r\mid\text{forward tapes}}
+\le
+\rho_{j,r}:=
+g_0\prod_{t=j}^{L-1}B_{r,t},
+\qquad r=2,4.
+}
+\tag{34}
+\]
+This follows recursively from fresh backward samples and Jensen’s inequality for their averages.
+
+The population bound is
+\[
+\boxed{
+p_j^*:=\|P_j^*\|
+\le g_0\prod_{t=j}^{L-1}A_{0,t}.
+}
+\tag{35}
+\]
+
+The empirical bound can be sharpened by replacing \(B_{r,t}\) with a bound for a size-\(n_0\) average. For example, in \(L^4\), use
+\[
+\min\!\left(B_{4,t},A_{0,t}+\widehat K_t/\sqrt{n_0}\right),
+\]
+where
+\[
+\widehat K_j^4=
+3s_j^4+\frac{(Q_{4,j}-3s_j^4)_+}{n_0}.
+\]
+
+Let \(a_j,b_j,d_j\) be the forward constants from Section 1. Define
+\[
+t_L=L_ga_L,
+\]
+\[
+\boxed{
+t_j=
+A_{0,j}t_{j+1}
++A_{1,j}p_{j+1}^*a_j
++\widehat K_j\rho_{j+1,4}.
+}
+\tag{36}
+\]
+Then
+\[
+\|P_j^n-P_j^*\|_{L^4}\le t_jn^{-1/2}.
+\tag{37}
+\]
+
+For the antithetic defect, let \(k_*=1+1/\sqrt2\), and set
+\[
+e_L=L_gd_L+\frac{H_g}{2}a_L^2n_0^{-1/4}.
+\]
+Recursively backwards, put
+\[
+\begin{aligned}
+E_j={}&A_{0,j}e_{j+1}
++A_{1,j}\rho_{j+1,2}d_j\\
+&+n_0^{-1/4}
+\left[
+\frac{A_{2,j}}2\rho_{j+1,2}a_j^2
++A_{1,j}a_jt_{j+1}
+\right],
+\end{aligned}
+\]
+\[
+\boxed{
+e_j^2=
+E_j^2
++n_0^{-1/2}s_j^2k_*^2t_{j+1}^2
++u_j^2\rho_{j+1,2}^2k_*b_j.
+}
+\tag{38}
+\]
+Then
+\[
+\boxed{
+\mathbb E\left\|
+P_j^{2n}-\frac{P_j^{n,a}+P_j^{n,b}}2
+\right\|^2
+\le e_j^2n^{-3/2}.
+}
+\tag{39}
+\]
+
+### Proof of the backward defect recursion
+
+Write bars for coarse averages and
+\[
+D_C=(C_a-C_b)/2,\qquad D_P=(P_a-P_b)/2.
+\]
+The population drift difference is exactly
+\[
+\begin{aligned}
+&A(C_f)P_f-\tfrac12[A(C_a)P_a+A(C_b)P_b]\\
+={}&A(C_f)\Delta P
++[A(C_f)-A(\bar C)]\bar P\\
+&+\left[A(\bar C)-\tfrac12(A(C_a)+A(C_b))\right]\bar P
+-\tfrac12[A(C_a)-A(C_b)]D_P.
+\end{aligned}
+\]
+Condition on the forward tapes for the terms involving \(\bar P\), and use (34). Use the \(L^4\) bounds for the last product. This gives \(E_jn^{-3/4}\).
+
+For one half of the noise,
+\[
+\Xi(C_f)P_f-\Xi(C_a)P_a
+=
+\Xi(C_f)(P_f-P_a)+[\Xi(C_f)-\Xi(C_a)]P_a.
+\]
+Apply (27), the marginal strong-error bounds, and conditional adjoint moments. The two half-noises carry the factor \(1/(4n)\). They are conditionally centered, so their squared contribution adds to the squared drift contribution. This gives (38). ∎
+
+For a terminal functional of the full tape, use
+\[
+d_{\rm joint}^2=d_L^2+\sum_{j=0}^Le_j^2,
+\qquad
+a_{\rm joint}^2=a_L^2+\sum_{j=0}^Lt_j^2,
+\]
+or weighted versions, and apply (11).
+
+“Smooth functional” alone is insufficient: \(F(x)=e^{x^4}\) evaluated at a nondegenerate Gaussian sample mean has infinite expectation. The engine must check derivative-growth and moment compatibility.
+
+## 3.4 Final RMSNorm boundary
+
+Let
+\[
+\mathcal N(C)_{ij}
+=\frac{C_{ij}}{\sqrt{(C_{ii}+\varepsilon)(C_{jj}+\varepsilon)}}.
+\]
+Write \(q_i=C_{ii}+\varepsilon\), \(s_i=q_i^{-1/2}\), and \(N=\mathcal N(C)\). For a symmetric adjoint \(Q\),
+\[
+\boxed{
+D\mathcal N(C)^*[Q]
+=
+D_sQD_s-\operatorname{diag}
+\left(\frac{(QN)_{ii}}{q_i}\right).
+}
+\tag{40}
+\]
+Thus, if \(\|Q\|_F\le q_0\),
+\[
+\|P_L\|_F\le \frac{1+\sqrt M}{\varepsilon}q_0.
+\]
+A sharper computable bound is
+\[
+\|D\mathcal N(C)\|
+\le
+\frac1{\min_iq_i}
++\max_i\frac{\|N_{i,:}\|_2}{q_i}.
+\tag{41}
+\]
+The operator norm of the explicit map (40) can also be certified directly.
+
+The final norm alone cannot determine a numerical \(\rho\): the terminal loss normalization and readout rescaling determine \(Q\). With the literal readout variance \(1/n^2\), normalized initial logits have variance at most \(1/n\); any rescaled nonzero adjoint convention must be included explicitly.
+
+## 3.5 Population derivatives must include boundary terms
+
+For a discontinuous sample map,
+\[
+D\,\mathbb Ef(C,Z)
+\ne \mathbb E[D_Cf(C,Z)]
+\]
+in general. For \(f(x,Z)=1_{\{Z>x\}}\), the right side is zero while the left side is minus the density.
+
+On a positive-definite Gaussian covariance domain, differentiate the Gaussian density instead. For \(s\) independent Gaussian columns \(g_a\sim N(0,C)\), the score in direction \(E\) is
+\[
+S_E=
+\frac12\sum_{a=1}^s
+\left[g_a^\top C^{-1}EC^{-1}g_a-\operatorname{tr}(C^{-1}E)\right].
+\]
+For a covariance-independent measurable kernel \(H\) with sufficient moments,
+\[
+D\,\mathbb EH(G_C)[E]=\mathbb E[H(G_C)S_E].
+\tag{42}
+\]
+This includes the threshold surface contribution. Explicit \(C\)-dependence in the kernel adds ordinary derivative terms.
+
+There is a related distinction for curvature. If \(b_h\) means the second derivative of an **expected** loss, it need not equal the expectation of classical pathwise second derivatives. For example,
+\[
+\left.\frac{d^2}{dt^2}\mathbb E|G+t|\right|_{t=0}
+=\sqrt{\frac2\pi},
+\]
+whereas the classical second derivative is zero almost surely.
+
+For the clamp, the distributional second directional derivative contains the surface term
+\[
+-\frac1c\,u(u^\top v)^2\,\delta(\|q\|-c),
+\qquad u=q/\|q\|.
+\]
+Such terms can be evaluated by radial conditioning:
+\[
+\mathbb E[H\,\delta(\|q\|-c)]
+=f_{\|q\|}(c)\,\mathbb E[H\mid\|q\|=c].
+\]
+An unbiased estimator of an incomplete curvature integrand would still estimate the wrong curvature.
+
+---
+
+# 4. Randomization, variance, cost, and useful constants
+
+## 4.1 A complete estimator — **proved**
+
+Let \(Q_n\) denote a size-\(n\) approximation of the desired scalar functional. Set
+\[
+n_k=n_02^{k-1},\qquad k\ge1,
+\]
+and
+\[
+\Delta_k=Q_{2n_k}
+-\frac{Q_{n_k}^{a}+Q_{n_k}^{b}}2.
+\]
+Compute an independent base \(Y_0\) with law \(Q_{n_0}\), sample \(K\) independently with probabilities \(p_k>0\), and return
+\[
+\boxed{Y=Y_0+\Delta_K/p_K.}
+\tag{43}
+\]
+
+If \(Q_n\to Q_\infty\) in \(L^1\) and
+\[
+\sum_k\mathbb E|\Delta_k|<\infty,
+\]
+then telescoping proves
+\[
+\mathbb EY=Q_\infty.
+\]
+Its variance and expected cost are exactly
+\[
+\boxed{
+\operatorname{Var}Y
+=
+\operatorname{Var}Y_0
++\sum_{k\ge1}\frac{\mathbb E\Delta_k^2}{p_k}
+-\left(\sum_{k\ge1}\mathbb E\Delta_k\right)^2,
+}
+\tag{44}
+\]
+\[
+\boxed{
+\mathbb E\,\mathrm{cost}(Y)
+=c_0+\sum_{k\ge1}p_kc_k.
+}
+\tag{45}
+\]
+
+This is the single-correction version of unbiased multilevel randomization. The general randomization framework and optimization of its level distribution are established by Rhee and Glynn. [web.stanford.edu](https://web.stanford.edu/~glynn/papers/2015/RheeG15.pdf?utm_source=chatgpt.com)
+
+Suppose
+\[
+v_k:=\mathbb E\Delta_k^2
+\le V\,2^{-\beta_{\rm ML}(k-1)},\qquad
+c_k\le C\,2^{k-1}.
+\]
+For
+\[
+p_k=(1-q)q^{k-1},\qquad q=2^{-r},
+\]
+both variance and expected cost are finite whenever
+\[
+\boxed{1<r<\beta_{\rm ML}.}
+\tag{46}
+\]
+
+The correction second-moment/work envelope is minimized at
+\[
+r=\frac{\beta_{\rm ML}+1}{2}.
+\]
+For \(\beta_{\rm ML}=3/2\),
+\[
+r=5/4,\qquad q=0.4204482076,
+\]
+and
+\[
+\boxed{
+\sum_k v_k/p_k\le 10.84495569\,V,
+\qquad
+\sum_kp_kc_k\le3.642606754\,C.
+}
+\tag{47}
+\]
+
+For \(R=32\) independent replicas, divide (44) by \(32\) and multiply (45) by \(32\).
+
+## 4.2 What “optimal” means
+
+There is no unique optimal level law without specifying the estimator, the actual second moments, and the actual costs.
+
+For the correction alone,
+\[
+p_k\propto\sqrt{v_k/c_k}
+\]
+minimizes **second moment times expected work**.
+
+For the actual variance/work product in (43), define
+\[
+a=\operatorname{Var}Y_0-
+\left(\sum_k\mathbb E\Delta_k\right)^2,
+\qquad b=c_0.
+\]
+A nondegenerate interior optimum satisfies
+\[
+\boxed{
+p_k=
+\sqrt{\frac{v_k}{\eta(c_k+b)-a}},
+\qquad
+\sum_k
+\sqrt{\frac{v_k}{\eta(c_k+b)-a}}=1,
+}
+\tag{48}
+\]
+where \(\eta=\operatorname{Var}(Y)/\mathbb E\mathrm{cost}(Y)\). The normalization equation is one-dimensional. Standard summability and nondegeneracy assumptions ensure existence; zero-variance cases are handled separately.
+
+The distinction matters at low levels, particularly when the compulsory base or covariance factorizations dominate cost. The geometric law is an explicit safe default; (48) uses measured-and-certified costs and moments more efficiently.
+
+Choosing \(n_0\) or \(p_k\) from an independent pilot preserves unbiasedness when production samples are fresh.
+
+## 4.3 A posteriori level certificates
+
+The most useful identity is not a worst-case derivative product. It is
+\[
+\boxed{
+\begin{aligned}
+\mathbb E\|\Delta_{j+1}\|^2
+={}&
+\mathbb E\left\|
+\mu_j(X)-\frac{\mu_j(Y)+\mu_j(Z)}2
+\right\|^2\\
+&+\frac{\mathbb E[v_j(X,Y)+v_j(X,Z)]}{4n}.
+\end{aligned}
+}
+\tag{49}
+\]
+
+This exposes the actual directional curvature and actual crossing variograms.
+
+For fixed \(x,y\), a nonnegative unbiased estimator of \(v_j(x,y)\) is
+\[
+\frac12
+\left\|
+[f_j(x,Z)-f_j(y,Z)]
+-[f_j(x,Z')-f_j(y,Z')]
+\right\|^2,
+\tag{50}
+\]
+with independent \(Z,Z'\). It requires no separately estimated population mean.
+
+A finite pilot cannot certify an unbounded second moment without a tail hypothesis. For example, if
+\[
+\mathbb E\Delta_k^4\le K_k
+\]
+is certified, \(r_0\) independent pilot samples give, with probability at least \(1-\delta_k\),
+\[
+v_k\le
+\frac1{r_0}\sum_i\Delta_{k,i}^2
++\sqrt{\frac{K_k}{r_0\delta_k}}.
+\tag{51}
+\]
+Truncation plus analytic Gaussian tails, radial integration, or direct conditional integration can be much tighter.
+
+A finite collection of level certificates still needs an analytic envelope beyond the last certified level. A measured slope does not provide that envelope.
+
+## 4.4 Unbiased \(a,b\) versus unbiased \(\kappa\)
+
+Unbiased estimates of \(a=\mathbb Ea_h\) and \(b=\mathbb Eb_h\) do not make their ratio unbiased.
+
+There are two valid engine outputs:
+
+- unbiased estimates of \(a,b\), followed by a certified ratio interval;
+- direct multilevel debiasing of a safely extended ratio functional.
+
+For the second option, if a genuine margin \(a\ge a_*>0\) is established, choose a \(C^2\) bounded reciprocal extension \(r(x)\) agreeing with \(1/x\) for \(x\ge a_*\), and debias \(b\,r(a)\). A quintic transition on \([a_*/2,a_*]\), constant below \(a_*/2\), gives an explicit construction. The target is unchanged at the population state.
+
+A statistical margin certificate has a failure probability. It does not turn an unconditional equality into an exact theorem on the failure event.
+
+---
+
+# 5. Singular input covariance
+
+## 5.1 The proposed rank criterion is insufficient — **proved**
+
+The condition
+\[
+Nd\ge M+2p
+\]
+does not imply a finite negative eigenvalue moment for arbitrary heads.
+
+For example, if a PSD head is zero with positive probability, all \(N\) heads can be zero with positive probability. Even almost-sure positivity and finite positive moments are insufficient: for
+\[
+h=e^{-G^4},\qquad G\sim N(0,1),
+\]
+\(\mathbb Eh>0\), but \(\mathbb Eh^{-p}=\infty\) for every \(p>0\). Finite averages retain sufficiently heavy lower tails to defeat every inverse moment.
+
+There is also an actual first-attention-block obstruction. For the sequence
+\[
+a,b,a,b,
+\]
+positions \(2\) and \(4\) have the same query token \(b\), and prefix token counts \((1,1)\) and \((2,2)\). Every head assigns the same aggregate weights to token types \(a,b\) at those two positions. Their output rows and residual inputs agree exactly. Thus \(C_N^1\) and \(C^1\) remain singular for every \(N\).
+
+Those prefixes are different. Quotienting only identical prefixes misses this obstruction.
+
+## 5.2 Exact first-attention-block population rank — **proved**
+
+Assume the attention model stated in the question: no positional encoding, relative bias, or sink; independent Gaussian query, key, and value projections; token-identity input covariance; nonzero residual multiplier.
+
+Let \(a_t\) be the current token at position \(t\), and let
+\[
+c_{tb}=\#\{\text{occurrences of token }b
+\text{ in the causal prefix at }t\}.
+\]
+After initial RMS normalization, write the value covariance as \(\gamma EE^\top\), where \(E\) is the token-incidence matrix.
+
+The token-aggregated attention matrix is
+\[
+A_{tb}
+=
+\frac{c_{tb}e^{q_{a_t}^\top k_b/d}}
+{\sum_jc_{tj}e^{q_{a_t}^\top k_j/d}}.
+\]
+Integrating the values,
+\[
+C^1=C^0+\alpha^2\gamma\,\mathbb E[AA^\top].
+\]
+
+Define
+\[
+t\sim u
+\quad\Longleftrightarrow\quad
+a_t=a_u,\qquad c_t=\lambda c_u
+\text{ for some }\lambda>0.
+\tag{52}
+\]
+Then
+\[
+\boxed{
+\ker\mathbb E[AA^\top]
+=
+\left\{z:
+\sum_{t\in G}z_t=0
+\text{ for every equivalence class }G
+\right\}.
+}
+\tag{53}
+\]
+This is also the kernel of \(C^1\).
+
+### Proof
+
+Rows in each class agree, proving one inclusion.
+
+Conversely, if \(A^\top z=0\) almost surely, analyticity in Gaussian query/key coordinates and their everywhere-positive density imply that it vanishes identically.
+
+Fix one query token \(a\), set other query vectors to zero, and choose
+\[
+q_a=e_1,\qquad k_b=d\log(x_b)e_1
+\]
+for arbitrary positive \(x_b\). Then
+\[
+\sum_{t:a_t=a}z_t\frac{c_t\odot x}{c_t^\top x}
+\]
+is constant in \(x\).
+
+Aggregate proportional count vectors. Distinct remaining count vectors give distinct linear denominator factors. Componentwise division by \(x_b\), multiplication by all denominators, and evaluation on one denominator hyperplane force the coefficient of every non-singleton-support count class to vanish. A singleton-support prefix with current token \(a\) is supported only on \(a\); the remaining vectors are multiples of distinct coordinate vectors \(e_a\), whose coefficients must separately vanish. ∎
+
+This is a **first-layer support quotient**. It need not be a permanent token identification: later blocks can distinguish positions that have equal first-layer outputs but different transformed contexts.
+
+For GDN/KDA, use the general support criterion
+\[
+\ker C^1
+=
+\ker C^0\cap
+\{z:O^\top z=0\text{ almost surely}\}.
+\tag{54}
+\]
+The attention histogram characterization does not transfer to a recurrent scan.
+
+### Positive definiteness can still be extremely ill-conditioned
+
+In an alternating sequence, compare two consecutive occurrences of \(a\) with prefix counts
+\[
+(k,k-1),\qquad(k+1,k).
+\]
+Their attention probabilities on \(a\) differ by at most
+\[
+\frac14\delta_k,\qquad
+\delta_k=\log\frac{k^2}{k^2-1},
+\]
+because the logistic derivative is at most \(1/4\).
+
+For the normalized contrast between these positions,
+\[
+\boxed{
+\lambda_{\min}(C^1)
+\le
+\frac{\alpha^2\gamma}{16}
+\log^2\frac{k^2}{k^2-1}.
+}
+\tag{55}
+\]
+At \(k=127\), this is approximately \(2.4\times10^{-10}\alpha^2\gamma\).
+
+Therefore the observed first-block improvement \(0\to0.05\) is not a pattern-independent phenomenon.
+
+## 5.3 Population lower-bound certificates
+
+A deterministic certificate can use finitely many Gaussian latent boxes, interval bounds on \(AA^\top\), and certified box probabilities. The rank theorem guarantees the existence of finite spanning witnesses on the correct quotient. Their probabilities can be tiny, so this is mainly a constructive positivity proof.
+
+A more useful statistical certificate is available.
+
+Choose an SPD preconditioner \(S\) and a clipping level \(K_0\) using an independent pilot. With fresh heads, let
+\[
+Y_i=S^{-1/2}(C^0+\alpha^2h_i)S^{-1/2},
+\]
+\[
+Z_i=\min(1,K_0/\|Y_i\|_{\rm op})Y_i.
+\]
+Set
+\[
+z=\lambda_{\min}\!\left(\frac1r\sum_iZ_i\right),
+\qquad
+a=\frac{K_0\log(1/\delta)}r,
+\]
+\[
+\ell=
+\left[
+\max\!\left(
+0,\sqrt{\max(0,z-a/6)}-\sqrt{a/2}
+\right)
+\right]^2.
+\]
+Then
+\[
+\boxed{\Pr\{C^1\succeq\ell S\}\ge1-\delta.}
+\tag{56}
+\]
+
+To prove this, let \(v\) be a fixed minimizing eigenvector of \(\mathbb EZ_i\), with eigenvalue \(\lambda\). The scalar variables \(v^\top Z_iv\) lie in \([0,K_0]\) and have variance at most \(K_0\lambda\). Scalar Bernstein gives
+\[
+z\le\lambda+\sqrt{2a\lambda}+2a/3.
+\]
+Solving this inequality gives (56). No dimension union bound is needed because the population minimizing vector is fixed.
+
+This certifies the population matrix. It does not certify empirical inverse moments.
+
+## 5.4 Negative moments from lower tails — **proved**
+
+Let
+\[
+\Lambda_N=\lambda_{\min}(C_N^1).
+\]
+For every \(p>0\),
+\[
+\boxed{
+\mathbb E\Lambda_N^{-p}
+=
+p\int_0^\infty t^{-p-1}\Pr(\Lambda_N\le t)\,dt.
+}
+\tag{57}
+\]
+Thus an informative certificate should combine a good bulk bound with a valid analytic envelope near zero.
+
+Here is a useful amplification theorem.
+
+Suppose a block of \(b\) heads satisfies
+\[
+X=\lambda_{\min}\!\left(
+C^0+\frac{\alpha^2}{b}\sum_{i=1}^bh_i
+\right),
+\qquad
+\Pr(X\le t)\le At^a,\quad t>0.
+\]
+For \(N=qb\), define
+\[
+B_q=
+\frac{A^q\Gamma(a+1)^q q^{aq}}{\Gamma(aq+1)}.
+\]
+Then
+\[
+\Pr(\Lambda_N\le t)\le\min(1,B_qt^{aq}),
+\]
+and, whenever \(aq>p\),
+\[
+\boxed{
+\mathbb E\Lambda_N^{-p}
+\le
+B_q^{p/(aq)}\frac{aq}{aq-p}.
+}
+\tag{58}
+\]
+
+**Proof.** Concavity of the minimum eigenvalue gives
+\[
+\Lambda_N\ge q^{-1}\sum_{j=1}^qX_j
+\]
+for independent blocks. Convolving the CDF bounds and applying the beta integral gives
+\[
+\Pr\!\left(\sum_jX_j\le t\right)
+\le
+\frac{A^q\Gamma(a+1)^q}{\Gamma(aq+1)}t^{aq}.
+\]
+Integrate the resulting envelope using (57). ∎
+
+The effective scale in (58) remains bounded as \(q\) grows. This avoids constants that explode as enormous powers of \(N\).
+
+Also, once
+\[
+\mathbb E\Lambda_{N_0}^{-p}<\infty,
+\]
+every integer multiple of \(N_0\) satisfies
+\[
+\mathbb E\Lambda_N^{-p}
+\le\mathbb E\Lambda_{N_0}^{-p},
+\tag{59}
+\]
+by block averaging and convexity of \(x^{-p}\).
+
+## 5.5 When rank plus \(2p\) really works
+
+For an \(r\times K\) matrix \(G\) of independent standard Gaussians,
+\[
+\boxed{
+\mathbb E\lambda_{\min}(GG^\top)^{-p}<\infty
+\iff K-r+1>2p.
+}
+\tag{60}
+\]
+The real Wishart density has a smallest-eigenvalue power \((K-r-1)/2\); integrating its inverse \(p\)-th power gives the condition. This is the origin of the proposed \(Nd\) rule. Gaussian smallest-singular-value estimates supply useful bulk bounds to combine with this hard-edge power. [math.mit.edu](https://math.mit.edu/~edelman/homepage/papers/Eig.pdf?utm_source=chatgpt.com)
+
+A more general sufficient condition is the following. Let \(X\in\mathbb R^{r\times K}\) be Gaussian, with arbitrary mean and
+\[
+\sigma^2I\preceq\operatorname{Cov}(\operatorname{vec}X)
+\preceq L_0^2I.
+\]
+Writing \(\nu=K-r+1\),
+\[
+\boxed{
+\Pr\{\lambda_{\min}(XX^\top)\le x\}
+\le
+rF_{\chi_\nu^2}(rx/\sigma^2)
+\le
+\frac r{\Gamma(\nu/2+1)}
+\left(\frac{rx}{2\sigma^2}\right)^{\nu/2}.
+}
+\tag{61}
+\]
+
+Decompose \(X=\sigma G+B\), condition on \(B\), and use the inverse-Gram row-distance identity. If the smallest eigenvalue is at most \(x\), some row has squared distance at most \(rx\) from the span of the others. Conditional on those rows, that distance dominates a shifted isotropic Gaussian norm in dimension at least \(\nu\). A centered ball has maximal Gaussian probability, proving (61).
+
+For an a-posteriori bulk certificate, from \(R_0\) independent matrices define
+\[
+m=
+\left[
+\frac1{R_0}\sum_i s_{\min}(X_i)
+-L_0\sqrt{\frac{2\log(1/\delta)}{R_0}}
+\right]_+.
+\]
+Gaussian concentration gives, with probability \(1-\delta\), the simultaneous CDF envelope
+\[
+F(x)=\min\left\{
+1,\;
+rF_{\chi_\nu^2}(rx/\sigma^2),\;
+\exp\!\left[-\frac{(m-\sqrt x)_+^2}{2L_0^2}\right]
+\right\}.
+\tag{62}
+\]
+Integrating (62) in (57) produces a one-dimensional certificate that uses an observed bulk scale and an analytic extreme tail.
+
+### Why this is not automatic for attention
+
+Conditional on attention scores, each value column has covariance
+\[
+Q_i=\gamma A_iA_i^\top,
+\]
+which is usually singular. The concatenated \(Nd\) columns therefore do not satisfy the full Gaussian covariance premise of (61).
+
+One valid sufficient construction groups \(b\) heads and forms
+\[
+Y_{u,j}=b^{-1/2}\sum_{i\in G_u}O_{i,:,j}.
+\]
+Then
+\[
+\sum_iO_iO_i^\top\succeq\sum_{u,j}Y_{u,j}Y_{u,j}^\top,
+\]
+while the grouped columns have conditional covariance
+\[
+B_u=b^{-1}\sum_{i\in G_u}Q_i.
+\]
+If these matrices are positive definite, (61) applies conditionally. Its resulting bound must still be integrated over the scores. Finiteness of that outer integral requires a routing lower-tail certificate.
+
+This is a sufficient construction, not a claim that the actual head law automatically meets the Wishart criterion.
+
+## 5.6 Replacing a deterministic spectral floor — **proved conditional theorem**
+
+For \(C\succ0\),
+\[
+\boxed{
+\|D^k\sqrt C\|
+\le
+\frac{(2k-3)!!}{2^k}
+\lambda_{\min}(C)^{1/2-k}.
+}
+\tag{63}
+\]
+Differentiate the resolvent integral for \(\sqrt C\); the beta integral gives the displayed coefficient.
+
+Let \(\Lambda\le1\) be a common floor over the coupled paths and interpolation segments. Suppose a propagated local stochastic contribution has conditional \(L^2\) envelope
+\[
+n^{-1/2}\Lambda^{-S}\|\delta\|^\eta.
+\]
+For Hölder conjugates \(q,q'\),
+\[
+\boxed{
+\mathbb E[\text{contribution}^2]
+\le
+n^{-1}
+(\mathbb E\Lambda^{-2Sq})^{1/q}
+(\mathbb E\|\delta\|^{2\eta q'})^{1/q'}.
+}
+\tag{64}
+\]
+A quadratic population remainder obeys
+\[
+\boxed{
+\mathbb E[\Lambda^{-2S'}\|\delta\|^4]
+\le
+(\mathbb E\Lambda^{-2S'q})^{1/q}
+(\mathbb E\|\delta\|^{4q'})^{1/q'}.
+}
+\tag{65}
+\]
+
+Therefore the same multilevel rates hold if the required higher strong-error moments and inverse moments are available. With \(q=2\), a quadratic term requires a strong \(L^8\) estimate and an inverse moment of order \(4S'\).
+
+The exponent must be compiled from the derivative factors actually appearing in the graph. “Some negative moment exists” is not enough.
+
+For the PSD residual recursion, the first empirical block supplies a floor for every later covariance. Its fine output is exactly the average of its coarse outputs, so the first-stage antithetic defect is zero. Moreover,
+\[
+\Lambda=\min\{\lambda_{\min}(C_a^1),\lambda_{\min}(C_b^1)\}
+\]
+bounds the fine covariance too, and
+\[
+\mathbb E\Lambda^{-p}
+\le2\,\mathbb E\lambda_{\min}(C_{N_0}^1)^{-p}.
+\tag{66}
+\]
+
+If no inverse moments are available, the global square-root Hölder bound combined with (15) gives a possible \(L^2\)-Hölder-\(1/4\) route and variance \(n^{-5/4}\). It still requires population \(C^2\) regularity on the relevant support. That regularity can fail at singular covariance boundaries, so this is a conditional fallback.
+
+---
+
+# 6. Second-order score closure
+
+## 6.1 Exact Wick contraction — **proved**
+
+Allow fixed masks and fixed baseline biases. Let \(a_t\) be the baseline probability vector for row \(t\), extended by zero outside the mask, and define
+\[
+X_{tu}=\frac{q_t^\top k_u}{d},
+\qquad
+p_{\theta,tu}
+=\frac{a_{tu}e^{\theta X_{tu}}}
+{\sum_va_{tv}e^{\theta X_{tv}}}.
+\]
+Let query, key and value covariances be \(Q,K,R\), with independent projections.
+
+Put
+\[
+D_t=\operatorname{diag}(a_t)-a_ta_t^\top,
+\qquad b_{tu}=e_u-a_t,
+\]
+\[
+g_{tu}
+=
+\frac{Q_{tt}}d\,a_{tu}
+\left[
+b_{tu}^\top Kb_{tu}-\operatorname{tr}(D_tK)
+\right].
+\]
+Then
+\[
+\boxed{\Omega_{0,ts}=a_t^\top Ra_s,}
+\]
+\[
+\boxed{
+\Omega_{2,ts}
+=
+\frac{Q_{ts}}d\operatorname{tr}(R D_s K D_t)
++\frac12\left(g_t^\top Ra_s+a_t^\top Rg_s\right).
+}
+\tag{67}
+\]
+
+### Proof
+
+At zero,
+\[
+p_t'(0)=D_tX_t,
+\]
+\[
+p_{tu}''(0)=
+a_{tu}\left[
+(X_{tu}-a_t^\top X_t)^2-X_t^\top D_tX_t
+\right].
+\]
+Also,
+\[
+\mathbb EX_{tu}X_{sv}=\frac{Q_{ts}K_{uv}}d.
+\]
+Thus
+\[
+\mathbb Ep_t''(0)=g_t,\qquad
+\mathbb E[p_t'(0)p_s'(0)^\top]
+=\frac{Q_{ts}}dD_tKD_s.
+\]
+Differentiate \(p_t^\top Rp_s\) twice. Finally, negating all queries sends \(X\) to \(-X\) without changing its law, so \(\Omega_\theta\) is even. ∎
+
+Tying queries and keys changes these conclusions.
+
+For dense covariance representations, \(O(M^3)\) arithmetic and \(O(M^2)\) memory are safe costs for the full \(\Omega_2\); causal prefix structure reduces several contractions.
+
+## 6.2 Fourth-score-range remainder — **proved**
+
+Let
+\[
+r_t=\max_{u\in\mathcal K_t}X_{tu}
+-\min_{u\in\mathcal K_t}X_{tu},
+\]
+and
+\[
+\operatorname{osc}_{ts}(R)
+=
+\max_{\mathcal K_t\times\mathcal K_s}R_{uv}
+-\min_{\mathcal K_t\times\mathcal K_s}R_{uv}.
+\]
+Then
+\[
+\boxed{
+|\Omega_{\theta,ts}-\Omega_{0,ts}-\theta^2\Omega_{2,ts}|
+\le
+\frac{\theta^4}{32}\operatorname{osc}_{ts}(R)
+\,\mathbb E(r_t+r_s)^4.
+}
+\tag{68}
+\]
+
+### Proof with the constant
+
+Treat \(p_t p_s^\top\) as one categorical exponential family on pairs \((u,v)\), with statistic \(S=X_{tu}+X_{sv}\). Let
+\[
+y=S-\mathbb E_\theta S,\qquad \mu_j=\mathbb E_\theta y^j.
+\]
+Its fourth derivative density multiplier is
+\[
+Q_4(y)=y^4-6\mu_2y^2-4\mu_3y+6\mu_2^2-\mu_4.
+\]
+Its expectation is zero and
+\[
+\mathbb E_\theta|Q_4|\le18\mu_4.
+\]
+A variable supported in an interval of length \(r\) satisfies
+\[
+\mu_4\le r^4/12.
+\]
+To see this, replace its law, at fixed mean, by the endpoint Bernoulli law using convexity. Its fourth central moment is \(v(1-3v)\), \(v=m(1-m)\), whose maximum is \(1/12\).
+
+Subtract the midpoint of the relevant entries of \(R\). This bounds the fourth derivative of \(p_t^\top Rp_s\) by
+\[
+\frac34\operatorname{osc}_{ts}(R)(r_t+r_s)^4.
+\]
+Taylor’s remainder contributes \(1/24\), proving (68). ∎
+
+The range moment itself reduces to a Gaussian maximum:
+\[
+\boxed{
+\mathbb Er_t^4
+=
+\frac{Q_{tt}^2(d+2)}{d^3}
+\mathbb E\left[\max_{u\in\mathcal K_t}G_u
+-\min_{u\in\mathcal K_t}G_u\right]^4,
+\quad G\sim N(0,K).
+}
+\tag{69}
+\]
+
+For an entirely explicit fallback, set
+\[
+v_t=\max_u b_{tu}^\top Kb_{tu},\qquad A_t=2|\mathcal K_t|.
+\]
+Gaussian tails and integration give
+\[
+\mathbb E\max_u|b_{tu}^\top G|^4
+\le
+4v_t^2[(\log A_t)^2+2\log A_t+2].
+\tag{70}
+\]
+Multiply by \(16\) to bound the fourth moment of the range. This fallback can be loose; it is not a promise of an informative \(\theta=1\) certificate.
+
+## 6.3 A normalized counterexample to universal accuracy at \(\theta=1\)
+
+Take two independent unit-variance keys, an independent unit-variance query, \(d=8\), and \(R=I_2\). Set
+\[
+x=\frac{q^\top(k_1-k_2)}{16}.
+\]
+Then
+\[
+\Omega_\theta=\frac12+\frac12\mathbb E\tanh^2(\theta x),
+\qquad
+\Omega_0=\frac12,\qquad \Omega_2=\frac1{32}.
+\]
+
+The inequalities
+\[
+x^2-\frac23x^4\le\tanh^2x
+\le\frac{x^2}{1+2x^2/3}
+\]
+and the Gaussian moments
+\[
+\mathbb Ex^4=\frac{15}{1024},\qquad
+\mathbb Ex^6=\frac{225}{32768}
+\]
+give
+\[
+\boxed{
+\frac5{1344}
+\le\Omega_0+\Omega_2-\Omega_1
+\le\frac5{1024}.
+}
+\tag{71}
+\]
+For the lower bound, apply weighted Cauchy–Schwarz to
+\[
+\frac13\mathbb E\frac{x^4}{1+2x^2/3}.
+\]
+
+Relative to \(\Omega_2\), the error is therefore between
+\[
+\boxed{11.90\%\ \text{and}\ 15.625\%.}
+\]
+The reported approximately \(6\%\) behavior for other covariances and masks cannot be exported universally.
+
+## 6.4 Certify the residual itself
+
+Define the sample residual
+\[
+r_\theta(Z)
+=
+\frac12[F(\theta,Z)+F(-\theta,Z)]
+-F(0,Z)-\frac{\theta^2}{2}F''(0,Z),
+\]
+where \(F_{ts}=p_t^\top Rp_s\). Then
+\[
+\mathbb Er_\theta
+=\Omega_\theta-\Omega_0-\theta^2\Omega_2,
+\]
+and
+\[
+|r_{\theta,ts}|
+\le c\theta^4S^4,
+\qquad
+c=\operatorname{osc}_{ts}(R)/32,\quad S=r_t+r_s.
+\tag{72}
+\]
+
+This cancels the lower orders within each sample.
+
+For a rigorous statistical certificate, choose \(u\) independently of the certification samples, set
+\[
+Y=\operatorname{clip}(r_\theta,-b,b),
+\qquad b=c\theta^4u^4,
+\]
+and let \(\bar Y,s^2\) be the sample mean and unbiased variance from \(n\ge2\) independent heads. With probability \(1-\delta\),
+\[
+|\mathbb EY-\bar Y|
+\le
+\sqrt{\frac{2s^2\log(4/\delta)}n}
++\frac{14b\log(4/\delta)}{3(n-1)}.
+\tag{73}
+\]
+These constants follow from the empirical Bernstein inequality of Maurer and Pontil. [cs.mcgill.ca](https://www.cs.mcgill.ca/~colt2009/papers/012.pdf?utm_source=chatgpt.com)
+
+Add the deterministic tail correction
+\[
+|\mathbb Er_\theta-\mathbb EY|
+\le
+c\theta^4\int_u^\infty4v^3\Pr(S>v)\,dv.
+\tag{74}
+\]
+
+For a score difference with
+\[
+\tau^2=Q_{tt}(K_{aa}+K_{bb}-2K_{ab}),
+\]
+the mgf is
+\[
+\mathbb Ee^{s(X_{ta}-X_{tb})}
+=(1-\tau^2s^2/d^2)^{-d/2}.
+\]
+Optimizing Chernoff gives
+\[
+\Pr(|X_{ta}-X_{tb}|>x)
+\le
+2\exp\left\{
+-\frac d2\left[
+\sqrt{1+4x^2/\tau^2}-1
+-\log\frac{\sqrt{1+4x^2/\tau^2}+1}{2}
+\right]\right\}.
+\tag{75}
+\]
+Union bounds over key pairs give a one-dimensional tail integral in (74).
+
+If the closure passes a deterministic certificate, sampling is unnecessary. If it passes only a statistical certificate, that confidence level must be reported. If it does not pass, retain
+\[
+\boxed{\Omega_\theta=\Omega_0+\theta^2\Omega_2+\mathbb Er_\theta}
+\tag{76}
+\]
+as an exact control-variate representation.
+
+## 6.5 Query/key tangents and optimizer effects
+
+For a query perturbation,
+\[
+\boxed{
+\delta o_t
+=
+\frac{\theta}{d}\sum_u a_{tu}
+[\delta q_t^\top(k_u-\bar k_t)]v_u
++\mathcal R_t^{(q)},
+}
+\tag{77}
+\]
+where \(\bar k_t=\sum_ua_{tu}k_u\). For a key perturbation,
+\[
+\boxed{
+\delta o_t
+=
+\frac{\theta}{d}\sum_u a_{tu}
+[q_t^\top(\delta k_u-\overline{\delta k}_t)]v_u
++\mathcal R_t^{(k)}.
+}
+\tag{78}
+\]
+
+There is an explicit softmax tangent remainder:
+\[
+\left\|
+\theta Dp_{\theta X}[\delta X]
+-\theta Dp_0[\delta X]
+\right\|_1
+\le \frac{\theta^2}{2}r_Xr_{\delta X}.
+\tag{79}
+\]
+It follows from the mixed second softmax derivative and the bound of a standard deviation by half its range.
+
+If \(g_\theta=\theta g_1+o(\theta)\) in the required integrable norm, the same-data gains start as follows:
+
+| Optimizer | Leading gain |
+|---|---|
+| SGD | \(\theta^2\mathbb E\|g_1\|^2\) |
+| Sign | \(|\theta|\mathbb E\|g_1\|_1\) |
+| \(g/(|g|+\varepsilon_A)\) | \(\theta^2\mathbb E\|g_1\|^2/\varepsilon_A\) |
+| \(g/\sqrt{g^2+\varepsilon_A^2}\) | \(\theta^2\mathbb E\|g_1\|^2/\varepsilon_A\) |
+
+For held-out gain, these become train/held-out cross-contractions and need not be positive.
+
+Also,
+\[
+\frac{g}{|g|+\varepsilon_A}
+\]
+generally introduces a \(|\theta|^3\) correction to the gain. Sign introduces \(|\theta|\). Consequently, the fourth-order forward covariance remainder is not a fourth-order certificate for gain, curvature, or \(\kappa\).
+
+## 6.6 Propagating the closure to depth and to \(\kappa\)
+
+Suppose
+\[
+\|\Phi_\ell-\widetilde\Phi_\ell\|\le r_\ell,
+\qquad
+\operatorname{Lip}(\Phi_\ell)\le A_\ell.
+\]
+Then
+\[
+e_{\ell+1}\le A_\ell e_\ell+r_\ell,
+\]
+hence
+\[
+\boxed{
+e_L\le
+\sum_{\ell=0}^{L-1}r_\ell
+\prod_{j=\ell+1}^{L-1}A_j.
+}
+\tag{80}
+\]
+
+For adjoints, separately certify
+\[
+\|\mathcal A_\ell\|\le B_\ell,\quad
+\operatorname{Lip}_C(\mathcal A_\ell)\le K_\ell,\quad
+\|\mathcal A_\ell-\widetilde{\mathcal A}_\ell\|\le r_\ell^A.
+\]
+Then
+\[
+\boxed{
+e_\ell^P
+\le
+B_\ell e_{\ell+1}^P+
+(r_\ell^A+K_\ell e_\ell)\widetilde\rho_{\ell+1}.
+}
+\tag{81}
+\]
+
+After propagating the tangent and optimizer remainders as well, suppose
+\[
+|a-\widetilde a|\le e_a,\qquad
+|b-\widetilde b|\le e_b,\qquad
+\widetilde a>e_a.
+\]
+The final certificate is
+\[
+\boxed{
+\left|\frac ba-\frac{\widetilde b}{\widetilde a}\right|
+\le
+\frac{e_b+|\widetilde b/\widetilde a|e_a}
+{\widetilde a-e_a}.
+}
+\tag{82}
+\]
+
+Equation (82), with (80)–(81), determines the admissible depth and score scale. There is no numerical “depth 12 at \(\theta=1\)” conclusion from \(M,L,d\) alone.
+
+---
+
+# 7. Persistent mean-field particles
+
+## 7.1 Exact reduction to an empirical seed law
+
+Put every particle’s initial randomness and all its later innovations into one seed
+\[
+\omega_i=(\omega_i^0,\ldots,\omega_i^{L-1}),
+\]
+with independent seeds of law \(\nu\).
+
+For empirical-moment interactions,
+\[
+X_i^{\ell+1}
+=g_\ell(X_i^\ell,m_\ell,\omega_i^\ell),
+\qquad
+m_\ell=\frac1V\sum_i\phi_\ell(X_i^\ell),
+\]
+the entire finite particle calculation is exactly a deterministic functional
+\[
+\boxed{U(\nu_V),\qquad \nu_V=V^{-1}\sum_i\delta_{\omega_i}.}
+\tag{83}
+\]
+The particles remain dependent through depth; that dependence is contained in \(U\).
+
+Weak expansions and antithetic estimators for nonlinear measure functionals and interacting particles have an established general theory. The following finite-depth construction supplies explicit coefficients and a remainder suited to this engine. [arxiv.org](https://arxiv.org/abs/1901.02556?utm_source=chatgpt.com)
+
+## 7.2 The unrestricted expansion is false
+
+Take independent \(X_i\sim N(0,1)\), and let one layer output the empirical absolute mean:
+\[
+U(\nu_V)=\left|\frac1V\sum_iX_i\right|.
+\]
+Then
+\[
+\boxed{\mathbb EU(\nu_V)=\sqrt{\frac2{\pi V}}.}
+\tag{84}
+\]
+There is no expansion beginning with \(c_1/V+c_2/V^2\).
+
+Moreover, for the split antithetic correction with coarse size \(n\),
+\[
+\boxed{
+\mathbb E\Delta_n^2
+=\frac{1/2-1/\pi}{n}.
+}
+\tag{85}
+\]
+To verify this, write the two coarse means as \(A/\sqrt n,B/\sqrt n\). The defect is zero when their signs agree and is
+\[
+-\min(|A|,|B|)/\sqrt n
+\]
+when their signs differ. Since
+\[
+\mathbb E\min(A^2,B^2)=1-2/\pi,
+\]
+(85) follows.
+
+With linear cost, no level distribution can give both finite second moment and finite expected cost here:
+\[
+\sum_k\sqrt{v_kc_k}=\infty.
+\]
+This follows directly from Cauchy–Schwarz applied to the two required sums.
+
+## 7.3 A finite-depth \(1/V\) theorem with explicit remainder — **proved**
+
+Let
+\[
+\xi_\omega=\delta_\omega-\nu.
+\]
+Assume \(U\) has flat derivatives through order six, with measurable integral-kernel representations and justified expectation interchanges. In particular, an independent centered direction integrates to zero.
+
+Assume that, on all reachable multi-seed mixture segments,
+\[
+\left|
+D^rU(m)[\xi_{\omega_1},\ldots,\xi_{\omega_r}]
+\right|\le\Gamma_r,\qquad r=4,5,6,
+\tag{86}
+\]
+including repeated directions. An integrable bound on the exact derivative integrands below can replace a uniform bound.
+
+Then, for \(V\ge3\),
+\[
+\boxed{
+\mathbb EU(\nu_V)
+=
+U(\nu)+\frac{c_1}{V}+\frac{c_2}{V^2}+R_V,
+}
+\tag{87}
+\]
+where
+\[
+\boxed{
+c_1=\frac12\mathbb ED^2U(\nu)[\xi,\xi],
+}
+\]
+\[
+\boxed{
+c_2=
+\frac16\mathbb ED^3U(\nu)[\xi,\xi,\xi]
++\frac18\mathbb ED^4U(\nu)[\xi_1,\xi_1,\xi_2,\xi_2],
+}
+\tag{88}
+\]
+and
+\[
+\boxed{
+|R_V|\le\frac{B_3}{V^3},
+\qquad
+B_3=\frac{\Gamma_4}{6}+\frac{\Gamma_5}{12}+\frac{\Gamma_6}{48}.
+}
+\tag{89}
+\]
+
+### Proof
+
+Let \(h=1/V\), and define the centered translation operator
+\[
+(T_hU)(m)=\mathbb E_\omega U(m+h\xi_\omega),
+\qquad Q=T_h-I.
+\]
+Then
+\[
+\mathbb EU(\nu_V)=T_h^VU(\nu).
+\]
+The exact discrete Taylor identity is
+\[
+T_h^V=
+I+VQ+\binom V2Q^2+
+\sum_{i=0}^{V-3}\binom{V-1-i}{2}T_h^iQ^3.
+\tag{90}
+\]
+
+Centering removes the first-order term:
+\[
+VQU(\nu)
+=
+\frac{\mathbb ED^2U[\xi^2]}{2V}
++\frac{\mathbb ED^3U[\xi^3]}{6V^2}
++R_1,
+\]
+\[
+|R_1|\le\Gamma_4/(24V^3).
+\]
+
+Applying the centered second-order integral remainder twice gives
+\[
+\begin{aligned}
+Q^2U(\nu)
+={}&h^4\mathbb E\int_0^1\!\!\int_0^1
+(1-s)(1-t)\\
+&\quad D^4U(\nu+h(s\xi_1+t\xi_2))
+[\xi_1,\xi_1,\xi_2,\xi_2]\,ds\,dt.
+\end{aligned}
+\]
+Thus
+\[
+Q^2U(\nu)=
+\frac{h^4}{4}\mathbb ED^4U(\nu)[\xi_1^2,\xi_2^2]+R_2,
+\]
+\[
+|R_2|\le h^5\Gamma_5/6,
+\]
+because
+\[
+\int_0^1\!\!\int_0^1(1-s)(1-t)(s+t)\,ds\,dt=1/6.
+\]
+
+Multiplication by \(\binom V2\) gives the \(1/(8V^2)\) coefficient and a remainder contribution at most
+\[
+\Gamma_4/(8V^3)+\Gamma_5/(12V^3).
+\]
+Similarly,
+\[
+|T_h^iQ^3U(\nu)|\le h^6\Gamma_6/8.
+\]
+The coefficients in the final sum of (90) add to \(\binom V3\), giving \(\Gamma_6/(48V^3)\). Combining the terms proves (87)–(89).
+
+All intermediate measures remain probabilities: there are at most \(V\) shifts, each of size at most \(1/V\). ∎
+
+The measurable flat-kernel condition matters. Arbitrary total-variation Fréchet differentiability is insufficient: “mass of the atomic part” is a bounded linear functional that equals zero at a nonatomic law and one at every empirical law.
+
+### Derivative bounds from the layer maps
+
+These constants can be compiled through depth.
+
+Let \(a_{\ell,r}\) bound the \(r\)-th directional derivative of the particle state. If
+\[
+m_\ell(\nu)=\int\phi_\ell(X_\ell(\omega;\nu))\,\nu(d\omega),
+\]
+and \(c_{\ell,r}\) bounds the \(r\)-th derivative of \(\phi_\ell\circ X_\ell\), then
+\[
+\boxed{b_{\ell,r}\le c_{\ell,r}+2r\,c_{\ell,r-1}.}
+\tag{91}
+\]
+The second term comes from differentiating the measure in the outer integral; \(\|\delta_\omega-\nu\|_{\rm TV}\le2\).
+
+For a layer \(g_\ell\), with derivative bounds \(G_{\ell,s}\),
+\[
+\boxed{
+a_{\ell+1,r}
+\le
+\sum_{\pi\in\mathcal P_r}
+G_{\ell,|\pi|}
+\prod_{B\in\pi}
+(a_{\ell,|B|}+b_{\ell,|B|}).
+}
+\tag{92}
+\]
+The same partition formula handles \(\phi_\ell\) and the terminal functional.
+
+For Gaussian seeds, uniform bounds over all seeds may be inappropriate. Use polynomial envelopes and moment contractions for the derivative integrands in the proof. Directional jets suffice; no full sixth-order tensor needs to be formed.
+
+Smooth population maps do not automatically imply the flat \(C^6\) hypotheses for particle dynamics containing clamps or signs.
+
+## 7.4 Richardson certification — **proved**
+
+For widths \(V/2,V,2V\), the combination is
+\[
+\boxed{
+\mathcal R_V
+=\frac13Q_{V/2}-2Q_V+\frac83Q_{2V}.
+}
+\tag{93}
+\]
+It cancels both displayed bias terms. From (89),
+\[
+\boxed{
+|\mathbb E\mathcal R_V-U(\nu)|
+\le \frac{5B_3}{V^3}.
+}
+\tag{94}
+\]
+Thus a sufficient bias condition is
+\[
+V\ge \left(\frac{5B_3}{\varepsilon_{\rm bias}}\right)^{1/3},
+\]
+with all three widths in the certified range. Coupling the widths changes variance, not this bias bound.
+
+## 7.5 Persistent-particle multilevel coupling — **proved**
+
+Pair the complete seeds:
+\[
+(\omega_i^a,\omega_i^b)\sim\nu\otimes\nu.
+\]
+Run the fine system on their union and each coarse system on its own half, retaining each seed’s entire history.
+
+For a law \(\rho\) on seed pairs, define
+\[
+D(\rho)=
+U\!\left(\frac{\rho_a+\rho_b}{2}\right)
+-\frac{U(\rho_a)+U(\rho_b)}2,
+\qquad G(\rho)=D(\rho)^2.
+\]
+At \(\rho_*=\nu\otimes\nu\),
+\[
+D(\rho_*)=0,\qquad DD(\rho_*)=0.
+\]
+Hence \(G\) and its first three derivatives vanish there.
+
+Suppose the fourth centered flat derivative of \(G\) is bounded by \(\Gamma_4^G\) on the relevant mixtures. Then
+\[
+\boxed{
+\mathbb E\Delta_n^2
+\le
+\Gamma_4^G\frac{3n-2}{24n^3}
+\le\frac{\Gamma_4^G}{8n^2}.
+}
+\tag{95}
+\]
+
+The proof uses
+\[
+T^n=I+nQ+\sum_{i=0}^{n-2}(n-1-i)T^iQ^2.
+\]
+The first contribution is at most \(\Gamma_4^G/(24n^3)\), because the first three derivatives vanish. The centered twofold integral bounds \(Q^2G\) by \(h^4\Gamma_4^G/4\). Summing gives (95).
+
+This proof does not claim that empirical measures converge at root-\(n\) rate in total variation.
+
+### A useful exact leading variance constant
+
+Under the six-derivative hypotheses for \(G\), put
+\[
+M_2=\mathbb ED^2U(\nu)[\xi,\xi],
+\qquad
+H=D^2U(\nu)[\xi_1,\xi_2].
+\]
+Then
+\[
+\boxed{
+\mathbb E\Delta_n^2
+=
+\frac{A}{n^2}+R_n^G,
+\qquad
+A=\frac{M_2^2}{16}+\frac{\mathbb EH^2}{8},
+}
+\tag{96}
+\]
+with
+\[
+|R_n^G|
+\le
+\frac{\Gamma_4^G/6+\Gamma_5^G/12+\Gamma_6^G/48}{n^3}.
+\tag{97}
+\]
+
+This follows by applying (87) to \(G\). Its fourth derivative consists of pairings of two second derivatives of \(D\); independence and centering give the two contractions in (96).
+
+Equation (96) is particularly useful for avoiding vacuous constants: \(A\) is a concrete second-derivative expectation, not a fitted asymptotic coefficient.
+
+### A rough-particle replacement
+
+A separate sufficient condition gives the \(n^{-3/2}\) rate for nonsmooth particle systems. Suppose the seed-law functional factors through a Hilbert-valued empirical mean \(m\), and
+\[
+\|DU(x)-DU(y)\|\le K\|x-y\|^\eta.
+\]
+Then midpoint Taylor expansion gives
+\[
+|\Delta_n|
+\le
+\frac{K}{(1+\eta)2^{1+\eta}}
+\|m_a-m_b\|^{1+\eta}.
+\]
+If
+\[
+\mathbb E\|m_a-m_b\|^4\le C_4n^{-2},
+\]
+then
+\[
+\boxed{
+\mathbb E\Delta_n^2
+\le
+\frac{K^2C_4^{(1+\eta)/2}}
+{(1+\eta)^2\,2^{2+2\eta}}
+n^{-(1+\eta)}.
+}
+\tag{98}
+\]
+For \(\eta=1/2\), the denominator is \(18\).
+
+This is a theorem about the complete seed-law functional. It is not implied by a pointwise \(L^2\)-Hölder bound for a fresh-stage sample map.
+
+---
+
+# 8. The engine rule
+
+## 8.1 Coverage by group and optimizer
+
+The rate is determined by the complete dependency path for a group, including downstream adjoints.
+
+| Group | Local issue the certificate must cover |
+|---|---|
+| Attention \(W_q,W_k\) | Smooth softmax tangents; gain vanishes at score scale zero; denominator margin needs separate treatment |
+| Attention \(W_v,W_o\) | Smooth attention/value contractions |
+| GDN/KDA \(W_q,W_k\) | Clamp Jacobian jumps and weighted sphere crossings |
+| GDN/KDA \(W_v,W_o\) | Locally linear value/output maps; roughness can still enter through downstream adjoints |
+| Decay and update gates | Gate derivative moments, actual decay ordering, scan propagator products |
+| Convolution parameters | Whether the convolution feeds normalized \(q/k\), values, or gates; its activation and boundary rules |
+| Output gate | Its activation regularity and correlations with values and residuals |
+
+For each row:
+
+| Optimizer | Unbiased coverage and rate conditions |
+|---|---|
+| SGD | Gain and curvature integrands are covered once their joint moments and boundary terms are correct. Fresh smooth paths give \(\beta_{\rm ML}=2\); certified clamp-Jacobian paths give \(3/2\). |
+| Damped Adam | Same construction, with damping-dependent derivative moments. \(g/(|g|+\varepsilon_A)\) is \(C^{1,1}\), but is not \(C^2\) at zero; it does not automatically satisfy the six-derivative particle theorem. |
+| Sign | Requires the actual weighted gradient-crossing variogram. Under the \(L^2\)-Hölder-\(1/2\) certificate, \(\beta_{\rm ML}=3/2\). Atoms at nonstructural zeros, degenerate conditional variances, or weaker margins require separate analysis. |
+
+A smooth local \(W_v\) integrand can inherit the \(3/2\) rate from a downstream GDN adjoint. Conversely, integrating a discontinuous factor conditionally can reduce its constant. Such integration preserves the expectation, not necessarily the original sample law.
+
+The fresh forward/backward construction and persistent-particle construction are two distinct valid estimators when their respective hypotheses hold. Their proofs should not be mixed.
+
+## 8.2 Cost at the requested sizes
+
+Let \(n_0\) be the certified minimum coarse head count. A correction at level \(k\) evaluates \(2n_k\) fine maps and \(2n_k\) coarse maps, for at most \(4n_k\) sample-map evaluations per stage.
+
+With the \(r=5/4\) law and an always-computed independent base,
+\[
+\boxed{
+\mathbb E[\text{evaluations per stage per replica}]
+\le15.57042702\,n_0.
+}
+\tag{99}
+\]
+At \(R=32\), this is \(498.2536645\,n_0\).
+
+Counting one forward and one backward sampling stage per layer gives:
+
+| Model | \(M\) | \(L\) | Expected joint sample-map evaluations, \(R=32\) |
+|---|---:|---:|---:|
+| Tiny | 128 | 4 | \(3{,}986.03\,n_0\) |
+| Demo | 512 | 12 | \(11{,}958.09\,n_0\) |
+
+These are evaluations, not independent random draws: the coarse systems reuse the fine random seeds.
+
+For fully smooth \(\beta_{\rm ML}=2\) paths, the \(r=3/2\) law reduces the factor \(15.5704\) to \(9.82843\).
+
+For a straightforward dense full-covariance implementation, the principal per-head arithmetic scales are:
+
+| Operation | Tiny: \(M=128,T=32,B=4,d=8\) | Demo: \(M=512,T=256,B=2,d=8\) |
+|---|---:|---:|
+| \(M^2d\): full output covariance accumulation scale | 131,072 | 2,097,152 |
+| \(3M^2d\): three dense Gaussian factor applications | 393,216 | 6,291,456 |
+| \(BT(T+1)d\): causal score and value products | 33,792 | 1,052,672 |
+| \(Md^2\): GDN scan scale, before its fixed operation multiplier | 8,192 | 32,768 |
+| \(M^3\): covariance factorization scale | 2,097,152 | 134,217,728 |
+
+Factorizations are shared across heads at a stage and can be reused in the backward pass. A simple implementation has a factorization contribution proportional to \(4RL M^3\), with the actual factorization algorithm’s constant.
+
+The full cost is therefore of the form
+\[
+32\cdot15.570427\,n_0
+\sum_{\ell}
+(c_{\ell,\rm forward}+c_{\ell,\rm backward})
++\text{factorizations}
++\text{terminal contractions}.
+\tag{100}
+\]
+
+Group-specific JVP/HVP passes, conditional integration, low-rank representations, and value integration change the \(c_\ell\). They cannot be inferred from \(M,L,d,R\) alone. Neither can a wall-clock runtime or the required \(n_0\).
+
+The head-law cost has no inherent vocabulary factor. The terminal readout evaluation must separately supply the claimed \(K\)-independent contractions.
+
+An exactly unbiased randomized estimator has unbounded worst-case work. The table reports expectations. If levels are capped after \(K\), the omitted bias is bounded by
+\[
+\sum_{k>K}\sqrt{v_k}
+\le
+\sqrt V\,
+\frac{2^{-\beta_{\rm ML}K/2}}
+{1-2^{-\beta_{\rm ML}/2}}.
+\tag{101}
+\]
+
+## 8.3 What the engine can check, and what must remain explicit
+
+The engine can mechanically check or certify:
+
+- the required fine/coarse reuse of seeds and freshness between stages;
+- structural support classes and effective feature ranks;
+- clamp thresholds, norm damping, gate ranges, and decay ordering;
+- conditional Gaussian/Wick moments and radial shell integrals;
+- directional adjoint action moments;
+- covariance lower-tail envelopes and the required inverse-moment orders;
+- terminal derivative-growth bounds and gain margins;
+- the flat derivative conditions for a persistent-particle implementation;
+- local score-closure errors, their propagation, and the final ratio bound.
+
+The following cannot be replaced by finite numerical observations:
+
+- an analytic lower-tail envelope near zero for empirical covariance eigenvalues;
+- an all-level variance envelope;
+- weighted anti-concentration for nonstructural sign/clamp crossings;
+- the required interchange of differentiation and expectation;
+- the Tensor Programs identification of the engine’s limit state and joint observables;
+- a positive denominator margin when asserting an unbiased or certified \(\kappa_h\).
+
+The concrete completion is therefore:
+
+**Use the fresh forward/backward estimator with (4) and (38) where its moment and spectral certificates pass. Use the persistent-particle estimator with (87) and (95) where the seed-law derivative certificates pass. Use the exact score closure as a deterministic approximation only when (82) passes; otherwise retain its residual as an unbiased correction.**
+
+That yields an engine whose successful certificates have precise meanings. The remaining unsupported cases are identified by a failed mathematical premise, rather than hidden inside a universal constant.
