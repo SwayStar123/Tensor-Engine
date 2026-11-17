@@ -73,7 +73,8 @@ from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
-from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
+from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, dominated as _dominated,
+                         enforce as _enforce, objectives as _objectives,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
@@ -2507,7 +2508,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             raise CertificateValidationError(f"[{axis}] invalid empty-branch certificate: {'; '.join(problems)}")
         return certificate
 
-    def certify(branch_rows, pending):
+    def certify(branch_rows, pending, floor):
         plain = [(item.alternatives[0], item.why) for item in pending if len(item.alternatives) == 1]
         choices = [item for item in pending if len(item.alternatives) > 1]
         solve_rows = branch_rows + plain
@@ -2528,6 +2529,9 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                               groups[0])
             else:
                 certificate = emitted[-1]
+                if _dominated(solution, order, pinned, floor):      # a bound leaf: its maximum is at most the result's
+                    certificate.pins = sorted(certificate.pins)
+                    return SearchNode(leaf=certificate), None
                 completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point)
                 if completion is not None:
                     certificate.point = completion
@@ -2542,18 +2546,19 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             certificate = emitted[-1]
             certificate.pins = sorted(certificate.pins)
             certified = {v: certificate.point[index[v]] for v in variables}
-            return SearchNode(leaf=certificate), (tuple(certified[v] for v in order if v not in pinned), certified)
+            return SearchNode(leaf=certificate), (_objectives(solution, order, pinned), certified)
         del emitted[start:]
         rest = [item for item in choices if all(item is not member for member in chosen)]
         children = []
-        feasible = []
+        best = None
         for k in range(len(chosen[0].alternatives)):
-            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest)
+            child, branch = certify(solve_rows + [(item.alternatives[k], item.why) for item in chosen], rest,
+                                    floor if best is None else best[0])
             children.append(child)
-            if branch is not None:
-                feasible.append(branch)
+            if branch is not None and (best is None or branch[0] > best[0]):
+                best = branch
         split = tuple(next(j for j, item in enumerate(disjunctions) if item is member) for member in chosen)
-        return SearchNode(split=split, children=children), (max(feasible, key=lambda item: item[0]) if feasible else None)
+        return SearchNode(split=split, children=children), best
 
     def groups_of(choices):
         return [[item for item, _ in group] for group in split_groups(choices, index, weights)]
@@ -2562,7 +2567,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     disjunctions = [item for item in desiderata if len(item.alternatives) > 1]
     alternatives = [_exact_rows(item.alternatives, index, weights) for item in disjunctions]
     exact_alternatives = {id(item): exact for item, exact in zip(disjunctions, alternatives)}
-    tree, best = certify(rows + plain, disjunctions)
+    tree, best = certify(rows + plain, disjunctions, None)
     exact_base = _exact_rows([expr for expr, _ in rows + plain], index, weights)
     result_point = (None if result is None or best is None else
                     [result.get(v, best[1][v]) for v in variables])

@@ -196,7 +196,7 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
     of the maxima over the polyhedra of one choice of alternatives, split on a group of desiderata (`split_groups`) one
     of which has no alternative holding at the solution. A term that is only an upper bound makes it a relaxation: the
     maximum is exact only if it passes `violates`, which the caller checks."""
-    return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
+    return split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES], None)
 
 
 def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Desideratum, list[tuple]]]]:
@@ -208,9 +208,11 @@ def split_groups(choices, index: dict[Var, int], weights) -> list[list[tuple[Des
             for group in merged([[(form, bound) for form, bound, _, _ in alternatives] for alternatives in forms])]
 
 
-def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
+def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int], floor):
     """One piece of the case split: the lexicographic maximum over the rows and ``pending`` desiderata, ``budget``
-    (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`)."""
+    (a one-element list) LP solves left. It splits on a group of desiderata (`split_groups`), unless its relaxation's
+    objectives are at most ``floor`` (`dominated`): then None, as no point of the piece beats the incumbent. A returned
+    maximum's objectives exceed ``floor``."""
     from . import solve
     plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
     choices = [d for d in pending if len(d.alternatives) > 1]
@@ -237,6 +239,8 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         token = solve._solve_certificates.set(emitted)
         try:
             solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
+            if dominated(solution, order, pinned, floor):
+                return None
             completion = complete(rows + plain, index, weights, order, pinned, choices, solution, point)
         finally:
             solve._solve_certificates.reset(token)
@@ -265,19 +269,35 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         return solution
     members = [d for d, _ in chosen]
     rest = [d for d in choices if all(d is not member for member in members)]
-    best = None
+    best, bounded = None, False
     for k in range(len(members[0].alternatives)):
         try:
             result = split(rows + plain + [(d.alternatives[k], d.why) for d in members], variables, order, axis, pinned,
-                           rest, budget)
+                           rest, budget, floor if best is None else best[0])
         except solve.Infeasible:
             continue
-        key = [result[v] for v in order if v not in pinned]
+        if result is None:
+            bounded = True
+            continue
+        key = objectives(result, order, pinned)
         if best is None or key > best[0]:
             best = (key, result)
     if best is None:
+        if bounded:
+            return None
         raise infeasible()
     return best[1]
+
+
+def objectives(solution, order, pinned) -> list:
+    """The values a case split compares lexicographically."""
+    return [solution[v] for v in order if v not in pinned]
+
+
+def dominated(solution, order, pinned, floor) -> bool:
+    """Whether a piece whose relaxation maximum is ``solution`` holds no point beating ``floor`` (the incumbent's
+    `objectives`): its sub-pieces' maxima are at most the relaxation's, and only a strictly greater one replaces."""
+    return floor is not None and objectives(solution, order, pinned) <= floor
 
 
 def _vanishing_ray(scale) -> dict[str, Fraction] | None:

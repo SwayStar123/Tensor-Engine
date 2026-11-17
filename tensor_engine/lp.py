@@ -485,22 +485,19 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
     expected_pins = pins if pins is not None else certificate.pin_values
     if certificate.rows != expected_rows:
         problems.append("search rows differ from the solve request")
-    feasible: list[list[Fraction]] = []
+    feasible: list[list[Fraction]] = []     # complete leaves: every remaining disjunction holds at the point
+    bounds: list[list[Fraction]] = []       # bound leaves: their maximum need only be at most the result
 
     def visit(node: SearchNode, path_rows: list[Row], remaining: tuple[int, ...], where: str) -> None:
         if node.leaf is not None:
             if node.split is not None or node.children:
                 problems.append(f"{where}: leaf also contains a split")
             leaf_problems = verify(node.leaf, rows=path_rows, objectives=expected_objectives, pins=expected_pins)
-            for disjunction in remaining if certificate.result is not None and not node.leaf.infeasible else ():
-                alternatives = certificate.disjunctions[disjunction]
-                if not any(dot(form, node.leaf.point) <= bound
-                           for form, bound in alternatives):
-                    leaf_problems.append(
-                        f"remaining disjunction {certificate.disjunction_whys[disjunction]} has no satisfied alternative")
             problems.extend(f"{where}: {problem}" for problem in leaf_problems)
             if not node.leaf.infeasible and not leaf_problems:
-                feasible.append(node.leaf.point)
+                complete = all(any(dot(form, node.leaf.point) <= bound for form, bound in certificate.disjunctions[d])
+                               for d in remaining)
+                (feasible if complete else bounds).append(node.leaf.point)
             return
         if node.split is None:
             problems.append(f"{where}: node has neither a split nor a leaf")
@@ -520,8 +517,12 @@ def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None
                   f"{where}/{','.join(map(str, node.split))}")
 
     visit(certificate.tree, list(expected_rows), tuple(range(len(certificate.disjunctions))), "root")
+    if certificate.result is not None and any(
+            tuple(point[i] for i in expected_objectives) > tuple(certificate.result[i] for i in expected_objectives)
+            for point in bounds):
+        problems.append("a bound leaf's certified maximum exceeds the search result")
     if certificate.result is None:
-        if feasible:
+        if feasible or bounds:
             problems.append("rejected search contains a feasible leaf")
     elif not feasible:
         problems.append("accepted search contains no feasible leaf")

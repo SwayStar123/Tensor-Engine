@@ -1247,7 +1247,7 @@ def test_search_certificate_rejects_a_collapsed_tree_that_ignores_a_disjunction(
     collapsed.tree = SearchNode(leaf=controls[0])
     assert verify_certificate(collapsed.tree.leaf, rows=collapsed.rows,
                               objectives=collapsed.objectives, pins=collapsed.pin_values) == []
-    assert any("remaining disjunction" in problem for problem in verify_certificate(collapsed))
+    assert any("bound leaf's certified maximum exceeds" in problem for problem in verify_certificate(collapsed))
 
 
 def test_search_certificate_binds_a_pinned_nonobjective_result_coordinate():
@@ -1457,8 +1457,8 @@ def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
     assert certificate.objectives == [0] and certificate.tree.leaf is not None
     assert certificate.tree.leaf.rows == certificate.rows and certificate.tree.leaf.steps
     assert verify_certificate(certificate) == []
-    certificate.tree.leaf.point[1] = F(-1)
-    assert any("remaining disjunction" in problem for problem in verify_certificate(certificate))
+    certificate.tree.leaf.point[1] = F(-1)        # outside the union: a bound leaf, and no complete leaf is left
+    assert any("contains no feasible leaf" in problem for problem in verify_certificate(certificate))
 
 
 def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
