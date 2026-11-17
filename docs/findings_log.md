@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — Copies are one reading: identical, mean-zero only through an odd map, or a stated bound
+
+The O1 fuzzer's five live under-statements (PR #279) shared one mistake: copies read as independent. Fixed by one
+structural reading of copies (`provenance.copy_sums`, `separated`, `odd_apart`, `shared_along`): a sum over copies is
+coherent where nothing separates them (expand's backward, a broadcast bias's mean, a weight's prefix terms, now at init),
+mean-zero only where the copies are odd in a per-copy random weight (init parity: sigmoid / gelu / relu gates are not),
+else a stated upper bound; a weight's P_eff and sign-step fan-in read a shared part as one position. A softmax, attend
+or keymask of a tensor with no key axis is refused (the rules read implicit keys, the executor normalised feature dim 2).
+Reproducers, master → fixed (Adam, width): weight on copies param -2 → -1 (exec -1.0), lr n^-1/2 → n^-1; expand
+backward -1.5 → -1 (exec -1.0); broadcast bias -1.5 → -1 (exec -1.0). The break-it pass found the repeat / per-copy gain,
+bias, norm-gain and non-odd-gate variants, fixed the same way. `tests/test_copy_sum.py`, `tests/test_key_axis.py`,
+`tests/test_conformance.py`, `tests/test_copies.py`.
+
 ## 2026-11-16 — A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess
 
 depth_read's init query gradient sum_s (1/n)(g . v_s) u_s was read independent, (d n)^1/2 / n; a key is its own source

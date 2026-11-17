@@ -1,4 +1,9 @@
 # Done
+- **O1 fuzzer findings fixed (2026-11-16).** Copies read as one structural reading (`provenance.copy_sums`,
+  `shared_along`; findings 2026-11-16 "Copies are one reading"): expand's backward, broadcast means, a weight's prefix
+  terms and P_eff / sign-step fan-in; the first step refuses a coherent broadcast use. Keyless softmax / attend / keymask
+  refused (`Tensor.keyed`, per-primitive `key_axis`); a keyless gate broadcast over keys in the executor. `_checks`
+  reads the derivation's graph (dead or unstepped parameters crashed it). depth_read's own-feature query term.
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
