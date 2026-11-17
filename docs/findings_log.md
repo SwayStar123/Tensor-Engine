@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — K3's router holds are a real divergence of the stream-gradient bound; a case split never moved its objectives
+
+**Not a sweep bug.** Each LatentMoE layer feeds the stream gradient G back through its router as c·G. The score
+gradient is read aligned over n (training-scale gradient), so c = min(L^-1 experts^½, L^-1 granularity^-½ n^½) at the
+coupled router init min(experts^½ granularity^½ n^-1, n^-½) (reduced replica, two MoE layers per block). The stream
+gradient is the least x = max(n^-1, c^m x), m MoE layers per block: per sweep c² (reduced), c⁴ (full: L^-4 experts²,
+the logged step). Where c > 1 (experts > L² and n / granularity > L²) there is no finite fixed point, so the evaluation
+is correctly unsettled and the router inits fall back to their per-axis product n^-1, where c = L^-1 granularity^-1
+≤ 1. Ruled out: a factor applied cumulatively, a stale stream value, a held init re-multiplied, a non-feeding loop.
+ed320f8b changed the report, not the result: its parent returns the same rules and the same failed evaluation, and
+the hold already appeared in `joint_optimality_unchecked`; ed320f8b's `_crossed_init_held` makes it an issue. The
+Muon route refusals are ed320f8b's `route._unsplit` (P0.10.2), unrelated to the sweep. Open (todo O18): the
+divergence rests on the aligned score-gradient reading (a CLT reading would give c = L^-1 experts^½ n^-½); and the
+stream's fixed point flags only a per-block gain above 1, while the unrolled stack compounds (1 + c) per MoE layer.
+
+**The case split's tree.** All 4659 nodes of `kimi_k3_residual/adam`'s split (and all 2592 complete leaves) had the
+same lexicographic objectives: its disjunctions moved only non-objective coordinates. Branch and bound on the
+relaxation's objectives visits 32 nodes and returns the same point.
+
 ## 2026-11-17 — Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo
 
 The K3 prereg rows, last regenerated 2026-10-16 and checked only by a slow-tier run that was OOM-killed, froze
