@@ -9,7 +9,7 @@ from the init, by composing per-primitive and per-transform rules (never a fitte
   back through each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their
   paths are uncorrelated at init). A feature slice's zero padding gives its gradient a per-coordinate scale fixed across
   uses (`Stat.profile`), which the gradient law reads per row. A route's selection makes its members' gradients a
-  per-(member, use) factor times a signal (`Stat.member`, read on `route.routed_law`'s draw); a gradient carries one
+  per-(member, use) factor times a signal (`Stat.member`, read on `route.routed_law`); a gradient carries one
   exactly where `route.carried_selections` says, else the step refuses. A grouped weight's members are independent
   matrices of one law (`GradientLaw.members`).
 * Parameter: each parameter use reports the law of its summed gradient (`GradientLaw`: G_ij = k Sum_u delta_ui x_uj over K
@@ -101,7 +101,7 @@ class Routed:
     the Stat's moments. ``factor``: that factor's kurtosis E r^4 / (E r^2)^2 and E|r| / sqrt(E r^2), which a sum over
     a member's own coordinates keeps (`within_member`: a batched group's backward, a sum of paths that carry it); None:
     not one factor (the scores' path). ``chain``: on the path from the route's scores to their ranking tensor, each op's
-    input gradient by its output's name, read on the route's draw (`route.routed_law`); ``over`` None: a gradient on
+    input gradient by its output's name, read on the route's law (`route.routed_law`); ``over`` None: a gradient on
     that path a map over the members has spread off the selection. ``selected``: the fraction of (member, use) entries
     the selection keeps (the exposure k / N; 1: spread), whose count over a parameter's uses `expected_l1` conditions
     on."""
@@ -734,7 +734,7 @@ class StepContext:
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     forward: dict = field(default_factory=dict)         # tensor name -> its latest forward Stat (this layer's)
-    draws: dict = field(default_factory=dict)           # the routes' draws (`route.routed_law`) by route and scale
+    routes: dict = field(default_factory=dict)          # the routes' laws (`route.routed_law`) by route and scale
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""

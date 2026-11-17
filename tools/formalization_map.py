@@ -431,9 +431,11 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian weight entries at init scale": "conditional statistical model, not proved: `compounding.update_bias` and the update condition of `compounding.exponents`; checked against torch Adam's first bf16 step in tests/test_compounding_bias.py",
     "structured step": "conditional regime assumption: a steady step rounds the same way every step (`compounding.update_bias`, `compounding.constant_level` with decay = gain = 1); noisy steps go through `compounding.rounded_mean`",
     "mean-field sum": "approximation, no error bound: `compounding.accumulation_path`; matched bf16 .grad accumulation within 1% in tests/test_compounding_bias.py",
-    "routed first-step draw": "conditional modelling approximation — a route's first step reads its weights' law and "
-                              "the selection's derivatives on one fixed-seed draw through the executed route (relative "
-                              "standard error reported per factor); kept uses counted as independent Bernoulli(k / N)",
+    "routed first-step law": "conditional modelling approximation — a route's first step reads its weights' law and "
+                             "the selection's derivatives exactly (P123 §6, P121 §12) on i.i.d. Gaussian ranking "
+                             "entries; kept uses counted as independent Bernoulli(k / N)",
+    "Gaussian routed experts": "conditional modelling assumption — the members' projected outputs are independent "
+                               "centred Gaussians at init; another law changes only fourth and absolute moments",
     "selection bias zero at the first step": "conditional modelling assumption — a route's balancing bias is read at "
                                              "zero at init, as the executed route and aux-free balancing start",
     "aligned routed product": ("conditional modelling approximation — the weights' and values' changes' product over "

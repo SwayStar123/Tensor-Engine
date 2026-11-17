@@ -25,8 +25,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
   - κ on DeepSeek-V4.1: the lightning indexer's `mix` of correlated operands, then the position concats' joint law
-    (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route (stacked on #225): low-exposure
-    gaps pinned at 1/32 seeds' resolution.
+    (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route: low-exposure gaps pinned at
+    1/32 seeds' resolution; a ranking correlation near ±1 costs minutes (its grid shrinks with sqrt(1 - rho^2)).
   - `architecture_part` cannot check its optimizer against the one the models' rules were rendered for (rules record
     none). The demo arm (d) needs a per-group lr field in the runner.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture
@@ -34,8 +34,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Refused: sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a
     feature concat of parts of unequal mean square, several signal parts' joint law along positions, a gradient
     profile through expand / mix / contract or into a weight shared by prefix coordinates of unequal profile.
-  - Route: a rank-reading or drawn step (Muon: its Gaussian draw misses the members' masks) or a ranking tensor that
-    is not a random map's own rows (refused); a selection bias read at zero (stated); the routed gains' excess at low
+  - Route: a rank-reading or drawn step (Muon: its Gaussian draw misses the members' masks), a ranking tensor that
+    is not a random map's own rows, maps other than entrywise ones then at most one softmax, normalised top-k over
+    scores taking negative values or with an infinite inverse selected-sum moment (refused); Gaussian experts (stated); a selection bias read at zero (stated); the routed gains' excess at low
     exposure (+21% / +25% at k / N = 1 / 32, +40% / +45% at 256 positions; findings 2026-11-12); grouped weights' rms
     over-read (1.17-1.33).
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
@@ -118,7 +119,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
-    agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
+    agreement): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).

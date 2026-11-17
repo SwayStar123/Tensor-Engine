@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, architecture_part, derive_for, parameterize
 from tensor_engine.constants import act_derivative_abs, act_derivative_kurtosis, act_derivative_rms
@@ -18,7 +19,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine.primitives import route as route_module
 from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
-from tensor_engine.primitives.route import MOE_BASE, ROUTED_DRAW, VALUES_FACTOR, moe_block
+from tensor_engine.primitives.route import GAUSSIAN_EXPERTS, MOE_BASE, ROUTED_FIRST_STEP, VALUES_FACTOR, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
@@ -38,7 +39,7 @@ BUDGET = {"adam": 0.12, "sgd": 0.15}
 # a norm gain's (the vector class, `step_constants` docstring: 0.5-0.94 of the measurement), as on the dense twin
 GAPS = {("ln_f", 0)}
 VARIANTS = {"2/8 normalised": (2, 8, True), "1/4 unnormalised": (1, 4, False), "1/32 unnormalised": (1, 32, False)}
-# the low-exposure gaps (`route.ROUTED_DRAW`): at k / N = 1 / 32 on 32 positions the experts read +18-21% and the router
+# the low-exposure gaps (`route.ROUTED_FIRST_STEP`): at k / N = 1 / 32 on 32 positions the experts read +18-21% and the router
 # +26% (the Gamma-matched root over few kept uses of a relu-sparse input; the router's own-output share)
 LOW_EXPOSURE = {"1/32 unnormalised": {("expert_up", 0), ("expert_down", 0), ("gate", 0)}}
 
@@ -78,7 +79,7 @@ def assert_moe(sc, ms, optimizer, variant=None):
 def test_routed_gains_match_the_executed_first_step(optimizer, variant):
     sc = predicted(optimizer, variant)
     assert {("expert_up", 0), ("expert_down", 0), ("gate", 0)} <= set(sc.params)
-    assert ROUTED_DRAW in sc.stated
+    assert {ROUTED_FIRST_STEP, GAUSSIAN_EXPERTS} <= set(sc.stated)
     assert_moe(sc, measured(optimizer, variant), optimizer, variant)
 
 
@@ -111,7 +112,7 @@ def test_a_softmax_router_matches_the_executed_first_step():
     assert_moe(sc, ms, "adam")
 
 
-def drawn_laws(monkeypatch, mutate=None):
+def recorded_laws(monkeypatch, mutate=None):
     """Record every `route.routed_law` the rules read (``mutate``: replace it first)."""
     laws, law_of = [], route_module.routed_law
 
@@ -123,11 +124,11 @@ def drawn_laws(monkeypatch, mutate=None):
     return laws
 
 
-def test_the_draw_selects_each_member_at_its_rules_exposure_off_the_base(monkeypatch):
-    """At twice the base width (experts 8 -> 16, k fixed) the executed draw's selection frequency is the rules'
-    `Exposure` evaluated there (its constant times its growth), and the experts' laws carry it (`Routed.selected`)."""
+def test_the_law_selects_each_member_at_its_rules_exposure_off_the_base(monkeypatch):
+    """At twice the base width (experts 8 -> 16, k fixed) the law's selection frequency k / N is the rules' `Exposure`
+    evaluated there (its constant times its growth), and the experts' laws carry it (`Routed.selected`)."""
     graph = topk_moe(True, top=2, normalize=True, members=8)
-    laws = drawn_laws(monkeypatch)
+    laws = recorded_laws(monkeypatch)
     sc = predict(graph, ADAM, base("2/8 normalised"), {"width": 2}, BATCH, SEQ)
     exposure = parameterize(derive_for(graph, ADAM), ADAM)["expert_down"].exposure
     assert exposure.scale != ONE
@@ -136,33 +137,99 @@ def test_the_draw_selects_each_member_at_its_rules_exposure_off_the_base(monkeyp
     assert sc.params[("expert_down", 0)].law.delta.member.selected == laws[0].exposure
 
 
-def test_the_draws_standard_error_matches_its_spread_across_seeds(monkeypatch):
-    """`Factor.se` against the spread of the routed sum's and the scores' path mean squares over 8 draw seeds."""
-    laws = drawn_laws(monkeypatch)
-    for seed in range(8):
-        monkeypatch.setattr(route_module, "DRAW_SEED", seed)
-        predicted("adam", "1/4 unnormalised")
-    for read in (lambda law: law.out, lambda law: law.factors["scores"]):
-        ms, se = np.array([read(law).ms for law in laws]), np.mean([read(law).se for law in laws])
-        assert 0.005 < se < 0.02
-        assert 0.4 * se < ms.std(ddof=1) / ms.mean() < 2.5 * se        # chi(7) / sqrt(7) within [0.4, 1.6] at 99%
+POSITIONS = 1 << 17          # executed positions: the factors' standard errors 0.1-1%
+EXECUTED = {"2/8 normalised": lambda: moe("2/8 normalised"), "1/4 unnormalised": lambda: moe("1/4 unnormalised"),
+            "softmax": lambda: moe_block("softmax", shared_act="silu", normalize=False),
+            "softmax normalised": lambda: moe_block("softmax", shared_act="silu", normalize=True)}
+SIZES = {"2/8 normalised": base("2/8 normalised"), "1/4 unnormalised": base("1/4 unnormalised"), "softmax": MOE_BASE,
+         "softmax normalised": MOE_BASE}
+RHO = 1 / 64                 # the ranking tensors' correlation between two positions the rules read (1 / vocab)
 
 
+def executed_factors(graph, ctx, law, rms, rho):
+    """Per factor of ``law`` (values' and every path tensor's): per-position samples of sum_e f^2, |f|, f^4 and of
+    sum_e f f' at a second position whose ranking entries correlate ``rho`` (the members' outputs shared), from the
+    executed maps (`Primitive.run`) and `torch_ops.route` with autograd on Gaussian ranking entries and outputs."""
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.route import executed_k, executed_scale
+    route = next(op for op in graph.ops if op.kind == "route")
+    n, k, scale = ctx.size(route.inputs[0].dims[0]), executed_k(route, ctx), executed_scale(route, ctx)
+    gen = torch.Generator().manual_seed(SEED_BLOCK)
+    ranking = torch.randn(POSITIONS, 1, n, generator=gen, dtype=torch.float64) * rms
+    other = torch.randn(POSITIONS, 1, n, generator=gen, dtype=torch.float64) * rms
+    y = torch.randn(POSITIONS, 1, n, 1, generator=gen, dtype=torch.float64)
+
+    def run(r):
+        r = r.clone().requires_grad_()
+        values = y.clone().requires_grad_()
+        tensors, x = {law.ranking: r}, r
+        for c in reversed(law.chain):
+            x = of(c).run(c, [x], None, ctx)
+            x.retain_grad()
+            tensors[c.output.name] = x
+        torch_ops.route(x, values, k, route.attrs["normalize"], scale).sum().backward()
+        grads = {name: t.grad.reshape(POSITIONS, n) for name, t in tensors.items()}
+        grads[VALUES_FACTOR] = values.grad.reshape(POSITIONS, n)
+        return grads
+    first, second = run(ranking), run(rho * ranking + math.sqrt(1 - rho * rho) * other)
+    return {name: {"ms": (f * f).mean(-1), "abs": f.abs().mean(-1), "m4": (f ** 4).mean(-1),
+                   "cross": (f * second[name]).mean(-1)} for name, f in first.items()}
+
+
+def z_scores(law, samples, rho):
+    """(statistic, factor) -> z of the law's value against the executed samples' mean."""
+    out = {}
+    for name, f in law.factors.items():
+        if f.ms == 0.0:
+            continue
+        s = samples[name]
+        values = {"ms": f.ms, "abs": f.abs, "m4": f.kurt * f.ms ** 2,
+                  "cross": float(f.correlation(np.array(rho))) * f.ms}
+        for stat, value in values.items():
+            x = s[stat].numpy()
+            se = max(x.std() / math.sqrt(len(x)), 1e-9 * abs(x.mean()))      # floor: a statistic exact per position
+            out[stat, name] = (value - x.mean()) / se
+    return out
+
+
+@pytest.mark.parametrize("variant", EXECUTED)
+def test_the_routed_law_matches_the_executed_route(monkeypatch, variant):
+    """Every factor's E f^2, E|f|, E f^4 and its correlation at the rules' ranking correlation against the executed
+    route over 2^17 positions (|z| < 4.5 over about 16 statistics); negative control: the law of the other
+    normalisation, which the same samples reject."""
+    reads, law_of = [], route_module.routed_law
+
+    def spy(op, sc):
+        law = law_of(op, sc)
+        reads.append((law, sc.ctx, sc.forward[law.ranking].rms))
+        return law
+    monkeypatch.setattr(route_module, "routed_law", spy)
+    graph, flipped = EXECUTED[variant](), EXECUTED[variant]()
+    predict(graph, ADAM, SIZES[variant], {}, BATCH, SEQ)
+    law, ctx, rms = reads[-1]
+    samples = executed_factors(graph, ctx, law, rms, RHO)
+    z = z_scores(law, samples, RHO)
+    assert max(map(abs, z.values())) < 4.5, z
+    route = next(op for op in flipped.ops if op.kind == "route")
+    route.attrs["normalize"] = not route.attrs["normalize"]
+    predict(flipped, ADAM, SIZES[variant], {}, BATCH, SEQ)
+    assert max(map(abs, z_scores(reads[-1][0], samples, RHO).values())) > 20
 def test_the_gain_gate_catches_expert_uses_read_as_every_position(monkeypatch):
     """Mutant: each expert used at all batch x seq positions with its selected weights' law (the factor's mean square
     over its selected positions only): the experts' gains rise by sqrt(N / k)."""
     def everywhere(law):
         f = law.factors[VALUES_FACTOR]
         return replace(law, factors={**law.factors, VALUES_FACTOR: replace(f, ms=f.ms / law.exposure)})
-    drawn_laws(monkeypatch, everywhere)
+    recorded_laws(monkeypatch, everywhere)
     with pytest.raises(AssertionError, match="expert_(up|down)"):
         assert_moe(predicted("adam", "2/8 normalised"), measured("adam", "2/8 normalised"), "adam")
 
 
 def test_the_gain_gate_catches_the_router_derivative_read_unselected(monkeypatch):
-    """Mutant: the scores' path read off the draw (`Routed.chain` empty), so the sigmoid's backward reads E sigma'(l)^2
+    """Mutant: the scores' path read off the law (`Routed.chain` empty), so the sigmoid's backward reads E sigma'(l)^2
     over all logits, not at the selected (largest) ones: the router's gain rises."""
-    drawn_laws(monkeypatch, lambda law: replace(law, chain=()))
+    recorded_laws(monkeypatch, lambda law: replace(law, chain=()))
     with pytest.raises(AssertionError, match="gate"):
         assert_moe(predicted("adam", "1/4 unnormalised"), measured("adam", "1/4 unnormalised"), "adam")
 
@@ -300,17 +367,17 @@ def test_a_sum_of_routed_paths_keeps_its_member_factor():
 
 
 def factor_moments(law):
-    """The draw's values' factor r: (kurtosis, E|r| / sqrt(E r^2))."""
+    """The law's values' factor r: (kurtosis, E|r| / sqrt(E r^2))."""
     f = law.factors[VALUES_FACTOR]
     return f.kurt, f.abs / math.sqrt(f.ms)
 
 
 def test_a_batched_group_and_a_sum_of_paths_keep_the_member_factor_moments(monkeypatch):
-    """`within_member` against the draw: a batched group's backward (topk_moe's expert_down, then the relu to
-    expert_up's signal) and a sum of two such paths (`two_paths`' up) are the draw's factor r times a Gaussian sum:
+    """`within_member` against the law: a batched group's backward (topk_moe's expert_down, then the relu to
+    expert_up's signal) and a sum of two such paths (`two_paths`' up) are the law's factor r times a Gaussian sum:
     kurtosis 3 E r^4 / (E r^2)^2 and E|.| / RMS = sqrt(2 / pi) E|r| / sqrt(E r^2), times the relu's derivative
     moments (`constants.act_derivative_*`) where one follows."""
-    laws = drawn_laws(monkeypatch)
+    laws = recorded_laws(monkeypatch)
     sc = predicted("adam", "1/4 unnormalised")
     kurt, ratio = factor_moments(laws[-1])
     delta, hidden = sc.params[("expert_up", 0)].law.delta, sc.forward["expert_up"][0]

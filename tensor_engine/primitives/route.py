@@ -291,27 +291,34 @@ UNCORRELATED_OWN_CHANGES = Stated(
     "as sqrt(k)",
     consequence=("route_forward", "route_weights_split"))
 
-ROUTED_DRAW = Stated(
-    "routed first-step draw",
-    "a route's first step at init reads its weights' law and the selection's derivatives on one fixed-seed draw "
-    "(`routed_law`) of positions: the ranking tensor's entries i.i.d. Gaussian across the members at its predicted RMS "
-    "(a random map's own rows on an input without the group, checked; the module's Gaussian law), through the executed "
-    "maps to the scores and the executed route; the members' outputs projected on the output gradient i.i.d. standard "
-    "Gaussians (member-private values, checked; gradient independence). Two uses' factors correlate as a function of "
-    "their ranking tensors' correlation, interpolated on a grid (an indicator's mean correlation read as one value, as "
-    "`mapped_uses`). Its own relative standard error (`Factor.se`) is about 1.1% on the routed sum, 1.1-1.5% on the "
-    "scores' path, under 0.3% on the values' factor at 2^14 positions (the spread across draw seeds agrees). The "
-    "selection is piecewise constant: only the selected weights' derivatives, through the maps' derivatives at the "
-    "selected entries, reach the router. The selection's dependence on the members' and the router's input coordinates "
-    "(through the router's row, O(1 / fan-in) per coordinate) is dropped. A parameter's kept uses are counted as "
-    "independent Bernoulli(k / N) (`step_constants.masked_root`, exact given that): a router that reads tokens keeps "
-    "a member's uses on the few tokens routed to it, which the count misses and which grows with the batch. Measured "
-    "(predicted over executed gains, `topk_moe`, 32 positions; findings 2026-11-12): experts within +6% and the "
-    "router within 13% at k / N = 2 / 8 and 1 / 4; +10% and +14% at 1 / 8; +15% and +5% at 2 / 32 normalised; "
-    "+18-21% and +26% at 1 / 32; at 256 positions +18% and +12% at 2 / 32, +40% and +45% at 1 / 32. The excess "
-    "grows as the exposure falls: the Gamma-matched root over few kept uses of a relu-sparse input (+8% at K k / N "
-    "= 1), the token concentration, and the router's own-output share (`<g, v_e>` reads g independent of v_e, which a "
-    "downstream norm or the loss sees)")
+ROUTED_FIRST_STEP = Stated(
+    "routed first-step law",
+    "a route's first step at init reads its weights' law and the selection's derivatives exactly (`routed_moments`: "
+    "P123 §6, P121 §12) on the ranking tensor's entries i.i.d. Gaussian across the members at its predicted RMS (a "
+    "random map's own rows on an input without the group, checked; the module's Gaussian law), through the executed "
+    "maps to the scores (entrywise order-preserving maps, then at most one softmax over the members). Two uses' factors "
+    "correlate as a function of their ranking tensors' correlation, exact at each correlation read (an indicator's "
+    "mean correlation read as one value, as `mapped_uses`). The selection is piecewise constant: its factors are "
+    "almost-everywhere derivatives, equal to the distributional (Stein) ones only averaged over the members' outputs "
+    "(P123 §6.4: an integration by parts at fixed outputs adds the selection's surface term); only the selected "
+    "weights' derivatives, through the maps' derivatives at the selected entries, reach the router. The selection's "
+    "dependence on the members' and the router's input coordinates (through the router's row, O(1 / fan-in) per "
+    "coordinate) is dropped. A parameter's kept uses are counted as independent Bernoulli(k / N) "
+    "(`step_constants.masked_root`, exact given that): a router that reads tokens keeps a member's uses on the few "
+    "tokens routed to it, which the count misses and which grows with the batch. Measured (predicted over executed "
+    "gains, `topk_moe`, 32 positions; findings 2026-11-12): experts within +6% and the router within 13% at k / N = "
+    "2 / 8 and 1 / 4; +10% and +14% at 1 / 8; +15% and +5% at 2 / 32 normalised; +18-21% and +26% at 1 / 32; at 256 "
+    "positions +18% and +12% at 2 / 32, +40% and +45% at 1 / 32. The excess grows as the exposure falls: the "
+    "Gamma-matched root over few kept uses of a relu-sparse input (+8% at K k / N = 1), the token concentration, and "
+    "the router's own-output share (`<g, v_e>` reads g independent of v_e, which a downstream norm or the loss sees)")
+
+GAUSSIAN_EXPERTS = Stated(
+    "Gaussian routed experts",
+    "at init the members' outputs projected on the output gradient are independent, centred Gaussians of one variance, "
+    "independent of the ranking tensor (member-private values, checked; gradient independence): the routed sum's and "
+    "the factors' kurtoses and absolute moments are read for them. Another law of variance v and fourth moment mu_4 "
+    "changes the routed sum's fourth moment by c^4 (mu_4 - 3 v^2) E Q4 (P123 (6.1)) and the absolute moments; the "
+    "second moments hold for any centred law")
 
 ZERO_SELECTION_BIAS = Stated(
     "selection bias zero at the first step",
@@ -646,12 +653,12 @@ class Route(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        """On `routed_law`'s draw (`ROUTED_DRAW`): the routed sum c sum_S w_e v_e (claims.ROUTE_FORWARD, the members'
+        """On `routed_law` (`ROUTED_FIRST_STEP`): the routed sum c sum_S w_e v_e (claims.ROUTE_FORWARD, the members'
         outputs uncorrelated: `UNCORRELATED_MEMBERS`), the values' gradient 1[e in S] c w_e g (claims.
         ROUTE_BACKWARD_VALUES: g times a per-(member, position) factor r whose mean square carries the exposure k / N,
         `Routed`), and the scores' gradient c <g, v_e - u> / S on the selected members (claims.ROUTE_WEIGHT_CHANGE;
-        c v_e unnormalised), a sum over the D value coordinates: sqrt(D) RMS(g) RMS(v) times the draw's derivative of
-        the routed sum, carried to the ranking tensor through the maps' derivatives at the drawn entries
+        c v_e unnormalised), a sum over the D value coordinates: sqrt(D) RMS(g) RMS(v) times the law's derivative of
+        the routed sum, carried to the ranking tensor through the maps' derivatives at the selected entries
         (`Routed.chain`)."""
         from ..step_constants import Routed, StepRule, mapped_uses, product_stat
         from ..use_kernels import Uses
@@ -660,7 +667,8 @@ class Route(Primitive):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its values are not each member's own "
                                    "(`member_private`): their correlation across the members is not derived")
         law = routed_law(op, sc)
-        sc.state(ROUTED_DRAW)
+        sc.state(ROUTED_FIRST_STEP)
+        sc.state(GAUSSIAN_EXPERTS)
         sc.state(UNCORRELATED_MEMBERS)
         ranking = sc.uses_of(sc.forward[law.ranking])
         if ranking.seq != sc.uses_of(values).seq:
@@ -674,7 +682,7 @@ class Route(Primitive):
         d = sc.ctx.numel(op.output.dims)
 
         def path(g, t, chain: dict):
-            """The gradient of the scores' path tensor ``t``: sqrt(D) RMS(g) RMS(v) times the draw's factor, routed
+            """The gradient of the scores' path tensor ``t``: sqrt(D) RMS(g) RMS(v) times the law's factor, routed
             where that is zero off the selection."""
             f = law.factors[t.name]
             if f.ms == 0.0:                 # normalised weights over one member: identically 1
@@ -770,32 +778,27 @@ class Route(Primitive):
 
 
 
-# `routed_law`'s draw: positions, and the grid of ranking-tensor correlations its factors' correlations are read on
-DRAW_POSITIONS, DRAW_SEED = 1 << 14, 0
-CORRELATIONS = np.linspace(-1.0, 1.0, 21)
 VALUES_FACTOR = "weights"                   # `RoutedLaw.factors`' key of the values' factor r = c w_e 1[e in S]
 
 
 @dataclass(frozen=True)
 class Factor:
-    """A per-(member, position) factor's moments on the draw over members and positions (E f^2, E|f|, the kurtosis),
+    """A per-(member, position) factor's E f^2, E|f| and kurtosis over members and positions per unit expert variance,
     its correlation between two positions as a function of their ranking tensors' correlation, and whether it is zero
-    off the selection (False: a map that mixes the members, a softmax over them, spreads it)."""
+    off the selection (False: a softmax over the members spreads it)."""
     ms: float
     abs: float
     kurt: float
     correlation: object                     # vectorised: correlation -> correlation
     selected: bool = True
-    se: float = 0.0                         # the draw's relative standard error of ``ms`` (`relative_se`)
 
 
 @dataclass(frozen=True)
 class RoutedLaw:
-    """A route's first step at init on its draw (`ROUTED_DRAW`): ``exposure`` the fraction of (member, position) pairs
-    selected; ``out`` the routed sum's moments per unit RMS of the values (its correlation unused); ``factors``: the
-    values' factor (`VALUES_FACTOR`) and, by tensor name, the derivative of the routed sum (per unit value and output
-    gradient) at the scores and every tensor of the path back to ``ranking`` (`rules.ranking_tensor`), whose ops
-    ``chain`` lists from the scores back."""
+    """A route's first step at init (`ROUTED_FIRST_STEP`): ``exposure`` k / N; ``out`` the routed sum's moments per
+    unit RMS of the values (its correlation unused); ``factors``: the values' factor (`VALUES_FACTOR`) and, by tensor
+    name, the derivative of the routed sum (per unit value and output gradient) at the scores and every tensor of the
+    path back to ``ranking`` (`rules.ranking_tensor`), whose ops ``chain`` lists from the scores back."""
     exposure: float
     out: Factor
     factors: dict
@@ -809,17 +812,112 @@ def factor_stat(f: Factor, uses, positions):
     return Stat(math.sqrt(f.ms), abs_mean=f.abs, kurt=f.kurt, uses=uses, positions=positions)
 
 
-def routed_law(op: Op, sc) -> RoutedLaw:
-    """`ROUTED_DRAW`: `DRAW_POSITIONS` positions of the ranking tensor's law (i.i.d. N(0, its RMS^2) per member), run
-    through the executed maps to the scores and the executed route on standard Gaussian values Y; autograd gives the
-    values' factor dout / dY_e = c w_e 1[e in S] and the derivatives at the scores' path. Each factor's correlation is
-    read at the grid's correlations of a second position's ranking tensor (Y shared: the derivatives are linear in Y,
-    so a correlation rho_Y of the members' projections scales it by rho_Y, which the caller's Hadamard product with the
-    signals' and values' correlations supplies)."""
+def _entrywise(ops: list, ctx, n: int, names: list[str]):
+    """The composition of the entrywise ``ops`` (from the ranking tensor up) on ranking entries z, executed: z ->
+    (its value, {tensor name: its derivative with respect to that tensor}) for the tensors ``names`` along it."""
     import torch
 
     from . import of
-    from .. import torch_ops
+
+    @functools.lru_cache(maxsize=8)
+    def run(key):
+        z = np.frombuffer(key)
+        pad = -len(z) % n
+        x = torch.tensor(np.concatenate([z, np.zeros(pad)]), dtype=torch.float64).reshape(-1, 1, n).requires_grad_()
+        tensors, y = {names[0]: x}, x
+        for c, name in zip(ops, names[1:]):
+            y = of(c).run(c, [y], None, ctx)
+            y.retain_grad()
+            tensors[name] = y
+        y.sum().backward()
+        trim = slice(0, len(z))
+        return (y.detach().reshape(-1).numpy()[trim],
+                {name: t.grad.detach().reshape(-1).numpy()[trim] for name, t in tensors.items()})
+    return lambda z: run(np.ascontiguousarray(z, dtype=np.float64).tobytes())
+
+
+def _shape(op: Op, chain: list, ctx) -> tuple[list, Op | None]:
+    """The scores' path split into its entrywise maps (from the ranking tensor up) and a final softmax over the members
+    (None: none), else refused."""
+    from . import of
+    over = op.inputs[0].dims[0]
+    up = list(reversed(chain))
+    last = up[-1] if up and of(up[-1]).normalises is not None else None
+    entrywise = up[:-1] if last is not None else up
+    if not all(of(c).elementwise for c in entrywise):
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its scores are not entrywise "
+                               "order-preserving maps of the ranking tensor followed by at most one softmax over the "
+                               "members (`routed_moments`)")
+    if last is not None:
+        import torch
+        probe = torch.randn(3, 1, ctx.size(over), dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+        if not torch.allclose(of(last).run(last, [probe], None, ctx), torch.softmax(probe, -1), rtol=0, atol=1e-12):
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its normalisation {last.output.name} "
+                                   "is not one softmax over the members")
+    return entrywise, last
+
+
+def _scaled(f: Factor, scale: float) -> Factor:
+    return replace(f, ms=scale * scale * f.ms, abs=abs(scale) * f.abs)
+
+
+_EXACT: dict = {}           # `_exact`'s laws by route and maps: shared by every step context of a process
+
+
+def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax: Op | None, ctx, name: str) -> tuple:
+    """(values' factor, routed sum, the path factors from the ranking tensor up) per unit route scale."""
+    from .. import routed_moments as rm
+    names = [str(i) for i in range(len(entrywise) + 1)]
+    g = _entrywise(entrywise, ctx, n, names)
+    values, slopes = g(np.linspace(-8, 8, 33) * rms)          # the executed maps, as the cache's key
+    key = (n, k, rms, normalize, softmax is not None, values.tobytes(),
+           b"".join(slopes[x].tobytes() for x in names))
+    if key in _EXACT:
+        return _EXACT[key]
+    probe = g(np.array([-rms, rms]))[1][names[0]]
+    sign = 1.0 if probe[0] > 0 else -1.0        # a decreasing map selects the bottom k: read it on -z
+    if not np.all(probe * sign > 0):
+        raise FirstStepRefused(f"first-step coefficients of {name}: its scores' map is not monotone")
+    if softmax is None:
+        divisor = rm.SELECTED if normalize else None
+        u = lambda z: g(sign * z)[0]
+        paths = [rm.Path(lambda z, x=x: g(sign * z)[1][x], divisor) for x in names]
+    else:
+        divisor = rm.SELECTED if normalize else rm.ALL
+        u = lambda z: np.exp(g(sign * z)[0])
+        paths = [rm.Path(lambda z, x=x: u(z) * g(sign * z)[1][x], divisor) for x in names]
+        paths.append(rm.Path(np.ones_like, rm.SELECTED, psi=1) if normalize else rm.Path(np.ones_like, None))
+    moments = rm.Moments(rm.Route(n, k, rms, u, divisor))
+
+    def factor(stats, spec):
+        if stats.ms == 0.0:
+            return Factor(0.0, 0.0, 0.0, None)
+        cache = {}
+
+        def correlation(z):
+            z = np.asarray(z, dtype=float)
+            out = np.empty_like(z)
+            for value in np.unique(z):
+                if value not in cache:
+                    cache[value] = rm.correlation(moments, spec, float(value))
+                out[z == value] = cache[value]
+            return out
+        return Factor(stats.ms, stats.abs, stats.kurt, correlation, spec is None or spec.divisor != rm.ALL)
+    out = rm.output(moments)
+    _EXACT[key] = (factor(rm.values(moments), None), Factor(out.ms, out.abs, out.kurt, None),
+                   *(factor(rm.path(moments, spec), spec) for spec in paths))
+    return _EXACT[key]
+
+
+def routed_law(op: Op, sc) -> RoutedLaw:
+    """`ROUTED_FIRST_STEP`: the ranking tensor's entries i.i.d. N(0, its RMS^2) per member through the executed maps to
+    the scores, and the exact moments (`routed_moments`) of the routed sum, the values' factor dout / dY_e =
+    c w_e 1[e in S] and the derivatives at the scores' path per unit expert output Y (`GAUSSIAN_EXPERTS`); each
+    factor's correlation between two positions exact at each ranking correlation read (Y shared: the derivatives are
+    linear in Y, so a correlation rho_Y of the members' projections scales it by rho_Y, which the caller's Hadamard
+    product with the signals' and values' correlations supplies)."""
+    from . import of
+    from .. import routed_moments as rm
     from ..init_law import InitLaw
     over, ctx = op.inputs[0].dims[0], sc.ctx
     chain, t = [], op.inputs[0]
@@ -837,65 +935,17 @@ def routed_law(op: Op, sc) -> RoutedLaw:
         sc.state(ZERO_SELECTION_BIAS)
     n, k, scale = ctx.size(over), executed_k(op, ctx), executed_scale(op, ctx)
     rms = sc.forward[t.name].rms
-    key = (id(op), rms, n, k, scale)            # a depth stack's layers at one ranking scale share the draw
-    if key in sc.draws:
-        return sc.draws[key]
-    generator = torch.Generator().manual_seed(DRAW_SEED)
-
-    def normal(*shape):
-        return torch.randn(*shape, generator=generator, dtype=torch.float64)
-    ranking = normal(DRAW_POSITIONS, 1, n) * rms
-    other, y = normal(DRAW_POSITIONS, 1, n), normal(DRAW_POSITIONS, 1, n, 1)
-
-    def run(r):
-        """The routed sum on the draw at ranking tensor ``r``: (out, its derivatives by tensor name, the mask)."""
-        r = r.detach().clone().requires_grad_()
-        tensors = {t.name: r}
-        values = y.clone().requires_grad_()
-        x = r
-        for c in reversed(chain):
-            x = of(c).run(c, [x], None, ctx)
-            x.retain_grad()
-            tensors[c.output.name] = x
-        index = x.detach().topk(k, dim=-1).indices
-        out = torch_ops.route(x, values, k, op.attrs["normalize"], scale, index=index)
-        out.sum().backward()
-        grads = {name: v.grad.detach().reshape(DRAW_POSITIONS, n) for name, v in tensors.items()}
-        grads[VALUES_FACTOR] = values.grad.detach().reshape(DRAW_POSITIONS, n)
-        mask = torch.zeros(DRAW_POSITIONS, 1, n, dtype=torch.float64).scatter_(-1, index, 1.0)
-        return out.detach().reshape(-1).numpy(), {name: g.numpy() for name, g in grads.items()}, mask.numpy()
-    out, factors, mask = run(ranking)
-    cross = {name: [] for name in factors}          # E f f' at each grid correlation, accumulated one run at a time
-    for rho in CORRELATIONS:
-        paired = run(rho * ranking + math.sqrt(1.0 - rho * rho) * other)[1]
-        for name, f in factors.items():
-            cross[name].append(float(np.mean(f * paired[name])))
-
-    def factor(name, f):
-        ms = float(np.mean(f * f))
-        if ms == 0.0:
-            return Factor(0.0, 0.0, 0.0, None)
-        # off the selection only rounding (normalised weights cancel a softmax's normaliser exactly)
-        off = float(np.max(np.abs(f[mask.reshape(f.shape) == 0.0]), initial=0.0))
-        selected = off <= 1e-9 * float(np.max(np.abs(f)))
-        grid = np.array(cross[name]) / ms
-
-        def correlation(z, grid=grid):
-            return np.interp(z, CORRELATIONS, grid)
-        return Factor(ms, float(np.mean(np.abs(f))), float(np.mean(f ** 4)) / ms ** 2, correlation, selected,
-                      relative_se(np.sum(f * f, axis=-1)))
-    ms = float(np.mean(out * out))
-    routed = Factor(ms, float(np.mean(np.abs(out))), float(np.mean(out ** 4)) / ms ** 2, None,
-                    se=relative_se(out * out))
-    law = RoutedLaw(float(mask.mean()), routed, {name: factor(name, f) for name, f in factors.items()}, tuple(chain),
-                    t.name)
-    sc.draws[key] = law
+    key = (id(op), rms, n, k, scale)            # a depth stack's layers at one ranking scale share the law
+    if key in sc.routes:
+        return sc.routes[key]
+    entrywise, softmax = _shape(op, chain, ctx)
+    names = [t.name] + [c.output.name for c in entrywise] + ([softmax.output.name] if softmax is not None else [])
+    exact = _exact(n, k, rms, op.attrs["normalize"], entrywise, softmax, ctx, op.output.name)
+    factors = {VALUES_FACTOR: _scaled(exact[0], scale)} | {name: _scaled(f, scale)
+                                                          for name, f in zip(names, exact[2:])}
+    law = RoutedLaw(k / n, _scaled(exact[1], scale), factors, tuple(chain), t.name)
+    sc.routes[key] = law
     return law
-
-
-def relative_se(energies) -> float:
-    """The Monte Carlo standard error of the mean of the draw's per-position ``energies``, over that mean."""
-    return float(np.std(energies) / np.mean(energies) / math.sqrt(len(energies)))
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
