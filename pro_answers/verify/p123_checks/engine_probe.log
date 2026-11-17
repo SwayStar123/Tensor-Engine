@@ -1,0 +1,7 @@
+polar m = n + 1 (RoE infinite: nu = 2): gain 27.66, fro 4, Stein bracket (1.31976862197298, 8.46533408700429)
+polar square m = n < K (a.e. divergence misses the surface term): gain 26.54, fro 4, Stein bracket (1.3263646645393563, 8.546188489846163)
+polar m = n + 3 (RoE finite: nu = 4): gain 29.74, fro 4, Stein bracket (1.3113122676504803, 8.354439528085877)
+s^-1 at (20, 16, 64): nu = 5, 2(1-p) = 4 finite: gain 16, fro 3.729, Stein bracket (1.0, 34.015669552270936)
+s^-1 at (18, 16, 64): nu = 3, 2(1-p) = 4 RoE infinite: refused (DerivationError: a spectral step s -> s^-1: its size reads Sum s^-2, at or beyond the hard edge's limit (exponent 1.5), where its expectation is infinite or its determ)
+NS5 rows = 2, K = 2 (one sequence, across = 0): d_Delta = 4: gain 0.3344, fro 1.252, Stein bracket (1.0, 96.40880732243015)
+NS5 rows = 2, rank-one uses (rho = 1 within one sequence): d_Delta = 2, RoE infinite: gain 0.2786, fro 0.6964, Stein bracket (1.0, 6.0)

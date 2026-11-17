@@ -1,0 +1,39 @@
+(N,k,sigma)=(8,2,1.0) exact: ey2=0.187414, vals_ms=0.023427, vals_abs=0.070357, vals_kurt=7.578431, logit_ms=0.011458, abs_y=0.335917, kurt_y=3.781450
+(N,k,sigma)=(32,1,1.0) exact: ey2=0.031411, vals_ms=0.000982, vals_abs=0.005140, vals_kurt=62.904549, logit_ms=0.000634, abs_y=0.131248, kurt_y=5.897301
+(N,k,sigma)=(64,8,1.0) exact: ey2=0.029913, vals_ms=0.000467, vals_abs=0.006675, vals_kurt=33.487983, logit_ms=0.000394, abs_y=0.134823, kurt_y=3.810948
+
+--- (N,k,sigma)=(8,2,1.0): 2^14-position draws, 40 numpy seeds: mean over seeds, relative std across seeds (the single-draw error), bias vs exact
+   ey2       exact=0.187414  seed-mean=0.186711  rel.std=1.32%  min/max dev=-2.80%/+2.37%  mean bias=-0.37% (se of mean 0.21%)
+   vals_ms   exact=0.023427  seed-mean=0.023411  rel.std=0.45%  min/max dev=-0.94%/+0.84%  mean bias=-0.07% (se of mean 0.07%)
+   vals_abs  exact=0.070357  seed-mean=0.070360  rel.std=0.16%  min/max dev=-0.31%/+0.37%  mean bias=+0.01% (se of mean 0.03%)
+   vals_kurt exact=7.578431  seed-mean=7.559728  rel.std=0.65%  min/max dev=-1.63%/+1.18%  mean bias=-0.25% (se of mean 0.10%)
+   logit_ms  exact=0.011458  seed-mean=0.011450  rel.std=1.02%  min/max dev=-2.72%/+1.88%  mean bias=-0.07% (se of mean 0.16%)
+   abs_y     exact=0.335917  seed-mean=0.335158  rel.std=0.66%  min/max dev=-1.65%/+0.96%  mean bias=-0.23% (se of mean 0.10%)
+   kurt_y    exact=3.781450  seed-mean=3.801793  rel.std=2.68%  min/max dev=-3.80%/+6.22%  mean bias=+0.54% (se of mean 0.43%)
+--- (N,k,sigma)=(32,1,1.0): 2^14-position draws, 40 numpy seeds: mean over seeds, relative std across seeds (the single-draw error), bias vs exact
+   ey2       exact=0.031411  seed-mean=0.031207  rel.std=1.83%  min/max dev=-4.16%/+4.62%  mean bias=-0.65% (se of mean 0.29%)
+   vals_ms   exact=0.000982  seed-mean=0.000980  rel.std=0.85%  min/max dev=-2.06%/+1.18%  mean bias=-0.16% (se of mean 0.13%)
+   vals_abs  exact=0.005140  seed-mean=0.005137  rel.std=0.32%  min/max dev=-0.72%/+0.45%  mean bias=-0.07% (se of mean 0.05%)
+   vals_kurt exact=62.904549  seed-mean=62.868818  rel.std=1.76%  min/max dev=-3.10%/+4.43%  mean bias=-0.06% (se of mean 0.28%)
+   logit_ms  exact=0.000634  seed-mean=0.000631  rel.std=1.46%  min/max dev=-3.68%/+3.16%  mean bias=-0.48% (se of mean 0.23%)
+   abs_y     exact=0.131248  seed-mean=0.130934  rel.std=0.76%  min/max dev=-1.76%/+1.30%  mean bias=-0.24% (se of mean 0.12%)
+   kurt_y    exact=5.897301  seed-mean=5.819422  rel.std=5.91%  min/max dev=-13.23%/+15.30%  mean bias=-1.32% (se of mean 0.92%)
+--- (N,k,sigma)=(64,8,1.0): 2^14-position draws, 40 numpy seeds: mean over seeds, relative std across seeds (the single-draw error), bias vs exact
+   ey2       exact=0.029913  seed-mean=0.029910  rel.std=1.14%  min/max dev=-2.59%/+2.27%  mean bias=-0.01% (se of mean 0.18%)
+   vals_ms   exact=0.000467  seed-mean=0.000467  rel.std=0.45%  min/max dev=-0.76%/+0.79%  mean bias=-0.13% (se of mean 0.07%)
+   vals_abs  exact=0.006675  seed-mean=0.006672  rel.std=0.09%  min/max dev=-0.20%/+0.18%  mean bias=-0.04% (se of mean 0.01%)
+   vals_kurt exact=33.487983  seed-mean=33.296023  rel.std=3.27%  min/max dev=-6.42%/+8.68%  mean bias=-0.57% (se of mean 0.51%)
+   logit_ms  exact=0.000394  seed-mean=0.000394  rel.std=0.70%  min/max dev=-1.28%/+1.48%  mean bias=+0.06% (se of mean 0.11%)
+   abs_y     exact=0.134823  seed-mean=0.134808  rel.std=0.63%  min/max dev=-1.22%/+1.34%  mean bias=-0.01% (se of mean 0.10%)
+   kurt_y    exact=3.810948  seed-mean=3.783557  rel.std=3.60%  min/max dev=-7.79%/+5.15%  mean bias=-0.72% (se of mean 0.57%)
+
+engine torch_ops.route signature: (scores: 'torch.Tensor', values: 'torch.Tensor', k: 'int', normalize: 'bool' = True, scale: 'float' = 1.0, bias: 'torch.Tensor | None' = None, index: 'torch.Tensor | None' = None) -> 'torch.Tensor'
+engine route() draw seed 0, (N,k,sigma)=(8,2,1.0): ey2=0.182370, vals_ms=0.023380, vals_abs=0.070316, vals_kurt=7.567865, logit_ms=0.011315, abs_y=0.332083, kurt_y=3.802227
+   dev vs exact: ey2=-2.69%, vals_ms=-0.20%, vals_abs=-0.06%, vals_kurt=-0.14%, logit_ms=-1.25%, abs_y=-1.14%, kurt_y=+0.55%
+   values.grad == softmax(z)_e * 1[e in S] (unnormalised, softmax over all N): max abs diff 0.00e+00; sum of values.grad per position mean 0.5625 (<1 -> not renormalised)
+engine route() draw seed 0, (N,k,sigma)=(32,1,1.0): ey2=0.031463, vals_ms=0.000981, vals_abs=0.005140, vals_kurt=61.890567, logit_ms=0.000639, abs_y=0.131597, kurt_y=5.420746
+   dev vs exact: ey2=+0.17%, vals_ms=-0.02%, vals_abs=-0.00%, vals_kurt=-1.61%, logit_ms=+0.69%, abs_y=+0.27%, kurt_y=-8.08%
+   values.grad == softmax(z)_e * 1[e in S] (unnormalised, softmax over all N): max abs diff 0.00e+00; sum of values.grad per position mean 0.1645 (<1 -> not renormalised)
+engine route() draw seed 0, (N,k,sigma)=(64,8,1.0): ey2=0.029846, vals_ms=0.000468, vals_abs=0.006672, vals_kurt=33.057179, logit_ms=0.000392, abs_y=0.134997, kurt_y=3.822470
+   dev vs exact: ey2=-0.22%, vals_ms=+0.04%, vals_abs=-0.04%, vals_kurt=-1.29%, logit_ms=-0.40%, abs_y=+0.13%, kurt_y=+0.30%
+   values.grad == softmax(z)_e * 1[e in S] (unnormalised, softmax over all N): max abs diff 0.00e+00; sum of values.grad per position mean 0.4270 (<1 -> not renormalised)

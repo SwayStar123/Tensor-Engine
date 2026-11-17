@@ -1,0 +1,91 @@
+--- (N,k,sigma)=(8,2,1.0): EQ2=0.18741369 EQ2^2=0.04427308 EQ4=0.03327300 E sqrtQ2=0.42100953
+PASS 6.1 Ey2 (8,2,1.0) gauss(v=2.5): formula=0.79182286 MC=0.79155392+-0.00066 z=+0.41
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=2.1125 z=+2005.1 (rel dev +166.880%)
+PASS 6.1 Ey4 (8,2,1.0) gauss(v=2.5): formula=2.3709063 MC=2.3626281+-0.0062 z=+1.33
+   PASS control[EQ2^2 -> (EQ2)^2 (independent)] must fail: value=1.8809503 z=-77.6 (rel dev -20.387%)
+PASS 6.2 E|y| (8,2,1.0) gauss(v=2.5): formula=0.69047085 MC=0.69049997+-0.00028 z=-0.10
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.70999302 z=+69.5 (rel dev +2.823%)
+PASS 6.1 Ey2 (8,2,1.0) rademacher(v=0.7): formula=0.2217104 MC=0.22177379+-0.0001 z=-0.61
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.5915 z=+3542.9 (rel dev +166.713%)
+PASS 6.1 Ey4 (8,2,1.0) rademacher(v=0.7): formula=0.09274865 MC=0.092745583+-6.6e-05 z=+0.05
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.18587905 z=+1419.1 (rel dev +100.418%)
+PASS 6.1 Ey2 (8,2,1.0) laplace(v=1): formula=0.31672914 MC=0.31685927+-0.00037 z=-0.35
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.845 z=+1408.4 (rel dev +166.680%)
+PASS 6.1 Ey4 (8,2,1.0) laplace(v=1): formula=0.66443806 MC=0.66289275+-0.0042 z=+0.37
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.379345 z=-67.3 (rel dev -42.774%)
+--- (N,k,sigma)=(16,1,2.0): EQ2=0.24971858 EQ2^2=0.10154245 EQ4=0.10154245 E sqrtQ2=0.46456504
+PASS 6.1 Ey2 (16,1,2.0) gauss(v=2.5): formula=1.055061 MC=1.0527861+-0.001 z=+2.20
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=4.225 z=+3062.3 (rel dev +301.316%)
+PASS 6.1 Ey4 (16,1,2.0) gauss(v=2.5): formula=5.4377888 MC=5.4007213+-0.017 z=+2.21
+   PASS control[EQ2^2 -> (EQ2)^2 (independent)] must fail: value=3.3394612 z=-122.8 (rel dev -38.166%)
+PASS 6.2 E|y| (16,1,2.0) gauss(v=2.5): formula=0.76190346 MC=0.7611394+-0.00034 z=+2.22
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.8195564 z=+169.8 (rel dev +7.675%)
+PASS 6.1 Ey2 (16,1,2.0) rademacher(v=0.7): formula=0.29541708 MC=0.29546265+-0.00012 z=-0.39
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=1.183 z=+7577.5 (rel dev +300.389%)
+PASS 6.1 Ey4 (16,1,2.0) rademacher(v=0.7): formula=0.14210755 MC=0.14217438+-0.00011 z=-0.60
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.42632264 z=+2560.2 (rel dev +199.859%)
+PASS 6.1 Ey2 (16,1,2.0) laplace(v=1): formula=0.4220244 MC=0.42171336+-0.00063 z=+0.50
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=1.69 z=+2022.9 (rel dev +300.746%)
+PASS 6.1 Ey4 (16,1,2.0) laplace(v=1): formula=1.7400924 MC=1.7501032+-0.014 z=-0.74
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.87004621 z=-64.8 (rel dev -50.286%)
+--- (N,k,sigma)=(16,4,0.5): EQ2=0.04688070 EQ2^2=0.00233185 EQ4=0.00077044 E sqrtQ2=0.21502392
+PASS 6.1 Ey2 (16,4,0.5) gauss(v=2.5): formula=0.19807097 MC=0.19821317+-0.00015 z=-0.97
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=1.05625 z=+5852.8 (rel dev +432.886%)
+PASS 6.1 Ey4 (16,4,0.5) gauss(v=2.5): formula=0.12487486 MC=0.12525667+-0.00024 z=-1.56
+   PASS control[EQ2^2 -> (EQ2)^2 (independent)] must fail: value=0.11769632 z=-31.0 (rel dev -6.036%)
+PASS 6.2 E|y| (16,4,0.5) gauss(v=2.5): formula=0.352647 MC=0.35272329+-0.00014 z=-0.56
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.35509984 z=+17.5 (rel dev +0.674%)
+PASS 6.1 Ey2 (16,4,0.5) rademacher(v=0.7): formula=0.055459871 MC=0.055405207+-3.4e-05 z=+1.62
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.29575 z=+7123.9 (rel dev +433.795%)
+PASS 6.1 Ey4 (16,4,0.5) rademacher(v=0.7): formula=0.0076337468 MC=0.0076227553+-8.1e-06 z=+1.36
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.0097901887 z=+268.7 (rel dev +28.434%)
+PASS 6.1 Ey2 (16,4,0.5) laplace(v=1): formula=0.079228387 MC=0.079117915+-7.1e-05 z=+1.56
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.4225 z=+4834.4 (rel dev +434.013%)
+PASS 6.1 Ey4 (16,4,0.5) laplace(v=1): formula=0.02658133 MC=0.026439691+-9.3e-05 z=+1.53
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.019979977 z=-69.6 (rel dev -24.432%)
+--- (N,k,sigma)=(64,2,1.5): EQ2=0.06306188 EQ2^2=0.00804531 EQ4=0.00675709 E sqrtQ2=0.23117431
+PASS 6.1 Ey2 (64,2,1.5) gauss(v=2.5): formula=0.26643644 MC=0.26638561+-0.0003 z=+0.17
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=2.1125 z=+6166.9 (rel dev +693.023%)
+PASS 6.1 Ey4 (64,2,1.5) gauss(v=2.5): formula=0.43084121 MC=0.42942259+-0.0023 z=+0.61
+   PASS control[EQ2^2 -> (EQ2)^2 (independent)] must fail: value=0.21296513 z=-92.6 (rel dev -50.407%)
+PASS 6.2 E|y| (64,2,1.5) gauss(v=2.5): formula=0.37913423 MC=0.37916376+-0.00018 z=-0.17
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.41184792 z=+186.7 (rel dev +8.620%)
+PASS 6.1 Ey2 (64,2,1.5) rademacher(v=0.7): formula=0.074602204 MC=0.074640465+-4.8e-05 z=-0.79
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.5915 z=+10709.6 (rel dev +692.466%)
+PASS 6.1 Ey4 (64,2,1.5) rademacher(v=0.7): formula=0.014865018 MC=0.01488786+-2.2e-05 z=-1.06
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.033777951 z=+873.3 (rel dev +126.883%)
+PASS 6.1 Ey2 (64,2,1.5) laplace(v=1): formula=0.10657458 MC=0.10688935+-0.00017 z=-1.83
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.845 z=+4300.0 (rel dev +690.537%)
+PASS 6.1 Ey4 (64,2,1.5) laplace(v=1): formula=0.12683133 MC=0.12928649+-0.0019 z=-1.27
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.068934593 z=-31.2 (rel dev -46.681%)
+--- (N,k,sigma)=(5,5,1.0): EQ2=0.33262691 EQ2^2=0.12100786 EQ4=0.07783674 E sqrtQ2=0.57093862
+PASS 6.1 Ey2 (5,5,1.0) gauss(v=2.5): formula=1.4053487 MC=1.4055401+-0.0011 z=-0.18
+   PASS control[EQ2 -> 1/N] must fail: value=0.845 z=-527.8 (rel dev -39.881%)
+PASS 6.1 Ey4 (5,5,1.0) gauss(v=2.5): formula=6.480198 MC=6.4869075+-0.013 z=-0.51
+   PASS control[EQ2^2 -> (EQ2)^2 (independent)] must fail: value=5.9250147 z=-42.5 (rel dev -8.662%)
+PASS 6.2 E|y| (5,5,1.0) gauss(v=2.5): formula=0.93635998 MC=0.93643611+-0.00036 z=-0.21
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.94587143 z=+26.0 (rel dev +1.008%)
+PASS 6.1 Ey2 (5,5,1.0) rademacher(v=0.7): formula=0.39349763 MC=0.3937685+-0.00018 z=-1.47
+   PASS control[EQ2 -> 1/N] must fail: value=0.2366 z=-854.2 (rel dev -39.914%)
+PASS 6.1 Ey4 (5,5,1.0) rademacher(v=0.7): formula=0.29018421 MC=0.29048006+-0.00021 z=-1.44
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.50804752 z=+1055.4 (rel dev +74.899%)
+PASS 6.1 Ey2 (5,5,1.0) laplace(v=1): formula=0.56213947 MC=0.56159178+-0.00059 z=+0.93
+   PASS control[EQ2 -> 1/N] must fail: value=0.338 z=-380.3 (rel dev -39.814%)
+PASS 6.1 Ey4 (5,5,1.0) laplace(v=1): formula=1.7037602 MC=1.6981052+-0.0087 z=+0.65
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=1.0368317 z=-76.1 (rel dev -38.942%)
+--- (N,k,sigma)=(32,8,3.0): EQ2=0.39522114 EQ2^2=0.20523102 EQ4=0.17998840 E sqrtQ2=0.60537284
+PASS 6.1 Ey2 (32,8,3.0) gauss(v=2.5): formula=1.6698093 MC=1.6709978+-0.0014 z=-0.83
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.528125 z=-796.6 (rel dev -68.395%)
+PASS 6.1 Ey4 (32,8,3.0) gauss(v=2.5): formula=10.990506 MC=11.026039+-0.028 z=-1.29
+   PASS control[EQ2^2 -> (EQ2)^2 (independent)] must fail: value=8.3647894 z=-96.7 (rel dev -24.136%)
+PASS 6.2 E|y| (32,8,3.0) gauss(v=2.5): formula=0.99283333 MC=0.99302951+-0.00041 z=-0.47
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=1.0310352 z=+91.8 (rel dev +3.827%)
+PASS 6.1 Ey2 (32,8,3.0) rademacher(v=0.7): formula=0.46754661 MC=0.46769117+-0.00019 z=-0.77
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.147875 z=-1714.2 (rel dev -68.382%)
+PASS 6.1 Ey4 (32,8,3.0) rademacher(v=0.7): formula=0.35787208 MC=0.35796468+-0.00021 z=-0.45
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=0.86165564 z=+2443.1 (rel dev +140.710%)
+PASS 6.1 Ey2 (32,8,3.0) laplace(v=1): formula=0.66792372 MC=0.66812241+-0.00084 z=-0.24
+   PASS control[EQ2 -> 1/k (normalised weights)] must fail: value=0.21125 z=-542.1 (rel dev -68.382%)
+PASS 6.1 Ey4 (32,8,3.0) laplace(v=1): formula=3.3006755 MC=3.2871504+-0.02 z=+0.68
+   PASS control[drop (mu4-3v^2)EQ4] must fail: value=1.7584809 z=-76.4 (rel dev -46.504%)
+FAILS: 0

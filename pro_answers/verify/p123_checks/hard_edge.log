@@ -1,0 +1,58 @@
+== claim 1: the P121 referee's 4/35 was sampled at (m,n,K) = (10,12,4) and permutations (hard_edge.py of cl-verify-p121), a rectangular law: r=4, others 10,12 -> 4/((10-4-1)(12-4-1)) = 4/35
+PASS (5.9) arithmetic 4/35 
+PASS (5.1) square 4^3: tail index of sum s^-2.0 = nu/a = 0.50 (mean finite iff a < 1) Hill 0.454; running means at 1e5/2e5/4e5: 1.124e+09 5.954e+08 3.657e+08
+PASS (5.1) square 4^3: tail index of sum s^-1.0 = nu/a = 1.00 (mean finite iff a < 1) Hill 0.908; running means at 1e5/2e5/4e5: 222.1 198.8 200.7
+PASS (5.1) square 4^3: tail index of sum s^-0.6 = nu/a = 1.67 (mean finite iff a < 1) Hill 1.521; running means at 1e5/2e5/4e5: 9.488 9.583 9.617
+PASS (5.1) square 8^3: tail index of sum s^-2.0 = nu/a = 0.50 (mean finite iff a < 1) Hill 0.457; running means at 1e5/2e5/4e5: 5.09e+07 4.797e+07 7.806e+08
+PASS (5.1) square 8^3: tail index of sum s^-1.0 = nu/a = 1.00 (mean finite iff a < 1) Hill 0.914; running means at 1e5/2e5/4e5: 212.5 203.5 266.3
+PASS (5.1) square 8^3: tail index of sum s^-0.6 = nu/a = 1.67 (mean finite iff a < 1) Hill 1.538; running means at 1e5/2e5/4e5: 13.35 13.23 13.34
+PASS (5.9) E sum s^-2 = r/((a-r-1)(b-r-1)) at 10,12,4 MC 0.114249 ± 0.00018 vs 0.114286 (z -0.20)
+     free equivalent 0.0833333; exact/free = 1.37143 = 1/((1-1/ga)(1-1/gb)) = 1.37143; control free vs MC z = +170.4
+PASS (5.9) E sum s^-2 = r/((a-r-1)(b-r-1)) at 48,48,24 MC 0.0453629 ± 1.4e-05 vs 0.0453686 (z -0.40)
+     free equivalent 0.0416667; exact/free = 1.08885 = 1/((1-1/ga)(1-1/gb)) = 1.08885; control free vs MC z = +258.5
+PASS (5.9) E sum s^-2 = r/((a-r-1)(b-r-1)) at 16,48,8 MC 0.0293017 ± 2.2e-05 vs 0.029304 (z -0.11)
+     free equivalent 0.025; exact/free = 1.17216 = 1/((1-1/ga)(1-1/gb)) = 1.17216; control free vs MC z = +197.4
+PASS (5.9) E sum s^-2 = r/((a-r-1)(b-r-1)) at 30,20,25 MC 0.556454 ± 0.0008 vs 0.555556 (z +1.12)
+     free equivalent 0.4; exact/free = 1.38889 = 1/((1-1/ga)(1-1/gb)) = 1.38889; control free vs MC z = +195.0
+PASS (5.10) the exact correction carries #297's p=-1 value at (48, 48, 24) onto the referee's MC engine 4.1667 x correction = 4.5369 vs MC 4.5366 ± 0.00453 (MC there normalised by the executed norm; agreement to the norm-fluctuation level)
+PASS (5.10) the exact correction carries #297's p=-1 value at (16, 48, 8) onto the referee's MC engine 2.5 x correction = 2.9304 vs MC 2.9388 ± 0.00695 (MC there normalised by the executed norm; agreement to the norm-fluctuation level)
+PASS (5.3) E s_min^-0.8 <= C_a C_b at 6,6,6 MC 35.03 vs bound 595.7 (slack x17.0)
+PASS (5.4) truncation bound q=0.4, eps=q05 MC 0.9599 vs 420
+PASS (5.3) E s_min^-0.8 <= C_a C_b at 6,9,6 MC 6.541 vs bound 99.16 (slack x15.2)
+PASS (5.4) truncation bound q=0.4, eps=q05 MC 0.4675 vs 153.2
+PASS (5.3) E s_min^-3.0 <= C_a C_b at 5,12,8 MC 0.3473 vs bound 6.136 (slack x17.7)
+PASS (5.4) truncation bound q=1.5, eps=q05 MC 0.09497 vs 32.27
+PASS (5.3) E s_min^-4.0 <= C_a C_b at 10,12,4 MC 0.01215 vs bound 0.4876 (slack x40.1)
+PASS (5.4) truncation bound q=2.0, eps=q05 MC 0.01822 vs 9.892
+PASS (5.5) E sum y^-a = L_a E tr Z^-a at 4^3, a=0.3 9.51191 vs 9.50181 ± 0.1; max eig Z 0.747 <= 1; corr(T_aT_b, trZ^-a) -0.0009
+     series partial sum J=10: L*sum = 1.63111 (target 9.51191)
+     series partial sum J=100: L*sum = 2.51788 (target 9.51191)
+     series partial sum J=1000: L*sum = 3.52985 (target 9.51191)
+     (5.6) remainder bound after J=6 Wick moments (beta=0.49): 1.17e+05 vs value 9.51; Wick pairings ((2J-1)!!)^2 = 1.1e+08
+     (5.6) remainder bound after J=10 Wick moments (beta=0.49): 1.07e+05 vs value 9.51; Wick pairings ((2J-1)!!)^2 = 4.3e+17
+PASS (5.5) E sum y^-a = L_a E tr Z^-a at 6^3, a=0.2 6.77390 vs 6.77375 ± 0.01; max eig Z 0.405 <= 1; corr(T_aT_b, trZ^-a) -0.0012
+     series partial sum J=10: L*sum = 2.43682 (target 6.77390)
+     series partial sum J=100: L*sum = 3.33709 (target 6.77390)
+     series partial sum J=1000: L*sum = 4.15626 (target 6.77390)
+     (5.6) remainder bound after J=6 Wick moments (beta=0.49): 6.04e+05 vs value 6.77; Wick pairings ((2J-1)!!)^2 = 1.1e+08
+     (5.6) remainder bound after J=10 Wick moments (beta=0.49): 5.28e+05 vs value 6.77; Wick pairings ((2J-1)!!)^2 = 4.3e+17
+PASS (5.8) Mellin p=1: Gamma(3p+1)/(Gamma(p+1)Gamma(2p+2)) = beta product 1.000000 beta-exact 1.000000 MC 1.00030
+PASS (5.8) Mellin p=2: Gamma(3p+1)/(Gamma(p+1)Gamma(2p+2)) = beta product 3.000000 beta-exact 3.000000 MC 3.00326
+PASS (5.8) Mellin p=3: Gamma(3p+1)/(Gamma(p+1)Gamma(2p+2)) = beta product 12.000000 beta-exact 12.000000 MC 12.02202
+PASS (5.8) Mellin p=-0.2: Gamma(3p+1)/(Gamma(p+1)Gamma(2p+2)) = beta product 2.132319 beta-exact 2.132319 MC 2.13261
+PASS (5.8) Mellin p=-0.3: Gamma(3p+1)/(Gamma(p+1)Gamma(2p+2)) = beta product 8.260279 beta-exact 8.260279 MC 7.14131
+PASS (5.8) FC_2 moment 1 at N=300 0.9984 vs 1
+PASS (5.8) FC_2 moment 2 at N=300 3.0043 vs 3
+PASS (5.8) FC_2 moment 3 at N=300 12.0855 vs 12
+PASS rank one: normalised singular value is exactly 1 
+PASS normalised square 6^3: tail index of sum t^-2.0 = 1/a Hill 0.448
+PASS normalised square 6^3: tail index of sum t^-0.8 = 1/a Hill 1.121
+heuristic §5.4: per-rank E tr (s^2/d^2)^-0.4 at d=8..64: [27.341 38.983 33.374 35.197]; log-slope 0.087 vs predicted -1-3p = 0.20 (heavy tail: MC means are noisy)
+== engine inverse_power_limit (refuses 2|p| >= limit) vs exact finiteness -2p < nu (answer 5.1):
+   8,8,8: engine admits 2|p| < 0.5; expectation finite for 2|p| < 1; refused-but-finite band 2|p| in [0.5, 1)
+   8,9,100: engine admits 2|p| < 1; expectation finite for 2|p| < 2; refused-but-finite band 2|p| in [1, 2)
+   16,48,8: engine admits 2|p| < 4.5; expectation finite for 2|p| < 9; refused-but-finite band 2|p| in [4.5, 9)
+   48,48,24: engine admits 2|p| < 12.5; expectation finite for 2|p| < 25; refused-but-finite band 2|p| in [12.5, 25)
+   10,12,4: engine admits 2|p| < 3.5; expectation finite for 2|p| < 7; refused-but-finite band 2|p| in [3.5, 7)
+   32,32,33: engine admits 2|p| < 0.5; expectation finite for 2|p| < 1; refused-but-finite band 2|p| in [0.5, 1)
+FAILS: 0

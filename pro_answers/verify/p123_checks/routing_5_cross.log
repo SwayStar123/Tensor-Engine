@@ -1,0 +1,40 @@
+PASS 6.12 C_ab (N=8,ka=2,kb=2,sa=1.0,sb=1.0,rho=0.0) [8s]: formula=0.03960058 MC=0.039525008+-4e-05 z=+1.90
+   PASS control[E Q2 (identical-logit value)] must fail: value=0.18741369 z=+3714.5 (rel dev +374.165%)
+PASS    rho=0 special case C = EQ1a EQ1b/N: formula=0.039598096 MC=0.039525008+-4e-05 z=+1.84
+PASS 6.12 C_ab (N=8,ka=2,kb=2,sa=1.0,sb=1.0,rho=0.5) [8s]: formula=0.092214317 MC=0.092285641+-6.1e-05 z=-1.17
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.039598229 z=-862.0 (rel dev -57.092%)
+PASS 6.12 C_ab (N=8,ka=2,kb=2,sa=1.0,sb=1.0,rho=0.9) [7s]: formula=0.15741843 MC=0.15757174+-7.1e-05 z=-2.15
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.039618258 z=-1650.4 (rel dev -74.857%)
+PASS 6.12 C_ab (N=8,ka=2,kb=2,sa=1.0,sb=1.0,rho=1.0) [5s]: formula=0.18741369 MC=0.1873982+-6.8e-05 z=+0.23
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.039596887 z=-2184.5 (rel dev -78.870%)
+PASS    rho=1 identical logits C = E Q2 (k=min=2) via (6.3): formula=0.18741369 MC=0.1873982+-6.8e-05 z=+0.23
+   (6.12) value 0.18741369 vs M((2)) value 0.18741369: rel diff 2.86e-08
+PASS 6.12 C_ab (N=16,ka=4,kb=4,sa=0.5,sb=0.5,rho=0.0) [18s]: formula=0.010932786 MC=0.010930551+-6.6e-06 z=+0.34
+   PASS control[E Q2 (identical-logit value)] must fail: value=0.046880702 z=+5425.3 (rel dev +328.896%)
+PASS    rho=0 special case C = EQ1a EQ1b/N: formula=0.010933106 MC=0.010930551+-6.6e-06 z=+0.39
+PASS 6.12 C_ab (N=16,ka=4,kb=4,sa=0.5,sb=0.5,rho=0.5) [16s]: formula=0.023604012 MC=0.023614029+-9e-06 z=-1.12
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.010934934 z=-1414.0 (rel dev -53.693%)
+PASS 6.12 C_ab (N=16,ka=4,kb=4,sa=0.5,sb=0.5,rho=0.9) [15s]: formula=0.038519137 MC=0.038516949+-9.5e-06 z=+0.23
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.010933015 z=-2905.4 (rel dev -71.615%)
+PASS 6.12 C_ab (N=16,ka=4,kb=4,sa=0.5,sb=0.5,rho=1.0) [13s]: formula=0.046880697 MC=0.046890279+-8.2e-06 z=-1.17
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.010934141 z=-4386.1 (rel dev -76.681%)
+PASS    rho=1 identical logits C = E Q2 (k=min=4) via (6.3): formula=0.046880702 MC=0.046890279+-8.2e-06 z=-1.17
+   (6.12) value 0.04688070 vs M((2)) value 0.04688070: rel diff 1.11e-07
+PASS 6.12 C_ab (N=8,ka=2,kb=3,sa=1.0,sb=1.0,rho=0.5) [7s]: formula=0.10457043 MC=0.10462697+-5.9e-05 z=-0.96
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.049374167 z=-943.0 (rel dev -52.809%)
+PASS 6.12 C_ab (N=8,ka=2,kb=3,sa=1.0,sb=1.0,rho=1.0) [5s]: formula=0.18741369 MC=0.1873982+-6.8e-05 z=+0.23
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.049372634 z=-2040.0 (rel dev -73.654%)
+PASS    rho=1 identical logits C = E Q2 (k=min=2) via (6.3): formula=0.18741369 MC=0.1873982+-6.8e-05 z=+0.23
+   (6.12) value 0.18741369 vs M((2)) value 0.18741369: rel diff 2.86e-08
+PASS 6.12 C_ab (N=8,ka=3,kb=2,sa=1.0,sb=1.0,rho=0.5) [7s]: formula=0.10457043 MC=0.10460498+-5.9e-05 z=-0.59
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.049377733 z=-942.5 (rel dev -52.796%)
+PASS 6.12 C_ab (N=8,ka=3,kb=2,sa=1.0,sb=1.0,rho=1.0) [4s]: formula=0.18741369 MC=0.18746936+-6.8e-05 z=-0.82
+   PASS control[independent product E Q1a E Q1b / N] must fail: value=0.049379951 z=-2039.1 (rel dev -73.660%)
+PASS    rho=1 identical logits C = E Q2 (k=min=2) via (6.3): formula=0.18741369 MC=0.18746936+-6.8e-05 z=-0.82
+   (6.12) value 0.18741369 vs M((2)) value 0.18741369: rel diff 2.86e-08
+refinement (8,2,2,1,1,rho=0.5): 0.092214317 vs finer 0.092214315 rel diff 1.8e-08
+PASS 6.11 E[y_a y_b] = tau C_ab (c=1): formula=0.05532859 MC=0.055281777+-0.00015 z=+0.31
+   PASS control[tau * E Q2 (wrong C)] must fail: value=0.11244822 z=+381.6 (rel dev +103.409%)
+6.11 Corr formula 0.295222 vs MC 0.295119 (rel 3.47e-04)
+elapsed 140s
+FAILS: 0

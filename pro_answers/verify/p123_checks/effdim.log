@@ -1,0 +1,7 @@
+PASS (8.1) relative Var ||G||^2 at m=6, n=5, B=3, T=2 MC 0.58423 ± 0.00334 (40 batch means) vs 0.58424; control 0.53494; E||G||^2 850.392 vs 849.119
+PASS (8.2) r_L block formula 2.436581 vs 2.436581
+PASS (8.1) relative Var ||G||^2 at m=4, n=7, B=4, T=3 MC 1.42904 ± 0.01024 (40 batch means) vs 1.39869; control 1.25451; E||G||^2 6331.761 vs 6315.953
+PASS (8.2) r_L block formula 1.311269 vs 1.311269
+PASS (8.1) relative Var ||G||^2 at m=10, n=10, B=2, T=5 MC 0.11160 ± 0.00032 (40 batch means) vs 0.11103; control 0.10633; E||G||^2 2886.790 vs 2883.203
+PASS (8.2) r_L block formula 6.923077 vs 6.923077
+FAILS: 0

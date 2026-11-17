@@ -1,0 +1,24 @@
+PASS §3.1 exact rational D_11 in (-12, -11) D_11 = -11.845075
+PASS §3.1 executed iteration agrees FD D_11 = -11.845075
+PASS (3.3) isotropic rows 3,3,3: min eig E[D|X] >= 0 (4 fixed X, 4e4 Delta each) min relative eigenvalue +0.0110
+     pointwise P(D has a negative eigenvalue) = 0.557
+PASS (3.3) isotropic rows 4,4,4: min eig E[D|X] >= 0 (4 fixed X, 4e4 Delta each) min relative eigenvalue +0.0296
+     pointwise P(D has a negative eigenvalue) = 0.598
+PASS (3.3) isotropic rows 2,3,2: min eig E[D|X] >= 0 (4 fixed X, 4e4 Delta each) min relative eigenvalue +0.0453
+     pointwise P(D has a negative eigenvalue) = 0.481
+anisotropic-row search for a negative expected denominator (min eig of E X^T D X over its max |eig|):
+   R=diag(100,1,1,1), Gamma=I: min eig +1.4956 ± 0.0116 (z +128.8), max eig 1.552; P(v^T H v <= 0) = 0.1273
+   R=diag(100,1,1,1), Gamma=diag(50,1,1,.02): min eig +0.1696 ± 0.0009 (z +181.7), max eig 5.401; P(v^T H v <= 0) = 0.0160
+   R=diag(1e4,1,1,1), Gamma=I: min eig +1.3944 ± 0.0071 (z +196.8), max eig 1.419; P(v^T H v <= 0) = 0.0194
+   R=diag(1e4,1,1,1), Gamma=diag(50,1,1,.02): min eig +0.1080 ± 0.0008 (z +138.0), max eig 2.827; P(v^T H v <= 0) = 0.0091
+   R=diag(1,1,1e-4,1e-4), Gamma=I: min eig +63.6057 ± 0.4000 (z +159.0), max eig 65.075; P(v^T H v <= 0) = 0.0436
+   R=diag(1,1,1e-4,1e-4), Gamma=diag(50,1,1,.02): min eig +2.6746 ± 0.0313 (z +85.3), max eig 118.374; P(v^T H v <= 0) = 0.0073
+   R=random corr (cond 1e3), Gamma=I: min eig +1.0145 ± 0.0070 (z +145.2), max eig 1.030; P(v^T H v <= 0) = 0.0926
+   R=random corr (cond 1e3), Gamma=diag(50,1,1,.02): min eig +0.0884 ± 0.0006 (z +146.9), max eig 3.348; P(v^T H v <= 0) = 0.0158
+PASS (3.4) E tr(D X Gamma X^T) = E tr(R^-1 F G^T) [R=diag(100,1,1,1), Gamma=I] 6.1489 vs 6.1580 ± 0.047; min tr(R^-1 F G^T) 0.79 >= 0
+PASS (3.4) E tr(D X Gamma X^T) = E tr(R^-1 F G^T) [R=diag(9,4,1,.25), Gamma=diag(5,1,1,.2)] 8.6780 vs 8.7105 ± 0.068; min tr(R^-1 F G^T) 1.26 >= 0
+   (3.7) 4^3: P(tr H <= 0) = 0.0941; Cantelli Var/(mu^2+Var) = 0.7666 (valid, loose)
+PASS (3.7) Cantelli bound holds at 4^3 
+   (3.7) 6^3: P(tr H <= 0) = 0.0068; Cantelli Var/(mu^2+Var) = 0.3071 (valid, loose)
+PASS (3.7) Cantelli bound holds at 6^3 
+FAILS: 0

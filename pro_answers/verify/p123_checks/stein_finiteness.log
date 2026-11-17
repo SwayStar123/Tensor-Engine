@@ -1,0 +1,6 @@
+PASS s^0.0 at 5,4,40: tail index of tr H^2 = nu/(2(1-p)) = 1.00 (RoE infinite) Hill 1.101; running mean at 1e4/5e4/all: 1755 5418 2829
+PASS s^0.0 at 6,4,40: tail index of tr H^2 = nu/(2(1-p)) = 1.50 (RoE finite) Hill 1.669; running mean at 1e4/5e4/all: 1162 1141 1151
+PASS s^0.0 at 8,4,40: tail index of tr H^2 = nu/(2(1-p)) = 2.50 (RoE finite) Hill 2.929; running mean at 1e4/5e4/all: 1338 1356 1354
+PASS s^-0.5 at 8,4,40: tail index of tr H^2 = nu/(2(1-p)) = 1.67 (RoE finite) Hill 1.588; running mean at 1e4/5e4/all: 115.6 122.8 123.1
+PASS s^-1.0 at 10,4,40: tail index of tr H^2 = nu/(2(1-p)) = 1.75 (RoE finite) Hill 1.628; running mean at 1e4/5e4/all: 10.45 9.731 10.74
+FAILS: 0

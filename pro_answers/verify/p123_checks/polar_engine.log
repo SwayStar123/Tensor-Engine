@@ -1,0 +1,9 @@
+PASS iid 2x2: gap = density of s_min at 0 (surface term 2 v v^T delta) gap 1.2495 ± 0.0021, f_smin(0) ~ 1.2629 ± 0.0149, sqrt(n) 1.414
+PASS iid 4x4: gap = density of s_min at 0 (surface term 2 v v^T delta) gap 1.8804 ± 0.0055, f_smin(0) ~ 1.8555 ± 0.0305, sqrt(n) 2.000
+PASS iid 8x8: gap = density of s_min at 0 (surface term 2 v v^T delta) gap 2.7323 ± 0.0168, f_smin(0) ~ 2.6375 ± 0.0788, sqrt(n) 2.828
+PASS square: boundary term present at 8,8,8 tr E X^T D_ae X = 44.3259, Stein-exact 46.5828, gap +2.2569 ± 0.0586 (+4.84%); mean-only ratio a.e. 1.0000 vs exact 1.0000
+PASS square: boundary term present at 16,16,16 tr E X^T D_ae X = 185.7531, Stein-exact 189.0223, gap +3.2692 ± 0.1985 (+1.73%); mean-only ratio a.e. 1.0001 vs exact 1.0001
+PASS square: boundary term present at 8,8,32 tr E X^T D_ae X = 90.2760, Stein-exact 103.6616, gap +13.3855 ± 0.1330 (+12.91%); mean-only ratio a.e. 1.0003 vs exact 1.0002
+PASS rectangular control: none at 9,8,8 tr E X^T D_ae X = 50.2825, Stein-exact 50.3497, gap +0.0672 ± 0.0681 (+0.13%); mean-only ratio a.e. 1.0000 vs exact 1.0000
+PASS rectangular control: none at 17,16,16 tr E X^T D_ae X = 196.6045, Stein-exact 196.6080, gap +0.0035 ± 0.2059 (+0.00%); mean-only ratio a.e. 1.0001 vs exact 1.0000
+FAILS: 0

@@ -1,0 +1,66 @@
+PASS (6.7) max |FD or exact - formula| over 200 random draws = 4.172e-10 (tol 1e-06)
+PASS (6.8) max |FD or exact - formula| over 200 random draws = 9.005e-12 (tol 1e-05)
+PASS (6.9) max |FD or exact - formula| over 200 random draws = 7.043e-16 (tol 1e-12)
+PASS control (drop -p_j y): max deviation from FD = 3.352e+00 (must be large)
+off-selection spot check done in loop above (formula used for all j)
+PASS 6.10 E|grad y|^2 (8,2,1.0): formula=0.26489828 MC=0.26482042+-0.00017 z=+0.47
+   PASS control[drop -p_j y term (sum a_j^2 only: c^2 v EQ2)] must fail: value=0.54162558 z=+1672.5 (rel dev +104.526%)
+   PASS control[Q2P2 -> Q2 (omit P2)] must fail: value=0.65881637 z=+2380.6 (rel dev +148.779%)
+   PASS control[omit -2Q3] must fail: value=0.68933306 z=+2565.0 (rel dev +160.302%)
+PASS 6.10 E[Q2 P2]=M(4)+M(2,2)+M(2;2) (8,2,1.0): formula=0.051109855 MC=0.05112676+-2.7e-05 z=-0.63
+PASS 6.10 E Q3=M((3)) (8,2,1.0): formula=0.073431623 MC=0.073444731+-3.6e-05 z=-0.37
+PASS 6.10 E|grad y|^2 (16,1,2.0): formula=0.16964756 MC=0.16936489+-0.00013 z=+2.20
+   PASS control[drop -p_j y term (sum a_j^2 only: c^2 v EQ2)] must fail: value=0.7216867 z=+4291.8 (rel dev +326.114%)
+   PASS control[Q2P2 -> Q2 (omit P2)] must fail: value=0.56606813 z=+3082.6 (rel dev +234.230%)
+   PASS control[omit -2Q3] must fail: value=1.0469528 z=+6819.3 (rel dev +518.164%)
+PASS 6.10 E[Q2 P2]=M(4)+M(2,2)+M(2;2) (16,1,2.0): formula=0.11254883 MC=0.11260205+-7.9e-05 z=-0.68
+PASS 6.10 E Q3=M((3)) (16,1,2.0): formula=0.15178292 MC=0.15182165+-9e-05 z=-0.43
+PASS 6.10 E|grad y|^2 (16,4,0.5): formula=0.11329337 MC=0.11323264+-4.8e-05 z=+1.27
+   PASS control[drop -p_j y term (sum a_j^2 only: c^2 v EQ2)] must fail: value=0.13548523 z=+465.1 (rel dev +19.652%)
+   PASS control[Q2P2 -> Q2 (omit P2)] must fail: value=0.23792306 z=+2606.2 (rel dev +110.119%)
+   PASS control[omit -2Q3] must fail: value=0.14634076 z=+692.0 (rel dev +29.239%)
+PASS 6.10 E[Q2 P2]=M(4)+M(2,2)+M(2;2) (16,4,0.5): formula=0.0037562407 MC=0.0037564007+-7.3e-07 z=-0.22
+PASS 6.10 E Q3=M((3)) (16,4,0.5): formula=0.0057175424 MC=0.0057181061+-1.4e-06 z=-0.39
+PASS 6.10 E|grad y|^2 (64,2,1.5): formula=0.10532137 MC=0.10525351+-7.6e-05 z=+0.89
+   PASS control[drop -p_j y term (sum a_j^2 only: c^2 v EQ2)] must fail: value=0.18224883 z=+1014.1 (rel dev +73.152%)
+   PASS control[Q2P2 -> Q2 (omit P2)] must fail: value=0.26099566 z=+2051.4 (rel dev +147.969%)
+   PASS control[omit -2Q3] must fail: value=0.20882338 z=+1364.2 (rel dev +98.400%)
+PASS 6.10 E[Q2 P2]=M(4)+M(2,2)+M(2;2) (64,2,1.5): formula=0.0091953455 MC=0.0092074109+-1.3e-05 z=-0.95
+PASS 6.10 E Q3=M((3)) (64,2,1.5): formula=0.017906922 MC=0.01792415+-1.9e-05 z=-0.91
+PASS 6.10 E|grad y|^2 (5,5,1.0): formula=0.45795819 MC=0.45760828+-0.00024 z=+1.43
+   PASS control[drop -p_j y term (sum a_j^2 only: c^2 v EQ2)] must fail: value=0.96129176 z=+2063.8 (rel dev +110.069%)
+   PASS control[omit -2Q3] must fail: value=1.3110045 z=+3496.6 (rel dev +186.491%)
+PASS 6.10 E[Q2 P2]=M(4)+M(2,2)+M(2;2) (5,5,1.0): formula=0.12100786 MC=0.12097918+-4.3e-05 z=+0.66
+PASS 6.10 E Q3=M((3)) (5,5,1.0): formula=0.14758586 MC=0.14754835+-5.3e-05 z=+0.70
+PASS 6.10 E|grad y|^2 (32,8,3.0): formula=0.30831879 MC=0.3085904+-0.0002 z=-1.34
+   PASS control[drop -p_j y term (sum a_j^2 only: c^2 v EQ2)] must fail: value=1.1421891 z=+4108.0 (rel dev +270.131%)
+   PASS control[Q2P2 -> Q2 (omit P2)] must fail: value=0.85708998 z=+2703.0 (rel dev +177.744%)
+   PASS control[omit -2Q3] must fail: value=1.735607 z=+7032.4 (rel dev +462.431%)
+PASS 6.10 E[Q2 P2]=M(4)+M(2,2)+M(2;2) (32,8,3.0): formula=0.20533491 MC=0.2054088+-0.00011 z=-0.65
+PASS 6.10 E Q3=M((3)) (32,8,3.0): formula=0.24693567 MC=0.24702219+-0.00012 z=-0.72
+--- IBP: E[z_j F] vs sigma^2 E[d_j F] (a.e. derivative), F one of: y (Y averaged), y with FIXED Y, a_j Y_j-type test
+(N,k,sigma)=(8,2,1.0)
+   F=y  : sum_j E[z_j F_j] = -0.000304+-6.1e-04   sigma^2 sum_j E[d_j F_j] = +0.000000+-2.3e-20   difference (surface term) = -0.000304   (|diff|/SE ~ 0.5)
+   F=yf : sum_j E[z_j F_j] = +0.000350+-7.2e-04   sigma^2 sum_j E[d_j F_j] = -0.000000+-2.8e-20   difference (surface term) = +0.000350   (|diff|/SE ~ 0.5)
+   F=ay : sum_j E[z_j F_j] = +0.756025+-2.3e-04   sigma^2 sum_j E[d_j F_j] = +0.375447+-2.0e-05   difference (surface term) = +0.380579   (|diff|/SE ~ 1627.0)
+   F=yy : sum_j E[z_j F_j] = -0.000004+-5.1e-04   sigma^2 sum_j E[d_j F_j] = -0.000000+-3.9e-20   difference (surface term) = -0.000004   (|diff|/SE ~ 0.0)
+   F=yYj: sum_j E[z_j F_j] = +0.755352+-8.2e-04   sigma^2 sum_j E[d_j F_j] = +0.375546+-2.1e-04   difference (surface term) = +0.379806   (|diff|/SE ~ 446.1)
+(N,k,sigma)=(16,1,2.0)
+   F=y  : sum_j E[z_j F_j] = +0.000069+-2.0e-03   sigma^2 sum_j E[d_j F_j] = -0.000000+-1.1e-19   difference (surface term) = +0.000069   (|diff|/SE ~ 0.0)
+   F=yf : sum_j E[z_j F_j] = -0.005816+-2.5e-03   sigma^2 sum_j E[d_j F_j] = -0.000000+-1.4e-19   difference (surface term) = -0.005816   (|diff|/SE ~ 2.3)
+   F=ay : sum_j E[z_j F_j] = +1.801999+-6.1e-04   sigma^2 sum_j E[d_j F_j] = +0.859402+-7.8e-05   difference (surface term) = +0.942597   (|diff|/SE ~ 1522.2)
+   F=yy : sum_j E[z_j F_j] = +0.000002+-2.2e-03   sigma^2 sum_j E[d_j F_j] = +0.000000+-2.5e-19   difference (surface term) = +0.000002   (|diff|/SE ~ 0.0)
+   F=yYj: sum_j E[z_j F_j] = +1.800857+-2.4e-03   sigma^2 sum_j E[d_j F_j] = +0.860512+-6.6e-04   difference (surface term) = +0.940345   (|diff|/SE ~ 372.5)
+(N,k,sigma)=(5,5,1.0)
+   F=y  : sum_j E[z_j F_j] = +0.000042+-6.4e-04   sigma^2 sum_j E[d_j F_j] = -0.000000+-3.6e-20   difference (surface term) = +0.000042   (|diff|/SE ~ 0.1)
+   F=yf : sum_j E[z_j F_j] = +0.000589+-7.3e-04   sigma^2 sum_j E[d_j F_j] = -0.000000+-4.5e-20   difference (surface term) = +0.000589   (|diff|/SE ~ 0.8)
+   F=ay : sum_j E[z_j F_j] = +0.667247+-3.1e-04   sigma^2 sum_j E[d_j F_j] = +0.667384+-5.1e-05   difference (surface term) = -0.000138   (|diff|/SE ~ 0.4)
+   F=yy : sum_j E[z_j F_j] = +0.000033+-6.7e-04   sigma^2 sum_j E[d_j F_j] = +0.000000+-7.3e-20   difference (surface term) = +0.000033   (|diff|/SE ~ 0.0)
+   F=yYj: sum_j E[z_j F_j] = +0.667279+-8.8e-04   sigma^2 sum_j E[d_j F_j] = +0.667441+-2.9e-04   difference (surface term) = -0.000162   (|diff|/SE ~ 0.2)
+(N,k,sigma)=(32,8,3.0)
+   F=y  : sum_j E[z_j F_j] = +0.000235+-5.3e-03   sigma^2 sum_j E[d_j F_j] = +0.000000+-4.4e-19   difference (surface term) = +0.000235   (|diff|/SE ~ 0.0)
+   F=yf : sum_j E[z_j F_j] = +0.005662+-6.0e-03   sigma^2 sum_j E[d_j F_j] = -0.000000+-5.1e-19   difference (surface term) = +0.005662   (|diff|/SE ~ 0.9)
+   F=ay : sum_j E[z_j F_j] = +5.384177+-8.5e-04   sigma^2 sum_j E[d_j F_j] = +5.009705+-8.8e-04   difference (surface term) = +0.374473   (|diff|/SE ~ 306.6)
+   F=yy : sum_j E[z_j F_j] = +0.006651+-6.7e-03   sigma^2 sum_j E[d_j F_j] = +0.000000+-1.1e-18   difference (surface term) = +0.006651   (|diff|/SE ~ 1.0)
+   F=yYj: sum_j E[z_j F_j] = +5.380826+-6.2e-03   sigma^2 sum_j E[d_j F_j] = +5.008662+-2.3e-03   difference (surface term) = +0.372164   (|diff|/SE ~ 56.6)
+FAILS: 0

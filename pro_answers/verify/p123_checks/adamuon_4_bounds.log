@@ -1,0 +1,34 @@
+PASS (7.7) M2 (m,n,K)=(3,4,1)  | formula 1.000000 MC 1.000000+-0.000000 z=+1264.91
+PASS (7.7) M2 (m,n,K)=(5,7,2)  | formula 0.542857 MC 0.542895+-0.000197 z=+0.19
+PASS (7.7) M2 (m,n,K)=(6,6,3)  | formula 0.437105 MC 0.436980+-0.000157 z=-0.79
+PASS (7.7) M2 (m,n,K)=(20,30,5)  | formula 0.172919 MC 0.172915+-0.000025 z=-0.16
+PASS (7.7) M2 (m,n,K)=(4,4,2)  | formula 0.625000 MC 0.625144+-0.000265 z=+0.54
+PASS (7.7) M2 (m,n,K)=(2,3,2)  | formula 0.777778 MC 0.778258+-0.000351 z=+1.37
+  control wrong theta=(2/pi)/K at (20,30,5): 0.198592 vs MC 0.172901+-0.000025
+  theta_K for K=2..6: [0.333333, 0.189431, 0.130691, 0.099367, 0.08003]
+PASS theta_K bounds 4/(pi^2 K)<=theta<=1/K, K=2..50
+  ratio theta_K*K for K=2,3,5,10,50: [0.66667, 0.56829, 0.49684, 0.44849, 0.4135]; 4/pi^2=0.40528
+PASS K=1 M2=M3=1 (rank one sign, theta=1)
+  top M3/bound ratios: [(np.float64(0.348), (10, 10, 100)), (np.float64(0.282), (200, 200, 200)), (np.float64(0.28), (100, 100, 100)), (np.float64(0.276), (50, 50, 50)), (np.float64(0.275), (20, 20, 1)), (np.float64(0.213), (8, 8, 1))]
+PASS (7.8) M3 <= 3(1/m+1/n+1/K)^2 (no violation at 3 SE)  | max ratio 0.348 at (10, 10, 100)
+    [(np.float64(0.179), (100, 100, 2), np.float64(0.1454), 0.8112)]
+    [(np.float64(0.145), (200, 200, 3), np.float64(0.0512), 0.3536)]
+  A=484.8762871 A^2=235105.0138 C3=1.4545385e+07 (answer: 484.8762871, 235105.0138, 1.4545385e7); p'(0)=484.876287
+PASS constants A, A^2, C3 as stated  | 484.8762871 235105.0138 |C3|=1.4545385e+07
+  m=n=8192 K=3: (7.5) bound 2*A*C3*M2=2.6748e+09; simplified 4.7053e+09; A^2=2.3511e+05; ratio 11377.0x
+     (7.6) bound C3*sqrt3*(..)=8.4039e+06 vs A*alpha_K=356.44 and true normalised gain ~O(1)
+PASS (7.5) bound vacuous at 8192,K=3 (exceeds A^2)  | 11377.0x A^2
+  m=n=8192 K=4: (7.5) bound 2*A*C3*M2=1.8464e+09; simplified 3.5298e+09; A^2=2.3511e+05; ratio 7853.7x
+     (7.6) bound C3*sqrt3*(..)=6.3045e+06 vs A*alpha_K=363.66 and true normalised gain ~O(1)
+PASS (7.5) bound vacuous at 8192,K=4 (exceeds A^2)  | 7853.7x A^2
+PASS (7.5) 0<=A^2-E size<=2AC3M2 at m=64,K=3  | A^2-size=235057.3
+PASS (7.6) |gain/sqrt(mnK)-A*alpha_K|<=C3 sqrt(M3bd) at m=64,K=3  | gain 1.224 A*aK 356.44
+PASS (7.5) 0<=A^2-E size<=2AC3M2 at m=256,K=4  | A^2-size=234897.1
+PASS (7.6) |gain/sqrt(mnK)-A*alpha_K|<=C3 sqrt(M3bd) at m=256,K=4  | gain 1.878 A*aK 363.66
+  max p on [0,1] = 1.202369 at t=0.00411; pmax^2=1.44569; (25/16)=1.5625; p<=5/4? True
+PASS p(t)<=5/4 on [0,1] so ||U||_F^2<=(25/16)min(m,n)
+  max observed ||U||^2/min(m,n) over trials 0.8082; also (7.9): J>=log(c r)/(2 log a) with a=3.4445
+  A^2 vs 25/16*8192: 12800 <  235105
+PASS 25/16*8192=12800 < A^2
+PASS q(t)<=a t on [0,1] (so p(t)<=a^5 t)
+FAILS: 0

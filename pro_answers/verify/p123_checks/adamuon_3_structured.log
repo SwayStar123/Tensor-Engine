@@ -1,0 +1,16 @@
+(7.4) real size 0.485024 (p(1)^2=0.485024); surrogate size 221.26; gain real 8.96 sur 17.91
+PASS (7.4) size = p(1)^2 exactly (rank one)  | 0.48502367 vs 0.48502367
+PASS (7.4) surrogate size far from p(1)^2  | 221.3
+  m=n=256 K=256 spike+flat: gain real 125.5+-0.3 | flat-sur 127.0 (rel +0.011) | Bussgang-sur 128.2 (rel +0.021)
+      size real 211.68+-0.37 | flat-sur 215.17 (rel +0.016) | Bussgang-sur 215.91 (rel +0.020)
+      flat R=I reference: gain real 126.9 sur 126.9 (rel +0.000); size real 207.33 sur 207.70 (rel +0.002)
+PASS spike+flat m=256,K=256: flat surrogate size error exceeds flat-R=I error by > 3x  | +0.016 vs +0.002
+  m=n=256 K=64 spike+flat: gain real 45.2+-0.2 | flat-sur 46.5 (rel +0.029) | Bussgang-sur 46.9 (rel +0.038)
+      size real 207.49+-0.64 | flat-sur 211.51 (rel +0.019) | Bussgang-sur 210.90 (rel +0.016)
+      flat R=I reference: gain real 45.2 sur 45.3 (rel +0.003); size real 208.53 sur 209.01 (rel +0.002)
+PASS spike+flat m=256,K=64: flat surrogate size error exceeds flat-R=I error by > 3x  | +0.019 vs +0.002
+  m=n=512 K=512 spike+flat: gain real 263.1+-0.7 | flat-sur 267.4 (rel +0.016) | Bussgang-sur 269.9 (rel +0.026)
+      size real 434.04+-0.65 | flat-sur 440.61 (rel +0.015) | Bussgang-sur 440.02 (rel +0.014)
+      flat R=I reference: gain real 278.2 sur 278.7 (rel +0.002); size real 435.88 sur 436.06 (rel +0.000)
+PASS spike+flat m=512,K=512: flat surrogate size error exceeds flat-R=I error by > 3x  | +0.015 vs +0.000
+FAILS: 0

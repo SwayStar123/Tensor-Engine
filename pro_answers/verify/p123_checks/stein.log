@@ -1,0 +1,39 @@
+constants: A = 484.8762871, C3 = 1.4545385e+07, L_p = max|p'| = 484.88, L_h = max|h'| = 1.3515e+07 (h'(0) = -C3-ish: -1.2567e+07), p(1) = 0.696436, max p = 1.2024, min h = 0.6964
+PASS (2.8) q([0,5/4]) in [0,5/4] range [0.0000, 1.202369]
+PASS (2.8) 0 <= At - p(t) <= C3 t^3 on [0,1] min 0; max ratio (At-p)/(C3 t^3) 1.0000
+PASS (2.1) divergence vs finite differences of the executed iteration at 6x5, rank 5 rel err 1.28e-09
+/tmp/claude-0/-home-user-Tensor-Engine/ca57f787-03a8-55f4-a5f9-c099035586f9/scratchpad/ver/pro_answers/verify/p123_checks/stein.py:58: RuntimeWarning: divide by zero encountered in divide
+  return np.where(x < 1e-12, -C3 * 0 + (A * 0) + np.nan, (ns.dp(st) * st - ns.p(st)) / (2 * st ** 3))
+PASS (2.1) divergence vs finite differences of the executed iteration at 5x7, rank 5 rel err 8.94e-10
+PASS (2.1) divergence vs finite differences of the executed iteration at 8x8, rank 3 rel err 9.93e-11
+PASS (2.1) divergence vs finite differences of the executed iteration at 4x6, rank 2 rel err 1.57e-10
+PASS (2.6) K=1 m=2: H = (m-1) p(1) ||x||/||delta|| per draw (formula (2.1) divergence) max rel err 6.0e-14
+PASS (2.6) K=1 m=3: H = (m-1) p(1) ||x||/||delta|| per draw (formula (2.1) divergence) max rel err 6.0e-14
+PASS (2.6) K=1 m=4: H = (m-1) p(1) ||x||/||delta|| per draw (formula (2.1) divergence) max rel err 6.8e-14
+PASS (2.6) K=1 m=6: H = (m-1) p(1) ||x||/||delta|| per draw (formula (2.1) divergence) max rel err 8.4e-14
+     rank-one FD check at 3x4 (note: FD crosses rank, p'(0)=A): x^T D_fd x along v = 0.411369 vs (m-1)p(1)/||G|| = 0.411369
+PASS (2.6) m=2, K=1: E H^2 = inf (tail index of H^2 = 1, a log-divergent mean) Hill(H^2) 1.049; running RoE at 1e4..4e6: [2.96 4.47 4.54 5.62]
+PASS (2.6) m=2, K=1: E H^2 = inf (tail index of H^2 = 1, a log-divergent mean) Hill(H^2) 0.983; running RoE at 1e4..4e6: [3.57 5.08 7.61 6.51]
+PASS (2.7) K=1 closed form C at m=3, n=4 MC 1.76545 vs 1.77778
+PASS (2.7) K=1 closed form C at m=4, n=4 MC 1.44071 vs 1.44101
+PASS (2.7) K=1 closed form C at m=8, n=5 MC 1.19997 vs 1.20000
+radial factor c2/c1^2 of (2.5) (the only gain over mean-only):
+   4,4,4: c2/c1^2 = 1.06920
+   16,16,16: c2/c1^2 = 1.00393
+   64,64,16: c2/c1^2 = 1.00098
+   16,8,32: c2/c1^2 = 1.00294
+NS5 RoE vs the linear-regime equivalent C0 = 1 + (K+1)/n (flat), the mean-only value, and SGD (exact C0):
+   16,16,16: RoE 2.0831 ± 0.0092, mean-only 1.0002, C0 2.0625 (C0/RoE - 1 = -0.010); A*t_max = 485 (linear regime needs << 1)
+   8,8,8: RoE 2.7211 ± 0.0471, mean-only 1.0002, C0 2.1250 (C0/RoE - 1 = -0.219); A*t_max = 686 (linear regime needs << 1)
+   64,64,16: RoE 1.1852 ± 0.0004, mean-only 1.0001, C0 1.2656 (C0/RoE - 1 = +0.068); A*t_max = 273 (linear regime needs << 1)
+   16,8,32: RoE 5.3281 ± 0.0072, mean-only 1.0007, C0 5.1250 (C0/RoE - 1 = -0.038); A*t_max = 621 (linear regime needs << 1)
+   64,64,64: RoE 1.8900 ± 0.0015, mean-only 1.0006, C0 2.0156 (C0/RoE - 1 = +0.066); A*t_max = 242 (linear regime needs << 1)
+   128,128,32: RoE 1.1752 ± 0.0005, mean-only 1.0002, C0 1.2578 (C0/RoE - 1 = +0.070); A*t_max = 193 (linear regime needs << 1)
+   256,256,64: RoE 1.1738 ± 0.0004, mean-only 1.0009, C0 1.2539 (C0/RoE - 1 = +0.068); A*t_max = 136 (linear regime needs << 1)
+PASS (2.12) SGD (D = mI) RoE = 1 + (K+1)/n at 16,16,16 (the equivalent is exact for SGD) MC 2.0624 ± 0.0024 vs 2.0625
+PASS (2.12) SGD (D = mI) RoE = 1 + (K+1)/n at 16,8,32 (the equivalent is exact for SGD) MC 5.1287 ± 0.0049 vs 5.1250
+   (2.15) e_D >= L_h/(A m) = 436 at m = 64 (eta term alone: m C3 eta/(A m) = C3 eta/A needs eta < 3.3e-05; flat square lambda_max ~ 6.75/m = 1.1e-01)
+   (2.15) e_D >= L_h/(A m) = 27.2 at m = 1024 (eta term alone: m C3 eta/(A m) = C3 eta/A needs eta < 3.3e-05; flat square lambda_max ~ 6.75/m = 6.6e-03)
+   (2.15) e_D >= L_h/(A m) = 2.79 at m = 10000 (eta term alone: m C3 eta/(A m) = C3 eta/A needs eta < 3.3e-05; flat square lambda_max ~ 6.75/m = 6.8e-04)
+PASS (2.20) certificate vacuous at every m <= 1e4 (e_D >= 1 so epsilon_H >= sqrt(nu0), lower side 0) L_h/(A 1e4) = 2.79
+FAILS: 0

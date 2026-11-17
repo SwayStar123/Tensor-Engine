@@ -1,0 +1,22 @@
+PASS (4.1) polar divergence vs finite differences at 5x3 max abs err 5.5e-10
+PASS (4.1) polar divergence vs finite differences at 3x5 max abs err 4.5e-10
+PASS (4.1) polar divergence vs finite differences at 4x4 max abs err 4.1e-10
+PASS (4.1) polar divergence vs finite differences at 6x6 max abs err 1.1e-09
+Stein identity E||G||_* = E tr D_ae for iid Gaussian G (polar):
+PASS square polar has a Stein boundary term at 1x1 E||G||_* = 0.79839, E tr D_ae = 0.00000, gap +0.79839 ± 0.00043 (+100.00% of the gain)
+PASS square polar has a Stein boundary term at 2x2 E||G||_* = 2.29116, E tr D_ae = 1.03869, gap +1.25246 ± 0.00213 (+54.67% of the gain)
+PASS square polar has a Stein boundary term at 3x3 E||G||_* = 4.25076, E tr D_ae = 2.66156, gap +1.58920 ± 0.00355 (+37.39% of the gain)
+PASS square polar has a Stein boundary term at 4x4 E||G||_* = 6.59419, E tr D_ae = 4.71202, gap +1.88217 ± 0.00548 (+28.54% of the gain)
+PASS square polar has a Stein boundary term at 8x8 E||G||_* = 18.89925, E tr D_ae = 16.13752, gap +2.76174 ± 0.01841 (+14.61% of the gain)
+PASS square polar has a Stein boundary term at 16x16 E||G||_* = 53.83622, E tr D_ae = 49.89503, gap +3.94119 ± 0.04667 (+7.32% of the gain)
+PASS rectangular polar: no boundary term at 3x2 E||G||_* = 3.02299, E tr D_ae = 3.02025, gap +0.00274 ± 0.00644 (+0.09% of the gain)
+PASS rectangular polar: no boundary term at 5x4 E||G||_* = 7.72715, E tr D_ae = 7.73052, gap -0.00337 ± 0.01379 (-0.04% of the gain)
+PASS rectangular polar: no boundary term at 9x8 E||G||_* = 20.57173, E tr D_ae = 20.62041, gap -0.04868 ± 0.06898 (-0.24% of the gain)
+PASS (4.2) (GG^T)^-1/4 G (G^TG)^-1/4 = UV^T at 5x3 ||U||_F^2 = 3.000000 = rank 3
+PASS (4.2) (GG^T)^-1/4 G (G^TG)^-1/4 = UV^T at 4x4 ||U||_F^2 = 4.000000 = rank 4
+PASS (4.3) NorMuon D_12 - D_21 in (-0.004848, -0.004847) at G = [[2,1],[2/5,3]] FD (h=1e-6) -0.0048473, (h=1e-5) -0.0048473; D = [[0.04752, 0.0214], [0.02625, 0.05137]]
+   NorMuon 4,4,4: ||skew D||/||sym D|| median 1.84e-01 max 1.49e+00; tr(H^2)/||H||_F^2 min -0.166712; draws with K tr H^2 < (tr H)^2: 5/300
+   NorMuon 8,8,8: ||skew D||/||sym D|| median 7.83e-02 max 3.79e-01; tr(H^2)/||H||_F^2 min 0.341353; draws with K tr H^2 < (tr H)^2: 0/100
+   NorMuon 16,16,16: ||skew D||/||sym D|| median 2.65e-02 max 6.15e-02; tr(H^2)/||H||_F^2 min 0.983957; draws with K tr H^2 < (tr H)^2: 0/30
+   NorMuon 16,8,32: ||skew D||/||sym D|| median 2.30e-02 max 4.59e-02; tr(H^2)/||H||_F^2 min 0.994876; draws with K tr H^2 < (tr H)^2: 0/30
+FAILS: 0

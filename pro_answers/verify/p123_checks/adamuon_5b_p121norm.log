@@ -1,0 +1,7 @@
+  K=2: (7.13) limit 1.50034; /sqrt(K) = 1.06090; P121 limit 1.0609; P121 MC at 2048 1.0561
+PASS (7.13) limit/sqrt(K) equals P121 gain limit K=2
+  K=3: (7.13) limit 1.94917; /sqrt(K) = 1.12536; P121 limit 1.12536; P121 MC at 2048 1.1447
+PASS (7.13) limit/sqrt(K) equals P121 gain limit K=3
+  K=4: (7.13) limit 3.99768; /sqrt(K) = 1.99884; P121 limit 1.99884; P121 MC at 2048 1.989
+PASS (7.13) limit/sqrt(K) equals P121 gain limit K=4
+FAILS: 0

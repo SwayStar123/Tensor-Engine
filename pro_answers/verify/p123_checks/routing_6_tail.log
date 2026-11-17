@@ -1,0 +1,34 @@
+PASS 6.13 first inequality is the identity Q(q,x)=e^-x sum_(j<q) x^j/j!: max |lhs - gammaincc| = 5.00e-16 (q=1..12, x in [0.01,200])
+PASS 6.13 W^q * Laplace tail W^q int_V^inf t^(q-1)e^(-tW)/Gamma(q) dt (the normalised-by-W^-q moment tail) equals it: max REL diff 4.10e-16
+PASS 6.13 <= 2^q e^(-x/2): max ratio lhs/bound = 0.4975 (q<=12); min slack 7.440e-44
+PASS 6.13 tail monotone decreasing in x (q=1) so W>=N e^-L can be used
+PASS 6.13 tail monotone decreasing in x (q=3) so W>=N e^-L can be used
+PASS 6.13 tail monotone decreasing in x (q=7) so W>=N e^-L can be used
+PASS delta_L: exact P(any |z|>L)=2.1395e-02 <= 2N e^(-L^2/2s^2)=1.7774e-01 (N=8,sigma=1.0,L=3.0)
+PASS delta_L: exact P(any |z|>L)=3.8871e-01 <= 2N e^(-L^2/2s^2)=3.6564e+00 (N=64,sigma=1.5,L=4.0)
+PASS delta_L: exact P(any |z|>L)=2.0772e-01 <= 2N e^(-L^2/2s^2)=1.3534e+00 (N=5,sigma=1.0,L=2.0)
+PASS delta_L: exact P(any |z|>L)=8.2874e-02 <= 2N e^(-L^2/2s^2)=7.1098e-01 (N=32,sigma=3.0,L=9.0)
+PASS closed form of small-u integral matches quad (1.6054977995 vs 1.6054977995)
+PASS 6.14 t-tail: max 8.801e-03 <= 4.979e-02 (N=8,k=2,L=3.0)
+PASS 6.14 small-u: max 5.600e-04 <= e^L sqrt(u0/pi)=5.642e-04  (ratio max 0.993)
+PASS 6.14 large-u: max 7.052e-05 <= e^L/(N sqrt(pi U))=7.052e-05 (ratio max 1.000)
+PASS 6.14 t-tail: max 6.223e-03 <= 4.979e-02 (N=16,k=4,L=2.0)
+PASS 6.14 small-u: max 5.348e-04 <= e^L sqrt(u0/pi)=5.642e-04  (ratio max 0.948)
+PASS 6.14 large-u: max 3.526e-05 <= e^L/(N sqrt(pi U))=3.526e-05 (ratio max 1.000)
+PASS 6.14 t-tail: max 1.100e-03 <= 4.979e-02 (N=64,k=2,L=4.0)
+PASS 6.14 small-u: max 2.660e-04 <= e^L sqrt(u0/pi)=5.642e-04  (ratio max 0.471)
+PASS 6.14 large-u: max 8.815e-06 <= e^L/(N sqrt(pi U))=8.815e-06 (ratio max 1.000)
+PASS 6.14 t-tail: max 2.227e-02 <= 4.979e-02 (N=5,k=5,L=1.0)
+PASS 6.14 small-u: max 5.642e-04 <= e^L sqrt(u0/pi)=5.642e-04  (ratio max 1.000)
+PASS 6.14 large-u: max 1.128e-04 <= e^L/(N sqrt(pi U))=1.128e-04 (ratio max 1.000)
+PASS 6.14 t-tail: max 2.874e-03 <= 4.979e-02 (N=30,k=3,L=6.0)
+PASS 6.14 small-u: max 5.059e-04 <= e^L sqrt(u0/pi)=5.642e-04  (ratio max 0.897)
+PASS 6.14 large-u: max 1.881e-05 <= e^L/(N sqrt(pi U))=1.881e-05 (ratio max 1.000)
+PASS f'' bound: sup|f''| on box (grid)=6.0351e-01 <= stated 2.8892e+05 (r=0,L=3.0,V=2.0,U=1.0,sigma=1.0)
+PASS f'' bound: sup|f''| on box (grid)=6.0314e+01 <= stated 6.3112e+09 (r=2,L=4.0,V=5.0,U=0.5,sigma=2.0)
+PASS f'' bound: sup|f''| on box (grid)=1.3508e+06 <= stated 2.7609e+13 (r=4,L=5.0,V=0.1,U=0.01,sigma=1.5)
+PASS f'' bound: sup|f''| on box (grid)=3.6165e+00 <= stated 9.9769e+05 (r=1,L=2.0,V=10.0,U=3.0,sigma=0.5)
+PASS f'' bound: sup|f''| on box (grid)=6.2602e+06 <= stated 9.2748e+17 (r=3,L=6.0,V=1.0,U=1.0,sigma=3.0)
+PASS midpoint error 3.650e-05 <= (b-a)^3/(24M^2) sup|f''| = 2.943e-01
+PASS midpoint error 1.195e-07 <= (b-a)^3/(24M^2) sup|f''| = 8.281e+03
+FAILS: 0

@@ -1,0 +1,45 @@
+--- (8,2,1.0) quadrature refinement: 0.4210095342 vs finer 0.4210095340 (rel diff 4.6e-10)
+PASS 6.5 E sqrtQ2 (8,2,1.0): formula=0.42100953 MC=0.42094187+-5e-05 z=+1.34
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.43291303 z=+237.5 (rel dev +2.844%)
+   PASS control[drop u-term: E Q2 itself] must fail: value=0.18741369 z=-4633.7 (rel dev -55.478%)
+PASS 6.6 bracket (8,2,1.0): lo=0.30948131 <= E sqrtQ2=0.42100953 <= hi=0.43291303
+PASS a<=Q2<=1: min Q2/a over 5e5 draws=1.226842 (>=1 needed), max Q2=0.911343
+--- (16,1,2.0) quadrature refinement: 0.4645650423 vs finer 0.4645650390 (rel diff 7.0e-09)
+PASS 6.5 E sqrtQ2 (16,1,2.0): formula=0.46456504 MC=0.46456673+-9.2e-05 z=-0.02
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.4997185 z=+381.7 (rel dev +7.567%)
+   PASS control[drop u-term: E Q2 itself] must fail: value=0.24971858 z=-2332.8 (rel dev -46.247%)
+PASS 6.6 bracket (16,1,2.0): lo=0.29385278 <= E sqrtQ2=0.46456504 <= hi=0.49971850
+PASS a<=Q2<=1: min Q2/a over 5e5 draws=3.408002 (>=1 needed), max Q2=0.996176
+--- (16,4,0.5) quadrature refinement: 0.2150239230 vs finer 0.2150239230 (rel diff 2.9e-10)
+PASS 6.5 E sqrtQ2 (16,4,0.5): formula=0.21502392 MC=0.21500969+-1.3e-05 z=+1.12
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.21651952 z=+118.8 (rel dev +0.702%)
+   PASS control[drop u-term: E Q2 itself] must fail: value=0.046880702 z=-13233.4 (rel dev -78.196%)
+PASS 6.6 bracket (16,4,0.5): lo=0.15278285 <= E sqrtQ2=0.21502392 <= hi=0.21651952
+PASS a<=Q2<=1: min Q2/a over 5e5 draws=1.336528 (>=1 needed), max Q2=0.204021
+--- (64,2,1.5) quadrature refinement: 0.2311743147 vs finer 0.2311743137 (rel diff 4.6e-09)
+PASS 6.5 E sqrtQ2 (64,2,1.5): formula=0.23117431 MC=0.23121009+-4.9e-05 z=-0.73
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.25112125 z=+406.1 (rel dev +8.612%)
+   PASS control[drop u-term: E Q2 itself] must fail: value=0.06306188 z=-3429.8 (rel dev -72.725%)
+PASS 6.6 bracket (64,2,1.5): lo=0.08331788 <= E sqrtQ2=0.23117431 <= hi=0.25112125
+PASS a<=Q2<=1: min Q2/a over 5e5 draws=8.217948 (>=1 needed), max Q2=0.885347
+--- (5,5,1.0) quadrature refinement: 0.5709386240 vs finer 0.5709386294 (rel diff 9.4e-09)
+PASS 6.5 E sqrtQ2 (5,5,1.0): formula=0.57093862 MC=0.57086605+-4.1e-05 z=+1.78
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.57673816 z=+144.0 (rel dev +1.029%)
+   PASS control[drop u-term: E Q2 itself] must fail: value=0.33262691 z=-5843.0 (rel dev -41.733%)
+PASS 6.6 bracket (5,5,1.0): lo=0.53885653 <= E sqrtQ2=0.57093862 <= hi=0.57673816
+PASS a<=Q2<=1: min Q2/a over 5e5 draws=1.000201 (>=1 needed), max Q2=0.955881
+--- (32,8,3.0) quadrature refinement: 0.6053728386 vs finer 0.6053726972 (rel diff 2.3e-07)
+PASS 6.5 E sqrtQ2 (32,8,3.0): formula=0.60537284 MC=0.60549858+-8.5e-05 z=-1.48
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.62866616 z=+273.2 (rel dev +3.826%)
+   PASS control[drop u-term: E Q2 itself] must fail: value=0.39522114 z=-2479.9 (rel dev -34.728%)
+PASS 6.6 bracket (32,8,3.0): lo=0.44433541 <= E sqrtQ2=0.60537284 <= hi=0.62866616
+PASS a<=Q2<=1: min Q2/a over 5e5 draws=6.322290 (>=1 needed), max Q2=0.999900
+--- (5,4,1.0) quadrature refinement: 0.5671793367 vs finer 0.5671793365 (rel diff 3.7e-10)
+PASS 6.5 E sqrtQ2 (5,4,1.0): formula=0.56717934 MC=0.5671052+-4.2e-05 z=+1.76
+   PASS control[sqrt(EQ2) (Jensen)] must fail: value=0.57340421 z=+149.6 (rel dev +1.111%)
+   PASS control[drop u-term: E Q2 itself] must fail: value=0.32879239 z=-5659.0 (rel dev -42.023%)
+PASS 6.6 bracket (5,4,1.0): lo=0.52056600 <= E sqrtQ2=0.56717934 <= hi=0.57340421
+PASS a<=Q2<=1: min Q2/a over 5e5 draws=1.007226 (>=1 needed), max Q2=0.955873
+equal logits N=8,k=2: Q2 = 0.03125  a = 0.03125 (equality)
+PASS adversarial min Q2/a over sigma in {0.01,0.1,5,20}: 1.00000002
+FAILS: 0
