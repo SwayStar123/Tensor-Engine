@@ -404,16 +404,20 @@ def test_a_querys_gradient_pairs_each_key_with_its_own_feature(axis):
     """A key is its source normalised, so g . v_s's own feature pairs with u_s's (g_i v_si^2 / rms): aligned over the n
     sources at init, it outgrows the independent sum (features x n)^1/2 / n once the sources outnumber the features.
     Along depth the final read's query gradient follows it (read independent, it was L^-1/2 short); along width the
-    independent sum stays the larger (the negative control). A block's read is measured at block 1's, which mixes one
-    source: along depth only its open side (`depth_stack.EARLY_READS`, over-stated) is gated."""
+    independent sum stays the larger (the negative control). A block's query is measured at block 2 (the first with a
+    gradient) and read at the earliest gradient: along depth it is the over-statement `depth_stack.EARLY_READS` states,
+    gated on its open side and seen."""
     from tensor_engine.bounds import UPPER
     from tensor_engine.primitives.depth_read import _EARLIEST_READ
-    from tensor_engine.validate import Deviation, conformance, expect
+    from tensor_engine.validate import Deviation, conformance, expect, stale
     checks = [c for c in conformance(_query_reads(), ADAM, axis, ratios=(1, 2, 4, 8), base={"vocab": 16, "d_model": 8},
                                      base_depth={"stack": 8}, seeds=48, gradient_scale="init")
               if (c.quantity, c.name) in (("param", "read"), ("param", "read_out"))]
-    gated = expect(checks, [Deviation("param", "read", UPPER, _EARLIEST_READ, axis="depth")], axis)
+    earliest = [Deviation("param", "read", UPPER, _EARLIEST_READ, axis="depth")]
+    gated = expect(checks, earliest, axis)
     assert off(gated, QUERY_SIZES) == []
+    if axis == "depth":
+        assert stale([gated], earliest, QUERY_SIZES) == []
 
 
 # ----- the executor against closed forms ------------------------------------------------------------------------------

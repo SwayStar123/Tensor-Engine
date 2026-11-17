@@ -9,14 +9,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   engine's 0) is #296's finding (d): a key is its source normalised, so the query gradient's own-feature term
   g_i v_si^2 / rms is aligned over the n sources at init; read independent, the final read was L^1/2 short.
   Cherry-picked (#296, 1668a3f42); its regression test (minimal stack, d 8, 8-64 blocks) fails before (engine -1/2,
-  measured -0.08) and passes after. On the O7 base a block's read is measured at block 1 (one source): its query
-  gradient is the over-statement `EARLY_READS` states (engine +1/2, measured -0.02 to +0.13), now a documented
-  open-below deviation as its tensor gradient was.
+  measured -0.08) and passes after. The 2026-11-16 entry below describes #296's base: here a block's query is
+  measured at block 2 (the first with a gradient) and read at the earliest gradient, the over-statement `EARLY_READS`
+  states (engine +1/2, measured -0.02 to +0.13), now a documented open-below deviation as the read's own gradient was.
 - `calibrate` selects 0.15 (depth_stack/depth/muon 0.18 → 0.14). Held out at 0.15: 2 of 23 runs fire (upper 0.28 >
   0.25): sinkhorn/width `delta head` (finite-width, steps 1 and 3) and depth_push/depth `read_out` from below
   (engine +1/2, measured +0.26, X -0.24 ± 0.09): the own feature outgrows the independent sum only past sources ~
   features, a crossover the max reading does not place; the case's depths straddle it. At 0.16 the held-out half
-  fires 1 of 23 (upper 0.22), sinkhorn only.
+  fires 1 of 23 (upper 0.22), sinkhorn only. The finite-size test's fixed bias (0.5 at the base, 1/size, slope -0.16)
+  is no longer absorbed at 0.15; the test now plants half the calibrated band.
 
 ## 2026-11-17 — The init-noise floor is derived; the gate band re-selects as 0.16
 
@@ -79,6 +80,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   rule keep its mean (executed ~0, read −½). The data parity holds parameters fixed (`Sweep.data`): a bias draw
   shifts there. Traced attention with a random value bias (nn.Linear's default) is then a coherent average: its
   first-step constants refuse.
+
 ## 2026-11-16 — A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess
 
 The run sitting above the fuzzer's band at 16x and 32x (under-excess 0.221 / 0.232, Muon, 24 seeds) has three parts.

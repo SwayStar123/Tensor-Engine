@@ -164,8 +164,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
   and V4 open in task 81) and fuzzer calibration (band 0.15 selected; the held-out rate fails its ceiling,
   2 of 23 runs, upper 0.28: sinkhorn's head change is finite-width; depth_read's own-feature term outgrows the
-  independent sum only past sources ~ features, a crossover its max reading does not place (depth_push `read_out`
-  -0.24 below +1/2 at the case's depths); findings 2026-11-17).
+  independent sum only past sources ~ features, a crossover its max reading does not place; findings 2026-11-17).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta

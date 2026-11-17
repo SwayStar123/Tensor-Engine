@@ -465,8 +465,8 @@ _TRANSIENT = ("updates from zero queries without a depth multiplier: the n block
 TRANSIENT_CAP = 1.3
 _EARLIEST_READ = ("block 1's read mixes one source, so its norm divides by that source's scale, not the representative "
                   "read's n^-1/2 of it: the earliest gradient (`depth_stack.EARLY_READS`) read through the "
-                  "representative forward over-states a read's own gradient by up to n^1/2, and its query's (the "
-                  "own-feature term aligned over one source, not n)")
+                  "representative forward over-states a read's own gradient by up to n^1/2, and so its query's (measured "
+                  "at block 2, the first with a gradient)")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
 HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
                "widths (as an MLP's readout does, flat by width ~1000)")
@@ -512,7 +512,7 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
 
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     """The known deviations along ``axes`` (`validate.Deviation`): along depth, every per-step change downstream of the
-    first read (`_TRANSIENT`) and the block's reads' tensor and query gradients (`_EARLIEST_READ`); along width, the final
+    first read (`_TRANSIENT`) and the block's reads' and their queries' gradients (`_EARLIEST_READ`); along width, the final
     gain's gradient (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain
     transformer's)."""
     from ..calculus import ADAM
