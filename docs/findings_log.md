@@ -489,24 +489,6 @@ a drawn bias over head_dim shared by growing heads was read ungated (only a line
 random-Gram logits at a non-vanishing scale, and on logits not vanishing along a growing value axis; mix weights that
 are a softmax of vanishing logits no longer gate; a growing key count at Θ(1) scores is refused earlier.
 
-## 2026-11-15 — κ's stencil must stay analytic; the particle bias is not O(1/V) at small V
-
-PR #233 fix. LayerNorm of a constant plus a zero-init branch (Adam, Zipf over 8 classes) was accepted at κ 1.1e5
-[6.1e4, 1.58e5] against an executed ~1e7: the raw input, not the statistic, was checked, and the stencil left the
-normalisation's analytic disc. Now refused (statistic zero by cancellation, moved by the step); with a live input the
-limit's 11.2 ± 2.5 covers the executed value. Break-it found the same gap by size, not order: l2 norms whose statistic
-is below eps at the base shape (limit 0.0022 vs executed 0.0003–0.0125, clamped 0.78 vs 0.003–0.06), now refused, as
-are stencils crossing a kink or top-k margin on unaveraged entries, or ρ² ≥ 3/7 (the h² term no longer bounds the rest).
-- mlp W_h (Adam, 32 paired replicas): κ_V 9.45, 8.73, 7.76, 7.77, 7.79, 7.63 at V = 4…128. Pairing V with 2V cuts the
-  bias difference's SE 6× (0.2 vs 1.2). Withdrawn: "a step between V = 8 and 16, not 1/V" was replica scatter (O4:
-  128 replicas on two disjoint seed sets over V = 2…64 decay monotonically, the apparent step moving with the seed
-  set; 256 replicas, GLS on the full paired covariance: κ_V = κ∞ + c/V, κ∞ 8.03 ± 0.30, c 8.3 ± 0.7, χ² 8.6/9; a 1/V²
-  term 4.4 ± 2.9, nothing; a two-level step χ² 87–130/9, flat 143/10 rejected). So |κ_V − κ_2V| is exact for the
-  measured bias from V ≥ 4; V-Richardson (2κ_2V − κ_V) was rejected on that noisy evidence and is viable under the 1/V
-  law (follow-up: cl-kappa-variance).
-- Arm (d), dense / 3:1 GDN κ ratio (V 16, 16 replicas), before → after: out.weight 0.99 [0.42, 2.87] → 1.12
-  [0.66, 2.00]; w2 GDN refused (bound 1.66 > κ 1.60) → 1.19 [0.30, 14.4]; wo 1.64 [0.24, 10.5] → 1.68 [0.23, 6.03].
-
 ## 2026-11-14 — κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it
 
 Task 134 lead. κ = E[b]/E[a] is computed in the width limit (`tp.kappa`), superseding the rescale certificate.
