@@ -92,10 +92,14 @@ def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
     monkeypatch.setattr(validate, "EXACT_NULL_STATES", 1)
     with pytest.raises(_TooLarge):
         _exact_coherence_tail([np.ones((2, 2))])
-    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 2)
+    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 4)
     assert _exact_coherence_tail([np.ones((2, 2))]) == Fraction(1, 2)
     with pytest.raises(_TooLarge):
         _exact_coherence_tail([np.ones((2, 2)), np.ones((2, 2))])
+    monkeypatch.undo()
+    with pytest.raises(_TooLarge):      # tied energies: the convolution terms add up across examples
+        _exact_coherence_tail([np.ones((2, 2))] * 4000)
+    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 1)
     assert coherence_p_value([gram]) == _coherence_bound([gram]) < ERROR_RATE
     assert coherence_p_value([np.eye(20)]) == 1
     assert coherence_p_value([gram] * 64) < 1e-100, "pooled examples keep the bound's power"
