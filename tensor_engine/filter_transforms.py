@@ -194,6 +194,7 @@ class Corrected(Wrapper):
     own_assumptions = (MARS_APPROXIMATE,)
     scalar_multiple = True      # the inner's map on its own input, the corrected gradient c_t
     covariant = _inner("covariant")     # c_t is linear in the gradients
+    moment_of_squares = False   # its V holds c_t's squares, (1 + gain) g_t - gain g_(t-1): not g's
 
     @property
     def name(self):
