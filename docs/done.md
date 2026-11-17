@@ -1,4 +1,8 @@
 # Done
+- **O6 batch 6 (2026-11-17).** 59 → 62 of 182: `act_bounded_forward`, `act_backward` read as the upper bounds they
+  are, every activation's ATTAINS entry a lower bound (`act_backward_lower` now covers all 14 backward maps, one
+  Gaussian pairing lemma) whose premises are stated (`activation gradient independence`, `Gaussian activation input`;
+  silent before); `hyper_depth_sum_coherent` as a bound. A latent desiderata crash fixed (`Read.required_scale`).
 - **O6 batch 5 (2026-11-17).** 58 → 59 of 182: `linear_init_forward` read only where `measurable` decides a fresh
   sign-symmetric draw independent of its input (`Assumptions.independent_draws`, flag `independent_draw`); elsewhere
   `linear_independent_input` under the two Stateds. Fixed on the way: a zero-at-init upstream tensor (read at its grown

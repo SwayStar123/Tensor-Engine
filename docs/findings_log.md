@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — The solver reads upper-only terms as attained without stating it
+
+The solver takes a rule term's lower side from `Claim.unattained` (empty: attained); only forward divisors consult
+`positivity.ATTAINS`. So act changes (`act_lipschitz`, upper_only for every activation but identity), softplus /
+sqrt gradients and several credited "bound" claims (`add_bound`, `mul_delta`, `gain_delta`, `lerp_*`, ...) feed
+non-laziness, attained-change and attained-gradient desiderata with no Stated. Routing every primitive through the
+table breaks derivations; routing act alone drops the tanh MLP's non-laziness and leaves its gauge undetermined
+(`cl-act-attains-table`). The act backward lower bounds were read the same way with their premises silent: they now
+cover all 14 maps and log `activation gradient independence` / `Gaussian activation input`.
+
 ## 2026-11-15 — A cancellation onto pruned orders read as a decided zero
 
 The TP limit's series dropped orders below their window (and unrepresented CLTs, Taylor orders beyond the expansion)

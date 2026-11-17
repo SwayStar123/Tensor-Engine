@@ -6,6 +6,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-12)
 
+Upper-only rule terms (act changes, softplus / sqrt gradients, some credited "bound" claims) are read as
+attained by the solver's desiderata without a stated premise; act changes need change lower bounds before the table can
+gate them ([log](findings_log.md#2026-11-17--the-solver-reads-upper-only-terms-as-attained-without-stating-it)).
+
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
 Numeric error bounds, including unconditional activation Lipschitz multipliers, are not certified
