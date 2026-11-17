@@ -930,6 +930,10 @@ RESEARCH_AREA_REASONS = {
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
+    "SignLaws": ("the sign step's arcsine law that `calculus.Elementwise.correlation_map` returns; cited, the map is a "
+                 "function, not a claim reading"),
+    "RoutedCount": ("the routed product's count bounds and reflection zero behind `ALIGNED_ROUTED_PRODUCT`'s upper bound; "
+                    "cited, no rule computes from them"),
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
                    "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
     "SpreadAttention": ("deterministic cores of P42/P49 on the executed softmax: repeated-key spread supports "

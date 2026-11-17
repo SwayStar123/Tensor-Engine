@@ -106,3 +106,5 @@ import TensorEngine.Axioms.TransposeBounds
 import TensorEngine.Axioms.GrownMap
 import TensorEngine.Axioms.GateLevel
 import TensorEngine.Axioms.AttentionScale
+import TensorEngine.Axioms.SignLaws
+import TensorEngine.Axioms.RoutedCount
