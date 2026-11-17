@@ -62,8 +62,9 @@ def _embedded(w, vocab):
 # ----- a copy axis read as a CLT sum (#230, #239) --------------------------------------------------------------------
 
 def _no_copy_axes():
-    """Pre-#230 `Linear.lineage`: one weight applied along an axis of its input reads distinct entries along it."""
-    return _replaced(provenance, "correlated_along", lambda t, axis, out: False)
+    """Pre-#230 `Linear.lineage`: one weight applied along an axis of its input reads distinct entries along it
+    (`provenance.correlated` always False)."""
+    return _replaced(provenance, "correlated", lambda t, parity, shared, out: False)
 
 
 def _copy_axis(w):
