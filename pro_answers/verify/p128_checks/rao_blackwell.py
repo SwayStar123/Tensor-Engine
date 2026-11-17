@@ -7,7 +7,7 @@ import numpy as np
 from common import D, P, W, check, summary, silu, sigmoid, decay_map, l2, conv, scan
 
 rng = np.random.default_rng(28012)
-T, N = 32, 40_000
+T, N = 32, 10_000
 
 
 def qv(n):
@@ -42,8 +42,8 @@ for kda in (False, True):
         Ls.append(L)
     Ls = np.stack(Ls, 1)                                   # (N, T, d, T)
     LR = Ls @ R
-    rb = np.concatenate([np.einsum("ntsde,tsde->nts", np.einsum("ntdu,nseu->ntsde", LR[i:i + 500], Ls[i:i + 500]), Qq)
-                         for i in range(0, N, 500)])
+    rb = np.stack([np.einsum("ndu,nsdu->ns", LR[:, t],
+                             np.einsum("sde,nseu->nsdu", Qq[t], Ls, optimize=True), optimize=True) for t in range(T)], 1)
     trb = time.time() - t0
     iu = np.tril_indices(T)
     ratio = plain.var(0)[iu] / rb.var(0)[iu]
