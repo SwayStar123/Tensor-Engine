@@ -320,11 +320,10 @@ def run_dominance(filter_: Filter | None, training, exposure, readout: SpectralR
 def rule_condition(data, training, betas, exposure) -> RunLong:
     """`run_dominance` on ``data``'s (a `calculus.TransformRuleData`) declared filter at the base ``betas``, on its
     spectral surrogate where its readout is spectral (`spectral_readout`; not evaluated where it has none); not
-    evaluated where a manifold renormalises the step."""
+    evaluated where a constraint retracts the step."""
     if data.manifold is not None:
         return _unevaluated(f"the {data.manifold.description} retracts the step: the run needs a surrogate on that "
-                            "manifold (for the sphere: the angle trajectory's tangent force and the step's response, "
-                            "P125 Q3), which the flat recursion is not")
+                            "constraint set (the sphere's: P125 Q3), which the flat recursion is not")
     readout = None if data.entrywise else spectral_readout(data)
     if isinstance(readout, str):
         return _unevaluated(readout)

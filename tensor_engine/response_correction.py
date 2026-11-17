@@ -266,7 +266,7 @@ def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition,
     `calculus.TransformRuleData`, ``betas``: the base betas or None): (a)-(c) of `response_conditions` on the declared
     filter and the readout at ``data.base_shape`` (past `COST_BOUND` entries (b) and (c) are left to `validate`),
     (d) its susceptibility premise, unverified until checked, (e) beta fixed and eps co-scaled; (a)-(c) are not
-    evaluated where a manifold renormalises the step (``data.manifold``)."""
+    evaluated where a manifold renormalises the step (``data.own_readout`` False)."""
     rules = data.transform.singular_value_rules()
     premise = data.monotonicity.premise if data.monotonicity is not None else None
     out = [] if premise is None else [ResponseCondition(Stated(
@@ -279,7 +279,7 @@ def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition,
         "step's noise sigma sqrt(v) / sqrt(B), as derived here. Holds by construction: the rule is attached only to the "
         "fixed memory class, whose eps exponent this derivation sets."), True, "fixed beta, co-scaled eps"))
     why = _unevaluated(training, exposure)
-    if why is None and data.manifold is not None:
+    if why is None and not data.own_readout:
         why = ("a manifold renormalises the step after its filter, so its readout is not the transform's map the "
                "linear surrogate and the cubic response model")
     if why is not None:

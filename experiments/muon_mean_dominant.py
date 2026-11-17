@@ -88,6 +88,11 @@ class Setup:
         rows, cols = self.quad.shape
         return SpectralReadout(self.orthogonaliser, rows, cols, tuple(profile(self.quad.kind, min(rows, cols))))
 
+    @property
+    def optimizer(self):
+        """The parameter's update (`experiments.sphere_mean_dominant`: on the sphere)."""
+        return CHAINS[self.orthogonaliser]
+
     def training(self, path: str) -> TrainingScale:
         return self.quad.training((BASE, *PATHS[path]), BASE)
 
@@ -98,11 +103,11 @@ class Setup:
     @functools.cached_property
     def rendered(self) -> Rendered:
         """The engine's base group (no batch / duration factors: `optimum` reads the lr's absolute value)."""
-        d = derive_for(GRAPH, CHAINS[self.orthogonaliser])
-        rules = parameterize(d, CHAINS[self.orthogonaliser])
+        d = derive_for(GRAPH, self.optimizer)
+        rules = parameterize(d, self.optimizer)
         n = self.quad.n
         model = GraphModel(GRAPH, d, rules, Shape({"in": n, "hidden": n, "out": n}, ratios(BASE, BASE), {}))
-        groups = param_groups(model, 1.0, BASE_EPS, optimizer=CHAINS[self.orthogonaliser], base_betas=BETAS)
+        groups = param_groups(model, 1.0, BASE_EPS, optimizer=self.optimizer, base_betas=BETAS)
         group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == "W_out__0")
         return Rendered(group, rules["W_out"], None)
 

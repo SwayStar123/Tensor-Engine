@@ -1039,7 +1039,7 @@ def _mean_dominated_premises(data: TransformRuleData) -> tuple[tuple[Stated, ...
             return ((data.monotonicity.why,), f"transform {name}: its readout is not monotone, so its value at a "
                                               "dominant mean need not descend")
         return (FIXED_MEAN_DOMINATED_RESPONSE,), None
-    rules = data.transform.singular_value_rules() if data.manifold is None else None
+    rules = data.transform.singular_value_rules() if data.own_readout else None
     if rules is not None:
         if positive_on_unit(rules.singular_value_map) is None:
             return (), (f"transform {name}: its singular-value map is not shown positive on (0, 1], so its value at a "

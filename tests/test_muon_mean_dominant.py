@@ -121,7 +121,7 @@ def test_the_condition_is_unchecked_without_what_it_reads():
     assert "flat gradient spectrum" in spectral_readout(rank_one)
     sphere = dataclasses.replace(_muon(), manifold=Manifold())
     refused = rule_condition(sphere, training, None, Exposure())
-    assert refused.holds is None and "surrogate on that manifold" in refused.reading
+    assert refused.holds is None and "surrogate on that constraint set" in refused.reading
     assert schedule(_muon(None), training, betas=(0.95, 0.95)).lr == Mono.of(batch=1, tokens=-1)
 
 

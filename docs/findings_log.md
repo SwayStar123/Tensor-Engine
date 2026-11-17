@@ -22,8 +22,10 @@ The sphere's cusp sits within 0.001 of the flat normalised step's, and exactly n
 than the scalar recursion did (its agreement with flat Muon is consistent with the quintic's varying output norm). The
 sphere's run-long reading stays refused: it needs a sphere surrogate (P125 §(b) "Sphere", Q3: the tangent force along
 the angle trajectory, the step's response not its derivative, the null-block share), not the flat recursion at small
-angle. `experiments.sphere_mean_dominant` is its validation target (now on the optimum harness). Golden: the
-2026-11-17 B/D entry's 1864 unchecked split as 888 sphere rows (not 952), 944 single-B/D rows (728 Muon, 216 HyperP
+angle; the same holds for any constraint, so raw sphere steps and spectral-norm clips, which reached the flat recursion
+before, are refused too. `experiments.sphere_mean_dominant` is its validation target, now on the optimum harness; the sphere's
+final-loss optimum exponent, what the P125 fixes certify, is not yet measured. Golden: "Muon's B/D rule needs run-long
+mean dominance"'s 1864 unchecked split as 888 sphere rows (not 952), 944 single-B/D rows (728 Muon, 216 HyperP
 vectors) and 32 MoE expert rows whose exposure axis has no range (not 912 single-B/D).
 
 ## 2026-11-17 — P125 fixes: Muon's run-long reading is spectral and certifies the optimum, not the cusp

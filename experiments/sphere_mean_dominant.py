@@ -24,14 +24,13 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from experiments.fuzz.quadratic import BASE_EPS, GRAPH, Condition, Rendered, layout, ratios
-from experiments.muon_mean_dominant import (BASE, BETAS, CHAINS, PATHS, SETUPS as FLAT_SETUPS, Setup,
+from experiments.fuzz.quadratic import GRAPH, Condition, layout
+from experiments.muon_mean_dominant import (BETAS, CHAINS, PATHS, SETUPS as FLAT_SETUPS, Setup,
                                             SpectralQuadratic, corner_points, executed, unit_offset)
-from tensor_engine import derive_for, parameterize
+from tensor_engine import derive_for
 from tensor_engine.calculus import Sphere
 from tensor_engine.run_dominance import rule_condition
 from tensor_engine.sde import Exposure, TrainingScale
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 ANGLE = 0.1                 # theta_0 in radians
@@ -75,13 +74,14 @@ class SphereQuadratic(SpectralQuadratic):
 
 @functools.cache
 def move_per_lr(setup: Setup) -> float:
-    """The shipped step's per-entry RMS move from W0 per unit lr, noiseless, at `SMALL_LR`."""
+    """The shipped step's per-entry RMS move from W0 per unit multiplier on its rendered lr, noiseless, at
+    `SMALL_LR`."""
     star = setup.quad.target()
     start = (star + setup.quad.offset(1.0)).unsqueeze(0)
     p = start.clone().requires_grad_(True)
     group = {**setup.rendered.group, "lr": setup.rendered.group["lr"] * SMALL_LR}
     p.grad = setup.quad.curvature(1.0) * (p.detach() - star)
-    EngineOptimizer([{**group, "params": [p], **layout(False, setup.quad, 1)}]).step()
+    EngineOptimizer([{**group, "params": [p], **layout(group["transform"].entrywise, setup.quad, 1)}]).step()
     return float((p.detach() - start).square().mean().sqrt()) / SMALL_LR
 
 
@@ -106,25 +106,14 @@ class SphereSetup(Setup):
 
     def surrogate(self, condition: Condition) -> float:
         """The flat surrogate's log2 lr* (in units of the offset's RMS) moved to the sphere's lr: times the sphere
-        offset's RMS and the ratio of the two steps' moves per lr. Only where `muon_mean_dominant.optimum` centres its
-        search (the sphere has no surrogate of its own)."""
+        offset's RMS and the ratio of the two steps' moves per lr. Used only to centre `muon_mean_dominant.optimum`'s
+        search; the sphere has no surrogate."""
         offset = float(self.quad.offset(1.0).square().mean().sqrt())
         return super().surrogate(condition) + math.log2(offset * move_per_lr(self.flat) / move_per_lr(self))
 
     def condition(self, path: str):
         """The engine's run-long reading: `run_dominance.rule_condition` on the sphere's rule data."""
         return rule_condition(self.data, self.training(path), BETAS, Exposure())
-
-    @functools.cached_property
-    def rendered(self) -> Rendered:
-        """The engine's base sphere group (no batch / duration factors, as the flat setup's)."""
-        d = derive_for(GRAPH, self.optimizer)
-        rules = parameterize(d, self.optimizer)
-        n = self.quad.n
-        model = GraphModel(GRAPH, d, rules, Shape({"in": n, "hidden": n, "out": n}, ratios(BASE, BASE), {}))
-        groups = param_groups(model, 1.0, BASE_EPS, optimizer=self.optimizer, base_betas=BETAS)
-        group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == "W_out__0")
-        return Rendered(group, rules["W_out"], None)
 
 
 SETUPS = {name: SphereSetup(SphereQuadratic(n=s.quad.n, cols=s.quad.cols, ratio=s.quad.ratio), s.orthogonaliser)
@@ -137,12 +126,12 @@ def main(argv=None) -> None:
     args.add_argument("--seed", type=int, default=0)
     parsed = args.parse_args(argv)
     torch.set_num_threads(1)
-    sphere, flat = SETUPS[parsed.setup], FLAT_SETUPS[parsed.setup]
+    sphere = SETUPS[parsed.setup]
     for path in PATHS:
         print(f"{path}: {sphere.condition(path).reading}")
         for corner, points in corner_points(sphere, path):
             print(f"  {corner}: sphere {executed(sphere, points, parsed.seed):.3f}, flat "
-                  f"{executed(flat, points, parsed.seed):.3f}")
+                  f"{executed(sphere.flat, points, parsed.seed):.3f}")
 
 
 if __name__ == "__main__":
