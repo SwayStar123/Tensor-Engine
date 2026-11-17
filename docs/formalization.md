@@ -2007,6 +2007,15 @@ Primitive values remain numerical checks (`tests/test_tp_primitives.py`, `test_t
 - the attention-probability dropout rule composes `DROPOUT_NOISE`, the attend's sum over keys and `SPREAD_ATTENTION`; its exact finite-size identity (variance rho^2 sum_k p_k^2 |v_k|^2) is a one-line claim for `claims/elementwise.py`;
 - `Gain.run` aligned by dim (`primitives/gain.aligned`): `Ops.gainMul` states x_i * w_i elementwise, which the aligned layout realises; `primcheck` could include a leading-dim gain case.
 
+## The sign step's arcsine law and the routed count (`claims/sign_laws.py`, `claims/routed_count.py`; P78, P117)
+Cited, read by none (research areas):
+- [x] `sign_product_arcsine`: E[sign X sign Y] = (2/pi) arcsin rho and P(X > 0, Y > 0) = 1/4 + arcsin(rho) / (2 pi),
+  the map `calculus.Elementwise.correlation_map` returns for an undamped sign step.
+- [x] `routed_count_bounds`: k sum |a_e|^2 - |sum a_e|^2 = sum_(e<f) |a_e - a_f|^2, so the routed count
+  1 + (k - 1) rho lies in [0, k], equal to k iff the members' terms agree a.s. (`route.PRODUCT`'s upper bound; P117 T1).
+- [x] `reflection_odd_cross_zero`: a law-preserving map that flips one member's term and keeps another's zeroes their
+  cross moment (the frozen-stream rho -> 0 of `ALIGNED_ROUTED_PRODUCT`; P78 (19), P85 (9.1)).
+
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors
