@@ -453,11 +453,6 @@ class TransformRuleData:
         if self.damping is not None:
             self.output.without(self.damping)     # each damped quantity a node of this step: one object's records
 
-    @property
-    def own_readout(self) -> bool:
-        """Whether the executed readout is the transform's map (no manifold renormalises it)."""
-        return self.manifold is None
-
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
 

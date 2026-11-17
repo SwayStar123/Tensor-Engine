@@ -1,6 +1,6 @@
 """HyperP's normalised sphere step at a dominant mean: `run_dominance`'s small-angle reading, executed.
 
-`muon_mean_dominant`'s quadratic moved onto the per-matrix sphere: the target W* = U (unit RMS, U an n x m partial
+`muon_mean_dominant`'s quadratic moved onto the per-matrix sphere: the target W* (unit RMS, a scaled n x m partial
 isometry, radius sqrt(nm)) and the start W0 = W* rotated by theta_0 towards S W* (S an n x n skew rotation, so
 <W*, S W*> = 0 and every point of the geodesic between them has equal singular values: the force stays flat along the
 run). g = h (W - W*) + sigma xi with h ~ D^-1/2, h set by the tangent force at W0 (the declared A / sigma is the
@@ -41,6 +41,11 @@ def skew_rotation(rows: int) -> torch.Tensor:
 @dataclass(frozen=True)
 class SphereQuadratic(FlatQuadratic):
     angle: float = ANGLE
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.scaling != "force" or self.spectrum or self.vector:
+            raise ValueError("the sphere quadratic is an isotropic matrix at a fixed angle: force scaling, flat spectrum")
 
     def target(self) -> torch.Tensor:
         return flat_offset(self.n, self.cols)

@@ -279,7 +279,7 @@ def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition,
         "step's noise sigma sqrt(v) / sqrt(B), as derived here. Holds by construction: the rule is attached only to the "
         "fixed memory class, whose eps exponent this derivation sets."), True, "fixed beta, co-scaled eps"))
     why = _unevaluated(training, exposure)
-    if why is None and not data.own_readout:
+    if why is None and data.manifold is not None:
         why = ("a manifold renormalises the step after its filter, so its readout is not the transform's map the "
                "linear surrogate and the cubic response model")
     if why is not None:

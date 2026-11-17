@@ -20,7 +20,7 @@ import math
 import numpy as np
 
 from .assumptions import Stated
-from .calculus import ManifoldPer, ManifoldStep
+from .calculus import Manifold
 from .exponents import Mono
 from .linear_filter import Filter
 from .linear_lag import SLOPE_TOLERANCE, STEP_BUDGET, numeric, optimum
@@ -44,12 +44,15 @@ SMALL_ANGLE_SPHERE = Stated(
     "On the per-matrix Frobenius sphere of radius R with a normalised step (lr R per step, then retracted), the run is "
     "read in tangent coordinates x = R theta at the target W*: to first order in the angle the retraction is the "
     "identity on the tangent part and removes the radial one, so the step is the flat RMS-normalised run on the nm - 1 "
-    "tangent directions, its curvature the tangent Hessian (h R' / R for an isotropic loss whose free minimiser sits "
-    "at radius R'), fixed along the family as R is. The declared A / sigma is read as the tangent gradient's, so y_0 "
-    "and the arrival exponent are the flat run's. Neglected, relative O(theta_0^2): the force's sin theta / theta and "
-    "a stale filtered gradient's tangent share cos phi (phi at most theta_0 within the filter's memory). Valid where "
-    "1 - cos theta_0, the larger, is within the slope tolerance (adopted, not derived: their effect on the exponent "
-    "is not computed); past it (the large-angle run) refused, open on the maths track.")
+    "tangent directions. The gradient's radial share is premised O(theta) along the run (the loss's minimiser on the "
+    "sphere, curvature h; a minimiser off it leaves an O(1) radial gradient that takes the normalised step's size and "
+    "is not modelled). The declared A / sigma is read as the tangent gradient's, so y_0 and the arrival exponent are "
+    "the flat run's. Neglected, relative O(theta_0^2): the force's sin theta / theta, the fresh gradient's tangent "
+    "share cos(theta / 2) and a stale filtered gradient's cos phi (phi at most theta_0 within the filter's memory). "
+    "Valid where 1 - cos theta_0, the largest, is within the slope tolerance (adopted, not derived: their effect on the "
+    "exponent is not computed); past it (the large-angle run) refused, open on the maths track. Executed (findings "
+    "2026-11-17) the sphere drifts as the flat Frobenius-normalised step does, and both, like the exact polar factor, "
+    "far less than the run this reads: for an exactly normalised step the reading is conservative.")
 
 
 def _unevaluated(why: str) -> ResponseCondition:
@@ -127,11 +130,10 @@ def rule_condition(data, training, betas, exposure) -> ResponseCondition:
     """`run_dominance` on ``data``'s (a `calculus.TransformRuleData`) declared filter at the base ``betas``; on a
     renormalising manifold only the per-matrix sphere's normalised step at a small declared starting angle
     (`SMALL_ANGLE_SPHERE`)."""
-    if data.own_readout:
+    if data.manifold is None:
         return run_dominance(declared_filter(data, betas), training, exposure)
     sphere = data.manifold
-    if not (sphere.fixed_radius and sphere.constraint is None and sphere.per is ManifoldPer.MATRIX
-            and sphere.step is ManifoldStep.NORMALIZED):
+    if sphere != Manifold():
         return _unevaluated(f"the {sphere.description} retracts the step to a fixed set, whose run is modelled only "
                             "for the per-matrix sphere's normalised step")
     angle = training.start_angle
@@ -142,6 +144,8 @@ def rule_condition(data, training, betas, exposure) -> ResponseCondition:
         return _unevaluated(f"the starting angle {angle:g} has 1 - cos theta_0 = {1 - math.cos(angle):.3g} past "
                             f"{SLOPE_TOLERANCE:g}: the large-angle sphere run is not modelled (maths track)")
     flat = run_dominance(declared_filter(data, betas), training, exposure)
+    if flat.holds is None:
+        return flat
     stated = Stated(NAME, f"At starting angle {angle:g} on the sphere: {flat.stated.statement}",
                     entails=(SMALL_ANGLE_SPHERE,))
     return ResponseCondition(stated, flat.holds, flat.reading, flat.worst)

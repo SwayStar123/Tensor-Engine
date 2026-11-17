@@ -2,12 +2,11 @@
 (`run_dominance.SMALL_ANGLE_SPHERE`) through `sde.schedule`, executed by the shipped `EngineOptimizer` on the sphere
 (`experiments.sphere_mean_dominant`).
 
-The engine derives Muon's B/D rule on the sphere and reads the condition as the flat run at the declared starting
-angle. Where it passes the executed arrival cusp follows the engine's exponent within the slope tolerance at D/B x16 on
-both paths and the surrogate's offset within `AGREEMENT`, and the rule times (B/D)^0.1 leaves the tolerance; one octave
-below the optimum wrong rules break the loss law. Where it fails the cusp drifts the surrogate's way, far less than it
-predicts (-0.005 against -0.035 at 32x32): there the condition is conservative. Without a declared angle, past the small-angle validity (the
-large-angle run, open) and on any other manifold the condition is not evaluated."""
+The engine derives Muon's B/D rule on the sphere and reads the condition as the flat run at the declared angle. Where
+it passes the executed cusp follows the engine's exponent (and the surrogate's offset within `AGREEMENT`), and the rule
+times (B/D)^0.1 leaves the slope tolerance; wrong rules break the loss law. Where it fails the executed law still
+holds: on the sphere the condition is conservative (findings 2026-11-17). It is not evaluated without a declared angle,
+past the small-angle validity or on any other manifold."""
 import dataclasses
 import math
 
@@ -68,8 +67,7 @@ def test_the_sphere_is_read_only_at_a_declared_small_angle():
 def test_executed_sphere_arrival_follows_the_engines_exponent():
     """The executed arrival cusp on the sphere (`muon_mean_dominant.arrival` on the sphere setup) at D/B x16 on each
     path follows the engine's exponent within the slope tolerance and the surrogate's offset within `AGREEMENT`; its
-    null (base vs base on independent seeds) is centred. Control: the rule times (B/D)^0.1 leaves the tolerance (it
-reads -0.102; the rule -0.002, the surrogate -0.010)."""
+    null (base vs base on independent seeds) is centred. Control: the rule times (B/D)^0.1 leaves the tolerance."""
     setup = SETUPS["passing 32x32"]
     null = null_locations(setup, 0)
     assert abs(null.mean()) <= THRESHOLD * null.std(ddof=1) / math.sqrt(len(null))
@@ -82,6 +80,7 @@ reads -0.102; the rule -0.002, the surrogate -0.010)."""
 @pytest.mark.slow
 @pytest.mark.parametrize("name, seed_set", [("passing 32x32", 1), ("passing 32x32", 2), ("passing 32x96", 0)])
 def test_sphere_arrival_on_independent_seed_sets_and_a_rectangular_shape(name, seed_set):
+    """`test_executed_sphere_arrival_follows_the_engines_exponent` on two more seed sets and at 32x96."""
     setup = SETUPS[name]
     assert all(setup.condition(path).holds for path in PATHS)
     for c in X16:
@@ -100,13 +99,12 @@ def test_sphere_rule_keeps_the_law_and_wrong_rules_break_it():
 
 
 @pytest.mark.slow
-def test_where_the_sphere_condition_fails_the_cusp_drifts():
-    """Negative control: on the failing setup the executed cusp at D/B x16 drifts below the passing setup's by more
-    than `THRESHOLD` null sd, never by more than the surrogate's prediction plus `AGREEMENT` (-0.005 against -0.035)."""
-    failing, passing = SETUPS["failing 32x32"], SETUPS["passing 32x32"]
+def test_where_the_sphere_condition_fails_the_law_still_holds():
+    """The condition is conservative on the sphere: where it fails, the executed cusp at D/B x16 drifts the
+    surrogate's way, never past its prediction less `AGREEMENT`, and stays inside the slope tolerance (a sphere that
+    drifted as far as predicted, or the other way, fails this). The detector's power is the wrong rule's arm."""
+    failing = SETUPS["failing 32x32"]
     assert not any(failing.condition(path).holds for path in PATHS)
-    sd = null_locations(failing, 0).std(ddof=1)
     for c in X16:
         error = location_error(failing, "rule", c, 0)
-        assert error < location_error(passing, "rule", c, 0) - THRESHOLD * sd
-        assert abs(error) <= abs(predicted_error(failing, c)) + AGREEMENT
+        assert predicted_error(failing, c) - AGREEMENT <= error < 0 and abs(error) <= SLOPE_TOLERANCE

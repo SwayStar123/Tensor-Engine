@@ -46,6 +46,7 @@ from experiments.muon_batch_duration import z_scores
 from tensor_engine import Mono, derive_for
 from tensor_engine.calculus import Chain, Optimizer, Orthogonal
 from tensor_engine.linear_lag import optimum
+from tensor_engine.response_correction import declared_filter
 from tensor_engine.run_dominance import rule_condition
 from tensor_engine.sde import Exposure, TrainingScale
 from tensor_engine.torch_optim import EngineOptimizer
@@ -115,6 +116,11 @@ class Setup:
         r = derive_for(GRAPH, self.optimizer).params["W_out"]
         return self.optimizer.rule_data_for(r.param, r.geometry)
 
+    @functools.cached_property
+    def filter(self):
+        """The executed parameter's declared momentum filter at `BETAS`, what the surrogate runs."""
+        return declared_filter(self.data, BETAS)
+
     def condition(self, path: str):
         """`run_dominance.rule_condition` on the executed parameter's rule data over ``path``'s box."""
         return rule_condition(self.data, self.training(path), BETAS, Exposure())
@@ -134,7 +140,7 @@ class Setup:
         """The base lr's multiplier, one octave under the surrogate's optimal move eta* (`linear_lag.optimum`,
         units sigma / (h sqrt(B)), per-sample sigma 1) mapped through the shipped step's RMS move at the mean."""
         y0 = self.quad.ratio * math.sqrt(BASE.batch)
-        eta = optimum(FILTER, y0, BASE.steps, rms=True)
+        eta = optimum(self.filter, y0, BASE.steps, rms=True)
         h = float(self.quad.curvature(1.0).flatten()[0])
         return eta - 1 - math.log2(h * math.sqrt(BASE.batch) * self.step_rms())
 
@@ -235,7 +241,7 @@ def predicted_error(setup: Setup, condition: Condition) -> float:
     quad = setup.quad
     points = [(quad.ratio * quad.curvature_scaling.value({"tokens": c.tokens / BASE.tokens}) * math.sqrt(c.batch), c)
               for c in (BASE, condition)]
-    update = [optimum(FILTER, y0, c.steps, rms=True) - math.log2(y0) for y0, c in points]
+    update = [optimum(setup.filter, y0, c.steps, rms=True) - math.log2(y0) for y0, c in points]
     scale = math.log2(ratios(condition, BASE)["batch"] / ratios(condition, BASE)["tokens"])
     return (update[1] - update[0]) / scale - 1
 

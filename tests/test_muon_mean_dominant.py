@@ -82,7 +82,8 @@ def test_the_condition_is_unchecked_without_what_it_reads():
                    dataclasses.replace(training, displacement=Mono.of(tokens="-1/2"))):
         assert run_dominance(FILTER, unread, Exposure()).holds is None
     sphere = dataclasses.replace(transform_rule_data(Orthogonal(momentum=0.95)), manifold=Manifold())
-    assert rule_condition(sphere, training, None, Exposure()).holds is None
+    refused = rule_condition(sphere, training, None, Exposure())
+    assert refused.holds is None and "start_angle" in refused.reading
 
 
 def _calibrated(setup, seed_set):
