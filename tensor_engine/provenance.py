@@ -1773,10 +1773,14 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                 if not axes:
                     continue
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
-            paths = set().union(*(_term_paths(graph, op, k, linked) for k in growing))
+            over = tuple(op.output.dims[k].name for k in axes)
+            try:
+                paths = set().union(*(_term_paths(graph, op, k, linked) for k in growing))
+            except DerivationError as e:    # what reads the copies apart is not derived: read coherent, a bound
+                out.append(CopySum(op.output.name, over, False, bound=f"{op.kind} {op.output.name}: {e}"))
+                continue
             if not paths:
                 continue                # no live path: an identically zero sum
-            over = tuple(op.output.dims[k].name for k in axes)
             if all(not p for p, _ in paths):
                 out.append(CopySum(op.output.name, over, True))
                 continue
