@@ -7,7 +7,7 @@ import pytest
 
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE, mono_max, mono_min
-from tensor_engine.fixpoint import Unsolved, bounded, least_fixed_point
+from tensor_engine.fixpoint import Diverges, Jumps, Unsolved, bounded, least_fixed_point
 
 n = Mono.of
 x, y = n(x=1), n(y=1)
@@ -71,20 +71,70 @@ def test_a_hidden_slope_two_branch_does_not_raise_the_least_fixed_point_to_two()
 
 
 @pytest.mark.parametrize("system, why", [
-    ({"x": mono_max([ONE, x + n(width=1)])}, "slope-1 piece of undecided sign"),
     ({"x": n(x=-1, width=1)}, "not monotone"),
-    ({"x": mono_max([n(width=1), x * 2 - n(depth=1)])}, "not decided by the threshold rule: .* an expansive piece"),
     ({"x": n(width=-1)}, "negative on some ray: no floor at 0"),
     ({"x": x / 2 - n(width=1)}, "negative on some ray: no floor at 0"),
-    ({"x": mono_max([ONE, mono_min([x + n(width=1), n(width=2)])])}, "not decided by the threshold rule"),
 ])
 def test_systems_outside_the_class_are_refused_with_their_reason(system, why):
-    """A slope-1 piece with a positive constant (x = max(1, x + n)), a negative variable power, an expansive piece
-    (2x - L) whose down-set (x <= L) misses the floor n on the width ray, maps without their floor at 0 (n^-1 and
-    x/2 - n: not self-maps of x >= 0, so no least fixed point there), and max(0, min(x + w, 2w)) in exponents (w
-    the width's), whose least fixed point 2w (the scale n^2) the threshold rule does not decide (a sound refusal)."""
+    """A negative variable power, and maps without their floor at 0 (n^-1 and x/2 - n: not self-maps of x >= 0, so no
+    least fixed point there)."""
     with pytest.raises(Unsolved, match=why):
         least_fixed_point(system)
+
+
+def test_a_capped_slope_one_piece_rises_to_its_cap():
+    """max(0, min(x + w, 2w)) in exponents (w the width's): from 0 the slope-1 piece climbs to the cap 2w on every ray
+    with w > 0, and at w = 0 both are 0. The threshold rule alone refused it."""
+    system = {"x": mono_max([ONE, mono_min([x + n(width=1), n(width=2)])])}
+    solved = least_fixed_point(system)
+    assert solved == {"x": n(width=2)}
+    _matches_kleene(system_spec(system), solved, 10)
+
+
+@pytest.mark.parametrize("system", [
+    {"x": mono_max([ONE, x + n(width=1)])},                         # x + w climbs without bound where w > 0
+    {"x": mono_max([n(width=1), x * 2 - n(depth=1)])},              # 2x - L <= x needs x <= L, below the floor w
+])
+def test_a_variable_with_no_pre_fixed_point_on_a_cell_diverges(system):
+    """Derived divergence: on the witness ray the exact Kleene iterates from 0 grow without bound."""
+    with pytest.raises(Diverges) as found:
+        least_fixed_point(system)
+    assert _grows_unboundedly(system_spec(system), found.value.ray)
+
+
+def test_a_variable_diverging_with_its_parameter_at_zero_diverges_at_every_value():
+    """x = max(1, x + n, y), y = max(1, x): x's equation, y a parameter, has no pre-fixed point where n > 1 even at
+    y = 0, and the map rises with y: derived divergence; y's own jump-or-not is never reached."""
+    with pytest.raises(Diverges, match=r"after substituting 0 for y") as found:
+        least_fixed_point({"x": mono_max([ONE, x + n(width=1), y]), "y": mono_max([ONE, x])})
+    assert _grows_unboundedly(system_spec({"x": mono_max([ONE, x + n(width=1), y]), "y": mono_max([ONE, x])}),
+                              found.value.ray)
+
+
+def test_a_jump_with_a_parameter_at_zero_derives_nothing():
+    """x's equation jumps with y at 0, but y = max(n, L) > 0 lifts it: not a derived jump. x waits for y's elimination
+    (Bekić's lemma holds in any order), so either order gives x = n^2."""
+    w, depth, y = n(width=1), n(depth=1), n(y=1)
+    sx = mono_max([ONE, mono_min([x + w - depth + y * 2, w * 2]), x + y - w - depth])
+    sy = mono_max([w, depth])
+    for system in ({"y": sy, "x": sx}, {"x": sx, "y": sy}):
+        assert least_fixed_point(system) == {"y": sy, "x": n(width=2)}
+
+
+def test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps():
+    """max(0, min(x + w - L, 2w)): the cap 2w where w > L, 0 where w <= L, so 2w at a ray with w > L and 0 on the face
+    w = L, where 2w > 0: derived, not refused; each value is the exact Kleene limit on its witness ray."""
+    system = {"x": mono_max([ONE, mono_min([x + n(width=1) - n(depth=1), n(width=2)])])}
+    with pytest.raises(Jumps) as found:
+        least_fixed_point(system)
+    (inside, face), (high, low) = found.value.rays, found.value.values
+    assert (high, low) == (n(width=2), ONE) and face["width"] == face["depth"] and inside["width"] > inside["depth"]
+    for ray, value in ((inside, high), (face, low)):
+        iterate = {"x": Fraction(0)}
+        for _ in range(100):
+            iterate = _applied(system_spec(system), ray, iterate)
+        assert iterate["x"] == value.at(ray)
+    assert high.at(face) != low.at(face)
 
 
 def _random_system(rng: random.Random, steep: bool) -> dict[str, list[list[tuple[dict, dict]]]]:
@@ -115,16 +165,34 @@ def _scale(groups):
     return mono_max([mono_min([mono(*m) for m in g]) for g in groups])
 
 
+def _grows_unboundedly(system, ray) -> bool:
+    """Whether the exact Kleene iterates from 0 on ``ray`` gain at least as much over steps 1000-2000 as over 500-1000
+    (and something): no fixed point or geometric approach to one does after its transient."""
+    iterate, seen = dict.fromkeys(system, Fraction(0)), {}
+    for step in range(1, 2001):
+        iterate = _applied(system, ray, iterate)
+        seen[step] = max(iterate.values())
+    return seen[2000] - seen[1000] >= seen[1000] - seen[500] > 0
+
+
+def system_spec(system):
+    """``system`` (variable -> scale over axes and variables) in `_random_system`'s spec form."""
+    names = set(system)
+    return {v: [[({a: p for a, p in m.powers if a not in names}, {a: p for a, p in m.powers if a in names})
+                 for m in g] for g in (scale.groups if hasattr(scale, "groups") else ((scale,),))]
+            for v, scale in system.items()}
+
+
 def _applied(system, ray, values):
-    """The system's map at ``values`` on ``ray``, evaluated exactly from its spec."""
-    return {v: max(min(sum(p * ray[a] for a, p in axes.items()) + sum(p * values[w] for w, p in slopes.items())
+    """The system's map at ``values`` on ``ray`` (an axis it omits at 0), evaluated exactly from its spec."""
+    return {v: max(min(sum(p * ray.get(a, 0) for a, p in axes.items()) + sum(p * values[w] for w, p in slopes.items())
                        for axes, slopes in g) for g in groups) for v, groups in system.items()}
 
 
-def _matches_kleene(system, solved, steps: int) -> None:
+def _matches_kleene(system, solved, steps: int, rays=RAYS) -> None:
     """On each ray: the solution is an exact fixed point and bounds the exact Kleene iterates from 0, which reach
     within 2^-40 of it."""
-    for ray in RAYS:
+    for ray in rays:
         star = {v: solved[v].at(ray) for v in system}
         assert _applied(system, ray, star) == star
         iterate = dict.fromkeys(system, Fraction(0))
@@ -141,27 +209,51 @@ def test_random_contractions_match_a_long_exact_kleene_iteration(seed):
     _matches_kleene(system, least_fixed_point({v: _scale(groups) for v, groups in system.items()}), 200)
 
 
-def test_random_steep_systems_are_solved_at_the_kleene_limit_or_refused():
-    """Slope-1 and expansive pieces too: each system is refused (`Unsolved`) or its solution is the Kleene limit
-    (a slope-1 piece settles in finitely many steps; the contracting parts converge geometrically)."""
-    solved = 0
+FACES = [{"width": Fraction(1), "depth": Fraction(1)}, {"width": Fraction(2), "depth": Fraction(1)},
+         {"width": Fraction(1), "depth": Fraction(2)}, {"width": Fraction(3), "depth": Fraction(1)}]
+
+
+def test_random_steep_systems_are_solved_or_derived_divergent_or_jumping():
+    """Slope-1 and expansive pieces too: each system with one variable is solved (the Kleene limit on rays along each
+    axis and between them), or derived to diverge (Kleene grows without bound on its witness ray) or to jump (each value
+    the Kleene limit on its witness ray, the two different on the face); several variables can be refused where a
+    parameter's cell decides nothing. Each outcome occurs."""
+    outcomes = set()
     for seed in range(200):
         system = _random_system(random.Random(seed), steep=True)
+        scales = {v: _scale(groups) for v, groups in system.items()}
         try:
-            found = least_fixed_point({v: _scale(groups) for v, groups in system.items()})
+            found = least_fixed_point(scales)
         except Unsolved:
+            assert len(system) > 1
+            outcomes.add("unsolved")
             continue
-        _matches_kleene(system, found, 300)
-        solved += 1
-    assert 0 < solved < 200     # both outcomes occur: the steep pieces are exercised either way
+        except Diverges as error:
+            assert _grows_unboundedly(system, error.ray)
+            outcomes.add("diverges")
+            continue
+        except Jumps as error:
+            if len(system) == 1:
+                (v,) = system
+                for ray, value in zip(error.rays, error.values):
+                    iterate = {v: Fraction(0)}
+                    for _ in range(300):
+                        iterate = _applied(system, ray, iterate)
+                    assert 0 <= value.at(ray) - iterate[v] < Fraction(1, 2 ** 40)
+                assert error.values[0].at(error.rays[1]) != error.values[1].at(error.rays[1])
+            outcomes.add("jumps")
+            continue
+        _matches_kleene(system, found, 300, RAYS + FACES)
+        outcomes.add("solved")
+    assert {"solved", "diverges", "jumps"} <= outcomes
 
 
 def test_a_jumping_least_fixed_point_is_bounded_by_its_threshold_inside_bounded():
     """x = max(0, min(x + w - d, w)) in exponents (w, d the width's and the depth's): the least fixed point is w where
-    w > d and 0 where w <= d, a jump no envelope is. Refused exactly; inside `bounded`, the threshold w: exact on the
+    w > d and 0 where w <= d, a jump no envelope is. Derived a jump; inside `bounded`, the threshold w: exact on the
     width ray, a pre-fixed point above 0 on the depth-heavy ray (w + w - d <= w there), and the group reported."""
     system = {"x": mono_max([ONE, mono_min([x + n(width=1, depth=-1), n(width=1)])])}
-    with pytest.raises(Unsolved, match="slope-1 piece of undecided sign"):
+    with pytest.raises(Jumps):
         least_fixed_point(system)
     with bounded() as raised:
         assert least_fixed_point(system) == {"x": n(width=1)}
@@ -169,21 +261,21 @@ def test_a_jumping_least_fixed_point_is_bounded_by_its_threshold_inside_bounded(
 
 
 def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_where_decided():
-    """The steep random systems: inside `bounded` a system the exact rule solves gets the same solution and reports
-    nothing; one it refuses gets, where a threshold exists, a pre-fixed point (its map at the solution is at most the
-    solution on every ray) above the Kleene iterates, or is refused as before."""
+    """The steep random systems: inside `bounded` a system the exact rules solve gets the same solution and reports
+    nothing; one they do not gets, where a threshold exists, a pre-fixed point (its map at the solution is at most the
+    solution on every ray) above the Kleene iterates, or is not solved either."""
     exact = bound = 0
     for seed in range(200):
         system = _random_system(random.Random(seed), steep=True)
         scales = {v: _scale(groups) for v, groups in system.items()}
         try:
             solved = least_fixed_point(scales)
-        except Unsolved:
+        except (Unsolved, Diverges, Jumps):
             solved = None
         with bounded() as raised:
             try:
                 found = least_fixed_point(scales)
-            except Unsolved:
+            except (Unsolved, Diverges, Jumps):
                 assert solved is None
                 continue
         if solved is not None:

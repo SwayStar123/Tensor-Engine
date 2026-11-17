@@ -8,7 +8,7 @@ from fractions import Fraction
 from math import gcd, lcm
 
 from .exponents import ZERO, Mono, is_envelope, is_mono
-from .lp import TOL, Polyhedron, exact_dual, infeasibility_witness, rational_point
+from .lp import TOL, Polyhedron, exact_dual, infeasibility_witness, rational_point, vertex
 from .parametric import (Affine, Bound, ParameterRegion, ParametricBranch, ParametricFamily,
                          ParametricPin, ParametricRow)
 
@@ -202,6 +202,8 @@ def _strict_feasible_uncached(inequalities: Sequence[tuple[tuple[Fraction, ...],
     point = rational_point(rows, {}, result.x)
     dual = exact_dual(rows, (), {margin: Fraction(1)}, result.dual[:len(rows)])
     bound = sum(value * rows[row][1] for row, value in dual.items())
+    if point[margin] <= 0 < bound:      # a margin below the rounding's resolution: the exact vertex has it
+        point = vertex(rows, {}, result.x)
     if point[margin] > 0:
         return True
     if bound > 0:
