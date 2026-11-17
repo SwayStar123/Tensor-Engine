@@ -327,15 +327,33 @@ def test_unmasked_attention_averages_every_key():
     assert unmasked < causal
 
 
-def model(preset: str, unit_constants: bool, init_law: str = "gaussian"):
+def model(preset: str, unit_constants: bool, init_law: str = "gaussian", seed: int = 0):
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     base = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     return GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}),
                       unit=geometry.unit, seq_len=63 if unit_constants else None, init_law=init_law)
+
+
+def test_a_second_attention_reads_the_first_s_structured_covariance():
+    """Layer 1's attention averages values whose position covariance layer 0's causal attention structured: its
+    predicted RMS against the executed one over 16 inits (T = 64), within 4 SE of the measurement. Negative control: the
+    same values read as one (rms, rho) are far outside."""
+    predicted = model("mup", False).predicted_rms(64, with_rho=True)
+    squares = []
+    for seed in range(16):
+        with torch.no_grad():
+            _, rec = model("mup", False, seed=seed)(torch.randint(0, 256, (64, 64)), record=True)
+        squares.append(rec["attn"][1].pow(2).mean().item())
+    measured = math.sqrt(np.mean(squares))
+    se = np.std(squares, ddof=1) / math.sqrt(len(squares)) / (2 * measured)
+    assert abs(predicted["attn"][1][0] - measured) < 4 * se, (predicted["attn"][1][0], measured, se)
+    values = PositionCov.exchangeable(64, *predicted["W_v"][1])
+    one_rho = attend_out(64, 64, predicted["scores"][1][0], values, Visibility("causal")).rms
+    assert abs(one_rho - measured) > 4 * se, (one_rho, measured, se)
 
 
 # Under orthogonal init the Gaussian pre-activation law of these constants is its large-width limit (`init_law`)

@@ -210,10 +210,8 @@ W_v's falls with T; cells within ~1-1.5 SE of the 0.20 RMS budget (two_layer / l
 W_q at 0.83-0.85 dense and under a key bias, pinned) are not resolved at 1,800 seeds; the signal budgets
 (`step_constants_cases.UNVERIFIED_SIGNAL_BUDGET` 0.10, `UNVERIFIED_RMS_BUDGET` 0.20) were set after measuring: there
 is no derived bound on the score-row law's error (`softmax.SCORE_ROWS` states so; todo "Bound SCORE_ROWS's error");
-unequal powers from an upstream attention are read at their mean; plain forward `predict` reads zero positions as
-Gaussian keys and does not centre the score RMS (no per-position energies; position concat weights its parts
-alike), and `Moments` holds one position correlation, so a structured one (an upstream attention's) is read as
-equicorrelated (todo "Position covariance through `predict`");
+plain forward `predict` reads zero positions as Gaussian keys, does not centre the score RMS and reads a row's keys at
+their mean power (the first step refuses unequal key powers; todo "Position covariance: what still refuses");
 `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured first-step gains
 of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp, T = 3, skewed law:
 W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need several draws or a

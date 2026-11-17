@@ -1967,3 +1967,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **`attend_out` exact at unequal row powers (2026-11-17).** For equicorrelated values its correlation is the
   covariance ratio from the exact row moments, not the live rows' mean cosine (block + sink ρ = 0.5: 0.557 → 0.554;
   causal T = 8: 0.487 → 0.455); both xfails pass at 4 SE, over six masks and six value shares, with a negative control.
+- **Predictions carry each tensor's position covariance (2026-11-17).** `position_cov.PositionCov` (a power per
+  position, the cross part in exchangeable groups, capped at 4096 groups) replaces one ρ in every `predict`: attention
+  transports it by the row law, norms by each position's power, activations by Mehler's series (certified tail),
+  shortconv, rope, pool, score bias and position selections exactly. Layer 1 of the T = 64 two-layer model: 0.4163
+  against 0.4164 ± 0.0008 executed (16 inits); unit scaling within 12 %. The first step reads the same covariance.
