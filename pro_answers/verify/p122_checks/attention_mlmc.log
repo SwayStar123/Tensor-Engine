@@ -1,0 +1,44 @@
+population C^J = [[2.397658, 1.290831], [1.290831, 2.026058]], G(x_J) = 0.560164152188
+constants: c0 0.70; L 16.5 H 363 m 8.85 v 31; a_j ['0', '11.7', '204', '3.38e+03']; b_j ['0', '0', '2.53e+04', '7.99e+06']; L_G 0.884 H_G 0.781 (numerical sup); D* 1.15e+07
+PASS (3.5) sqrt(N) ||X_j^N - x_j||_L4 <= a_j, N = 4, j = 1..3: max ratio 8.75e-02
+PASS (3.5) sqrt(N) ||X_j^N - x_j||_L4 <= a_j, N = 64, j = 1..3: max ratio 8.07e-02
+   coarse N =    2: E Delta^2 = 2.392e-04, N^2 E Delta^2 = 9.567e-04, independent-coarse control N E Delta^2 = 2.289e-02; N ||X_F - m||_L2 / b_j max 1.78e-06
+PASS (3.6) N ||X_F - (X_A + X_B)/2||_L2 <= b_j (coarse N = 2, all stages): max ratio 1.78e-06
+PASS (3.7) N^2 E Delta^2 <= D*^2 (coarse N = 2): 9.57e-04 vs 1.33e+14
+   coarse N =    4: E Delta^2 = 6.990e-05, N^2 E Delta^2 = 1.118e-03, independent-coarse control N E Delta^2 = 2.216e-02; N ||X_F - m||_L2 / b_j max 1.87e-06
+   coarse N =    8: E Delta^2 = 1.879e-05, N^2 E Delta^2 = 1.203e-03, independent-coarse control N E Delta^2 = 2.283e-02; N ||X_F - m||_L2 / b_j max 1.93e-06
+   coarse N =   16: E Delta^2 = 4.915e-06, N^2 E Delta^2 = 1.258e-03, independent-coarse control N E Delta^2 = 2.271e-02; N ||X_F - m||_L2 / b_j max 1.94e-06
+   coarse N =   32: E Delta^2 = 1.231e-06, N^2 E Delta^2 = 1.261e-03, independent-coarse control N E Delta^2 = 2.265e-02; N ||X_F - m||_L2 / b_j max 1.95e-06
+PASS (3.6) N ||X_F - (X_A + X_B)/2||_L2 <= b_j (coarse N = 32, all stages): max ratio 1.95e-06
+PASS (3.7) N^2 E Delta^2 <= D*^2 (coarse N = 32): 1.26e-03 vs 1.33e+14
+   coarse N =   64: E Delta^2 = 3.149e-07, N^2 E Delta^2 = 1.290e-03, independent-coarse control N E Delta^2 = 2.331e-02; N ||X_F - m||_L2 / b_j max 1.98e-06
+   coarse N =  128: E Delta^2 = 8.192e-08, N^2 E Delta^2 = 1.342e-03, independent-coarse control N E Delta^2 = 2.252e-02; N ||X_F - m||_L2 / b_j max 2.00e-06
+   coarse N =  256: E Delta^2 = 1.930e-08, N^2 E Delta^2 = 1.265e-03, independent-coarse control N E Delta^2 = 2.312e-02; N ||X_F - m||_L2 / b_j max 2.00e-06
+PASS level second moments decay like N^-2 (4^-k), slope over coarse N = 8..256: slope -1.981
+PASS control: independent coarse paths decay only like N^-1: slope -0.997
+   [145s]
+PASS (3.9) E Z_ML = G(x_J) (600k replicas, exact reference): E Z 0.559930 ± 0.000520 vs 0.560164, z -0.45
+PASS control: the N0 = 2 plug-in alone is biased: bias -0.01771, z -132.1
+PASS (3.10) E Z^2 <= E Delta_0^2/(1-q) + 4 D*^2 / (N0^2 (1-q)(4q-1)): E Z^2 0.4755 vs bound 4.97e+14; measured-D version 0.4758
+PASS (3.10) coefficients 1/(1-q) = 1.546918, 4/((1-q)(4q-1)) = 14.938363: 1.546918, 14.938363
+PASS (3.11) expected work / N0 = (1-q)(1 + sum_k q^k 2^(k+1)) = 2 + 5 sqrt2/4 = 3.76777: 3.767767; sample mean 3.7075 (the work has infinite variance at q = 2^-3/2: sum q^k 4^k diverges)
+   level-0-always, always a correction: Var 0.01218, work/N0 9.828, Var x work 0.2395
+   level-0-always, correction w.p. q: Var 0.01474, work/N0 4.121, Var x work 0.1215
+   single-term (3.9): Var 0.162, Var x work 1.221; R3 Richardson (independent runs): Var x work 0.5871 (biased O(V^-3)); plug-in: Var x work 0.02157 but bias -0.0177 at N0 = 2
+PASS unbiased MLMC (level 0 always, correction w.p. q) beats R3 Richardson per unit work on this toy: 0.1215 vs 0.5871
+   [160s]
+   V =   2: bias -1.785e-02 ± 2.6e-05, V*bias -0.03570 ± 0.00005
+   V =   4: bias -9.361e-03 ± 1.9e-05, V*bias -0.03744 ± 0.00007
+   V =   8: bias -4.802e-03 ± 1.5e-05, V*bias -0.03841 ± 0.00012
+   V =  16: bias -2.437e-03 ± 1.3e-05, V*bias -0.03899 ± 0.00021
+   V =  32: bias -1.247e-03 ± 1.1e-05, V*bias -0.03989 ± 0.00035
+   V =  64: bias -6.090e-04 ± 9.3e-06, V*bias -0.03898 ± 0.00059
+   fit c1/V + c2/V^2 + c3/V^3: c = [-0.03964, 0.00983, -0.00388] ± [0.00021, 0.00154, 0.00236], chi2 3.6 (3 dof)
+PASS (5.6) pure 1/V: a V^-3/2 term fitted alongside is zero: c_3/2 = 0.00423 ± 0.00736
+   V = 4: R3 bias -3.24e-05 ± 5.6e-05 (Y_2V bias -4.80e-03); #291: true 2V error -4.80e-03, bias estimate -4.77e-03, |true - estimate| 3.2e-05 vs its remainder bound |c2| term 1.1e-04
+   V = 8: R3 bias -1.50e-05 ± 4.7e-05 (Y_2V bias -2.44e-03); #291: true 2V error -2.44e-03, bias estimate -2.42e-03, |true - estimate| 1.5e-05 vs its remainder bound |c2| term 2.8e-05
+   V = 16: R3 bias -5.15e-05 ± 4.0e-05 (Y_2V bias -1.25e-03); #291: true 2V error -1.25e-03, bias estimate -1.20e-03, |true - estimate| 5.1e-05 vs its remainder bound |c2| term 2.6e-06
+   V = 32: R3 bias +5.70e-05 ± 3.3e-05 (Y_2V bias -6.09e-04); #291: true 2V error -6.09e-04, bias estimate -6.66e-04, |true - estimate| 5.7e-05 vs its remainder bound |c2| term 1.4e-05
+PASS (5.11) the R3 combination removes the 1/V and 1/V^2 terms (V = 4: |R3 bias| << |Y_2V bias|): see table
+0 FAIL
+[2689s]

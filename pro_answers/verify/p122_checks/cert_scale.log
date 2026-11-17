@@ -1,0 +1,22 @@
+D* = L_G b_J + H_G a_J^2 / 2 with L_G = H_G = 1; N0 for the level term of (3.10) to be <= 1: N0 >= D* sqrt(14.94)
+   tiny M=128 blocks=4 c0=1.0 alpha^2=1/L: per-block Lipschitz 5.32e+03, a_J 5.47e+14, D* 1.52e+29, N0 needed 5.9e+29
+   tiny M=128 blocks=4 c0=1.0 alpha^2=1/L^2: per-block Lipschitz 1.33e+03, a_J 2.14e+12, D* 2.42e+24, N0 needed 9.4e+24
+   tiny M=128 blocks=4 c0=0.1 alpha^2=1/L: per-block Lipschitz 5.32e+04, a_J 5.47e+17, D* 1.52e+35, N0 needed 5.9e+35
+   tiny M=128 blocks=4 c0=0.1 alpha^2=1/L^2: per-block Lipschitz 1.33e+04, a_J 2.14e+15, D* 2.41e+30, N0 needed 9.3e+30
+   demo M=512 blocks=3 c0=1.0 alpha^2=1/L: per-block Lipschitz 1.59e+05, a_J 3.90e+15, D* 7.62e+30, N0 needed 2.9e+31
+   demo M=512 blocks=3 c0=1.0 alpha^2=1/L^2: per-block Lipschitz 5.29e+04, a_J 1.45e+14, D* 1.05e+28, N0 needed 4.0e+28
+   demo M=512 blocks=3 c0=0.1 alpha^2=1/L: per-block Lipschitz 1.59e+06, a_J 3.90e+17, D* 7.62e+34, N0 needed 2.9e+35
+   demo M=512 blocks=3 c0=0.1 alpha^2=1/L^2: per-block Lipschitz 5.29e+05, a_J 1.45e+16, D* 1.05e+32, N0 needed 4.0e+32
+   demo M=512 blocks=12 c0=1.0 alpha^2=1/L: per-block Lipschitz 3.97e+04, a_J 1.49e+55, D* 1.12e+110, N0 needed 4.3e+110
+   demo M=512 blocks=12 c0=1.0 alpha^2=1/L^2: per-block Lipschitz 3.31e+03, a_J 1.68e+42, D* 1.47e+84, N0 needed 5.7e+84
+   demo M=512 blocks=12 c0=0.1 alpha^2=1/L: per-block Lipschitz 3.97e+05, a_J 1.49e+66, D* 1.12e+132, N0 needed 4.3e+132
+   demo M=512 blocks=12 c0=0.1 alpha^2=1/L^2: per-block Lipschitz 3.31e+04, a_J 1.67e+53, D* 1.46e+106, N0 needed 5.6e+106
+measured on the M = 2 toy (attention_mlmc.log): sqrt(N^2 E Delta^2) ~ 3.6e-2 against D* = 1.15e7
+
+§6.2 small-score reach: largest theta with alpha^2 delta_theta sum_j (1 + 2 alpha^2/(v0 + eps))^j <= tol, r = v0 = 1
+   tiny, alpha^2 = 0.25: amplification 2.03; tol 0.01: theta <= 0.0357; tol 0.001: theta <= 0.0113; tol 0.0001: theta <= 0.00357  (the model runs at theta = 1)
+   tiny, alpha^2 = 1: amplification 40; tol 0.01: theta <= 0.00804; tol 0.001: theta <= 0.00254; tol 0.0001: theta <= 0.000804  (the model runs at theta = 1)
+   demo, alpha^2 = 0.0833: amplification 2.68; tol 0.01: theta <= 0.0262; tol 0.001: theta <= 0.00829; tol 0.0001: theta <= 0.00262  (the model runs at theta = 1)
+   demo, alpha^2 = 1: amplification 2.66e+05; tol 0.01: theta <= 8.33e-05; tol 0.001: theta <= 2.63e-05; tol 0.0001: theta <= 8.33e-06  (the model runs at theta = 1)
+   demo, 3 attention blocks, alpha^2 = 0.333: amplification 1.81; tol 0.01: theta <= 0.0319; tol 0.001: theta <= 0.0101; tol 0.0001: theta <= 0.00319  (the model runs at theta = 1)
+   demo, 3 attention blocks, alpha^2 = 1: amplification 13; tol 0.01: theta <= 0.0119; tol 0.001: theta <= 0.00376; tol 0.0001: theta <= 0.00119  (the model runs at theta = 1)

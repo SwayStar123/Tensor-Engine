@@ -1,0 +1,11 @@
+PASS (8.1) n = 1: E sign(X + Y/sqrt n) sign(X - Y/sqrt n) = 1 - (4/pi) atan(n^-1/2); (8.2) |rho_n| <= 4/(3 pi n^3/2): MC -0.00015 vs 0.00000 (z -0.7); sqrt(n)(1 - E) = 1.0000 -> 4/pi = 1.2732; rho_n 2.73e-01
+PASS (8.1) n = 4: E sign(X + Y/sqrt n) sign(X - Y/sqrt n) = 1 - (4/pi) atan(n^-1/2); (8.2) |rho_n| <= 4/(3 pi n^3/2): MC 0.40967 vs 0.40967 (z 0.0); sqrt(n)(1 - E) = 1.1807 -> 4/pi = 1.2732; rho_n 4.63e-02
+PASS (8.1) n = 16: E sign(X + Y/sqrt n) sign(X - Y/sqrt n) = 1 - (4/pi) atan(n^-1/2); (8.2) |rho_n| <= 4/(3 pi n^3/2): MC 0.68806 vs 0.68808 (z -0.1); sqrt(n)(1 - E) = 1.2477 -> 4/pi = 1.2732; rho_n 6.39e-03
+PASS (8.1) n = 100: E sign(X + Y/sqrt n) sign(X - Y/sqrt n) = 1 - (4/pi) atan(n^-1/2); (8.2) |rho_n| <= 4/(3 pi n^3/2): MC 0.87300 vs 0.87310 (z -0.9); sqrt(n)(1 - E) = 1.2690 -> 4/pi = 1.2732; rho_n 4.22e-04
+PASS (8.1) n = 10000: E sign(X + Y/sqrt n) sign(X - Y/sqrt n) = 1 - (4/pi) atan(n^-1/2); (8.2) |rho_n| <= 4/(3 pi n^3/2): MC 0.98728 vs 0.98727 (z 0.4); sqrt(n)(1 - E) = 1.2732 -> 4/pi = 1.2732; rho_n 4.24e-07
+   n, n x (density-averaged change), sqrt(n) x (atom change): 1e+02: -1.7854, -1.2690; 1e+03: -1.9432, -1.2728; 1e+04: -1.9949, -1.2732; 1e+05: -2.0114, -1.2732; 1e+06: -2.0177, -1.2732
+PASS refinement: with a bounded density of the limiting correlation near 1 the change is O(1/n) (n x change converges): -2.0114 -> -2.0177
+PASS control: an atom at rho = 1 gives the n^-1/2 term (sqrt(n) x change -> -4/pi): -1.2732
+PASS (8.5) e = 0.1: psi_e''' = 6e/(e+|g|)^4 - (4/e^2) delta(g) as a distribution (Gaussian test): -0.64986054 vs -0.64986054; without the delta 158.9271
+PASS (8.5) e = 1.0: psi_e''' = 6e/(e+|g|)^4 - (4/e^2) delta(g) as a distribution (Gaussian test): -0.22974108 vs -0.22974108; without the delta 1.3660
+0 FAIL

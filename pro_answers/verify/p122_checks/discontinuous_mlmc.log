@@ -1,0 +1,15 @@
+   smooth  f = a tanh(x+Z) + b x: N^2 E Delta^2 = ['3.466e-01', '4.550e-01', '5.071e-01', '5.056e-01', '5.429e-01'], slope -1.975
+   kink    f = a (x+Z)_+ + b x: N^2 E Delta^2 = ['1.459e+00', '1.856e+00', '2.394e+00', '2.638e+00', '2.603e+00'], slope -1.970
+   jump    f = a 1{x+Z>0} + b x: N^2 E Delta^2 = ['1.371e-01', '2.309e-01', '4.298e-01', '8.234e-01', '1.577e+00'], slope -1.531
+PASS (a) smooth sample map: E Delta^2 ~ N^-2: -1.975
+PASS (b) Lipschitz kink (forward clamp type): still N^-2, as (3.4) predicts: -1.970
+PASS (c) jump (clamp-Jacobian type): N^-3/2, not the per-sample h^1 of the answer's §4.2: -1.531
+PASS (c) jump map: randomised antithetic MLMC is unbiased (exact reference): E Z 0.79287 ± 0.00041 vs 0.79291, z -0.09; Var Z 0.512; E work/N0 6.30 (theory 6.71)
+PASS control: the N0 = 4 plug-in is biased: z -337.4
+   clamp chain, smooth: N^2 E Delta^2 = ['5.312e-05', '5.464e-05', '5.317e-05', '5.504e-05', '5.525e-05'], slope -1.986
+PASS clamp chain (smooth sample map): E Delta^2 ~ N^-2: slope -1.986
+   clamp chain, forward: N^2 E Delta^2 = ['1.854e-04', '1.890e-04', '1.977e-04', '1.870e-04', '1.908e-04'], slope -2.013
+PASS clamp chain (forward sample map): E Delta^2 ~ N^-2: slope -2.013
+   clamp chain, jacobian: N^2 E Delta^2 = ['3.450e-04', '6.079e-04', '1.124e-03', '2.277e-03', '4.606e-03'], slope -1.491
+PASS clamp chain (jacobian sample map): E Delta^2 ~ N^-1.5: slope -1.491
+0 FAIL

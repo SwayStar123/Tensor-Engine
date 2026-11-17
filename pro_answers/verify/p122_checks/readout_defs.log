@@ -1,0 +1,69 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+PASS (a) reduction to (z, A) = Net.measure b and nc at n = 64, 3 seeds: max rel err 2.3e-14
+PASS (a) control: dropping the final-norm projection breaks the identity: rel err 2.5e-01
+PASS (a) cross-Gram <z_i, J_a> = n^-3/2 (J_phi_a phi_i)_al o_a,be (MC over R): emp -3.3612e-04 ± 8.2e-06, formula -3.2658e-04
+PASS (a) control: cross-Gram without the norm Jacobian's projection: no-projection -7.0964e-04, |diff|/se 45.5
+population tape (1e6 heads): b(k) = 1.4161e-05  [p118 th16: 1.4161e-05]
+closed-form 1/n coefficients c = n (E_R b - b(k)) / b(k)  (± from head-law MC, jackknife):
+   (i)  R Wishart, frozen r0/H0                      3.000 ± 0.000
+   (ii) final-norm projection                       -3.142 ± 0.002
+   (iii) realised r(f), H(f)  [= answer's (8.2)]    23.772 ± 0.043
+   (iv) network curvature r.W                      -13.807 ± 0.019
+   c_ro total                                        9.823 ± 0.044
+answer's (8.2) evaluated literally (MC): terms v1H0v1, 2v0H0v2, 2v0H1v1, v0H2v0 = [24.083, -0.002, 0.004, -0.313] ± [0.036, 0.001, 0.003, 0.0]  -> b_ro/b0 = 23.772
+PASS (8.2) literal MC = closed form (iii): z 0.0
+PASS (8.2) 2 v0'H0 v2 and 2 v0'H1 v1 vanish (MC, |z| < 4): z -2.0, 1.4
+
+(b) exact finite-n simulation at the population tape, n (E_R b - b(k))/b(k):
+   total   n=[256, 1024, 4096, 16384]: [9.23, 9.63, 9.79, 9.77] ± [0.05, 0.05, 0.05, 0.05]  -> n=inf 9.793 ± 0.031  (chi2 0.7, 2 dof)
+   nc      n=[256, 1024, 4096, 16384]: [-14.42, -13.98, -13.86, -13.85] ± [0.06, 0.06, 0.06, 0.06]  -> n=inf -13.833 ± 0.037  (chi2 0.1, 2 dof)
+   ggn     n=[256, 1024, 4096, 16384]: [23.65, 23.61, 23.64, 23.63] ± [0.04, 0.03, 0.03, 0.03]  -> n=inf 23.626 ± 0.023  (chi2 0.6, 2 dof)
+   iii     n=[256, 1024, 4096, 16384]: [23.63, 23.77, 23.8, 23.79] ± [0.04, 0.04, 0.04, 0.04]  -> n=inf 23.807 ± 0.023  (chi2 0.2, 2 dof)
+   frozen  n=[256, 1024, 4096, 16384]: [0.06, -0.09, -0.13, -0.14] ± [0.01, 0.01, 0.01, 0.01]  -> n=inf -0.144 ± 0.004  (chi2 0.4, 2 dof)
+   P122 (6): c_ro under b_loss = 9.823 (= 3.00 - 3.14 + 23.77 - 13.81); under b_GGN = 23.630 (= 3.00 - 3.14 + 23.77)
+PASS (b) total: closed form = exact simulation extrapolated: sim 9.793 ± 0.031, formula 9.823, z -1.0
+PASS (b) nc: closed form = exact simulation extrapolated: sim -13.833 ± 0.037, formula -13.807, z -0.7
+PASS (b) ggn: closed form = exact simulation extrapolated: sim 23.626 ± 0.023, formula 23.630, z -0.2
+PASS (b) iii: closed form = exact simulation extrapolated: sim 23.807 ± 0.023, formula 23.772, z 1.5
+PASS (b) frozen: closed form = exact simulation extrapolated: sim -0.144 ± 0.004, formula -0.142, z -0.5
+PASS (b) control: (iii) without H2's -p1 p1^T term: wrong 24.085 vs sim 23.807
+PASS (b) control: (iv) without the delta_1 (r0.z_t) pairing: wrong -5.106 vs sim -13.833
+PASS (b) control: projection with the wrong sign: wrong 6.142 vs sim -0.144
+PASS (b) components add up to the total at order 1/n (sim): sum 9.831 vs total 9.793
+PASS P122 (6): network curvature at frozen residuals r0 has zero mean (n = 256): the limit b is the same under both: n E[r0' fddot]/b0 = 0.178 ± 0.217 vs realised -13.81
+PASS P122 (6): network curvature at frozen residuals r0 has zero mean (n = 4096): the limit b is the same under both: n E[r0' fddot]/b0 = 0.857 ± 0.863 vs realised -13.81
+   p114 measured n(b_exec/b_lim - 1) = 110.0 ± 12.6 (Net.measure b = GGN + NC); kernel 102.85 + c_ro(b_loss) = 112.67
+   p114 measured n(b_exec/b_lim - 1) = 110.0 ± 12.6 (Net.measure b = GGN + NC); kernel 102.85 + c_ro(b_GGN) = 126.48
+   exact E_R at the population tape, finite n: c(128) = 8.76, c(256) = 9.27
+   [202s]
+
+(c) executed nets: readout residual n (E_R b_exec - b(k_s)) / b(mean k); R -> -R pairs + Wishart control variate
+   n=128 tapes=2048: emp.py estimator 13.5 ± 3.7;  variance-reduced 6.24 ± 1.01;  closed form at the executed tapes 8.23 ± 0.25
+            GGN only (no r.W): variance-reduced 25.09 ± 0.63;  closed form 25.47 ± 0.18
+PASS (c) n=128 b = GGN + r.W: measured readout residual = closed form at the same tapes (paired, |z| < 4): diff -1.99 ± 0.99, z -2.0
+PASS (c) n=128 GGN only: measured readout residual = closed form at the same tapes (paired, |z| < 4): diff -0.38 ± 0.61, z -0.6
+PASS (c) n=128: measured = exact finite-n E_R at the population tape (|z| < 4): z -2.5
+   n=256 tapes=1024: emp.py estimator 7.1 ± 5.9;  variance-reduced 8.07 ± 1.13;  closed form at the executed tapes 9.14 ± 0.23
+            GGN only (no r.W): variance-reduced 23.29 ± 0.72;  closed form 24.67 ± 0.18
+PASS (c) n=256 b = GGN + r.W: measured readout residual = closed form at the same tapes (paired, |z| < 4): diff -1.07 ± 1.11, z -1.0
+PASS (c) n=256 GGN only: measured readout residual = closed form at the same tapes (paired, |z| < 4): diff -1.38 ± 0.70, z -2.0
+   n=512 tapes=512: emp.py estimator 23.4 ± 10.5;  variance-reduced 8.64 ± 1.40;  closed form at the executed tapes 9.43 ± 0.22
+            GGN only (no r.W): variance-reduced 24.61 ± 1.01;  closed form 24.05 ± 0.16
+PASS (c) n=512 b = GGN + r.W: measured readout residual = closed form at the same tapes (paired, |z| < 4): diff -0.79 ± 1.39, z -0.6
+PASS (c) n=512 GGN only: measured readout residual = closed form at the same tapes (paired, |z| < 4): diff 0.56 ± 0.98, z 0.6
+   [1257s]
+PASS §8.1 p1, p2, H1, H2 = finite differences of softmax(tz), K = 5: max err 4.6e-08
+PASS §8.1 control: p2 without the -m2 1 term: err 4.27e-02
+PASS §8.1 control: H2 without -p1 p1^T: err 5.41e-02
+PASS §8.2 example J = z_T, y = 0: b0 = 3/16 and b_ro = +12/64 (quadrature, t -> 0): b0 0.1875000000, b_ro 0.1874997 (x64 = 11.99998)
+PASS §8.2 example J = z_T, y = 1: b0 = 3/16 and b_ro = +12/64 (quadrature, t -> 0): b0 0.1875000000, b_ro 0.1874997 (x64 = 11.99998)
+PASS §8.2 example J = z_H, y = 0: b0 = 3/16 and b_ro = -12/64 (quadrature, t -> 0): b0 0.1875000000, b_ro -0.1874999 (x64 = -11.99999)
+PASS §8.2 example J = z_H, y = 1: b0 = 3/16 and b_ro = -12/64 (quadrature, t -> 0): b0 0.1875000000, b_ro -0.1874999 (x64 = -11.99999)
+PASS §8.2 control: dropping the sigma' expansion (+15/64 for J = z_T): b_ro 0.18750
+PASS §8.1 odd psi => no t (n^-1/2) term in a, b; psi = SGD, J = z_T: t-coefficients a 0.00e+00, b 6.94e-16 (scale 2.50e-01)
+PASS §8.1 odd psi => no t (n^-1/2) term in a, b; psi = tanh, J = z_T: t-coefficients a 6.94e-16, b -3.47e-16 (scale 2.07e-01)
+PASS §8.1 odd psi => no t (n^-1/2) term in a, b; psi = damped Adam e=0.3, J = z_T: t-coefficients a -3.87e-10, b 1.20e-12 (scale 2.52e-01)
+PASS §8.1 odd psi => no t (n^-1/2) term in a, b; psi = g + g^2/2 (not odd), J = z_T: t-coefficients a 1.87e-01, b 7.03e-01 (scale 2.50e-01)
+[1258s]
+0 FAIL

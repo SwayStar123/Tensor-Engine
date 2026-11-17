@@ -1,0 +1,46 @@
+PASS (2.3) ||A(C)||_F <= a0 = sqrt(M) over C >= c0 I: max ratio 1.0000
+PASS (2.3) ||DA[U]||_F <= a1 (adversarial Nelder-Mead over C, U; 4 settings): sup ratio 0.7683
+PASS (2.3) ||D^2A[U,W]||_F <= a2 (adversarial): sup ratio 0.9149
+note: a1 without its normaliser term is not violated here (sup ratio 0.500): that term is slack
+PASS (2.2) control: a2 with only its C^1/2 term is violated (diagonal U, W): sup ratio 1.122
+note: lambda_min(R(C)) = 1.0e-07 at C = 1e-3 I + 1e4 11^T, yet sup ||D R^1/2[U]|| / a1 = 0.500 (c0 = 1e-3)
+PASS (2.4) d=1 p=2 random: ||BZ||_Lp <= ||B||_F g_p(d): 3.9620 vs 3.9612
+PASS (2.4) d=1 p=2 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 1.9994 vs 2.0000
+PASS (2.4) d=1 p=4 random: ||BZ||_Lp <= ||B||_F g_p(d): 2.7100 vs 2.9774
+PASS (2.4) d=1 p=4 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 2.6321 vs 2.6321
+PASS (2.4) d=1 p=8 random: ||BZ||_Lp <= ||B||_F g_p(d): 7.5839 vs 8.2294
+PASS (2.4) d=1 p=8 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 3.5783 vs 3.5783
+PASS (2.4) d=2 p=2 random: ||BZ||_Lp <= ||B||_F g_p(d): 5.3080 vs 5.3122
+PASS (2.4) d=2 p=2 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 2.8283 vs 2.8284
+PASS (2.4) d=2 p=4 random: ||BZ||_Lp <= ||B||_F g_p(d): 4.7053 vs 4.8898
+PASS (2.4) d=2 p=4 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 3.3664 vs 3.3636
+PASS (2.4) d=2 p=8 random: ||BZ||_Lp <= ||B||_F g_p(d): 6.0008 vs 6.1325
+PASS (2.4) d=2 p=8 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 4.2197 vs 4.2080
+PASS (2.4) d=8 p=2 random: ||BZ||_Lp <= ||B||_F g_p(d): 8.4501 vs 8.4478
+PASS (2.4) d=8 p=2 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 5.6605 vs 5.6569
+PASS (2.4) d=8 p=4 random: ||BZ||_Lp <= ||B||_F g_p(d): 7.3423 vs 7.5888
+PASS (2.4) d=8 p=4 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 5.9838 vs 5.9814
+PASS (2.4) d=8 p=8 random: ||BZ||_Lp <= ||B||_F g_p(d): 10.8293 vs 11.5687
+PASS (2.4) d=8 p=8 rank one: ||BZ||_Lp <= ||B||_F g_p(d) (equality): 6.5564 vs 6.5627
+PASS (2.5) ||D softmax||_op <= 1/2: sup 0.500000 (1/2 attained at p = (1/2, 1/2))
+PASS (2.5) ||D^2 softmax[u,v]|| <= |u||v| (random + adversarial): sup 0.2722
+PASS (2.5) ||P||_op <= sqrt(T) (attained when every query attends to key 0): 2.4495 = sqrt(6)
+PASS (2.7)/(2.8) ||O||_L2 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 6.37e-01
+PASS (2.7)/(2.8) ||DO||_L2 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 5.59e-02
+PASS (2.7)/(2.8) ||D2O||_L2 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 1.54e-03
+PASS (2.7)/(2.8) ||h||_L2 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 3.31e-01
+PASS (2.7)/(2.8) ||Dh||_L2 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 9.60e-03
+PASS (2.7)/(2.8) ||D2h||_L2 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 1.61e-04
+PASS (2.7)/(2.8) ||O||_L4 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 5.76e-01
+PASS (2.7)/(2.8) ||DO||_L4 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 4.22e-02
+PASS (2.7)/(2.8) ||D2O||_L4 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 6.83e-04
+PASS (2.7)/(2.8) ||h||_L4 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 3.03e-01
+PASS (2.7)/(2.8) ||Dh||_L4 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 6.41e-03
+PASS (2.7)/(2.8) ||D2h||_L4 <= its bound (3 settings x 4 C, U, W; MC 1e5): max ratio 5.94e-05
+PASS (2.7) context: sup_Z ||O|| is unbounded (sample max grows with draws), so P119's uniform M0 fails: max ||O||: 4.90 (1e3 draws), 6.36 (1e5)
+PASS (2.9) E_V[OO^T/d | Q,K] = P R(C) P^T (B=2, T=3, d=2): max err 1.12e-03 (se 1.6e-03)
+PASS (2.9) control: P C P^T (unnormalised): err 2.42e+00
+PASS (2.10) |[P R P^T]_ij| <= 1, so ||PRP^T||_F <= M: max entry 0.9998
+PASS §2.3 output RMS: ||D R_eps||_op <= eps^-1/2: max ratio 1.0000
+PASS §2.3 output RMS: ||D^2 R_eps[u,v]|| <= 6/(sqrt(d) eps) |u||v|: max ratio 0.1315
+0 FAIL

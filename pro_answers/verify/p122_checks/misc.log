@@ -1,0 +1,59 @@
+PASS (4.1) s = 0.4: pi(s) = P(chi_d >= c/s), pi'(s) = (c/s^2) f_chi(c/s) > 0: MC 0.18085 vs 0.18124; pi' 2.14536
+PASS (4.11) s = 0.4, j = 1: E rho^j: MC 0.72059 ± 1.6e-04 vs 0.72068
+PASS (4.11) s = 0.4, j = 2: E rho^j: MC 0.56775 ± 2.2e-04 vs 0.56794
+PASS (4.11) s = 0.4, j = 3: E rho^j: MC 0.47521 ± 2.4e-04 vs 0.47549
+PASS (4.1) s = 0.4: interior density p_s(g) of G = 1 - |Q|^2 and its bound A on (0, 1/2]: max hist err 0.011; sup 1.009 <= A 9.766
+PASS (4.1) s = 0.8: pi(s) = P(chi_d >= c/s), pi'(s) = (c/s^2) f_chi(c/s) > 0: MC 0.81570 vs 0.81552; pi' 0.69860
+PASS (4.11) s = 0.8, j = 1: E rho^j: MC 0.95730 ± 8.3e-05 vs 0.95727
+PASS (4.11) s = 0.8, j = 2: E rho^j: MC 0.93017 ± 1.3e-04 vs 0.93011
+PASS (4.11) s = 0.8, j = 3: E rho^j: MC 0.91154 ± 1.6e-04 vs 0.91145
+PASS (4.1) s = 0.8: interior density p_s(g) of G = 1 - |Q|^2 and its bound A on (0, 1/2]: max hist err 0.005; sup 0.279 <= A 0.610
+PASS (4.2) h = 0.01: E Delta^2 / h^3 -> p(0)/6 (x_+), E Delta^2 / h -> p(0)/2 (indicator): 0.066490 vs 0.066490; 0.199468 vs 0.199471
+PASS (4.2) h = 0.001: E Delta^2 / h^3 -> p(0)/6 (x_+), E Delta^2 / h -> p(0)/2 (indicator): 0.066490 vs 0.066490; 0.199471 vs 0.199471
+/usr/local/lib/python3.13/site-packages/scipy/integrate/_quadpack_py.py:1286: IntegrationWarning: The algorithm does not converge.  Roundoff error is detected
+  in the extrapolation table.  It is assumed that the requested tolerance
+  cannot be achieved, and that the returned result (if full_output = 1) is 
+  the best which can be obtained.
+  quad_r = quad(f, low, high, args=args, full_output=self.full_output,
+/usr/local/lib/python3.13/site-packages/scipy/integrate/_quadpack_py.py:1286: IntegrationWarning: The occurrence of roundoff error is detected, which prevents 
+  the requested tolerance from being achieved.  The error may be 
+  underestimated.
+  quad_r = quad(f, low, high, args=args, full_output=self.full_output,
+/usr/local/lib/python3.13/site-packages/scipy/integrate/_quadpack_py.py:1286: IntegrationWarning: The maximum number of subdivisions (50) has been achieved.
+  If increasing the limit yields no improvement it is advised to analyze 
+  the integrand in order to determine the difficulties.  If the position of a 
+  local difficulty can be determined (singularity, discontinuity) one will 
+  probably gain from splitting up the interval and calling the integrator 
+  on the subranges.  Perhaps a special-purpose integrator should be used.
+  quad_r = quad(f, low, high, args=args, full_output=self.full_output,
+PASS (4.2) D mu = E[f S_E] for a discontinuous f (score of the Gaussian density): 0.45408 ± 9.5e-04 vs FD 0.45330
+PASS (4.2) D^2 mu = E[f T_E]: -0.03037 ± 2.8e-03 vs FD -0.03164
+PASS (4.2) control: T_E without its -Z'E^2 Z + tr E^2/2 terms: 1.4507
+PASS (4.3) D = 2: ||S_E||_2^2 = |E|_F^2/2, ||T_E||_2^2 = |E|_F^4/2 + tr E^4 <= 3/2 |E|_F^4: 20.428 vs 20.380; 1737.81 vs 1733.49
+PASS (4.3) D = 5: ||S_E||_2^2 = |E|_F^2/2, ||T_E||_2^2 = |E|_F^4/2 + tr E^4 <= 3/2 |E|_F^4: 26.339 vs 26.319; 2362.50 vs 2356.85
+PASS (6.1) T = 8, d = 8: |Omega_theta - Omega_0|_max <= delta_theta (theta = 0.1, 0.3, 1): th 0.1: 1.29e-04 <= 2.83e-02; th 0.3: 1.15e-03 <= 2.55e-01; th 1.0: 1.20e-02 <= 2.00e+00
+PASS (6.1) T = 8: the change is quadratic in theta (no linear term): diff/theta^2 = 0.0129, 0.0128, 0.0120
+PASS (6.1) T = 32, d = 8: |Omega_theta - Omega_0|_max <= delta_theta (theta = 0.1, 0.3, 1): th 0.1: 1.28e-04 <= 3.87e-02; th 0.3: 1.15e-03 <= 3.48e-01; th 1.0: 1.22e-02 <= 2.00e+00
+PASS (6.1) T = 32: the change is quadratic in theta (no linear term): diff/theta^2 = 0.0128, 0.0128, 0.0122
+PASS (6.1) coefficient 3 (2 log 2T + 2)/8 at T = 32: 3.869162
+PASS (6.1) coefficient 3 (2 log 2T + 2)/8 at T = 256: 5.428743
+PASS (6.3) delta-rule state energy r_t and E|o_t|^2 = E|q|^2 r_t / d (t = 6): MC r 1.7915 vs 1.7934; |o|^2 0.4483 vs 0.4484
+PASS (6.3) control: m4 replaced by m2^2 (non-Gaussian |k| makes them differ): 1.5818
+PASS (7.5) E[(Z_c'AZ_d)(Z_e'BZ_f)] (c=e != d=f, nonsymmetric A, B): 0.00701 vs 0.00562
+PASS (7.6) exact zero-logit curvature B_0 (nonsymmetric cross-Grams): MC 1.942613 ± 5.4e-03 vs 1.943472
+PASS (7.6) control: without the (K-1)/K tr(M M^T) Wishart term: 0.140721
+PASS §7.3 M = m I/n: the Wishart terms' relative contribution is exactly K/n (+3 at K = 3): 3.000000
+PASS (7.8) ||d^j/dt^j softmax(t f)||_1 <= a_j F*^j, a = (2, 6, 26, 150) (j = 1..4; random t, f): max ratios [0.486, 0.124, 0.07, 0.026]
+PASS (7.8) h_j = a_j + sum_i C(j,i) a_i a_(j-i) = (2,6,26,150,1082); Leibniz sum 20808, /24 = 867: h [2, 6, 26, 150, 1082]; sum 20808
+PASS (7.12) third-derivative coefficient sum 792, /6 = 132: 792
+PASS (7.10) gain remainder constant sum_i C(4,i) c_i c_(4-i) / 4! = 154/3: 51.3333
+PASS (7.4) DN and D^2N of RMSNorm_eps: 1.7e-08, 3.7e-08
+   tiny: M 128, sampled-value MAC/head 558,080, value-integrated 1,327,616 (x2.38), 3-path memory 2.250 MiB, x32 72.0 MiB; joint train+held-out M = 256: memory x4 = 9.0 MiB (x32: 0.28 GiB)
+   demo: M 512, sampled-value MAC/head 9,441,280, value-integrated 138,938,368 (x14.72), 3-path memory 84.000 MiB, x32 2688.0 MiB; joint train+held-out M = 1024: memory x4 = 336.0 MiB (x32: 10.50 GiB)
+PASS §9.1 MAC counts 558,080 / 9,441,280 / 1,327,616 / 138,938,368; memory 2.25 / 84 MiB, x32 72 MiB / 2.625 GiB: reproduced
+PASS §9.1 head evaluations 32 x L x 3.767767 N0: 482.274 / 1446.823 / 361.706; setups 1 + 2q = 1.707107: 482.274, 1446.823, 361.706
+   two sequences sharing a BOS: lambda_min(C^l), l = 0..3: ['-5.6e-16', '4.0e-16', '2.0e-15', '4.0e-15']
+PASS (1.1) fails at every depth when two sequences share a prefix (identical rows stay identical): lambda_min 4.0e-15
+   no shared prefix, repeated token: lambda_min(C^l), l = 0..3: ['-2.2e-16', '5.2e-02', '9.1e-02', '1.2e-01']
+PASS (1.1) a repeated token alone: C^0 singular, C^1 positive definite (prefixes differ): -2.2e-16 then 5.17e-02
+0 FAIL

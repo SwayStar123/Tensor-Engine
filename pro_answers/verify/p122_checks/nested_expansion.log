@@ -1,0 +1,42 @@
+[gaussian] u0 = F(x_J) = 1.017964473683, v0 = -1.09457040, w0 = 1.57846393; B2 = 8.868, B3 = 122.7
+   V =   1: exact bias -4.6325e-01; V^2 (E - u0 - v0/V) = +0.631321 (-> w0 +1.578464); V^3 (E - u0 - v0/V - w0/V^2) = -0.94714
+   V =   4: exact bias -2.0312e-01; V^2 (E - u0 - v0/V) = +1.128363 (-> w0 +1.578464); V^3 (E - u0 - v0/V - w0/V^2) = -1.80040
+   V =  16: exact bias -6.2814e-02; V^2 (E - u0 - v0/V) = +1.432838 (-> w0 +1.578464); V^3 (E - u0 - v0/V - w0/V^2) = -2.33001
+   V =  64: exact bias -1.6727e-02; V^2 (E - u0 - v0/V) = +1.539366 (-> w0 +1.578464); V^3 (E - u0 - v0/V - w0/V^2) = -2.50229
+   V = 256: exact bias -4.2517e-03; V^2 (E - u0 - v0/V) = +1.568517 (-> w0 +1.578464); V^3 (E - u0 - v0/V - w0/V^2) = -2.54637
+PASS (5.5) [gaussian] recursion's w0 = lim V^2 (E F(X^V) - u0 - v0/V) (exact quadrature, V = 256): 1.568517 vs 1.578464
+PASS (5.5) [gaussian] recursion's v0 = lim V (E F(X^V) - u0): -1.088443 vs -1.088405
+PASS (5.6) [gaussian] |E F(X^V) - u0 - v0/V| <= B2/V^2 for V = 1..256: B2 = 8.87
+PASS (5.7) [gaussian] |E F(X^V) - u0 - v0/V - w0/V^2| <= B3/V^3 for V = 1..256: B3 = 123
+   V =   2: Y_2V bias -2.031e-01; R2 -8.096e-02 (bound 3.33e+00); R3 -4.552e-02 (bound 7.67e+01); #291 |true - estimate| 4.55e-02 vs |c2| term 1.77e-02
+   V =   8: Y_2V bias -6.281e-02; R2 -9.320e-03 (bound 2.08e-01); R3 -2.595e-03 (bound 1.20e+00); #291 |true - estimate| 2.60e-03 vs |c2| term 3.36e-03
+   V =  32: Y_2V bias -1.673e-02; R2 -7.152e-04 (bound 1.30e-02); R3 -6.592e-05 (bound 1.87e-02); #291 |true - estimate| 6.59e-05 vs |c2| term 3.25e-04
+PASS (5.10) [gaussian] |bias R2| <= 3 B2 / (2 V^2), V = 2..128: max ratio 5.82e-02
+PASS (5.12) [gaussian] |bias R3| <= 5 B3 / V^3, V = 2..128: max ratio 4.01e-03
+   #291 `_particle` stated remainder |r(2V)| <= |c2|/(4V^2): ratio |true 2V error - estimated bias| / |c2| term by V: 2: 2.57, 4: 1.44, 8: 0.77, 16: 0.40, 32: 0.20, 64: 0.10, 128: 0.05  (> 1 = the Stated bound fails)
+PASS (5.11) [gaussian] R3 bias decays like V^-3 (V = 32 -> 64): slope -2.87
+[exponential] u0 = F(x_J) = 1.017964473683, v0 = -1.09457040, w0 = 1.66760272; B2 = 20.66, B3 = 1499
+   V =   1: exact bias -4.6670e-01; V^2 (E - u0 - v0/V) = +0.627873 (-> w0 +1.667603); V^3 (E - u0 - v0/V - w0/V^2) = -1.03973
+   V =   4: exact bias -2.0285e-01; V^2 (E - u0 - v0/V) = +1.132694 (-> w0 +1.667603); V^3 (E - u0 - v0/V - w0/V^2) = -2.13963
+   V =  16: exact bias -6.2631e-02; V^2 (E - u0 - v0/V) = +1.479582 (-> w0 +1.667603); V^3 (E - u0 - v0/V - w0/V^2) = -3.00833
+   V =  64: exact bias -1.6708e-02; V^2 (E - u0 - v0/V) = +1.615204 (-> w0 +1.667603); V^3 (E - u0 - v0/V - w0/V^2) = -3.35351
+   V = 256: exact bias -4.2504e-03; V^2 (E - u0 - v0/V) = +1.654114 (-> w0 +1.667603); V^3 (E - u0 - v0/V - w0/V^2) = -3.45321
+PASS (5.5) [exponential] recursion's w0 = lim V^2 (E F(X^V) - u0 - v0/V) (exact quadrature, V = 256): 1.654114 vs 1.667603
+PASS (5.5) [exponential] recursion's v0 = lim V (E F(X^V) - u0): -1.088109 vs -1.088056
+PASS (5.6) [exponential] |E F(X^V) - u0 - v0/V| <= B2/V^2 for V = 1..256: B2 = 20.7
+PASS (5.7) [exponential] |E F(X^V) - u0 - v0/V - w0/V^2| <= B3/V^3 for V = 1..256: B3 = 1.5e+03
+PASS control [exponential]: w0 without the T3 term misses the V^-2 coefficient: without T3 1.578464, with 1.667603, extrapolated limit 1.667338
+   V =   2: Y_2V bias -2.028e-01; R2 -7.971e-02 (bound 7.75e+00); R3 -4.452e-02 (bound 9.37e+02); #291 |true - estimate| 4.45e-02 vs |c2| term 1.76e-02
+   V =   8: Y_2V bias -6.263e-02; R2 -9.328e-03 (bound 4.84e-01); R3 -2.764e-03 (bound 1.46e+01); #291 |true - estimate| 2.76e-03 vs |c2| term 3.28e-03
+   V =  32: Y_2V bias -1.671e-02; R2 -7.413e-04 (bound 3.03e-02); R3 -8.181e-05 (bound 2.29e-01); #291 |true - estimate| 8.18e-05 vs |c2| term 3.30e-04
+PASS (5.10) [exponential] |bias R2| <= 3 B2 / (2 V^2), V = 2..128: max ratio 2.63e-02
+PASS (5.12) [exponential] |bias R3| <= 5 B3 / V^3, V = 2..128: max ratio 4.34e-04
+   #291 `_particle` stated remainder |r(2V)| <= |c2|/(4V^2): ratio |true 2V error - estimated bias| / |c2| term by V: 2: 2.53, 4: 1.43, 8: 0.84, 16: 0.47, 32: 0.25, 64: 0.13, 128: 0.06  (> 1 = the Stated bound fails)
+PASS (5.11) [exponential] R3 bias decays like V^-3 (V = 32 -> 64): slope -2.82
+PASS (5.11) weights: sum 1, kill 1/V and 1/V^2: ok
+PASS (5.12) constants 5 (= sum |w_i| (V/V_i)^3) and 4 (^2); (5.10) 3/2: 5, 4, 3/2
+PASS (5.13) variance constants 3 and 70/9; work 3V and 3.5V: 7.777778
+PASS (5.1) V = 16: V^3/2 E F(X_2) = sqrt(2/pi); control Sigma = x^2 gives V^2 E F = 1: 0.7974 ± 0.0008 vs 0.7979; control 1.0015
+PASS (5.1) V = 256: V^3/2 E F(X_2) = sqrt(2/pi); control Sigma = x^2 gives V^2 E F = 1: 0.7976 ± 0.0008 vs 0.7979; control 0.9994
+PASS (5.1) V = 4096: V^3/2 E F(X_2) = sqrt(2/pi); control Sigma = x^2 gives V^2 E F = 1: 0.7975 ± 0.0008 vs 0.7979; control 1.0026
+0 FAIL
