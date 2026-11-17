@@ -21,8 +21,8 @@ the reduced and the full tier unless noted):
 * coupled envelopes are returned only if their exact evaluation is clean: b253b86dc #10 (`_at_returned_rules`, reverted
   to always return them): the same test.
 * built shares jumping inside the cone are bounded at a checked pre-fixed point (task 132; per axis from b253b86dc #10
-  until then, `INTERIOR_SWEEPS` unbounded before): `test_replica_issues_...[deepseek_v4-adam]` (the 40-monomial share;
-  not re-run against the bound).
+  until then, the stream's interior-sweep stop unbounded before): `test_replica_issues_...[deepseek_v4-adam]` (the
+  40-monomial share; not re-run against the bound).
 * positive-eps Sinkhorn, eps at the inverse composed depth: 2c05734ed #22 (`_eps_scale`, reverted to width-constant):
   `test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate[deepseek_v4-adam]`.
 * every instance of a loss is a liveness root: b40ff1fcf #33 (reverted to the last instance only):

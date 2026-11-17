@@ -455,18 +455,19 @@ def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
 
 
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
-    """A stream growing by n each sweep has no least fixed point (`solve._least_fixed_point` refuses it): reported."""
+    """A stream growing by n each sweep: the exact solve derives that it has no finite fixed point, the reported reason
+    (not a sweep count)."""
     graph = multi_stream()
 
     def grown(graph, scales, ctx, streams, injected, forward):
         previous = streams.get("stream", {})
         return {}, {}, {"stream": {c: previous[c] + Mono.of(width=1) if c in previous else ONE
                                    for c in (Channel.PROP, Channel.PROP_GROWN)}}
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_propagate", grown)
     ctx = solve._sweep_changes(graph, {}, solve.resolve_assumptions(graph, solve.Assumptions()), {}, None, {})[0]
-    assert any("stream changes did not reach a fixed point" in issue and "last state:" in issue
-               and "no exact least fixed point" in issue for issue in ctx.issues)
+    (reason,) = ctx.unsettled
+    assert reason in ctx.issues and reason.startswith("residual stream changes diverge (derived): ")
+    assert "no finite least solution" in reason and "last iterate:" in reason
 
 
 def test_centered_backward_nonconvergence_is_reported(monkeypatch):

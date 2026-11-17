@@ -1081,12 +1081,17 @@ def _pinned(args):
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
 
+def _refused_solve(*unused):
+    raise solve.Unsolved("the Lean model's sweep is the plain Kleene iteration")
+
+
 def _propagate_calls(args) -> list:
-    """Every call of `solve._propagate` in the evaluation ``args``: (scales, ctx, streams in, its output), but those of
-    a proof's swept step (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean
-    model's capped run."""
+    """Every call of `solve._propagate` in the evaluation ``args``, run as the plain Kleene iteration the Lean model
+    runs (the exact solve refused, `solve.SOLVE_AFTER` at the cap; tests/test_stream_fixed_point.py checks the solve
+    against its limit): (scales, ctx, streams in, its output), but those of a proof's swept step
+    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run."""
     captured = []
-    real = solve._propagate
+    real, solve_after, least = solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
@@ -1094,11 +1099,11 @@ def _propagate_calls(args) -> list:
             captured.append((scales, ctx, dict(streams), out))
         return out
 
-    solve._propagate = spy
+    solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point = spy, solve.MAX_STREAM_ITERATIONS, _refused_solve
     try:
         solve._evaluated(*args, unsettled=True)
     finally:
-        solve._propagate = real
+        solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point = real, solve_after, least
     return captured
 
 
@@ -1496,7 +1501,7 @@ def _builtin(queries: dict, name: str, args) -> None:
 def _slow_stream_args():
     """40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
     at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
-    solve stops at its cap there and the Lean model's componentwise values are checked as a bound."""
+    the plain sweeps stop at their cap there and the Lean model's componentwise values are checked as a bound."""
     slow = (*M.slow_stream(-5), Assumptions(), None)
     _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
     cap = solve.MAX_STREAM_ITERATIONS
@@ -3843,19 +3848,12 @@ def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
 
 @requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
-    """The sweep comparison sees a change of evaluate's loop: one sweep only, the exact least fixed point refused (the
-    stream not yet at its fixed point), while the query keeps the real cap. The cap alone changes nothing: past it
-    `_sweep_changes` solves the same fixed point exactly (`_least_fixed_point`)."""
+    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
+    while the query keeps the real cap."""
     args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
     cap = solve.MAX_STREAM_ITERATIONS
     q, real = _sweep_query(args)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    assert _sweep_query(args) == (q.replace(f" cap={cap} ", " cap=1 "), real)
-
-    def refused(*unused):
-        raise solve.Unsolved("the loop change under test")
-
-    monkeypatch.setattr(solve, "_least_fixed_point", refused)
     capped, expected = _sweep_query(args)
     assert expected != real
     assert capped == q.replace(f" cap={cap} ", " cap=1 ") != q
