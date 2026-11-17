@@ -9,9 +9,9 @@ Replacing the seeded draw (todo O17(b)), each equivalent was checked against the
 Gaussian draws of the law (tests/test_equivalents.py: K from 4 to 256 at 16-128 rows and columns, correlated uses up
 to rho = 0.95 within and across sequences, probe spectra, lookups, squares with K >= 4n). Muon and the polar factor:
 within 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff (a component all uses share carries its weight's
-chi-square fluctuation: +3% at 64 x 64, +5% at 32 x 32 with K_eff ~ 1; 360 strong-correlation laws). Row and column
-steps: exact. Adafactor and Sinkhorn: mean field, flat laws within 1 / rows + 1 / cols (gain one-sided +3-4%), far off
-for probe spectra and skewed lookups; Haar frames under probe spectra under-state (-5% to -17%). The Stein ratio's
+chi-square fluctuation: +3% at 64 x 64, +5% at 32 x 32 with K_eff ~ 1; of 113 laws at rho >= 0.8, none outside it, 3
+outside the rate without that term). Row and column steps: exact. Adafactor and Sinkhorn: mean field, flat laws
+within 1 / rows + 1 / cols (gain one-sided +3-4%), far off for probe spectra and skewed lookups; Haar frames under probe spectra under-state (-5% to -17%). The Stein ratio's
 target is the ratio of expectations K E tr H^2 / (E tr H)^2 (E[R] is infinite at small square shapes, P121 (41)): its
 mean alone is 10% short at K / cols = 1/4, 31-36% at K = cols, 40-60% above (P121 referee), and its equivalent's own
 error (up to +9%) can cross the target, so a bracket ships (`STEIN_BRACKET`): below, the mean less the equivalent's
