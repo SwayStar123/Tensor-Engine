@@ -8,7 +8,7 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
-from tensor_engine.solve import evaluate
+from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
@@ -38,9 +38,12 @@ def _hand_graph(hidden=True):
 
 
 def _check_rests_on(loaded, derivation, rules):
-    """The export lists exactly the derivation's statements then the decay's (Adam derives every decay)."""
+    """The export lists exactly the derivation's statements, its Adam eps readings' then the decay's (Adam derives every
+    decay)."""
     assert all(rule.weight_decay is not None for rule in rules.values())
-    assert loaded.derivation_rests_on == (*derivation.stated, DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM)
+    sized = eps_sized_for(derivation, ADAM).stated
+    assert loaded.derivation_rests_on == (*dict.fromkeys((*derivation.stated, *sized)), DECAY_STEP_STATIONARITY,
+                                          DECAY_EQUILIBRIUM)
 
 
 @pytest.mark.parametrize("graph", [_hand_graph(), _hand_graph(False)])

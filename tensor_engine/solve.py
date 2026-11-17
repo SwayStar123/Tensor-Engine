@@ -3065,7 +3065,8 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     if read is None:
         return names
     sizes, regimes = read
-    d.param_stated = regimes.merged(d.param_stated)     # every parameter a reading sizes rests on its regimes
+    d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
+    d.param_stated = regimes.merged(d.param_stated)
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
