@@ -673,24 +673,25 @@ class Route(Primitive):
         weights, v_uses = law.factors[VALUES_FACTOR], sc.uses_of(values)
         d = sc.ctx.numel(op.output.dims)
 
-        def path(g, name: str, chain: dict):
-            """The gradient of the scores' path tensor ``name``: sqrt(D) RMS(g) RMS(v) times the draw's factor, routed
+        def path(g, t, chain: dict):
+            """The gradient of the scores' path tensor ``t``: sqrt(D) RMS(g) RMS(v) times the draw's factor, routed
             where that is zero off the selection."""
-            f = law.factors[name]
+            f = law.factors[t.name]
             if f.ms == 0.0:                 # normalised weights over one member: identically 1
                 return replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, uses=None, loss_kernel=None, member=None)
             x = replace(values, rms=values.rms * math.sqrt(f.ms), abs_mean=values.rms * f.abs,
                         uses=hadamard(v_uses, mapped[name]))
-            return replace(product_stat(sc, g, x, count=d), abs_mean=math.sqrt(d) * g.rms * values.rms * f.abs,
+            return replace(product_stat(sc, t, g, x, count=d), abs_mean=math.sqrt(d) * g.rms * values.rms * f.abs,
                            kurt=f.kurt, member=Routed(over, None, chain, law.exposure) if f.selected else
                            Routed(None, None, chain))
 
         def backward(g):
             r = factor_stat(weights, mapped[VALUES_FACTOR], g.positions)
-            dv = replace(product_stat(sc, g, r), member=Routed(over, (r.kurt, r.abs / r.rms), selected=law.exposure))
+            dv = replace(product_stat(sc, op.inputs[1], g, r),
+                         member=Routed(over, (r.kurt, r.abs / r.rms), selected=law.exposure))
             chain: dict = {}
-            chain.update({cop.output.name: path(g, cop.inputs[0].name, chain) for cop in law.chain})
-            return path(g, op.inputs[0].name, chain), dv
+            chain.update({cop.output.name: path(g, cop.inputs[0], chain) for cop in law.chain})
+            return path(g, op.inputs[0], chain), dv
         out = law.out
         return StepRule(backward, abs_mean=values.rms * out.abs, kurt=out.kurt, rms=values.rms * math.sqrt(out.ms),
                         uses=hadamard(v_uses, mapped[VALUES_FACTOR]))

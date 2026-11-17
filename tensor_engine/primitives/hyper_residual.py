@@ -402,8 +402,8 @@ class HyperResidual(Primitive):
         sc.state(STREAM_MOMENTS)
         ctx = sc.ctx
         n, features = ctx.size(op.inputs[0].dims[0]), ctx.numel(op.inputs[3].dims)
-        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
-        written, write_back = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
+        mixed, mix_back = mixed_stream(sc, op, (op.inputs[1], op.inputs[0]), mixing, stream, n, n, features, 1.0)
+        written, write_back = mixed_stream(sc, op, op.inputs[2:], write, branch, 1, n, features, ctx.factor(op))
         parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
 
         cosines = summand_cosines([(mixed.along, mixed.rms), (written.along, written.rms)])

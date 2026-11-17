@@ -67,12 +67,12 @@ def _streamed(op, xs) -> bool:
             and (x.cov is not None or bool(op.attrs["targets"])))
 
 
-def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
+def mixed_stream(sc, op, to, w, x, over: int, targets: int, rest: int, scale: float):
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
-    the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
+    the backward map g -> (dw, dx); ``op`` is the op its refusals name, ``to`` the tensors (w's, x's)."""
     from ..along import Along, fluctuation, of_second
-    from ..step_constants import Stat, product_stat, scaled
+    from ..step_constants import Stat, gaussian_read, product_stat, scaled
     from ..use_kernels import Uses
     from .base import UnsupportedFirstStepError
     mw, mx = w.along.mean, x.along.mean
@@ -106,9 +106,9 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
-        dx = product_stat(sc, g, Stat(w.rms * math.sqrt(ms_x), abs_mean=w.abs, kurt=w.kurt, uses=factor))
+        dx = product_stat(sc, to[1], g, Stat(w.rms * math.sqrt(ms_x), abs_mean=w.abs, kurt=w.kurt, uses=factor))
         if targets > 1:                                     # a sum over the targets
-            dx = replace(dx, abs_mean=None, kurt=3.0, mixed=True)
+            dx = gaussian_read(sc, to[1], replace(dx, mixed=True))
         # weights: dw_ot = scale sum_r g_tr x_or over the rest (claim COEFFICIENT_GRADIENT). A gradient g = h - a (h . y^) y^
         # with radial share q = (1 - a)^2 along the output y (h of covariance cg over the targets) loses its terms
         # along y: -a [(cg A) (x) A + A (x) (cg A)] / Y + a^2 A (x) A Z / Y^2 with A_to = y_t . x_o, Y = |y|^2,
@@ -126,7 +126,7 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         dw2 = main - a * crossed / trace + a * a * projected * shared / trace ** 2
         energy = rest * targets / (rest * targets - (2 * a - a * a) * shared / trace)     # g's energy over h's
         ms_w, dw_along = of_second(dw2.reshape(over * targets, over * targets), 0.0)
-        dw = product_stat(sc, g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
+        dw = product_stat(sc, to[0], g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
         return tuple(replace(scaled(d, abs(scale)), along=a, radial=1.0) for d, a in ((dw, dw_along), (dx, dx_along)))
     return out, backward
 
@@ -473,7 +473,8 @@ class Mix(Primitive):
                                                 "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
-            out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
+            out, backward = mixed_stream(sc, op, op.inputs, *xs, ctx.numel(op.attrs["over"]),
+                                         ctx.numel(op.attrs["targets"]),
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                             structured=True, along=out.along)
