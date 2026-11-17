@@ -1011,7 +1011,8 @@ def _traced_pool(ceil_mode):
 
 
 def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
-    """W reads a + b, one operand at one position per example, the other at seq; the sum records no layout."""
+    """W reads a + b, one operand at one position per example, the other at seq; the sum records a layout
+    only where both are at one position (a fixed seq)."""
     g = Graph(seq=seq)
     d = g.dim("d", width=1)
     a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
@@ -1086,7 +1087,7 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "traced conv, ceil-mode pool, reshape, linear": (lambda: _traced_pool(True), set()),
     "broadcast sum, fixed operand first": (lambda: _use_broadcast_sum(True), {"W"}),
     "broadcast sum, growing operand first": (lambda: _use_broadcast_sum(False), {"W"}),
-    "broadcast sum, fixed unrecorded layout": (lambda: _use_broadcast_sum(True, ONE), {"W"}),
+    "broadcast sum, fixed layout": (lambda: _use_broadcast_sum(True, ONE), set()),
     "traced int slice": (lambda: _traced_slice(slice(None, 4)), set()),
     "traced slice from a start": (lambda: _traced_slice(slice(1, None)), set()),
 }
