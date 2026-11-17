@@ -633,8 +633,8 @@ class Linear(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
         from ..along import INDEPENDENT, structured
-        from ..step_constants import (GAUSSIAN_ROWS, PointMass, GradientLaw, StepRule, dense_columns, mixed_gaussian,
-                                     scaled, union_mass, varies, with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, PointMass, GradientLaw, StepRule, dense_columns,
+                                      mixed_gaussian, scaled, union_mass, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -678,7 +678,10 @@ class Linear(Primitive):
         # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
         # i.i.d. Gaussian outputs of one variance
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
-        gaussian = (fixed and ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op))
+        independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
+        # given a summed row of i.i.d. Gaussian entries, the same outputs of a variance its mean square scales
+        scaled_rows = (not fixed and x.row == GAUSSIAN_ROWS and set(op.inputs[0].dims) <= set(summed_side(op))
+                       and independent)
         # a fixed-size summed row whose mean square varies per use scales every output's variance alike (`Stat.gated`);
         # an output row is at an atom only where its whole input row is (at 0 if theirs are): mass^fan_in of
         # independent entries
@@ -687,7 +690,8 @@ class Linear(Primitive):
         atoms = [a for a in (None if x.atom is None else replace(x.atom, mass=x.atom.mass ** fan_in), x.row_atom)
                  if a is not None]
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
-        return StepRule(backward, gradient=gradient, inherit=True, row=GAUSSIAN_ROWS if gaussian else None,
+        return StepRule(backward, gradient=gradient, inherit=True,
+                        row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
                         gated=True if per_use else None, atom=None, row_atom=row_atom)
 
