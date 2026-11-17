@@ -698,23 +698,18 @@ def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determi
     assert even.why in refused.assumes and FIXED_MEAN_DOMINATED_RESPONSE not in refused.assumes
 
 
-@dataclasses.dataclass(frozen=True)
-class _NegativeSpectral(Orthogonal):
-    """Muon whose declared singular-value map is -1: its value at a mean descends nowhere."""
-
-    def singular_value_rules(self):
-        return dataclasses.replace(super().singular_value_rules(), singular_value_map=lambda s: -np.ones_like(s))
-
-
-def test_a_spectral_readout_not_proved_positive_is_refused_at_a_dominant_mean():
+def test_a_spectral_readout_not_proved_positive_is_refused_at_a_dominant_mean(monkeypatch):
     """The spectral reading needs f > 0 on (0, 1], proved for the executed map (`positive_on_unit`): the shipped
     quintic's from claim newton_schulz_band, the polar factor's by construction; a map with no such proof (here
-    f = -1, whose drift ascends) is refused, not derived."""
+    f = -1, whose drift ascends; patched for this test only, as a subclass would join the transform registry other
+    tests walk) is refused, not derived."""
     scale = replace(STRONG_FORCE, mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=100)
     rules = Orthogonal().singular_value_rules()
     assert positive_on_unit(rules.singular_value_map) and positive_on_unit(
         Orthogonal(orthogonaliser="exact_polar").singular_value_rules().singular_value_map)
-    refused = schedule(_NegativeSpectral(), scale)
+    negative = dataclasses.replace(rules, singular_value_map=lambda s: -np.ones_like(s))
+    monkeypatch.setattr(Orthogonal, "singular_value_rules", lambda self: negative)
+    refused = schedule(Orthogonal(), scale)
     assert isinstance(refused.lr, Undetermined) and "not shown positive" in refused.lr.reason
     assert refused.response_source == "underived" and SPECTRAL_MEAN_DOMINATED_RESPONSE not in refused.assumes
 
