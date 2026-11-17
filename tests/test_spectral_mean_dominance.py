@@ -2,8 +2,10 @@
 spectrum. On the shipped Muon MLP (its groups, executed momentum filter and orthogonaliser) with planted minibatch
 gradients: a strong full-rank mean confirms (the shipped quintic), a zero mean refutes with the noise-dominant reading,
 a rank-1 mean with heavy noise is decided as `orthogonalised_mean` predicts at the planted spectrum, and parameters
-stating the noise-side premise get a regime and no margin. The decision's false-confirm rate at the boundary is within
-its error rate, and it fires either side of it."""
+stating the noise-side premise get a regime and no margin; constant gradients are unmeasured, and regime-only
+parameters it cannot read are reported without blocking the decision. Its noise bounds cover at their stated rate under
+a spiked law (where the iid chi^2 band does not); the decision's false-confirm rate at a boundary null is within its
+error rate under an iid and a spiked law while a collapsed band exceeds it there, and the rule fires either side."""
 import dataclasses
 import math
 from dataclasses import dataclass
@@ -12,6 +14,7 @@ from typing import Callable
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import Mono, TrainingScale, derive_for
 from tensor_engine.calculus import MUON, Chain, Orthogonal
@@ -20,7 +23,7 @@ from tensor_engine.orthogonalised_mean import Regime, bbp_threshold, expected_st
 from tensor_engine.sde import SPECTRAL_MEAN_DOMINATED_RESPONSE, _filter_constant
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import (ERROR_RATE, FORCE_SHARE, REGIME_TOLERANCE, ShippedModel, _decision,
-                                    _spectral_band, spectral_mean_dominance)
+                                    _noise_bounds, _spectral_band, spectral_mean_dominance)
 from tests.derivation_grid import GRAPHS, MLP_BASE
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -47,9 +50,10 @@ def _mean(levels: np.ndarray, rows: int, cols: int, filt, generator: torch.Gener
 
 @dataclass(frozen=True)
 class _Planted(ShippedModel):
-    """The shipped model with every group's minibatch gradients replaced by draws of a mean plus N(0, 1) entries: on
-    each matrix `_mean` of ``levels(rank)``, zero elsewhere."""
+    """The shipped model with every group's minibatch gradients replaced by draws of a mean plus N(0, ``noise``^2)
+    entries: on each matrix `_mean` of ``levels(rank)``, zero elsewhere."""
     levels: Callable = None
+    noise: float = 1.0
 
     def minibatch_gradients(self, seed: int, batches: int, eps: float):
         groups, gradients = super().minibatch_gradients(seed, 2, eps)
@@ -59,13 +63,14 @@ class _Planted(ShippedModel):
             shape = gradients[group["name"]].shape[1:]
             mean = (_mean(self.levels(min(shape)), *shape, group["transform"].momentum_filter(group["betas"]),
                           generator) if len(shape) == 2 else torch.zeros(shape, dtype=torch.float64))
-            drawn[group["name"]] = mean + torch.randn(batches, *shape, generator=generator, dtype=torch.float64)
+            drawn[group["name"]] = mean + self.noise * torch.randn(batches, *shape, generator=generator,
+                                                                   dtype=torch.float64)
         return groups, drawn
 
 
-def _model(optimizer, levels: Callable, training: TrainingScale = ISO_HORIZON) -> _Planted:
+def _model(optimizer, levels: Callable, training: TrainingScale = ISO_HORIZON, noise: float = 1.0) -> _Planted:
     d = derive_for(GRAPHS["mlp2_relu"](), optimizer)
-    return _Planted(d, optimizer, MLP_BASE, inputs_are_data=True, training=training, levels=levels)
+    return _Planted(d, optimizer, MLP_BASE, inputs_are_data=True, training=training, levels=levels, noise=noise)
 
 
 def _predicted(levels: np.ndarray, rows: int, cols: int, orthogonaliser: Orthogonaliser):
@@ -87,12 +92,21 @@ def test_the_stated_assumption_is_the_one_the_check_reads():
 
 def test_a_strong_full_rank_mean_confirms():
     """Every singular value 10 times the filtered threshold under the shipped quintic: the theory puts all of them in
-    the dominant regime, and the check confirms every matrix, its crossover below the base B/D."""
+    the dominant regime, and the check confirms every matrix, its crossover below the base B/D. The biases, read for
+    their regime only, have no singular-value map: reported unread, not blocking the decision."""
     assert _predicted(np.full(8, 10.0), 16, 8, Orthogonaliser.NEWTON_SCHULZ)[0] >= FORCE_SHARE
     found = spectral_mean_dominance(_model(MUON, lambda rank: np.full(rank, 10.0)), seeds=1, batches=BATCHES)
     assert set(found.margins) == MATRICES and found.confirmed
     assert all(r.regime is Regime.MEAN_DOMINANT and r.crossover < 1 for rs in found.regimes.values() for r in rs)
     assert set(found.assumed) == MATRICES and 0 < found.family <= ERROR_RATE
+    assert found.unread and all("no singular-value map" in why for why in found.unread.values())
+
+
+def test_constant_gradients_are_unmeasured_not_a_crash():
+    """A strong mean without minibatch spread has no readable noise: every matrix unmeasured with its reason."""
+    found = spectral_mean_dominance(_model(POLAR, np.ones, noise=0.0), seeds=1, batches=64)
+    assert not found.margins and set(found.unmeasured) == MATRICES and not found.confirmed
+    assert all("do not vary" in why for why in found.unmeasured.values())
 
 
 def test_a_zero_mean_refutes_with_the_noise_dominant_reading():
@@ -134,32 +148,82 @@ def test_noise_side_parameters_get_a_regime_and_no_margin():
 ROWS, COLS = 16, 8
 
 
-def _decisions(weak: float, trials: int, strong: float = 10.0) -> list:
-    """`_decision` on ``trials`` draws of a (ROWS, COLS) matrix's default number of minibatch gradients at the polar
-    Muon's filter, its mean with four singular values ``strong`` and four ``weak`` times the threshold, at the level
-    `ERROR_RATE` of one unit."""
+def _noise_factor(law: str) -> torch.Tensor:
+    """L with vec noise = L w: the identity, or two spikes of variance ~ 0.25 entries each over a floor 0.5."""
+    entries = ROWS * COLS
+    if law == "iid":
+        return torch.eye(entries, dtype=torch.float64)
+    spikes = 0.5 * torch.randn(entries, 2, generator=torch.Generator().manual_seed(5), dtype=torch.float64)
+    return torch.linalg.cholesky(spikes @ spikes.T + 0.5 * torch.eye(entries, dtype=torch.float64))
+
+
+def _draws(factor: torch.Tensor, batches: int, generator: torch.Generator) -> torch.Tensor:
+    return (torch.randn(batches, ROWS * COLS, generator=generator, dtype=torch.float64) @ factor.T).view(
+        batches, ROWS, COLS)
+
+
+def _limit(trials: int) -> float:
+    """`ERROR_RATE` of ``trials`` plus three binomial standard deviations."""
+    return ERROR_RATE * trials + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) * trials)
+
+
+def test_the_noise_bounds_cover_at_their_rate_under_a_spiked_law():
+    """Under the spiked law the three bounds (||Sigma||_op, ||G-bar - G||_op, tr Sigma) fail jointly in at most
+    `ERROR_RATE` of the trials; the iid chi^2 band on (K - 1) n m degrees of freedom misses tr Sigma far more often."""
+    factor, trials, batches = _noise_factor("spiked"), 500, spectral_mean_dominance.__kwdefaults__["batches"]
+    sigma = factor @ factor.T
+    trace, top = sigma.trace().item(), torch.linalg.eigvalsh(sigma)[-1].item()
+    generator = torch.Generator().manual_seed(3)
+    dof = (batches - 1) * ROWS * COLS
+    failed = iid_missed = 0
+    for _ in range(trials):
+        bounds = _noise_bounds(_draws(factor, batches, generator), ERROR_RATE)
+        failed += (bounds.top < top or bounds.trace > trace
+                   or torch.linalg.matrix_norm(bounds.mean, 2).item() > bounds.error)
+        total = bounds.estimate * (batches - 1)
+        iid_missed += not (total / stats.chi2.isf(ERROR_RATE / 2, dof) <= trace
+                           <= total / stats.chi2.ppf(ERROR_RATE / 2, dof))
+    assert failed <= _limit(trials) < iid_missed
+
+
+def _decisions(law: str, weak: float, trials: int, strong: float = 10.0, noise_bounds=None) -> list:
+    """`_decision` on ``trials`` draws of a (ROWS, COLS) matrix's default number of minibatch gradients under ``law``
+    at the polar Muon's filter, its mean with four singular values ``strong`` and four ``weak`` times the threshold at
+    the law's mean variance, at the level `ERROR_RATE` of one unit."""
     filt = Orthogonal(orthogonaliser="exact_polar").momentum_filter(DEFAULT_BETAS)
     batches = spectral_mean_dominance.__kwdefaults__["batches"]
     generator = torch.Generator().manual_seed(11)
-    mean = _mean(np.r_[np.full(4, strong), np.full(4, weak)], ROWS, COLS, filt, generator)
-    return [_decision(_spectral_band(mean + torch.randn(batches, ROWS, COLS, generator=generator, dtype=torch.float64),
-                                     filt, Orthogonaliser.EXACT_POLAR, ERROR_RATE)) for _ in range(trials)]
+    factor = _noise_factor(law)
+    mean = factor.square().sum().div(ROWS * COLS).sqrt() * _mean(np.r_[np.full(4, strong), np.full(4, weak)], ROWS,
+                                                                  COLS, filt, generator)
+    return [_decision(_spectral_band(mean + _draws(factor, batches, generator), filt, Orthogonaliser.EXACT_POLAR,
+                                     ERROR_RATE, noise_bounds)) for _ in range(trials)]
 
 
-def test_the_decision_holds_its_error_rate_at_the_boundary():
-    """The weak directions carry just over 1 - `FORCE_SHARE` of the force, outside the dominant regime by the theory:
-    the premise fails at the boundary, and the check confirms it in at most `ERROR_RATE` of the trials, up to the
-    binomial's sampling error."""
+def _collapsed(member: torch.Tensor, level: float):
+    """A broken band: no mean error, the noise at its point estimate on both ends."""
+    bounds = _noise_bounds(member, level)
+    return bounds._replace(top=bounds.estimate / (ROWS * COLS), error=0.0, trace=bounds.estimate)
+
+
+@pytest.mark.parametrize("law", ["iid", "spiked"])
+def test_the_decision_holds_its_error_rate_at_the_boundary(law):
+    """The weak directions carry just over 1 - `FORCE_SHARE` of the force at the iid equivalent of the law's mean
+    variance, outside the dominant regime by the theory (a spiked law dominates less, by `IID_EQUIVALENT`): the
+    premise fails at the boundary. The check confirms it in at most `ERROR_RATE` of the trials, up to the binomial's
+    sampling error, while the collapsed band (the point estimate read as exact) confirms it beyond that rate there."""
     weak = 10.0 * (1 - FORCE_SHARE) / FORCE_SHARE * 1.001
     share, regimes = _predicted(np.r_[np.full(4, 10.0), np.full(4, weak)], ROWS, COLS, Orthogonaliser.EXACT_POLAR)
     assert FORCE_SHARE - 1e-3 < share < FORCE_SHARE and all(r is not Regime.MEAN_DOMINANT for r in regimes[4:])
-    decisions = _decisions(weak, trials=200)
-    limit = ERROR_RATE * len(decisions) + 3 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) * len(decisions))
-    assert sum(regime is Regime.MEAN_DOMINANT for _, regime in decisions) <= limit
+    trials = 60
+    confirmed = {name: sum(regime is Regime.MEAN_DOMINANT for _, regime in
+                           _decisions(law, weak, trials, noise_bounds=bounds))
+                 for name, bounds in (("band", None), ("collapsed", _collapsed))}
+    assert confirmed["band"] <= _limit(trials) < confirmed["collapsed"]
 
 
 def test_the_decision_fires_either_side_of_the_boundary():
     """The same rule confirms every trial with the weak directions removed and refutes every trial with all eight at
     half the threshold."""
-    assert all(regime is Regime.MEAN_DOMINANT for _, regime in _decisions(0.0, trials=10))
-    assert all(margin < 1 for margin, _ in _decisions(0.5, trials=10, strong=0.5))
+    assert all(regime is Regime.MEAN_DOMINANT for _, regime in _decisions("iid", 0.0, trials=10))
+    assert all(margin < 1 for margin, _ in _decisions("iid", 0.5, trials=10, strong=0.5))
