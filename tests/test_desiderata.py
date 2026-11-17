@@ -1327,13 +1327,56 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
-    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
+    acts = {op.output.name for op in d.graph.ops if op.kind == "act"}     # act_lipschitz upper_only: exempt too
+    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and set(d.exempt) == {"B"} | acts
     with (mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")),
           mock.patch.object(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, unattained=""))):
         forced = derive_for(conformance_graph(), ADAM)
     (forced_read,) = [read for read in forced.reads if read.kind == "sinkhorn"]
     assert forced_read.attained and forced_read.enforced
     assert forced.factors["res"] == Mono.of(depth=-1) and forced.lazy() == {}
+
+
+@pytest.mark.parametrize("fn", ["relu", "tanh", "gelu", "identity"])
+def test_an_activation_change_is_attained_as_its_attainment_table_entry_says(fn):
+    """An activation's change reads act_lipschitz, an upper bound with no `Claim.unattained` reason: its lower side is the
+    function's ATTAINS delta entry (`Act.unattained_inputs`), upper_only except for identity's. Where it is upper_only
+    the output is exempt (no non-lazy desideratum) with no attained change; its backward entry is lower, so no weight's
+    update loses attainment."""
+    from tensor_engine.claims.attainment import attains_table
+    how, _ = attains_table()[("act", "delta", "act_lipschitz", 0, f"{fn}: dx0")]
+    d = derive_for(mlp(act=fn), ADAM)
+    outputs = [op.output.name for op in d.graph.ops if op.kind == "act"]
+    attained = how in ("exact", "lower")
+    assert outputs and attained == (fn == "identity")
+    assert all((name in d.exempt) != attained for name in outputs)
+    assert all((d.attained_delta[name] is not None) == attained for name in outputs)
+    zero = {name for name, p in d.graph.params.items() if p.zero_init}
+    assert solve.unattained_gradients(d.graph, d.assumptions, zero)[0] == set()
+
+
+def test_the_lipschitz_reading_is_attained_only_where_the_table_says():
+    """Executed control of the act_lipschitz entries: relu (upper_only) removes a change on its inactive half, so a
+    nonzero input change can leave the output unchanged; identity's change (exact) is the input's."""
+    import torch
+    from tensor_engine import torch_ops
+    x = torch.randn(4096, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    dx = -0.1 * (x < 0) * x.abs()
+    assert dx.norm() > 0
+    assert torch.equal(torch_ops.act(x + dx, "relu"), torch_ops.act(x, "relu"))
+    assert torch.allclose(torch_ops.act(x + dx, "identity") - torch_ops.act(x, "identity"), dx)
+
+
+@pytest.mark.parametrize("change, violated", [(Mono.of(width=-1), ("nondegenerate",)), (ONE, ())])
+def test_an_open_change_read_is_checked_at_its_attained_change(change, violated):
+    """A read enforced through `change_open` alone (no attained alternative) is checked at the change's attained part,
+    as `solve.build` imposes it."""
+    from types import SimpleNamespace
+    read = desiderata_module.Read("probs", "softmax", "scores", "input", True, ONE, False, False, change_open=True)
+    d = SimpleNamespace(forward={"scores": ONE}, delta={"scores": ONE}, attained_delta={"scores": change})
+    assert read.enforced and read.attained_scale(d) is None
+    assert desiderata_module.violates(d, (read,), (), Assumptions(desiderata=("nondegenerate",)),
+                                      {"width": F(1)}) == violated
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():

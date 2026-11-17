@@ -220,6 +220,13 @@ class Act(Primitive):
             return Law.UNKNOWN
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
+    def unattained_inputs(self, op, claim, graph):
+        """Its claims bound the function's terms (`Claim.terms_kind` "bound"): their lower side is the attainment
+        table's entries for the function (`attainment.upper_only_inputs`), the claim's default where it lists none."""
+        from ..claims.attainment import upper_only_inputs    # Import cycle: claims.attainment imports primitives.
+        found = upper_only_inputs(op, claim)
+        return super().unattained_inputs(op, claim, graph) if found is None else found
+
     def variant(self, op):
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else "")     # its rules differ (`_by_fn`)
 

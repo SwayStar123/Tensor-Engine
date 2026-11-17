@@ -215,7 +215,7 @@ class HyperResidual(Primitive):
         """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient where the streams start as copies
         of one input (its `unattained`); the write's reads the branch, not a copy."""
         from .. import copies
-        if claim.name != COEFFICIENT_GRADIENT.name:
+        if claim.name != COEFFICIENT_GRADIENT.name or not claim.unattained:
             return super().unattained_inputs(op, claim, graph)
         return frozenset({1}) if 0 in copies.exact_axes(graph).get(op.attrs["stream"], frozenset()) else frozenset()
 

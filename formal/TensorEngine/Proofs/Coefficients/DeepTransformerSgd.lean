@@ -131,7 +131,7 @@ def certificate : Certificate where
     ⟨"sigma[W_up]: ms(W_up) at init, lower bound",
       (.mul (.mul (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1))) (.mul (.theta 8) (.theta 8))) (.mul (.theta 10) (.theta 10))),
       ⟨(624999/10000000), 16⟩⟩,
-    -- mu[W_down]: Theta(1) from step 1; witness rows 189: term of F[ln_mlp], 201: term of F[W_up], 216: term of F[act], 232: term of Dshared[W_down], 234: W_down changes by O(1) per step
+    -- mu[W_down]: Theta(1) from step 1; witness rows 189: term of F[ln_mlp], 201: term of F[W_up], 216: term of F[act], 245: term of Ashared[W_down], 246: W_down's attained change is O(1) per step, 232: term of Dshared[W_down], 234: W_down changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, linear_init_forward, residual_forward, rms_norm_backward, rms_norm_backward_lower_init, residual_backward, rms_norm_output, rms_norm_output_lower, act_gelu_lower, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, gp_limit, one_sample_one_position
     ⟨"mu[W_down]: ms(change of W_down = k dW x) at step 1, lower bound",
       (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.lit (1/16)) (.inv (.add (.add (.add (.add (.add (.mul (.theta 0) (.theta 0)) (.mul (.mul (.mul (.theta 5) (.mul (.theta 2) (.theta 2))) (.mul (.theta 6) (.theta 6))) (.mul (.theta 7) (.theta 7)))) (.mul (.mul (.mul (.mul (.lit (1/2)) (.theta 5)) (.mul (.theta 8) (.theta 8))) (.mul (.theta 9) (.theta 9))) (.mul (.theta 10) (.theta 10)))) (.mul (.mul (.mul (.theta 2) (.theta 2)) (.mul (.theta 6) (.theta 6))) (.mul (.theta 7) (.theta 7)))) (.mul (.mul (.mul (.lit (1/2)) (.mul (.theta 8) (.theta 8))) (.mul (.theta 9) (.theta 9))) (.mul (.theta 10) (.theta 10)))) (.theta 1)))) (.mul (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1))) (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1))))) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.mul (.theta 12) (.theta 12))) (.mul (.theta 13) (.theta 13))) (.mul (.mul (.mul (.theta 8) (.theta 8)) (.theta 8)) (.theta 8))) (.mul (.theta 20) (.theta 20))) (.inv (.theta 15))) (.mul (.mul (.mul (.theta 10) (.theta 10)) (.theta 10)) (.theta 10))) (.mul (.theta 16) (.theta 16))),
@@ -141,22 +141,22 @@ def certificate : Certificate where
     ⟨"sigma[W_down]: ms(W_down) at init, lower bound",
       (.mul (.mul (.mul (.mul (.lit (1/4)) (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1)))) (.mul (.theta 8) (.theta 8))) (.mul (.theta 9) (.theta 9))) (.mul (.theta 10) (.theta 10))),
       ⟨(12207/3125000), 16⟩⟩,
-    -- mu[ln_f]: Theta(1) from step 1; witness rows 265: term of Dshared[ln_f], 266: ln_f changes by O(1) per step
+    -- mu[ln_f]: Theta(1) from step 1; witness rows 267: term of Dshared[ln_f], 268: ln_f changes by O(1) per step, 273: term of Ashared[ln_f], 274: ln_f's attained change is O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, linear_init_forward, residual_forward, rms_norm_output, sgd_pairing, gain_sgd_step; assumptions: vanishing_logits, gradient_independence, gp_limit, norm_gain_independence, one_sample_one_position
     ⟨"mu[ln_f]: ms(change of ln_f = k dg * x_hat) at step 1, lower bound",
       (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1))) (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1)))) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.mul (.theta 12) (.theta 12))) (.inv (.theta 15))) (.mul (.theta 16) (.theta 16))),
       ⟨(95367/5000000000000000000), (199997/500)⟩⟩,
-    -- sigma[ln_f]: Theta(1) from step 0; witness rows 259: term of F[ln_f], 260: ln_f is O(1) at init
+    -- sigma[ln_f]: Theta(1) from step 0; witness rows 261: term of F[ln_f], 262: ln_f is O(1) at init
     --   claims: linear_init_forward, residual_forward, rms_norm_output, rms_norm_output_lower; assumptions: gp_limit
     ⟨"sigma[ln_f]: ms(ln_f) at init, lower bound",
       (.mul (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1))) (.mul (.theta 13) (.theta 13))),
       ⟨(249999/1000000), 4⟩⟩,
-    -- mu[unembed]: Theta(1) from step 1; witness rows 259: term of F[ln_f], 273: term of Dshared[unembed], 275: unembed changes by O(1) per step
+    -- mu[unembed]: Theta(1) from step 1; witness rows 261: term of F[ln_f], 277: term of Dshared[unembed], 279: unembed changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_init_forward, residual_forward, rms_norm_output, rms_norm_output_lower, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gp_limit, one_sample_one_position
     ⟨"mu[unembed]: ms(change of unembed = k dW x) at step 1, lower bound",
       (.mul (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1))) (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1)))) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv (.theta 11))) (.mul (.theta 12) (.theta 12))) (.mul (.mul (.mul (.theta 13) (.theta 13)) (.theta 13)) (.theta 13))) (.mul (.theta 15) (.theta 15))),
       ⟨(476837/100000000000000000000), 3435930000000⟩⟩,
-    -- sigma[unembed]: Theta(1) from step 1; witness rows 265: term of Dshared[ln_f], 276: term of Dlocal[unembed], 277: unembed changes by O(1) per step, (readout of ln_f's update through the identity)
+    -- sigma[unembed]: Theta(1) from step 1; witness rows 267: term of Dshared[ln_f], 280: term of Dlocal[unembed], 281: unembed changes by O(1) per step, (readout of ln_f's update through the identity)
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, linear_init_forward, residual_forward, rms_norm_output, rms_norm_output_lower, first_step_descent, sgd_pairing, gaussian_regression; assumptions: vanishing_logits, gradient_independence, gp_limit, init_independence, readout_mean_lower_bound, readout_term_noncancellation, one_sample_one_position
     ⟨"sigma[unembed]: ms(change of unembed = W (F(s + k ds) - F(s)) through the update of ln_f) at step 1, lower bound",
       (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1))) (.add (.lit 1) (.mul (.mul (.lit (-1)) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.theta 1)))) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv (.theta 11))) (.mul (.theta 12) (.theta 12))) (.mul (.mul (.mul (.theta 16) (.theta 16)) (.theta 16)) (.theta 16))),

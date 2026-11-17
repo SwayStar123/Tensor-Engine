@@ -1,6 +1,7 @@
 """Read and match the per-primitive positivity classifications."""
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -157,6 +158,35 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     if missing:
         return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
     return value
+
+
+def upper_only_inputs(op: Op, claim) -> frozenset[int] | None:
+    """The inputs of ``op`` whose results rest on ``claim`` as an upper bound only, by the table's entries for it of op's
+    kind and variant (`role_prefix`): one neither exact nor lower marks the input a backward entry names ("in<name>: "),
+    else every input. Structural side conditions are not evaluated here, so an entry with one reads upper_only
+    (`gated`). None where the table lists no entry."""
+    prefix = role_prefix(op)
+    entries = [(key, value) for key, value in _listed().get((op.kind, claim.name), ()) if key[4].startswith(prefix)]
+    if not entries:
+        return None
+    every = frozenset(range(max(1, len(op.inputs))))
+    found: set[int] = set()
+    for key, value in entries:
+        if gated(key, value, frozenset)[0] in ("exact", "lower"):
+            continue
+        slot = key[4][len(prefix):]
+        named = {i for i, name in enumerate(input_names(op)) if slot.startswith(f"in{name}: ")}
+        found |= named if key[1] == "backward" and named else every
+    return frozenset(found)
+
+
+@functools.cache
+def _listed() -> dict[tuple[str, str], list]:
+    """The table's listed entries by (op kind, source)."""
+    index: dict[tuple[str, str], list] = {}
+    for key, value in attains_table().items():
+        index.setdefault((key[0], key[2]), []).append((key, value))
+    return index
 
 
 class InitStructure:

@@ -1103,9 +1103,9 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 
 
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
-    """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
+    """The inputs of ``op`` resting on a claim among ``used`` that is unattained for it (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
-    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
+    for claim in {id(claim): claim for claim in used}.values():    # (a claim's hash reads all its terms)
         found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 
@@ -1174,7 +1174,7 @@ def _split_terms(graph: Graph, op: Op, run: Callable[[], dict]) -> tuple[dict, d
     issued = []
 
     def tag(claim, inputs, out):
-        if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph)):
+        if not primitives.of(op).unattained_inputs(op, claim, graph):
             return out
         axes = [f"{UNATTAINED_MARK}{len(issued) + i}" for i in range(len(out))]      # one fresh axis per term
         issued.extend(axes)
@@ -1428,10 +1428,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             ctx.operands = None
             forward_frozen = ctx.used_known
             # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
-            claims_attained = not any(claim.unattained for claim in used)
+            claims_attained = not _unattained_inputs(graph, op, used)
             affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
             forward_metadata[out] = (op, affine_terms, claims_attained)
-            if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
+            if not claims_attained or any(t.name in ctx.bounded for t in op.inputs):
                 ctx.bounded.add(out.name)
             init_zero[out] = primitives.of(op).forward_zero(
                 op, [init_zero[t] for t in op.inputs], name in zero if name is not None else None)

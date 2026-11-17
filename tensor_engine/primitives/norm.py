@@ -169,7 +169,7 @@ class Norm(Primitive):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def unattained_inputs(self, op, claim, graph):
-        if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward":
+        if claim.name == f"{op.attrs.get('norm_kind', 'rms')}_norm_backward" and claim.unattained:
             return frozenset() if backward_entries(op, graph) else frozenset({0})
         return super().unattained_inputs(op, claim, graph)
 

@@ -449,10 +449,10 @@ class Primitive:
             () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
-        """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
-        upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
-        differ in attainment returns fewer."""
-        return frozenset(range(max(1, len(op.inputs))))
+        """The inputs whose results (their gradient, and the op's output) rest on ``claim`` as an upper bound only, where
+        the op uses it in ``graph``. Default: all of them where the claim is unattained (`Claim.unattained`), else none;
+        a primitive whose results differ in attainment says so."""
+        return frozenset(range(max(1, len(op.inputs)))) if claim.unattained else frozenset()
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
