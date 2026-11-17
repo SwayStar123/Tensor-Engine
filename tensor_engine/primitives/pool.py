@@ -36,7 +36,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
+from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, keyless, rescaled,
                    weight_gradient, weight_std)
 
 SPREAD_POOLING = Stated(
@@ -64,6 +64,9 @@ class Pool(Primitive):
         "its output has T / ratio positions while StepConstants.uses remains batch * seq_len; its softmax-weight "
         "and centered-value second moments depend on the logits and positional bias laws; "
         "overlap also gives the boundary block a different number of finite entries")
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "pools blocks of positions")
 
     def axis_links(self, op):
         # values, logits: same dims; the output: theirs, its last halved with overlap; a bias (block, *values.dims)

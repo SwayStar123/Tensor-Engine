@@ -923,7 +923,7 @@ BROADCAST_BACKWARD_ADJOINT = Claim(
 
 BROADCAST_BACKWARD_SUM = Claim(
     name="broadcast_backward_sum",
-    used_by="rules.param_activation (bias, norm) and rules.backward (expand)",
+    used_by="rules.param_activation (bias, norm, a linear use's prefix) and rules.backward (expand)",
     statement=("The gradient of a bias broadcast over K rows (`Ops.biasVjpB`) or of a feature repeated K times "
                "(`Ops.expandVjp`) is the sum over the K incoming gradient entries dy_c = m + xi_c (xi_c mean zero, "
                "of finite second moment s_c^2 = E[xi_c^2] and pairwise uncorrelated, E[xi_c xi_c'] = 0 for "

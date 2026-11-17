@@ -17,7 +17,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
 from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
+                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, keyless, passes, rescaled, same_axes,
                    unknown_value)
 from . import softmax
 from .softmax import ScoreClasses
@@ -79,6 +79,10 @@ class Contract(Primitive):
     contracts_pairs = True
     output_factor = True
     bilinear_score = True
+
+    def key_axis(self, op, held):
+        keyless(op, held, "contracts the operands at each position")
+        return True             # scores for every (query, key) pair
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free

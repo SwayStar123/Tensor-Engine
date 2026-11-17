@@ -319,6 +319,178 @@ class _ConstantMiddle(nn.Module):
         return self.c(torch.relu(self.b(torch.relu(self.a(x)))))
 
 
+COPIES_SIZES = 0.1      # widths 8-128 at batch 1 x 1 position: |slope - exponent| <= 0.06 measured
+
+
+def _copied_along(prefix: bool, copies: bool) -> Graph:
+    """W applied over one axis of x, then a mean over the other, lead, axis and a readout; x is a copy along c (an
+    expand) or independent, c being the use's prefix (``prefix``, c and in ~ width) or W's fan-in (in ~ width^1/2)."""
+    g = Graph()
+    c, inner, d = g.dim("c", width=1), g.dim("in", width=Fraction(1 if prefix else 2, 2)), g.dim("d", width=1)
+    one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    lead, over = (c, inner) if prefix else (inner, c)
+    if copies:
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (lead, over), "x_copies", new=(0 if prefix else 1,))
+    else:
+        x = g.input("x", (lead, over), encoding="dense")
+    y = g.linear(x, (d,), "W", over=(over,))
+    y.layout = ("batch", ONE, lead, d)
+    mean = g.feature_reduce(y, lead, (one, d), "mean", "mean", (2,), True)
+    g.loss(g.linear(mean, (classes,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("prefix", [True, False], ids=["prefix", "fan_in"])
+@pytest.mark.parametrize("copies", [True, False], ids=["copies", "independent"])
+def test_an_adam_step_counts_an_input_copied_along_an_axis_once(prefix, copies):
+    """W's Adam step changes its output as derived where W's input is a copy along the use's prefix (one position of
+    the weight gradient, not c) or along W's fan-in (a sign step acts on the copies coherently: P_eff capped at the
+    distinct fan-in, `linear.refresh_positions`); an input independent along the same axis keeps its P_eff (the negative
+    control)."""
+    base = {"c": 8, "in": 8 if prefix else 4, "d": 8, "one": 1, "classes": 8}
+    checks = [c for c in conformance(_copied_along(prefix, copies), ADAM, "width", ratios=(1, 4, 16), base=base,
+                                     batch=1, seq=1, seeds=powered_seeds(25)) if (c.quantity, c.name) == ("delta", "W")]
+    assert len(checks) == 1 and off(checks, COPIES_SIZES) == []
+
+
+def _grouped_fan_in(copies: bool) -> Graph:
+    """A broadcast grouped use over (in, c), x a copy along the growing c or independent, P_eff growing with width."""
+    positions = Mono.of(width=1)
+    g = Graph(seq=positions, positions=positions, uses=positions)
+    inner, c = g.dim("in", base_size=4), g.dim("c", width=1)
+    if copies:
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (inner, c), "x_copies", new=(1,))
+    else:
+        x = g.input("x", (inner, c), encoding="dense")
+    y = g.grouped(x, g.dim("members", base_size=4), (g.dim("o", width=1),), "W")
+    g.loss(g.linear(y, (g.dim("classes", base_size=8),), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("copies", [True, False], ids=["copies", "independent"])
+def test_a_grouped_adam_step_caps_its_p_eff_at_a_copied_fan_in(copies):
+    """The grouped use's `refresh_positions` (no prefix, fan-in from the members' input on): copies along the fan-in
+    cap the sign step's P_eff at its one distinct coordinate; an independent input keeps P_eff (negative control)."""
+    checks = conformance(_grouped_fan_in(copies), ADAM, "width", ratios=(1, 4, 16), batch=1, seq=4, seeds=16,
+                         base={"in": 4, "c": 8, "o": 8, "members": 4, "classes": 8}, positions=Mono.of(width=1))
+    assert off([c for c in checks if (c.quantity, c.name) == ("delta", "W")], COPIES_SIZES) == []
+
+
+def _shared_prefix(op: str, copies: bool) -> Graph:
+    """x(in) repeated (an extent-1 axis expanded) or copied along c, or data per copy (``copies`` False), through ``op``
+    (none; a per-copy gain or bias, zero-init or drawn; an rms norm with gain; x plus a stopped product with per-copy
+    data), or an even map of per-copy data ("relu", "square"; "relu_readout": then a per-copy readout, no mean) or of
+    a per-copy weight ("abs"; "shared_matrix": its square times a random map of it broadcast over c, odd in it only
+    through that shared factor), then W over in and a mean over c."""
+    g = Graph()
+    inner, c, d = g.dim("in", width=1), g.dim("c", width=1), g.dim("d", width=1)
+    one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if op == "abs":
+        x = g.act(g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (c, inner), "Wp"), "abs", "x")
+    elif op == "shared_matrix":
+        gate = g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (c, inner), "Wp")
+        gate.layout = ("batch", ONE, c, inner)
+        shared = g.expand(g.linear(gate, (inner,), "Wm", over=(c, inner)), (c, inner), "Sb", new=(0,))
+        shared.layout = ("batch", ONE, c, inner)
+        x = g.mul(g.mul(gate, gate, "sq"), shared, "x")
+        g.freeze("Wp", "Wm")
+    elif not copies or op in ("relu", "relu_readout", "square"):
+        x = g.input("x", (c, inner), encoding="dense")
+    elif op == "repeat":
+        x = g.expand(g.input("x", (one, inner), encoding="dense"), (c, inner), "x_copies", new=())
+    else:
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (c, inner), "x_copies", new=(0,))
+    x.layout = ("batch", ONE, c, inner)
+    if op == "gain":
+        x = g.gain(x, "g", (c, inner))
+    elif op in ("bias", "zero_bias"):
+        x = g.bias(x, "b", zero_init=op == "zero_bias", dims=(c, inner))
+    elif op == "norm":
+        x = g.norm(x, "ln", over=(inner,), kind="rms", gain=True)
+    elif op == "stopped":
+        x = g.add(x, g.stop_gradient(g.mul(x, g.input("x2", (c, inner), encoding="dense"), "m"), "sg"), "sep")
+    elif op == "product":
+        x = g.mul(x, g.input("u", (c, inner), encoding="dense"), "m")
+    elif op.startswith("relu"):
+        x = g.act(x, "relu", "r")
+    elif op == "square":
+        x = g.mul(x, x, "sq")
+    x.layout = ("batch", ONE, c, inner)
+    y = g.linear(x, (d,), "W", over=(inner,))
+    y.layout = ("batch", ONE, c, d)
+    if op == "relu_readout":
+        g.loss(g.linear(y, (classes,), "W_out", over=(c, d)))
+    else:
+        g.loss(g.linear(g.feature_reduce(y, c, (one, d), "mean", "mean", (2,), True), (classes,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("op, copies", [*((op, copies) for op in ("repeat", "gain", "zero_bias", "bias", "norm",
+                                                                   "stopped", "product") for copies in (True, False)),
+                                        *((op, False) for op in ("relu", "relu_readout", "square", "abs",
+                                                                 "shared_matrix"))])
+def test_an_adam_step_reads_a_part_its_input_shares_along_the_prefix_as_one_position(op, copies):
+    """W's input shares a part along c (`provenance.shared_along`: a repeat, copies through a per-copy gain or zero
+    bias, copies plus a drawn per-copy bias or a stopped per-copy product, an even map of per-copy data or of a
+    per-copy weight, which leave a common part): one position of W's gradient, so the Adam step changes W's output as
+    derived. Negative controls, c positions: per-copy data (``copies`` False), and copies times per-copy data
+    ("product": odd in a part read apart, no common part). A part only common (`COMMON_PART_POSITIONS`, e.g. a
+    zero-init per-copy bias on per-copy data, which training builds, or relu features under a per-copy readout) is an
+    upper bound: one-sided there."""
+    from tensor_engine.assumptions import COMMON_PART_POSITIONS
+    graph = _shared_prefix(op, copies)
+    common = COMMON_PART_POSITIONS in derive_for(graph, ADAM).stated
+    checks = conformance(graph, ADAM, "width", ratios=(1, 4, 16), batch=1, seq=1,
+                         base={"in": 8, "c": 8, "d": 8, "one": 1, "classes": 8, "vocab": 16}, seeds=powered_seeds(25))
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("delta", "W"))
+    assert off([replace(check, bound=Bound(UPPER, "a common part")) if common else check], COPIES_SIZES) == []
+
+
+def _prefix_read(read: str) -> Graph:
+    """W applied over ``in`` to x(c, in), then a mean over c: x a copy along c (``read`` "copies"), data apart along it
+    ("data") or apart by a per-copy random weight W0 ("weight")."""
+    g = Graph()
+    inner, c, d = g.dim("in", width=1), g.dim("c", width=1), g.dim("d", width=1)
+    one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if read == "copies":
+        x = g.expand(g.input("x", (inner,), encoding="dense"), (c, inner), "x_copies", new=(0,))
+    elif read == "data":
+        x = g.input("x", (c, inner), encoding="dense")
+    else:
+        x = g.linear(g.input("x", (g.dim("x0", width=1),), encoding="dense"), (c, inner), "W0")
+    y = g.linear(x, (d,), "W", over=(inner,))
+    y.layout = ("batch", ONE, c, d)
+    g.loss(g.linear(g.feature_reduce(y, c, (one, d), "mean", "mean", (2,), True), (classes,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("read, side", [("copies", None), ("data", UPPER), ("weight", None)])
+def test_a_weight_gradient_sums_its_terms_over_the_use_prefix(read, side):
+    """W's gradient sums g_c x_c^T over the prefix c (`linear.PARAM_ACTIVATION`, `provenance.copy_sums`): coherent over
+    identical terms, a CLT sum at init where a random weight separates them, coherent as an upper bound where data alone
+    does (no derived zero mean). The engine's init-scale gradient against its execution at init."""
+    checks = conformance(_prefix_read(read), ADAM, "width", ratios=(1, 4, 16), gradient_scale="init",
+                         base={"in": 8, "c": 8, "d": 8, "x0": 8, "one": 1, "classes": 8}, batch=1, seq=1,
+                         seeds=powered_seeds(25))
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "W"))
+    assert (check.bound and check.bound.side) == side and off([check], COPIES_SIZES) == []
+
+
+def test_a_weight_gradient_over_loss_positions_reads_one_use():
+    """Negative control: positions are no prefix (implicit, the loss's mean over them), so W's gradient is one use's,
+    the prefix sum adding nothing. One-sided by the reading's side: a mean over positions is read at its coherent
+    part, one use's (`rules.param_activation`), an upper bound on the CLT mean measured at init (P^-1/2 below it)."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1), uses=Mono.of(seq=1))
+    h = g.linear(g.input("x", (g.dim("in", base_size=8),), encoding="dense"), (g.dim("d", base_size=8),), "W")
+    g.loss(g.linear(h, (g.dim("classes", base_size=8),), "W_out"))
+    d = derive_for(g, ADAM)
+    assert d.params["W"].grad == d.grad["W"] + d.forward["x"]
+    checks = conformance(g, ADAM, "seq", ratios=(1, 4, 16), base={"in": 8, "d": 8, "classes": 8},
+                         gradient_scale="init", batch=1, seq=4, seeds=16, positions=Mono.of(seq=1))
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "W"))
+    assert check.measured < check.engine
+
+
 def test_a_constant_init_weight_has_no_derived_clt_reading():
     """A traced matrix of growing fan-in initialised to a constant: W x = c sum_j x_j along the all-ones row, which grows
     like n^1/2 over the CLT reading on relu inputs (measured through the traced module), so the reading that vanishing
@@ -584,6 +756,23 @@ def test_measurement_rederives_the_route_exposure():
             assert top.base == k
 
 
+def test_a_reading_at_the_other_gradient_scale_reads_the_derivations_own_graph():
+    """A zero-init bias the loss is invariant to (a shift over the softmax's keys) is not stepped, so the derivation's
+    graph drops it (`solve.unstepped_graph`) and resolves no assumption for it; checks at the other gradient scale read
+    the derivation's own graph (re-reading the built one refused: its broadcast mean "was not resolved")."""
+    g = Graph()
+    features, heads, head_dim = g.dim("features"), g.dim("heads", width=1), g.dim("head_dim")
+    hidden = g.linear(g.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    scores = g.contract(hidden, hidden, over=head_dim, name="scores")
+    g.loss(g.softmax(g.bias(scores, "score_shift", dims=(heads,)), "probabilities", mask="none"))
+    ratios, base = (1, 2, 4), {"features": 8, "heads": 4, "head_dim": 8}
+    d = derive_for(g, ADAM)
+    assert "score_shift" in g.tensors and "score_shift" not in d.graph.tensors
+    _, rules, data, executed = validate.measure(g, ADAM, "width", ratios, base, {}, derivation=d, seeds=2)
+    checks = validate._checks(d, rules, "width", ratios, data, "init", executed, step=1)
+    assert measured(checks) == expected_quantities(d.graph) and any(c.quantity == "grad" for c in checks)
+
+
 def _tangent(opt, manifold):
     return Assignment([(is_vector, opt, None), (is_matrix, opt, manifold)], f"{opt.name}+{manifold.description}")
 
@@ -772,9 +961,13 @@ def test_transformer_depth(init_law):
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
-    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence)
+    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence); a gain whose sum
+    # over heads reads a training-built mean at its largest order (`BroadcastMean.bound`) is one too
     updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
-    assert {(c.quantity, c.name) for c in checks if c.bound} == updates
+    means = dict(derive_for(graph, ADAM).assumptions.broadcast_means)
+    built = {("param", op.param.name) for op in graph.ops
+             if (mean := means.get(op.output.name)) is not None and mean.bound and mean.exponent is not None}
+    assert {(c.quantity, c.name) for c in checks if c.bound} == updates | built
     assert all(c.bound.side == UPPER for c in checks if c.bound)
     assert off(checks, DEPTH_SIZES) == []
 
@@ -2254,3 +2447,20 @@ def test_seeds_needed_refuses_an_allowance_whose_bound_overflows():
     """An allowance so small that (z se / allowance)^2 overflows a float is refused as more than 2^53 seeds."""
     with pytest.raises(ValueError, match="more than 2\\^53 seeds"):
         _check(0.0).seeds_needed(1e-300, 0.05)
+
+
+def test_a_parameter_no_loss_reaches_has_no_check():
+    """A dead branch's parameter has no derived rule and is not executed: the checks read the graph the derivation
+    steps, at the init gradient reading too (given the built graph, `_checks` re-evaluated a derivation holding it and
+    raised for its missing scales)."""
+    g = Graph()
+    d, out = g.dim("d", width=1), g.dim("out")
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W1")
+    g.linear(h, d, "W_dead")
+    g.loss(g.linear(h, out, "W_o"))
+    ratios = (1, 2, 4)
+    derivation, rules, data, executed = validate.measure(g, ADAM, "width", ratios, {"d": 16, "out": 8}, {}, seeds=3)
+    assert "parameter W_dead does not reach the loss" in derivation.issues
+    checks = validate._checks(derivation, rules, "width", ratios, data, "init", executed, step=1)
+    assert measured(checks) == expected_quantities(derivation.graph)
+    assert not any("W_dead" in c.name for c in checks)

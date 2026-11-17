@@ -26,7 +26,8 @@ large source cannot dominate the weights), values the raw sources. With n = the 
   logit-change bound), times alpha_s (g . (v_s - h)) of the value path's size, so it never exceeds the value path and
   is left out.
 * the query's gradient: sum_s alpha_s (g . (v_s - h)) u_s, the softmax mixture's derivative: a sum over the features
-  (g . v_s) and over the n sources of terms of weight 1/n (coherent in training, independent at init).
+  (g . v_s) and over the n sources of terms of weight 1/n (coherent in training, independent at init but for each
+  key's own feature, aligned over the sources: g_i v_si u_si = g_i v_si^2 / rms).
 """
 from __future__ import annotations
 
@@ -45,7 +46,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absen
                         Under, Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
+from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, keyless,
                    product_sum, weight_gradient, same_axes)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
@@ -113,16 +114,20 @@ DELTA = Let(
 FEATURES = Var("output_size")
 
 
-def source_read(how: str, stated: tuple[Stated, ...] = ()) -> Expr:
-    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features,
+def source_read(features: Expr, how: str, stated: tuple[Stated, ...] = ()) -> Expr:
+    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over ``features``,
     under ``stated``, then over the n sources (the query's copies) with weight 1/n, both as ``how``."""
-    features = Term(SumGains(FEATURES, how), 0, 1)
-    return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features,
+    summed = Term(SumGains(features, how), 0, 1)
+    return Sum(MaxOf(Each(Item("input"))), Under(stated, summed, features) if stated else summed,
                Term(SumGains(SOURCES, how), 0, 1), WEIGHT)
 
 
-# coherent in training, independent at init
-GRADIENT = Cat(source_read("aligned"), source_read("independent", (COEFFICIENT_GRADIENT_INDEPENDENCE,)))
+# a key is its own source normalised (u_s = v_s / rms), so g . v_s's own feature pairs with u_s's: g_i v_si^2 / rms has
+# g_i's sign at every source, aligned over the n sources even at init (the feature sum's other terms are independent)
+OWN_FEATURE = source_read(ONE_, "aligned")
+# coherent in training; at init the larger of the independent sum and the own feature's
+GRADIENT = Cat(source_read(FEATURES, "aligned"),
+               MaxOf(Cat(source_read(FEATURES, "independent", (COEFFICIENT_GRADIENT_INDEPENDENCE,)), OWN_FEATURE)))
 
 
 def _partial(op) -> bool:
@@ -136,6 +141,9 @@ class DepthRead(Primitive):
         "depth_stack), with a zero-initialised pseudo-query")
     assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "reads a stream's layers stacked after the positions")
 
     def axis_links(self, op):
         links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
@@ -456,8 +464,7 @@ _TRANSIENT = ("updates from zero queries without a depth multiplier: the n block
 TRANSIENT_CAP = 1.3
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
-            "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the queries are "
-            "dominated by the early reads")
+            "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2")
 _FIRST_ENTRY = ("an engine error, not a profile (docs/findings_log.md, 2026-11-06 'A wrong rule of a primitive's own'): "
                 "at init, with zero queries, same-scale sources and a norm after each read, entry s gets "
                 "G_typ (L/s)^1/2 (K = 1 approximation), so the first entry's gradient (the executor records the stack "
@@ -509,8 +516,7 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
 
 # the profile's entries seen beyond the allowance, listed, not derived (docs/todo.md: the AttnRes profile's per-tensor
 # signs): every block tensor is downstream of the first read, and the profile is not one-signed per tensor
-PROFILED = (("grad", "W_v1"), ("param", "read_attn0"), ("param", "read_attn1"), ("param", "read_mlp0"),
-            ("param", "ln_attn1"), ("param", "W_v1"), ("param", "W_o1"))
+PROFILED = (("grad", "W_v1"), ("param", "ln_attn1"), ("param", "W_v1"), ("param", "W_o1"))
 # the stack's first entry's gradient and its writer's, seen through `_FIRST_ENTRY`
 FIRST_ENTRY = (("grad", "embed"), ("grad", "stack"), ("param", "embed"))
 

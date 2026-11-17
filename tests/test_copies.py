@@ -6,8 +6,9 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, derive_for, solve
+from tensor_engine import Assumptions, Graph, copies, derive, derive_for, solve
 from tensor_engine.calculus import ADAM
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
@@ -429,9 +430,9 @@ def test_random_static_biases_break_the_symmetry():
 
 def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
     def init_grads(**graph):
-        d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
-        i = derive_for(conformance_graph(**graph), ADAM, replace(d.assumptions, gradient_scale=INIT),
-                       init_independent_of=("depth",))
+        g = conformance_graph(**graph)
+        d = derive_for(g, ADAM, init_independent_of=("depth",))
+        i = derive_for(g, ADAM, replace(d.assumptions, gradient_scale=INIT), init_independent_of=("depth",))
         return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
     assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
     assert init_grads(eps=1e-6) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
@@ -689,3 +690,96 @@ def test_a_shared_weight_on_a_copy_flow_keeps_its_output_exact():
     g.loss(g.linear(g.bias(shared, "b", zero_init=False), g.dim("classes"), "W_out"))
     (flow,) = copies.flows(g)
     assert flow.exact == {"copies", "W_shared"} and "W_shared" not in flow.per_copy and flow.per_copy["b"]
+
+
+def _fan_in_copies(g: Graph, inner):
+    """x along ``inner``, copied along a width-growing c behind it: a weight over (inner, c) sees one distinct c."""
+    return g.expand(g.input("x", (inner,), encoding="dense"), (inner, g.dim("c", width=1)), "x_copies", new=(1,))
+
+
+def test_a_fan_in_copy_cap_incomparable_with_p_eff_is_refused():
+    """P_eff along seq and the distinct fan-in along width: their min, the copied fan-in's P_eff, is no one power."""
+    g = Graph()
+    y = g.linear(_fan_in_copies(g, g.dim("in", width=1)), g.dim("d", width=1), "W", positions=Mono.of(seq=1))
+    g.loss(g.linear(y, g.dim("classes", base_size=8), "W_out"))
+    with pytest.raises(DerivationError, match="incomparable"):
+        derive_for(g, ADAM)
+
+
+def test_a_routed_member_with_a_capped_action_p_eff_is_refused():
+    """The routed P_eff (claims.ROUTED_EFFECTIVE_POSITIONS) and the copied fan-in's cap would need their min."""
+    g = Graph(positions=Mono.of(seq=1))
+    members = g.dim("members", base_size=4, experts=1)
+    up = g.grouped(_fan_in_copies(g, g.dim("in", base_size=4)), members, g.dim("out", width=1), "W_up")
+    scores = g.linear(g.input("s", g.dim("s_in", width=1), encoding="dense"), members, "W_scores")
+    routed = g.route(scores, up, members, Mono.of(experts=Fraction(1, 2)), "routed", top_base_size=2)
+    g.loss(g.linear(routed, g.dim("classes", base_size=8), "W_out"))
+    with pytest.raises(DerivationError, match="routed member"):
+        derive_for(g, ADAM)
+
+
+def _matrix_uses() -> Graph:
+    """A linear use with a growing prefix, a tied transposed one with a prefix, a convolution and grouped uses
+    (broadcast and batched)."""
+    g = Graph()
+    c, d, vocab = g.dim("c", width=1), g.dim("d", width=1), g.dim("vocab", base_size=16)
+    h = g.expand(g.linear(g.input("ids", (vocab,), encoding="one_hot"), (d,), "E"), (c, d), "h", new=(0,))
+    g.linear(h, (vocab,), "head", shared="E", over=(d,))
+    g.conv(g.input("img", (d,), encoding="dense"), g.dim("o", width=1), g.dim("kernel", base_size=3), "conv")
+    members = g.dim("members", base_size=4)
+    g.grouped(g.input("x", (d,), encoding="dense"), members, (g.dim("f", width=1),), "broadcast")
+    g.grouped(g.input("xm", (members, d), encoding="dense"), members, (g.dim("e", width=1),), "batched")
+    return g
+
+
+def test_the_linear_prefix_rule_reads_the_broadcast_axes():
+    """`linear.PREFIX` (the rule language's output size over the fan-out and the group) and `provenance.broadcast_axes`
+    (the output axes no parameter axis indexes) name one quantity on every matrix use kind."""
+    from tensor_engine import provenance
+    from tensor_engine.graph import total_size
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import linked_slots
+    from tensor_engine.primitives.linear import PREFIX
+    from tensor_engine.rulelang import semantics
+    uses = [op for op in _matrix_uses().ops if op.param is not None]
+    assert {op.kind for op in uses} == {"linear", "grouped"} and any(op.attrs.get("transpose") for op in uses)
+    for op in uses:
+        axes = provenance.broadcast_axes(op, linked_slots(op, of(op).axis_links(op)))
+        assert semantics.quantity(PREFIX, op) == total_size(tuple(op.output.dims[k] for k in axes)), op.output.name
+
+
+def test_a_convolution_over_copies_reads_one_copy_s_fan_in_as_its_action_p_eff():
+    """The conv use's `refresh_positions` (fan-in x's dims times the kernel window): over x copied along a growing c,
+    with P_eff growing faster, the sign step's P_eff is the fan-in of the same convolution over one copy."""
+    from tensor_engine.primitives.linear import refresh_positions
+    g = Graph(positions=Mono.of(width=2))
+    inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
+    copied = g.conv(_fan_in_copies(g, inner), out, kernel, "conv").producer
+    one = g.conv(g.input("x_one", (inner,), encoding="dense"), out, kernel, "conv_one").producer
+    refresh_positions(g)
+    assert copied.attrs["action_positions"] == one.param.fan_in
+    assert "action_positions" not in one.attrs and copied.attrs["positions"] == one.attrs["positions"]
+
+
+def test_a_fractional_update_on_an_input_sharing_its_fan_in_is_refused():
+    """A fractional coherence reads its fan-in's terms apart; a part shared along it adds coherently."""
+    g = Graph()
+    g.loss(g.linear(_fan_in_copies(g, g.dim("in", width=1)), g.dim("classes", base_size=8), "W"))
+    with pytest.raises(DerivationError, match="fractional update coherence"):
+        derive(g, Assumptions(update_alignment=Fraction(1, 2)))
+
+
+def test_a_refreshed_cap_is_dropped_when_it_no_longer_applies_and_a_declared_one_stays():
+    """`refresh_positions` removes the attributes it set (``refreshed``) on the next refresh, never declared ones."""
+    from tensor_engine.primitives.linear import refresh_positions
+    g = Graph(positions=Mono.of(width=2))
+    inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
+    op = g.conv(_fan_in_copies(g, inner), out, kernel, "conv").producer
+    refresh_positions(g)
+    assert set(op.attrs["refreshed"]) == {"action_positions", "backward_action_positions"}
+    op.attrs["declared_positions"] = ONE
+    refresh_positions(g)
+    assert "action_positions" not in op.attrs and op.attrs["refreshed"] == ()
+    op.attrs.update(declared_positions=Mono.of(width=2), backward_action_positions=Mono.of(width=1))
+    refresh_positions(g)
+    assert op.attrs["refreshed"] == ("action_positions",) and op.attrs["backward_action_positions"] == Mono.of(width=1)

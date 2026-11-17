@@ -797,7 +797,7 @@ class Primitive:
         blocks write (`primitives.hyper_residual`); with ``repeated``, also the input dims it repeats into larger ones
         (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
         a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
-        `provenance.copy_common` derives whether the common part exists)."""
+        `provenance.copy_sums` derives whether the common part exists)."""
         return ()
 
     def keeps_history(self, op: Op) -> bool:
@@ -860,6 +860,12 @@ class Primitive:
         return False
 
     contracts_pairs: bool = False          # a pairwise contraction: its backward sums over the pairs read
+
+    def key_axis(self, op: Op, held: list[bool]) -> bool:
+        """Whether the executed output has a key axis, (batch, queries, keys, *dims), given which inputs have
+        (`Tensor.keyed`, set when the op is built); a ValueError where a keyed input is not read by the op. Default: it
+        maps the inputs' feature dims and keeps their leading axes."""
+        return any(held)
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
@@ -1801,6 +1807,23 @@ def own_counts(op) -> PairCounts:
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
     return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+
+
+def require_keys(t, reader: str, hint: str = "") -> None:
+    """Refuse ``reader`` of the (query, key) pairs of a ``t`` with no key axis (`Tensor.keyed`): its rules would read the
+    graph's positions as the keys, the executor ``t``'s first feature dim. ``hint``: the reader's alternative."""
+    if not t.keyed:
+        raise ValueError(f"{reader}: {t.name} has no key axis (no pairwise contraction makes one), so it holds no "
+                         f"(query, key) pairs{hint}")
+
+
+def keyless(op: Op, held: list[bool], reads: str) -> bool:
+    """`Primitive.key_axis` of an op whose executor ``reads`` axis 1 of (batch, positions, *dims) inputs: a key axis
+    after it would be read as a feature."""
+    keyed = [x.name for x, h in zip(op.inputs, held) if h]
+    if keyed:
+        raise ValueError(f"{op.kind} of {keyed}: they have a key axis, but it {reads}")
+    return False
 
 
 def contracted_pairs(t) -> PairCounts | None:

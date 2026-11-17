@@ -539,8 +539,8 @@ def broadcast_backward_adjoint_identity : Prop :=
         (∑ j, Ops.expandVjp dy j * v j) 0
 
 /-- The gradient of a bias broadcast over K rows (`Ops.biasVjpB`) or of a feature repeated K times (`Ops.expandVjp`) is the sum over the K incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment s_c^2 = E[xi_c^2] and pairwise uncorrelated, E[xi_c xi_c'] = 0 for c != c'; m a common part, e.g. what training aligns): E[(sum_c dy_c)^2] = K^2 m^2 + sum_c s_c^2; for a common s_c = s this is K^2 m^2 + K s^2 (`broadcast_backward_sum_identity_equal_moments`; the same identity as `sum_of_mean_plus_noise`, here for the executed backward ops). Only second moments enter: independence implies the hypothesis (`broadcast_backward_sum_identity_of_indep`) but is not needed (e.g. xi_c = S_c Z with independent signs S_c and one shared Z are dependent and uncorrelated). The exponent reading takes the copies' moments at one scale s = N^noise (sum_c s_c^2 = K s^2); if they differ it is an upper bound with s^2 the largest s_c^2 (and exact up to a constant when they are all of that scale). With K = N^copies: exponent max(copies + mean, copies/2 + noise): coherent (m) when training has aligned the entries, a CLT sum (xi) at init. Uncorrelatedness across copies is the assumption, and fails for copies whose noise is correlated (e.g. heads sharing a query that see the same data).
-    Used by: rules.param_activation (bias, norm) and rules.backward (expand).
-    Read by (generated): primitives.bias.Bias.rule_set.param_activation, primitives.expand.Expand.rule_set.backward. -/
+    Used by: rules.param_activation (bias, norm, a linear use's prefix) and rules.backward (expand).
+    Read by (generated): primitives.linear.Linear.rule_set.param_activation, primitives.bias.Bias.rule_set.param_activation, primitives.expand.Expand.rule_set.backward, primitives.grouped.Grouped.rule_set.param_activation. -/
 def broadcast_backward_sum_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n),

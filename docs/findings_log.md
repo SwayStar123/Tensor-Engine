@@ -3,6 +3,56 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — One copy-sum reading: a copy's mean is zero only through its own odd draw and a readout
+
+Reconciling #296 with #208 (`provenance.copy_sums`). Each side's mean-zero condition was necessary and neither
+sufficient: #296's (each copy's summed term odd in its own per-copy sign-symmetric draw) read W_c straight into the
+loss CLT, where its Stein term, summed over W_c's growing output, is common to the copies (E's gradient: engine
+n^1/2, executed 0.94; `test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_executed`); #208's
+(every loss input read out into fixed outputs, `read_out`) read data-only, even-map and shared-odd separations CLT
+(#296's break-it). Both are now required. A parameter use's copy sum (a vector's copies, a matrix's prefix) is read
+only through its broadcast mean, never `init_coherent` (a linear's flag is its fan-in's); loss targets separate copies
+(`TARGETS`), so copies straight into the loss are a stated bound, not identical (exponents unchanged).
+
+## 2026-11-17 — A copy's gradient is mean zero only where its summed term is odd in its own weight
+
+Refines 2026-11-16 (#296's review and three break-it rounds). `separated` read copies mean zero at the first per-copy
+separator from one operand's parity, so a relu after an odd gate, a random bias, a pretrained weight and a shared odd
+factor still read CLT (init, width: W1 grad -1.5 vs exec -1.04 / -1.04, prefix -1.5 vs -1.16, copies_c gate_c^2 S -2 vs
+-1.72). Now a path is followed to the op summing the copies and is mean zero only where that term (its input, times the
+op's parameter if affine, else its other operands) is odd in each copy's own draw of a sign-symmetric non-pretrained
+weight that neither the copies nor a factor met on the way reads shared (`own_odd`, `held`; `shared_reads`: a repeat,
+or a producer's input with no axis linked to the copies', e.g. a random map of the whole broadcast back): the copy's
+gradient is the term's derivative.
+`shared_along` reads a sign-symmetric source read apart along a prefix but not odd through entries of its own (relu
+of data, |W x|, u_c^2, gate_c^2 (Wm gate)) as a
+shared part: a sign step acts on its common mean coherently whatever the gradient side (Adam delta W 0 vs exec +0.48 /
++0.45; now P_eff 1, exec -0.02 to -0.20, the stated `COMMON_PART_POSITIONS` bound). Still open (todo O1): grouped's
+broadcast backward after an even map, a fixed-rank prefix as positions, the fan-in cap refusing SGD / Muon.
+`tests/test_copy_sum.py`, `tests/test_conformance.py`.
+
+## 2026-11-16 — Copies are one reading: identical, mean-zero only through an odd map, or a stated bound
+
+The O1 fuzzer's five live under-statements (PR #279) shared one mistake: copies read as independent. Fixed by one
+structural reading of copies (`provenance.copy_sums`, `separated`, `odd_apart`, `shared_along`): a sum over copies is
+coherent where nothing separates them (expand's backward, a broadcast bias's mean, a weight's prefix terms, now at init),
+mean-zero only where the copies are odd in a per-copy random weight (init parity: sigmoid / gelu / relu gates are not),
+else a stated upper bound; a weight's P_eff and sign-step fan-in read a shared part as one position. A softmax, attend
+or keymask of a tensor with no key axis is refused (the rules read implicit keys, the executor normalised feature dim 2).
+Reproducers, master → fixed (Adam, width): weight on copies param -2 → -1 (exec -1.0), lr n^-1/2 → n^-1; expand
+backward -1.5 → -1 (exec -1.0); broadcast bias -1.5 → -1 (exec -1.0). The break-it pass found the repeat / per-copy gain,
+bias, norm-gain and non-odd-gate variants, fixed the same way. `tests/test_copy_sum.py`, `tests/test_key_axis.py`,
+`tests/test_conformance.py`, `tests/test_copies.py`.
+
+## 2026-11-16 — A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess
+
+depth_read's init query gradient sum_s (1/n)(g . v_s) u_s was read independent, (d n)^1/2 / n; a key is its own source
+normalised, so the feature term g_i v_si^2 / rms is aligned over the sources, O(1), larger once n > d. Fixed: the final
+read's query derives L^1/2 along depth (measured +0.27 / +0.28 at 16x / 32x, local slope +0.44 at 128 blocks), the block
+reads' L^0 (their three `PROFILED` rows dropped). The run's under-excess: 0.221 / 0.232 before, 0.201 / 0.176 after; the
+rest is the documented layer-averaged profile (a log: X 0.255 / 0.228 / 0.190 at 16x / 32x / 64x) and a saturating
+attention forward. `tests/test_depthmix.py::test_a_querys_gradient_pairs_each_key_with_its_own_feature`.
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):

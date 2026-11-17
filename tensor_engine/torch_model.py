@@ -29,6 +29,7 @@ from typing import Mapping
 import torch
 import torch.nn.functional as F
 
+from .assumptions import Assumptions
 from .exponents import Mono
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -39,9 +40,9 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
-from .provenance import coherent_at_init, correlated_operands, init_provenance
+from .provenance import coherent_copy_sums, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation
+from .solve import Derivation, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
@@ -166,9 +167,10 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
-        # the sums read coherent at init (`Assumptions.init_coherent`; unsupplied, the graph's default, as solve fills it)
-        supplied = None if derivation is None else derivation.assumptions.init_coherent
-        self.init_coherent = frozenset(coherent_at_init(graph) if supplied is None else (t.name for t, _ in supplied))
+        # the sums over copies read coherent at init (unsupplied assumptions: the graph's defaults, as solve resolves
+        # them): the first step's backward reads them so
+        assumptions = derivation.assumptions if derivation is not None else resolve_assumptions(graph, Assumptions())
+        self.coherent_copies = frozenset(c.site for c in coherent_copy_sums(graph, assumptions))
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -544,6 +546,10 @@ class GraphModel(torch.nn.Module):
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
+        if of(op).layout_preserving and op.output.keyed:
+            # an input stored (batch, positions, *dims), with no key axis: the same at every key
+            xs = [x.unsqueeze(2) if not t.keyed and x.dim() == 2 + len(t.dims) else x
+                  for t, x in zip(op.inputs, xs)]
         if op.param is not None and applies_ball(op):
             renorm(op, xs, self.params[self._key(op, layer)], self.use_multiplier(op))
         out = self.execute(op, xs, layer)

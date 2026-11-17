@@ -370,9 +370,9 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``bound`` marks a
-    graph-derived mean read at its largest order (an upper bound); a user-supplied one is exact and applies at every
-    gradient scale.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) drops it. ``bound`` marks a
+    graph-derived mean whose size is not derived, read at its largest order (an upper bound, training-built or read at
+    init too); a derived exact one (identical copies) and a user-supplied one have neither flag.
     """
     exponent: Mono | None
     statistic: str | None = None
@@ -949,6 +949,13 @@ UNREACHED_PARAMETER = Stated(
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
     "optimizer, gets no multiplier and keeps the module's own init.")
 
+COMMON_PART_POSITIONS = Stated(
+    "common part along a position axis",
+    "A matrix use's input carries a part common along a prefix or fan-in axis beside per-entry parts "
+    "(`provenance.shared_along`: a source read only as copies, entering evenly beside ones read apart, or copies a "
+    "trained per-entry parameter can move apart): the axis is read as one position of the weight gradient and the "
+    "sign step coherent along it. Exact for copies; where the per-entry parts are larger it is an upper bound on the "
+    "update's gain (a smaller learning rate than maximal).")
 EXACT_COPIES = Stated(
     "bitwise copies",
     "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "
@@ -1885,11 +1892,9 @@ class Assumptions:
         propagated changes add coherently (L), not as a random sum (sqrt L); a tied weight's gradient contributions do
         only where every update of its block is listed (`solve._tied_gradient_gains`). None (default):
         derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
-    copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
-        summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
-        updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
-        coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
-        (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
+    copy_common: output names of the sums over copies (an ``expand``'s backward) whose copies' gradients training gives
+        a common part, read coherent at the training scale (at init: ``init_coherent``). None (default): derived
+        (`provenance.copy_common`); a tuple overrides it.
     grown_starts: output names of the residual streams whose start changes per step by more than its init scale (a
         readout's output): their zero-init writes are bounded over depth against max(init, the start's change)
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
@@ -1903,7 +1908,8 @@ class Assumptions:
         raises). On the reachable fixed-size path only whether it is declared matters (the centered part dominates the
         maximum), the exponents gamma only through `Sinkhorn._source_constant`.
     broadcast_means: per-use overrides for broadcast parameter-gradient means. Missing uses derive exact zeros from
-        loss invariances and otherwise state a Theta(1) loss/data mean (`provenance.broadcast_parameter_means`).
+        loss invariances, a Theta(1) mean from identical copies, and otherwise state a Theta(1) loss/data mean
+        (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has trained scale Theta(1)) and "non_lazy" (no computed tensor outside a
         residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
@@ -1917,9 +1923,9 @@ class Assumptions:
         dims. A contraction (a linear use summing over a growing side, a ``contract``, a feature reduction, a mix):
         terms differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be
         nonzero because an operand carries the other's random source (weight reuse: a tied head reading its own
-        embedding, shared query / key projections), which makes every dim coherent. A sum over copies (an expand's
-        backward, a broadcast parameter's gradient; its copy dims, read as one): identical copies, or neither identical
-        nor mean-zero (read coherent as a stated upper bound, `provenance.CopySum.bound`). Its terms sum like a law of
+        embedding, shared query / key projections), which makes every dim coherent. A sum over an expand's copies (its
+        backward; its copy dims, read as one; a parameter use's is read through its broadcast mean): identical copies,
+        or neither identical nor mean-zero (read coherent as a stated upper bound, `provenance.CopySum.bound`). Its terms sum like a law of
         large numbers over those dims and like the CLT over the rest. None (default): derived from the graph's
         structure by `derive` (`provenance.coherent_at_init`); a tuple overrides it, naming dims the op sums over
         (`rules.summed_dims`, `provenance.CopySum.over`) and, for a linear use or a delta rule (one verdict), every

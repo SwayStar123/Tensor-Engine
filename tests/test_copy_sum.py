@@ -2,12 +2,12 @@
 the copies' gradients that they share, a CLT sum otherwise (todo P0.7.1).
 
 The reading is derived per expand op from the graph (`provenance.copy_common`: a trainable weight, not upstream of the expand,
-on or after a consumer of its copies) and applies at the training gradient scale only; at init the sum is read CLT,
-under the stated `uncorrelated copy gradients`, where a random source separates the copies and a readout reads them;
-copies nothing separates are identical, a coherent sum at either scale; others read coherent, a stated upper bound
-(`provenance.copy_sums`). Checked against (1) the Tensor Programs limit of the same graph (`tp.program`, which the
-engine's reading did not enter) and
-(2) finite-width execution (`experiments/copy_gradient.py`: the gradient at the shared value's output along width over
+on or after a consumer of its copies) and applies at the training gradient scale only; at init copies whose summed term
+is odd in each copy's own draw of a random weight have mean-zero gradients, a CLT sum under the stated `uncorrelated
+copy gradients`; copies nothing separates are identical, a coherent sum at either scale; others (apart by data alone, an
+even map, a shared odd factor) read coherent, a stated upper bound (`provenance.copy_sums`, section 3). Checked against
+(1) the Tensor Programs limit of the same graph (`tp.program`, which the engine's reading did not enter) and (2)
+finite-width execution (`experiments/copy_gradient.py`: the gradient at the shared value's output along width over
 independent seed sets (`tests/slope_null.py`), Adam and SGD).
 """
 import gc
@@ -19,10 +19,11 @@ import pytest
 import torch
 
 from experiments.copy_gradient import CASES, mean_fractions
-from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance
+from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance,
+                           validate)
 from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
-from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import mono_max
+from tensor_engine.errors import BoundedCopySum, DerivationError
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.bounds import bounds
 from tensor_engine.rules import sum_gains
@@ -31,6 +32,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tests.cached import copied
+from tests.test_conformance import MLP_SIZES
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
@@ -43,9 +45,9 @@ def test_copy_common_is_derived_from_which_weights_train():
     # GQA's copies (and the norms' gains over heads): separated and read out, CLT at init (executed, untied and tied:
     # the v_rep copies' mean fraction falls as r^-0.52, r^-0.49, experiments/copy_gradient.py)
     for tied in (False, True):      # a tied head reads them as an independent one does (`test_any_readout_...`)
-        sums = {c.site: (c.identical, c.bound, c.mean)
+        sums = {c.site: (c.identical, c.bound)
                 for c in provenance.copy_sums(M.deep_transformer(kv_groups=True, tied=tied))}
-        assert {"k_rep", "v_rep"} <= sums.keys() and set(sums.values()) == {(False, None, False)}, sums
+        assert {"k_rep", "v_rep"} <= sums.keys() and set(sums.values()) == {(False, None)}, sums
 
 
 def _grads(trainable: bool, optimizer, **assumptions):
@@ -119,12 +121,13 @@ def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: b
 
 @pytest.mark.parametrize("separated", [None, *SEPARATIONS])
 def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(separated):
-    """Nothing after the expand separates the copies: their gradients are identical (tanh(x) tanh'(x) in each), so E's
-    gradient sums them coherently (`provenance.copy_sums`, read through `Assumptions.init_coherent`), at either
-    gradient scale, with `uncorrelated copy gradients` not stated. A per-copy random weight after the expand separates
-    them where a readout (then a tanh or a norm over its fixed outputs) reads them: a CLT sum, the assumption stated.
-    E's executed gradient grows with width at the engine's exponent (measured 1.00 against 1; -0.51, -0.47 against
-    -1/2; 0.03 against 0), half an order away from the other reading's (the copies' sum read the other way)."""
+    """Nothing after the expand separates the copies but the loss's targets (`provenance.TARGETS`, alike here): E's
+    gradient sums them coherently, a stated bound (`provenance.copy_sums`, read through `Assumptions.init_coherent`;
+    its CLT reading refused), at either gradient scale, with `uncorrelated copy gradients` not stated. A per-copy
+    random weight after the expand separates them where a readout (then a tanh or a norm over its fixed outputs) reads
+    them: a CLT sum, the assumption stated. E's executed gradient grows with width at the engine's exponent (measured
+    1.00 against 1; -0.51, -0.47 against -1/2; 0.03 against 0), half an order away from the other reading's (the
+    copies' sum read the other way)."""
     g = _identical_copies(separated=separated)
     for scale in ("init", "training"):
         d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
@@ -132,14 +135,19 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
         assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is (separated is not None)
     at = Assumptions(gradient_scale="init")
     engine = derive_for(g, SGD, at)
-    other = derive_for(g, SGD, replace(at, init_coherent=() if separated is None else (
-        (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
-    expected, competing = (float(x.grad["E"].get("width")) for x in (engine, other))
-    assert abs(expected - competing) == 0.5
-    assert ("coherent copies at x_c" in {s.name for s in other.stated}) is (separated is not None)
+    expected = float(engine.grad["E"].get("width"))
+    if separated is None:
+        assert "coherent copies at x_c" in {s.name for s in engine.stated}
+        with pytest.raises(BoundedCopySum):
+            derive_for(g, SGD, replace(at, init_coherent=()))
+    else:
+        other = derive_for(g, SGD, replace(at, init_coherent=(
+            (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
+        assert abs(expected - float(other.grad["E"].get("width"))) == 0.5
+        assert "coherent copies at x_c" in {s.name for s in other.stated}
     shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
     rules = parameterize(engine, SGD)
-    assert GraphModel(g, None, rules, shape).init_coherent == GraphModel(g, engine, rules, shape).init_coherent
+    assert GraphModel(g, None, rules, shape).coherent_copies == GraphModel(g, engine, rules, shape).coherent_copies
     measured = _executed_growth(g, at)
     assert measured == pytest.approx(expected, abs=0.1), (measured, expected)
 
@@ -370,7 +378,9 @@ def test_a_sum_no_trained_gradient_reads_is_no_sum():
 def _sink(growing: bool) -> Graph:
     """A sink softmax over keys growing (or not) with ``keys``: its sink w's gradient sums over the keys' weights."""
     g = Graph()
-    probs = g.sink_softmax(g.input("scores", g.dim("heads", width=1)), "probs", sink="w",
+    heads, key_dim = g.dim("heads", width=1), g.dim("key_dim")
+    queries, keys = (g.input(name, (heads, key_dim), encoding="dense") for name in ("queries", "keys"))
+    probs = g.sink_softmax(g.contract(queries, keys, key_dim, "scores"), "probs", sink="w",
                            keys=Mono.of(keys=1) if growing else Mono(), zero_init=False)
     g.loss(g.linear(probs, g.dim("out"), "W_out"))
     return g
@@ -402,16 +412,19 @@ def test_a_parameter_shared_by_growing_separated_copies_states_their_gradients_u
 
 @pytest.mark.parametrize("shared", COPY_SHARED)
 def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
-    """Nothing separates the copies: the parameter's gradient is their coherent sum at either gradient scale, nothing
-    stated about it, K^1/2 above the CLT reading of mean-zero copies (given: not coherent, an exactly zero mean)."""
+    """Nothing separates the copies but the loss's targets (`provenance.TARGETS`): the parameter's gradient is their
+    coherent sum at either gradient scale, its mean read at init too, a stated bound, K^1/2 above the CLT reading of
+    mean-zero copies (given: an exactly zero mean)."""
     graph = _identical_copies(shared=shared)
     use = next(op for op in graph.ops if op.param is not None and op.param.name == "w").output
     for scale in ("init", "training"):
         at = Assumptions(gradient_scale=scale)
         d = derive_for(graph, SGD, at)
-        assert use in {t for t, _ in d.assumptions.init_coherent} and UNCORRELATED_COPY_GRADIENTS not in d.param_stated["w"]
+        mean = dict(d.assumptions.broadcast_means)[use.name]
+        assert mean.exponent == Mono() and mean.bound and not mean.training_only
+        assert f"broadcast gradient mean at {use.name}" in {s.name for s in d.param_stated["w"]}
         assert EXACT_COPIES in d.stated     # copies computed from copies stay exact (`provenance.read_apart`)
-        clt = derive_for(graph, SGD, replace(at, init_coherent=(), broadcast_means=((use.name, BroadcastMean(None)),)))
+        clt = derive_for(graph, SGD, replace(at, broadcast_means=((use.name, BroadcastMean(None)),)))
         assert UNCORRELATED_COPY_GRADIENTS in clt.param_stated["w"]
         assert d.params["w"].grad - clt.params["w"].grad == Mono.of(width=Fraction(1, 2)), scale
 
@@ -583,3 +596,135 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     for mean, e, c in zip(measured, expected, competing):
         assert mean.conforms(e), (case, steps, mean, e)
         assert mean.rejects(c, at=e), (case, steps, mean, c)
+
+
+# ----- (3) at init: identical copies, copies read apart by data alone, copies a random weight separates --------------
+
+def _copy_graph(site: str, read: str) -> Graph:
+    """A sum over copies along a growing d: an expand of W1's output into d copies (``site`` "expand") or a bias
+    broadcast over d (``site`` "bias"), whose copies are averaged over d (``read`` "mean"), passed through a gelu and
+    averaged ("gelu": apart by the bias's data input), contracted with a per-copy weight W2 ("weight"), shifted by a
+    random per-copy bias and averaged ("random_bias"), gated by a map of a per-copy weight Wp of a token and averaged
+    ("gate_sigmoid": even in Wp; "gate_tanh": odd; "gate_tanh_relu": odd, then a relu), or by its square times its
+    mean over d ("shared_odd") or a random map of it ("shared_odd_matrix") broadcast back: odd in Wp only through a
+    factor every copy shares."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    if site == "expand":
+        h = g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1")
+        copies = g.expand(h, (d, f), "copies", new=(0,))
+    else:
+        copies = g.bias(g.input("x", (d, f), "dense"), "b", dims=(f,))
+    copies.layout = ("batch", ONE, d, f)
+    if read == "weight":
+        out = g.linear(copies, (g.dim("o", width=1),), "W2", over=(d, f))
+    elif read.startswith("gate"):
+        fn, *after = read.removeprefix("gate_").split("_")
+        gated = g.mul(copies, _gate(g, (d, f), fn), "gated")
+        out = g.feature_reduce(g.act(gated, *after, "after") if after else gated, d, (one, f), "mean", "mean", (2,),
+                               True)
+    elif read.startswith("shared_odd"):
+        gate = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, f), "Wp")
+        gate.layout = ("batch", ONE, d, f)
+        shared = (g.linear(gate, (f,), "Wm", over=(d, f)) if read.endswith("matrix")
+                  else g.feature_reduce(gate, d, (f,), "S", "mean", (2,), False))
+        mean = g.expand(shared, (d, f), "Sb", new=(0,))
+        gated = g.mul(g.mul(copies, g.mul(gate, gate, "sq"), "m1"), mean, "m2")
+        out = g.feature_reduce(gated, d, (one, f), "mean", "mean", (2,), True)
+    elif read == "random_bias":
+        out = g.feature_reduce(g.bias(copies, "bp", dims=(d, f), zero_init=False), d, (one, f), "mean", "mean", (2,),
+                               True)
+    else:
+        out = g.feature_reduce(g.act(copies, "gelu", "act") if read == "gelu" else copies, d, (one, f), "mean", "mean",
+                               (2,), True)
+    g.loss(g.linear(out, (k,), "W_out"))
+    return g
+
+
+def _gate(g: Graph, dims, fn: str):
+    """``fn`` of a per-copy random weight Wp of a one-hot token, laid out over ``dims``."""
+    return g.act(g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), dims, "Wp"), fn, "gate")
+
+
+COPY_SITES = {"expand": ("W1", "copies"), "bias": ("b", "b")}       # the parameter reading the sum, the sum's site
+COPY_BASE = {"d": 8, "f": 8, "o": 8, "one": 1, "classes": 8, "vocab": 16, "tokens": 16}
+COPY_SEEDS = validate.powered_seeds(46)        # 46 needed (the weight-read bias's gradient), rounded up
+
+
+@pytest.mark.parametrize("site, read, reading", [("expand", "mean", "identical"), ("bias", "mean", "identical"),
+                                                 ("bias", "gelu", "bound"), ("expand", "weight", "mean-zero"),
+                                                 ("bias", "weight", "mean-zero"), ("expand", "gate_sigmoid", "bound"),
+                                                 ("bias", "gate_sigmoid", "bound"),
+                                                 ("expand", "gate_tanh", "mean-zero"),
+                                                 ("bias", "gate_tanh", "mean-zero"),
+                                                 ("expand", "gate_tanh_relu", "bound"),
+                                                 ("expand", "random_bias", "bound"),
+                                                 ("expand", "shared_odd", "bound"),
+                                                 ("expand", "shared_odd_matrix", "bound")])
+def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, reading):
+    """Copies nothing separates (a mean over them) have identical gradients: their sum is coherent at init, not a CLT
+    sum; copies apart by data alone (a gelu of the bias's input) have no derived zero mean: read coherent, an upper
+    bound, stated; a per-copy random weight leaves the copies' gradients mean zero where each copy's summed term is odd
+    in its own draw: the CLT reading. A relu after the odd gate, a random bias (added, not multiplied), or an odd
+    factor every copy shares leaves a common part: a bound. The engine's init-scale gradient of the parameter reading
+    the sum against its execution at init."""
+    param, name = COPY_SITES[site]
+    graph = _copy_graph(site, read)
+    (c,) = (c for c in provenance.copy_sums(graph) if c.site == name)
+    assert {"identical": c.identical, "bound": c.bound is not None,
+            "mean-zero": not c.identical and c.bound is None}[reading]
+    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    read_sum = [c for c in checks if c.name == param and c.quantity in ("grad", "param")]
+    assert read_sum and validate.off(read_sum, MLP_SIZES) == []
+
+
+@pytest.mark.parametrize("fn, after, reading", [("sigmoid", None, "bound"), ("gelu", None, "bound"),
+                                                ("tanh", None, "mean-zero"), ("tanh", "relu", "bound")])
+def test_a_weight_separates_a_linears_prefix_terms_to_mean_zero_only_through_an_odd_map(fn, after, reading):
+    """A linear W over f applied to each of d copies of x, gated by ``fn`` of a per-copy weight Wp: W's gradient sums
+    its d terms (the prefix copy sum). A map odd in Wp (tanh) leaves them mean zero (CLT); an even one (sigmoid, gelu),
+    or a relu ``after`` W, keeps a common part, read coherent as a bound. The engine's init-scale gradient of W against
+    execution."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    o = g.dim("o", width=1)
+    copies = g.expand(g.input("x", (f,), "dense"), (d, f), "copies", new=(0,))
+    y = g.linear(g.mul(copies, _gate(g, (d, f), fn), "gated"), (o,), "W", over=(f,))
+    y.layout = ("batch", ONE, d, o)
+    if after:
+        y = g.act(y, after, "after")
+        y.layout = ("batch", ONE, d, o)
+    g.loss(g.linear(g.feature_reduce(y, d, (one, o), "mean", "mean", (2,), True), (k,), "W_out"))
+    (c,) = (c for c in provenance.copy_sums(g) if c.site == "W")
+    assert (c.bound is not None) == (reading == "bound") and not c.identical
+    checks = validate.conformance(g, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    read_sum = [c for c in checks if c.name == "W" and c.quantity == "param"]
+    assert read_sum and validate.off(read_sum, MLP_SIZES) == []
+
+
+def test_a_pretrained_weight_does_not_separate_copies_to_mean_zero():
+    """A pretrained per-copy weight is a fixed matrix, its sign flip no symmetry of its law: the copies it reads apart
+    are not read mean zero (structure only: execution redraws the weight)."""
+    readings = []
+    for pretrained in (False, True):
+        g = _copy_graph("expand", "weight")
+        if pretrained:
+            g.freeze("W2", pretrained=True)
+        (c,) = provenance.copy_sums(g)
+        readings.append("bound" if c.bound else "mean-zero")
+    assert readings == ["mean-zero", "bound"]
+
+
+def test_a_shared_factor_is_no_copys_own_draw_in_its_own_copy_sum():
+    """The broadcast Sb of a random map Wm of the per-copy gate (`_copy_graph` "shared_odd_matrix") is a copy sum of
+    its own: each copy's term reads Wp through Sb itself, shared by every copy, and through the even gate^2, so it is
+    not mean zero (a bound). The engine's init-scale gradient of Wm, which reads that sum, against execution."""
+    graph = _copy_graph("expand", "shared_odd_matrix")
+    (c,) = (c for c in provenance.copy_sums(graph) if c.site == "Sb")
+    assert c.bound is not None
+    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    read_sum = [c for c in checks if c.name == "Wm" and c.quantity in ("grad", "param")]
+    assert read_sum and validate.off(read_sum, MLP_SIZES) == []

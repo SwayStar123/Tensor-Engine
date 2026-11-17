@@ -1,4 +1,16 @@
 # Done
+- **One copy-sum reading (#296 reconciled with #208, 2026-11-17).** `provenance.copy_sums` reads a copy's mean zero
+  only through its own odd draw (#296's `separated`) and a readout of every loss input it reaches (#208's `read_out`);
+  a parameter use's sum is read through its broadcast mean only; `Rules.Forward` rebuild back under 32000.
+- **#296 review and break-it fixes (2026-11-17).** Copies are mean zero only where each copy's summed term is odd in its
+  own draw of a sign-symmetric weight no factor shares (`separated`: an even map after the weight, a random bias, a
+  pretrained weight or a shared odd factor leave a common part); an even map of a sign-symmetric source along a
+  prefix is a shared part of P_eff (`shared_along`).
+- **O1 fuzzer findings fixed (2026-11-16).** Copies read as one structural reading (`provenance.copy_sums`,
+  `shared_along`; findings 2026-11-16 "Copies are one reading"): expand's backward, broadcast means, a weight's prefix
+  terms and P_eff / sign-step fan-in; the first step refuses a coherent broadcast use. Keyless softmax / attend / keymask
+  refused (`Tensor.keyed`, per-primitive `key_axis`); a keyless gate broadcast over keys in the executor. `_checks`
+  reads the derivation's graph (dead or unstepped parameters crashed it). depth_read's own-feature query term.
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
   others read coherent as a stated upper bound, or (broadcast parameters) with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).

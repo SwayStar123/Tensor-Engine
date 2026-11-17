@@ -32,7 +32,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, attr_axes,
-                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled)
+                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, keyless, passes, product_sum,
+                   rescaled)
 from ..errors import DerivationError
 
 ORTHOGONAL_TERMS = Stated(
@@ -98,6 +99,17 @@ class Mix(Primitive):
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
     output_factor = True
+
+    def key_axis(self, op, held):
+        # with ``keys``: weights per query, broadcast over the values' keys (`mix_values`); else read alike
+        if op.attrs.get("keys") is not None:
+            if held != [False, True]:
+                raise ValueError(f"mix of {[x.name for x in op.inputs]}: pair values need keyless weights and keyed "
+                                 "values")
+            return True
+        if held[0] != held[1]:
+            raise ValueError(f"mix of {[x.name for x in op.inputs]}: only one of weights and values has a key axis")
+        return held[0]
 
     def axis_links(self, op):
         # weights (*over, *targets), values (*over, *rest), output (*targets, *rest)

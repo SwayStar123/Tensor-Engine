@@ -6,9 +6,9 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
-                           RANDOM_FORWARD_INDEPENDENCE,
-                           TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, COMMON_PART_POSITIONS,
+                           PER_BLOCK_ACTION, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING,
+                           UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -20,9 +20,9 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
-                        Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along, passes,
+                        Under, UpdateGains, Var, broadcast_pick, claim, present_, str_eq)
+from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive, Sums,
+                   Tail, bounded, derived_factor, gradient_formed, keyless, linked_slots, param_along, passes,
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
                    weight_std)
 from .route import support_stated
@@ -41,6 +41,7 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
 ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
+# an update action's P_eff (`refresh_positions`), else the weight gradient's (`Linear.gradient_positions`)
 POSITIONS = Else(Attr("action_positions"),
                  If(ROUTED_MEMBER,
                     MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
@@ -121,8 +122,13 @@ DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support
                                  If(SHARED, NOTHING, Ref("random")),
                                  Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
                              init=(1,), grown=(2,), decorrelates=True)))))
-# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses
-PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K))
+# the output axes no parameter axis indexes (a use's prefix): the weight gradient sums its terms g x^T over them
+PREFIX = Sub(Sub(Var("output_size"), FAN_OUT), Var("group"))
+# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses; the sum
+# over the prefix as a broadcast sum (claims.BROADCAST_BACKWARD_SUM: coherent over identical terms, `copy_sums`)
+PARAM_ACTIVATION = Sum(If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K)),
+                       broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=PREFIX, mean=ONE_, noise=ONE_),
+                                      (UNCORRELATED_COPY_GRADIENTS,), PREFIX))
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
@@ -141,6 +147,51 @@ def _base_size(dims) -> int | None:
 def fan_dims(op) -> tuple[tuple, tuple]:
     """The dims a use sums over and the other side of its parameter's (its fan-in's and fan-out's)."""
     return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
+
+
+def use_axes(op) -> tuple[list[int], list[int]]:
+    """The input axes of a matrix use (`Primitive.axis_links`) its output carries and no parameter axis indexes (its
+    prefix: positions of its weight gradient) and those a parameter axis indexes and the output does not (its fan-in)."""
+    from . import of            # cycle: the registry imports this module
+    linked = linked_slots(op, of(op).axis_links(op))
+    prefix, fan_in = [], []
+    for j in range(len(op.inputs[0].dims)):
+        kinds = {slot[0] for slot in linked.get(("in", 0, j), ())}
+        if "out" in kinds and "param" not in kinds:
+            prefix.append(j)
+        elif "param" in kinds and "out" not in kinds:
+            fan_in.append(j)
+    return prefix, fan_in
+
+
+def refresh_positions(graph: Graph) -> None:
+    """Each matrix use's P_eff and its update action's, from its builder's ``declared_positions``: a growing prefix
+    axis its input shares a part along (`provenance.shared_along`) is one position of the weight gradient, and a shared
+    fan-in axis adds coherently under a sign step, whose P_eff is then capped at the fan-in read apart:
+    claims.SIGN_UPDATE_COHERENCE's max(f - p/2, f/2) at p = min(P_eff, distinct) (``action_positions``; the transposed
+    action keeps P_eff; an attribute the graph declared stays). A part only common, not copies, is
+    `COMMON_PART_POSITIONS`. Re-derived by `solve.derive` and `solve.evaluate` (as `route.refresh_routed_support`);
+    ``refreshed`` names the attributes it set."""
+    for op in graph.ops:
+        if "declared_positions" not in op.attrs:
+            continue
+        for key in op.attrs.pop("refreshed", ()):
+            del op.attrs[key]
+        x, (prefix, fan_in) = op.inputs[0], use_axes(op)
+        read = {j: provenance.shared_along(graph, x, j, j in prefix)
+                for j in prefix + ([] if _selects(op) else fan_in) if x.dims[j].size.powers}
+        shared = {j for j, how in read.items() if how is not None}
+        positions = op.attrs["declared_positions"] + total_size(tuple(x.dims[j] for j in prefix if j not in shared))
+        distinct = total_size(summed_side(op)) - total_size(tuple(x.dims[j] for j in fan_in if j in shared))
+        op.attrs["positions"] = positions
+        owned = {"common_part": True} if provenance.COMMON in read.values() else {}
+        if shared & set(fan_in) and not positions.le(distinct):
+            if not distinct.le(positions):
+                raise DerivationError(f"{op.output.name}: P_eff {positions} and its fan-in's coordinates read apart "
+                                      f"{distinct} are incomparable: the update's P_eff, their min, is no one power")
+            owned |= {key: value for key, value in (("action_positions", distinct),
+                                                    ("backward_action_positions", positions)) if key not in op.attrs}
+        op.attrs.update(owned, refreshed=tuple(owned))
 
 
 def summed_side(op) -> tuple:
@@ -170,9 +221,14 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
+    def key_axis(self, op, held):
+        # a convolution's kernel slides along the positions
+        return keyless(op, held, "convolves along the positions") if "kernel" in op.attrs else any(held)
+
     def gradient_support(self, op):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions"})
+        declared = frozenset({"transpose", "factor", "free_axes", "positions", "declared_positions", "action_positions",
+                              "backward_action_positions", "common_part", "refreshed"})
         if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):
@@ -228,6 +284,7 @@ class Linear(Primitive):
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
         rows = _row_law(op).stated if _selects(op) else ()       # the gradient's `read_share`
+        rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
         forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
@@ -260,13 +317,14 @@ class Linear(Primitive):
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
         prefix = x.dims[:-len(over)]
-        for dim in prefix:
-            positions += dim.size
+        declared = positions
+        positions += total_size(prefix)
         uses = graph._parameter_uses(x, over, uses, name, base_uses)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+                             factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared,
+                             uses=uses)
         p = graph.params[shared]
         if parameter_transpose is None:
             transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
@@ -275,7 +333,7 @@ class Linear(Primitive):
             transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
         p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, positions=positions, uses=uses)
+                         factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared, uses=uses)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
@@ -286,8 +344,9 @@ class Linear(Primitive):
         as `linear`'s, ``param_name``: the declared weight read again."""
         p = graph._param(param_name or name, as_dims(out), x.dims + (kernel,), zero_init=zero_init,
                          shared=param_name is not None)
+        positions = graph.positions if positions is None else positions
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         positions=graph.positions if positions is None else positions,
+                         positions=positions, declared_positions=positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
@@ -459,7 +518,7 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def gradient_positions(self, op, graph):
-        return semantics.quantity(POSITIONS, op)
+        return semantics.quantity(POSITIONS.b, op)
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the

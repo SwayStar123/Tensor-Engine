@@ -68,7 +68,7 @@ def test_broadcast_parameter_means_are_per_use_data_statistics():
     means = dict(broadcast_parameter_means(graph))
     bias = output.producer
     mean = means[bias.output.name]
-    assert mean.exponent == Mono()
+    assert mean.exponent == Mono() and mean.bound and mean.training_only    # a per-copy W_out: mean zero at init
     assert mean.statistic == f"training-time mean loss-gradient contribution over copies at {bias.output.name}"
 
 
@@ -176,12 +176,11 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     keys = graph.dim("keys")
     scores = graph.input("scores", (queries, keys), encoding="dense")
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.feature_softmax(shifted, keys, "probabilities"))
 
     assert shifted.name not in invariances(graph).null_uses
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
-    assert mean.exponent == Mono()
-    assert not mean.training_only       # the probabilities, no readout: the mean is read at init too
+    assert mean.exponent == Mono() and mean.bound and not mean.training_only    # queries apart by data: a bound
     assert mean.statistic.startswith("mean loss-gradient contribution over queries at key_shift, at init too")
 
     derivation = derive_for(graph, ADAM)
@@ -310,7 +309,7 @@ def test_exact_zero_override_of_a_default_mean_is_stated():
     queries, keys = graph.dim("queries", width=1), graph.dim("keys")
     shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
                          param_name="key_bias")
-    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    graph.loss(graph.feature_softmax(shifted, keys, "probabilities"))
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
     derivation = derive_for(graph, ADAM, supplied)
     mean = _stated_mean(derivation, "key_bias", shifted.name)
@@ -1894,7 +1893,7 @@ def test_score_bias_table_repeats_only_when_heads_share_a_column(per_head):
     g = Graph()
     heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
     scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
-    scores.layout = None  # pairwise scores, rather than a canonical activation
+    scores.layout, scores.keyed = None, True  # pairwise scores (a key axis), rather than a canonical activation
     biased = g.score_bias(scores, "table", rows, ((0, 1), (1, 0)),
                           dims=(heads,) if per_head else (), zero_init=False)
     biased.layout = ("batch", 2, 2, heads)
@@ -1934,7 +1933,7 @@ def test_a_mix_of_score_biases_sharing_one_table_entry_across_heads_is_coherent(
     sides = []
     for weight, table in (("Wa", "Ta"), ("Wb", "Tb")):
         scores = g.linear(x, heads, weight)
-        scores.layout = None    # pairwise scores, not an activation: `Graph.score_bias` refuses a physical layout
+        scores.layout, scores.keyed = None, True    # pairwise scores (a key axis), not an activation
         sides.append(g.score_bias(scores, table, rows, ((0, 1), (1, 0)), dims=(), zero_init=False))
     s = g.mix(*sides, heads, "s")
     g.loss(s)
@@ -1973,7 +1972,7 @@ def test_a_reread_score_bias_table_is_a_gathered_frame(per_head):
     g = Graph()
     heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
     scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
-    scores.layout = None
+    scores.layout, scores.keyed = None, True      # pairwise scores (a key axis)
     dims = (heads,) if per_head else ()
     first = g.score_bias(scores, "first", rows, ((0, 1), (1, 0)), dims=dims, zero_init=False, param_name="table")
     second = g.score_bias(first, "second", rows, ((1, 0), (0, 1)), dims=dims, zero_init=False, param_name="table")
@@ -1993,7 +1992,7 @@ def test_a_drawn_bias_with_an_unlinked_stored_axis_after_a_linked_one_is_refused
     g = Graph()
     heads, rows = g.dim("heads", base_size=8, width=1), g.dim("rows", base_size=2)
     scores = g.linear(g.input("unit", g.dim("one", base_size=1)), heads, "scores")
-    scores.layout = None    # pairwise scores, not an activation: `Graph.score_bias` refuses a physical layout
+    scores.layout, scores.keyed = None, True    # pairwise scores (a key axis), not an activation
     g.score_bias(scores, "table", rows, ((0, 1), (1, 0)), dims=(heads,), zero_init=False)
     monkeypatch.setattr(ScoreBias, "axis_links",
                         lambda self, op: same_axes(op, [0]) + [[("param", "out_dims", 0), ("in", 0, 3)]])

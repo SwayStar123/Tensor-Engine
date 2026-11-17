@@ -78,7 +78,7 @@ class Expand(Gather, Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where it is
     # read so at init (`Assumptions.init_coherent`: identical copies, or an upper bound, `provenance.CopySum.bound`) or
-    # their gradients have a common part at training scale, else a CLT sum of uncorrelated copies
+    # their gradients have a common part at training scale, else a CLT sum of mean-zero copies
     rule_set = rulelang.RuleSet(
         "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
         backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")), mean=G,
@@ -149,18 +149,21 @@ class Expand(Gather, Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule, gaussian_read
+        from ..step_constants import StepRule, gaussian_read, scaled
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         coherent = op.output.name in sc.coherent
         # the gradient of a feature sums over its copies' gradients (claim BROADCAST_BACKWARD_SUM): read coherent,
-        # K^2 s^2 (the derivation's `Assumptions.init_coherent`: identical copies, or an upper bound, `sc.bounded`),
-        # else taken uncorrelated, K s^2 (at any count: a fixed K's constant rests on it too), read Gaussian
+        # K^2 ms of the same entries (the derivation's `Assumptions.init_coherent`: identical copies, or an upper bound,
+        # `sc.bounded`), else mean-zero copies taken uncorrelated, K ms (at any count: a fixed K's constant rests on it
+        # too), read Gaussian
         def backward(g):
             if copies == 1:
                 return (g,)
             if sc.reads(op.inputs[0], g) and (not coherent or op.output.name in sc.bounded):
                 sc.state(sc.bounded[op.output.name] if coherent else UNCORRELATED_COPY_GRADIENTS)
-            return (gaussian_read(sc, op.inputs[0], replace(g, rms=g.rms * copies ** (1 if coherent else 0.5))),)
+            if coherent:
+                return (scaled(g, copies),)
+            return (gaussian_read(sc, op.inputs[0], replace(g, rms=g.rms * copies ** 0.5)),)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
 
     limit_masked = True

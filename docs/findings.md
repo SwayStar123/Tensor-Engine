@@ -635,6 +635,10 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [One copy-sum reading: a copy's mean is zero only through its own odd draw and a readout](findings_log.md#2026-11-17--one-copy-sum-reading-a-copys-mean-is-zero-only-through-its-own-odd-draw-and-a-readout)
+- [A copy's gradient is mean zero only where its summed term is odd in its own weight](findings_log.md#2026-11-17--a-copys-gradient-is-mean-zero-only-where-its-summed-term-is-odd-in-its-own-weight)
+- [Copies are one reading: identical, mean-zero only through an odd map, or a stated bound](findings_log.md#2026-11-16--copies-are-one-reading-identical-mean-zero-only-through-an-odd-map-or-a-stated-bound)
+- [A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess](findings_log.md#2026-11-16--a-depth-reads-query-gradient-pairs-each-key-with-its-own-feature-depth_stackdepthmuons-excess)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)

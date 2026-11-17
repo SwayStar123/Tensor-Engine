@@ -724,7 +724,7 @@ def _unary(build):
 
 
 @pytest.mark.parametrize("kind, build, bounded", [
-    ("softmax", lambda g, x: g.softmax(x, "y", mask="none"), True),
+    ("softmax", lambda g, x: g.softmax(g.contract(x, x, x.dims, "s"), "y", mask="none"), True),
     ("act", lambda g, x: g.act(x, "gelu", "y"), True),
     ("act", lambda g, x: g.act(x, "relu", "y"), False)])
 def test_a_bounded_input_change_is_required_where_masters_rule_requires_it(kind, build, bounded):
@@ -740,7 +740,8 @@ def test_a_bounded_input_change_is_required_where_masters_rule_requires_it(kind,
 
 
 @pytest.mark.parametrize("build", [lambda g, x: g.act(x, "gelu", "y"), lambda g, x: g.act(x, "relu", "y"),
-                                   lambda g, x: g.softmax(x, "y", mask="none"), lambda g, x: g.norm(x, "y", kind="l2")])
+                                   lambda g, x: g.softmax(g.contract(x, x, x.dims, "s"), "y", mask="none"),
+                                   lambda g, x: g.norm(x, "y", kind="l2")])
 def test_the_shipped_forward_applies_the_reads_the_rule_set_lists(build):
     """The reads `Primitive.regime_reads` lists are the `Regime` effects the shipped forward applies."""
     from tensor_engine.primitives import PRIMITIVES

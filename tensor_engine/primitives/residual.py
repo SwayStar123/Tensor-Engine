@@ -21,7 +21,7 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums,
+                   derived_factor, equal, identical_share, keyless, mix, passes, rescaled, stream_depth_sums,
                    undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
@@ -78,6 +78,9 @@ class Residual(Primitive):
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
+
+    def key_axis(self, op, held):
+        return keyless(op, held, "is a stream's update")
 
     def axis_links(self, op):
         links = same_axes(op, [0, 1])

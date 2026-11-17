@@ -306,8 +306,8 @@ def _structural() -> Graph:
     cat = g.concat([h1, h2], (g.dim("cat", width=1),), "cat")
     rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep", new=(1,))
     flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
-    z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
-    gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")
+    z = g.scale(g.linear(flat, n, "Wz"), Mono.of(width="-1/2"), "z")     # a random map: the copies' CLT sum
+    gate = g.offset(g.act(g.linear(cat, n, "Wg", zero_init=True), "silu", "sg"), "gate")
     y = g.act(g.gain(g.mul(z, gate, "zg"), "gain", (n,)), "sin", "sn")
     g.loss(g.linear(g.act(g.add(y, h1, "sum"), "identity", "id"), d_out, "Wout"))
     return g
@@ -746,8 +746,7 @@ def test_roles_separate_the_uses_of_one_claim_term(returned):
     residual = {k[4] for k in returned if k[:4] == ("residual", "delta", "equicorrelated_sum", 0)}
     assert "dx1+factor+gain" in residual and any("mu" in r for r in residual)
     for key in [("stream", "forward", "passthrough", 0, "x0"), ("norm", "delta", "passthrough", 0, "mu"),
-                ("residual", "delta", "passthrough", 0, "dx0"), ("lerp", "backward", "passthrough", 0, "in0: g"),
-                ("linear", "param_activation", "passthrough", 0, "factor+x0")]:
+                ("residual", "delta", "passthrough", 0, "dx0"), ("lerp", "backward", "passthrough", 0, "in0: g")]:
         assert key in returned, key
     # the residual depth requirement and its dropped term are not output terms
     assert not any(k[2] == "residual_depth_bound" or k[:4] == ("residual", "forward", "residual_forward", 1)

@@ -67,7 +67,7 @@ def concat (op : OpInfo) (parts : List (Option Exp)) : RuleM (List Exp) := do
 attribute [simp] RuleSet.runForward RuleSet.runDelta RuleSet.runBackward RuleSet.runParamActivation eval evalArgs
   holds evalCase evalParts Env.var Env.attr Env.str Env.flag Expr.readsRank claimTerms claimComponents presentEach combinations requireAll emitAll
   actOn actingRoutes route Gen.linearForward
-  Gen.linearDelta Gen.linearBackward Gen.linearParamActivation Gen.lerpToEnd
+  Gen.linearDelta Gen.linearBackward Gen.linearParamActivation Gen.linearPrefix Gen.lerpToEnd
   Gen.groupedMembers Gen.groupedActive Gen.groupedBroadcastBackward Gen.softmaxVisible List.lookup
 
 /-- A kind's entry in a dispatch table (`Gen.forwardTable`, ...). -/

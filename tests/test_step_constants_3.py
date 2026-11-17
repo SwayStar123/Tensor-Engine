@@ -42,6 +42,9 @@ from tests.step_constants_cases import (
     test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms,
     test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps,
     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
+    test_a_copy_sums_first_step_reads_the_derivations_init_reading,
+    test_copies_a_random_weight_separates_keep_their_independent_first_step,
+    test_a_broadcast_use_whose_copies_are_read_coherent_has_no_first_step,
 
 )
 

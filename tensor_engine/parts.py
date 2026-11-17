@@ -541,7 +541,8 @@ def _disjoint(lineages: list) -> bool:
 
 def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
     """``op`` copied for the path to ``reader``, reading ``source`` (the previous copy; None: its own inputs)."""
-    out = Tensor(f"{op.output.name}@{reader}", op.output.dims, None, op.output.encoding, op.output.layout)
+    out = Tensor(f"{op.output.name}@{reader}", op.output.dims, None, op.output.encoding, op.output.layout,
+                 keyed=op.output.keyed)
     out.source = op.output.source               # a structural copy: the same random source
     made = Op(op.kind, op.inputs if source is None else (source,), out, op.param, dict(op.attrs), op.own_pairs)
     out.producer = made

@@ -22,7 +22,7 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Nee
 from ..rulelang import semantics
 from .base import (NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, count_attrs, finite_keys, gradient_formed,
-                   passes, visible_counts, visible_keys, same_axes)
+                   passes, require_keys, same_axes, visible_counts, visible_keys)
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
@@ -292,6 +292,8 @@ def noted_visibility(t: Tensor, ctx) -> Visibility | None:
 def softmax_pairs(graph: Graph, x: Tensor, mask: str, keys: Mono | None, queries: Mono | None) -> PairCounts:
     """The pairs a softmax over ``x`` normalises over (`pairs_of` its masked logits; a causal mask keeps them in
     exponent). A restricted input already sets which keys each query sees, so its softmax takes no mask of its own."""
+    require_keys(x, "softmax", "; a softmax over a feature dim is feature_softmax, softmax pooling of values over "
+                 "positions with learned logits is pool")
     if not plain_rows(x) and mask != "none":
         raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
     return pairs_of(graph, x, keys, queries, MASKED)

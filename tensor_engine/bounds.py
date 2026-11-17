@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from . import primitives, roles
-from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
+from .assumptions import GROWN_MAP_ATTAINMENT, GradientScale, Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .rules import Channel, update_gains
@@ -42,7 +42,7 @@ def bounds(d, grads, axis: str, first_step) -> dict[tuple[str, str], Bound]:
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_step``: the executed optimizer where the
     update compared is the first (None: a later one)."""
     found: dict[tuple[str, str], Bound] = {}
-    for more in (_gradients(grads), _depth_sums(d, axis), _unattained(d, axis),
+    for more in (_gradients(grads), _broadcast_means(grads), _depth_sums(d, axis), _unattained(d, axis),
                  _rank_one_lift(d, axis, first_step) if first_step is not None else {}):
         for key, bound in more.items():
             found[key] = _merged(key, found[key], bound) if key in found else bound
@@ -69,6 +69,19 @@ def _gradients(d) -> dict[tuple[str, str], Bound]:
            "envelope is incomparable with it (read unattained)")
     return ({("grad", name): Bound(UPPER, why) for name in tensors}
             | {("param", name): Bound(UPPER, why) for name in weak})
+
+
+def _broadcast_means(d) -> dict[tuple[str, str], Bound]:
+    """A parameter whose broadcast sum reads a mean at its largest order (`BroadcastMean.bound`, at ``d``'s gradient
+    scale): its gradient is an upper bound, below it where the copies' mean is smaller."""
+    out = {}
+    for op in d.graph.ops:
+        mean = dict(d.assumptions.broadcast_means or ()).get(op.output.name)
+        if op.param is not None and mean is not None and mean.bound and mean.exponent is not None and not (
+                mean.training_only and d.assumptions.gradient_scale == GradientScale.INIT):
+            out["param", op.param.name] = Bound(UPPER, f"its gradient's sum over copies at {op.output.name} reads a "
+                                                       f"mean at its largest order ({mean.statistic})")
+    return out
 
 
 def _unattained(d, axis: str) -> dict[tuple[str, str], Bound]:

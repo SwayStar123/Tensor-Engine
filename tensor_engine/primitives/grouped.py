@@ -67,9 +67,9 @@ class Grouped(Linear):
             raise ValueError(f"grouped {name}: the input has no feature dims to contract")
         p = graph._param(param_name or name, out, in_dims, zero_init=zero_init, group_dims=(group,),
                          shared=param_name is not None)
+        positions = graph.positions if positions is None else positions
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
-                         batched=batched,
-                         positions=graph.positions if positions is None else positions,
+                         batched=batched, positions=positions, declared_positions=positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     @staticmethod
@@ -80,9 +80,9 @@ class Grouped(Linear):
         declared weight read again."""
         p = graph._param(param_name or name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,),
                          shared=param_name is not None)
+        positions = graph.positions if positions is None else positions
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
-                         batched=True, kernel=kernel,
-                         positions=graph.positions if positions is None else positions,
+                         batched=True, kernel=kernel, positions=positions, declared_positions=positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):

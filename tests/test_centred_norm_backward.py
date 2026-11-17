@@ -25,7 +25,7 @@ from tensor_engine.nondegeneracy import RowInfo, row_status
 from tensor_engine.onset import zero_at_init
 from tensor_engine.primitives.base import ANY
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.solve import unattained_gradients
+from tensor_engine.solve import resolve_assumptions, unattained_gradients
 from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -397,7 +397,7 @@ def test_traced_fixed_spatial_group_norm_gates_both_attainment_readers(spatial, 
     counts = [e for e in over.extents if isinstance(e, Count)]
     assert over.size == ONE and over.groups == 2
     assert len(counts) == 2 and all(e.scale == ONE and isinstance(e.expr, tuple) for e in counts)
-    assumptions = rules.Assumptions()
+    assumptions = resolve_assumptions(graph, rules.Assumptions())
     assert classification(graph)[0] == ("conditional" if enough else "upper_only")
     assert norm_backward_status(graph, assumptions) == ("conditional" if enough else "upper_only")
     assert (op.inputs[0] in unattained_gradients(graph, assumptions, set())[1]) == (not enough)
