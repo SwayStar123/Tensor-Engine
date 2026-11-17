@@ -30,8 +30,7 @@ FLOOR_NOT_DERIVED = Stated(
 
 
 class Floor(NamedTuple):
-    """A floor's exponent: ``upper`` its coherent reading over a loss position's uses, ``lower`` their CLT one (equal
-    where derived, `floor`)."""
+    """A floor's exponent at a loss position's uses read coherent and CLT (equal where derived, `floor`)."""
     upper: Mono
     lower: Mono
 
@@ -64,8 +63,10 @@ def data_parity(graph: Graph, zeros: dict[str, bool], zero: frozenset) -> dict[s
         written = settled
 
 
-COHERENT_USES = ("a loss position's uses of the parameter read coherent (its terms are not derived odd and apart): the "
-                 "init-noise floor is at most this, at least their CLT reading")
+COHERENT_USES = Stated(
+    "coherent uses at init",
+    "A loss position's uses of this parameter are read coherent (their terms are not derived odd and apart, "
+    "`init_gradient`): its init-noise floor is at most that reading and at least their CLT reading.")
 
 
 def _weight(op, zero: frozenset) -> Parity | None:
@@ -187,7 +188,8 @@ def floor(d) -> dict[str, Floor | None]:
             continue
         use, loss = pair
         share = use.scale - loss.scale
-        base = row - share - (Mono.of(batch=1) + loss.scale + (ONE if loss.source is None else graph.positions)) * Fraction(1, 2)
+        losses = Mono.of(batch=1) + loss.scale + (ONE if loss.source is None else graph.positions)
+        base = row - share - losses * Fraction(1, 2)
         parity, reads = term
         apart = (parity.get(DATA) == -1 and ACROSS not in reads
                  and not any(mixed[t] & data for t in reads if t != ACROSS))
