@@ -211,6 +211,7 @@ def spectral_optimum(filter_: Filter, readout: SpectralReadout, y0: float, steps
         grid = coarse[best] + FINE
         found = np.log(loss(grid))
         i = int(np.argmin(found))
+        top = math.inf                                              # the passing boundary, where bisected
         if i + 1 < len(grid) and not np.isfinite(found[i + 1]):     # passing begins past it: is the cusp the least?
             low, high = grid[i], grid[i + 1]
             while high - low > CUSP:
@@ -221,8 +222,12 @@ def spectral_optimum(filter_: Filter, readout: SpectralReadout, y0: float, steps
             i = int(np.argmin(found))
             if i == len(grid) - 1:
                 return float(low)
-        dense = grid[i] + DENSE
-        return float(dense[int(np.argmin(loss(dense)))])
+            top = low
+        dense = np.unique(np.minimum(grid[i] + DENSE, top))
+        j = int(np.argmin(loss(dense)))
+        if j == 0 or j == len(dense) - 1 and dense[j] != top:
+            raise ValueError(f"the least point at the edge of log2 eta in [{dense[0]:.3g}, {dense[-1]:.3g}]")
+        return float(dense[j])
     except ArithmeticError as failed:      # the deterministic equivalent at a state the run reaches
         raise ValueError(f"the surrogate's response: {failed}") from None
 

@@ -11,7 +11,7 @@ crossover is searched only for a monotone map. `run_dominance` runs P125 (15.1) 
 linear-noise floor. Its lr optimum is the least final loss among runs that do not pass W* (at a dominant mean, the
 cusp). A failed reading leaves the lr undetermined with the corners' interval.
 
-Local exponents per halving of B/D on P125 c5's family (executed: the referee's run; both read by a parabola's vertex):
+Local exponents per halving of B/D on P125 c5's family (executed: the referee's run; both read by a parabola's vertex, the surrogate at 07a0815):
 
 | offset | surrogate | executed | #308 scalar |
 |---|---|---|---|
@@ -38,7 +38,7 @@ Largest gap 0.027. Both readers first took a parabola's vertex: at 256 steps the
 loss kinks, and the executed vertex read it 0.06 octave high (NS5 flat's x4-x16 gap 0.045; seeds 0-2 at 0.809-0.811,
 so not noise). The remaining gap (surrogate low by 0.016-0.027 at x4-x16 on every flat map, polar's included) is not
 the quintic's non-monotone response; its source is open. The final-loss optimum drifts far more than the cusp does.
-Over x16 at A/sigma 4 / 2, the optimum's exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (vertex readers). The
+Over x16 at A/sigma 4 / 2, the optimum's exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (vertex readers, 07a0815). The
 cusp is within 0.035 of 1 (sphere task, #312). So the cusp-based "passing" setup did not certify the tuned lr.
 
 Golden: the 912 failed rows split.

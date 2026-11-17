@@ -137,14 +137,13 @@ def optimum(setup: Setup, condition: Condition, seed: int = 0, seeds: int = SEED
         found = losses(setup.rendered, setup.quad, condition, BASE, "lr", grid, count, stream,
                        optimizer_class=NormalisedSteps if setup.normalised else EngineOptimizer)
         return np.log(found.mean(1))
-    coarse = centre + COARSE
-    found = mean_log_loss(coarse, COARSE_SEEDS, 2 * seed)
-    best = int(np.argmin(found))
-    if not 0 < best < len(coarse) - 1:
-        raise ValueError(f"{condition}: the executed optimum is at the coarse grid's edge")
-    fine = coarse[best] + FINE
-    dense = fine[int(np.argmin(mean_log_loss(fine, seeds, 2 * seed + 1)))] + DENSE
-    return float(dense[int(np.argmin(mean_log_loss(dense, seeds, 2 * seed + 1)))] + lr)
+    def least(grid, count, stream):
+        best = int(np.argmin(mean_log_loss(grid, count, stream)))
+        if not 0 < best < len(grid) - 1:
+            raise ValueError(f"{condition}: the executed optimum is at the edge of [{grid[0]:.3g}, {grid[-1]:.3g}]")
+        return grid[best]
+    fine = least(centre + COARSE, COARSE_SEEDS, 2 * seed) + FINE
+    return float(least(least(fine, seeds, 2 * seed + 1) + DENSE, seeds, 2 * seed + 1) + lr)
 
 
 def corner_points(setup: Setup, path: str) -> list[tuple[dict, list[Condition]]]:
