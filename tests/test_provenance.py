@@ -836,13 +836,15 @@ def test_rank_bottleneck_onset_from_the_graph():
     d = derive_for(g, ADAM)
     sign = orders(d, ADAM, damping=False)
     assert states_transient_and_gradient_regimes(sign, d)
+    # Adam's eps sits at each adapter's smallest reading (`solve.size_eps`): damping changes no step
+    assert orders(d, ADAM) is sign
     f = first_steps(g, orders=sign)
     assert {p: f["update_order"][p] for p in ("W_up_A", "W_up_B")} == {"W_up_A": 2, "W_up_B": 1}
     assert f["delta_order"]["unembed"] == f["delta_order"]["W_up_A"] == 2
     assert sign.first("grad", "W_up_B") == 3
     assert sign.at("grad", "W_up_B", 1) == sign.steady["grad"]["W_up_B"] - n(width="1/2")
     adapters = {"W_up_A", "W_up_B", "W_down_A", "W_down_B"}
-    for opt, damping in ((SGD, True), (ADAM, True)):
+    for opt, damping in ((SGD, True),):
         d = derive_for(g, opt)
         o = orders(d, opt, damping=damping)
         assert states_transient_and_gradient_regimes(o, d)
@@ -890,13 +892,14 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         nonlocal calls
         calls += 1
         change, tensor_grad, grads = real_state(derived, scales, assumptions, forward)
-        if calls > 2:
+        if calls > 1:       # past the start's training state
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
                 grads[param] = update - derivation.scales[param].mu + training[param].max(at_init[param])
         return change, tensor_grad, grads
 
     monkeypatch.setattr(module, "state", deficient_state)
+    derivation.orders_memo.clear()      # derive read the real recurrence
     result = module.orders(derivation, SGD, damping=False)
 
     assert result.first("update", "W_h1") is None
@@ -1146,7 +1149,10 @@ def test_orders_follow_structural_onset_past_sixteen_steps():
     assert len(o.update) > 18
 
 
-def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
+def test_orders_cut_a_geometric_recurrence_at_no_fixed_step(monkeypatch):
+    """A recurrence whose orders still rise at the round limit (each step halves the deficit: a fractional slope,
+    converging only geometrically) is cut there: not converged, its changing orders at no fixed step, and no peak is
+    read off it."""
     d = derive_for(mlp(depth=2, biases=False), SGD)
     real_state = onset_module.state
     training = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.TRAINING))[2]
@@ -1158,7 +1164,7 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
         change, tensor_grad, grads = real_state(derivation, scales, assumptions, forward)
-        if calls <= 2:
+        if calls == 1:       # the start's training state
             return change, tensor_grad, grads
         for p in training:
             grown = scales[p].grown
@@ -1168,9 +1174,13 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
         return change, tensor_grad, grads
 
     monkeypatch.setattr(onset_module, "state", increasing_state)
-    with pytest.raises(RuntimeError, match="max-plus recurrence did not reach a fixed point within") as error:
-        onset_module.orders(d, SGD, damping=False)
-    assert "changing quantities: update W_" in str(error.value)
+    d.orders_memo.clear()       # derive read the real recurrence
+    out = onset_module.orders(d, SGD, damping=False)
+    assert not out.converged and out.fixed_point() is None
+    assert all(out.first("update", p) is None for p in training)
+    assert len(out.update) > 3 and out.update[-1] != out.update[-2]
+    with pytest.raises(DerivationError, match="cut before its fixed point"):     # a later step may over-step
+        onset_module.peak_gradients(d, SGD)
 
 
 def test_orders_skip_parameters_the_loss_ignores():
@@ -1181,10 +1191,13 @@ def test_orders_skip_parameters_the_loss_ignores():
 
 
 def test_a_sphere_step_breaks_the_saddle():
-    """A sphere-normalised step escapes the saddle."""
+    """A sphere-normalised step escapes the saddle at the undamped recurrence's steps (W_up_B from its first step, no
+    longer delayed to 3 by an eps above its init gradient): its eps sits at each adapter's smallest reading."""
     g = lora_stack()
-    o = orders(derive_for(g, HYPERP), HYPERP, damping=True)
-    assert (o.first("update", "W_up_A"), o.first("update", "W_up_B")) == (2, 3)
+    d = derive_for(g, HYPERP)
+    o = orders(d, HYPERP, damping=True)
+    assert o is orders(d, HYPERP, damping=False)
+    assert (o.first("update", "W_up_A"), o.first("update", "W_up_B")) == (2, 1)
 
 
 def test_zero_init_attention_output_delays_qkv():

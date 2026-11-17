@@ -239,6 +239,10 @@ class Bias(Primitive):
             w = w[lo:hi]
         return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
+    def channel_law(self, op, inner):
+        """A zero-init bias is the identity at init."""
+        return inner() if op.param.zero_init and op.param.pretrained is None else None
+
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
         std = _init_std(op, ctx)[1]

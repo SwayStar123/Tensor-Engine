@@ -154,12 +154,13 @@ in `tests/test_generality_audit_<area>.py`.
   exact solve refuses: the interior and growing-piece refusals inside `_sweep_changes`), `PROBE_SWEEPS` (crossover
   probes). All report unsettled.
 ## Q-5
-- **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) and
-  `hyper_residual.py:409` `COPY_DEFICIT_CAP` (0.4) are tripwires at held-out sizes, not bounds.
+- **narrow**: `route.py:631-662` caps `ROUTED_POSITIONS` / `MEMBER_CHANGE` / `ROUTER_RANK` (0.3 / 0.4 / 0.3) are
+  tripwires at held-out sizes, not bounds (hyper_residual's copy-deficit cap is gone: the deficit was eps damping,
+  findings_log 2026-11-16).
 - **replacement**: shrinking-count `read_rank` with a floor of one term; a spectral share for the router (tasks 86, 37).
-- **covers**: every MoE along experts / granularity; hyper-connection copy deficit; Muon / rank-reading steps.
+- **covers**: every MoE along experts / granularity; Muon / rank-reading steps.
 - **evidence**: none (needs measurement; the caps are the evidence).
-- **files**: `primitives/route.py`, `hyper_residual.py`.
+- **files**: `primitives/route.py`.
 ## Q-10
 - **narrow**: `sinkhorn.py:101`: `Graph.sinkhorn(..., eps=2.0)` builds although `BOUNDED_LOGITS` needs 4 exp(8H) eps <=
   1.

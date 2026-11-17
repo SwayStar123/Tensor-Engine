@@ -476,7 +476,7 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             r.verdict += f"; engine's order from step {first + shift}"
             r.kind = "onset"
         _add_note(r, _transient(ahead))
-        if k >= fixed and ahead.rests_on_alignment(quantity, r.name):
+        if (fixed is None or k >= fixed) and ahead.rests_on_alignment(quantity, r.name):
             _add_note(r, _alignment_note(ahead))
     return rows
 

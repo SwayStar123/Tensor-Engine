@@ -77,12 +77,13 @@ bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure i
 min(sequence, decay horizon, erasure horizon ~ dk); an erasing scan whose memory grows is refused (its change rules
 fail conformance). One-step changes along a sequence tied to width fall ~0.4 below the engine even at fixed memory, not
 by Adam's ε (open); at fixed sequence it does not reach the GDN / KDA width demo beyond KDA's decay chain, whose
-fixed-rank gate Adam's ε leaves lazy in the limit (open). Trained delta-rule memory is read aligned only as a stated
-upper bound over a growing memory (P53). A tied head's n^-1 in
-the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
+fixed-rank gate agrees with the limit once ε sits at its run's smallest gradient (`solve.size_eps`). Fixed-rank keys'
+erasure horizon is r/h, not dk/h, but that explains neither miss (the control does not erase; KDA's dk is fixed).
+Trained delta-rule memory is read aligned only as a stated upper bound over a growing memory (P53). A tied head's n^-1
+in the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
 value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
-(findings log 2026-11-06 'A scan's memory is min(sequence, ...', 'One-step changes along a sequence tied to width...'; 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
+(findings log 2026-11-15 'Fixed-rank keys' erasure horizon...'; 2026-11-06 'A scan's memory is min(sequence, ...', 'One-step changes along a sequence tied to width...'; 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
 
 Seed noise in the gates' cross-width contrasts is cut mostly by the data stream the registered design already shares;
 nested init gives no gate-level gain ([findings log](findings_log.md#2026-11-07--coupled-widths-the-shared-data-stream-gives-most-of-the-seed-noise-cut-nesting-gives-no-gate-level-gain)). Gate 1a.1's exact two-cone null and an exactly covering count need, as registered, Llama 46 + 66 seeds and DeepSeek 55920 + 6758 (one near-boundary row, Engine keymask_1, sets DeepSeek's pilot). Gate 2.1 is valid under any
@@ -385,7 +386,9 @@ before they are relied on.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm. L2 over a batch or position axis reads that axis's count at the run's shape.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
-  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
+  retained lower-order gradient shrinks the first step according to the transform's below-damping degree. Since
+  2026-11-15 ε sits at the run's smallest gradient (`solve.size_eps`), so this holds only for steps growing with the
+  gradient (SGD-like) and where `eps-damped onset` is stated. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
@@ -634,6 +637,15 @@ before they are relied on.
 
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
+- [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)
+- [mHC's first-step copy deficit was Adam's eps damping](findings_log.md#2026-11-16--mhcs-first-step-copy-deficit-was-adams-eps-damping)
+- [A gradient order resting on the training-built alignment is read beyond the rules](findings_log.md#2026-11-16--a-gradient-order-resting-on-the-training-built-alignment-is-read-beyond-the-rules)
+- [SGD's lr sized at the onset recurrence's peak: the "at init" gaps are onsets, measured short](findings_log.md#2026-11-16--sgds-lr-sized-at-the-onset-recurrences-peak-the-at-init-gaps-are-onsets-measured-short)
+- [Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins](findings_log.md#2026-11-16--channel-law-review-a-stream-start-passed-its-inputs-law-and-few-nodes-missed-many-fan-ins)
+- [A norm on a gate's chain passes its channel law as a sphere projection](findings_log.md#2026-11-15--a-norm-on-a-gates-chain-passes-its-channel-law-as-a-sphere-projection)
+- [Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)
+- [ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)
+- [A gate's channel law moves the delta rule's init energy, also for a per-head decay](findings_log.md#2026-11-15--a-gates-channel-law-moves-the-delta-rules-init-energy-also-for-a-per-head-decay)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
 - [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
 - [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)

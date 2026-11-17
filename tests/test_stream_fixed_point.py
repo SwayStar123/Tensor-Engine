@@ -11,10 +11,12 @@ import pytest
 
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, exponents, fixpoint, primitives,
                            solve)
-from tensor_engine.assumptions import Checked, GradientScale, Verdict
+from tensor_engine.assumptions import Checked, Verdict
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.exponents import NotUniform, mono_max, mono_min, swept
 from tensor_engine.model_zoo import models as M
+from tensor_engine import onset
+from tensor_engine.onset import REFUSED_RECURRENCE
 from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rules import ParamScales
@@ -158,14 +160,20 @@ def _capped_inside(monkeypatch, caller, refused):
     monkeypatch.setattr(solve, caller, wrapped)
 
 
-def test_an_init_scale_evaluation_outgrowing_the_scale_cap_leaves_the_derivation_unsettled(monkeypatch):
-    """SGD's steps are sized by the init-scale gradients: where that evaluation outgrows the scale cap the derivation
-    rests on no fixed point, unsettled with the cap as the reason (as where it does not settle), and no rule is
-    rendered."""
-    _capped_inside(monkeypatch, "derive_uncertified", lambda a: a.gradient_scale == GradientScale.INIT)
+def test_a_peak_recurrence_outgrowing_the_scale_cap_leaves_the_derivation_unsettled(monkeypatch):
+    """SGD's steps are sized by the run's peak, read off onset's recurrence (`onset.peak_gradients`): where its states
+    outgrow the scale cap no lr is derived, so the derivation is unsettled with the refusal as the reason and no rule is
+    rendered; the attainment it rests on is stated refused (`REFUSED_RECURRENCE`)."""
+    with pytest.raises(ScaleTooComplex) as cap:
+        capped_stream(monkeypatch)
+
+    def capped(*args, **kwargs):
+        raise cap.value
+    monkeypatch.setattr(onset, "state", capped)
     d = derive_for(M.mlp(2), SGD)
-    why = f"the init-scale evaluation the steps are sized by did not settle: outgrew the scale cap ({CAPPED})"
+    why = f"the onset recurrence the steps are sized by was refused: {CAPPED}"
     assert d.unsettled == (why,) and why in d.issues
+    assert all(REFUSED_RECURRENCE.refused_by(cap.value) in d.param_stated[name] for name in d.stepped)
     with pytest.raises(DerivationError, match="did not settle"):
         parameterize(d, SGD)
 

@@ -226,3 +226,67 @@ def test_h_crossover_bound_and_overlap_sandwich():
     pair = overlap_sq(directions(B, 2))[:, 0, 1]
     f, f_tol = pair.mean().item(), Z * pair.std().item() / math.sqrt(B)
     assert abs(mu - (H2 + f * (H1 ** 2 - H2))) <= f_tol * (H1 ** 2 - H2) + mu_tol
+
+
+# ----- i. keys of a fixed rank: the horizon is the rank's, not dk's ------------------------------------------------
+RANK, T_RANK, DRAWS, CHUNK = 4, 128, 4500, 500
+RANK_TOL = 0.04     # Z standard errors of the mean over r / h at DRAWS (||R||^2 has relative std 0.4-0.5)
+
+
+def span_energy(maps, theta, gen):
+    """||R_T||^2 per draw for keys u_t = M z_t / |M z_t| (z_t ~ N(0, I_r) i.i.d., M (B, dk, r) fixed per draw), read
+    by an orthonormal basis of M's columns, which holds R_T; and the lower bound sigma_min^2 / (r sigma_max^2) on the
+    keys' second moment's smallest eigenvalue on that span."""
+    B, dk, r = maps.shape
+    u = torch.einsum("bkr,btr->btk", maps, torch.randn(B, T_RANK, r, generator=gen, dtype=torch.float64))
+    u = (u / u.norm(dim=-1, keepdim=True)).repeat_interleave(r, 0).unsqueeze(2)
+    q = torch.zeros(B * r, T_RANK, 1, dk, dtype=torch.float64)
+    q[:, -1, 0] = torch.linalg.qr(maps)[0].transpose(1, 2).reshape(B * r, dk)
+    v = torch.ones(B * r, T_RANK, 1, 1, dtype=torch.float64)
+    beta = torch.full((B * r, T_RANK, 1), theta, dtype=torch.float64)
+    out = delta_rule(q, u, v, None, beta, erase=True)[:, -1, 0, 0].reshape(B, r)
+    s = torch.linalg.svdvals(maps)
+    return (out / theta).square().sum(-1), s[:, -1] ** 2 / (r * s[:, 0] ** 2)
+
+
+def drawn(dk, r, theta, gen, isotropic, draws=DRAWS):
+    """`span_energy` over ``draws`` maps: Haar (isotropic on a random r-dim span) or Gaussian (a map of a fixed-size
+    isotropic input)."""
+    parts, chunk = [], min(CHUNK, draws)
+    for _ in range(draws // chunk):
+        maps = torch.randn(chunk, dk, r, generator=gen, dtype=torch.float64)
+        parts.append(span_energy(torch.linalg.qr(maps)[0] if isotropic else maps, theta, gen))
+    return (torch.cat(x) for x in zip(*parts))
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("theta", [1.0, 0.6])
+@pytest.mark.parametrize("dk", [16, 64])
+def test_i_fixed_rank_keys_hold_the_rank_law_at_every_dk(dk, theta, seed):
+    """P54 Thm 10: centred i.i.d. keys of second-moment rank r hold E||R_T||^2 -> r / h whatever dk. Keys isotropic on
+    a random r-dim span follow (26) exactly; keys mapped from a fixed-size Gaussian input by a Gaussian map (a key
+    projection of a fixed-size input) lie in [(r / h)(1 - E(1 - h lam_-)^T), r / h] (25)."""
+    gen = torch.Generator().manual_seed(100 * seed + dk)
+    h = h_of(theta)
+    for isotropic in (True, False):
+        energy, floor = drawn(dk, RANK, theta, gen, isotropic)
+        mean, tol = energy.mean().item(), Z * energy.std().item() / math.sqrt(len(energy))
+        assert tol <= RANK_TOL * RANK / h, "the sample is too small to test the law"
+        if isotropic:
+            exact = RANK / h * (1 - (1 - h / RANK) ** T_RANK)
+            assert abs(mean - exact) <= tol, (mean, exact, tol)
+        else:
+            tail = RANK / h * ((1 - h * floor) ** T_RANK).mean().item()
+            assert tail <= tol, "T is too short: the bound's slack exceeds the sampling error"
+            assert RANK / h - tail - tol <= mean <= RANK / h + tol, (mean, RANK / h, tail, tol)
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("dk", [16, 64])
+def test_i_full_rank_keys_fail_the_rank_law(dk, seed):
+    """Negative control: the same statistic on full-rank isotropic keys (r = dk, read over all of R^dk) rejects the
+    rank-4 law at the same T."""
+    gen = torch.Generator().manual_seed(200 * seed + dk)
+    energy, _ = drawn(dk, dk, 1.0, gen, True, draws=100)
+    mean, tol = energy.mean().item(), Z * energy.std().item() / math.sqrt(len(energy))
+    assert abs(mean - RANK * (1 - (1 - 1 / RANK) ** T_RANK)) > tol, (mean, tol)

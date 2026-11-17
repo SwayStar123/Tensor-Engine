@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
-                          EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, PER_TOKEN_POSITIONS, UNREACHED_PARAMETER,
-                          Decided, Decision, Stated)
+                          EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
+                          UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -24,7 +24,8 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .solve import QUALIFYING_KINDS, Derivation, ParamResult, steps_grow_with_gradient
+from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
+                    steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 
@@ -146,7 +147,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
                           "the gradient does not support: derive it with derive_for(graph, optimizer), which reads "
                           "them at their init")
-    if (why := row_steps_mismatch(d, optimizer)) is not None:
+    if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
@@ -187,11 +188,14 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
-    A derivation whose sliced parameters' row-block steps are not ``optimizer``'s (`parts.row_steps_mismatch`), or whose
-    fixed points did not settle (`Derivation.unsettled`: its scales rest on no fixed point), is refused.
+    A derivation whose sliced parameters' row-block steps or whose eps sizes are not ``optimizer``'s
+    (`parts.row_steps_mismatch`, `solve.eps_mismatch`), or whose fixed points did not settle (`Derivation.unsettled`:
+    its scales rest on no fixed point), is refused; one derived without an optimizer has its eps sized for this one
+    (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them).
     """
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
+    d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
@@ -244,7 +248,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         stated = d.param_stated.get(name, ()) + exchanges
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
         transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
-        scheduled = () if extra is None else extra.assumes + per_token + transfer
+        # an eps at an onset reading below the trained gradient, scaled by the training noise's batch law
+        onset_eps = (() if extra is None or eps is None or r.eps_gradient is None or r.grad.le(r.eps_gradient)
+                     else (ONSET_EPS_SCHEDULE,))
+        scheduled = () if extra is None else extra.assumes + per_token + transfer + onset_eps
         decay = ()
         decided = () if extra is None else extra.decided
         if decayed:
