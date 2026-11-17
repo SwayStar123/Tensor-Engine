@@ -67,7 +67,7 @@ from tensor_engine.exponents import Envelope, exact_key, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import AVERAGED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
+from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
@@ -1827,12 +1827,12 @@ def test_lean_rule_model_equals_rules_py():
     assert any(q.startswith("forward ") and " kind=feature_reduce " in q and " ic=_ " not in q and " ic=- " not in q
                for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
-    # coherent averages: read by the op whose averaged count is named, and another op named (each kind both ways)
+    # coherent averages: read by the op whose averaged count is named, and by none (each kind both ways)
     averaged = _name(AVERAGED)
     for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):
         forwards = [q for q in lines if q.startswith("forward ") and f" kind={kind} " in q]
         assert any(averaged in q for q in forwards), kind
-        assert any(" ic=_ " not in q and " ic=- " not in q and averaged not in q for q in forwards), kind
+        assert any(" ic=- " in q for q in forwards), kind
     # the whole propagation: every derivation's sweep, residual streams iterated to their fixed point
     sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
     assert len(sweeps) == len({q.split(" ops=", 1)[1] for q in lines if q.startswith("sweep ")})
@@ -2149,7 +2149,7 @@ def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, ch
 
 def _coherent_average_queries() -> dict:
     """Each averaging primitive's forward with its average read coherent (`Assumptions.init_coherent` naming its
-    averaged count), and with another op read coherent along its summed dims (its own read as before)."""
+    averaged count), and with no op read coherent (its independent read)."""
     queries = {}
     for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
                            (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
@@ -2157,11 +2157,10 @@ def _coherent_average_queries() -> dict:
                            (route_graph(), "route", None),
                            (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
         op = next(op for op in graph.ops if op.kind == kind)
-        other = next(o for o in graph.ops if o is not op and rules.summed_dims(o))
         xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
-        for entry in ((op.output, (AVERAGED,)), (other.output, tuple(d.name for d in rules.summed_dims(other)))):
+        for entries in (((op.output, (AVERAGED,)),), ()):
             queries.update(_direct_query(graph, kind, "forward", xs, p=p,
-                                         assumptions=Assumptions(init_coherent=(entry,))))
+                                         assumptions=Assumptions(init_coherent=entries)))
     return queries
 
 
@@ -2186,11 +2185,22 @@ def _every(op) -> tuple:
 
 
 def _coherent_reduction_query() -> dict:
-    """A feature reduction's forward with its entries coherent at init (`Assumptions.init_coherent`)."""
+    """A feature reduction's and a position reduction's forward with their entries coherent at init
+    (`Assumptions.init_coherent`: the reduced features, the summed count `graph.SUMMED`), and a contraction of a tensor
+    with itself (read coherent whatever init_coherent says)."""
     graph = feature_reduce_graph()
     op = next(op for op in graph.ops if op.kind == "feature_reduce")
-    return _direct_query(graph, "feature_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
-                         assumptions=Assumptions(init_coherent=_every(op)))
+    queries = _direct_query(graph, "feature_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
+                            assumptions=Assumptions(init_coherent=_every(op)))
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True))
+    g.loss(g.contract(x, x, over=d, name="self"))
+    queries.update(_direct_query(g, "position_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
+                                 assumptions=Assumptions(init_coherent=((g.tensors["mean"], (SUMMED,)),))))
+    queries.update(_direct_query(g, "contract", "forward", [Mono.of(width=Fraction(-1, 3))] * 2))
+    return queries
 
 
 def _two_axis_graph() -> Graph:
