@@ -1,0 +1,22 @@
+PASS a_k values: {1: 0.7071067811865476, 2: 1.224744871391589, 3: 3.3541019662496847}
+PASS (6.1) score norm <= a_k prod ||H||_F (k=1,2): max ratio k=1 1.0000, k=2 1.0000 (1 = attained by rank-one H)
+PASS score_terms = density 2nd derivative (FD): max diff 3.0e-08
+PASS (6.1) clamp integrand: |D^2F| <= a_2 ||f||_2 ||S^-1/2 H S^-1/2||^2: max ratio 0.166
+PASS (6.2) whitened D^j R <= 2 j!/c0^j prod||H|| (j=1,2,3; 600 C, H): max ratios j=1: 0.491, j=2: 0.114, j=3: 0.066
+PASS jvp D^2R = FD: max diff 1.2e-07
+PASS (6.3)+(6.5) |D^2 E_head[o.o/d]| <= bound (attention, d=2, T=2): FD (common random numbers) 0.1182, bound 191.45
+PASS (6.5) attention G bound d=1: 1.5810 <= 1.7321
+PASS (6.5) attention G bound d=4: 1.1130 <= 1.2247
+PASS (6.5) attention G bound d=8: 1.0165 <= 1.1180
+PASS GDN ||S_t||_F <= sum_r ||v_r|| (contractive transitions): max ratio 0.548
+PASS (6.6) ||delta o_t|| bound: max ratio 0.083
+PASS (6.7) E W^4 <= T^4 sigma^4 d(d+2): 52464 <= 88836
+  (6.8) m=10: E alpha'^2 = 0.66066, m/(6 sqrt(2pi)) = 0.66490
+  (6.8) m=100: E alpha'^2 = 6.64861, m/(6 sqrt(2pi)) = 6.64904
+  (6.8) m=1000: E alpha'^2 = 66.49034, m/(6 sqrt(2pi)) = 66.49038
+PASS (6.8) asymptotic: ratio 0.999999
+PASS E_q w^2 = (2/sqrt3)^D: MC 2.0583 vs 2.0528, z=2.09
+PASS 10^1023.5 at D=16384: log10 = 1023.50
+PASS (6.9) w_C(x) <= (gamma/a)^{D/2} exp(-(1/b-1/gamma)|x|^2/2): max ratio 0.244
+PASS (6.10) |d log w| <= l1, |d^2 log w| <= l2: max ratios 0.242, 0.136
+0 FAIL

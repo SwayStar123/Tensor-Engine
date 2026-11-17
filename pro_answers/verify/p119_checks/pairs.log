@@ -1,0 +1,12 @@
+PASS (5.1) Wishart-conditioned Gaussian scores reproduce E[p_t1 p_s0]: direct 0.08044, conditional 0.08044, z=-0.07
+PASS control: dropping W_12 (independent queries) fails: z=+15.3
+PASS (5.3) value integration: z=+0.06; cross-channel mean -0.00019
+PASS (5.4) o_t = sum_r h_tr v_r: max diff 4.4e-16
+  (5.5) A=1.0 B=0.7 C*=0.5 eps=0.1 d_v=4: formula 0.471949, MC 0.472232, z=+1.21
+  (5.5) A=2.0 B=0.3 C*=-0.6 eps=0.01 d_v=8: formula -0.735600, MC -0.735688, z=-0.73
+  (5.5) A=0.5 B=0.5 C*=0.45 eps=1.0 d_v=2: formula 0.248384, MC 0.248699, z=+2.45
+PASS (5.5) GDN-RMS double Laplace integral: max |z| 2.45
+PASS control: exponent -d_v/2 fails: 0.32405 vs MC 0.24870
+PASS (5.6) cube quadrature error <= 2DF e^{-R^2/2} + L sqrt(D) h/2: max err/bound 0.000
+PASS (5.7) 2^513 > 1e154: log10 2^513 = 154.4
+0 FAIL

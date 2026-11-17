@@ -1,0 +1,24 @@
+  a_j = [ 0.    2.63  7.9  18.43], b_j (answer) = [  0.     0.    14.39 135.95], b_j (fixed) = [  0.     0.    14.39 180.25]
+  k= 0: E Delta_k^2 = 5.266e-01, 4^k E Delta_k^2 = 0.5266
+  k= 1: E Delta_k^2 = 4.471e-02, 4^k E Delta_k^2 = 0.1789, n||x_F - m||_2 per node = [0.     0.1448 0.2235]
+  k= 2: E Delta_k^2 = 1.793e-02, 4^k E Delta_k^2 = 0.2869, n||x_F - m||_2 per node = [0.     0.1711 0.2705]
+  k= 3: E Delta_k^2 = 6.332e-03, 4^k E Delta_k^2 = 0.4053, n||x_F - m||_2 per node = [0.     0.1935 0.3094]
+  k= 4: E Delta_k^2 = 1.886e-03, 4^k E Delta_k^2 = 0.4828, n||x_F - m||_2 per node = [0.     0.2094 0.3303]
+  k= 5: E Delta_k^2 = 5.303e-04, 4^k E Delta_k^2 = 0.5431, n||x_F - m||_2 per node = [0.     0.2259 0.3506]
+  k= 6: E Delta_k^2 = 1.312e-04, 4^k E Delta_k^2 = 0.5372, n||x_F - m||_2 per node = [0.     0.2334 0.3527]
+  k= 7: E Delta_k^2 = 3.205e-05, 4^k E Delta_k^2 = 0.5251, n||x_F - m||_2 per node = [0.     0.238  0.3518]
+  k= 8: E Delta_k^2 = 7.894e-06, 4^k E Delta_k^2 = 0.5174, n||x_F - m||_2 per node = [0.     0.2403 0.3524]
+  k= 9: E Delta_k^2 = 1.878e-06, 4^k E Delta_k^2 = 0.4923, n||x_F - m||_2 per node = [0.     0.2381 0.3451]
+  k=10: E Delta_k^2 = 5.223e-07, 4^k E Delta_k^2 = 0.5476, n||x_F - m||_2 per node = [0.     0.253  0.3639]
+  k=11: E Delta_k^2 = 1.249e-07, 4^k E Delta_k^2 = 0.5240, n||x_F - m||_2 per node = [0.     0.2414 0.3573]
+PASS (6.11) L4 rate ||x^(n)-x||_4 <= a_j n^-1/2: max ratio 0.264
+PASS (6.12) antithetic L2 rate <= b_j/n: max ratio 0.0176 (node 1 is an exact mean: b_1 = 0 and diff = 0)
+PASS (6.13) E Delta_k^2 = O(4^-k): 4^k E Delta_k^2 over k=4..11: 0.483..0.548
+PASS (6.13) C_Delta bounds every level: C_Delta = 373777
+PASS control: independent coarse paths give E Delta^2 ~ 2^-k (not 4^-k): 2^k E Delta^2 = [0.5083 0.4799 0.4678]
+PASS (6.14) E Z = g(x_J) (unbiased): mean 0.62671 ± 0.00207, target 0.62568, z=+0.50
+PASS (6.14) E Z^2 <= C_Delta/((1-2^-s)(1-2^{s-2})): E Z^2 = 2.104 (from levels 2.136), bound 1974105
+PASS (6.14) E cost <= C_cost (1-2^-s)/(1-2^{1-s}): 3.736 <= 4.414 (factor 2.20711)
+PASS constants at s=3/2: 2.20711, 5.28151
+PASS control: fixed V=8 plug-in is biased: bias -0.04292
+0 FAIL

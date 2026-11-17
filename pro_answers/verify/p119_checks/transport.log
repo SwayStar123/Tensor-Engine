@@ -1,0 +1,252 @@
+=== check 1: Jacobians (2.6)-(2.8), (2.10)-(2.13) vs central finite differences ===
+PASS (2.6) J^q vs FD: max|err|=9.09e-11, max|J|=0.478
+PASS (2.7) J^k vs FD: max|err|=1.62e-10, max|J|=0.208
+PASS (2.8) J^v vs FD: max|err|=8.23e-11, max|J|=1.000
+PASS (2.6)/(2.7) one-key zeros J^q_0 = J^k_0 = 0: max|FD J^q_(s=0)|=0.0e+00, J^k=0.0e+00
+PASS control (2.6) without 1/d fires: max|err|=1.43e+00
+PASS control (2.7) without -o_s fires: max|err|=6.66e-01
+PASS (2.10) GDN directional recurrence (all of alpha,beta,k,v,q) vs FD: max|err|=9.32e-11, max|do|=1.730
+PASS control (2.10) without -alpha S kdot k^T fires: max|err|=5.50e-01
+PASS (2.11) clamped L2 Jacobian inside: max|err|=2.68e-11
+PASS (2.11) clamped L2 Jacobian outside: max|err|=8.71e-11
+PASS control (2.11) without -zz^T/|z|^3 fires: max|err|=3.18e-01
+PASS (2.12) head RMS Jacobian: max|err|=1.55e-10
+PASS control (2.12) without 1/d_v fires: max|err|=1.48e+00
+PASS (2.13) output gate tangent: max|err|=6.95e-11
+PASS control (2.13) without gamma' term fires: max|err|=1.48e-01
+=== check 6: cost table section 4.4 ===
+PASS [6] Pi demo (N_H T)(N_T T) 8B: 128.0 GiB (claimed 128)
+PASS [6] Pi tiny: 128.0 MiB (claimed 128)
+PASS [6] joint cov demo M=1024: 8.0 MiB (claimed 8)
+PASS [6] joint cov tiny M=256: 0.5 MiB (claimed 0.5)
+PASS [6] tau block demo 512x512: 2.0 MiB (claimed 2)
+PASS [6] tau block tiny 128x128: 0.125 MiB (claimed 0.125)
+PASS [6] 13 cov + 12 adj demo: 200.0 MiB (claimed 200)
+PASS [6] 5 cov + 4 adj tiny: 4.5 MiB (claimed 4.5)
+PASS [6] 40 b^2 T^3 at b=4,T=256: 10737418240 (claimed 10737418240)
+PASS [6] one P X P^T with block-diag X costs 4b^2T^3 at b=4,T=256: 1073741824
+PASS [6] 40 b^2 T^3 at b=8,T=32: 83886080 (claimed 83886080)
+PASS [6] one P X P^T with block-diag X costs 4b^2T^3 at b=8,T=32: 8388608
+PASS [6] GDN 4*34*8*b^2T^3 at b=4,T=256: 2.9206e+11 (claimed 2.92e+11)
+PASS [6] GDN 4*34*8*b^2T^3 at b=8,T=32: 2.2817e+09 (claimed 2.28e+09)
+=== population head law (Monte Carlo, 60k heads per block) ===
+    C1 diag [2.0682 1.5647 1.3838 1.2905 2.0691 1.5628 1.383  1.2906 2.069  1.5623
+ 1.3832 1.2913]; C2 diag [3.1918 2.3056 1.9556 1.7634 3.191  2.3028 1.9562 1.7632 3.1891 2.2994
+ 1.953  1.7616]
+=== checks 2-4 across widths (d_h = d_v = 8) ===
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=256 seed=0 dh=8 dv=8): rel err=4.95e-16
+PASS [2] Pi symmetric PSD (n=256 seed=0 dh=8 dv=8): min eig=-6.87e-16, max eig=2.921
+    Pi sample: Pi[(8,8),(0,0)]=0.20757 Pi[(9,8),(1,0)]=0.02322 Pi[(11,11),(3,3)]=0.29400 Pi[(11,8),(3,0)]=0.00807
+    RMSNorm projection terms: ||Pi_noproj - Pi||/||Pi|| = 9.820e-03 (n=256 seed=0 dh=8 dv=8); n*that = 2.514
+    [4] n=256 seed=0 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 1.0652e-02; population law 8.3725e-02; controls: sigma_o^2/d_h 1.0652e-02, v-path only 9.9986e-03, no 1/d_v 1.6384e+00, ordinary-derivative final norm (realised) 3.4977e-01 (pop 3.6164e-01)
+        T(Q) rel err, realised: I=7.365e-03, wishart=8.813e-03, UUT=9.593e-03; population: I=1.164e-01, wishart=1.054e-01, UUT=6.335e-02
+    [3] n=256 seed=0 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=6.889e-02; with answer's alpha^2: 4.876e-01; control (no sigma_o^2) 6.288e-01; isotropy (2.2) max rel dev 4.147e-01; per-coord max|n2S-xBx|/rms 4.175e-01; median per-coord rel err n2Gamma 5.834e-02; rms n2S 2.141e-01, rms S 3.267e-06
+    [3] n=256 seed=0 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.203e-01; with answer's alpha^2: 4.672e-01; control (no 1/d in J^q) 6.894e+01; isotropy (2.2) max rel dev 4.147e-01; per-coord max|n2S-xBx|/rms 7.600e-01; median per-coord rel err n2Gamma 9.666e-02; rms n2S 5.336e-03, rms S 8.141e-08
+    [3] n=256 seed=0 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.289e-01; with answer's alpha^2: 5.049e-01; control (no sigma_o^2) 5.508e-01; isotropy (2.2) max rel dev 4.147e-01; per-coord max|n2S-xBx|/rms 1.788e+00; median per-coord rel err n2Gamma 8.876e-02; rms n2S 5.307e-03, rms S 8.097e-08
+    [3] n=256 seed=0 dh=8 dv=8 W_o (2.9): mean_beta n2S=0.00257 vs sum Pi o o=0.00257 (rel 3.37e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=4.425e-01
+    (n=256 seed=0 dh=8 dv=8: 3.2s)
+    [3] n=256 n2Gamma over beta vs law x^T A x, x~N(0,C_pop): KS D=0.0423 p=7.32e-01; mean 0.02884 vs tr(AC) 0.03133 (vs tr(A Chat) 0.03067); var 1.275e-03 vs 2tr((AC)^2) 1.607e-03; ||Chat-C_pop||/||C_pop||=1.234e-01; control alpha^2*A: KS D=0.2124 p=1.3e-10
+    [3] n=256 e=0.5: (1/n)sum_beta n2S L(n2Gamma) = 0.02938 vs E_x[xBx L(xAx)] (3.2) = 0.02780, diff/SE=0.11, rel 5.706e-02
+    [3] n=256 e=0.0: (1/n)sum_beta n2S L(n2Gamma) = 0.02348 vs E_x[xBx L(xAx)] (3.2) = 0.01251, diff/SE=0.16, rel 8.773e-01
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=256 seed=1 dh=8 dv=8): rel err=4.84e-16
+PASS [2] Pi symmetric PSD (n=256 seed=1 dh=8 dv=8): min eig=-4.37e-16, max eig=2.999
+    [4] n=256 seed=1 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 1.2339e-02; population law 5.0108e-02; controls: sigma_o^2/d_h 1.2339e-02, v-path only 1.2024e-02, no 1/d_v 1.7801e+00, ordinary-derivative final norm (realised) 3.5555e-01 (pop 3.5501e-01)
+        T(Q) rel err, realised: I=9.892e-03, wishart=1.102e-02, UUT=9.420e-03; population: I=6.407e-02, wishart=5.883e-02, UUT=6.439e-02
+    [3] n=256 seed=1 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=8.362e-02; with answer's alpha^2: 4.890e-01; control (no sigma_o^2) 6.290e-01; isotropy (2.2) max rel dev 4.495e-01; per-coord max|n2S-xBx|/rms 4.317e-01; median per-coord rel err n2Gamma 7.868e-02; rms n2S 2.299e-01, rms S 3.508e-06
+    [3] n=256 seed=1 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.171e-01; with answer's alpha^2: 5.174e-01; control (no 1/d in J^q) 6.256e+01; isotropy (2.2) max rel dev 4.495e-01; per-coord max|n2S-xBx|/rms 8.536e-01; median per-coord rel err n2Gamma 6.501e-02; rms n2S 1.531e-03, rms S 2.337e-08
+    [3] n=256 seed=1 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.218e-01; with answer's alpha^2: 5.026e-01; control (no sigma_o^2) 5.375e-01; isotropy (2.2) max rel dev 4.495e-01; per-coord max|n2S-xBx|/rms 1.425e+00; median per-coord rel err n2Gamma 3.971e-02; rms n2S 2.818e-03, rms S 4.301e-08
+    [3] n=256 seed=1 dh=8 dv=8 W_o (2.9): mean_beta n2S=0.01270 vs sum Pi o o=0.01270 (rel 0.00e+00); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=3.008e-02
+    (n=256 seed=1 dh=8 dv=8: 2.4s)
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=256 seed=2 dh=8 dv=8): rel err=5.04e-16
+PASS [2] Pi symmetric PSD (n=256 seed=2 dh=8 dv=8): min eig=-3.93e-16, max eig=2.983
+    [4] n=256 seed=2 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 1.1023e-02; population law 9.4314e-02; controls: sigma_o^2/d_h 1.1023e-02, v-path only 1.0440e-02, no 1/d_v 1.7787e+00, ordinary-derivative final norm (realised) 3.4990e-01 (pop 3.6459e-01)
+        T(Q) rel err, realised: I=7.270e-03, wishart=8.892e-03, UUT=1.043e-02; population: I=1.309e-01, wishart=1.107e-01, UUT=1.026e-01
+    [3] n=256 seed=2 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.302e-01; with answer's alpha^2: 4.638e-01; control (no sigma_o^2) 6.258e-01; isotropy (2.2) max rel dev 2.994e-01; per-coord max|n2S-xBx|/rms 9.884e-01; median per-coord rel err n2Gamma 1.133e-01; rms n2S 2.193e-01, rms S 3.346e-06
+    [3] n=256 seed=2 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.153e-01; with answer's alpha^2: 5.405e-01; control (no 1/d in J^q) 5.917e+01; isotropy (2.2) max rel dev 2.994e-01; per-coord max|n2S-xBx|/rms 9.420e-01; median per-coord rel err n2Gamma 9.924e-02; rms n2S 3.710e-03, rms S 5.661e-08
+    [3] n=256 seed=2 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.007e-01; with answer's alpha^2: 5.250e-01; control (no sigma_o^2) 5.671e-01; isotropy (2.2) max rel dev 2.994e-01; per-coord max|n2S-xBx|/rms 1.325e+00; median per-coord rel err n2Gamma 7.814e-02; rms n2S 4.155e-03, rms S 6.340e-08
+    [3] n=256 seed=2 dh=8 dv=8 W_o (2.9): mean_beta n2S=-0.03959 vs sum Pi o o=-0.03959 (rel 0.00e+00); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=4.096e-02
+    (n=256 seed=2 dh=8 dv=8: 2.3s)
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=512 seed=0 dh=8 dv=8): rel err=5.82e-16
+PASS [2] Pi symmetric PSD (n=512 seed=0 dh=8 dv=8): min eig=-7.92e-16, max eig=3.034
+    Pi sample: Pi[(8,8),(0,0)]=0.24717 Pi[(9,8),(1,0)]=0.02656 Pi[(11,11),(3,3)]=0.26591 Pi[(11,8),(3,0)]=0.00917
+    RMSNorm projection terms: ||Pi_noproj - Pi||/||Pi|| = 4.851e-03 (n=512 seed=0 dh=8 dv=8); n*that = 2.484
+    [4] n=512 seed=0 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 4.8920e-03; population law 5.7612e-02; controls: sigma_o^2/d_h 4.8920e-03, v-path only 6.1260e-03, no 1/d_v 1.7762e+00, ordinary-derivative final norm (realised) 3.5231e-01 (pop 3.5518e-01)
+        T(Q) rel err, realised: I=2.839e-03, wishart=3.811e-03, UUT=4.242e-03; population: I=7.990e-02, wishart=6.908e-02, UUT=4.714e-02
+    [3] n=512 seed=0 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=4.921e-02; with answer's alpha^2: 4.948e-01; control (no sigma_o^2) 6.281e-01; isotropy (2.2) max rel dev 2.163e-01; per-coord max|n2S-xBx|/rms 3.479e-01; median per-coord rel err n2Gamma 4.870e-02; rms n2S 2.348e-01, rms S 8.957e-07
+    [3] n=512 seed=0 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.023e-01; with answer's alpha^2: 5.011e-01; control (no 1/d in J^q) 6.434e+01; isotropy (2.2) max rel dev 2.163e-01; per-coord max|n2S-xBx|/rms 4.350e+00; median per-coord rel err n2Gamma 1.005e-01; rms n2S 5.621e-03, rms S 2.144e-08
+    [3] n=512 seed=0 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.088e-01; with answer's alpha^2: 4.899e-01; control (no sigma_o^2) 5.444e-01; isotropy (2.2) max rel dev 2.163e-01; per-coord max|n2S-xBx|/rms 2.232e+00; median per-coord rel err n2Gamma 9.203e-02; rms n2S 2.253e-03, rms S 8.596e-09
+    [3] n=512 seed=0 dh=8 dv=8 W_o (2.9): mean_beta n2S=-0.05489 vs sum Pi o o=-0.05489 (rel 1.26e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=3.599e-02
+    (n=512 seed=0 dh=8 dv=8: 2.8s)
+    [3] n=512 n2Gamma over beta vs law x^T A x, x~N(0,C_pop): KS D=0.0435 p=2.81e-01; mean 0.03282 vs tr(AC) 0.03329 (vs tr(A Chat) 0.03253); var 2.316e-03 vs 2tr((AC)^2) 1.788e-03; ||Chat-C_pop||/||C_pop||=1.004e-01; control alpha^2*A: KS D=0.1936 p=2.9e-17
+    [3] n=512 e=0.5: (1/n)sum_beta n2S L(n2Gamma) = 0.02149 vs E_x[xBx L(xAx)] (3.2) = 0.02012, diff/SE=0.10, rel 6.813e-02
+    [3] n=512 e=0.0: (1/n)sum_beta n2S L(n2Gamma) = -0.09127 vs E_x[xBx L(xAx)] (3.2) = -0.07046, diff/SE=-0.30, rel 2.954e-01
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=512 seed=1 dh=8 dv=8): rel err=5.73e-16
+PASS [2] Pi symmetric PSD (n=512 seed=1 dh=8 dv=8): min eig=-6.03e-16, max eig=3.078
+    [4] n=512 seed=1 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 4.1684e-03; population law 5.3747e-02; controls: sigma_o^2/d_h 4.1684e-03, v-path only 6.0596e-03, no 1/d_v 1.7816e+00, ordinary-derivative final norm (realised) 3.5424e-01 (pop 3.5366e-01)
+        T(Q) rel err, realised: I=2.591e-03, wishart=3.349e-03, UUT=3.528e-03; population: I=7.281e-02, wishart=7.423e-02, UUT=5.253e-02
+    [3] n=512 seed=1 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=8.547e-02; with answer's alpha^2: 5.001e-01; control (no sigma_o^2) 6.358e-01; isotropy (2.2) max rel dev 2.230e-01; per-coord max|n2S-xBx|/rms 4.391e-01; median per-coord rel err n2Gamma 7.394e-02; rms n2S 2.475e-01, rms S 9.442e-07
+    [3] n=512 seed=1 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=5.599e-02; with answer's alpha^2: 5.155e-01; control (no 1/d in J^q) 6.241e+01; isotropy (2.2) max rel dev 2.230e-01; per-coord max|n2S-xBx|/rms 1.539e+00; median per-coord rel err n2Gamma 2.896e-02; rms n2S 1.633e-03, rms S 6.231e-09
+    [3] n=512 seed=1 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=6.702e-02; with answer's alpha^2: 5.123e-01; control (no sigma_o^2) 5.415e-01; isotropy (2.2) max rel dev 2.230e-01; per-coord max|n2S-xBx|/rms 1.192e+00; median per-coord rel err n2Gamma 3.306e-02; rms n2S 6.560e-03, rms S 2.502e-08
+    [3] n=512 seed=1 dh=8 dv=8 W_o (2.9): mean_beta n2S=0.17563 vs sum Pi o o=0.17563 (rel 0.00e+00); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=6.190e-02
+    (n=512 seed=1 dh=8 dv=8: 2.7s)
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=512 seed=2 dh=8 dv=8): rel err=5.88e-16
+PASS [2] Pi symmetric PSD (n=512 seed=2 dh=8 dv=8): min eig=-3.76e-16, max eig=3.132
+    [4] n=512 seed=2 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 2.8290e-03; population law 6.4973e-02; controls: sigma_o^2/d_h 2.8290e-03, v-path only 6.3184e-03, no 1/d_v 1.7894e+00, ordinary-derivative final norm (realised) 3.4629e-01 (pop 3.5444e-01)
+        T(Q) rel err, realised: I=1.844e-03, wishart=2.197e-03, UUT=2.465e-03; population: I=8.040e-02, wishart=6.790e-02, UUT=7.553e-02
+    [3] n=512 seed=2 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=3.577e-02; with answer's alpha^2: 4.978e-01; control (no sigma_o^2) 6.326e-01; isotropy (2.2) max rel dev 2.026e-01; per-coord max|n2S-xBx|/rms 2.243e-01; median per-coord rel err n2Gamma 2.866e-02; rms n2S 2.626e-01, rms S 1.002e-06
+    [3] n=512 seed=2 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=7.437e-02; with answer's alpha^2: 4.962e-01; control (no 1/d in J^q) 6.500e+01; isotropy (2.2) max rel dev 2.026e-01; per-coord max|n2S-xBx|/rms 1.606e+00; median per-coord rel err n2Gamma 5.461e-02; rms n2S 1.948e-03, rms S 7.432e-09
+    [3] n=512 seed=2 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.035e-01; with answer's alpha^2: 4.733e-01; control (no sigma_o^2) 5.056e-01; isotropy (2.2) max rel dev 2.026e-01; per-coord max|n2S-xBx|/rms 1.116e+00; median per-coord rel err n2Gamma 6.401e-02; rms n2S 9.524e-03, rms S 3.633e-08
+    [3] n=512 seed=2 dh=8 dv=8 W_o (2.9): mean_beta n2S=-0.00073 vs sum Pi o o=-0.00073 (rel 3.89e-15); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=1.795e-01
+    (n=512 seed=2 dh=8 dv=8: 2.5s)
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=1024 seed=0 dh=8 dv=8): rel err=7.25e-16
+PASS [2] Pi symmetric PSD (n=1024 seed=0 dh=8 dv=8): min eig=-6.54e-16, max eig=3.008
+    Pi sample: Pi[(8,8),(0,0)]=0.23203 Pi[(9,8),(1,0)]=0.02826 Pi[(11,11),(3,3)]=0.28480 Pi[(11,8),(3,0)]=0.00897
+    RMSNorm projection terms: ||Pi_noproj - Pi||/||Pi|| = 2.463e-03 (n=1024 seed=0 dh=8 dv=8); n*that = 2.522
+    [4] n=1024 seed=0 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 2.8411e-03; population law 3.8604e-02; controls: sigma_o^2/d_h 2.8411e-03, v-path only 5.4200e-03, no 1/d_v 1.7150e+00, ordinary-derivative final norm (realised) 3.4776e-01 (pop 3.5266e-01)
+        T(Q) rel err, realised: I=2.034e-03, wishart=2.435e-03, UUT=2.535e-03; population: I=5.689e-02, wishart=5.088e-02, UUT=4.550e-02
+    [3] n=1024 seed=0 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=4.556e-02; with answer's alpha^2: 5.144e-01; control (no sigma_o^2) 6.366e-01; isotropy (2.2) max rel dev 1.400e-01; per-coord max|n2S-xBx|/rms 2.740e-01; median per-coord rel err n2Gamma 3.864e-02; rms n2S 2.683e-01, rms S 2.559e-07
+    [3] n=1024 seed=0 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=5.994e-02; with answer's alpha^2: 4.970e-01; control (no 1/d in J^q) 6.480e+01; isotropy (2.2) max rel dev 1.400e-01; per-coord max|n2S-xBx|/rms 1.873e+00; median per-coord rel err n2Gamma 4.206e-02; rms n2S 2.478e-03, rms S 2.363e-09
+    [3] n=1024 seed=0 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=6.588e-02; with answer's alpha^2: 4.897e-01; control (no sigma_o^2) 5.342e-01; isotropy (2.2) max rel dev 1.400e-01; per-coord max|n2S-xBx|/rms 1.189e+00; median per-coord rel err n2Gamma 3.722e-02; rms n2S 5.651e-03, rms S 5.389e-09
+    [3] n=1024 seed=0 dh=8 dv=8 W_o (2.9): mean_beta n2S=0.02509 vs sum Pi o o=0.02509 (rel 1.38e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=5.041e-02
+    (n=1024 seed=0 dh=8 dv=8: 5.0s)
+    [3] n=1024 n2Gamma over beta vs law x^T A x, x~N(0,C_pop): KS D=0.0563 p=2.93e-03; mean 0.02780 vs tr(AC) 0.02983 (vs tr(A Chat) 0.03016); var 1.430e-03 vs 2tr((AC)^2) 1.436e-03; ||Chat-C_pop||/||C_pop||=8.339e-02; control alpha^2*A: KS D=0.1622 p=6.1e-24
+    [3] n=1024 e=0.5: (1/n)sum_beta n2S L(n2Gamma) = 0.03911 vs E_x[xBx L(xAx)] (3.2) = 0.05502, diff/SE=-1.85, rel 2.891e-01
+    [3] n=1024 e=0.0: (1/n)sum_beta n2S L(n2Gamma) = 0.01882 vs E_x[xBx L(xAx)] (3.2) = 0.09699, diff/SE=-1.91, rel 8.059e-01
+=== check 5: adjoint algebra (4.2)-(4.7), (4.10) vs direct sums with explicit Pi ===
+PASS [5] adjointness tr(UU^T T(Q)) = tr(T*(UU^T) Q): diff=3.47e-18
+PASS [5] (4.3) A_j = sigma_o^2 sum_c J_c^T P J_c equals (2.5) [W_v]: rel=1.75e-16
+PASS [5] SGD (4.4)-(4.5) T(Q)U = tau U [W_v]: rel=1.67e-16
+PASS [5] Adam e=0.5 (4.4)-(4.5) T(Q[M_A^+ MC])U = direct tau U via (3.2) [W_v]: max |diff|/SE=2.22, rel=8.93e-04, rel SE~7.5e-04
+PASS [5] e=0.5: (3.5) range-projected M_A^+ preserves tau U exactly [W_v]: rel=2.05e-16; full tau vs projected tau differ by rel 1.33e-01
+PASS [5] control e=0.5: M_A replaced by C fires [W_v]: rel=1.38e-01
+PASS [5] Adam e=0.0 (4.4)-(4.5) T(Q[M_A^+ MC])U = direct tau U via (3.2) [W_v]: max |diff|/SE=2.88, rel=1.04e-03, rel SE~6.3e-04
+PASS [5] e=0.0: (3.5) range-projected M_A^+ preserves tau U exactly [W_v]: rel=2.77e-16; full tau vs projected tau differ by rel 1.79e-01
+PASS [5] control e=0.0: M_A replaced by C fires [W_v]: rel=7.30e-01
+PASS [5] null-space removal: T(Q_0)U = 0 while T(Q_0) != 0 [W_v]: ||T(Q0)U||=1.02e-17, ||T(Q0)||=2.534e-01, tr(P Q0)=-1.51e-18, null rank=6, dim range C=8
+PASS [5] (4.3) A_j = sigma_o^2 sum_c J_c^T P J_c equals (2.5) [W_q]: rel=1.76e-16
+PASS [5] SGD (4.4)-(4.5) T(Q)U = tau U [W_q]: rel=1.76e-16
+PASS [5] Adam e=0.5 (4.4)-(4.5) T(Q[M_A^+ MC])U = direct tau U via (3.2) [W_q]: max |diff|/SE=2.15, rel=6.47e-04, rel SE~8.8e-04
+PASS [5] e=0.5: (3.5) range-projected M_A^+ preserves tau U exactly [W_q]: rel=6.10e-17; full tau vs projected tau differ by rel 3.37e-01
+PASS [5] control e=0.5: M_A replaced by C fires [W_q]: rel=4.57e-01
+PASS [5] Adam e=0.0 (4.4)-(4.5) T(Q[M_A^+ MC])U = direct tau U via (3.2) [W_q]: max |diff|/SE=2.56, rel=5.45e-04, rel SE~6.8e-04
+PASS [5] e=0.0: (3.5) range-projected M_A^+ preserves tau U exactly [W_q]: rel=1.20e-16; full tau vs projected tau differ by rel 4.12e-01
+PASS [5] control e=0.0: M_A replaced by C fires [W_q]: rel=9.70e-01
+PASS [5] null-space removal: T(Q_0)U = 0 while T(Q_0) != 0 [W_q]: ||T(Q0)U||=5.46e-20, ||T(Q0)||=7.602e-03, tr(P Q0)=7.29e-21, null rank=6, dim range C=8
+PASS [5] (4.3) A_j = sigma_o^2 sum_c J_c^T P J_c equals (2.5) [W_k]: rel=2.38e-16
+PASS [5] SGD (4.4)-(4.5) T(Q)U = tau U [W_k]: rel=2.62e-16
+PASS [5] Adam e=0.5 (4.4)-(4.5) T(Q[M_A^+ MC])U = direct tau U via (3.2) [W_k]: max |diff|/SE=1.90, rel=7.12e-04, rel SE~7.0e-04
+PASS [5] e=0.5: (3.5) range-projected M_A^+ preserves tau U exactly [W_k]: rel=2.30e-16; full tau vs projected tau differ by rel 5.00e-01
+PASS [5] control e=0.5: M_A replaced by C fires [W_k]: rel=4.64e-01
+PASS [5] Adam e=0.0 (4.4)-(4.5) T(Q[M_A^+ MC])U = direct tau U via (3.2) [W_k]: max |diff|/SE=1.72, rel=5.24e-04, rel SE~4.8e-04
+PASS [5] e=0.0: (3.5) range-projected M_A^+ preserves tau U exactly [W_k]: rel=2.05e-16; full tau vs projected tau differ by rel 5.57e-01
+PASS [5] control e=0.0: M_A replaced by C fires [W_k]: rel=9.75e-01
+PASS [5] null-space removal: T(Q_0)U = 0 while T(Q_0) != 0 [W_k]: ||T(Q0)U||=1.21e-19, ||T(Q0)||=2.448e-02, tr(P Q0)=8.89e-21, null rank=7, dim range C=8
+PASS [5] (4.6) W_o source, e=0.5: T(Q)U = direct tau U: rel=1.56e-16
+PASS [5] (4.7) per-head parameter source, e=0.5: T(Q)U = direct tau U: rel=1.84e-16
+PASS [5] (4.6) W_o source, e=0.0: T(Q)U = direct tau U: rel=2.14e-16
+PASS [5] (4.7) per-head parameter source, e=0.0: T(Q)U = direct tau U: rel=1.83e-16
+PASS [5] (4.10) class-sum curvature = brute force with explicit r_i in R^K, H0: b(4.10)=5.541590314093e-03, brute=5.541590314093e-03, stored classes=23
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=1024 seed=1 dh=8 dv=8): rel err=7.13e-16
+PASS [2] Pi symmetric PSD (n=1024 seed=1 dh=8 dv=8): min eig=-3.94e-16, max eig=3.112
+    [4] n=1024 seed=1 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 3.5994e-03; population law 4.4006e-02; controls: sigma_o^2/d_h 3.5994e-03, v-path only 5.7214e-03, no 1/d_v 1.7815e+00, ordinary-derivative final norm (realised) 3.5460e-01 (pop 3.5112e-01)
+        T(Q) rel err, realised: I=2.977e-03, wishart=3.283e-03, UUT=3.256e-03; population: I=5.160e-02, wishart=5.514e-02, UUT=4.947e-02
+    [3] n=1024 seed=1 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=8.045e-02; with answer's alpha^2: 4.886e-01; control (no sigma_o^2) 6.297e-01; isotropy (2.2) max rel dev 1.741e-01; per-coord max|n2S-xBx|/rms 5.107e-01; median per-coord rel err n2Gamma 6.932e-02; rms n2S 2.167e-01, rms S 2.067e-07
+    [3] n=1024 seed=1 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=5.621e-02; with answer's alpha^2: 5.051e-01; control (no 1/d in J^q) 6.377e+01; isotropy (2.2) max rel dev 1.741e-01; per-coord max|n2S-xBx|/rms 5.040e-01; median per-coord rel err n2Gamma 3.975e-02; rms n2S 3.155e-03, rms S 3.009e-09
+    [3] n=1024 seed=1 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=6.333e-02; with answer's alpha^2: 5.006e-01; control (no sigma_o^2) 5.337e-01; isotropy (2.2) max rel dev 1.741e-01; per-coord max|n2S-xBx|/rms 1.342e+00; median per-coord rel err n2Gamma 3.479e-02; rms n2S 2.280e-03, rms S 2.174e-09
+    [3] n=1024 seed=1 dh=8 dv=8 W_o (2.9): mean_beta n2S=0.00575 vs sum Pi o o=0.00575 (rel 2.11e-15); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=1.683e-01
+    (n=1024 seed=1 dh=8 dv=8: 4.1s)
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=2048 seed=0 dh=8 dv=8): rel err=1.60e-15
+PASS [2] Pi symmetric PSD (n=2048 seed=0 dh=8 dv=8): min eig=-6.15e-16, max eig=3.059
+    Pi sample: Pi[(8,8),(0,0)]=0.23866 Pi[(9,8),(1,0)]=0.02795 Pi[(11,11),(3,3)]=0.28867 Pi[(11,8),(3,0)]=0.00911
+    RMSNorm projection terms: ||Pi_noproj - Pi||/||Pi|| = 1.199e-03 (n=2048 seed=0 dh=8 dv=8); n*that = 2.457
+    [4] n=2048 seed=0 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 1.8469e-03; population law 3.2999e-02; controls: sigma_o^2/d_h 1.8469e-03, v-path only 5.3659e-03, no 1/d_v 1.7207e+00, ordinary-derivative final norm (realised) 3.4630e-01 (pop 3.5068e-01)
+        T(Q) rel err, realised: I=1.523e-03, wishart=1.679e-03, UUT=1.684e-03; population: I=4.363e-02, wishart=3.733e-02, UUT=2.403e-02
+    [3] n=2048 seed=0 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.822e-02; with answer's alpha^2: 5.071e-01; control (no sigma_o^2) 6.302e-01; isotropy (2.2) max rel dev 9.788e-02; per-coord max|n2S-xBx|/rms 1.347e-01; median per-coord rel err n2Gamma 1.483e-02; rms n2S 2.506e-01, rms S 5.976e-08
+    [3] n=2048 seed=0 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=3.850e-02; with answer's alpha^2: 5.028e-01; control (no 1/d in J^q) 6.400e+01; isotropy (2.2) max rel dev 9.788e-02; per-coord max|n2S-xBx|/rms 1.360e+00; median per-coord rel err n2Gamma 2.516e-02; rms n2S 2.993e-03, rms S 7.136e-10
+    [3] n=2048 seed=0 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=3.325e-02; with answer's alpha^2: 5.059e-01; control (no sigma_o^2) 5.386e-01; isotropy (2.2) max rel dev 9.788e-02; per-coord max|n2S-xBx|/rms 4.851e-01; median per-coord rel err n2Gamma 1.966e-02; rms n2S 7.546e-03, rms S 1.799e-09
+    [3] n=2048 seed=0 dh=8 dv=8 W_o (2.9): mean_beta n2S=-0.02948 vs sum Pi o o=-0.02948 (rel 1.18e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=7.105e-02
+    (n=2048 seed=0 dh=8 dv=8: 18.3s)
+    [3] n=2048 n2Gamma over beta vs law x^T A x, x~N(0,C_pop): KS D=0.0118 p=9.38e-01; mean 0.03214 vs tr(AC) 0.03231 (vs tr(A Chat) 0.03212); var 1.603e-03 vs 2tr((AC)^2) 1.606e-03; ||Chat-C_pop||/||C_pop||=4.646e-02; control alpha^2*A: KS D=0.2149 p=4.4e-83
+    [3] n=2048 e=0.5: (1/n)sum_beta n2S L(n2Gamma) = 0.03690 vs E_x[xBx L(xAx)] (3.2) = 0.04289, diff/SE=-0.86, rel 1.399e-01
+    [3] n=2048 e=0.0: (1/n)sum_beta n2S L(n2Gamma) = 0.08187 vs E_x[xBx L(xAx)] (3.2) = 0.09736, diff/SE=-0.41, rel 1.592e-01
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=2048 seed=1 dh=8 dv=8): rel err=1.57e-15
+PASS [2] Pi symmetric PSD (n=2048 seed=1 dh=8 dv=8): min eig=-3.71e-16, max eig=2.916
+    [4] n=2048 seed=1 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 9.7021e-04; population law 4.2133e-02; controls: sigma_o^2/d_h 9.7021e-04, v-path only 5.1214e-03, no 1/d_v 1.7054e+00, ordinary-derivative final norm (realised) 3.5499e-01 (pop 3.5538e-01)
+        T(Q) rel err, realised: I=3.883e-04, wishart=7.050e-04, UUT=7.997e-04; population: I=4.976e-02, wishart=3.882e-02, UUT=3.632e-02
+    [3] n=2048 seed=1 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=3.854e-02; with answer's alpha^2: 5.126e-01; control (no sigma_o^2) 6.362e-01; isotropy (2.2) max rel dev 1.112e-01; per-coord max|n2S-xBx|/rms 2.995e-01; median per-coord rel err n2Gamma 3.844e-02; rms n2S 2.455e-01, rms S 5.853e-08
+    [3] n=2048 seed=1 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=2.360e-02; with answer's alpha^2: 5.106e-01; control (no 1/d in J^q) 6.296e+01; isotropy (2.2) max rel dev 1.112e-01; per-coord max|n2S-xBx|/rms 1.166e+00; median per-coord rel err n2Gamma 1.862e-02; rms n2S 2.104e-03, rms S 5.016e-10
+    [3] n=2048 seed=1 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=3.891e-02; with answer's alpha^2: 5.110e-01; control (no sigma_o^2) 5.407e-01; isotropy (2.2) max rel dev 1.112e-01; per-coord max|n2S-xBx|/rms 1.366e+00; median per-coord rel err n2Gamma 2.064e-02; rms n2S 1.439e-03, rms S 3.432e-10
+    [3] n=2048 seed=1 dh=8 dv=8 W_o (2.9): mean_beta n2S=-0.01053 vs sum Pi o o=-0.01053 (rel 3.30e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=8.790e-02
+    (n=2048 seed=1 dh=8 dv=8: 13.0s)
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=4096 seed=0 dh=8 dv=8): rel err=2.19e-15
+PASS [2] Pi symmetric PSD (n=4096 seed=0 dh=8 dv=8): min eig=-3.97e-16, max eig=2.963
+    Pi sample: Pi[(8,8),(0,0)]=0.22275 Pi[(9,8),(1,0)]=0.02671 Pi[(11,11),(3,3)]=0.27522 Pi[(11,8),(3,0)]=0.00840
+    [4] n=4096 seed=0 dh=8 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 8.3419e-04; population law 1.9313e-02; controls: sigma_o^2/d_h 8.3419e-04, v-path only 5.6911e-03, no 1/d_v 1.6897e+00, ordinary-derivative final norm (realised) 3.4930e-01 (pop 3.5193e-01)
+        T(Q) rel err, realised: I=5.381e-04, wishart=7.063e-04, UUT=7.371e-04; population: I=2.336e-02, wishart=2.127e-02, UUT=1.593e-02
+    [3] n=4096 seed=0 dh=8 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.869e-02; with answer's alpha^2: 5.185e-01; control (no sigma_o^2) 6.365e-01; isotropy (2.2) max rel dev 8.806e-02; per-coord max|n2S-xBx|/rms 1.417e-01; median per-coord rel err n2Gamma 1.874e-02; rms n2S 2.399e-01, rms S 1.430e-08
+    [3] n=4096 seed=0 dh=8 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=2.269e-02; with answer's alpha^2: 5.150e-01; control (no 1/d in J^q) 6.237e+01; isotropy (2.2) max rel dev 8.806e-02; per-coord max|n2S-xBx|/rms 2.122e-01; median per-coord rel err n2Gamma 1.738e-02; rms n2S 3.882e-03, rms S 2.314e-10
+    [3] n=4096 seed=0 dh=8 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=3.131e-02; with answer's alpha^2: 5.201e-01; control (no sigma_o^2) 5.657e-01; isotropy (2.2) max rel dev 8.806e-02; per-coord max|n2S-xBx|/rms 7.344e-01; median per-coord rel err n2Gamma 2.341e-02; rms n2S 5.148e-03, rms S 3.069e-10
+    [3] n=4096 seed=0 dh=8 dv=8 W_o (2.9): mean_beta n2S=-0.01881 vs sum Pi o o=-0.01881 (rel 9.22e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=2.823e-02
+    (n=4096 seed=0 dh=8 dv=8: 50.4s)
+    [3] n=4096 n2Gamma over beta vs law x^T A x, x~N(0,C_pop): KS D=0.0150 p=3.21e-01; mean 0.03467 vs tr(AC) 0.03448 (vs tr(A Chat) 0.03390); var 1.782e-03 vs 2tr((AC)^2) 1.804e-03; ||Chat-C_pop||/||C_pop||=3.301e-02; control alpha^2*A: KS D=0.2185 p=2.3e-170
+    [3] n=4096 e=0.5: (1/n)sum_beta n2S L(n2Gamma) = 0.06014 vs E_x[xBx L(xAx)] (3.2) = 0.05400, diff/SE=1.34, rel 1.138e-01
+    [3] n=4096 e=0.0: (1/n)sum_beta n2S L(n2Gamma) = 0.22117 vs E_x[xBx L(xAx)] (3.2) = 0.18881, diff/SE=1.42, rel 1.714e-01
+=== summaries vs n (mean over seeds) ===
+    real  : 1.134e-02 3.963e-03 3.220e-03 1.409e-03 8.342e-04   slope vs log n = -0.902
+    pop   : 7.605e-02 5.878e-02 4.130e-02 3.757e-02 1.931e-02   slope vs log n = -0.460
+    ord_  : 3.517e-01 3.509e-01 3.512e-01 3.506e-01 3.493e-01   slope vs log n = -0.002
+    noqk  : 1.082e-02 6.168e-03 5.571e-03 5.244e-03 5.691e-03   slope vs log n = -0.209
+    nod   : 1.732e+00 1.782e+00 1.748e+00 1.713e+00 1.690e+00   slope vs log n = -0.013
+    B_v   : 9.424e-02 5.682e-02 6.301e-02 2.838e-02 1.869e-02   slope vs log n = -0.567
+    B_q   : 1.176e-01 7.755e-02 5.808e-02 3.105e-02 2.269e-02   slope vs log n = -0.607
+    B_k   : 1.171e-01 9.311e-02 6.460e-02 3.608e-02 3.131e-02   slope vs log n = -0.517
+    Bans  : 4.801e-01 4.976e-01 5.015e-01 5.098e-01 5.185e-01   slope vs log n = +0.026
+    iso   : 3.879e-01 2.140e-01 1.570e-01 1.046e-01 8.806e-02   slope vs log n = -0.531
+    Sv    : 6.125e-01 3.371e-01 3.924e-01 2.171e-01 1.417e-01   slope vs log n = -0.486
+    Gv    : 8.343e-02 5.043e-02 5.398e-02 2.663e-02 1.874e-02   slope vs log n = -0.523
+    Wo    : 1.125e-16 1.338e-15 1.125e-15 2.236e-16 9.220e-16   slope vs log n = +0.349
+    Wospr : 1.712e-01 9.248e-02 1.094e-01 7.947e-02 2.823e-02   slope vs log n = -0.542
+    scale : 2.211e-01 2.483e-01 2.425e-01 2.481e-01 2.399e-01   slope vs log n = +0.023
+    uns   : 3.374e-06 9.472e-07 2.313e-07 5.915e-08 1.430e-08   slope vs log n = -1.977
+PASS [4] transport (4.9)+(4.8), realised heads, error ~ n^-1/2: err 1.134e-02 -> 8.342e-04, slope -0.902
+PASS [4] transport (4.9)+(4.8), population head law, error ~ n^-1/2: err 7.605e-02 -> 1.931e-02, slope -0.460
+PASS [4] control: ordinary derivative through RMSNorm (4.2 warning) fires: err 3.493e-01 at n=4096, slope -0.002
+PASS [4] control: dropping the q,k paths of (4.9) fires at large n: err 5.691e-03 vs 8.342e-04
+PASS [4] control: sigma_o^2 without 1/d_v fires: err 1.690e+00
+PASS [4] RMSNorm projection term -xx^T/(n(C+eps)) drops out, O(1/n): rel effect 9.820e-03 -> 1.199e-03, slope -1.008
+PASS [3] (2.4) B for W_v (Pi w.r.t. y, no extra alpha^2) -> exact M, error ~ n^-1/2: err 9.424e-02 -> 1.869e-02, slope -0.567
+PASS [3] (2.4) B for W_q (Pi w.r.t. y, no extra alpha^2) -> exact M, error ~ n^-1/2: err 1.176e-01 -> 2.269e-02, slope -0.607
+PASS [3] (2.4) B for W_k (Pi w.r.t. y, no extra alpha^2) -> exact M, error ~ n^-1/2: err 1.171e-01 -> 3.131e-02, slope -0.517
+FAIL [3] (2.4) exactly as written (alpha^2 with Pi = dz/dy) matches: err 5.185e-01 at n=4096 (= |1-alpha^2| = 0.510 expected if alpha double-counted)
+PASS [3] isotropy (2.2) W_oh^T K^T K W_oh -> sigma_o^2 Pi I: max rel dev 3.879e-01 -> 8.806e-02, slope -0.531
+PASS [3] per-coordinate n2Gamma = x^T A x (median rel err) shrinks: 8.343e-02 -> 1.874e-02, slope -0.523
+PASS [3] per-coordinate n2S = x^T B x (max over beta / rms) shrinks: 6.125e-01 -> 1.417e-01, slope -0.486
+PASS [3] scale: n2S = O(1), S -> 0: rms n2S slope +0.023, rms S slope -1.977
+PASS [3] W_o law (2.9) with Pi_y (no alpha^2): beta-mean matches, spread ~ n^-1/2: mean rel 9.220e-16, spread 1.712e-01 -> 2.823e-02 slope -0.542
+=== d_h != d_v discrimination (d_h=4, d_v=8): which factor in (4.9) and (2.2) ===
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=512 seed=0 dh=4 dv=8): rel err=6.33e-16
+PASS [2] Pi symmetric PSD (n=512 seed=0 dh=4 dv=8): min eig=-4.76e-16, max eig=3.051
+    [4] n=512 seed=0 dh=4 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 3.7323e-03; population law nan; controls: sigma_o^2/d_h 2.5394e-01, v-path only 9.5801e-03, no 1/d_v 1.7598e+00, ordinary-derivative final norm (realised) 3.5665e-01 (pop nan)
+        T(Q) rel err, realised: I=2.012e-03, wishart=2.908e-03, UUT=2.848e-03
+    [3] n=512 seed=0 dh=4 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.027e+00; with answer's alpha^2: 6.795e-02; control (no sigma_o^2) 7.858e-01; isotropy (2.2) max rel dev 5.759e-01; per-coord max|n2S-xBx|/rms 7.992e+00; median per-coord rel err n2Gamma 1.023e+00; rms n2S 1.238e-01, rms S 4.723e-07
+    [3] n=512 seed=0 dh=4 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.027e+00; with answer's alpha^2: 7.568e-02; control (no 1/d in J^q) 3.139e+01; isotropy (2.2) max rel dev 5.759e-01; per-coord max|n2S-xBx|/rms 1.051e+01; median per-coord rel err n2Gamma 1.006e+00; rms n2S 6.233e-03, rms S 2.378e-08
+    [3] n=512 seed=0 dh=4 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.017e+00; with answer's alpha^2: 8.958e-02; control (no sigma_o^2) 4.919e-01; isotropy (2.2) max rel dev 5.759e-01; per-coord max|n2S-xBx|/rms 7.769e+00; median per-coord rel err n2Gamma 9.826e-01; rms n2S 4.740e-03, rms S 1.808e-08
+    [3] n=512 seed=0 dh=4 dv=8 W_o (2.9): mean_beta n2S=-0.06791 vs sum Pi o o=-0.06791 (rel 2.04e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=2.516e-02
+    (n=512 seed=0 dh=4 dv=8: 2.9s)
+    n=512: (4.9) with sigma_o^2/d_v err 3.732e-03; with sigma_o^2/d_h err 2.539e-01; isotropy (2.2) with plain sigma_o^2 dev (v) 5.759e-01; B(2.4, sigma_o^2) err (v) 1.027e+00; B with sigma_o^2 d_h/d_v err (v,q,k) 6.519e-02, 7.591e-02, 8.562e-02 (alpha^2 = 0.49 ~ d_h/d_v = 0.5 here, so the answer's alpha^2 variant matches only by coincidence)
+PASS [2] explicit K=dz/dy vs torch.func.jvp (n=1024 seed=0 dh=4 dv=8): rel err=7.35e-16
+PASS [2] Pi symmetric PSD (n=1024 seed=0 dh=4 dv=8): min eig=-5.48e-16, max eig=2.847
+    [4] n=1024 seed=0 dh=4 dv=8: ||Pi~ - Pi||/||Pi||: realised heads 1.5436e-03; population law nan; controls: sigma_o^2/d_h 2.4748e-01, v-path only 1.0027e-02, no 1/d_v 1.7259e+00, ordinary-derivative final norm (realised) 3.5784e-01 (pop nan)
+        T(Q) rel err, realised: I=6.386e-04, wishart=1.113e-03, UUT=1.402e-03
+    [3] n=1024 seed=0 dh=4 dv=8 W_v: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=9.676e-01; with answer's alpha^2: 3.841e-02; control (no sigma_o^2) 7.680e-01; isotropy (2.2) max rel dev 5.638e-01; per-coord max|n2S-xBx|/rms 6.676e+00; median per-coord rel err n2Gamma 9.839e-01; rms n2S 1.351e-01, rms S 1.288e-07
+    [3] n=1024 seed=0 dh=4 dv=8 W_q: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.028e+00; with answer's alpha^2: 4.023e-02; control (no 1/d in J^q) 3.143e+01; isotropy (2.2) max rel dev 5.638e-01; per-coord max|n2S-xBx|/rms 7.745e+00; median per-coord rel err n2Gamma 1.030e+00; rms n2S 8.982e-03, rms S 8.566e-09
+    [3] n=1024 seed=0 dh=4 dv=8 W_k: rel||M_exact - B(2.4 as Pi_y, no alpha^2)||=1.024e+00; with answer's alpha^2: 4.214e-02; control (no sigma_o^2) 3.941e-01; isotropy (2.2) max rel dev 5.638e-01; per-coord max|n2S-xBx|/rms 9.254e+00; median per-coord rel err n2Gamma 1.004e+00; rms n2S 1.189e-02, rms S 1.134e-08
+    [3] n=1024 seed=0 dh=4 dv=8 W_o (2.9): mean_beta n2S=0.04246 vs sum Pi o o=0.04246 (rel 3.27e-16); with answer's alpha^2: rel 5.100e-01; spread over beta std/mean=4.179e-02
+    (n=1024 seed=0 dh=4 dv=8: 5.2s)
+    n=1024: (4.9) with sigma_o^2/d_v err 1.544e-03; with sigma_o^2/d_h err 2.475e-01; isotropy (2.2) with plain sigma_o^2 dev (v) 5.638e-01; B(2.4, sigma_o^2) err (v) 9.676e-01; B with sigma_o^2 d_h/d_v err (v,q,k) 2.667e-02, 4.014e-02, 4.086e-02 (alpha^2 = 0.49 ~ d_h/d_v = 0.5 here, so the answer's alpha^2 variant matches only by coincidence)
+PASS [4] d_h=4,d_v=8: sigma_o^2/d_v (W_o fan_in = H d_v) is right, sigma_o^2/d_h is wrong: err 1.544e-03 vs 2.475e-01
+PASS [3] d_h=4,d_v=8: (2.2)/(2.4) need sigma_o^2 d_h/d_v (W_o fan_in = H d_v); plain sigma_o^2 fails: plain sigma_o^2 err 9.676e-01; d_h/d_v-scaled err v,q,k 2.667e-02, 4.014e-02, 4.086e-02
+    KS D (n2Gamma over beta vs x^T A x law) by n: n=256: 0.0423 (alpha^2 control 0.2124), n=512: 0.0435 (alpha^2 control 0.1936), n=1024: 0.0563 (alpha^2 control 0.1622), n=2048: 0.0118 (alpha^2 control 0.2149), n=4096: 0.0150 (alpha^2 control 0.2185)
+PASS [3] beta-distribution of n2Gamma approaches x^T A x law (KS D at largest n < at smallest n, and < alpha^2 control): D 0.0423 -> 0.0150; control 0.2185
+total time 161s
+1 FAIL: [3] (2.4) exactly as written (alpha^2 with Pi = dz/dy) matches

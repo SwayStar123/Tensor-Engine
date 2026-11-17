@@ -1,0 +1,26 @@
+PASS (3.1) L_e(v) = c* int mu(sqrt2 e s) exp(-v s^2) ds: max rel err 2.7e-12 over 16 (e,v)
+PASS mu' = -2 int u^2 e^{-zu}/(1+u^2)^2: max diff 4.6e-09
+PASS |mu'| <= pi/2: max |mu'| 1.5690 (bound 1.5708; sup at z->0)
+PASS |mu-1| <= pi z/2: max ratio 0.999
+PASS mu truncation <= e^-W: max tail/e^-W 1.000
+PASS mu midpoint <= W^2/(4N)(1+3sqrt3/(8z)): max err/bound 3.73e-03
+  (3.2) m=4 rank=4 e=0.0: det-integral 0.973653, MC 0.973605 z=-0.05
+  (3.2) m=5 rank=2 e=0.0: det-integral -1.125722, MC -1.130360 z=-0.89
+  (3.2) m=5 rank=2 e=0.5: det-integral 0.321899, MC 0.321221 z=-0.66
+  (3.2) m=6 rank=3 e=2.0: det-integral 0.157148, MC 0.156590 z=-0.60
+  (3.2) m=4 rank=1 e=0.3: det-integral 2.494686, MC 2.501317 z=+1.40
+PASS (3.2) determinant integral = E x'Bx L_e(x'Ax): max |z| 1.40 over 5 cases (2e6 draws each)
+PASS control: (3.2) without det^{-1/2} differs: -0.3844 vs 0.0913
+PASS (3.3) tail <= bound: max tail/bound 1.000, min 1.42e-08
+PASS (3.4) midpoint error <= bound: max err/bound 9.91e-05
+  (3.4) e.g. U=20.0, N=2000: actual 1.56e-05, bound 1.66e+02 (bound is O(1/N); actual O(1/N^2))
+  certified rule, rank 2, lambda*=2.625, tol 0.001*nu, e=0: U=2.8, panels=2.98e+05
+  certified rule, rank 2, lambda*=2.625, tol 1e-06*nu, e=0: U=27.9, panels=2.98e+11
+  rank-one case: eigenvalues of C^1/2 A C^1/2 = [0.       0.       2.789704]
+  e=0.1: max|tau_ai| (full) 17.087 (diverges like log 1/e), |tauU(full,e) - tauU(proj,0)| = 6.13e-02
+  e=0.01: max|tau_ai| (full) 29.480 (diverges like log 1/e), |tauU(full,e) - tauU(proj,0)| = 7.57e-03
+  e=0.001: max|tau_ai| (full) 42.195 (diverges like log 1/e), |tauU(full,e) - tauU(proj,0)| = 7.96e-04
+  e=0.0001: max|tau_ai| (full) 54.948 (diverges like log 1/e), |tauU(full,e) - tauU(proj,0)| = 8.04e-05
+PASS (3.5) projected sign tangent = lim_{e->0} full damped tangent (contracted): diff at e=1e-4 8.04e-05, scale 0.856
+PASS (3.5) MC of contracted sign integrand = projected determinant form: max |z| 0.82 over 16 (a,c) entries
+0 FAIL
