@@ -1,4 +1,8 @@
 # Done
+- **Init-noise floor derived (2026-11-17).** `init_gradient` derives each parameter gradient's init loss-noise floor
+  (target noise over B T_loss loss positions; K uses per loss position coherent unless the term is odd under the data
+  flip and position-wise); `validate` compares step-1 parameter gradients against it where it leads. The pool case's
+  hand-set offsets and path rule are gone; the gate band re-selects as 0.16.
 - **Position data means; counts as dims (2026-11-16).** Position reductions and attend / pool / delta-rule averages
   read the data's parity (`position_mean`): a mean shared by sign-symmetric data is coherent; the relu position-mean
   xfail passes. A summed or averaged count is a dim (`Primitive.count_dims`: `#summed`, `#averaged`) in

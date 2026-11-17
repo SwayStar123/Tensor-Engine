@@ -1054,7 +1054,7 @@ class Primitive:
         return False
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
-    flip_sum: bool = False      # the output is a sum of one term per slot, each odd in its own slot (copies count)
+    flip_sum: bool = False      # the output is a sum of its slots' entries (copies count): linear, odd in each slot
 
     def odd_slots(self, op: Op) -> tuple:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:

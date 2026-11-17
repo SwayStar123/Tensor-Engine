@@ -1,32 +1,36 @@
-"""A parameter gradient as measured at init: its loss-noise floor, where it dominates the engine's coherent reading.
+"""A parameter gradient as measured at init: its loss-noise floor, where it leads the engine's coherent reading.
 
 The engine reads a parameter's gradient as the coherent part of its mean over the loss positions
-(`rules.param_activation`), the part training builds. At init the loss gradient's data mean is noise alone
-(`assumptions.BroadcastMean.training_only`): uniform random targets give each of the N = B T_loss loss positions an
-independent mean-zero gradient xi, so the measured mean carries N^-1/2 times one loss position's gradient, an exact
-floor (its variance adds to the coherent part's square). One loss position's gradient sums the K = use / loss
-positions of a use's terms dtheta f_u^T J_u^T xi: coherently (K), unless each term is odd under the sign flip of the
-symmetric data (`provenance._symmetric`, INDEPENDENT_DATA), so of mean zero given xi: then K^1/2 (cross terms between
-positions are read as uncorrelated). A term's data parity is its factors' at every width (`Primitive.flip_parity`):
-the parameter's slot derivative of the op, times the Jacobian J_u from the use's output to the loss, carried back
-along the gradient's edges (`rules.backward`; the loss seed xi is even) by each op's slot derivatives (`_slot`).
-
-Where the floor's exponent exceeds the engine's, the init measurement is the floor: `floor` gives it per parameter.
+(`rules.param_activation`). At init, uniform random targets give each of the N = B T_loss loss positions an independent
+mean-zero gradient xi, so the measured mean carries N^-1/2 times one loss position's gradient: a floor, its variance
+adding to the coherent part's square. One loss position sums the K = use / loss positions of a use's terms
+(dtheta f)(J^T xi), J the use's Jacobian into the loss: like K^1/2 where each term is odd under the flip of the
+sign-symmetric data (`provenance._symmetric`, INDEPENDENT_DATA) and reads it only position-wise (`InitProvenance.mixed`),
+so distinct positions' terms are uncorrelated given xi; else like K (an upper reading). A term's parity is read off the
+primitives' slot declarations at every width (`_slot`), carried back along the gradient's edges (`jacobians`).
 """
 from __future__ import annotations
 
 from fractions import Fraction
 
-from .exponents import ONE, Mono, mono_max
+from .assumptions import Stated
+from .errors import DerivationError
+from .exponents import ONE, Mono
 from .graph import Graph
 from .provenance import Parity, _symmetric, par_even, par_generic, par_merge, par_mul
 
 DATA = "data"           # the flip of every sign-symmetric graph input at once
+FLOOR_NOT_DERIVED = Stated(
+    "init-noise floor not derived",
+    "This parameter's init-measured gradient is compared at the engine's coherent reading alone: its loss-noise floor "
+    "(`init_gradient`) is not derived (a use count not derived, several uses, a depth-tied weight, or no init state), "
+    "so where that floor would lead along the axis the measurement is above the reading.")
 
 
-def data_parity(graph: Graph, zeros: dict[str, bool]) -> dict[str, Parity | None]:
-    """Each tensor's parity under the data flip at every width (None: exactly zero at init, ``zeros``); a stream's
-    start also carries its other layers' writes, swept to a fixed point."""
+def data_parity(graph: Graph, zeros: dict[str, bool], zero: frozenset) -> dict[str, Parity | None]:
+    """Each tensor's parity under the data flip at every width (`Primitive.flip_parity`; None: exactly zero at init,
+    ``zeros`` by tensor, ``zero`` the parameters); a stream's start also carries its other layers' writes, merged to a
+    fixed point."""
     from .primitives import of
     from .roles import blocks
     streams = blocks(graph)
@@ -36,100 +40,133 @@ def data_parity(graph: Graph, zeros: dict[str, bool]) -> dict[str, Parity | None
                                             for t in graph.tensors.values() if t.producer is None}
         for op in graph.ops:
             name = op.output.name
-            w = None if op.param is None or zeros.get(op.param.name) else Parity()
-            parity[name] = None if zeros.get(name) else Parity.of(
-                of(op).flip_parity(op, [parity[t.name] for t in op.inputs], w))
+            parity[name] = None if zeros[name] else Parity.of(
+                of(op).flip_parity(op, [parity[t.name] for t in op.inputs], _weight(op, zero)))
             if name in written:
                 parity[name] = par_merge(parity[name] or Parity(), written[name])
-        settled = {name: parity[b.output.name] or Parity() for name, b in streams.items()}
+        settled = {name: par_merge(written.get(name, Parity()), parity[b.output.name] or Parity())
+                   for name, b in streams.items()}
         if settled == written:
             return parity
         written = settled
 
 
-def _slot(op, xs: list[Parity | None], w: Parity | None, slot) -> Parity:
+def _weight(op, zero: frozenset) -> Parity | None:
+    """``op``'s parameter as a slot: data-even, None where it has none or it is zero at init."""
+    return None if op.param is None or op.param.name in zero else Parity()
+
+
+def _slot(op, xs: list[Parity | None], w: Parity | None, slot) -> tuple[Parity, frozenset] | None:
     """The data parity of ``op``'s derivative in ``slot`` (an input index or `PARAM`) from its slots' (None: exactly
-    zero): odd in each other odd slot (`Primitive.odd_slots`), generic in the rest; in the slot itself independent where
-    linear (`Primitive.linear_inputs`), even where odd, else generic. A sum of one odd term per slot
-    (`Primitive.flip_sum`) reads its own slot only."""
+    zero), with the slots it reads; None where it is exactly zero (another slot it is linear in is zero). Odd in each
+    other odd slot (`Primitive.odd_slots`), generic in the rest; in the slot itself constant where linear
+    (`Primitive.linear_inputs`), even where odd, else generic. A sum of slots (`Primitive.flip_sum`) is constant."""
     from .primitives import of
     from .primitives.base import PARAM
     prim = of(op)
-    slots = [*enumerate(xs), (PARAM, w)]
-    own = dict(slots)[slot] or Parity()
     if prim.flip_sum:
-        return par_even(own)
+        return Parity(), frozenset()
+    slots = [*enumerate(xs), (PARAM, w)]
     odd, linear = set(prim.odd_slots(op)), set(prim.linear_inputs(op))
-    out = Parity()
+    if any(p is None and k in linear for k, p in slots if k != slot):
+        return None
+    out, reads = Parity(), set()
     for k, p in slots:
-        if k != slot and p is not None:
-            out = par_mul(out, p if k in odd else par_generic(p))
-    return out if slot in linear else par_mul(out, par_even(own) if slot in odd else par_generic(own))
+        if p is None or k == slot and k in linear:
+            continue
+        out = par_mul(out, (par_even(p) if k == slot else p) if k in odd else par_generic(p))
+        reads.add(k)
+    return out, frozenset(reads)
 
 
-def jacobians(d, parity: dict[str, Parity | None], zeros: dict[str, bool]) -> dict[str, Parity]:
-    """The data parity of each tensor's Jacobian into the loss inputs, by every edge `rules.backward` reaches at init
-    (none through an exactly zero weight); a block's output also carries what its stream's next layers read."""
+def _read(op, slots) -> frozenset[str]:
+    """The tensors (not the parameter) of ``op``'s ``slots``."""
+    return frozenset(op.inputs[k].name for k in slots if isinstance(k, int))
+
+
+def jacobians(d, parity: dict[str, Parity | None], zero: frozenset) -> dict[str, tuple[Parity, frozenset]]:
+    """Each tensor's Jacobian into the loss inputs: its data parity and the tensors it reads, by every edge
+    `rules.backward` reaches at init and `_slot` does not zero; a block's output also carries its stream's next
+    layers', merged to a fixed point."""
     from . import rules
     from .roles import blocks
     from .rules import ParamScales
     graph, a = d.graph, d.assumptions
     streams = blocks(graph)
-    jac: dict[str, Parity] = {t.name: Parity() for t in graph.loss_inputs}
+    jac: dict[str, tuple[Parity, frozenset]] = {t.name: (Parity(), frozenset()) for t in graph.loss_inputs}
+
+    def add(name, parity, reads):
+        old = jac.get(name)
+        jac[name] = (parity, reads) if old is None else (par_merge(old[0], parity), old[1] | reads)
     while True:
         before = dict(jac)
         for op in reversed(graph.ops):
             if op.output.name not in jac:
                 continue
-            p = None if op.param is None else ParamScales(None if zeros.get(op.param.name) else ONE,
+            w = _weight(op, zero)
+            p = None if op.param is None else ParamScales(None if w is None else ONE,
                                                           ONE if op.param.trainable else None, None)
             grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, a)
             xs = [parity[t.name] for t in op.inputs]
-            w = None if op.param is None or zeros.get(op.param.name) else Parity()
+            out, reads = jac[op.output.name]
             for i, (t, g) in enumerate(zip(op.inputs, grads)):
-                if g is not None:
-                    term = par_mul(jac[op.output.name], _slot(op, xs, w, i))
-                    jac[t.name] = term if t.name not in jac else par_merge(jac[t.name], term)
+                if g is not None and (local := _slot(op, xs, w, i)) is not None:
+                    add(t.name, par_mul(out, local[0]), reads | _read(op, local[1]))
         for name, b in streams.items():
             if name in jac:
-                out = b.output.name
-                jac[out] = jac[name] if out not in jac else par_merge(jac[out], jac[name])
+                add(b.output.name, *jac[name])
         if jac == before:
             return jac
 
 
-def term_parities(d) -> dict[str, Parity]:
-    """By trained parameter use (its output's name) the gradient reaches, the data parity of its gradient term at one
-    position: the parameter's slot derivative times the use's Jacobian into the loss inputs (`jacobians`)."""
-    from . import onset, provenance
+def term_parities(d) -> dict[str, tuple[Parity, frozenset]]:
+    """By trained parameter use (its output's name) the gradient reaches, its gradient term's data parity and the
+    tensors it reads: the parameter's slot derivative times the use's Jacobian (`jacobians`)."""
+    from . import onset
     from .primitives.base import PARAM
     graph = d.graph
-    zero = provenance.zero_params(graph, provenance.zero_set(d))
-    zeros = onset.zero_at_init(graph, zero)[1] | {name: name in zero for name in graph.params}
-    parity = data_parity(graph, zeros)
-    jac = jacobians(d, parity, zeros)
-    return {op.output.name: par_mul(jac[op.output.name], _slot(op, [parity[t.name] for t in op.inputs], Parity(), PARAM))
-            for op in graph.ops if op.param is not None and op.param.trainable and op.output.name in jac}
-
-
-def floor(d) -> dict[str, Mono]:
-    """By trained parameter, the exponent of its init-measured gradient's loss-noise floor (module docstring), the
-    largest over its uses whose share is derived (`solve.use_loss_counts`; the rest are left out)."""
-    from . import onset
-    from .solve import use_loss_counts, use_gradients
-    terms, counts, uses = term_parities(d), use_loss_counts(d.graph), use_gradients(d, *onset.init_state(d))
-    out: dict[str, list[Mono]] = {}
-    for op in d.graph.ops:
-        pair = counts.get(op.output.name) if op.param is not None else None
-        row = uses.get(op.param.name, {}).get(op.output.name) if op.param is not None else None
-        if pair is None or row is None or not op.param.trainable:
+    zero = onset.zero_init_params(d)
+    parity = data_parity(graph, onset.zero_at_init(graph, zero)[1], zero)
+    jac = jacobians(d, parity, zero)
+    out = {}
+    for op in graph.ops:
+        if op.param is None or not op.param.trainable or op.output.name not in jac:
             continue
-        if op.output.name not in terms:
-            raise RuntimeError(f"{op.output.name}: the engine's gradient reaches it, no backward edge does (an engine bug)")
+        local = _slot(op, [parity[t.name] for t in op.inputs], Parity(), PARAM)
+        if local is not None:
+            p, reads = jac[op.output.name]
+            out[op.output.name] = par_mul(p, local[0]), reads | _read(op, local[1])
+    return out
+
+
+def floor(d) -> dict[str, Mono | None]:
+    """By trained parameter reached at init, the exponent of its init-measured gradient's loss-noise floor (module
+    docstring); None where not derived (`FLOOR_NOT_DERIVED`). The loss count's source positions are the graph's P_eff
+    (`Graph.positions`), the independent positions per example."""
+    from . import onset, provenance
+    from .solve import use_gradients, use_loss_counts
+    graph = d.graph
+    try:
+        uses = use_gradients(d, *onset.init_state(d))
+    except DerivationError:             # no init state to read (`onset.init_state`)
+        return dict.fromkeys((name for name, p in graph.params.items() if p.trainable), None)
+    terms, counts = term_parities(d), use_loss_counts(graph)
+    mixed = provenance.init_provenance(graph, provenance.zero_set(d)).mixed
+    data = {t.name for t in graph.tensors.values() if t.producer is None and _symmetric(t)}
+    out: dict[str, Mono | None] = {}
+    for op in graph.ops:
+        p = op.param
+        row = None if p is None else uses.get(p.name, {}).get(op.output.name)
+        if row is None or not p.trainable:
+            continue
+        pair, term = counts.get(op.output.name), terms.get(op.output.name)
+        if pair is None or term is None or p.name in graph.depth_tied or len(uses[p.name]) > 1:
+            out[p.name] = None
+            continue
         use, loss = pair
         share = use.scale - loss.scale
-        losses = Mono.of(batch=1) + loss.scale + (ONE if loss.source is None else d.graph.positions)
-        # a term of mean zero given xi (odd under the data flip): the K terms add like K^1/2, else K
-        within = share * Fraction(1, 2) if terms[op.output.name].get(DATA) == -1 else share
-        out.setdefault(op.param.name, []).append(row - share + within - losses * Fraction(1, 2))
-    return {name: mono_max(rows) for name, rows in out.items()}
+        losses = Mono.of(batch=1) + loss.scale + (ONE if loss.source is None else graph.positions)
+        parity, reads = term
+        apart = parity.get(DATA) == -1 and not any(mixed[t] & data for t in reads)
+        out[p.name] = row - share + (share * Fraction(1, 2) if apart else share) - losses * Fraction(1, 2)
+    return out

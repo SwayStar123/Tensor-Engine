@@ -948,7 +948,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     # a step-1 parameter gradient is measured at init: its loss-noise floor where that dominates (`init_gradient`)
-    floors = init_gradient.floor(d) if step == 1 else {}
+    floors = init_gradient.floor(d) if step == 1 and any(q == "param" for q, _ in keys) else {}
     grads = d
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
@@ -1009,18 +1009,21 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{'; '.join(map(str, crossed[key]))}")))
             continue
         engine = engine_slope(m, axis, ratios)
-        bound, floor, noise = one_sided.get(key), None, None
-        if quantity == "param" and name in floors:
+        bound, floor, noise, stated = one_sided.get(key), None, None, d.stated
+        if quantity == "param" and floors.get(name) is not None:
             noise = engine_slope(rules[name].multiplier + floors[name], axis, ratios)
             if noise > engine and not math.isclose(noise, engine, abs_tol=1e-9):     # exact exponents, fitted
-                engine, bound = noise, None     # the floor leads: the measurement is it, two-sided
+                # the floor leads: the measurement is it, open above only where the reading was a lower bound
+                engine, bound = noise, bound if bound is not None and bound.side == LOWER else None
             else:
                 noise = None
+        elif quantity == "param" and name in floors:
+            stated += (init_gradient.FLOOR_NOT_DERIVED,)
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated,
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=stated,
                             noise_floor=noise is not None))
     return checks
 
