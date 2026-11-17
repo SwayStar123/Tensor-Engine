@@ -1,0 +1,2239 @@
+# 1. What is true, and what needs correcting
+
+There is a useful uniform response theory here, but several requested conclusions do not hold under the stated assumptions.
+
+The most concrete result is the following. For a square matrix with a fixed-rank mean, put
+\[
+d=\frac{\theta}{s\sqrt n}.
+\]
+The limiting polar response along a spike is
+\[
+\boxed{
+\phi_P(d)=\frac2\pi
+\left[\left(1-\frac1{d^2}\right)\arctan d+\frac1d\right],
+\qquad \phi_P(0)=0.
+}
+\]
+This includes the bulk. It is analytic through \(d=1\), and
+\[
+\phi_P(1)=\frac2\pi.
+\]
+Thus **the polar step’s expected response does not inherit the outlier’s BBP transition**.
+
+The main corrections are:
+
+1. **Subcritical does not mean linear.** At the square BBP threshold, linear response predicts \(8/(3\pi)\), whereas the actual limiting response is \(2/\pi\).
+2. **RMS dominance does not imply dominance in every singular direction.** A large rank-one mean can coexist with an almost entirely noise-driven polar step.
+3. **Polar’s fluctuation projected onto a full-rank mean starts at order \(s^4\), not \(s^2\).** Its first derivative is exactly orthogonal to that mean.
+4. **Persistent \(O(1)\) null-space noise applies to polar, but not to fixed five-step NS.** NS5 is smooth at every nonzero matrix, including rank-deficient ones.
+5. **One scalar learning rate cannot generally preserve a trajectory’s law through crossover.** The usual \(1/2\) and \(1\) exponents are limiting statements with additional hypotheses.
+6. **The optimum final-loss learning rate depends on the evolving response and noise, not only the initial response.** There is a precise sensitivity formula for its local exponent, but no universal closed-form optimum determined by the initial RMS ratio.
+7. **No shape-only 5% guarantee follows from the stated noise classes.** Below I give explicit Gaussian certificates, including a useful strong-mean guarantee. I do not obtain a practical, uniform 5% certificate throughout crossover.
+
+I label results **proved**, **proved asymptotic**, **numerical**, or **heuristic/model approximation**. Explicit bounds below are distinct from asymptotic convergence claims.
+
+---
+
+# 2. Normalization, momentum, and exact preliminary facts
+
+Throughout, transpose the matrix if necessary so that \(N\le M\). Write
+\[
+H=\sum_jh_j,\qquad V=\sum_jh_j^2.
+\]
+
+## Proposition 1 — Momentum constants and startup  
+**Status: proved.**
+
+For the filter in the question,
+\[
+H=\frac1{1-\mu},\qquad
+V=(1+\mu)^2+\frac{\mu^4}{1-\mu^2}.
+\]
+For \(k\ge1\),
+\[
+C_k:=\sum_{j\ge0}h_jh_{j+k}
+=\frac{\mu^{k+1}(1+\mu-\mu^2)}{1-\mu^2}.
+\]
+Consequently
+\[
+r_k=\frac{C_k}{V}=r_1\mu^{k-1},
+\qquad
+1+2\sum_{k\ge1}r_k=\frac{H^2}{V}.
+\]
+
+At \(\mu=0.95\),
+\[
+\begin{aligned}
+H&=20,\\
+V&=12.156410256410\ldots,\\
+H/\sqrt V&=5.736240104621\ldots,\\
+r_1&=0.7976112634\ldots,\\
+H^2/V&=32.904450537861\ldots.
+\end{aligned}
+\]
+
+With zero initial momentum, the corresponding step-\(t\) constants are
+\[
+H_t=H(1-\mu^{t+2}),\qquad
+V_t=V-\frac{\mu^{2t+4}}{1-\mu^2}.
+\]
+In particular,
+\[
+H_0/\sqrt{V_0}=1.
+\]
+The factor \(5.736\) is a stationary multiplier, not a first-step multiplier.
+
+**Proof.** Sum geometric series; for the lag covariance, separate the \(j=0\) term from \(j\ge1\).
+
+## Proposition 2 — The executed NS map is homogeneous only when \(\varepsilon=0\)  
+**Status: proved.**
+
+An additive fixed \(\varepsilon\) in
+\[
+X/(\|X\|_F+\varepsilon)
+\]
+breaks degree-zero homogeneity.
+
+All homogeneous statements below use \(\varepsilon=0\). If
+\[
+L_q=\max_{0\le u\le1}|q'(u)|,
+\]
+then the exact normalization comparison is
+\[
+\boxed{
+\|\Phi_{Q,\varepsilon}(X)-\Phi_{Q,0}(X)\|_F
+\le L_q\frac{\varepsilon}{\|X\|_F+\varepsilon}.
+}
+\]
+This follows by comparing singular values; their normalized differences have squared sum
+\(\varepsilon^2/(\|X\|_F+\varepsilon)^2\).
+
+The polynomial anchors are slightly different from the rough numbers in the prompt. Direct rational evaluation certifies
+\[
+\begin{aligned}
+484.87628710018&<q'(0)<484.87628710019,\\
+0.696436409469&<q(1)<0.696436409471,\\
+-1.02886861005&<q'(1)<-1.02886861003.
+\end{aligned}
+\]
+Also \(q'(1/160)<0\).
+
+A convenient rigorous global amplitude bound is
+\[
+0\le q(u)\le C_q:=1.21,\qquad 0\le u\le1.
+\]
+Indeed, \(p\) maps \([0,1.21]\) into itself; checking its endpoints and its two positive critical points proves this. The lower positivity follows from
+\[
+b^2<4ac
+\]
+for \(p(u)=u(a+bu^2+cu^4)\).
+
+---
+
+# 3. Exact finite-dimensional Gaussian response
+
+Let
+\[
+X=\mathsf M+sG,\qquad G_{ij}\overset{\mathrm{iid}}{\sim}N(0,1),
+\]
+and write
+\[
+\mathsf M=U\operatorname{diag}(\theta_i)V^\top.
+\]
+
+## Proposition 3 — Symmetry, analyticity, and the correct susceptibility  
+**Status: proved.**
+
+For either map,
+\[
+\mathbb E\Phi(X)=U\operatorname{diag}(\phi_i)V^\top,
+\]
+with \(\phi_i=0\) when \(\theta_i=0\). Equal mean singular values have equal response coefficients.
+
+For fixed \(s>0,N,M\), every entry of this expectation is real analytic in the entries of \(\mathsf M\). Thus there is no finite-dimensional BBP singularity in the expected step.
+
+At zero mean,
+\[
+D_{\mathsf M}\mathbb E\Phi(\mathsf M+sG)\big|_{\mathsf M=0}[A]
+=\chi_\Phi A,
+\]
+where
+\[
+\boxed{
+\chi_\Phi
+=\frac{\mathbb E\langle \Phi(sG),sG\rangle}{s^2NM}.
+}
+\]
+
+For polar,
+\[
+\chi_P=\frac{\mathbb E\|G\|_*}{sNM}.
+\]
+For NS5,
+\[
+\chi_Q=\frac1{sNM}
+\mathbb E\sum_{i=1}^N
+\sigma_i(G)\,
+q\!\left(\frac{\sigma_i(G)}{\|G\|_F}\right).
+\]
+
+**Proof.**
+
+* Orthogonal invariance of \(G\), combined with equivariance of \(\Phi\), gives the first statement. Reflections in null directions force their coefficients to vanish.
+* Both maps are bounded entrywise. Differentiating their Gaussian convolution is therefore valid to every order; the Gaussian density also gives a locally uniformly convergent complex extension.
+* Gaussian differentiation gives
+  \[
+  D\mathbb E\Phi(\mathsf M+sG)[A]
+  =\frac1s\mathbb E[\Phi(\mathsf M+sG)\langle G,A\rangle].
+  \]
+  At zero mean, orthogonal equivariance forces this linear operator to be a scalar multiple of the identity. Taking its trace gives the displayed constant.
+
+For polar there is additional structure:
+\[
+\mathbb E\Phi_P(\mathsf M+sG)
+=\nabla_{\mathsf M}\mathbb E\|\mathsf M+sG\|_*.
+\]
+It is the gradient of a convex, even, orthogonally invariant function. In particular,
+\[
+\phi_i\ge0,\qquad
+\frac{\partial\phi_i}{\partial\theta_i}\ge0.
+\]
+NS5 does not have this monotonicity property.
+
+**Boundary warning.** For square polar, averaging the pointwise derivative can miss a distributional boundary term. The scalar example is decisive:
+\[
+\Phi_P(x)=\operatorname{sign}(x),\qquad
+\Phi_P'(x)=0\ \text{a.e.},
+\]
+but
+\[
+\frac{d}{d\theta}\mathbb E\operatorname{sign}(\theta+sG)\big|_{\theta=0}
+=\frac{\sqrt{2/\pi}}s.
+\]
+The density-differentiation formula above remains valid.
+
+---
+
+# 4. A uniform polar deterministic equivalent
+
+Use normalized units
+\[
+Y=A+\frac{G}{\sqrt M},\qquad
+A=\frac{\mathsf M}{s\sqrt M},\qquad
+d_i=\frac{\theta_i}{s\sqrt M},\qquad c=\frac NM.
+\]
+Then
+\[
+\rho_{\mathrm{RMS}}^2=\frac1N\sum_i d_i^2,
+\qquad
+d_{\mathrm{BBP}}=c^{1/4}.
+\]
+
+This distinction is already enough to invalidate a single RMS regime test: finitely many \(d_i\) can exceed \(c^{1/4}\) while \(\rho_{\mathrm{RMS}}\to0\).
+
+## Proposition 4 — Finite-spectrum Dyson construction  
+**Status: proved asymptotic, with a finite-size certificate in §7.**
+
+For \(t>0\), let \(\beta(t)\) be the unique positive root of
+\[
+\boxed{
+1-\frac t\beta
+-\frac1M\sum_{j=1}^N
+\frac1{d_j^2+\beta^2+(1-c)\beta/t}=0.
+}
+\tag{4.1}
+\]
+Set
+\[
+\alpha(t)=\beta(t)+\frac{1-c}{t}.
+\]
+The root lies in
+\[
+t\le\beta(t)\le t+\frac ct.
+\]
+
+The polar deterministic equivalent is
+\[
+\boxed{
+\phi_{P,i}^{\mathrm{DE}}
+=\frac2\pi\int_0^\infty
+\frac{d_i}{d_i^2+\alpha(t)\beta(t)}\,dt.
+}
+\tag{4.2}
+\]
+
+This formula uses the entire mean spectrum. It requires no classification into subcritical and supercritical pieces.
+
+### Derivation
+
+Introduce the Hermitian linearization
+\[
+\mathcal H=
+\begin{pmatrix}
+0&Y\\Y^\top&0
+\end{pmatrix},
+\qquad
+R(z)=(\mathcal H-zI)^{-1}.
+\]
+At \(z=it\),
+\[
+R_{LR}(it)=Y(Y^\top Y+t^2I)^{-1}.
+\]
+The Dyson equation is
+\[
+T(z)=
+\left[
+\begin{pmatrix}0&A\\A^\top&0\end{pmatrix}
+-zI-\mathcal S[T(z)]
+\right]^{-1},
+\]
+where
+\[
+\mathcal S[B]=
+\operatorname{diag}
+\left(
+\frac{\operatorname{Tr}B_{RR}}M I_N,\,
+\frac{\operatorname{Tr}B_{LL}}M I_M
+\right).
+\]
+In the singular basis of \(A\),
+\[
+T_{L_iR_i}(it)=\frac{d_i}{d_i^2+\alpha\beta},
+\]
+\[
+\operatorname{Im}T_{L_iL_i}(it)=\frac{\beta}{d_i^2+\alpha\beta},
+\quad
+\operatorname{Im}T_{R_iR_i}(it)=\frac{\alpha}{d_i^2+\alpha\beta}.
+\]
+The exact rectangular zero-mode identity yields
+\(\alpha-\beta=(1-c)/t\), giving (4.1). Finally integrate the polar resolvent representation.
+
+The derivative of the left side of (4.1), as a function of \(\beta\), is
+\[
+\frac t{\beta^2}
++\frac1M\sum_j
+\frac{2\beta+(1-c)/t}
+{\bigl[d_j^2+\beta^2+(1-c)\beta/t\bigr]^2}>0.
+\]
+Thus bisection with interval arithmetic is straightforward.
+
+For \(J\) quadrature nodes and \(K\) scalar root iterations, computing all coefficients costs \(O(JKN)\), after the mean spectrum is supplied.
+
+### Relation to the cited information-plus-noise literature
+
+Hachem–Loubaton–Najim (2007), Theorem 2.4, establishes their deterministic system and matrix-valued Stieltjes representation; Theorem 2.5 establishes normalized Gram-resolvent trace convergence. Their assumptions are proportional dimensions, iid centered variance-one entries with a finite \(4+\epsilon\) moment, bounded variance-profile coefficients, and deterministic means with uniformly bounded row and column Euclidean norms. **Theorem 2.5 is a trace theorem, not an individual bilinear-response theorem.** The explicit Gaussian argument in §7 avoids making that inference. [ligm.univ-eiffel.fr](https://ligm.univ-eiffel.fr/~whachem/AAP0223.pdf?utm_source=chatgpt.com)
+
+A sufficient asymptotic regime for (4.2) is
+\[
+N/M\to c_0\in(0,1],\qquad
+\sup\|A\|_{\mathrm{op}}<\infty,
+\]
+with the tracked \(d_i\) bounded below by a positive constant. Exact zero directions are handled by symmetry. The certificate below remains valid without these asymptotic restrictions.
+
+---
+
+# 5. Fixed-rank spikes: the bulk can be integrated explicitly
+
+For fixed rank and fixed \(d_i\), the spikes disappear from the normalized traces in (4.1). Define
+\[
+w_c(t)=
+\frac{t^2+1+c+\sqrt{(t^2+1+c)^2-4c}}2.
+\]
+Then
+\[
+w_c(t)\ge1,\qquad
+w_c(t)=t^2+1+c-\frac c{w_c(t)}.
+\]
+
+## Theorem 5 — Uniform fixed-rank polar response  
+**Status: proved asymptotic.**
+
+For each fixed positive spike,
+\[
+\boxed{
+\phi_{P,c}(d)=
+\frac{2d}{\pi}\int_0^\infty
+\frac{dt}{d^2+w_c(t)}.
+}
+\tag{5.1}
+\]
+It is real analytic for every real \(d\), and strictly increasing for \(d>0\).
+
+The square formula stated at the beginning follows by substituting
+\[
+a=\frac{t+\sqrt{t^2+4}}2,\qquad t=a-a^{-1}.
+\]
+
+For monotonicity, integration by parts gives
+\[
+\phi_{P,c}'(d)
+=\frac2\pi\int_0^\infty
+\frac{2w_c(t)-tw_c'(t)}
+{(d^2+w_c(t))^2}\,dt,
+\]
+and
+\[
+2w-tw'
+=
+2\frac{1+c-2c/w}{1-c/w^2}>0,
+\]
+with the endpoint \(c=1,t=0\) interpreted by continuity.
+
+## 5.1 Correct outlier and overlap formulas
+
+For
+\[
+d>c^{1/4},
+\]
+the limiting outlier singular value, in units \(s\sqrt M\), is
+\[
+\boxed{
+y_{\mathrm{out}}(d)
+=\sqrt{\frac{(d^2+1)(d^2+c)}{d^2}}.
+}
+\]
+The left and right squared overlaps are
+\[
+\boxed{
+\ell(d)=\frac{1-c/d^4}{1+c/d^2},
+\qquad
+r(d)=\frac{1-c/d^4}{1+1/d^2}.
+}
+\]
+Thus the outlier’s polar contribution is
+\[
+\boxed{
+\sqrt{\ell(d)r(d)}
+=
+\frac{1-c/d^4}
+{\sqrt{(1+c/d^2)(1+1/d^2)}}.
+}
+\tag{5.2}
+\]
+
+These are the Gaussian specialization of Benaych-Georges–Nadakuditi (2012): Theorem 2.9 for singular values, Theorem 2.10 for supercritical subspace overlaps, and Theorem 2.11 for rank-one subcritical overlap disappearance; see §3.1, equations (9)–(11). The hypotheses used here are iid Gaussian noise of variance \(1/M\), \(N/M\to c\in(0,1]\), fixed rank, fixed positive spike strengths, and deterministic orthonormal spike directions. Orthogonal invariance permits deterministic directions through their Remark 2.6. Repeated spikes require subspace projections. [web.eecs.umich.edu](https://web.eecs.umich.edu/~rajnrao/spikedsvd11.pdf?utm_source=chatgpt.com)
+
+For \(c=1\),
+\[
+y_{\mathrm{out}}=d+d^{-1},
+\qquad \ell=r=1-d^{-2}.
+\]
+Your recalled overlap expression simplifies to this when parenthesized correctly.
+
+## 5.2 The bulk term
+
+For square matrices and \(d>1\),
+\[
+\phi_{\mathrm{out}}(d)=1-d^{-2}.
+\]
+Therefore
+\[
+\boxed{
+\phi_{\mathrm{bulk}}(d)
+=
+\frac2\pi
+\left[\left(1-d^{-2}\right)\arctan d+d^{-1}\right]
+-\left(1-d^{-2}\right).
+}
+\]
+It is nonzero. At \(d=1\), the entire response \(2/\pi\) is supplied by the bulk.
+
+This also explains why a kink in the outlier-only expression is not a kink in the expected polar step.
+
+## 5.3 Susceptibility and explicit weak/strong bounds
+
+Let
+\[
+\mu_1(c)=
+\frac2\pi\int_0^\infty\frac{dt}{w_c(t)}
+={}_2F_1\!\left(-\frac12,\frac12;2;c\right).
+\]
+This is the limiting mean singular value of \(G/\sqrt M\). In particular,
+\[
+\mu_1(1)=\frac8{3\pi}.
+\]
+
+### Proposition 6 — Explicit response bounds  
+**Status: proved for the limiting function.**
+
+For \(d\ge0\),
+\[
+\boxed{
+\frac{\mu_1(c)d}{1+d^2}
+\le\phi_{P,c}(d)\le\mu_1(c)d.
+}
+\tag{5.3}
+\]
+Hence, measured relative to the exact response, the linear approximation has relative error at most \(d^2\). A sufficient 5% limiting-response condition is
+\[
+d\le\sqrt{0.05}.
+\]
+Finite-size error must be added separately.
+
+For \(d>0\),
+\[
+\boxed{
+\frac d{\sqrt{d^2+1+c}}
+\le\phi_{P,c}(d)
+\le
+\frac d{\sqrt{d^2+1+c}}+\frac{c\mu_1(c)}{d^3}.
+}
+\tag{5.4}
+\]
+More precisely,
+\[
+\boxed{
+\left|
+\phi_{P,c}(d)-
+\left[1-\frac{1+c}{2d^2}+\frac{c\mu_1(c)}{d^3}\right]
+\right|
+\le
+\frac{3(1+c)^2/8+8c/\pi}{d^4}.
+}
+\tag{5.5}
+\]
+
+**Proof of the strong bound.** The identity for \(w_c\) gives
+\[
+\phi_{P,c}(d)-\frac d{\sqrt{d^2+1+c}}
+=
+\frac{2c}{\pi d^3}
+\int_0^\infty
+\frac{dt/w_c(t)}
+{(1+w_c(t)/d^2)(1+(t^2+1+c)/d^2)}.
+\]
+Compare this with \(c\mu_1(c)/d^3\). Splitting at \(t=d\), use
+\[
+\frac{w_c+t^2+1+c}{w_c}=2+\frac c{w_c^2}\le3
+\]
+on the first interval and \(w_c(t)\ge t^2\) on the second. The errors are at most \(6c/(\pi d^4)\) and \(2c/(\pi d^4)\). The remaining binomial remainder is at most \(3(1+c)^2/(8d^4)\).
+
+For square matrices,
+\[
+\phi_P(d)=\frac8{3\pi}d-\frac{16}{15\pi}d^3+\cdots
+\]
+near zero, while
+\[
+\phi_P(d)=1-d^{-2}+\frac8{3\pi}d^{-3}-\frac{16}{15\pi}d^{-5}+\cdots
+\]
+at infinity. These series come from \(\arctan d\); their alternating-series remainders are explicit in their respective domains.
+
+**The \(d^{-3}\) term matters:** rank-deficient strong-mean expansions need not contain only powers of \(s^2/\theta^2\).
+
+## 5.4 The finite-size BBP window
+
+The outlier separation has the expansion
+\[
+y_{\mathrm{out}}(d)-(1+\sqrt c)
+=
+\frac{2}{1+\sqrt c}(d-c^{1/4})^2
++\text{higher terms}.
+\]
+Combining the quadratic separation with the soft-edge \(M^{-2/3}\) scale gives an outlier crossover scale \(M^{-1/3}\) in \(d\), at fixed aspect ratio.
+
+Ding’s 2019 version of *High dimensional deformed rectangular matrices with applications in matrix denoising*, Theorem 2.2, gives quantitative supercritical and edge locations under iid centered variance-\(1/M\) entries with uniformly bounded moments of every order, proportional dimensions, fixed-rank deterministic signal, and the specified \(M^{-1/3+\epsilon}\) separation. Theorem 2.3 adds singular-vector bounds with a non-overlap condition. Its unspecified constants and sufficiently-large-dimension qualifications are not numerical 5% certificates. [dukespace.lib.duke.edu](https://dukespace.lib.duke.edu/server/api/core/bitstreams/7ce4a94f-b283-4e33-8660-b71586f16483/content?utm_source=chatgpt.com)
+
+That window concerns outlier identification. The expected polar response (5.1) has a smooth, order-one crossover, without a shrinking BBP transition layer.
+
+---
+
+# 6. Newton–Schulz through the same spectral measure
+
+Let \(\nu_i\) be the signed cross spectral measure of the Dyson solution:
+\[
+T_{L_iR_i}(z)=\int_{\mathbb R}\frac{\nu_i(dx)}{x-z}.
+\]
+It is an off-diagonal entry of a positive matrix-valued measure, so
+\[
+\|\nu_i\|_{\mathrm{TV}}\le1.
+\]
+
+Put
+\[
+L^2=N+\|A\|_F^2=\mathbb E\|Y\|_F^2.
+\]
+
+## Proposition 7 — A bounded, certifiable NS deterministic equivalent  
+**Status: proved construction; approximation error bounded in §7.**
+
+Define the odd clipped extension
+\[
+f_L(x)=\operatorname{sign}(x)\,
+q\!\left(\min\{|x|/L,1\}\right).
+\]
+Then use
+\[
+\boxed{
+\phi_{Q,i}^{\mathrm{DE}}=\int_{\mathbb R}f_L(x)\,\nu_i(dx).
+}
+\tag{6.1}
+\]
+
+When the relevant spectrum lies below \(L\), clipping is inactive. In positive-spectrum notation this is the bulk integral
+\[
+\frac2\pi\int_0^\infty
+f_L(x)\operatorname{Im}T_{L_iR_i}(x+i0)\,dx
+\]
+plus the outlier atoms. A supercritical spike contributes
+\[
+f_L(y_{\mathrm{out}})\sqrt{\ell(d)r(d)}
+\]
+through its outlier, in addition to its bulk contribution.
+
+Clipping is useful for certification: blindly replacing the random denominator by \(L\) leaves a degree-3125 polynomial on unbounded Gaussian tails.
+
+### Frobenius-normalization error
+
+Define
+\[
+\kappa_F=
+\frac{\sqrt{2N/M+4\|A\|_F^2/M}}{N+\|A\|_F^2}.
+\]
+Since
+\[
+\operatorname{Var}\|Y\|_F^2
+=\frac{2N}{M}+\frac{4\|A\|_F^2}{M},
+\]
+we have
+\[
+\mathbb E\left|\frac{\|Y\|_F}{L}-1\right|\le\kappa_F.
+\]
+
+A useful dilation constant is
+\[
+K_{\log}=\max_{0\le u\le1}|u q'(u)|,\qquad
+K_{\mathrm{dil}}=2\max(C_q,K_{\log}).
+\]
+Then
+\[
+\boxed{
+\left|
+\mathbb E[\Phi_Q(Y)]_{L_iR_i}
+-\mathbb E[f_L(\mathcal H)]_{L_iR_i}
+\right|
+\le K_{\mathrm{dil}}\kappa_F.
+}
+\tag{6.2}
+\]
+
+**Proof.** Compare \(q(\sigma/\|Y\|_F)\) with
+\(q(\min(\sigma/L,1))\), splitting \(\|Y\|_F/L\) into
+\((0,1/2),[1/2,1],[1,\infty)\). On comparable scales use the logarithmic derivative; on the remaining interval use the amplitude bound. The two matrices share singular vectors.
+
+Ordinary numerical maximization gives \(K_{\log}\approx8.63017\), hence \(K_{\mathrm{dil}}\approx17.26034\). These extrema are **numerical**, not the certified constants used in (6.2); the polynomial maximum defining the constant can be isolated exactly.
+
+This bound does not assume monotonicity of \(q\). A singular value entering a region where \(q'<0\) is treated directly.
+
+## Proposition 8 — Fixed NS5 has a separate large-width regime  
+**Status: proved asymptotic.**
+
+Suppose normalized singular values remain \(O(1)\) while \(L\asymp\sqrt N\), with the moment bounds needed to pass the following expansion through expectation. Then
+\[
+q(x/L)=a^5x/L+\text{a remainder bounded by }
+\frac{M_3}{6}\frac{|x|^3}{L^3}
+\]
+for \(|x|/L\le1\), where
+\[
+M_3=\max_{|u|\le1}|q'''(u)|.
+\]
+Thus fixed NS5 eventually behaves as
+\[
+\Phi_Q(X)\approx a^5\frac X{\|X\|_F},
+\]
+rather than as polar. For fixed normalized finite-rank spikes,
+\[
+\phi_{Q,i}\sim \frac{a^5d_i}{\sqrt N},
+\qquad
+\mathbb E\|\Phi_Q\|_F^2\longrightarrow a^{10}.
+\]
+
+This is an eventual asymptotic regime. It should not be substituted for actual evaluation of \(q\) at the practical widths in the question.
+
+---
+
+# 7. Explicit finite-size Gaussian certificates
+
+The following certificates are intentionally separated from asymptotic notation.
+
+## 7.1 Resolvent certificate
+
+### Theorem 9 — Finite-\(N,M\) Gaussian comparison  
+**Status: proved.**
+
+For every deterministic \(A\), \(N\le M\), and \(t>0\), set
+\[
+e_0(t)=\frac1{Mt^3}+\frac4{M^{3/2}t^5}.
+\]
+Let \(g_t\) be the left side of (4.1), and \(\beta_0\) its root.
+
+Construct an interval \([\beta_-,\beta_+]\subset[t,t+c/t]\) by solving
+\[
+g_t(\beta_-)= -\frac{ce_0(t)}t,\qquad
+g_t(\beta_+)= \frac{ce_0(t)}t,
+\]
+using an endpoint of \([t,t+c/t]\) when the target falls outside its image.
+
+Write
+\[
+m_i(\beta)=
+\frac{d_i}{d_i^2+\beta(\beta+(1-c)/t)}.
+\]
+Then
+\[
+\boxed{
+\left|\mathbb ER_{L_iR_i}(it)-m_i(\beta_0)\right|
+\le e_i(t),
+}
+\]
+where
+\[
+e_i(t)=e_0(t)+
+\max\{m_i(\beta_-)-m_i(\beta_0),\,
+m_i(\beta_0)-m_i(\beta_+)\}.
+\tag{7.1}
+\]
+
+### Proof with the relevant estimates
+
+Define
+\[
+\beta_*=t+\frac1M\operatorname{Im}\operatorname{Tr}_L\mathbb ER(it).
+\]
+The rectangular trace identity gives
+\[
+\alpha_*=\beta_*+(1-c)/t,\qquad
+t\le\beta_*\le t+c/t.
+\]
+
+Gaussian integration by parts gives the Dyson equation for \(\mathbb ER\), with two error terms: a real-symmetry transpose term bounded by \(1/(Mt^2)\), and a covariance term. Gaussian Poincaré gives
+\[
+\operatorname{Var}(u^*Rv)\le\frac2{Mt^4},
+\]
+\[
+\operatorname{Var}\!\left(\frac{\operatorname{Tr}_RR}{M}\right)
+\le\frac4{M^2t^4},
+\quad
+\operatorname{Var}\!\left(\frac{\operatorname{Tr}_LR}{M}\right)
+\le\frac{4c}{M^2t^4}.
+\]
+Cauchy–Schwarz bounds the covariance term by
+\(4/(M^{3/2}t^4)\). Multiplication by the inverse Dyson matrix, of norm at most \(1/t\), yields
+\[
+\|\mathbb ER(it)-T_t(\beta_*)\|_{\mathrm{op}}\le e_0(t).
+\]
+Taking the normalized left trace gives
+\[
+|g_t(\beta_*)|\le ce_0(t)/t.
+\]
+Monotonicity of \(g_t\) and \(m_i\) proves (7.1).
+
+## 7.2 Polar: controlling both integral endpoints
+
+One cannot integrate \(e_i(t)\) to zero.
+
+Fix \(0<\delta<T\) and \(a>0\). At \(t=a\), obtain upper bounds
+\[
+L_i=
+\max_{\beta\in[\beta_-,\beta_+]}
+\frac{\beta}{d_i^2+\beta(\beta+(1-c)/a)}+e_0(a),
+\]
+\[
+R_i=
+\max_{\beta\in[\beta_-,\beta_+]}
+\frac{\beta+(1-c)/a}{d_i^2+\beta(\beta+(1-c)/a)}+e_0(a).
+\]
+Let \(L_i^0,R_i^0\) be the corresponding Dyson values at \(\beta_0\).
+
+Define
+\[
+B_{\delta,a}(L,R)=
+\sqrt{
+\min\!\left(1,2aL+\frac{2\delta}{\pi a}\right)
+\min\!\left(1,2aR+\frac{2\delta}{\pi a}\right)
+}.
+\]
+
+### Corollary 10 — Explicit polar error  
+**Status: proved.**
+
+\[
+\boxed{
+\begin{aligned}
+|\phi_{P,i}-\phi_{P,i}^{\mathrm{DE}}|
+\le{}&
+B_{\delta,a}(L_i,R_i)
++B_{\delta,a}(L_i^0,R_i^0)\\
+&+\frac2\pi\int_\delta^T e_i(t)\,dt\\
+&+\frac{2}{\pi T}
+\bigl(\|A\|_{\mathrm{op}}+1+\sqrt c+d_i\bigr).
+\end{aligned}
+}
+\tag{7.2}
+\]
+
+For the lower endpoint, the omitted multiplier is
+\[
+\frac2\pi\operatorname{sign}(x)
+\arctan\frac{\delta}{|x|}.
+\]
+Bound its off-diagonal spectral integral by Cauchy–Schwarz, split at \(|x|=a\), and use
+\[
+\mu([-a,a])\le2a\,\operatorname{Im}R(ia).
+\]
+The upper endpoint follows from
+\[
+\mathbb E\|Y\|_{\mathrm{op}}\le\|A\|_{\mathrm{op}}+1+\sqrt c.
+\]
+
+The bound also proves the convergence assertion after Proposition 4. It is conservative near crossover; it does not establish the requested practical uniform 5%.
+
+## 7.3 NS5: an explicit certificate using only imaginary-axis resolvents
+
+### Proposition 11 — Rational test-function certificate  
+**Status: proved.**
+
+Let \(f\) be bounded and odd, \(|f|\le C\). Suppose
+\[
+r(x)=\sum_{j=1}^J a_j\frac{x}{x^2+t_j^2}
+\]
+satisfies
+\[
+\sup_{|x|\le K}|f(x)-r(x)|\le\tau.
+\]
+Put
+\[
+B_r=\sum_j\frac{|a_j|}{2t_j}.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\left|
+\mathbb E[f(\mathcal H)]_{L_iR_i}
+-\int f\,d\nu_i
+\right|
+\le{}&
+\sum_j|a_j|e_i(t_j)+2\tau\\
+&+\frac{2(C+B_r)}{K^2}
+\sqrt{(d_i^2+1)(d_i^2+c)}.
+\end{aligned}
+}
+\tag{7.3}
+\]
+
+Use \(f=f_L\) and add \(K_{\mathrm{dil}}\kappa_F\) from (6.2) to certify NS5.
+
+**Proof.** Both the exact expected spectral measure and the Dyson measure have diagonal second moments
+\[
+d_i^2+1,\qquad d_i^2+c.
+\]
+Their cross measures have total variation at most one, and tail variation at most
+\[
+K^{-2}\sqrt{(d_i^2+1)(d_i^2+c)}.
+\]
+Apply the approximation on \([-K,K]\), the amplitude bound outside, and (7.1) to every rational term.
+
+All approximation errors in this construction can be checked by interval arithmetic. It may be expensive or loose; its role is a genuine certificate rather than an asserted \(O(1/N)\) constant.
+
+## 7.4 A useful 5% guarantee at every shape
+
+### Proposition 12 — Flat strong mean  
+**Status: proved, finite-dimensional.**
+
+Suppose
+\[
+\mathsf M=\theta P_0,\qquad P_0P_0^\top=I_N,
+\]
+with iid Gaussian noise. Then
+\[
+\mathbb E\Phi_P(\mathsf M+sG)=\phi P_0,
+\]
+and
+\[
+\boxed{
+1-\frac{2s^2M}{\theta^2}\le\phi\le1.
+}
+\]
+Writing \(d=\theta/(s\sqrt M)\),
+\[
+\frac{|1-\phi|}{\phi}\le\frac2{d^2-2}.
+\]
+Therefore
+\[
+\boxed{
+d\ge\sqrt{42}
+\quad\Longrightarrow\quad
+\text{the leading response }\phi=1
+\text{ has at most 5% relative error.}
+}
+\tag{7.4}
+\]
+
+This holds at \(32\times32\), \(32\times96\), and \(8192\times32768\), without a large-width assumption.
+
+**Proof.** Let \(Q=\Phi_P(\mathsf M+Z)\) and
+\(D=N-\langle Q,P_0\rangle\). Variational optimality gives
+\[
+\theta D\le\langle Q-P_0,Z\rangle.
+\]
+Since \(\|Q-P_0\|_F^2=2D\),
+\[
+D\le2\|Z\|_F^2/\theta^2.
+\]
+Take expectations and use symmetry.
+
+This certifies a strong-mean leading approximation. It is not a claim that all matrices of those shapes have accurate deterministic equivalents.
+
+---
+
+# 8. Dominant full-rank polar: bias, alignment, and projected fluctuation
+
+Return to physical units, with
+\[
+\mathsf M=[\Theta,0],\qquad
+\Theta=\operatorname{diag}(\theta_1,\ldots,\theta_N),\quad\theta_i>0.
+\]
+
+## Proposition 13 — Polar Fréchet derivative  
+**Status: proved.**
+
+For \(i,j\le N\) and \(\alpha>N\),
+\[
+\boxed{
+D\Phi_P(\mathsf M)[E]_{ij}
+=\frac{E_{ij}-E_{ji}}{\theta_i+\theta_j},
+\qquad
+D\Phi_P(\mathsf M)[E]_{i\alpha}
+=\frac{E_{i\alpha}}{\theta_i}.
+}
+\tag{8.1}
+\]
+In particular,
+\[
+\boxed{\langle\mathsf M,D\Phi_P(\mathsf M)[E]\rangle=0.}
+\tag{8.2}
+\]
+
+One proof differentiates \(X=QH\), separates the skew part, and solves the Sylvester equation
+\[
+\Theta\Omega+\Omega\Theta=E_{11}-E_{11}^\top.
+\]
+
+Define
+\[
+b_i=\sum_{j\ne i}\frac1{(\theta_i+\theta_j)^2}
++\frac{M-N}{2\theta_i^2}.
+\]
+
+## Proposition 14 — Second-order mean and size  
+**Status: proved, with remainder below.**
+
+Write
+\[
+\phi_i=1-s^2b_i+\epsilon_i.
+\tag{8.3}
+\]
+Then
+\[
+\langle\mathsf M,\mathbb E\Phi_P\rangle
+=
+\sum_i\theta_i
+-s^2\left[
+\sum_{i<j}\frac1{\theta_i+\theta_j}
++\frac{M-N}{2}\sum_i\frac1{\theta_i}
+\right]
++\sum_i\theta_i\epsilon_i.
+\tag{8.4}
+\]
+
+The exact size decomposition is
+\[
+\boxed{
+\mathbb E\|\Phi_P\|_F^2=N,\quad
+\|\mathbb E\Phi_P\|_F^2=\sum_i\phi_i^2,\quad
+\mathbb E\|\Phi_P-\mathbb E\Phi_P\|_F^2=N-\sum_i\phi_i^2.
+}
+\tag{8.5}
+\]
+The expectation on the left of the general size decomposition is necessary.
+
+If \(|\epsilon_i|\le E_P\), then
+\[
+\left|
+\|\mathbb E\Phi_P\|_F^2-
+\left(N-2s^2\sum_i b_i\right)
+\right|
+\le
+s^4\sum_i b_i^2
++2E_P\sum_i|1-s^2b_i|+NE_P^2.
+\tag{8.6}
+\]
+
+Alignment is exactly
+\[
+\boxed{
+\cos\angle(\mathbb E\Phi_P,\mathsf M)
+=
+\frac{\sum_i\theta_i\phi_i}
+{\sqrt{\sum_i\theta_i^2}\sqrt{\sum_i\phi_i^2}}.
+}
+\tag{8.7}
+\]
+Its zero-noise limit is
+\[
+\frac{\sum_i\theta_i}{\sqrt N\sqrt{\sum_i\theta_i^2}},
+\]
+which is generally below one. Polar does not point in the Frobenius-gradient direction even at infinite signal-to-noise ratio.
+
+The first correction is obtained by expanding (8.7):
+\[
+\frac{\sum_i\theta_i}{\sqrt N\|\theta\|_2}
+\left[
+1+s^2\left(
+\frac{\sum_i b_i}{N}
+-\frac{\sum_i\theta_i b_i}{\sum_i\theta_i}
+\right)
+\right].
+\]
+For a certificate, evaluate (8.7) over the intervals from (8.3), rather than dropping higher terms.
+
+### Explicit mean remainder
+
+Let
+\[
+a=\sigma_{\min}(\mathsf M),\quad
+\kappa=\|\mathsf M\|_{\mathrm{op}}/a,\quad
+K_\kappa=\frac{3\kappa+\kappa^{-1}}{\sqrt2},
+\]
+\[
+d_0=\sqrt N+\sqrt M,\qquad
+u=\frac{a}{6\kappa s}-d_0>0,\qquad p=e^{-u^2/2}.
+\]
+Define
+\[
+P_4(d_0)=
+d_0^4+4\sqrt{\pi/2}\,d_0^3+12d_0^2
++12\sqrt{\pi/2}\,d_0+8.
+\]
+A valid common bound in (8.3) is
+\[
+\boxed{
+\begin{aligned}
+E_P={}&
+2K_\kappa(3\kappa/a)^4s^4P_4(d_0)+2p\\
+&+K_\kappa(3\kappa/a)^2s^2p
+\left[(d_0+u)^2+2+\frac{2d_0}{u}\right].
+\end{aligned}
+}
+\tag{8.8}
+\]
+
+**Proof sketch.** Analytically continue the polar resolvent integral along
+\(\mathsf M+zE\). On
+\[
+|z|=\frac{a}{3\kappa\|E\|_{\mathrm{op}}},
+\]
+the Gram perturbation is at most \(7a^2/9\), and the continued polar map has operator norm at most \(K_\kappa\). Cauchy’s estimate bounds its degree-\(j\) coefficient by
+\[
+K_\kappa(3\kappa\|E\|_{\mathrm{op}}/a)^j.
+\]
+On \(\|E\|_{\mathrm{op}}\le a/(6\kappa)\), sum the remainder after degree three. Gaussian symmetry removes odd terms. On the complement use boundedness of polar and
+\[
+\Pr\{\|G\|_{\mathrm{op}}\ge d_0+v\}\le e^{-v^2/2}.
+\]
+Integrating this tail gives (8.8).
+
+The second-order diagonal coefficient follows particularly simply from
+\(QQ^\top=I\):
+\[
+(Q_2)_{ii}=-\tfrac12(Q_1Q_1^\top)_{ii}.
+\]
+
+## Proposition 15 — Projected fluctuation  
+**Status: proved expansion; finite remainder can be bounded as described below.**
+
+Put \(S=\langle\mathsf M,\Phi_P(\mathsf M+Z)\rangle\). Its quadratic term is
+\[
+\boxed{
+S_2=
+-\sum_{i<j}\frac{(Z_{ij}-Z_{ji})^2}{2(\theta_i+\theta_j)}
+-\sum_{i,\alpha>N}\frac{Z_{i\alpha}^2}{2\theta_i}.
+}
+\tag{8.9}
+\]
+Hence
+\[
+\boxed{
+v_2:=\operatorname{Var}S_2
+=s^4\left[
+2\sum_{i<j}\frac1{(\theta_i+\theta_j)^2}
++\frac{M-N}{2}\sum_i\theta_i^{-2}
+\right].
+}
+\tag{8.10}
+\]
+Its lag-\(k\) covariance is \(r_k^2v_2\). For projection onto
+\(\bar G=\mathsf M/H\), divide by \(H^2\).
+
+There is no order-\(s^2\) projected variance because of (8.2).
+
+For an explicit error, if an \(L^2\) bound
+\[
+\|S-S_0-S_2\|_2\le e_S
+\]
+has been obtained, then
+\[
+\boxed{
+|\operatorname{Var}S-v_2|\le2\sqrt{v_2}\,e_S+e_S^2.
+}
+\tag{8.11}
+\]
+The Cauchy estimate above gives such a bound directly. With \(C=3\kappa/a\), \(e=\|Z\|_{\mathrm{op}}\), and \(v=a/(6\kappa)\), one may use
+\[
+\begin{aligned}
+e_S^2\le \|\mathsf M\|_*^2\Bigl[
+4K_\kappa^2C^6\mathbb Ee^6
++\mathbb E\bigl[(2+K_\kappa Ce+K_\kappa C^2e^2)^2
+1_{\{e>v\}}\bigr]\Bigr].
+\end{aligned}
+\tag{8.12}
+\]
+Every moment here has an explicit one-dimensional Gaussian-tail bound. For example,
+\[
+\mathbb Ee^j
+\le
+s^j\sum_{\ell=0}^j
+\binom j\ell d_0^{j-\ell}
+2^{\ell/2}\Gamma(1+\ell/2).
+\]
+Tail moments follow by integrating \(e^{-u^2/2}\) from \(v/s-d_0\).
+
+---
+
+# 9. NS5 derivatives and strong-mean corrections
+
+Set
+\[
+R=\|\mathsf M\|_F>0,\qquad
+t_i=\theta_i/R,\qquad q_i=q(t_i),\qquad D_0=NM.
+\]
+
+## Proposition 16 — NS5 is smooth at rank deficiency  
+**Status: proved.**
+
+Since \(q\) is odd of degree \(3125\),
+\[
+q(u)=\sum_{\ell=0}^{1562}a_\ell u^{2\ell+1},
+\]
+and
+\[
+\boxed{
+\Phi_Q(X)=
+\sum_{\ell=0}^{1562}
+a_\ell\frac{(XX^\top)^\ell X}{\|X\|_F^{2\ell+1}}.
+}
+\tag{9.1}
+\]
+Therefore \(\Phi_Q\) is smooth on every \(X\ne0\), regardless of rank.
+
+Its derivative \(J\) is
+\[
+J(E)_{ii}
+=\frac{q'(t_i)}R
+\left(E_{ii}-t_i\sum_jt_jE_{jj}\right),
+\tag{9.2}
+\]
+\[
+J(E)_{ij}
+=d^-_{ij}\frac{E_{ij}+E_{ji}}2+
+d^+_{ij}\frac{E_{ij}-E_{ji}}2,
+\]
+where
+\[
+d^-_{ij}=\frac{q_i-q_j}{\theta_i-\theta_j},
+\qquad
+d^+_{ij}=\frac{q_i+q_j}{\theta_i+\theta_j}.
+\]
+For extra columns,
+\[
+J(E)_{i\alpha}=(q_i/\theta_i)E_{i\alpha}.
+\]
+All repeated and zero singular values use continuous limits.
+
+The projected derivative is
+\[
+\boxed{
+\langle\mathsf M,J(E)\rangle
+=\sum_i t_i\bigl(q'(t_i)-K\bigr)E_{ii},
+\quad
+K=\sum_i t_i^2q'(t_i).
+}
+\tag{9.3}
+\]
+Thus the leading projected variance is
+\[
+s^2\sum_i t_i^2(q'(t_i)-K)^2.
+\]
+It vanishes for a flat spectrum and for rank one.
+
+The total leading fluctuation is \(s^2\|J\|_{\mathrm{HS}}^2\), where
+\[
+\boxed{
+\begin{aligned}
+\|J\|_{\mathrm{HS}}^2={}&
+R^{-2}\sum_iq'(t_i)^2(1-t_i^2)\\
+&+\sum_{i<j}\bigl[(d^-_{ij})^2+(d^+_{ij})^2\bigr]
++(M-N)\sum_i(q_i/\theta_i)^2.
+\end{aligned}
+}
+\tag{9.4}
+\]
+
+## 9.1 Explicit mean correction
+
+Write
+\[
+\mathbb E\Phi_Q(\mathsf M+sG)
+=\Phi_Q(\mathsf M)+\frac{s^2}{2}\Delta\Phi_Q(\mathsf M)+E_Q.
+\]
+In the mean’s singular basis, the diagonal Laplacian coefficients \(\mathcal L_i\) satisfy
+\[
+\begin{aligned}
+R^2\mathcal L_i={}&
+(1-t_i^2)q''(t_i)-(D_0-1)t_iq'(t_i)\\
+&+(M-N)\left(\frac{q'(t_i)}{t_i}-\frac{q_i}{t_i^2}\right)\\
+&+\sum_{j\ne i}\left[
+\frac{2t_iq'(t_i)}{t_i^2-t_j^2}
++\frac{q_j-q_i}{(t_i-t_j)^2}
+-\frac{q_i+q_j}{(t_i+t_j)^2}
+\right].
+\end{aligned}
+\tag{9.5}
+\]
+The apparent singularities are removable. When \(t_j=t_i=t\), the summand’s limit is
+\[
+\frac12\left(q''(t)+q'(t)/t-q(t)/t^2\right).
+\]
+For implementation near degeneracies, differentiating (9.1) is safer than subtracting nearly equal terms in (9.5).
+
+The first size corrections are consequently
+\[
+\|\mathbb E\Phi_Q\|_F^2
+=\sum_iq_i^2+s^2\sum_iq_i\mathcal L_i+\text{remainder},
+\]
+\[
+\mathbb E\|\Phi_Q-\mathbb E\Phi_Q\|_F^2
+=s^2\|J\|_{\mathrm{HS}}^2+\text{remainder}.
+\]
+
+## 9.2 Explicit NS mean and covariance remainder
+
+Define exact polynomial constants
+\[
+M_j=\max_{|u|\le1}|q^{(j)}(u)|,
+\]
+\[
+K_2=4M_1+\sqrt2M_2,
+\]
+\[
+K_4=48M_1+96\sqrt2M_2+48M_3+2\sqrt2M_4.
+\]
+They are algebraically computable by polynomial root isolation.
+
+Let
+\[
+p_j=\Pr\left\{\chi^2_{D_0+j}>\frac{R^2}{4s^2}\right\}.
+\]
+Then
+\[
+\boxed{
+\|E_Q\|_F
+\le
+\frac{2K_4s^4D_0(D_0+2)}{3R^4}
++2C_q\sqrt N\,p_0
++\frac{K_2s^2D_0}{2R^2}p_2.
+}
+\tag{9.6}
+\]
+
+For covariance, set
+\[
+e_2^2=
+\frac{4K_2^2s^4D_0(D_0+2)}{R^4}
++8C_q^2Np_0
++\frac{2M_1^2s^2D_0}{R^2}p_2.
+\]
+For a unit Frobenius projection \(v\),
+\[
+\boxed{
+\left|
+\operatorname{Var}\langle v,\Phi_Q\rangle
+-s^2\|J^*v\|^2
+\right|
+\le2s\|J^*v\|e_2+e_2^2.
+}
+\tag{9.7}
+\]
+
+**Proof sketch.** Along a normalized curve, the first four derivatives of \(X/\|X\|_F\) are bounded by
+\[
+1,\ 4,\ 12,\ 48
+\]
+times the corresponding powers of \(\|E\|_F/R\). Divided differences on the symmetric dilation bound the \(j\)-th derivative of the spectral polynomial by \(2^{(j-1)/2}M_j\) in Frobenius multilinear norm. The chain rule gives \(K_2,K_4\). Taylor-expand on \(\|Z\|_F\le R/2\), use Gaussian symmetry, and bound the complement by chi-square tails.
+
+These constants can be conservative. Local interval derivative bounds over the actual singular-value bands can improve them substantially.
+
+## 9.3 A proved nonmonotone expected response
+
+For a rank-one mean \(\theta uv^\top\),
+\[
+\boxed{
+\phi_{Q,1}
+=q(1)-\frac{s^2}{2\theta^2}
+\left[
+(N-1)(M-1)q'(1)+(N+M-2)q(1)
+\right]
++\epsilon,
+}
+\tag{9.8}
+\]
+where (9.6) bounds \(\epsilon\).
+
+For \(N=M\ge3\), the bracket is negative. The response therefore approaches \(q(1)\) from above as \(\theta/s\to\infty\). Smoothness gives the corresponding differentiated asymptotic expansion, so the response eventually decreases.
+
+This proves nonmonotonicity of the **expected NS5 response**, not merely nonmonotonicity of \(q\).
+
+The leading rank-one fluctuation size is
+\[
+\boxed{
+\frac{s^2}{\theta^2}
+\left[
+(N+M-2)q(1)^2
++(N-1)(M-1)q'(0)^2
+\right].
+}
+\tag{9.9}
+\]
+The \(q'(0)^2\) factor explains why a large range can look polar-like before the null singular values finally become small.
+
+---
+
+# 10. Exact temporal covariance and the role of bulk rotation
+
+## Theorem 17 — Gaussian chaos formula for the entire lag law  
+**Status: proved, for a deterministic frozen mean.**
+
+Expand
+\[
+\operatorname{vec}\bigl(\Phi(\mathsf M+sG)-\mathbb E\Phi\bigr)
+=\sum_{|\alpha|\ge1}C_\alpha H_\alpha(G)
+\]
+in orthonormal multivariate Hermite polynomials. Define
+\[
+K_\ell=\sum_{|\alpha|=\ell}C_\alpha C_\alpha^\top\succeq0.
+\]
+Then
+\[
+\boxed{
+\operatorname{Cov}(\Phi_t,\Phi_{t+k})
+=\sum_{\ell\ge1}r_k^\ell K_\ell.
+}
+\tag{10.1}
+\]
+The long-run covariance is
+\[
+\boxed{
+\Gamma=\sum_{\ell\ge1}\tau_\ell K_\ell,\qquad
+\tau_\ell=1+\frac{2r_1^\ell}{1-\mu^\ell}.
+}
+\tag{10.2}
+\]
+Therefore
+\[
+\operatorname{Var}(\Phi)
+\preceq\Gamma
+\preceq\frac{H^2}{V}\operatorname{Var}(\Phi).
+\tag{10.3}
+\]
+
+At \(\mu=.95\),
+\[
+\tau_1=32.90445054,\quad
+\tau_2=14.04992262,\quad
+\tau_3=8.11554506.
+\]
+
+**Proof.** Mehler’s identity multiplies chaos degree \(\ell\) by \(r_k^\ell\). Sum the geometric lag series.
+
+This resolves the “slowly rotating bulk” issue without assuming that output correlation equals input correlation. The rotation is part of the nonlinear Hermite coefficients.
+
+For a frozen stationary state and \(T\) steps,
+\[
+\operatorname{Cov}\left(
+\eta\sum_{t<T}(\Phi_t-\mathbb E\Phi)
+\right)
+=
+\eta^2T\sum_{\ell\ge1}\tau_{\ell,T}K_\ell,
+\]
+where exactly
+\[
+\boxed{
+\tau_{\ell,T}
+=
+1+\frac{2r_1^\ell}{T}
+\frac{(T-1)-T\mu^\ell+\mu^{\ell T}}
+{(1-\mu^\ell)^2}.
+}
+\tag{10.4}
+\]
+
+For Q, the integrated-covariance error corresponding to (9.7) is at most
+\[
+\tau_1\bigl(2s\|J^*v\|e_2+e_2^2\bigr).
+\]
+The same weighted-Hermite argument converts other \(L^2\) approximation errors into integrated-covariance errors.
+
+### A useful pure-noise refinement
+
+For polar at zero mean,
+\[
+\operatorname{Cov}(\operatorname{vec}\Phi_P)=M^{-1}I.
+\]
+Its first-chaos fraction is
+\[
+\gamma_1=\left(\frac{\mathbb E\|G/\sqrt M\|_*}{N}\right)^2.
+\]
+All remaining chaoses are odd and at least three. Consequently its scalar effective correlation multiplier lies between
+\[
+\gamma_1\tau_1+(1-\gamma_1)
+\]
+and
+\[
+\gamma_1\tau_1+(1-\gamma_1)\tau_3.
+\]
+For large square matrices,
+\[
+\gamma_1\to\frac{64}{9\pi^2}\approx0.720506.
+\]
+This is appreciably sharper than multiplying the entire variance by \(\tau_1\).
+
+**Qualification for training.** If the mean is adapted to previous noise through \(W_t\), (10.1) is not obtained merely by inserting its current value. Frozen-state homogenization is an additional approximation. For deterministic changing means, an exact version uses
+\(C_\alpha(\mathsf M_t)C_\alpha(\mathsf M_{t+k})^\top\).
+
+---
+
+# 11. Rank deficiency
+
+## Proposition 18 — Polar null noise persists  
+**Status: proved limiting statement.**
+
+Fix dimensions and let the \(r\) nonzero mean singular values grow proportionally to \(L\to\infty\), with \(s\) fixed. In the mean’s null block,
+\[
+\Phi_P(\mathsf M+sG)
+\Longrightarrow
+\operatorname{polar}(G_{22}),
+\]
+where \(G_{22}\) has shape \((N-r)\times(M-r)\). Hence
+\[
+\mathbb E\Phi_{P,\mathrm{null}}=0,
+\qquad
+\mathbb E\|\Phi_{P,\mathrm{null}}\|_F^2\longrightarrow N-r.
+\]
+Meanwhile
+\[
+\|\mathbb E\Phi_P\|_F^2\longrightarrow r.
+\]
+
+The first strong-direction correction is
+\[
+\phi_i
+=
+1-s^2\left[
+\sum_{\substack{j\le r\\j\ne i}}
+(\theta_i+\theta_j)^{-2}
++\frac{M+N-2r}{2\theta_i^2}
+\right]
++o(L^{-2}).
+\tag{11.1}
+\]
+This follows by expanding the strong singular subspaces and retaining the random null polar block.
+
+**Limitation:** I have not supplied an informative uniform finite-size remainder for (11.1). The cubic bulk term in §5 shows that replacing its remainder by a generic fourth-order term would be wrong.
+
+For NS5, (9.1) instead gives a smooth expansion at every nonzero rank-deficient mean. Its null block is eventually proportional to
+\[
+q'(0)\frac{sG_{22}}{\|\mathsf M\|_F}.
+\]
+Its variance therefore vanishes.
+
+### Projected noise with a rotating null polar block
+
+There is a further distinction from the full-rank case. Put
+\[
+L_0=N-r,\qquad K_0=M-r,
+\]
+and define
+\[
+C_P(r)=
+\mathbb E\langle\operatorname{polar}(G_{22}),
+\operatorname{polar}(G'_{22})\rangle
+\]
+for Gaussian matrices with entrywise correlation \(r\).
+
+The leading strong/null contribution to the lag covariance of
+\(\langle\mathsf M,\Phi_P\rangle\) is
+\[
+\boxed{
+\frac{s^4r_k^2}{2}
+\left[K_0+L_0+2C_P(r_k)\right]
+\sum_{i\le r}\theta_i^{-2}.
+}
+\tag{11.2}
+\]
+Here
+\[
+C_P(r)=\sum_{\ell\ {\rm odd}}w_\ell r^\ell,\qquad
+w_\ell\ge0,\quad\sum_\ell w_\ell=L_0.
+\]
+Thus \(0\le C_P(r)\le L_0r\) for \(r\in[0,1]\).
+
+Even the leading projected fluctuation need not have a pure \(r_k^2\) lag law when the mean is rank deficient.
+
+---
+
+# 12. Exact finite-dimensional NS formulas without deterministic equivalents
+
+There is an exact construction that avoids concentration assumptions, though its complexity is unattractive.
+
+## Proposition 19 — Gaussian tilt plus Wick expansion  
+**Status: proved.**
+
+Let \(P_\ell(X)=(XX^\top)^\ell X\), \(d=NM\), and
+\[
+Z_t=(1+2s^2t)^{-d/2}
+\exp\left[-\frac{t\|\mathsf M\|_F^2}{1+2s^2t}\right].
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\mathbb E\Phi_Q(X)
+={}&\sum_{\ell=0}^{1562}
+\frac{a_\ell}{\Gamma(\ell+\tfrac12)}
+\int_0^\infty
+t^{\ell-1/2}Z_t\\
+&\quad\times
+\mathbb E P_\ell\left(
+\frac{\mathsf M}{1+2s^2t}
++\frac{sG}{\sqrt{1+2s^2t}}
+\right)\,dt.
+\end{aligned}
+}
+\tag{12.1}
+\]
+The expectation inside is a finite polynomial, evaluated exactly by Wick contractions.
+
+**Proof.** Apply
+\[
+R^{-2\ell-1}
+=\frac1{\Gamma(\ell+\tfrac12)}
+\int_0^\infty t^{\ell-1/2}e^{-tR^2}\,dt
+\]
+to (9.1), then complete the Gaussian square.
+
+Same-time second moments similarly require one-dimensional integrals, now with denominator exponents \(\ell+k+1\). Lagged second moments require a two-variable Laplace integral over the joint correlated Gaussian law.
+
+At zero mean, the susceptibility simplifies further. Let
+\[
+W_k(N,M)=\mathbb E\operatorname{Tr}(GG^\top)^k,\qquad
+R_G=\|G\|_F.
+\]
+Then
+\[
+\boxed{
+\chi_Q=
+\frac{\mathbb ER_G}{sd}
+\sum_{\ell=0}^{1562}
+a_\ell
+\frac{W_{\ell+1}(N,M)}
+{2^{\ell+1}(d/2)_{\ell+1}}.
+}
+\tag{12.2}
+\]
+Here
+\[
+\mathbb ER_G=\sqrt2\,
+\frac{\Gamma((d+1)/2)}{\Gamma(d/2)}.
+\]
+
+These formulas are theory-only and exact. Naive Wick enumeration is combinatorial in polynomial degree, and monomial cancellation is severe. They are a formal validation route, not a practical default for every \(8192\times32768\) call.
+
+---
+
+# 13. What extends to N1–N3
+
+## 13.1 Separable Gaussian noise
+
+For
+\[
+Y=A+R^{1/2}GC^{1/2}/\sqrt M,
+\]
+the natural Hermitian Dyson covariance operator is
+\[
+\mathcal S[B]
+=
+\operatorname{diag}\left(
+R\frac{\operatorname{Tr}(CB_{RR})}{M},
+C\frac{\operatorname{Tr}(RB_{LL})}{M}
+\right).
+\tag{13.1}
+\]
+The polar response is obtained from the off-diagonal block of its solution by the same imaginary-axis integral.
+
+**The mean’s singular values alone no longer determine the answer.** Its orientation relative to \(R,C\) matters, and the expected step need not share its singular vectors.
+
+Already for a vector normalization map, anisotropic Gaussian noise changes the expected direction. Thus the N0 coefficient representation cannot be asserted for arbitrary N1.
+
+Hachem–Loubaton–Najim–Vallet (2013), Theorem 1.1, gives bilinear Gram-resolvent bounds under proportional dimensions, bounded operator norm of the deterministic mean, bounded nonnegative separable variance factors with normalized traces bounded below, iid centered variance-one entries, and a uniform \(8p\)-moment bound. Its bound has the form
+\[
+\mathbb E|u^*(Q-T)v|^{2p}
+\le M^{-p}\Phi_p(|z|)\Psi_p(1/\operatorname{dist}(z,\mathbb R_+))
+\|u\|^{2p}\|v\|^{2p}.
+\]
+The polynomial constants are unspecified, and the theorem concerns Gram resolvents. It does not itself provide a numerical 5% off-diagonal polar certificate. [arxiv.org](https://arxiv.org/pdf/1004.3848?utm_source=chatgpt.com)
+
+## 13.2 Variance profiles and covariance spikes
+
+For independent entries with variances \(v_{ij}/M\), replace (13.1) by
+\[
+\mathcal S[B]_{L_iL_i}
+=\frac1M\sum_jv_{ij}B_{R_jR_j},
+\quad
+\mathcal S[B]_{R_jR_j}
+=\frac1M\sum_iv_{ij}B_{L_iL_i}.
+\]
+This generally requires \(N+M\) scalar unknowns and matrix inversions if the mean is not aligned.
+
+A finite-rank covariance perturbation is a different object. If
+\[
+Z=s_0G+\sum_{a=1}^q\sqrt{\lambda_a}\,\zeta_a A_a,
+\]
+condition on the \(q\) Gaussian factors. The conditional problem has isotropic noise and shifted mean
+\[
+\mathsf M+\sum_a\sqrt{\lambda_a}\zeta_aA_a.
+\]
+One can then integrate the conditional response over the \(q\)-dimensional Gaussian law.
+
+This is an exact reduction. It does not turn covariance spikes into ordinary deterministic mean spikes, and the outer factor randomness need not self-average.
+
+## 13.3 Arbitrary Gaussian covariance in the strong regime
+
+If \(C=\operatorname{Cov}(\operatorname{vec}Z)\), replace the isotropic formulas by
+\[
+\mathbb E\Phi
+=
+\Phi(\mathsf M)+\tfrac12D^2\Phi(\mathsf M):C+\text{remainder},
+\]
+\[
+\operatorname{Cov}(\operatorname{vec}\Phi)
+=
+JCJ^\top+\text{remainder}.
+\]
+For a quadratic projected polar term
+\[
+S=S_0-z^\top Kz+\cdots,
+\]
+the Gaussian identities are
+\[
+\mathbb ES=S_0-\operatorname{Tr}(KC)+\cdots,
+\qquad
+\operatorname{Var}S=2\operatorname{Tr}(KCKC)+\cdots.
+\]
+
+## 13.4 Why finite fourth moments are insufficient for the requested universality
+
+**Counterexamples, proved.**
+
+* A centered scalar noise law need not have zero mean sign. Take \(Z=-1\) with probability \(0.9\), and \(Z=9\) with probability \(0.1\). Then \(EZ=0\) but \(E\operatorname{sign}(Z)=-0.8\).
+* Let an entry equal zero with probability \(1-p\), and equal \(\pm p^{-1/2}\) with probabilities \(p/2\). It has variance one and finite fourth moment \(1/p\). At any prescribed matrix shape, choosing \(pNM\ll1\) makes the entire noise matrix zero with high probability.
+
+Thus “finite fourth moment” without a quantitative bound cannot yield a uniform finite-size response or rank guarantee.
+
+Even when suitable universality hypotheses hold for first-order spectral limits, fluctuation constants can retain fourth-cumulant terms. For filtered innovations, quadratic projected fluctuations acquire contractions weighted by
+\[
+B^{-2}\sum_jh_j^2h_{j+k}^2.
+\]
+Covariance alone does not determine them.
+
+---
+
+# 14. Batch and duration: what one learning rate can preserve
+
+Put
+\[
+x=B/D,\qquad T=1/x.
+\]
+
+## Proposition 20 — Exact \(B/D\)-only dependence in the stated quadratic family  
+**Status: proved.**
+
+Suppose
+\[
+g_t=D^{-1/2}F(W_t)+\sigma B^{-1/2}\xi_t,
+\]
+and \(\Phi\) is homogeneous of degree zero. Rescale momentum by \(\sqrt D\). The recursion becomes
+\[
+p_t=\mu p_{t-1}+F(W_t)+\frac{\sigma}{\sqrt x}\xi_t,
+\]
+\[
+W_{t+1}
+=
+W_t-\eta\Phi\left(
+(1+\mu)\left[F(W_t)+\frac{\sigma}{\sqrt x}\xi_t\right]
++\mu^2p_{t-1}
+\right).
+\tag{14.1}
+\]
+Therefore its law depends on \(B,D\) only through \(x,\eta,T\), and the normalized initial state.
+
+This explains the fixed-batch/fixed-token agreement in the addendum without invoking an SDE. A fixed unscaled \(\varepsilon\) breaks exact equality.
+
+## 14.1 Drift and diffusion
+
+For a frozen state define
+\[
+A_x(w)=
+\mathbb E\Phi\left(
+HF(w)+\sigma\sqrt{V/x}\,G
+\right),
+\]
+and let \(\Gamma_x(w)\) be its long-run covariance from §10.
+
+The projected per-step mean force is
+\[
+m_x(w)=-\langle A_x(w),\nabla L(w)\rangle.
+\]
+Actual one-step parameter drift is \(-\eta A_x(w)\); actual one-step projected variance uses \(\eta^2\operatorname{Var}\langle\nabla L,\Phi\rangle\). Accumulation across correlated steps uses \(\Gamma_x\), not the marginal variance.
+
+With normalized time \(u=xt\) and
+\[
+\lambda=\eta/x,
+\]
+the frozen-response diffusion model is
+\[
+\boxed{
+dW_u=-\lambda A_x(W_u)\,du
++\lambda\sqrt x\,\Gamma_x(W_u)^{1/2}\,dB_u.
+}
+\tag{14.2}
+\]
+**Status: heuristic/model approximation for the training algorithm.** State-dependent colored noise can require additional homogenization terms.
+
+## Proposition 21 — Necessary matching condition  
+**Status: proved within model (14.2).**
+
+Suppose
+\[
+A_x(w)=a(x)A_0(w)
+\]
+throughout the trajectory region. Drift calibration gives
+\[
+\eta(x)=Kx/a(x).
+\]
+It preserves the full diffusion generator if and only if
+\[
+\boxed{
+\frac{x\Gamma_x(w)}{a(x)^2}
+}
+\]
+is independent of \(x\), for every relevant state.
+
+If the drift fields are not proportional by a state-independent scalar, no single learning-rate rescaling preserves even the deterministic trajectories in normalized time.
+
+For a scalar sign step,
+\[
+A_x(w)=\operatorname{erf}(C\sqrt x\,w).
+\]
+The ratio of two such fields tends to \(\sqrt{x_1/x_2}\) near zero and to one at large positive \(w\). It is not constant. This supplies a direct crossover counterexample.
+
+## 14.2 The two exponents
+
+### Noise-dominated limit
+
+If, uniformly over the relevant states,
+\[
+A_x=\sqrt x\,A_1+\text{controlled error},
+\qquad
+\Gamma_x=\Gamma_0+\text{controlled error},
+\]
+then
+\[
+\eta=K\sqrt x
+\]
+makes the leading drift and diffusion in (14.2) independent of \(x\).
+
+### Smooth mean-dominated limit
+
+If the strong-mean derivative expansion is valid uniformly,
+\[
+A_x(w)=
+\Phi(F(w))
++\frac{\sigma^2V}{2xH^2}
+D^2\Phi(F(w)):I+\cdots.
+\]
+Homogeneity gives
+\[
+D\Phi(HF)=H^{-1}D\Phi(F).
+\]
+Summing the linear filter covariance therefore yields
+\[
+\boxed{
+\Gamma_x(w)=
+\frac{\sigma^2}{x}
+D\Phi(F(w))D\Phi(F(w))^*
++\cdots.
+}
+\tag{14.3}
+\]
+The \(H^2\) from the lag sum cancels the derivative’s \(H^{-2}\).
+
+Thus
+\[
+\eta=Kx
+\]
+matches the leading drift and full-vector diffusion, subject to the stated smoothness and frozen-state hypotheses. Momentum remains in the bias, startup, and finite-horizon corrections.
+
+For polar’s projection onto the mean, the leading covariance in (14.3) vanishes. Its next projected diffusion need not share the same scaling.
+
+## 14.3 Unified scalar drift calibration and exponent shift
+
+If a chosen positive projected response is \(a(\rho)\), with
+\(\rho=C\sqrt x\), then
+\[
+\boxed{
+\eta_{\mathrm{drift}}(x)=K\frac{x}{a(C\sqrt x)},
+\qquad
+\alpha_{\mathrm{drift}}
+=
+1-\frac{\rho a'(\rho)}{2a(\rho)}.
+}
+\tag{14.4}
+\]
+For a spectrum scaled radially, replace \(\rho a'\) by
+\[
+\sum_i d_i\partial_{d_i}a.
+\]
+
+If
+\[
+a(\rho)=a_\infty-b/\rho^2+\text{certified remainder},
+\]
+then the leading correction is
+\[
+\frac{\eta_{\mathrm{drift}}}{x}
+=\frac K{a_\infty}
+\left(1+\frac{b}{a_\infty\rho^2}\right)+\cdots,
+\]
+\[
+\boxed{
+\Delta=
+\frac{d\log(\eta_{\mathrm{drift}}/x)}{d\log x}
+=
+-\frac{b}{a_\infty\rho^2}+\cdots.
+}
+\]
+To certify \(\Delta\), the remainder’s derivative must also be bounded. A bound on the response alone does not certify an exponent.
+
+For NS5, \(a'(\rho)\) can be negative. Then the drift-calibration exponent can exceed one. There is no universal restriction to \([1/2,1]\).
+
+---
+
+# 15. The in-run crossover and the optimum final loss
+
+This is where the initial-response rule ceases to be sufficient.
+
+## 15.1 Deterministic spectrum dynamics
+
+For
+\[
+F(W)=h(W-W_*),
+\]
+the isotropic frozen-response ODE preserves the initial singular-vector basis. Let \(a_i(u)\) be its singular values. Using the normalized response coefficients of §4,
+\[
+\boxed{
+a_i'(u)=
+-\lambda\,
+\phi_i\left(
+\frac{Hh\sqrt x}{\sigma\sqrt{VM}}a_1(u),\ldots,
+\frac{Hh\sqrt x}{\sigma\sqrt{VM}}a_N(u)
+\right).
+}
+\tag{15.1}
+\]
+
+**Status: proved reduction of the deterministic frozen-response model.**
+
+The singular values generally do not decay exponentially. In the noiseless polar limit,
+\[
+a_i(u)=(a_i(0)-\lambda u)_+
+\]
+under the natural subgradient continuation. Exponential decay appears after entering the linear-response region.
+
+Therefore
+\[
+\rho_t=\rho_0e^{-\int\mathrm{rate}}
+\]
+is a useful parametrization only if “rate” is defined from the actual evolving equation. It is not an independent exponential-relaxation law.
+
+## 15.2 A coupled mean/covariance construction
+
+Let \(z\) solve
+\[
+z'=-\lambda A_x(z),\qquad z(0)=W_0.
+\]
+A linear-noise covariance approximation is
+\[
+C'=
+-\lambda DA_x(z)C
+-\lambda C\,DA_x(z)^\top
++x\lambda^2\Gamma_x(z),
+\qquad C(0)=0.
+\tag{15.2}
+\]
+For a terminal loss, use
+\[
+\mathcal J(\lambda,x)=
+L(z(1))
++\frac12\operatorname{Tr}\bigl[\nabla^2L(z(1))C(1)\bigr].
+\tag{15.3}
+\]
+**Status: heuristic/model approximation.** Nonlinear drift does not close exactly on its mean and covariance. The full diffusion-model answer is instead given by its backward Kolmogorov equation.
+
+## Proposition 22 — Local exponent of an isolated optimum  
+**Status: proved for any differentiable objective \(\mathcal J\).**
+
+Suppose
+\[
+\mathcal J_\lambda(\lambda_*,x)=0,\qquad
+\mathcal J_{\lambda\lambda}(\lambda_*,x)>0.
+\]
+Since \(\eta_*=x\lambda_*\),
+\[
+\boxed{
+\frac{d\log\eta_*}{d\log x}
+=
+1-\frac{x\,\mathcal J_{\lambda x}}
+{\lambda_*\mathcal J_{\lambda\lambda}}.
+}
+\tag{15.4}
+\]
+
+Compute these derivatives by sensitivity equations. For a combined ODE
+\(Y'=F(Y;\lambda,x)\),
+\[
+Y_p'=F_YY_p+F_p.
+\]
+Mixed derivatives satisfy
+\[
+Y_{\lambda x}'=
+F_YY_{\lambda x}
++F_{YY}[Y_\lambda,Y_x]
++F_{Y\lambda}Y_x+F_{Yx}Y_\lambda+F_{\lambda x}.
+\]
+Interval ODE integration can certify an isolated optimum if it supplies a positive lower bound for \(\mathcal J_{\lambda\lambda}\).
+
+If there are multiple optima, especially with nonmonotone NS response, the optimum can switch branches and a local exponent may fail to exist.
+
+## 15.3 An exactly solvable benchmark
+
+### Proposition 23 — Final-loss optimization can add logarithmic corrections  
+**Status: proved within the stated SDE.**
+
+Consider
+\[
+dY=-\lambda a(x)Y\,du
++\lambda\sqrt{xq(x)}\,dB_u,\qquad Y(0)=y_0,
+\]
+with \(a,q>0\), \(u\in[0,1]\). Then
+\[
+\mathbb EY(1)^2
+=y_0^2e^{-2a\lambda}
++\frac{x\lambda q}{2a}(1-e^{-2a\lambda}).
+\]
+For \(y_0\ne0\), the unique positive optimum is
+\[
+\eta_*=\frac{xz}{2a},
+\]
+where
+\[
+\boxed{
+e^z+z-1=\frac{4a^2y_0^2}{xq}=:C.
+}
+\tag{15.5}
+\]
+Writing
+\[
+A=\frac{d\log a}{d\log x},\qquad
+Q=\frac{d\log q}{d\log x},
+\]
+gives
+\[
+\boxed{
+\frac{d\log\eta_*}{d\log x}
+=
+1-A+
+\frac{C}{z(e^z+1)}(2A-1-Q).
+}
+\tag{15.6}
+\]
+
+Consequences:
+
+- \(a\propto\sqrt x\), constant \(q\): exponent \(1/2\).
+- Constant \(a\), \(q\propto x^{-1}\): exponent \(1\).
+- Constant \(a,q\):
+  \[
+  \eta_*\sim\frac{x}{2a}\log(1/x).
+  \]
+
+The last case shows why a persistent noise floor changes the final-loss optimum even when a drift-only calibration suggests exactly \(x\).
+
+## 15.4 The exact algorithmic answer
+
+The finite-dimensional optimizer itself has an exact augmented-state recursion. Let
+\[
+V_0(w,p)=L(w),
+\]
+and
+\[
+\begin{aligned}
+V_{k+1}(w,p)=\mathbb E_\xi V_k\Bigl(
+&w-\eta\Phi((1+\mu)[F(w)+\sigma\xi/\sqrt x]+\mu^2p),\\
+&\mu p+F(w)+\sigma\xi/\sqrt x
+\Bigr).
+\end{aligned}
+\tag{15.7}
+\]
+Then
+\[
+\boxed{
+J_T(\eta,x)=V_T(W_0,p_{-1}),\qquad
+\eta_*(x)\in\arg\min_{\eta\in\mathcal I}J_T(\eta,x).
+}
+\]
+**Status: proved, exact.**
+
+This includes startup, dependence between momentum and state, and all in-run crossovers. It is generally high dimensional. A fast, universally certified reduction of (15.7) does not follow from the initial singular spectrum alone.
+
+Also, \(T=1/x\) is integer in the actual algorithm. A continuous derivative in \(x\) requires a specified interpolation; the measured per-halving exponents are well-defined finite differences.
+
+---
+
+# 16. Checkable regime decisions over a run
+
+A useful decision procedure needs a declared tolerance, a spectrum, a noise law with orientation information where relevant, and a trajectory enclosure.
+
+## Proposition 24 — A run-wide strong-mean certificate  
+**Status: proved.**
+
+Assume:
+
+- \(\|F(w)-F(v)\|_{\mathrm{op}}\le L_F\|w-v\|_F\);
+- \(\|\Phi(X)\|_F\le K_\Phi\);
+- stationary Gaussian filtered noise and a constant parameter prehistory.
+
+Then
+\[
+\left\|
+\sum_jh_jF(W_{t-j})-HF(W_t)
+\right\|_{\mathrm{op}}
+\le L_F\eta K_\Phi J_h,
+\]
+where
+\[
+J_h=\sum_jjh_j=\frac{\mu^2}{(1-\mu)^2}.
+\tag{16.1}
+\]
+This explicitly bounds the slowly-moving-mean approximation.
+
+For iid entry noise, simultaneously at \(T\) times, with probability at least \(1-\delta\),
+\[
+\|Z_t\|_{\mathrm{op}}
+\le
+\sigma\sqrt{V/x}
+\left(\sqrt N+\sqrt M+\sqrt{2\log(T/\delta)}\right).
+\tag{16.2}
+\]
+No independence across times is required for the union bound.
+
+Therefore a sufficient condition for noise plus mean lag to stay below half the current smallest mean singular value is
+\[
+\begin{aligned}
+\sigma_{\min}(HF(W_0))
+-HL_F\eta K_\Phi(T-1)
+>2\Bigl[
+&\sigma\sqrt{V/x}
+\left(\sqrt N+\sqrt M+\sqrt{2\log(T/\delta)}\right)\\
+&+L_F\eta K_\Phi J_h
+\Bigr].
+\end{aligned}
+\tag{16.3}
+\]
+For polar take \(K_\Phi=\sqrt N\); for NS5 take \(K_\Phi=1.21\sqrt N\).
+
+For a general declared Gaussian covariance, write
+\[
+Z=\sum_a\gamma_a C_a,\qquad
+v=\max\left\{
+\left\|\sum_aC_aC_a^\top\right\|,
+\left\|\sum_aC_a^\top C_a\right\|
+\right\}.
+\]
+Then
+\[
+\boxed{
+\Pr\{\|Z\|_{\mathrm{op}}\ge t\}
+\le(N+M)e^{-t^2/(2v)}.
+}
+\]
+This is Tropp (2012), Theorem 4.1, applied to the self-adjoint dilation: deterministic coefficient matrices and independent standard Gaussian scalars are the required hypotheses. It supplies a checkable replacement for (16.2), including covariance spikes over a floor. [tropp.caltech.edu](https://tropp.caltech.edu/papers/Tro11-User-Friendly-preprint.pdf?utm_source=chatgpt.com)
+
+For the commuting quadratic ODE, a less conservative test is to enclose each \(a_i(u)\) by interval integration of (15.1). If each coefficient remains nonnegative, the modes decrease. If
+\[
+c_i=\frac{a_i(1)}{a_i(0)},
+\]
+the minimum spectral ratio is its initial ratio times \(c_i\). Compare those lower bounds with the strong-regime thresholds required by the chosen error certificate.
+
+A practical classifier should therefore return a **vector of mode regimes**, plus a whole-run error margin. An RMS label alone loses the information needed by polar and NS5.
+
+---
+
+# 17. Null-space noise and loss at \(\eta\propto B/D\)
+
+Assume the strong polar null subspace remains fixed over the considered window. Let
+\[
+d_{\mathrm{null}}=N-r.
+\]
+Its marginal covariance has trace \(d_{\mathrm{null}}\), and its integrated covariance obeys
+\[
+d_{\mathrm{null}}
+\le\operatorname{Tr}\Gamma_{\mathrm{null}}
+\le\frac{H^2}{V}d_{\mathrm{null}}.
+\]
+
+At \(\eta=x\lambda\), \(T=1/x\),
+\[
+\boxed{
+\mathbb E\|\Delta W_{\mathrm{null}}\|_F^2
+=x\lambda^2\operatorname{Tr}\Gamma_{\mathrm{null},T}.
+}
+\tag{17.1}
+\]
+Thus the null displacement is proportional to \(\sqrt x\), at fixed shape and momentum, as anticipated.
+
+For a quadratic loss with Hessian \(H_L\succeq0\), the frozen null contribution is exactly
+\[
+\boxed{
+\frac{x\lambda^2}{2}
+\operatorname{Tr}(H_L\Gamma_{\mathrm{null},T}).
+}
+\tag{17.2}
+\]
+
+This does not change the leading drift-calibration exponent, but it can change the optimum final-loss learning rate.
+
+There is an additional issue in the supplied quadratic: a null displacement creates a nonzero gradient in that direction. Initial rank deficiency therefore does not imply a persistent rank-deficient mean. The subsequent restoring force belongs in the coupled dynamics.
+
+---
+
+# 18. The normalized-sphere analogue
+
+Vectorize the matrix into \(\mathbb R^d\), and define
+\[
+F_S(x)=R_S\,\frac{T(x)}{\|T(x)\|}.
+\]
+
+## Proposition 25 — Smooth normalization theorem  
+**Status: proved.**
+
+Let
+\[
+y=T(m),\quad a=\|y\|>0,\quad u=y/a.
+\]
+Suppose on the relevant neighborhood
+\[
+\|DT\|_{\mathrm{op}}\le L_1,\qquad
+\|D^2T[v,w]\|\le L_2\|v\|\|w\|.
+\]
+Then
+\[
+DF_S(m)[z]=\frac{R_S}{a}(I-uu^\top)DT(m)z.
+\]
+On \(L_1\|z\|\le a/2\),
+\[
+\boxed{
+\|F_S(m+z)-F_S(m)-DF_S(m)[z]\|
+\le
+R_S\left(\frac{L_2}{2a}+\frac{12L_1^2}{a^2}\right)\|z\|^2.
+}
+\tag{18.1}
+\]
+A fixed tangent-space projection preserves this bound.
+
+The proof uses
+\[
+\|D^2(y/\|y\|)[v,w]\|
+\le6\|v\|\|w\|/\|y\|^2
+\]
+and Taylor’s integral remainder.
+
+### Why norm concentration alone does not prove linearization
+
+For \(T=\operatorname{sign}\),
+\[
+\|T(X)\|=\sqrt d
+\]
+exactly, but at zero mean the normalized step remains random with norm \(R_S\).
+
+For independent Gaussian entries and nonzero \(m_i\),
+\[
+\boxed{
+\mathbb E\|F_S(m+Z)-F_S(m)\|^2
+=
+\frac{4R_S^2}{d}
+\sum_i\Pr\{N(0,1)<-|m_i|/s\}.
+}
+\tag{18.2}
+\]
+If every \(|m_i|/s\ge K\), then
+\[
+\Pr\{\text{any sign changes}\}\le\frac d2e^{-K^2/2}.
+\]
+Sign’s strong-mean error is controlled by rare sign changes, not by a nonzero ordinary derivative.
+
+Adam at fixed betas is also not generally a memoryless entrywise map of one filtered matrix: its numerator and denominator have different correlated histories. A correct theorem must include both states or explicitly declare a memoryless approximation.
+
+If tangent updates are retracted onto the sphere, there is an additional second-order radial term:
+\[
+W_{\mathrm{new}}
+=
+W-\eta U-\frac{\eta^2\|U\|^2}{2R_S^2}W+\cdots,
+\qquad U\perp W.
+\]
+That curvature contribution belongs in the sphere-valued diffusion.
+
+---
+
+# 19. What I would encode in the engine
+
+The mathematically supported construction is:
+
+1. **Use the entire declared spectrum and covariance geometry.** Preserve the distinction between RMS dominance, spike detectability, strong perturbative dominance, and the NS small-singular-value regime.
+2. **For N0 polar, use (4.1)–(4.2) throughout crossover.** For fixed-rank square spikes, use the closed form in §5.
+3. **For NS5, evaluate the actual polynomial response.** Use (6.1), include normalization error, and permit decreasing response branches.
+4. **Store marginal and integrated covariance separately.** Use the Hermite lag law or its certified bounds; multiplying everything by \(H^2/V\) is generally wrong.
+5. **Use explicit error certificates to select approximations.** Strong-mean Taylor expansions and the flat-mean bound are useful finite-dimensional options. A failed certificate should remain a failed certificate.
+6. **Distinguish drift calibration from final-loss optimization.** Equation (14.4) answers the first question. Equations (15.1)–(15.4), or the exact recursion (15.7), address the second.
+7. **Check the regime along the run.** Startup, mean lag, relaxation, and newly created singular directions all matter.
+
+The unresolved part is specific: **an efficient, uniformly informative finite-size certificate for the full response and two-time fluctuation throughout crossover, especially at \(32\times32\), under the general N1–N3 classes.** The assumptions as written do not permit a universal version of that claim. Under N0, the response construction and explicit certificates above are valid, but the general crossover certificates are too conservative to promise 5% merely from the matrix shape.
