@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — Predictions carry each tensor's position covariance: structured covariances are exact
+
+`predict` maps a `PositionCov` (`position_cov`): E[x_t x_u] over the positions in exchangeable groups (one for inputs and
+unmasked attention, one per block for block masks, one per position after causal or windowed rows, a rope or a short
+convolution). Attention transports it by the row law (K'_tt = E p_tᵀKp_t, K'_tu = E p_tᵀ K E p_u), norms divide each
+position by its own power, activations map each pair by Mehler's series at its own powers (certified tail, else the
+direct quadrature, else refused). In the 2-layer modern transformer (T = 64) layer 1's attention RMS is now 0.4163
+against 0.4174 measured (0.387 with one ρ) and unit scaling's `attn` is unit within its 12 % bound. The first-step
+path's forward uses read the same covariance; `attend_overlap` reads the covariance ratio. Cost: COST.
+
 ## 2026-11-17 — attend_out reads the covariance ratio; a scalar position correlation is the next error
 
 The unequal-power reading (below) was `attend_out`'s correlation: the live rows' mean cosine, exact only when every
