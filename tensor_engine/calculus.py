@@ -683,6 +683,15 @@ class Transform:
         directions each (`LAG_LIFT`), a numpy array; None: not derived."""
         return None
 
+    def lag_polynomial(self):
+        """Squared-map coefficients and geometric filter (a,c,mu), or None without a declared response."""
+        return None
+
+    def lag_squared_lipschitz(self, upper):
+        """Derivative bound for the declared squared lag map."""
+        coefficients = self.lag_polynomial()[0]
+        return sum(j * abs(c) * upper ** (j - 1) for j, c in enumerate(coefficients) if j and c)
+
     def _read_rank(self, geometry: ParamGeometry):
         """Its rank with "auto" read off ``geometry`` (`rank_reading`)."""
         reading = self.rank_reading(geometry)
@@ -1913,39 +1922,39 @@ def _cap_below_fans(cap: BaseCount, fans, axis: str) -> tuple[float, BaseCount] 
 
 @functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
 def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
-    """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
-    per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
-    None where the response is not derived."""
-    stationary = lag_count(transform, uses)
-    if stationary is None:
+    """Partial-count envelope, enclosing the unvisited tail with a polynomial derivative bound (relative 1e-9)."""
+    from .lag_series import polynomial_value
+
+    declaration = transform.lag_polynomial()
+    if declaration is None:
         return None
-    first, low, high, t = transform.lag_response(1, uses)[0] ** 2, 1.0, stationary, 1
+    coefficients, a, c, mu = declaration
+    a, c, mu = map(Fraction, (a, c, mu))
+    stationary = lag_count(transform, uses)
+    if coefficients is None:
+        return Fraction(1), stationary
+    r = Fraction(uses)
+    energy = a * a + c * c * mu * mu / (1 - mu * mu)
+    derivative = transform.lag_squared_lipschitz(1 / r)
+    first = abs(polynomial_value(coefficients, 1 / r))
+    low, high, t = Fraction(1), max(Fraction(1), stationary), 1
     while True:
-        partial = float(np.sum(transform.lag_response(t, uses) ** 2) / first)
+        partial = float(np.sum(transform.lag_response(t, uses) ** 2) / transform.lag_response(1, uses)[0] ** 2)
         low, high = min(low, partial), max(high, partial)
-        if abs(partial - stationary) <= 1e-9 * stationary:
-            return low, high
+        tail_energy = c * c * mu ** (2 * t) / (1 - mu * mu)
+        bound = 2 * derivative * tail_energy / (r * energy * first)
+        if bound <= Fraction(1, 10 ** 9) * Fraction(stationary):
+            return float(min(low, stationary - bound)), float(max(high, stationary + bound))
         t += 1
 
 
-@functools.lru_cache(maxsize=1 << 14)       # as `lag_bounds`, which reads it at each R
-def lag_count(transform: Transform, uses: float) -> float | None:
-    """The stationary L = sum_k a_k^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at ``uses`` directions
-    per lag (refused where it is not summable); None where the response is not derived."""
-    first = transform.lag_response(1, uses)
-    if first is None:
-        return None
+@functools.lru_cache(maxsize=1 << 14)
+def lag_count(transform: Transform, uses: float) -> Fraction | float | None:
+    """Exact stationary count from finite geometric series; summability is decided algebraically."""
+    from .lag_series import polynomial_lag_count
 
-    def at(t):
-        return float(np.sum(transform.lag_response(t, uses) ** 2) / first[0] ** 2)
-    t, count = 64, at(64)
-    while t < 1 << 20:
-        t *= 2
-        longer = at(t)
-        if abs(longer - count) <= 1e-9 * longer:
-            return longer
-        count = longer
-    raise DerivationError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
+    declaration = transform.lag_polynomial()
+    return None if declaration is None else polynomial_lag_count(*declaration, uses)
 
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
@@ -2018,12 +2027,16 @@ class Momentum(Choice):
 
     def filter(self, mu: float) -> Filter:
         """The step's linear filter on the gradient sequence."""
+        return Filter.geometric(*self.geometric(mu))
+
+    def geometric(self, mu):
+        """Exact leading tap, tail coefficient and ratio, preserving rational inputs."""
         if self is Momentum.NESTEROV:
-            return Filter.geometric(1 + mu, mu, mu)
+            return 1 + mu, mu, mu
         if self is Momentum.NESTEROV_EMA:
             # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
-            return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
-        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
+            return 1 - mu * mu, mu * (1 - mu), mu
+        return (1 - mu, 1 - mu, mu) if self is Momentum.EMA else (1, 1, mu)
 
     def step(self, g, state: dict, mu: float):
         """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
@@ -2248,6 +2261,18 @@ class Orthogonal(Transform):
             return None
         h = self.form.filter(self.momentum)(np.arange(t))
         return self.orthogonaliser.rules.singular_value_map(h / (np.linalg.norm(h) * math.sqrt(uses)))
+
+    def lag_polynomial(self):
+        if self.memory_class is not MemoryClass.FIXED:
+            return None
+        coefficients = self.orthogonaliser.rules.squared_coefficients
+        if coefficients is None and not self.orthogonaliser.rules.nonzero_indicator:
+            return None
+        a, c, _ = self.form.geometric(Fraction(self.momentum))
+        return (None if coefficients is None else coefficients(), a, c, self.momentum)
+
+    def lag_squared_lipschitz(self, upper):
+        return self.orthogonaliser.rules.squared_lipschitz(upper)
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL

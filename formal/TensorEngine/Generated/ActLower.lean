@@ -158,7 +158,8 @@ def act_sin_lower_scaling : Prop :=
       ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (1 : ℝ) * (N ^ ξ) ^ 2
 
 /-- SiLU and exact GELU as executed (`Ops.silu` = x sigma(x), `Ops.gelu` = x Phi(x)) under a centred Gaussian z ~ N(0, v), every v >= 0: E|silu(z)| = E|gelu(z)| = E|z| / 2, exactly. Both are x s(x) with 0 <= s <= 1 and s(-x) = 1 - s(x), so |act(z)| + |act(-z)| = |z| (s(z) + s(-z)) = |z|, and the law is symmetric. With E|z| = sqrt(2 v / pi) (the Gaussian absolute moment, proved as `Updates.integral_abs_gaussianReal`, formal/TensorEngine/Proofs/Updates.lean, v > 0) the mean |.| is sqrt(v / (2 pi)), monotone in v. No exponent reading.
-    Used by: coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)). -/
+    Used by: coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)).
+    Read by (generated): constants.act_abs. -/
 def act_abs_mean_identity : Prop :=
   ∀ (v : NNReal),
     ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2 ∧

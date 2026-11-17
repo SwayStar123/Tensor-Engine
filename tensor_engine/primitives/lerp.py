@@ -160,9 +160,8 @@ class Lerp(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        import numpy as np
-
-        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient, sum_kurtosis
+        from ..step_constants import (GradientLaw, Stat, StepRule, dense_columns, folded_mean, mix_uses,
+                                      population_gradient, sum_kurtosis)
         from ..use_kernels import mean_offdiagonal
         from .base import weight_std
         a, b = xs
@@ -174,12 +173,16 @@ class Lerp(Primitive):
         uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
         # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
         # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
-        from ..gaussian_quadrature import normal_nodes
+        from ..scalar_integrals import gaussian_root
 
-        nodes, weights = normal_nodes(48)
-        m_w = (1 - s * nodes) ** 2 * ma + (s * nodes) ** 2 * mb
-        abs_mean = math.sqrt(2 / math.pi) * float((weights * np.sqrt(m_w)).sum())
-        kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
+        energy = ma + s * s * (ma + mb)
+        second_energy = ma * ma + s * s * (6 * ma * ma + 2 * ma * mb) + 3 * s ** 4 * (ma + mb) ** 2
+        if ma + mb == 0:
+            root = 0.0
+        else:
+            root = gaussian_root([[s * s * (ma + mb)]], [ma / math.sqrt(ma + mb)], offset=ma * mb / (ma + mb))
+        abs_mean = math.sqrt(2 / math.pi) * root
+        kurt = 3 * second_energy / energy ** 2 if energy else 3.0
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
         diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
                     diff_uses.across_mean if diff_uses else 0.0, diff_uses, positions=a.positions)
@@ -197,14 +200,13 @@ class Lerp(Primitive):
                                corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
                                mean_sd=spread)
 
-        def through(g, factor):
-            """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with
-            the second moment E f^2, E|f g| = E|f| E|g| and the kurtosis kurt_g E f^4 / (E f^2)^2."""
-            f = factor(s * nodes)
-            m2 = float((weights * f ** 2).sum())
-            return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * float((weights * np.abs(f)).sum()),
-                           kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2)
-        return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
+        def through(g, mean):
+            """Independent Gaussian multiplier: folded absolute moment and Wick's second and fourth moments."""
+            m2 = mean * mean + s * s
+            m4 = mean ** 4 + 6 * mean * mean * s * s + 3 * s ** 4
+            return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * folded_mean(mean, s),
+                           kurt=g.kurt * m4 / m2 ** 2 if m2 else 3.0)
+        return StepRule(lambda g: (through(g, 1.0), through(g, 0.0)), gradient=gradient,
                         abs_mean=abs_mean, kurt=kurt, uses=uses)
 
     def limit(self, op, model, xs, layer, name):

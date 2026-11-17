@@ -30,6 +30,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
   E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
+* ``abs_mean_claim``: the symmetric-law absolute-moment identity; ``linear_halves``: the two half-line slopes.
+  ``exponential_rate`` declares exp(a x), whose Gaussian moments follow from the moment-generating function.
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
@@ -259,6 +261,9 @@ class Activation:
     zero_at_zero: bool = True
     derivative_at_zero: float = 1.0
     second_moment_claim: str | None = None
+    abs_mean_claim: str | None = None      # E|phi(Z)| = E|Z|/2 under a symmetric law
+    linear_halves: tuple[float, float] | None = None  # slopes on the negative and positive half-lines
+    exponential_rate: float | None = None  # the executed function is exp(rate * x)
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
@@ -336,6 +341,7 @@ def _leaky_relu(slope: float) -> Activation:
                       functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
                       forward_claim="ACT_LEAKY_RELU_FORWARD",
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
+                      linear_halves=(slope, 1.0),
                       magnitude=(0.0, 1.0, None),
                       parameter=Parameter("negative_slope", 0.01, 0.0, 1.0, "s", ((0.0, "relu"), (1.0, "identity")),
                                           _leaky_relu))
@@ -388,13 +394,14 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
-                           magnitude=(0.0, 1.0, None)),
+                           magnitude=(0.0, 1.0, None), linear_halves=(1.0, 1.0)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
+                       linear_halves=(0.0, 1.0),
                        gaussian_mean_nonzero=True,
                        lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
@@ -422,7 +429,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, abs_mean_claim="ACT_ABS_MEAN",
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
@@ -437,7 +444,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                             magnitude=(0.0, 1.0, None)),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, abs_mean_claim="ACT_ABS_MEAN",
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
@@ -454,13 +461,14 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
                       methods=("abs", "absolute"),
                       one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD",
-                      derivative_at_zero=0.0,
+                      derivative_at_zero=0.0, linear_halves=(-1.0, 1.0),
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
     # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
     "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
+                      exponential_rate=1.0,
                       strictly_monotone=True, one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD",
                       zero_at_zero=False,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",

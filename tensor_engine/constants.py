@@ -8,11 +8,11 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.integrate import quad
+from scipy.integrate import quad, quad_vec
 
 from . import claims
 from .activations import ACTIVATIONS as REGISTRY
-from .activations import function, numpy_functions
+from .activations import function, numpy_functions, resolve
 from .errors import DerivationError
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
@@ -40,6 +40,22 @@ def _gaussian(fn: str):
 def _numpy(fn: str):
     """The numpy function of ``fn`` (`activations.function`)."""
     return function(ACTIVATIONS, fn, lambda activation: activation.numpy)
+
+
+def _derivative(fn: str):
+    """Autograd of the executable definition, including its choices at kinks."""
+    import torch
+
+    execute = resolve(_gaussian(fn).torch)
+
+    def derivative(x):
+        with torch.enable_grad():
+            z = torch.tensor(np.asarray(x), dtype=torch.float64, requires_grad=True)
+            y = execute(z)
+            (dy,) = torch.autograd.grad(y.sum(), z)
+        return dy.detach().numpy()
+
+    return derivative
 
 
 def _panel_edges(feature: float, breaks) -> np.ndarray:
@@ -111,20 +127,22 @@ def gaussian_mean_vector(f, covariance) -> float:
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
-    """RMS of fn(x) for x ~ N(0, input_rms^2). Exact for an activation that declares its second moment
-    (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
-    composite Gauss-Legendre quadrature at the activation's own length scale (O(1) in x, so 1 / input_rms in z):
-    accurate at every input scale (`gaussian_mean`)."""
-    claim = _gaussian(fn).second_moment_claim
+    """Declared exact Gaussian moments precede scale-aware one-dimensional quadrature."""
+    declared = _gaussian(fn)
+    if declared.exponential_rate is not None:
+        return math.exp((declared.exponential_rate * input_rms) ** 2)
+    claim = declared.second_moment_claim
     if claim is not None:
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
-    """E[fn(x)^p] for x ~ N(0, input_rms^2) by composite Gauss-Legendre quadrature at the activation's own length scale
-    (`gaussian_mean`); exactly fn(0)^p at input RMS 0."""
+    """Gaussian moments from declared exponential structure or scale-aware quadrature; degenerate inputs are exact."""
     r = abs(input_rms)
+    rate = _gaussian(fn).exponential_rate
+    if rate is not None:
+        return math.exp((p * rate * r) ** 2 / 2)
     f = _numpy(fn)
     if r == 0:
         return float(f(np.array(0.0))) ** p
@@ -134,7 +152,14 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
-    (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
+    (RMS input_rms) have correlation rho, from declared kernels or one-dimensional Mehler coefficients."""
+    declared = _gaussian(fn)
+    if declared.exponential_rate is not None:
+        if not -1 <= rho <= 1:
+            raise ValueError(f"rho must be in [-1, 1], got {rho}")
+        return math.exp((declared.exponential_rate * input_rms) ** 2 * (rho - 1))
+    if declared.linear_halves is not None and input_rms != 0:
+        return _halves_corr(declared.linear_halves, rho)
     return _remembered("act_corr", fn, input_rms, rho, lambda: scalar_moments(
         fn, _numpy(fn), input_rms, rho, _gaussian(fn).breakpoints, act_rms(fn, input_rms) ** 2)[1])
 
@@ -146,13 +171,26 @@ _CORRELATIONS: dict = {}
 
 
 def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
-    kept = (_numpy(fn), _GL_NODES, _GL_WEIGHTS, quad)
+    kept = (_numpy(fn), _gaussian(fn).torch, _GL_NODES, _GL_WEIGHTS, quad, quad_vec)
     declared = _gaussian(fn)
     key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
            _INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
         _CORRELATIONS[key] = compute(), kept
     return _CORRELATIONS[key][0]
+
+
+def _halves_corr(slopes, rho: float, derivative: bool = False) -> float:
+    """Arccosine kernel of a x + b |x|, or the arcsine kernel of a + b sign(x)."""
+    if not -1 <= rho <= 1:
+        raise ValueError(f"rho must be in [-1, 1], got {rho}")
+    negative, positive = slopes
+    a, b = (positive + negative) / 2, (positive - negative) / 2
+    if derivative:
+        cross = a * a + b * b * 2 * math.asin(rho) / math.pi
+    else:
+        cross = a * a * rho + b * b * 2 * (math.sqrt(1 - rho * rho) + rho * math.asin(rho)) / math.pi
+    return cross / (a * a + b * b)
 
 
 def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = (),
@@ -171,15 +209,14 @@ def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[fl
         ms = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, breaks=tuple(x / r for x in points))
     if ms == 0:
         raise DerivationError(f"{label}: the correlation is undefined: second moment zero")
-    return math.sqrt(ms), _act_corr_value(label, f, r, rho, points, ms)
+    return math.sqrt(ms), _act_corr_value(f, r, rho, points, ms)
 
 
-def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ...], norm: float,
-                    operation: str = "act_corr") -> float:
-    """Correlation of ``g(r Z)`` using feature-scaled panels split at its kinks ``points`` (in g's input)."""
+def _act_corr_value(g, r: float, rho: float, points: tuple[float, ...], norm: float) -> float:
+    """Endpoints use reflection; interior correlations use Mehler's expansion."""
     breaks = tuple(x / r for x in points)
-    mean = gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
     if rho == 0:
+        mean = gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
         return mean ** 2 / norm
     if rho == 1:
         return 1.0
@@ -187,77 +224,57 @@ def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ..
         cross = gaussian_mean(lambda z: g(r * z) * g(-r * z), feature=1.0 / r, breaks=breaks)
         return cross / norm
 
-    edges = _panel_edges(1.0 / r, breaks)
-    node_count = (len(edges) - 1) * GL_ORDER
-    conditional = math.sqrt(1.0 - rho * rho)
-    if node_count > 20_000:
-        return _scaled_corr(operation, label, points, g, r, rho, conditional, math.sqrt(norm))
-
-    nodes, weights = _panel_nodes(edges)
-    cross = 0.0
-    tile = 1024
-    for first in range(0, len(nodes), tile):
-        z1 = nodes[first:first + tile, None]
-        w1 = weights[first:first + tile, None]
-        for second in range(0, len(nodes), tile):
-            z2 = nodes[None, second:second + tile]
-            values = g(r * z1) * g(r * (rho * z1 + conditional * z2))
-            cross += float(np.sum(w1 * weights[None, second:second + tile] * values))
-    return cross / norm
+    return _hermite_corr(g, r, rho, points, norm)
 
 
-def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, conditional: float,
-                 rms: float) -> float:
-    """Integrate in activation coordinates, where every activation feature has O(1) width."""
-    bound = r * TAIL
-    landmarks = {0.0}
-    for point in points:
-        landmarks.update((point - PANEL, point, point + PANEL))
-    # Smooth activations also have their transition at the origin. These boundaries prevent an adaptive rule on a
-    # domain of width O(r) from sampling only its saturated tails.
-    for width in (PANEL, 2 * PANEL, 4 * PANEL, 8 * PANEL, 16 * PANEL, 32 * PANEL):
-        landmarks.update((-width, width))
-    edges = [-bound, *sorted(point for point in landmarks if -bound < point < bound), bound]
-    scale = 1.0 / (2.0 * math.pi * r * r * conditional * rms * rms)
-    variance = 2.0 * r * r * conditional * conditional
-    value = 0.0
-    error = 0.0
+def _hermite_corr(g, r: float, rho: float, points, norm: float) -> float:
+    """Mehler series; Parseval bounds its tail by |rho|**N times the unresolved energy.
 
-    for x0, x1 in zip(edges, edges[1:]):
-        def outer(x: float) -> float:
-            inner = 0.0
-            conditional_width = r * conditional
-            y_edges = sorted(set(edges) | {
-                rho * x + multiple * conditional_width
-                for multiple in (-8.0, -4.0, -2.0, -1.0, 0.0, 1.0, 2.0, 4.0, 8.0)
-                if -bound < rho * x + multiple * conditional_width < bound
-            })
-            for y0, y1 in zip(y_edges, y_edges[1:]):
-                part, _ = quad(
-                    lambda y: float(f(y)) * math.exp(-(x * x - 2.0 * rho * x * y + y * y) / variance),
-                    y0,
-                    y1,
-                    epsabs=1e-9,
-                    epsrel=1e-8,
-                    limit=200,
-                )
-                inner += part
-            return float(f(x)) * inner * scale
+    Coefficient errors use SciPy's estimates and are propagated separately from the analytic tail bound.
+    """
+    tolerance = 2e-14
+    quadrature_tolerance = 1e-11
+    count = 16
+    edges = sorted({-math.inf, math.inf, 0.0, *[p / r for p in points],
+                    *[v / r for v in (-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32)],
+                    -8.0, -4.0, -2.0, -1.0, 1.0, 2.0, 4.0, 8.0})
+    while True:
+        def integrand(z):
+            basis = np.empty(count + 1)
+            basis[0] = math.exp(-z * z / 2) * _INV_SQRT_2PI
+            if basis[0] == 0:
+                return np.zeros(count + 1)
+            if count > 1:
+                basis[1] = z * basis[0]
+            for n in range(1, count - 1):
+                basis[n + 1] = (z * basis[n] - math.sqrt(n) * basis[n - 1]) / math.sqrt(n + 1)
+            value = float(g(r * z)) / math.sqrt(norm)
+            basis[-1] = basis[0] * value * value
+            basis[:-1] *= value
+            return basis
 
-        part, part_error = quad(outer, x0, x1, epsabs=1e-10, epsrel=1e-8, limit=200)
-        value += part
-        error += part_error
-
-    if not math.isfinite(value) or error > 1e-6:
-        raise RuntimeError(
-            f"{operation} quadrature failed for {label}, input_rms={r}, rho={rho}: "
-            f"value={value:.3g}, estimated absolute error={error:.3g}"
-        )
-    return value
+        integrated = np.zeros(count + 1)
+        error = 0.0
+        for low, high in zip(edges, edges[1:]):
+            part, estimate = quad_vec(integrand, low, high, epsabs=2e-16, epsrel=2e-15, norm="2", limit=10000)
+            integrated += part
+            error += estimate
+        coefficients, normalization = integrated[:-1], integrated[-1]
+        energy = float(coefficients @ coefficients)
+        if not math.isfinite(energy) or not math.isfinite(error) or normalization <= error:
+            raise DerivationError("Mehler coefficient quadrature produced a nonfinite value")
+        energy_error = error * (2 * math.sqrt(energy) + error)
+        coefficient_error = (energy_error + energy * error / normalization) / (normalization - error)
+        tail = abs(rho) ** count * max(0.0, normalization - energy + energy_error + error) / (normalization - error)
+        if coefficient_error > quadrature_tolerance:
+            raise DerivationError(f"Mehler coefficient quadrature error {coefficient_error:g} exceeds {quadrature_tolerance:g}")
+        if tail <= tolerance:
+            return float(coefficients ** 2 @ np.power(rho, np.arange(count))) / normalization
+        count *= 2
 
 
 def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
-    """Correlation of an activation's central-difference derivative."""
+    """Correlation of an activation's executable derivative."""
     return _remembered("act_corr_map derivative", fn, input_rms, rho,
                        lambda: _derivative_corr(fn, input_rms, rho))
 
@@ -265,28 +282,29 @@ def _act_corr_derivative(fn: str, input_rms: float, rho: float) -> float:
 def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
     if not -1.0 <= rho <= 1.0:
         raise ValueError(f"act_corr_map rho must be in [-1, 1], got {rho}")
-    f = _numpy(fn)
+    declared = _gaussian(fn)
+    if declared.exponential_rate is not None:
+        if declared.exponential_rate == 0:
+            raise DerivationError("the derivative of a constant exponential is zero")
+        return act_corr(fn, input_rms, rho)
     r = abs(input_rms)
-    h = 1e-5
-
-    def g(x):
-        return (f(x + h) - f(x - h)) / (2 * h)
-
     if r == 0:
         value = _gaussian(fn).derivative_at_zero
         if value == 0:
             raise DerivationError(f"act_corr_map is undefined for {fn} at zero input RMS")
         return 1.0
-    points = tuple(point + offset for point in _gaussian(fn).breakpoints for offset in (-h, 0.0, h))
-    norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=tuple(point / r for point in points))
+    if declared.linear_halves is not None:
+        return _halves_corr(declared.linear_halves, rho, derivative=True)
+    g = _derivative(fn)
+    points = declared.breakpoints
+    norm = act_derivative_rms(fn, r) ** 2
     if norm == 0:
         raise DerivationError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
-    return _act_corr_value(fn, g, r, rho, points, norm, "act_corr_map derivative")
+    return _act_corr_value(g, r, rho, points, norm)
 
 
 def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
-    """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its backward
-    factor fn'(x)) from its inputs', by feature-scaled quadrature (Mehler's formula; h(1) = 1)."""
+    """Forward or executable-backward correlations from declared kernels or Mehler coefficients."""
     correlate = _act_corr_derivative if derivative else act_corr
     cache = {}
 
@@ -307,10 +325,14 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
 # ----- first-step coefficients (`step_constants`): the Gaussian expectations a backward pass and a step read -----------------
 
 def act_abs(fn: str, input_rms: float = 1.0) -> float:
-    """E|fn(x)| for x ~ N(0, input_rms^2): the mean absolute value of an activation's output, which a sign step's gain on
-    the next layer's weights reads (`step_constants`). Composite Gauss-Legendre as `act_rms`; silu and gelu equal
-    E|x| / 2 = sqrt(ms / (2 pi)) exactly (claim `act_abs_mean`)."""
+    """Gaussian absolute moments from declared identities, otherwise one-dimensional quadrature."""
     r = abs(input_rms)
+    rate = _gaussian(fn).exponential_rate
+    if rate is not None:
+        return math.exp((rate * r) ** 2 / 2)
+    claim = _gaussian(fn).abs_mean_claim
+    if claim is not None:
+        return r * math.sqrt(2 / math.pi) / float(getattr(claims, claim).value("absolute_mean_divisor"))
     if r == 0:
         return abs(float(_numpy(fn)(np.array(0.0))))
     f = _numpy(fn)
@@ -318,18 +340,47 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
     return gaussian_mean(lambda z: np.abs(f(r * z)), feature=1.0 / r, breaks=breaks)
 
 
-def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
-    """sqrt(E fn'(x)^2) for x ~ N(0, input_rms^2): the factor by which an activation's backward map (multiplication by
-    fn'(x), independent of the incoming gradient) scales the RMS of a gradient. The derivative is the central difference of
-    the executed function with step 1e-5 (error O(1e-10) relative), integrated as `act_rms`; relu's is exactly
-    sqrt(1/2) (the Gaussian is symmetric)."""
+def _derivative_moment(fn: str, input_rms: float, power: int, absolute: bool = False):
+    declared = _gaussian(fn)
     r = abs(input_rms)
+    rate = declared.exponential_rate
+    if rate is not None:
+        factor = abs(rate) if absolute else rate
+        return factor ** power * math.exp((power * rate * r) ** 2 / 2)
     if r == 0:
-        return abs(_gaussian(fn).derivative_at_zero)
-    f, h = _numpy(fn), 1e-5
-    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
-    return math.sqrt(gaussian_mean(lambda z: ((f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2,
-                                   feature=1.0 / r, breaks=breaks))
+        value = declared.derivative_at_zero
+        return abs(value) ** power if absolute else value ** power
+    if declared.linear_halves is not None:
+        return sum(abs(slope) ** power if absolute else slope ** power for slope in declared.linear_halves) / 2
+    derivative = _derivative(fn)
+    edges = sorted({-math.inf, math.inf, -8.0, -4.0, -2.0, -1.0, 0.0, 1.0, 2.0, 4.0, 8.0,
+                    *[p / r for p in declared.breakpoints],
+                    *[v / r for v in (-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32)]})
+
+    def integrand(z):
+        if math.exp(-z * z / 2) == 0:
+            return 0.0
+        value = float(derivative(r * z))
+        value = abs(value) if absolute else value
+        if value == 0:
+            return 0.0
+        magnitude = math.exp(power * math.log(abs(value)) - z * z / 2) * _INV_SQRT_2PI
+        return -magnitude if value < 0 and power % 2 else magnitude
+
+    parts = [quad(integrand, low, high, epsabs=1e-14, epsrel=1e-13, limit=500)
+             for low, high in zip(edges, edges[1:])]
+    value, estimate = math.fsum(v for v, _ in parts), math.fsum(e for _, e in parts)
+    if estimate > 1e-11 * max(1, abs(value)):
+        raise DerivationError(f"{fn}: derivative moment quadrature error estimate {estimate:g}")
+    return value
+
+
+def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
+    """Exact backward factors: declared Gaussian moments or quadrature between their kinks."""
+    rate = _gaussian(fn).exponential_rate
+    if rate is not None:
+        return abs(rate) * math.exp((rate * input_rms) ** 2)
+    return math.sqrt(_derivative_moment(fn, input_rms, 2))
 
 
 def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
@@ -351,13 +402,7 @@ def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     """E|fn'(x)| for x ~ N(0, input_rms^2) (the mean absolute value of an activation's backward factor, as
     `act_derivative_rms`): the mean |.| of a gradient passed through it is its mean |.| times this (independent factors)."""
-    r = abs(input_rms)
-    if r == 0:
-        return abs(_gaussian(fn).derivative_at_zero)
-    f, h = _numpy(fn), 1e-5
-    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
-    return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)),
-                         feature=1.0 / r, breaks=breaks)
+    return _derivative_moment(fn, input_rms, 1, absolute=True)
 
 
 def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
@@ -373,11 +418,10 @@ def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
 def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     """E fn'(x)^4 / (E fn'(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis factor a gradient picks up passing back through
     an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2)."""
-    r = abs(input_rms)
-    f, h = _numpy(fn), 1e-5
-    if r == 0:
+    if input_rms == 0:
         return 1.0
-    d = lambda z: (f(r * z + h) - f(r * z - h)) / (2 * h)  # noqa: E731
-    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
-    m2 = gaussian_mean(lambda z: d(z) ** 2, feature=1.0 / r, breaks=breaks)
-    return gaussian_mean(lambda z: d(z) ** 4, feature=1.0 / r, breaks=breaks) / m2 ** 2 if m2 > 0 else 1.0
+    rate = _gaussian(fn).exponential_rate
+    if rate is not None:
+        return math.exp(4 * (rate * input_rms) ** 2)
+    m2 = _derivative_moment(fn, input_rms, 2)
+    return _derivative_moment(fn, input_rms, 4) / m2 ** 2 if m2 > 0 else 1.0

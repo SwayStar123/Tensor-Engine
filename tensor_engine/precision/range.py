@@ -14,13 +14,11 @@ from enum import Enum
 from fractions import Fraction
 from statistics import NormalDist
 
-from scipy.integrate import quad
-
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, is_mono
-from ..formats import BlockScaled, Format, floor_log2
+from ..formats import BlockScaled, Format
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
@@ -438,40 +436,27 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
 # ----- block scaling (MX) ----------------------------------------------------------------------
 
 def block_fractions(fmt: BlockScaled, rms: float) -> Fractions:
-    """Predicted fractions of a block-scaled tensor's entries that clamp at the element max (overflow), become
-    subnormal or flush, by quadrature over the block amax under the entry law, for the conversion recipe of
-    `BlockScaled` (round-to-nearest-even, clamping). Refuses an RMS whose bulk needs a shared exponent outside E8M0's
-    range, where that recipe is not specified (`docs/papers/mx.md`)."""
+    """Gaussian block rates from binade CDF differences; omitted E8M0 tails total at most 2e-15."""
+    if not rms > 0:
+        raise ValueError("block RMS must be positive")
     k, e = fmt.block, fmt.element
-    lo, hi = floor_log2(Fraction(rms / 64)), floor_log2(Fraction(rms * 16)) + 1
-    if lo - e.emax < fmt.scale_min_exponent or hi - e.emax > fmt.scale_max_exponent:
-        raise DerivationError(f"rms {rms:g}: the block amax needs shared exponents outside "
-                              f"[{fmt.scale_min_exponent}, {fmt.scale_max_exponent}]")
+    low = fmt.scale_min_exponent + e.emax
+    high = fmt.scale_max_exponent + e.emax + 1
 
-    def cdf(t: float) -> float:
-        return within(t / rms)
+    def cdf(t):
+        return math.erf(t / rms / math.sqrt(2))
 
-    def density(m: float) -> float:
-        return math.sqrt(2 / math.pi) / rms * math.exp(-0.5 * (m / rms) ** 2)
-
-    def scale(m: float) -> float:
-        return 2.0 ** (floor_log2(Fraction(m)) - e.emax)
-
-    def integrate(f) -> float:
-        # over the amax bulk [rms / 64, 16 rms] (outside: probability below 1e-50), split at the powers of two
-        edges = [0.0] + [2.0 ** j for j in range(lo, hi + 1)]
-        return sum(quad(f, a, b, limit=200)[0] for a, b in zip(edges, edges[1:]))
-
-    # the amax m has density k F(m)^(k-1) f(m); given it, the other k-1 entries are i.i.d. with cdf F / F(m) on [0, m],
-    # so a fraction (k-1)/k of entries is non-maximal and lands in (a, b) with probability (F(b) - F(a)) / F(m)
-    def others(band):
-        return (k - 1) * integrate(lambda m: cdf(m) ** (k - 2) * density(m) * band(m))
-
-    def clamps(m):
-        return m >= scale(m) * float(e.overflow)
-
-    maximal = integrate(lambda m: cdf(m) ** (k - 1) * density(m) * clamps(m))
-    overflow = maximal + others(lambda m: max(cdf(m) - cdf(scale(m) * float(e.overflow)), 0.0))
-    subnormal = others(lambda m: cdf(min(scale(m) * float(e.normal), m)))
-    flush = others(lambda m: cdf(min(scale(m) * float(e.flush), m)))
-    return Fractions(overflow, subnormal, flush)
+    missing = cdf(2.0 ** low) ** k + k * math.erfc(2.0 ** high / rms / math.sqrt(2))
+    if missing > 2e-15:
+        raise DerivationError(f"rms {rms:g}: shared exponents outside E8M0 have probability bound {missing:g} exceeding 2e-15")
+    overflow, subnormal, flush = [], [], []
+    for exponent in range(low, high):
+        left, right = cdf(2.0 ** exponent), cdf(2.0 ** (exponent + 1))
+        scale = 2.0 ** (exponent - e.emax)
+        threshold = cdf(scale * float(e.overflow))
+        overflow.append(max(right - threshold, 0) * right ** (k - 1)
+                        - max(left - threshold, 0) * left ** (k - 1))
+        for boundary, terms in ((e.normal, subnormal), (e.flush, flush)):
+            threshold = cdf(scale * float(boundary))
+            terms.append(min(right, threshold) * right ** (k - 1) - min(left, threshold) * left ** (k - 1))
+    return Fractions(math.fsum(overflow), math.fsum(subnormal), math.fsum(flush))

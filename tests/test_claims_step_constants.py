@@ -189,19 +189,17 @@ def test_the_norm_mean():
         assert float(z.norm(dim=1).mean()) == pytest.approx(sc.chi_mean(K), rel=0.003)
 
 
-def test_the_gamma_matched_root_mean():
-    """E sqrt(sum of K i.i.d. energies) for a heavy-tailed entry (a gelu output, kurtosis 7), within 1% of Monte Carlo; the
-    Gaussian case is the chi mean."""
-    from tensor_engine import constants
-    r = 1.0
-    ms = constants.act_rms("gelu", r) ** 2
-    kurt = constants.act_kurtosis("gelu", r)
-    g = torch.Generator().manual_seed(4)
-    z = torch.randn(400_000, 8, generator=g, dtype=D)
-    x = torch.as_tensor(constants.ACTIVATIONS["gelu"](z.numpy()))
-    assert float(x.pow(2).sum(1).sqrt().mean()) == pytest.approx(sc.gamma_root(8, math.sqrt(ms), kurt), rel=0.01)
-    assert sc.gamma_root(8, 1.0, 3.0) == pytest.approx(sc.chi_mean(8), rel=1e-12)
-    assert sc.gamma_root_var(7, 0.0) == pytest.approx(math.sqrt(7), rel=1e-12)
+def test_the_gaussian_quadratic_root_mean():
+    """The Gaussian norm mean is the chi identity, independently evaluated at high precision."""
+    import mpmath as mp
+    from tensor_engine.scalar_integrals import gaussian_root
+
+    with mp.workdps(60):
+        for k in (1, 2, 8):
+            reference = mp.sqrt(2) * mp.gamma(mp.mpf(k + 1) / 2) / mp.gamma(mp.mpf(k) / 2)
+            actual = gaussian_root(np.eye(k))
+            assert actual == pytest.approx(float(reference), rel=3e-12)
+            assert actual != pytest.approx(float(reference) * 1.001, rel=3e-12)
 
 
 # ----- softmax_backward_second_moment against autograd -------------------------------------------------------------------

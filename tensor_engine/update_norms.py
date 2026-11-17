@@ -740,7 +740,7 @@ class PostSecondMoment(Wrapper):
             else:
                 size = nonzero
                 # E ||x||_1 (one-hot: x^2 = |x|)
-                x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
+                x1 = sum(c.count * (c.energy if law.x is None else c.root_mean()) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
         if self.block is not SecondMoment.ENTRY:

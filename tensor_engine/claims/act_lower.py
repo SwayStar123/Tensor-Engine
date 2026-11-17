@@ -289,10 +289,11 @@ ACT_ABS_MEAN = Claim(
                "`Updates.integral_abs_gaussianReal`, formal/TensorEngine/Proofs/Updates.lean, v > 0) the mean |.| is "
                "sqrt(v / (2 pi)), monotone in v. No exponent reading."),
     terms=(),
+    constants=(("absolute_mean_divisor", F(2)),),
     lean_identity="""
 ∀ (v : NNReal),
-  ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2 ∧
-    ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2
+  ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / {n_absolute_mean_divisor} ∧
+    ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / {n_absolute_mean_divisor}
 """,
 )
 

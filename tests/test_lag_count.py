@@ -160,7 +160,7 @@ def test_the_proof_premises_hold_on_the_executed_quintic():
 
 
 GRID = 8        # R grid points per octave below the proved R: the engine's lift grid (`calculus._lifted_crossings`)
-LAG_COUNT_TOLERANCE = 1e-9      # `lag_count`'s convergence
+LAG_COUNT_TOLERANCE = 1e-9      # `lag_bounds`' exterior envelope
 
 
 @functools.lru_cache(maxsize=None)
