@@ -267,12 +267,13 @@ def test_capture_does_not_change_the_derivation(results):
 def test_row_status_reads_the_attains_table(results):
     _, (ws,) = results["MlpAdam"]
     mu = _path(ws, "mu[W_out]")
-    values = {("linear", "forward", "linear_init_forward", 0): ("exact", ""),
+    # W_h1 reads its input past the zero-init bias b_in (grown): `linear_independent_input`
+    values = {("linear", "forward", "linear_independent_input", 0): ("exact", ""),
               ("act", "forward", "act_relu_forward", 0): ("lower", "some_lower_claim"),
               ("linear", "delta", "sign_update_coherence", 0): ("upper_only", "P_eff assumption")}
     table = {key: values[key[:4]] for r in mu for key in r.cited if key[:4] in values}
     status = {r.why: nd.row_status(r, table) for r in mu}
-    assert status["term of F[W_h1]"] == ("attained", ["linear_init_forward"])
+    assert status["term of F[W_h1]"] == ("attained", ["linear_independent_input"])
     assert status["term of F[h1]"] == ("attained", ["some_lower_claim"])
     assert status["term of Dshared[W_out]"] == ("upper_only", ["sign_update_coherence#0: P_eff assumption"])
     assert status["W_out changes by O(1) per step"] == ("target", [])

@@ -280,5 +280,6 @@ def independent_draws(graph: Graph) -> tuple[str, ...]:
 
 
 def symmetric_input(facts: Facts, op: Op) -> bool:
-    """The op's input is symmetric entry by entry (`Facts.symmetric`)."""
-    return facts.symmetric(op.inputs[0])
+    """The op's input is symmetric entry by entry (`Facts.symmetric`), read at init (not grown: a grown part, a bias
+    say, may shift it)."""
+    return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])

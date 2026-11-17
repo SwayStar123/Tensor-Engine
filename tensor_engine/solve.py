@@ -4245,7 +4245,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     decided = measurable.independent_draws(graph)
     if assumptions.independent_draws is None:
         assumptions = replace(assumptions, independent_draws=decided)
-    elif tuple(assumptions.independent_draws) != decided:
+    elif set(assumptions.independent_draws) != set(decided):
         raise DerivationError(f"independent_draws {tuple(assumptions.independent_draws)} is not the graph's "
                               f"(`measurable.independent_of_weight`: {decided}): a fact of the graph, not a choice")
     if assumptions.coherent_averages is None:
@@ -5411,7 +5411,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
     absorption.refresh(graph)
-    with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
+    # the graph is unchanged from here; a parameter given no init scale is zero at init (as `_evaluation` reads it)
+    zero = {name: "zero" for name, s in scales.items() if s.sigma is None}
+    with nullcontext() if memoized_state() is not None else memoized(zero):
         return _evaluate(graph, scales, assumptions, factors, unsettled)
 
 

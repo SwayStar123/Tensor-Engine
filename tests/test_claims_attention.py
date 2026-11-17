@@ -183,6 +183,57 @@ def test_contraction_forward_premises_reach_only_the_reading_that_uses_them():
         assert not premises.intersection(derived.stated)
 
 
+def _score_ratio(zero_query: bool, step: bool, n: int, seeds: range) -> tuple:
+    """scores = contract(Wq x, Wk x) under SGD (one step on Wq if ``step``): the derivation, and the executed ms(scores)
+    over the product-law reading k^2 n ms(q) ms(k), pooled over seeds."""
+    import torch
+    from tensor_engine.calculus import SGD
+    from tensor_engine.parameterization import parameterize
+    from tensor_engine.solve import derive_for
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = Graph(seq=Mono.of(seq=1))
+    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
+    x = g.input("x", d, encoding="dense")
+    q, k = g.linear(x, hd, "Wq", zero_init=zero_query), g.linear(x, hd, "Wk")
+    scores = g.contract(q, k, over=hd, name="scores", scale=None)
+    g.loss(scores)
+    derived = derive_for(g, SGD)
+    rule = parameterize(derived, SGD)
+    num = den = 0.0
+    for seed in seeds:
+        torch.manual_seed(seed)
+        m = GraphModel(g, derived, rule, Shape({"d": n, "hd": n}, {"width": 1.0}, {})).double()
+        xs = torch.randn(4, 8, n, dtype=torch.float64)
+        if step:
+            out = m(None, inputs={"x": xs})[0]
+            out = out[0] if isinstance(out, (tuple, list)) else out
+            (out * torch.randn_like(out)).sum().backward()
+            with torch.no_grad():
+                for name, p in m.named_parameters():
+                    if p.grad is not None and "Wq" in name:
+                        p -= 0.1 * p.grad
+        with torch.no_grad():
+            _, rec = m(None, inputs={"x": xs}, record=True)
+        num += rec["scores"][0].pow(2).mean().item()
+        den += m.factor(scores.producer) ** 2 * n * rec["Wq"][0].pow(2).mean().item() * rec["Wk"][0].pow(2).mean().item()
+    return derived, num / den
+
+
+def test_a_grown_operand_keeps_the_contraction_product_law_stated():
+    """Executed negative control: a zero-init query read at the size it grows to is built through the key's weights, so
+    the scores are not the product-law CLT sum: after one step ms(scores) / k^2 n ms(q) ms(k) grows ~ N / 8. The
+    premise stays stated there (`contract._distinct_sources` refuses a grown operand). Control: with Wq a fresh draw it
+    is decided and the statistic reads 1 at init."""
+    from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW as LAW
+    (d, small), (_, large) = (_score_ratio(True, True, n, range(5)) for n in (32, 256))
+    assert LAW.name in {s.name for s in d.stated} and LAW.name not in {x.name for x in d.decided}
+    assert small > 2 and large > 4 * small, (small, large)
+    for n in (32, 256):
+        d, ratio = _score_ratio(False, False, n, range(20))
+        assert LAW.name in {x.name for x in d.decided} and LAW.name not in {s.name for s in d.stated}
+        assert abs(ratio - 1) < 0.3, (n, ratio)     # null over 12 disjoint 20-seed blocks: sd <= 0.04
+
+
 def test_contract_self_forward_matches_rule():
     op = _op(_block(self_contract=True), "contract")
     a, b = op.inputs

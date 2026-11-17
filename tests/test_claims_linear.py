@@ -336,7 +336,7 @@ def test_init_forward_claim_follows_the_decided_premises(tied_depth):
             resolve_assumptions(graph, rules.Assumptions(independent_draws=supplied))
 
 
-def _two_layer_w2_ratio(zero_init: bool, step: bool, n: int, seeds: int = 10) -> tuple:
+def _two_layer_w2_ratio(zero_init: bool, step: bool, n: int, seeds: range = range(10)) -> tuple:
     """x -> W1 -> W2 under SGD (one step on W1 if ``step``): the derivation, and the executed ms(W2 h) over
     `linear_init_forward`'s reading k^2 s^2 n ms(h), pooled over seeds."""
     import torch
@@ -352,7 +352,7 @@ def _two_layer_w2_ratio(zero_init: bool, step: bool, n: int, seeds: int = 10) ->
     d = derive_for(g, SGD)
     rule = parameterize(d, SGD)
     num = den = 0.0
-    for seed in range(seeds):
+    for seed in seeds:
         torch.manual_seed(seed)
         m = GraphModel(g, d, rule, Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
         xs = torch.randn(8, 1, n, dtype=torch.float64)
@@ -383,9 +383,9 @@ def test_zero_init_upstream_is_not_independent_of_a_downstream_weight():
     assert "W2" not in d.assumptions.independent_draws and premises <= {s.name for s in d.stated}
     assert small > 2 and large > 4 * small, (small, large)          # ~ N / 4: about 9 and 67
     for n in (32, 256):
-        d, ratio = _two_layer_w2_ratio(False, False, n)
+        d, ratio = _two_layer_w2_ratio(False, False, n, range(40))
         assert "W2" in d.assumptions.independent_draws and not premises & {s.name for s in d.stated}
-        assert abs(ratio - 1) < 0.15, (n, ratio)
+        assert abs(ratio - 1) < 0.3, (n, ratio)     # null over 12 disjoint 40-seed blocks: sd <= 0.06, |dev| <= 0.14
 
 
 def test_evaluate_resolves_init_coherence_like_derive():
