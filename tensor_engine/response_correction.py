@@ -138,7 +138,8 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, theta: float,
         worst = max(worst, shift, key=abs)
         order = ("first order" if abs(cubic.kappa(at)) * amplitude <= VALIDITY else
                  "an upper estimate, kappa A_max > 0.3")
-        rows.append(f"D = {c.tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, tau {at:.4g} (kappa {cubic.kappa(at):.4g}), "
+        rows.append(f"D = {c.tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, tau {at:.4g} "
+                    f"(kappa {cubic.kappa(at):.4g}), "
                     f"Delta_1 = {shift:+.3f} over B in [{low:g}, {top:g}] ({order})")
     where = "the worse of tau = 1/h and 1" if tau is None else f"the mean gradient's tau = {tau:.4g}"
     reading = (f"√(B/D) to {theta:g}" if holds else

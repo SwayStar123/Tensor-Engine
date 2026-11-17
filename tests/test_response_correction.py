@@ -15,7 +15,7 @@ from tensor_engine.calculus import MUON, Orthogonal
 from tensor_engine.cubic_response import cubic_response, purity
 from tensor_engine.graph import Graph
 from tensor_engine.parameterization import parameterize
-from tensor_engine.linear_lag import contraction
+from tensor_engine.linear_lag import contraction, passing_from
 from tensor_engine.response_correction import (FIRST_ORDER_CORRECTION, exponent_shift, first_order,
                                                response_conditions, worst_shift)
 from tensor_engine.rules_data import export_rules, load_rules
@@ -87,12 +87,14 @@ def test_hermite_multiplier_is_the_claims():
                                                        (0.5, 512, 0.0060), (0.5, 2048, 0.0044), (0.5, 8192, 0.0033)])
 def test_referees_predictions_from_its_long_run_root(square8, momentum, tokens, referee):
     """The referee's fixed_tokens Delta (p99_predict.out, long-run S_LR with the A_3 bound) is (29) at its z0."""
-    assert _predicted(momentum, _long_run_root(momentum, tokens, square8), square8) == pytest.approx(referee, abs=DECIMALS)
+    predicted = _predicted(momentum, _long_run_root(momentum, tokens, square8), square8)
+    assert predicted == pytest.approx(referee, abs=DECIMALS)
 
 
 def test_referees_fixed_batch_prediction(square8):
     """Along fixed_batch A falls as 1 / D: the referee's D exponent moves by -0.0201 (measured -0.019 +- 0.004)."""
-    assert -_predicted(0.95, _long_run_root(0.95, 2048, square8), square8, (1, 1 / 2, 1 / 4)) == pytest.approx(-0.0201, abs=DECIMALS)
+    shift = -_predicted(0.95, _long_run_root(0.95, 2048, square8), square8, (1, 1 / 2, 1 / 4))
+    assert shift == pytest.approx(-0.0201, abs=DECIMALS)
 
 
 @pytest.mark.parametrize("tokens, engine", [(512, 0.0966), (2048, 0.0729), pytest.param(32768, 0.0450,
@@ -212,8 +214,9 @@ def test_the_status_travels_with_the_exported_rules():
     training = _scale((1, 4), (4, 8), 0.01)
     derivation = derive_for(_graph(8, 8), MUON)
     rules = parameterize(derivation, MUON, training=training, base_betas=DEFAULT_BETAS)
-    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=MUON, training=training,
-                                              base_sizes={"width": 1, "batch": 1, "tokens": 4}, base_betas=DEFAULT_BETAS)))
+    exported = export_rules(derivation, rules, optimizer=MUON, training=training, base_betas=DEFAULT_BETAS,
+                            base_sizes={"width": 1, "batch": 1, "tokens": 4})
+    data = json.loads(json.dumps(exported))
     exported = {c["name"]: c for c in data["parameters"]["W"]["diagnostics"]["response_status"]}
     assert exported["linear-response duration"]["status"] == "failed"
     assert load_rules(data).rules["W"].response_status == rules["W"].response_status != ()
@@ -254,12 +257,15 @@ def test_worst_shift_is_the_worse_endpoint_not_the_largest_kappa(square8):
 
 @pytest.mark.slow
 def test_schedule_reads_the_base_shape_from_the_geometry():
-    """An 8x8 hidden matrix (base sizes recorded, as a trace records them) at the 0.95 arm's TrainingScale: (a)-(c) evaluated at the base shape its geometry records,
-    (b) failing at kappa's rank-one extreme, so the rule reads √(B/D) times the derived correction."""
+    """An 8x8 hidden matrix (base sizes recorded, as a trace records them) at the 0.95 arm's TrainingScale: (a)-(c)
+    evaluated at the base shape its geometry records, (b) failing at kappa's rank-one endpoint, so the rule reads
+    √(B/D) times the derived correction."""
     scheduled, status = _status(8, 8, _scale((1, 4), (8192, 32768), 0.025 * math.sqrt(8192)))
     stated = {a.name: a.statement for a in scheduled.assumes}
     assert status["initial-SNR nonlinearity"].status is CertificateStatus.FAILED
     assert "times the derived correction" in status["initial-SNR nonlinearity"].reading
     assert "at the base shape 8x8" in stated["initial-SNR nonlinearity"]
     assert "times the derived correction, exponent shift Delta_1 = +0.037" in stated["initial-SNR nonlinearity"]
-    assert "self-induced filtered SNR" in stated and "K* = 270" in stated["linear-response duration"]
+    needed = passing_from(MUON.transform.momentum_filter(None), 0.025, (1.0, 4.0))
+    assert "self-induced filtered SNR" in stated
+    assert f"A / sigma 0.025, K* = {needed} " in stated["linear-response duration"]
