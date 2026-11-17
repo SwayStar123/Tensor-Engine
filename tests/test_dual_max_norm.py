@@ -488,13 +488,14 @@ def test_spectral_correlation_requires_a_derived_law_and_convex_solve_still_rais
     assert Dual(kind="sign").correlation_map(4, 64)(1.0) == 1.0
 
 
-def test_tied_stateless_direction_vmaps_exactly():
+def test_tied_stateless_direction_vmaps():
     torch.manual_seed(2)
     for rows in (4, 16):
         batch = torch.randn(3, rows, 64)
         actual = torch.func.vmap(_tied().stateless_step())(batch)
         expected = torch.stack([_tied().direction(u) for u in batch])
         torch.testing.assert_close(actual, expected)
+        assert not torch.equal(actual, expected.roll(1, 0))
 
 
 def _loss(model, tokens, targets):
