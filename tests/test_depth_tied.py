@@ -38,7 +38,7 @@ def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
     return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
 
 
-def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
+def test_a_tied_block_is_one_whose_every_weight_differing_at_init_is_shared_across_depth():
     assert roles.depth_tied_streams(M.deep_transformer()) == []
     assert roles.depth_tied_streams(M.deep_transformer(tied_depth=True)) == ["stream"]
     g = M.deep_transformer()
@@ -50,8 +50,7 @@ def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
 
 def test_a_weight_the_same_in_every_block_at_init_does_not_untie_a_block():
     """Shared random weights beside an untied gain (ones in every block) still give every layer the same Jacobian: tied,
-    so alpha = 1/2 has no parameterization, as without the gain (executed, the stream gradient grows alike: 9.18 at
-    L = 256 either way, findings 2026-11-17)."""
+    so alpha = 1/2 has no parameterization, as without the gain (findings 2026-11-17)."""
     for gain in (False, True):
         g = M.prenorm_mlp_stack(branch_scale=Mono.of(depth="-1/2"), gain=gain)
         g.tie_depth("W_a", "W_b")
@@ -524,14 +523,16 @@ def _two_streams(b_first: bool) -> Graph:
 def test_another_streams_updates_evolve_with_depth_inside_a_block(b_first):
     """``res_b`` is read by ``sa``'s block, but it is another stream's update, whose value changes with depth: it is
     neither listed as ``sa``'s write nor a constant input to it (``res_a`` reads it through the tied ``W_x``: not
-    the same vector in every block). Neither write is derived as one vector. With ``sb`` started first ``res_b`` is
-    an update of the other stream; with ``sa`` first ``sb``'s start is also inside ``sa``'s block."""
+    the same vector in every block), so no write is identical. ``sa``'s block uses only the tied ``W_x`` and ``ln_b``'s
+    gain, ones in every block: it is depth tied, its writes read coherently (``res_b`` moves by L^-1 per block, so
+    they nearly coincide). With ``sb`` started first ``res_b`` is an update of the other stream; with ``sa`` first
+    ``sb``'s start is also inside ``sa``'s block."""
     g = _two_streams(b_first)
     assert "res_b" in {op.output.name for op in roles.blocks(g)["sa"].ops}
     assert [op.output.name for op in roles.blocks(g)["sa"].updates] == ["res_a"]
     assert roles.identical_writes(g) == []
-    assert roles.depth_tied_residuals(g) == []
-    assert derive_for(g, ADAM).assumptions.depth_tied == ()
+    assert roles.depth_tied_residuals(g) == ["res_a"]
+    assert derive_for(g, ADAM).assumptions.depth_tied == ("res_a",)
 
 
 def test_a_stream_finished_before_this_one_starts_is_read_once_by_every_block():

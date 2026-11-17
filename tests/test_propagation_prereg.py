@@ -104,7 +104,8 @@ GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed 
 KIMI_GROWN_AND_HELD = ("DeepSeek's two kinds (`GROWN_AND_HELD`) on K3's routed experts and routers: #190 refutes the "
                        "w_in / w_gate sign updates' tested gain; from ed320f8b (Task 110) the coupled rules' evaluation "
                        "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
-# The Muon rows predated ed320f8b until 2026-11-17's depth-feedback regeneration (its parent engine gives the same issues)
+# The Muon rows were stale (recorded before ed320f8b): regenerated 2026-11-17, the engine before the depth-feedback change
+# gives the same issues
 DEEPSEEK_UNSPLIT_AND_HELD = ("K3's Muon issues (`KIMI_UNSPLIT_AND_HELD`) on DeepSeek's routes and routers, from ed320f8b "
                              "(Task 110)")
 KIMI_UNSPLIT_AND_HELD = ("from ed320f8b (Task 110) each route refuses its scores' upstream parameters, whose Muon "

@@ -156,20 +156,16 @@ def per_block_copy(graph: Graph, op: Op, stream_blocks: dict[str, Block]) -> str
 
 
 def depth_tied_streams(graph: Graph) -> list[str]:
-    """The streams whose repeated block has the SAME weights at every layer: it uses a parameter shared across depth
-    (`Graph.tie_depth`) and none that differs across its copies at init (`_per_block_param`: an untied gain's ones or
-    zero bias are the same in every block), and no other stream evolving with depth inside it. The layers' Jacobians
-    then coincide, J_l = J, so what the blocks propagate of an upstream change adds coherently (L J v, not sqrt(L) of
-    independent contributions); one weight that is independent per layer makes the cross terms <J_l v, J_l' v> vanish
-    in expectation
-    (claims.RESIDUAL_DEPTH_SUMS). A parameter read outside the block is one copy read by every layer, so it is the same
-    at every layer by construction (not part of the block's ops)."""
+    """The streams whose repeated block has the same weights at every layer at init: it uses a parameter shared across
+    depth (`Graph.tie_depth`) and none that differs across its copies (`_per_block_param`: an untied gain's ones or zero
+    bias do not). The layers' Jacobians then coincide, J_l = J, so what the blocks propagate of an upstream change adds
+    coherently (L J v, not sqrt(L) of independent terms); one weight independent per layer makes the cross terms
+    <J_l v, J_l' v> vanish in expectation (claims.RESIDUAL_DEPTH_SUMS). Per-layer noise, buffers and copies that
+    training moves apart are read as tied: the coherent sum, an upper bound."""
     out = []
     for name, block in blocks(graph).items():
         params = {op.param.name for op in block.ops if op.param is not None}
-        evolving = any(of(op).stream_role is not None and graph.stream_of(op.output) is not block.stream
-                       for op in block.ops)
-        if params & graph.depth_tied and not evolving and not any(_per_block_param(op, graph) for op in block.ops):
+        if params & graph.depth_tied and not any(_per_block_param(op, graph) for op in block.ops):
             out.append(name)
     return out
 
