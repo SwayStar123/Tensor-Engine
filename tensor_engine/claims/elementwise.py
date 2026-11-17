@@ -506,7 +506,7 @@ ACT_BACKWARD = Claim(
                "(ATen's float32 slope), hardswish 3/2, silu 3/2 (true sup ~1.1), gelu 5/4 (gelu' = Phi + x phi, "
                "`act_gelu_exact`), bounded_decay 5/4 (5 sigmoid' exp(-5 sigmoid)), gelu_tanh 7/4 (true sup ~1.13). "
                "Hence ms(vjp) <= c^2 ms(dy) for every dy and x. Deterministic. The rule's gradient exponent g is an "
-               "upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input)."),
+               "upper bound; its attainment is `act_backward_lower`'s, read under 'activation gradient independence'."),
     terms=((("g", F(1)),),),
     constants=ACT_BACKWARD_CONSTANTS,
     lean_identity="""

@@ -1504,7 +1504,7 @@ ACT_GRADIENT_INDEPENDENCE = Stated(
 GAUSSIAN_ACT_INPUT = Stated(
     "Gaussian activation input",
     "at init a tanh or sin pre-activation is a centred Gaussian N(0, v), v <= 1, per entry in expectation: their "
-    "forward lower bounds (E tanh(z)^2 >= v/4, E sin(z)^2 >= v/2 up to v^2) are Gaussian statements; a heavy-tailed "
+    "forward lower bounds (E tanh(z)^2 >= v/4, E sin(z)^2 >= v/2 - v^2/4) are Gaussian statements; a heavy-tailed "
     "input can fall below tanh's (its moment form needs E x^4 / (E x^2)^2 bounded), a shifted one below sin's",
     consequence=("act_tanh_lower", "act_sin_lower"))
 

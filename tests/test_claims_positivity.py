@@ -1054,4 +1054,4 @@ def test_an_act_bound_the_solver_reads_attained_is_attained_in_the_table(claim):
     only while every activation's entry is a lower bound (premises stated through READINGS) or exact."""
     assert not CLAIMS[claim].unattained and CLAIMS[claim].terms_kind == "bound"
     entries = {key[4]: how for key, (how, _) in attainment.attains_table().items() if key[2] == claim}
-    assert entries and {how for how in entries.values()} <= {"lower", "exact"}, entries
+    assert entries and set(entries.values()) <= {"lower", "exact"}, entries
