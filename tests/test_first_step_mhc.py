@@ -22,7 +22,6 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.errors import FirstStepRefused
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE

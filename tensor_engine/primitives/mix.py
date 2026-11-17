@@ -38,7 +38,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
 from ..rulelang.vocabulary import fixes_sums
 from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled)
+                   passes, product_sum, rescaled, weights_logits)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -183,6 +183,15 @@ def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_ta
     w = w.reshape(*w.shape, *([1] * extra))
     x = x.reshape(*x.shape[:lead + n_over], *([1] * n_targets), *x.shape[lead + n_over:])
     return (w * x).sum(dim=tuple(range(lead, lead + n_over))) * factor
+
+
+def _uniform(op, ctx) -> bool:
+    """Whether the weights are a map of their logits (`Primitive.logits`: the producer's own input, so no op between
+    adds per-use noise, as a dropout would) whose init scale vanishes: uniform weights in the limit."""
+    from ..step_constants import vanishing
+    weights = op.inputs[0]
+    logits = weights_logits(weights)
+    return logits is not None and logits in weights.producer.inputs and vanishing(ctx, logits)
 
 
 def mix(weights, values):
@@ -492,7 +501,7 @@ class Mix(Primitive):
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                             structured=True, along=out.along, gated=out.gated, atom=out.atom,
-                            row_atom=out.row_atom)
+                            row_atom=out.row_atom, random_gram=xs[1].random_gram)
         if op.attrs.get("targets"):
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
         w, x = xs
@@ -500,7 +509,9 @@ class Mix(Primitive):
         n = sc.ctx.numel(op.attrs["over"])
         rest = sc.ctx.numel(op.inputs[1].dims) / n
         uw, ux = sc.uses_of(w), sc.uses_of(x)
-        # weights over a fixed number of values that vary per use weigh each use's mean square (`Stat.gated`)
+        # weights over a fixed number of values that vary per use weigh each use's mean square (`Stat.gated`) unless
+        # their logits' init scale vanishes (uniform weights in the limit); a random Gram reaches the output through the
+        # values only (the weights' noise is the gate's)
         fixed_over = not any(d.size.powers for d in op.attrs["over"])
         # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
         # uses is the product of the factors'; a single term is the product itself
@@ -511,7 +522,8 @@ class Mix(Primitive):
         return StepRule(lambda g: (scaled(product_stat(sc, op.inputs[0], g, x, rest), abs(s)),
                                    scaled(product_stat(sc, op.inputs[1], g, w), abs(s))),
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-                        uses=out, gated=True if fixed_over and varies(w) else None)
+                        uses=out, gated=True if fixed_over and varies(w) and not _uniform(op, sc.ctx) else None,
+                        random_gram=x.random_gram)
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

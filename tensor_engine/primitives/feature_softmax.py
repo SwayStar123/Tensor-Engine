@@ -73,6 +73,9 @@ class FeatureSoftmax(Primitive):
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
 
+    def logits(self, op):
+        return op.inputs[0]
+
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
         """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""

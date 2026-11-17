@@ -264,7 +264,7 @@ def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
     across = None if like.rho_across is None else raw(like.rho_across)
     return Stat(math.sqrt(ms), raw(like.rho), float(np.abs(value).mean()),
                 float(np.mean(value ** 4)) / ms ** 2 if ms else 3.0, across, uses, positions=like.positions,
-                along=along, row=frozenset(dims), value=value)
+                along=along, row=frozenset(dims), value=value, random_gram=like.random_gram)
 
 
 def row_origin(i, instances, stats, ctx):
