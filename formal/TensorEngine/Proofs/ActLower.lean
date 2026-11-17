@@ -4,11 +4,12 @@
    `sorry`. The analysis is in `Proofs/ActLower/*.lean`: pointwise inequalities (`Pointwise`), their Gaussian and
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
-   hardswish / sin moments (`Moments`). -/
+   hardswish / sin moments (`Moments`), the remaining backward maps' Gaussian lower bounds (`Backward`). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
 import TensorEngine.Proofs.ActLower.AbsMean
+import TensorEngine.Proofs.ActLower.Backward
 import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Gelu.CdfSeries
@@ -63,10 +64,16 @@ theorem act_silu_lower_scaling_holds : act_silu_lower_scaling := fun _ _ _ =>
 /-! ### act_backward_lower -/
 
 theorem act_backward_lower_identity_holds : act_backward_lower_identity := by
-  refine ⟨fun G X hG hX hGX => ActLower.vjp_sq_indep G X hG hX hGX, fun v hv => ?_,
-    fun v => (ActLower.gauss_tanhVjp_sq v).1, fun v => (ActLower.gauss_sigmoidVjp_sq v).1,
-    fun v => ?_, fun X hX => ⟨ActLower.tanhVjp_sq_lower_moments (μ := volume) X hX,
+  refine ⟨fun G X hG hX hGX => ?_, fun v hv => ?_, fun v => (ActLower.gauss_tanhVjp_sq v).1,
+    fun v => (ActLower.gauss_sigmoidVjp_sq v).1, fun v => ?_, fun v hv => ActLower.gauss_absVjp_sq hv,
+    fun v hv => ActLower.gauss_relu6Vjp_sq hv, fun v hv => ActLower.gauss_hardSigmoidVjp_sq hv,
+    fun v hv => ActLower.gauss_hardswishVjp_sq hv, fun v hv => ActLower.gauss_geluTanhVjp_sq hv,
+    ActLower.gauss_sinVjp_sq, fun v hv => ActLower.gauss_boundedDecayVjp_sq hv,
+    fun s μ _ h0 h1 => ActLower.leakyReluVjp_sq_lower s μ h0 h1,
+    fun X hX => ⟨ActLower.tanhVjp_sq_lower_moments (μ := volume) X hX,
       ActLower.sigmoidVjp_sq_lower_moments (μ := volume) X hX⟩⟩
+  · obtain ⟨a, b, c, d⟩ := ActLower.vjp_sq_indep G X hG hX hGX
+    exact ⟨a, b, c, d, ActLower.vjp_sq_indep_more G X hG hX hGX⟩
   · rw [ActLower.gauss_reluVjp_sq v hv]
   · have := (ActLower.gauss_siluVjp_sq v).1
     linarith
@@ -80,16 +87,18 @@ theorem act_backward_lower_scaling_holds : act_backward_lower_scaling := by
   have hw1 := ActLower.rpow_sq_le_one hN hξ
   have hc := Real.coe_toNNReal _ hw0
   set w := (N ^ ξ) ^ 2
+  have hne : w.toNNReal ≠ 0 := by
+    intro h0
+    have := congrArg (fun x : NNReal => (x : ℝ)) h0
+    simp only [hc, NNReal.coe_zero] at this
+    linarith
   have hg := sq_nonneg (N ^ γ)
   -- c (N^γ)² ≤ (N^γ)² E from c ≤ E
   have key : ∀ c E : ℝ, c ≤ E → c * (N ^ γ) ^ 2 ≤ (N ^ γ) ^ 2 * E := fun c E h => by
     rw [mul_comm]; exact mul_le_mul_of_nonneg_left h hg
-  refine ⟨key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_⟩
-  · rw [ActLower.gauss_reluVjp_sq _ (by
-      intro h0
-      have := congrArg (fun x : NNReal => (x : ℝ)) h0
-      simp only [hc, NNReal.coe_zero] at this
-      linarith)]
+  refine ⟨key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_,
+    key _ _ ?_, key _ _ ?_, key _ _ ?_, fun s h0 h1 => key _ _ (ActLower.leakyReluVjp_sq_lower s _ h0 h1)⟩
+  · rw [ActLower.gauss_reluVjp_sq _ hne]
   · have h := (ActLower.gauss_tanhVjp_sq w.toNNReal).1
     rw [hc] at h
     refine le_trans ?_ h
@@ -103,6 +112,20 @@ theorem act_backward_lower_scaling_holds : act_backward_lower_scaling := by
     rw [e]
     linarith
   · have := (ActLower.gauss_siluVjp_sq w.toNNReal).1
+    linarith
+  · rw [ActLower.gauss_absVjp_sq hne]
+  · have h := ActLower.gauss_relu6Vjp_sq hne
+    rw [hc] at h
+    linarith
+  · have h := ActLower.gauss_hardSigmoidVjp_sq hne
+    rw [hc] at h
+    linarith
+  · exact ActLower.gauss_hardswishVjp_sq hne
+  · exact ActLower.gauss_geluTanhVjp_sq hne
+  · rw [ActLower.gauss_sinVjp_sq]
+    linarith [Real.exp_pos (-2 * (w.toNNReal : ℝ))]
+  · have h := ActLower.gauss_boundedDecayVjp_sq hne
+    rw [hc] at h
     linarith
 
 /-! ### act_gelu_lower, act_gelu_backward_lower (exact GELU: `Proofs/Gelu/*.lean`) -/

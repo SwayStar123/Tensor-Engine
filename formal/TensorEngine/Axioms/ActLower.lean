@@ -44,6 +44,10 @@ namespace TensorEngine
 #print axioms ActLower.bracketOk_sound
 #print axioms ActLower.vjp_sq_indep
 #print axioms ActLower.kernel_pos
+#print axioms ActLower.gauss_sq_lower_pair
+#print axioms ActLower.gauss_sq_lower_interval
+#print axioms ActLower.gauss_sq_lower_half
+#print axioms ActLower.vjp_sq_indep_more
 #print axioms Gelu.gauss_gelu_sq
 #print axioms Gelu.gauss_geluVjp_sq
 #print axioms Gelu.gelu_sq_lower_moments

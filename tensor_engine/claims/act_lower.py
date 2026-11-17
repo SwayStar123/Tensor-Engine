@@ -31,6 +31,7 @@ AREA = "ActLower"
 # (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
+                                 "TensorEngine.Ops.ElementwiseVjp", "TensorEngine.Ops.Gates",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh",
                                  "TensorEngine.Proofs.ActLower.CdfCheck",
                                  "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.Limits.Defs")
@@ -119,49 +120,71 @@ ACT_SILU_LOWER = Claim(
 
 # ----- backward: E[phi'(X)^2] is bounded below ---------------------------------------------------------------------
 
+_VJPS = ("relu", "tanh", "sigmoid", "silu", "abs", "relu6", "hardSigmoid", "hardswish", "geluTanh", "sin",
+         "boundedDecay")
+_FACTOR = "\n".join(f"    ∫ ω, (Ops.{f}Vjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.{f}Vjp 1 (X ω)) ^ 2 ∧"
+                     for f in _VJPS)
+# (constant, executed map) of the exponent reading, v = N^(2 xi) <= 1
+_READ = (("relu_moment", "reluVjp"), ("tanh_coef", "tanhVjp"), ("sigmoid_coef", "sigmoidVjp"), ("silu_coef", "siluVjp"),
+         ("abs_moment", "absVjp"), ("relu6_coef", "relu6Vjp"), ("hardsigmoid_coef", "hardSigmoidVjp"),
+         ("hardswish_coef", "hardswishVjp"), ("gelu_tanh_coef", "geluTanhVjp"), ("sin_coef", "sinVjp"),
+         ("bounded_decay_coef", "boundedDecayVjp"))
+_GAUSS = "∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)"
+
 ACT_BACKWARD_LOWER = Claim(
     name="act_backward_lower",
-    used_by=("ATTAINS (act backward, relu / tanh / sigmoid / silu: the [g] term of `act_backward` is attained); "
-             "coefficient certificates (the gradient readings through tanh / sigmoid / silu: "
-             "`act_gaussian_brackets`, moments ...D)"),
-    statement=("The backward maps as executed (`Ops.reluVjp`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`) are "
-               "dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X (both "
-               "measurable; at init: gradient independence), E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, and the "
-               "constant E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): E[relu'(z)^2] = P(z > 0) = 1/2 "
-               "(v != 0; torch's relu'(0) = 0 is a null event), E[tanh'(z)^2] = E[sech^4 z] >= 1/sqrt(1 + 4v) "
-               "(sech^2 >= exp(-z^2), E exp(-2z^2) = 1/sqrt(1 + 4v)), E[sigmoid'(z)^2] = E[sech^4(z/2)]/16 >= "
-               "1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8 (silu'(z)^2 + silu'(-z)^2 >= 1/4: silu' >= sigma >= 1/2 on "
-               "z >= 0); (3) any law in L^2 (no symmetry): E[tanh'(X)^2] >= exp(-2 E[X^2]) and E[sigmoid'(X)^2] >= "
-               "exp(-E[X^2]/2)/16 (the tangent line of exp). Exponent reading: with E[G^2] = N^(2 gamma) and "
-               "v = N^(2 xi), xi <= 0: E[vjp^2] >= c N^(2 gamma) with c = 1/2 (relu), 1/3 (tanh: 1/sqrt(5) >= 1/3), "
-               "1/32 (sigmoid: 1/(16 sqrt 2) >= 1/32), 1/8 (silu): the rule's [g] is attained (relu and silu at "
-               "every input scale; tanh and sigmoid lose a factor ~ N^(-xi) for xi > 0, saturation)."),
+    used_by=("ATTAINS (act backward, relu / tanh / sigmoid / silu / abs / leaky_relu / relu6 / hardsigmoid / "
+             "hardswish / gelu_tanh / sin / bounded_decay: the [g] term of `act_backward` is attained, under the "
+             "'activation gradient independence' reading); coefficient certificates (the gradient readings through "
+             "tanh / sigmoid / silu: `act_gaussian_brackets`, moments ...D)"),
+    statement=("The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so (1) for an incoming gradient G "
+               "independent of the pre-activation X (both measurable), E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, "
+               "and E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): E[relu'(z)^2] = 1/2 and E[abs'(z)^2] = 1 "
+               "(v != 0; torch's 0 at the kink is a null event), E[tanh'(z)^2] >= 1/sqrt(1 + 4v) (sech^2 >= "
+               "exp(-z^2)), E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = "
+               "E cos^2 z = (1 + e^(-2v))/2; for v != 0, pairing z with -z: c <= phi'(z)^2 + phi'(-z)^2 on (0, r) "
+               "gives E[phi'(z)^2] >= (c/2)(1 - v/r^2) (Chebyshev's minorant of 0 < |z| < r, "
+               "`ActLower.gauss_sq_lower_interval`), and >= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), "
+               "hardsigmoid (slope fl32(1/6) >= 1/6 on (-3, 3): c = 1/18, r = 3), bounded_decay (5 e s (1 - s) >= "
+               "1/540 on (0, 2): c = 1/540^2, r = 2), hardswish and gelu_tanh (phi' >= 1/2 on (0, inf): c = 1/4); "
+               "(3) any law: E[leaky_relu'(X)^2] >= s^2 (slope s in [0, 1]), and for X in L^2 E[tanh'(X)^2] >= "
+               "exp(-2 E[X^2]), E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading: with E[G^2] = N^(2 gamma) "
+               "and v = N^(2 xi), xi <= 0: E[vjp^2] >= c N^(2 gamma) with c = 1/2 (relu), 1/3 (tanh), 1/32 "
+               "(sigmoid), 1/8 (silu, hardswish, gelu_tanh), 1 (abs), s^2 (leaky_relu), 35/72 (relu6), 2/81 "
+               "(hardsigmoid), 1/2 (sin), 1/777600 (bounded_decay): the rule's [g] is attained. The saturating ones "
+               "(tanh, sigmoid, relu6, hardsigmoid, bounded_decay) lose it for xi > 0."),
     terms=ACT_BACKWARD.terms,
     constants=(("relu_moment", F(1, 2)), ("tanh_coef", F(1, 3)), ("sigmoid_coef", F(1, 32)),
-               ("silu_coef", F(1, 8))),
+               ("silu_coef", F(1, 8)), ("abs_moment", F(1)), ("relu6_coef", F(35, 72)),
+               ("hardsigmoid_coef", F(2, 81)), ("hardswish_coef", F(1, 8)), ("gelu_tanh_coef", F(1, 8)),
+               ("sin_coef", F(1, 2)), ("bounded_decay_coef", F(1, 777600))),
     lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
-    ∫ ω, (Ops.reluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.reluVjp 1 (X ω)) ^ 2 ∧
-    ∫ ω, (Ops.tanhVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
-    ∫ ω, (Ops.sigmoidVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2 ∧
-    ∫ ω, (Ops.siluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.siluVjp 1 (X ω)) ^ 2) ∧
+""" + _FACTOR + """
+    ∀ s : ℝ, ∫ ω, (Ops.leakyReluVjp s (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.leakyReluVjp s 1 (X ω)) ^ 2) ∧
   (∀ v : NNReal, v ≠ 0 → ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = {k_relu_moment}) ∧
   (∀ v : NNReal, 1 / Real.sqrt (1 + 4 * v) ≤ ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, 1 / (16 * Real.sqrt (1 + v)) ≤ ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, {k_silu_coef} ≤ ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+  (∀ v : NNReal, v ≠ 0 → ∫ z, (Ops.absVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = {k_abs_moment}) ∧
+  (∀ v : NNReal, v ≠ 0 → 1 / 2 * (1 - (v : ℝ) / 36) ≤ ∫ z, (Ops.relu6Vjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+  (∀ v : NNReal, v ≠ 0 → 1 / 36 * (1 - (v : ℝ) / 9) ≤ ∫ z, (Ops.hardSigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+  (∀ v : NNReal, v ≠ 0 → {k_hardswish_coef} ≤ ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+  (∀ v : NNReal, v ≠ 0 → {k_gelu_tanh_coef} ≤ ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+  (∀ v : NNReal, ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 + Real.exp (-2 * (v : ℝ))) / 2) ∧
+  (∀ v : NNReal, v ≠ 0 → 1 / 583200 * (1 - (v : ℝ) / 4) ≤ ∫ z, (Ops.boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+  (∀ (s : ℝ) (μ : Measure ℝ), IsProbabilityMeasure μ → 0 ≤ s → s ≤ 1 →
+    s ^ 2 ≤ ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 ∂μ) ∧
   """ + PROBABILITY + """ (X : Ω → ℝ), MemLp X 2 →
     Real.exp (-(2 * ∫ ω, (X ω) ^ 2)) ≤ ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
     Real.exp (-((∫ ω, (X ω) ^ 2) / 2)) / 16 ≤ ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2
 """,
     lean_scaling="""
 ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
-  {k_relu_moment} * (N ^ ({c0_g} * γ)) ^ 2
-      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    {k_tanh_coef} * (N ^ ({c0_g} * γ)) ^ 2
-      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    {k_sigmoid_coef} * (N ^ ({c0_g} * γ)) ^ 2
-      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    {k_silu_coef} * (N ^ ({c0_g} * γ)) ^ 2
-      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
+""" + "".join(f"""  {{k_{k}}} * (N ^ ({{c0_g}} * γ)) ^ 2
+      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.{f} 1 z) ^ 2 {_GAUSS} ∧
+""" for k, f in _READ) + f"""  ∀ s : ℝ, 0 ≤ s → s ≤ 1 →
+    s ^ 2 * (N ^ ({{c0_g}} * γ)) ^ 2
+      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 {_GAUSS}
 """,
 )
 
@@ -409,7 +432,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "ActLower.sigmoidVjp_sq_lower_moments", "ActLower.gauss_tanh_sq_lower", "ActLower.gauss_tanh_sq_upper",
     "ActLower.gauss_silu_sq", "ActLower.gauss_sigmoid_sq", "ActLower.gauss_reluVjp_sq", "ActLower.gauss_tanhVjp_sq",
     "ActLower.gauss_sigmoidVjp_sq", "ActLower.gauss_siluVjp_sq", "ActLower.integral_exp_neg_mul_sq",
-    "ActLower.bracketOk_sound", "ActLower.vjp_sq_indep", "ActLower.kernel_pos",
+    "ActLower.bracketOk_sound", "ActLower.vjp_sq_indep", "ActLower.kernel_pos", "ActLower.gauss_sq_lower_pair",
+    "ActLower.gauss_sq_lower_interval", "ActLower.gauss_sq_lower_half", "ActLower.vjp_sq_indep_more",
     "Gelu.gauss_gelu_sq", "Gelu.gauss_geluVjp_sq", "Gelu.gelu_sq_lower_moments", "Gelu.geluVjp_sq_indep",
     "Gelu.kernel_pos_gelu", "ActLower.alt_bound", "ActLower.integral_bounds")
 
