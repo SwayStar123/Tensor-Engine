@@ -301,8 +301,8 @@ def _structural() -> Graph:
     cat = g.concat([h1, h2], (g.dim("cat", width=1),), "cat")
     rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep", new=(1,))
     flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
-    z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
-    gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")
+    z = g.scale(g.linear(flat, n, "Wz"), Mono.of(width="-1/2"), "z")     # a random map: the copies' CLT sum
+    gate = g.offset(g.act(g.linear(cat, n, "Wg", zero_init=True), "silu", "sg"), "gate")
     y = g.act(g.gain(g.mul(z, gate, "zg"), "gain", (n,)), "sin", "sn")
     g.loss(g.linear(g.act(g.add(y, h1, "sum"), "identity", "id"), d_out, "Wout"))
     return g
