@@ -607,8 +607,9 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
     gradients dP_ts = dO_t . v_s with dO's rows correlated by a non-equicorrelated Lambda. The query gradient
     Sum_s dS_ts k_s (independent keys and values, score RMS 2) has `ScoreRows.query`'s covariance; the key gradient
     Sum_t dS_ts q_t (correlated queries) has `ScoreRows.source`'s for values with a common part (exchangeable V) at score
-    RMS 2 and a non-exchangeable V at uniform weights and at score RMS 3. Diagonal and off-diagonal parts within 3% of
-    their own norms; a key no row sees gets exactly zero. This checks the algebra under the stated law, not executed
+    RMS 2 and a non-exchangeable V at uniform weights and at score RMS 3. The moments are exact, so diagonal and
+    off-diagonal parts agree within 3 standard errors of the measurement (the norm of its per-entry SE, from 10
+    batches); a key no row sees gets exactly zero. This checks the algebra under the stated law, not executed
     attention, and guards the cross-row term."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from tensor_engine.primitives.softmax import softmax
@@ -644,10 +645,11 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
         checks.append((dk, rows(score_rms, values).source(weights * query_cov)))
     for executed, predicted in checks:
         measured = (torch.einsum("ntc,nuc->tu", executed, executed) / (n * c)).numpy()
+        batches = [(torch.einsum("ntc,nuc->tu", b, b) / (len(b) * c)).numpy() for b in executed.split(n // 10)]
         off = ~np.eye(len(measured), dtype=bool)
         for part in (~off, off):
-            assert np.linalg.norm(predicted[part] - measured[part]) <= 0.03 * np.linalg.norm(measured[part]), (
-                predicted, measured)
+            error = np.linalg.norm(np.std([b[part] for b in batches], axis=0, ddof=1)) / np.sqrt(len(batches))
+            assert np.linalg.norm(predicted[part] - measured[part]) <= 3 * error, (predicted, measured, error)
 
 
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
