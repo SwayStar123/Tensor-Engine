@@ -60,13 +60,14 @@ def with_default_positions_axis(graph):
     """Declare that every use which inherited the graph default has P_eff proportional to width."""
     graph = copy.deepcopy(graph)
     default = graph.positions
-    overridden = [op.name for op in graph.ops if "positions" in op.attrs and op.attrs["positions"] != default]
+    overridden = [op.name for op in graph.ops
+                  if "declared_positions" in op.attrs and op.attrs["declared_positions"] != default]
     if overridden:
         raise ValueError(f"positions-axis experiment requires default P_eff on every use; overrides: {overridden}")
     graph.positions = default + Mono.of(positions=1)
     for op in graph.ops:
-        if "positions" in op.attrs:
-            op.attrs["positions"] = graph.positions
+        if "declared_positions" in op.attrs:
+            op.attrs["declared_positions"] = graph.positions
     return graph
 
 

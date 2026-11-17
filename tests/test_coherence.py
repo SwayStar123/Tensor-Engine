@@ -25,7 +25,7 @@ def test_fixed_positions_recover_mup():
     g.positions = Mono()
     for op in g.ops:
         if op.kind == "linear":
-            op.attrs["positions"] = Mono()
+            op.attrs["declared_positions"] = Mono()
     d = derive_for(g, ADAM)
     assert d.coupled == {} and parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
 
