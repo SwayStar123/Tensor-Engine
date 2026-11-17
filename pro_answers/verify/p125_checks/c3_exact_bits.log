@@ -1,0 +1,38 @@
+PASS Prop 1 H, V H 20.0000000000 V 12.156410256410 H/sqrtV 5.736240104621 H^2/V 32.904450537861
+PASS Prop 1 C_k 
+PASS 1 + 2 sum r_k = H^2/V r1 0.7976112634
+PASS startup H_t, V_t at t=0 
+PASS startup H_t, V_t at t=1 
+PASS startup H_t, V_t at t=5 
+PASS (10.2) tau_1 32.90445054
+PASS (10.2) tau_2 14.04992262
+PASS (10.2) tau_3 8.11554506
+PASS (10.4) tau_(ell=1,T=5) 4.03487098 vs 4.03487098
+PASS (10.4) tau_(ell=1,T=64) 23.30843070 vs 23.30843070
+PASS (10.4) tau_(ell=3,T=5) 2.76027714 vs 2.76027714
+PASS (10.4) tau_(ell=3,T=64) 7.33605677 vs 7.33605677
+PASS (16.1) J_h = mu^2/(1-mu)^2 361.000000
+PASS gamma_1 -> 64/(9 pi^2) 0.720506
+PASS Prop 12 32x32 d=1.0 phi 0.74595 lower -1.00000
+PASS Prop 12 32x32 d=2.0 phi 0.93908 lower 0.50000
+PASS Prop 12 32x32 d=6.5 phi 0.99426 lower 0.95266
+PASS Prop 12 32x96 d=1.0 phi 0.71587 lower -1.00000
+PASS Prop 12 32x96 d=2.0 phi 0.90624 lower 0.50000
+PASS Prop 12 32x96 d=6.5 phi 0.99026 lower 0.95266
+  (11.1) rank one 32x32: theta, 1 - phi (MC), (N-1)/theta^2, ratio
+        40 0.016940 +- 0.000081 0.019375 0.8743
+        80 0.004560 +- 0.000021 0.004844 0.9414
+       160 0.001183 +- 0.000005 0.001211 0.9768
+PASS (11.1) leading coefficient ratios [0.8743 0.9414 0.9768]
+PASS Prop 23 [a~sqrt x, q const] x=0.1 eta* 0.185057 (num 0.185057); exponent FD 0.50000 (15.6) 0.50000 (15.4) 0.50000
+PASS Prop 23 [a~sqrt x, q const] x=0.001 eta* 0.0185057 (num 0.0185057); exponent FD 0.50000 (15.6) 0.50000 (15.4) 0.50000
+PASS Prop 23 [a const, q~1/x] x=0.1 eta* 0.0980063 (num 0.0980063); exponent FD 1.00000 (15.6) 1.00000 (15.4) 1.00000
+PASS Prop 23 [a const, q~1/x] x=0.001 eta* 0.000980063 (num 0.000980063); exponent FD 1.00000 (15.6) 1.00000 (15.4) 1.00000
+PASS Prop 23 [a const, q const] x=0.1 eta* 0.126238 (num 0.126238); exponent FD 0.79811 (15.6) 0.79811 (15.4) 0.79811
+PASS Prop 23 [a const, q const] x=0.001 eta* 0.00241995 (num 0.00241995); exponent FD 0.89664 (15.6) 0.89664 (15.4) 0.89664
+PASS Prop 23 [a~x^0.3, q~x^0.2] x=0.1 eta* 0.204723 (num 0.204723); exponent FD 0.54881 (15.6) 0.54881 (15.4) 0.54881
+PASS Prop 23 [a~x^0.3, q~x^0.2] x=0.001 eta* 0.0137247 (num 0.0137247); exponent FD 0.61276 (15.6) 0.61276 (15.4) 0.61276
+PASS Prop 23: a, q const => eta* ~ x log(1/x) / (2a) ratios [1.601 1.301 1.151] (log-slow convergence, z = log C - log log C + ...)
+PASS Prop 21 sign counterexample [2.     1.998  1.8214 1.    ]
+
+FAILS 0

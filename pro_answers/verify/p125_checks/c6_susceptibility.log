@@ -1,0 +1,9 @@
+PASS chi_P 32x32: engine == mu1(c)/sqrt(M) engine 0.15005272 formula 0.15005272 MC 0.149533
+  chi_Q 32x32: engine 0.130248 MC 0.129910 +- 0.000089 (z -3.8; engine's O(1/N) equivalent, not exact)
+PASS chi_P 32x96: engine == mu1(c)/sqrt(M) engine 0.09761056 formula 0.09761056 MC 0.097463
+  chi_Q 32x96: engine 0.078377 MC 0.078400 +- 0.000033 (z +0.7; engine's O(1/N) equivalent, not exact)
+PASS chi_P 64x640: engine == mu1(c)/sqrt(M) engine 0.03902799 formula 0.03902799 MC 0.039019
+  chi_Q 64x640: engine 0.030437 MC 0.030461 +- 0.000003 (z +7.2; engine's O(1/N) equivalent, not exact)
+PASS chi_P 256x256: engine == mu1(c)/sqrt(M) engine 0.05305165 formula 0.05305165 MC 0.053020
+
+FAILS 0

@@ -1,0 +1,92 @@
+   shape   mean    rms   k    engine        MC     se~  at_mean          regime  null||^2
+ 32x32    rank1   0.25   1   0.76234   0.76525           0.6964   mean_dominant    23.405
+ 32x32    rank1   0.50   1   0.71880   0.72502           0.6964   mean_dominant    23.070
+ 32x32    rank1   1.00   1   1.04297   1.04135           0.6964       crossover    23.712
+ 32x32    rank1   2.00   1   0.68987   0.67993           0.6964   mean_dominant    24.077
+ 32x32    rank1   4.00   1   0.73310   0.73353           0.6964   mean_dominant    27.133
+ 32x32     flat   0.25   1   0.18236   0.18104           1.0187  noise_dominant     0.000
+ 32x32     flat   0.50   1   0.35505   0.35824           1.0187  noise_dominant     0.000
+ 32x32     flat   1.00   1   0.63456   0.63264           1.0187       crossover     0.000
+ 32x32     flat   2.00   1   0.76646   0.76792           1.0187       crossover     0.000
+ 32x32     flat   4.00   1   0.84151   0.84189           1.0187       crossover     0.000
+ 32x32     k^-1   0.25   1   0.66169   0.65884           1.0947       crossover     0.000
+ 32x32     k^-1   0.25   4   0.19991   0.19774           0.7877  noise_dominant     0.000
+ 32x32     k^-1   0.25  32   0.02567   0.02620           0.9070  noise_dominant     0.000
+ 32x32     k^-1   0.50   1   0.95196   0.94705           1.0947       crossover     0.000
+ 32x32     k^-1   0.50   4   0.36599   0.36950           0.7877       crossover     0.000
+ 32x32     k^-1   0.50  32   0.05129   0.04685           0.9070  noise_dominant     0.000
+ 32x32     k^-1   1.00   1   0.67851   0.67981           1.0947       crossover     0.000
+ 32x32     k^-1   1.00   4   0.55704   0.55943           0.7877       crossover     0.000
+ 32x32     k^-1   1.00  32   0.10773   0.10954           0.9070  noise_dominant     0.000
+ 32x32     k^-1   2.00   1   1.08438   1.08395           1.0947   mean_dominant     0.000
+ 32x32     k^-1   2.00   4   0.67319   0.68439           0.7877       crossover     0.000
+ 32x32     k^-1   2.00  32   0.24044   0.23859           0.9070       crossover     0.000
+ 32x32     k^-1   4.00   1   1.05490   1.05453           1.0947   mean_dominant     0.000
+ 32x32     k^-1   4.00   4   0.73908   0.74909           0.7877   mean_dominant     0.000
+ 32x32     k^-1   4.00  32   0.56889   0.55754           0.9070       crossover     0.000
+ 32x96    rank1   0.25   1   0.86341   0.85784           0.6964       crossover    21.040
+ 32x96    rank1   0.50   1   0.82404   0.82491           0.6964       crossover    21.776
+ 32x96    rank1   1.00   1   1.05962   1.05979           0.6964       crossover    23.535
+ 32x96    rank1   2.00   1   0.68403   0.68025           0.6964   mean_dominant    24.644
+ 32x96    rank1   4.00   1   0.73460   0.73474           0.6964   mean_dominant    27.671
+ 32x96     flat   0.25   1   0.18825   0.18274           1.0187  noise_dominant     0.000
+ 32x96     flat   0.50   1   0.35502   0.35641           1.0187  noise_dominant     0.000
+ 32x96     flat   1.00   1   0.58287   0.58291           1.0187       crossover     0.000
+ 32x96     flat   2.00   1   0.77190   0.77199           1.0187       crossover     0.000
+ 32x96     flat   4.00   1   0.91342   0.91257           1.0187       crossover     0.000
+ 32x96     k^-1   0.25   1   0.65726   0.65469           1.0947       crossover     0.000
+ 32x96     k^-1   0.25   4   0.20872   0.21148           0.7877  noise_dominant     0.000
+ 32x96     k^-1   0.25  32   0.02718   0.02532           0.9070  noise_dominant     0.000
+ 32x96     k^-1   0.50   1   0.96725   0.96697           1.0947       crossover     0.000
+ 32x96     k^-1   0.50   4   0.38211   0.38086           0.7877       crossover     0.000
+ 32x96     k^-1   0.50  32   0.05559   0.05759           0.9070  noise_dominant     0.000
+ 32x96     k^-1   1.00   1   0.66819   0.66865           1.0947       crossover     0.000
+ 32x96     k^-1   1.00   4   0.57346   0.58081           0.7877       crossover     0.000
+ 32x96     k^-1   1.00  32   0.11478   0.11818           0.9070  noise_dominant     0.000
+ 32x96     k^-1   2.00   1   1.09378   1.09364           1.0947   mean_dominant     0.000
+ 32x96     k^-1   2.00   4   0.70453   0.71288           0.7877       crossover     0.000
+ 32x96     k^-1   2.00  32   0.23831   0.23936           0.9070       crossover     0.000
+ 32x96     k^-1   4.00   1   1.05406   1.05402           1.0947   mean_dominant     0.000
+ 32x96     k^-1   4.00   4   0.76557   0.76820           0.7877   mean_dominant     0.000
+ 32x96     k^-1   4.00  32   0.48740   0.48606           0.9070       crossover     0.000
+128x128   rank1   0.25   1   0.68903   0.69545           0.6964   mean_dominant    99.149
+128x128   rank1   0.50   1   1.02219   1.02026           0.6964       crossover    98.590
+128x128   rank1   1.00   1   1.08925   1.08897           0.6964       crossover   103.787
+128x128   rank1   2.00   1   0.68532   0.68464           0.6964   mean_dominant   110.810
+128x128   rank1   4.00   1   0.73634   0.73640           0.6964   mean_dominant   107.293
+128x128    flat   0.25   1   0.18030   0.19788           0.7228  noise_dominant     0.000
+128x128    flat   0.50   1   0.35433   0.34996           0.7228  noise_dominant     0.000
+128x128    flat   1.00   1   0.64217   0.63895           0.7228       crossover     0.000
+128x128    flat   2.00   1   0.79418   0.79577           0.7228   mean_dominant     0.000
+128x128    flat   4.00   1   0.84861   0.84880           0.7228       crossover     0.000
+128x128    k^-1   0.25   1   0.65044   0.64819           1.0834       crossover     0.000
+128x128    k^-1   0.25   4   0.36097   0.36610           0.8069       crossover     0.000
+128x128    k^-1   0.25 128   0.01255   0.01175           1.0040  noise_dominant     0.000
+128x128    k^-1   0.50   1   1.00417   1.00468           1.0834   mean_dominant     0.000
+128x128    k^-1   0.50   4   0.59949   0.60197           0.8069       crossover     0.000
+128x128    k^-1   0.50 128   0.02512   0.02165           1.0040  noise_dominant     0.000
+128x128    k^-1   1.00   1   0.67486   0.67480           1.0834       crossover     0.000
+128x128    k^-1   1.00   4   0.88425   0.88080           0.8069   mean_dominant     0.000
+128x128    k^-1   1.00 128   0.05361   0.05436           1.0040  noise_dominant     0.000
+128x128    k^-1   2.00   1   1.11481   1.11483           1.0834   mean_dominant     0.000
+128x128    k^-1   2.00   4   0.92213   0.91961           0.8069       crossover     0.000
+128x128    k^-1   2.00 128   0.11877   0.12292           1.0040       crossover     0.000
+128x128    k^-1   4.00   1   1.04889   1.04890           1.0834   mean_dominant     0.000
+128x128    k^-1   4.00   4   0.84731   0.84720           0.8069   mean_dominant     0.000
+128x128    k^-1   4.00 128   0.24827   0.24295           1.0040       crossover     0.000
+  largest |engine - MC| (direction 1 / flat mean): (32, 32, 'rank1', 2.0) 0.0099
+  largest |engine - MC| (direction 1 / flat mean): (128, 128, 'rank1', 0.25) 0.0064
+  largest |engine - MC| (direction 1 / flat mean): (32, 32, 'rank1', 0.5) 0.0062
+  largest |engine - MC| (direction 1 / flat mean): (32, 96, 'rank1', 0.25) 0.0056
+  largest |engine - MC| (direction 1 / flat mean): (32, 32, 'k^-1', 0.5) 0.0049
+  largest |engine - MC| (direction 1 / flat mean): (32, 96, 'rank1', 2.0) 0.0038
+  largest |engine - MC| (direction 1 / flat mean): (32, 32, 'rank1', 0.25) 0.0029
+  largest |engine - MC| (direction 1 / flat mean): (32, 32, 'k^-1', 0.25) 0.0029
+PASS NS5 engine DE within 0.02 of MC at 128x128 max 0.0064
+  32-row shapes: max |engine - MC| = 0.0099
+
+FAILS 0
+
+real	5m46.161s
+user	10m34.207s
+sys	0m1.279s

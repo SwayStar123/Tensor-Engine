@@ -1,0 +1,44 @@
+PASS (8.2) <M,DPhi_P[E]> = 0 (32x32, k^-1) max 6.62e-06 at h=1e-5, |FD(1e-5)|/|FD(1e-4)| <= 0.01 (truncation ~h^2: derivative is 0)
+PASS control: NS5 <M,DPhi_Q[E]> != 0 (32x32) max 10.5
+PASS (9.3) NS5 projected derivative (32x32) max rel err 4.65e-05
+PASS (8.2) <M,DPhi_P[E]> = 0 (32x96, k^-1) max 4.73e-05 at h=1e-5, |FD(1e-5)|/|FD(1e-4)| <= 0.0101 (truncation ~h^2: derivative is 0)
+PASS control: NS5 <M,DPhi_Q[E]> != 0 (32x96) max 17.9
+PASS (9.3) NS5 projected derivative (32x96) max rel err 1.05e-04
+  32x32 s=3.125e-06: Var_P 5.6254e-18 pred(8.10) 5.7755e-18 | Var_Q 4.4452e-10 pred(9.3) 4.3961e-10
+  32x32 s=6.250e-06: Var_P 9.0053e-17 pred(8.10) 9.2408e-17 | Var_Q 1.7938e-09 pred(9.3) 1.7584e-09
+  32x32 s=1.250e-05: Var_P 1.5157e-15 pred(8.10) 1.4785e-15 | Var_Q 6.8401e-09 pred(9.3) 7.0338e-09
+PASS polar projected Var ~ s^4 (32x32) slope 4.037
+PASS (8.10) constant (32x32) ratios [0.974 0.975 1.025]
+PASS control: NS5 projected Var ~ s^2 (32x32) slope 1.972
+PASS (9.3) variance constant (32x32) ratios [1.011 1.02  0.972]
+  32x96 s=3.125e-06: Var_P 4.1290e-17 pred(8.10) 4.0688e-17 | Var_Q 4.5153e-10 pred(9.3) 4.3961e-10
+  32x96 s=6.250e-06: Var_P 6.4224e-16 pred(8.10) 6.5100e-16 | Var_Q 1.7305e-09 pred(9.3) 1.7584e-09
+  32x96 s=1.250e-05: Var_P 1.0392e-14 pred(8.10) 1.0416e-14 | Var_Q 6.9060e-09 pred(9.3) 7.0338e-09
+PASS polar projected Var ~ s^4 (32x96) slope 3.988
+PASS (8.10) constant (32x96) ratios [1.015 0.987 0.998]
+PASS control: NS5 projected Var ~ s^2 (32x96) slope 1.967
+PASS (9.3) variance constant (32x96) ratios [1.027 0.984 0.982]
+PASS lag covariance r^2 v2 at r=0.8 cov/v2 0.6542 vs r^2 0.6400 (r^1 would be 0.80)
+PASS lag covariance r^2 v2 at r=0.5 cov/v2 0.2491 vs r^2 0.2500 (r^1 would be 0.50)
+
+  rank-one 32x32, s = 1: E||Phi_null||_F^2 (rows/cols 2..32) and phi_11
+      theta        d polar null   NS5 null (9.9) null  NS5 phi11      (9.8)
+         10     1.77    30.6732    23.3351  2.259e+06   0.856573   5.424255
+       31.6     5.59    30.9479    23.7670  2.259e+05   1.047105   1.169218
+        100     17.7    30.9941    26.2606  2.259e+04   0.749171   0.743715
+        316     55.9    30.9994    24.7067       2259   0.701562   0.701164
+      1e+03      177    30.9999    24.9388      225.9   0.696916   0.696909
+   3.16e+03      559    31.0000    15.7324      22.59   0.696484   0.696484
+      1e+04 1.77e+03    31.0000     2.1743      2.259   0.696441   0.696441
+   3.16e+04 5.59e+03    31.0000     0.2252     0.2259   0.696437   0.696437
+      1e+05 1.77e+04    31.0000     0.0227    0.02259   0.696436   0.696436
+   3.16e+05 5.59e+04    31.0000     0.0023   0.002259   0.696436   0.696436
+      1e+06 1.77e+05    31.0000     0.0002  0.0002259   0.696436   0.696436
+PASS polar null block stays ~ N - 1 = 31 
+PASS NS5 null block matches (9.9) once theta >> q'(0) s (sqrt n + sqrt m) ratios [1.007 1.008 1.002]
+PASS NS5 null block is O(1) (> 5) for theta <= 1e3 (d <= 177) [23.34 23.77 26.26 24.71 24.94]
+PASS (9.8) NS5 rank-one phi approaches q(1) from above (theta >= 1e5) phi-q(1) [4.76219225e-08 4.76727313e-09 4.72949124e-10], pred [4.72781838e-08 4.72781836e-09 4.72781814e-10]
+  q(1) = 0.696436409470, q'(0) = 484.87628710, q'(1) = -1.02886861, eps used 1e-07
+PASS q anchors (Prop 2) 
+
+FAILS 0

@@ -1,0 +1,40 @@
+  32x32 flat k= 1 T=   64 ratio 0.5000: log2 eta* -3.0870 (loss 0.03855); surrogate log2 eta* -6.8028; base-point (14.4) exponent 0.912
+  32x32 flat k= 2 T=  128 ratio 0.3536: log2 eta* -3.9487 (loss 0.05631); surrogate log2 eta* -8.1396; base-point (14.4) exponent 0.961
+  32x32 flat k= 4 T=  256 ratio 0.2500: log2 eta* -4.5638 (loss 0.07379); surrogate log2 eta* -9.3095; base-point (14.4) exponent 0.904
+  32x32 flat k= 8 T=  512 ratio 0.1768: log2 eta* -5.0583 (loss 0.0787); surrogate log2 eta* -10.3846; base-point (14.4) exponent 0.697
+  32x32 flat k=16 T= 1024 ratio 0.1250: log2 eta* -5.5537 (loss 0.08133); surrogate log2 eta* -11.4284; base-point (14.4) exponent 0.572
+32x32 flat: executed local exponents per halving [0.862 0.615 0.495 0.495]
+32x32 flat: #308 surrogate (arrival cusp) exponents [0.837 0.67  0.575 0.544]
+32x32 flat: base-point (14.4) exponents at k = (1, 2, 4, 8): [0.912 0.961 0.904 0.697]
+  (273 s)
+  32x32 k^-1 k= 1 T=   64 ratio 0.5000: log2 eta* -1.7876 (loss 0.2373); surrogate log2 eta* -6.8028; base-point (14.4) exponent 0.889
+  32x32 k^-1 k= 2 T=  128 ratio 0.3536: log2 eta* -2.5989 (loss 0.1945); surrogate log2 eta* -8.1396; base-point (14.4) exponent 0.912
+  32x32 k^-1 k= 4 T=  256 ratio 0.2500: log2 eta* -3.3521 (loss 0.1635); surrogate log2 eta* -9.3095; base-point (14.4) exponent 0.734
+  32x32 k^-1 k= 8 T=  512 ratio 0.1768: log2 eta* -4.1635 (loss 0.1372); surrogate log2 eta* -10.3846; base-point (14.4) exponent 0.703
+  32x32 k^-1 k=16 T= 1024 ratio 0.1250: log2 eta* -5.1381 (loss 0.1047); surrogate log2 eta* -11.4284; base-point (14.4) exponent 1.042
+32x32 k^-1: executed local exponents per halving [0.811 0.753 0.811 0.975]
+32x32 k^-1: #308 surrogate (arrival cusp) exponents [0.837 0.67  0.575 0.544]
+32x32 k^-1: base-point (14.4) exponents at k = (1, 2, 4, 8): [0.889 0.912 0.734 0.703]
+  (292 s)
+  32x32 rank1 k= 1 T=   64 ratio 0.5000: log2 eta* -0.9839 (loss 0.3574); surrogate log2 eta* -6.8028; base-point (14.4) exponent 0.980
+  32x32 rank1 k= 2 T=  128 ratio 0.3536: log2 eta* -2.1979 (loss 0.2405); surrogate log2 eta* -8.1396; base-point (14.4) exponent 1.022
+  32x32 rank1 k= 4 T=  256 ratio 0.2500: log2 eta* -3.0721 (loss 0.1923); surrogate log2 eta* -9.3095; base-point (14.4) exponent 1.322
+  32x32 rank1 k= 8 T=  512 ratio 0.1768: log2 eta* -3.9185 (loss 0.1584); surrogate log2 eta* -10.3846; base-point (14.4) exponent 1.139
+  32x32 rank1 k=16 T= 1024 ratio 0.1250: log2 eta* -4.7005 (loss 0.136); surrogate log2 eta* -11.4284; base-point (14.4) exponent -0.157
+32x32 rank1: executed local exponents per halving [1.214 0.874 0.846 0.782]
+32x32 rank1: #308 surrogate (arrival cusp) exponents [0.837 0.67  0.575 0.544]
+32x32 rank1: base-point (14.4) exponents at k = (1, 2, 4, 8): [0.98  1.022 1.322 1.139]
+  (294 s)
+  32x96 flat k= 1 T=   64 ratio 0.5000: log2 eta* -2.2482 (loss 0.05775); surrogate log2 eta* -6.8028; base-point (14.4) exponent 0.875
+  32x96 flat k= 2 T=  128 ratio 0.3536: log2 eta* -3.0632 (loss 0.06848); surrogate log2 eta* -8.1396; base-point (14.4) exponent 0.860
+  32x96 flat k= 4 T=  256 ratio 0.2500: log2 eta* -3.7078 (loss 0.07818); surrogate log2 eta* -9.3095; base-point (14.4) exponent 0.804
+  32x96 flat k= 8 T=  512 ratio 0.1768: log2 eta* -4.2564 (loss 0.08056); surrogate log2 eta* -10.3846; base-point (14.4) exponent 0.723
+  32x96 flat k=16 T= 1024 ratio 0.1250: log2 eta* -4.7864 (loss 0.08094); surrogate log2 eta* -11.4284; base-point (14.4) exponent 0.642
+32x96 flat: executed local exponents per halving [0.815 0.645 0.549 0.53 ]
+32x96 flat: #308 surrogate (arrival cusp) exponents [0.837 0.67  0.575 0.544]
+32x96 flat: base-point (14.4) exponents at k = (1, 2, 4, 8): [0.875 0.86  0.804 0.723]
+  (742 s)
+
+real	26m43.777s
+user	60m35.267s
+sys	39m42.866s
