@@ -141,3 +141,17 @@ statement than the delta method for the Fréchet derivative of the polar factor 
 (DΦ_P(Μ)[Z])_{ij} in Μ's singular basis = (Z_{ij} − Z_{ji} … ) / (θ_i + θ_j)…); weight decay or a spectral-norm ball
 on top; and anything showing the problem as posed is wrong (say so plainly — a correct "the premise fails because…"
 beats a forced answer).
+
+## 5. Addendum: the regime moves within one run (measured)
+
+The shipped Muon (μ = 0.95, quintic) on a quadratic g = h D^{-1/2}(W − W*) + σξ/√B (32 × 32, 32 × 96; W₀ − W* with a
+flat, rank-one or k^{-1} spectrum; per-entry per-step ratio 0.5 at the base, filtered ratio 2.87) along the iso-horizon
+family, D/B × 1 … 16: the optimal lr depends on B/D only (fixed batch and fixed tokens agree to 0.01 octave), but its
+local exponent per halving of B/D is 0.84, 0.55, 0.53, 0.51 (flat), 0.75, 0.69, 0.74, 0.93 (k^{-1}), 1.07, 0.95, 0.73,
+0.74 (rank one). The base-point response Φ̄(ρ) of §3.1 alone predicts 0.94, 0.93, 0.81, 0.62 for flat: the force
+H(W_t − W*) decays as the iterate relaxes, so a run that starts mean-dominant ends noise-dominant. Wanted: the rule
+η*(B, D) when the filtered ratio is a function of time along the deterministic trajectory (ρ_t = ρ₀ e^{−∫ rate}, the
+rate itself set by η Φ̄(ρ_t)), i.e. the optimum of the final loss over η for the coupled ODE of the drift with the noise
+floor, its local exponent in B/D, and a condition, readable from (ρ₀, the contraction over the run, the spectrum), for
+the run to stay in one regime. Note also that the quintic's Φ̄ is not monotone in ρ for a rank-one mean
+(q(θ/‖X‖_F) → q(1) ≈ 0.70 as ρ → ∞, above 1 at moderate ρ).
