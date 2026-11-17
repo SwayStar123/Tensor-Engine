@@ -306,7 +306,6 @@ def test_init_forward_claim_follows_the_decided_premises(tied_depth):
     from tensor_engine import derive, measurable
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE, VANISHING_Z_DOT
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.errors import DerivationError
     from tensor_engine.model_zoo.models import deep_transformer
     from tensor_engine.solve import resolve_assumptions
     graph = deep_transformer(tied_depth=tied_depth)
@@ -326,14 +325,12 @@ def test_init_forward_claim_follows_the_decided_premises(tied_depth):
         assert premises & set(measurable.stated(op, facts, a)) == (set() if decided else premises)
         seen.add(decided)
     assert seen == ({True, False} if tied_depth else {True})
-    # the decision is the graph's: a supplied tuple must equal it (adding a use or dropping one refuses)
-    resolved = resolve_assumptions(graph, rules.Assumptions(independent_draws=a.independent_draws))
-    assert resolved.independent_draws == a.independent_draws
+    # the decision is the graph's: any supplied tuple (adding an undecided use, dropping one) is recomputed
     undecided = sorted({op.output.name for op in graph.ops if op.kind == "linear"} - set(a.independent_draws))
     assert bool(undecided) is tied_depth
-    for supplied in (a.independent_draws[1:], a.independent_draws + tuple(undecided[:1]))[:1 + tied_depth]:
-        with pytest.raises(DerivationError, match="independent_draws"):
-            resolve_assumptions(graph, rules.Assumptions(independent_draws=supplied))
+    for supplied in (a.independent_draws, a.independent_draws[1:], a.independent_draws + tuple(undecided[:1])):
+        resolved = resolve_assumptions(graph, rules.Assumptions(independent_draws=supplied))
+        assert resolved.independent_draws == a.independent_draws
 
 
 def _two_layer_w2_ratio(zero_init: bool, step: bool, n: int, seeds: range = range(10)) -> tuple:

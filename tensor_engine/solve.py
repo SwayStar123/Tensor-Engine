@@ -4141,8 +4141,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if op.output.name in multipliers:
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
-        given = replace(assumptions, independent_draws=None)            # a fact of the copy, derived afresh
-        d = derive(pre, given if how is True else _for(pre, how, given), init_independent_of, own)
+        d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
             if name in d.unstepped:
                 why = "; ".join(s.name for s in d.unstepped[name]) or "its gradient is cut by the graph's structure"
@@ -4228,7 +4227,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
     ``copy_common`` None -> the sums over copies whose gradients have a common part
     (`provenance.copy_common`); ``independent_draws`` None -> the uses whose weight is a random draw independent of
-    their input (`measurable.independent_draws`; a given tuple must equal it)."""
+    their input (`measurable.independent_draws`; always recomputed: a given or carried tuple is replaced)."""
 
     from . import roles
     decay = assumptions.sinkhorn_defect_decay
@@ -4243,11 +4242,8 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
     decided = measurable.independent_draws(graph)
-    if assumptions.independent_draws is None:
+    if assumptions.independent_draws != decided:     # a fact of this graph: assumptions carried from another recompute
         assumptions = replace(assumptions, independent_draws=decided)
-    elif set(assumptions.independent_draws) != set(decided):
-        raise DerivationError(f"independent_draws {tuple(assumptions.independent_draws)} is not the graph's "
-                              f"(`measurable.independent_of_weight`: {decided}): a fact of the graph, not a choice")
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)

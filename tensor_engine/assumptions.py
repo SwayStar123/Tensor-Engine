@@ -1746,7 +1746,8 @@ class Assumptions:
     independent_draws: output names of the uses whose weight is a random draw their input is independent of
         (`measurable.independent_of_weight`): their init forward reads claims.LINEAR_INIT_FORWARD, whose hypotheses
         hold there by construction; the other uses read LINEAR_INDEPENDENT_INPUT under the stated premises. A fact
-        of the graph, not a choice: None (default) is derived by `derive`; a given tuple must equal the derived one.
+        of the graph, not a choice: `derive` and `evaluate` recompute it on every graph they read (a given value, or one
+        carried from another graph's derivation, is replaced), so no input can make a use read the credited claim.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
