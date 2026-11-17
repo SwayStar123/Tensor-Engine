@@ -177,15 +177,17 @@ def executed_factors(graph, ctx, law, rms, rho):
                    "cross": (f * second[name]).mean(-1)} for name, f in first.items()}
 
 
-def z_scores(law, samples, rho):
-    """(statistic, factor) -> z of the law's value against the executed samples' mean."""
+def z_scores(law, samples, rho, cross=True):
+    """(statistic, factor) -> z of the law's value against the executed samples' mean (``cross``: the correlation's
+    too)."""
     out = {}
     for name, f in law.factors.items():
         if f.ms == 0.0:
             continue
         s = samples[name]
-        values = {"ms": f.ms, "abs": f.abs, "m4": f.kurt * f.ms ** 2,
-                  "cross": float(f.correlation(np.array(rho))) * f.ms}
+        values = {"ms": f.ms, "abs": f.abs, "m4": f.kurt * f.ms ** 2}
+        if cross:
+            values["cross"] = float(f.correlation(np.array(rho))) * f.ms
         for stat, value in values.items():
             x = s[stat].numpy()
             se = max(x.std() / math.sqrt(len(x)), 1e-9 * abs(x.mean()))      # floor: a statistic exact per position
@@ -196,7 +198,7 @@ def z_scores(law, samples, rho):
 @pytest.mark.parametrize("variant", EXECUTED)
 def test_the_routed_law_matches_the_executed_route(monkeypatch, variant):
     """Every factor's E f^2, E|f|, E f^4 and its correlation at the rules' ranking correlation against the executed
-    route over 2^17 positions (|z| < 4.5 over about 16 statistics); negative control: the law of the other
+    route over 2^17 positions (|z| < 4.5 over about 16 statistics); negative control: the values' factor of the other
     normalisation, which the same samples reject."""
     reads, law_of = [], route_module.routed_law
 
@@ -205,16 +207,21 @@ def test_the_routed_law_matches_the_executed_route(monkeypatch, variant):
         reads.append((law, sc.ctx, sc.forward[law.ranking].rms))
         return law
     monkeypatch.setattr(route_module, "routed_law", spy)
-    graph, flipped = EXECUTED[variant](), EXECUTED[variant]()
+    graph = EXECUTED[variant]()
     predict(graph, ADAM, SIZES[variant], {}, BATCH, SEQ)
     law, ctx, rms = reads[-1]
     samples = executed_factors(graph, ctx, law, rms, RHO)
     z = z_scores(law, samples, RHO)
     assert max(map(abs, z.values())) < 4.5, z
-    route = next(op for op in flipped.ops if op.kind == "route")
-    route.attrs["normalize"] = not route.attrs["normalize"]
-    predict(flipped, ADAM, SIZES[variant], {}, BATCH, SEQ)
-    assert max(map(abs, z_scores(reads[-1][0], samples, RHO).values())) > 20
+    route = next(op for op in graph.ops if op.kind == "route")
+    entrywise, softmax = route_module._shape(route, list(law.chain), ctx)
+    n, k = ctx.size(route.inputs[0].dims[0]), route_module.executed_k(route, ctx)
+    other = route_module._exact(n, k, rms, not route.attrs["normalize"], entrywise, softmax, ctx, "flipped")
+    scale = route_module.executed_scale(route, ctx)
+    flipped = replace(law, factors={VALUES_FACTOR: route_module._scaled(other[0], scale)})
+    assert max(map(abs, z_scores(flipped, samples, RHO, cross=False).values())) > 20
+
+
 def test_the_gain_gate_catches_expert_uses_read_as_every_position(monkeypatch):
     """Mutant: each expert used at all batch x seq positions with its selected weights' law (the factor's mean square
     over its selected positions only): the experts' gains rise by sqrt(N / k)."""

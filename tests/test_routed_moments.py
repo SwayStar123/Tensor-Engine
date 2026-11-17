@@ -1,6 +1,6 @@
-"""`routed_moments` against the refereed answers' values (P123 §6 for a softmax over the members with unnormalised top-k,
-P121 §12 for an entrywise score map; the referees' scripts `pro_answers/verify/p123_checks/routing_*.py` and
-`p121_checks/routing_*.py`, each checked there against Monte Carlo) and against the executed route on a large draw."""
+"""`routed_moments` against the refereed answers' values (P123 §6: a softmax over the members, unnormalised top-k; P121
+§12: an entrywise score map; their referees' scripts `pro_answers/verify/p12{1,3}_checks/routing_*.py`, each checked
+there against Monte Carlo), against `quad` of P121 (94), (96), and its refusals."""
 import math
 
 import numpy as np
@@ -12,7 +12,7 @@ from tensor_engine.errors import FirstStepRefused
 
 
 def softmax_route(n, k, sigma):
-    return rm.Moments(rm.Route(n, k, sigma, np.exp, rm.ALL))
+    return rm.Route(n, k, sigma, np.exp, rm.ALL)
 
 
 def softplus(z):
@@ -85,7 +85,7 @@ MAPS = {"softplus": softplus, "sigmoid": sigmoid}
 def test_normalised_route_matches_p121(case):
     """P121 (88)-(92): the output's moments, the values' factor and the derivative at the scores (d = 1)."""
     n, k, sigma, name = case
-    m = rm.Moments(rm.Route(n, k, sigma, MAPS[name], rm.SELECTED))
+    m = rm.Route(n, k, sigma, MAPS[name], rm.SELECTED)
     out, values, scores = rm.output(m), rm.values(m), rm.path(m, rm.Path(np.ones_like, rm.SELECTED))
     eq, eq2, a4, root, s2, s4 = NORMALISED[case]
     close(out.ms, eq)
@@ -99,7 +99,7 @@ def test_normalised_route_matches_p121(case):
 def test_unnormalised_identity_route_matches_p121():
     """P121 (94)-(95) on a signed score map (h(z) = z, c = 1.3; routing_03_unnormalised.log): E|dy/dY_e| and
     E (dy/dY_e)^2, and the scores' derivative c I_e Y_e."""
-    m = rm.Moments(rm.Route(8, 2, 1.0, lambda z: z, None))
+    m = rm.Route(8, 2, 1.0, lambda z: z, None)
     values = rm.values(m)
     close(1.3 * values.abs, "0.37198781")
     close(1.69 * values.ms, "0.71090341")
@@ -116,16 +116,59 @@ def test_routes_outside_the_integrals_are_refused(u, divisor, reason):
         rm.Route(8, 2, 1.0, u, divisor)
 
 
-def test_a_signed_unnormalised_map_and_a_wide_law_are_integrated():
-    """tanh's zero is a panel edge (|h| kinks there): E|a_e| equals P121 (94)'s one-dimensional integral; a softplus
-    with k = N or sigma = 3 widens the range instead of refusing."""
+def selection_integrals(n, k, sigma, h):
+    """P121 (94), (96) by `quad`: E sum_S |h|, E A2, E A2^2 for top-k over an entrywise map ``h`` of N(0, sigma^2)."""
     from scipy import integrate, stats
-    m = rm.Moments(rm.Route(8, 2, 1.0, np.tanh, None))
-    h = lambda t: stats.binom.cdf(1, 7, stats.norm.sf(t))
-    direct = integrate.quad(lambda t: stats.norm.pdf(t) * abs(np.tanh(t)) * h(t), -12, 12, points=[0.0])[0]
-    assert rm.values(m).abs == pytest.approx(direct, rel=1e-9)
-    assert rm.Route(6, 6, 1.0, softplus, rm.SELECTED).edges[0] < -8.5
-    assert rm.Route(8, 2, 3.0, np.exp, None).edges[0] < -8.5 * 3
+    phi = lambda t: stats.norm.pdf(t, scale=sigma)
+    above = lambda t: stats.norm.sf(t, scale=sigma)
+    def tagged(t, m, j=k - 1):
+        return stats.binom.cdf(j, m, above(t))                        # at most j of m others above t
+
+    def quad(f):
+        return integrate.quad(f, -20 * sigma, 20 * sigma, points=[0.0], limit=400, epsabs=0, epsrel=1e-12)[0]
+    pair = 0.0 if k < 2 else quad(lambda t: phi(t) * h(t) ** 2 * tagged(t, n - 2, k - 2) * integrate.quad(
+        lambda v: phi(v) * h(v) ** 2, t, 20 * sigma, epsabs=0, epsrel=1e-12)[0])
+    return (n * quad(lambda t: phi(t) * abs(h(t)) * tagged(t, n - 1)), n * quad(lambda t: phi(t) * h(t) ** 2 *
+            tagged(t, n - 1)), n * quad(lambda t: phi(t) * h(t) ** 4 * tagged(t, n - 1)) + 2 * n * (n - 1) * pair)
+
+
+@pytest.mark.parametrize(("n", "k", "sigma", "h"), [(8, 2, 1.0, lambda z: z), (8, 1, 1.0, lambda z: z),
+                                                   (4, 2, 1.0, np.tanh), (8, 2, 3.0, np.exp), (6, 2, 0.7, np.exp)])
+def test_unnormalised_routes_match_the_selection_integrals(n, k, sigma, h):
+    """Signed maps (their zero a panel edge), a wide law (sigma = 3: the range widened) and the threshold operator's
+    E A2^2 against P121 (94), (96) by `quad`; E|y| = sqrt(2 / pi) E|h(z_max)| at k = 1, refused over signed scores at
+    k >= 2 (A2 reaches zero inside the range)."""
+    route = rm.Route(n, k, sigma, h, None)
+    a2_mark = rm.Mark(status=True, power=2)
+
+    def moment(sums):
+        return rm.converged(lambda r: rm.Moments(r).expectation(sums, 0), route)
+    l1, a2, a2sq = selection_integrals(n, k, sigma, h)
+    assert n * rm.values(route).abs == pytest.approx(l1, rel=1e-8)
+    assert moment([a2_mark]) == pytest.approx(a2, rel=1e-8)
+    assert moment([a2_mark, a2_mark]) == pytest.approx(a2sq, rel=1e-7)
+    if route.signed and k > 1:
+        with pytest.raises(FirstStepRefused, match="signed scores"):
+            rm.output(route)
+    elif k == 1:
+        assert rm.output(route).abs == pytest.approx(math.sqrt(2 / math.pi) * l1, rel=1e-7)
+
+
+def test_a_normalised_softplus_with_k_n_widens_its_range():
+    """k = N = 6 (no threshold suppresses the inverse moment's tail): the range widens past 8.5 sigma and E Q, E Q^2
+    match P121's quadrature (routing_04_laplace.log)."""
+    route = rm.Route(6, 6, 1.0, softplus, rm.SELECTED)
+    out = rm.output(route)
+    assert route.edges[0] < -8.5
+    close(out.ms, "0.22196613")
+    close(out.kurt * out.ms ** 2 / 3, "0.050432645")
+    close(out.abs / math.sqrt(2 / math.pi), "0.46985233")
+
+
+@pytest.mark.parametrize("rho", [-1.0, 0.95, -0.95])
+def test_correlations_beyond_the_reach_are_refused(rho):
+    with pytest.raises(FirstStepRefused, match="are not integrated"):
+        rm.correlation(softmax_route(8, 2, 1.0), None, rho)
 
 
 def test_an_unresolved_laplace_integral_is_refused(monkeypatch):

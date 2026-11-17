@@ -874,20 +874,18 @@ def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax
            b"".join(slopes[x].tobytes() for x in names))
     if key in _EXACT:
         return _EXACT[key]
-    probe = g(np.array([-rms, rms]))[1][names[0]]
-    sign = 1.0 if probe[0] > 0 else -1.0        # a decreasing map selects the bottom k: read it on -z
-    if not np.all(probe * sign > 0):
-        raise FirstStepRefused(f"first-step coefficients of {name}: its scores' map is not monotone")
+    if not np.all(slopes[names[0]] >= 0):
+        raise FirstStepRefused(f"first-step coefficients of {name}: its scores' map is not increasing")
     if softmax is None:
         divisor = rm.SELECTED if normalize else None
-        u = lambda z: g(sign * z)[0]
-        paths = [rm.Path(lambda z, x=x: g(sign * z)[1][x], divisor) for x in names]
+        u = lambda z: g(z)[0]
+        paths = [rm.Path(lambda z, x=x: g(z)[1][x], divisor) for x in names]
     else:
         divisor = rm.SELECTED if normalize else rm.ALL
-        u = lambda z: np.exp(g(sign * z)[0])
-        paths = [rm.Path(lambda z, x=x: u(z) * g(sign * z)[1][x], divisor) for x in names]
+        u = lambda z: np.exp(g(z)[0])
+        paths = [rm.Path(lambda z, x=x: u(z) * g(z)[1][x], divisor) for x in names]
         paths.append(rm.Path(np.ones_like, rm.SELECTED, psi=1) if normalize else rm.Path(np.ones_like, None))
-    moments = rm.Moments(rm.Route(n, k, rms, u, divisor))
+    route = rm.Route(n, k, rms, u, divisor)
 
     def factor(stats, spec):
         if stats.ms == 0.0:
@@ -899,13 +897,13 @@ def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax
             out = np.empty_like(z)
             for value in np.unique(z):
                 if value not in cache:
-                    cache[value] = rm.correlation(moments, spec, float(value))
+                    cache[value] = rm.correlation(route, spec, float(value))
                 out[z == value] = cache[value]
             return out
         return Factor(stats.ms, stats.abs, stats.kurt, correlation, spec is None or spec.divisor != rm.ALL)
-    out = rm.output(moments)
-    _EXACT[key] = (factor(rm.values(moments), None), Factor(out.ms, out.abs, out.kurt, None),
-                   *(factor(rm.path(moments, spec), spec) for spec in paths))
+    out = rm.output(route)
+    _EXACT[key] = (factor(rm.values(route), None), Factor(out.ms, out.abs, out.kurt, None),
+                   *(factor(rm.path(route, spec), spec) for spec in paths))
     return _EXACT[key]
 
 

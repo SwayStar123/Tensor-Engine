@@ -26,7 +26,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
   - κ on DeepSeek-V4.1: the lightning indexer's `mix` of correlated operands, then the position concats' joint law
     (refused). GDN / KDA: no first step for `normalize` (L2) or `delta_rule`. Route: low-exposure gaps pinned at
-    1/32 seeds' resolution; a ranking correlation near ±1 costs minutes (its grid shrinks with sqrt(1 - rho^2)).
+    1/32 seeds' resolution.
   - `architecture_part` cannot check its optimizer against the one the models' rules were rendered for (rules record
     none). The demo arm (d) needs a per-group lr field in the runner.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture
@@ -36,9 +36,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     profile through expand / mix / contract or into a weight shared by prefix coordinates of unequal profile.
   - Route: a rank-reading or drawn step (Muon: its Gaussian draw misses the members' masks), a ranking tensor that
     is not a random map's own rows, maps other than entrywise ones then at most one softmax, normalised top-k over
-    scores taking negative values or with an infinite inverse selected-sum moment (refused); Gaussian experts (stated); a selection bias read at zero (stated); the routed gains' excess at low
-    exposure (+21% / +25% at k / N = 1 / 32, +40% / +45% at 256 positions; findings 2026-11-12); grouped weights' rms
-    over-read (1.17-1.33).
+    scores taking negative values or with an infinite inverse selected-sum moment, E|y| over signed scores at k >= 2,
+    ranking correlations beyond +-0.9 (refused); Gaussian experts (stated); a selection bias read at zero (stated);
+    the routed gains' excess at low exposure (+21% / +25% at k / N = 1 / 32, +40% / +45% at 256 positions; findings
+    2026-11-12); grouped weights' rms over-read (1.17-1.33).
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G1 and G6 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G5a, G7–G10 (math refereed,

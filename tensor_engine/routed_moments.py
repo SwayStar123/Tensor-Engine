@@ -9,8 +9,9 @@ the k-th largest entry (the threshold; at two positions one per position) leaves
 above or below it, and D^-q is a Laplace integral (P123 (6.3), (6.12), P121 (97), (105)). Square roots: sqrt(A2) by
 (1 / (2 sqrt pi)) int (1 - e^(-lam A2)) lam^-3/2 (P123 (6.5)); sqrt(T^2 + U) with 0 <= U <= T^2 by the Chebyshev
 interpolant of sqrt(1 + x) on [0, 1] (relative error below `ROOT_ERROR`), T^(1 - 2j) by a Laplace integral and U^j as a
-formal series. Every integral is a trapezoid in log variables or composite Gauss-Legendre in z; each Laplace and
-square-root integral is checked against its rule at twice the step (`GAP`), else refused.
+formal series. Every integral is a trapezoid in log variables or composite Gauss-Legendre in z: each Laplace and
+square-root integral against its rule at twice the step (its grid's ends are set by bounds, not checked), and every
+statistic against the ranking entries' grid refined by `REFINE` until they agree to `GRID_TOLERANCE`, else refused.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import functools
 import itertools
 import math
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from typing import Callable
 
 import numpy as np
@@ -33,6 +34,9 @@ PANEL = 0.4             # the threshold spacing, in sigma
 NODES = 6               # Gauss-Legendre nodes per panel
 LAPLACE_ERROR = 1e-8    # the trapezoid error of int t^(p-1) e^(-t D) dt in log t each step is chosen for (`step`)
 SELECTED, ALL = "selected", "all"
+REFINE, GRID_TOLERANCE, REFINEMENTS = 0.7, 1e-5, 4     # the ranking grid's refinement factor, agreement and attempts
+RHO_REACH = 0.9         # the largest |rho| two positions are integrated at: the kernel's width sqrt(1 - rho^2) sets the
+                        # grid, whose cost grows as its inverse to the fourth
 ROOT_DEGREE = 16
 # Chebyshev interpolation of f(x) = sqrt(1 + x) on [0, 1]: f is analytic inside the Bernstein ellipse of rho = 5 (its
 # branch point x = -1 lies at rho = 3 + 2 sqrt 2) with |f| <= sqrt(3.6) there, so the error is at most
@@ -201,7 +205,7 @@ class Route:
     ``u`` (vectorised) and the divisor (None, `SELECTED` or `ALL`) of its weights."""
 
     def __init__(self, n: int, k: int, sigma: float, u: Callable, divisor: str | None, refine: float = 1.0):
-        self.n, self.k, self.sigma, self.u, self.divisor = n, k, sigma, u, divisor
+        self.n, self.k, self.sigma, self.u, self.divisor, self.refine = n, k, sigma, u, divisor, refine
         span = next((span for span in SPANS if self._resolved(span)), None)
         if span is None:
             raise FirstStepRefused("the score map's " + ("inverse selected-sum" if divisor is not None else "fourth")
@@ -209,7 +213,8 @@ class Route:
         edges, self.keep, self.spacing = _edges(n, k, divisor is None, refine, span)
         edges, self.spacing = edges * sigma, self.spacing * sigma
         signs = np.sign(u(edges))
-        if signs[0] != signs[-1]:            # a signed score map: its zero is an edge (|u| kinks there)
+        self.signed = bool(signs[0] != signs[-1])
+        if self.signed:                      # a signed score map: its zero is an edge (|u| kinks there)
             lo, hi = edges[0], edges[-1]
             for _ in range(200):
                 mid = (lo + hi) / 2
@@ -234,17 +239,23 @@ class Route:
         self.low = u(np.array([ndtri(1e-14 ** (1 / n)) * sigma]))[0]       # the largest score's 1e-14 quantile
         self.typical = (n if divisor == ALL else k) * max(typical, self.low)
 
+    def refined(self, factor: float) -> "Route":
+        return Route(self.n, self.k, self.sigma, self.u, self.divisor, self.refine * factor)
+
     def _resolved(self, span: float) -> bool:
         """Whether ``span`` carries the moments: normalised weights over scores taking negative values are refused (E
         y^2 is infinite, P121 (86)); else the integrand bounding them, the threshold's density times u^-4 (with a
-        divisor: the inverse selected-sum moments) or u^4 (without), must be negligible at the range's ends."""
+        divisor: the inverse selected-sum moments) or a member's density times u^4 (without), must be negligible at the
+        range's ends."""
         x = np.linspace(-span, span, 4001)
         u = self.u(x * self.sigma)
         if self.divisor is not None and np.any(u < 0):
             raise FirstStepRefused("normalised top-k weights over scores taking negative values: E y^2 is infinite "
                                    "(P121 (86))")
-        log_f = (-x * x / 2 + (self.k - 1) * np.log(np.maximum(ndtr(-x), 1e-300))
-                 + (self.n - self.k) * np.log(np.maximum(ndtr(x), 1e-300)))
+        log_f = -x * x / 2                     # a selected member's density bound: u^4 there
+        if self.divisor is not None:           # A1 >= k u(threshold): u^-4 at the threshold's density
+            log_f = (log_f + (self.k - 1) * np.log(np.maximum(ndtr(-x), 1e-300))
+                     + (self.n - self.k) * np.log(np.maximum(ndtr(x), 1e-300)))
         with np.errstate(divide="ignore"):
             tail = log_f + (-4 if self.divisor is not None else 4) * np.log(np.abs(u))
         finite = np.isfinite(tail[[0, -1]]).all() and (self.divisor is None or np.all(np.isfinite(tail)))
@@ -375,7 +386,8 @@ class Moments:
         """E[prod_i (sum over the members of sums[i]) * sqrt(A2) / D^q], A2 = sum_S u^2: P123 (6.5)'s Laplace form
         of the root written without its cancellation, sqrt(A2) = A2 (1 / Gamma(1/2)) int lam^-1/2 e^(-lam A2)."""
         route = self.route
-        a2_typ, a2_low = (route.typical / (route.n if route.divisor == ALL else route.k)) ** 2, route.low ** 2
+        a2_typ = (route.typical / (route.n if route.divisor == ALL else route.k)) ** 2
+        a2_low = route.low ** 2                 # A2 >= the largest score's square (positive scores)
         h = step(0.5)
         y = np.arange(math.log(1e-16 / (route.k * a2_typ)), math.log(30.0 / a2_low) + h, h)
         laplace = q > 0 and route.divisor is not None
@@ -393,7 +405,12 @@ class Moments:
         def rule(stride):
             v = _laplace(val, s, q, stride) if laplace else val[0]
             return float(_laplace(v, y, 0.5, stride))
-        return _checked(rule(1), rule(2), "a square root's moment", [0.5] + ([q] if laplace else []))
+        fine = rule(1)
+        end = (_laplace(val, s, q, 1) if laplace else val[0])[-1] * math.exp(y[-1] / 2) * h / math.sqrt(math.pi)
+        if not abs(end) <= 1e-9 * abs(fine):
+            raise FirstStepRefused(f"routed moments: a square root's moment is not resolved by its range (its last "
+                                   f"node carries {end / fine:.3g} of it)")
+        return _checked(fine, rule(2), "a square root's moment", [0.5] + ([q] if laplace else []))
 
     def gap_root(self, sums: list[Mark], d: Callable) -> float:
         """E[sum over distinct e (factor sums[0], selected), times prod_i (sum over the members of sums[i]), of
@@ -507,7 +524,7 @@ def pair_ratio(route: Route, terms: Counter, q: tuple[int, int], rho: float, d: 
     threshold per position (the k-th largest entry there), one member or two."""
     n, k = route.n, route.k
     # the two positions' kernel has width sqrt(1 - rho^2) across its diagonal: the grids shrink with it
-    route = Route(n, k, route.sigma, route.u, route.divisor, min(1.0, math.sqrt(1 - rho * rho)))
+    route = route.refined(min(1.0, math.sqrt(1 - rho * rho)))
     s = (route.laplace(max(q), min(qi for qi in q if qi > 0)) if any(q) and route.divisor is not None
          else np.zeros(0))
     grids = [np.concatenate([[0.0], np.exp(s)]) if qi > 0 and route.divisor is not None else np.zeros(1) for qi in q]
@@ -583,8 +600,10 @@ def pair_ratio(route: Route, terms: Counter, q: tuple[int, int], rho: float, d: 
                     continue
                 rest = [mk for j, mk in listed if j not in {x[0] for x in (ta, tb) if x is not None}]
                 for J, I in itertools.product((0, 1), repeat=2):
-                    total = total + math.perm(n - l, unmarked) * members[None if ta is None else ta[1]][1][J] * \
-                        members[None if tb is None else tb[1]][2][I] * count(n - l - unmarked, rest, k - 1 - I, k - 1 - J)
+                    at_a = members[None if ta is None else ta[1]][1][J]
+                    at_b = members[None if tb is None else tb[1]][2][I]
+                    total = total + math.perm(n - l, unmarked) * at_a * at_b * count(n - l - unmarked, rest, k - 1 - I,
+                                                                                     k - 1 - J)
             chunk_total = chunk_total + c * math.perm(n, l) * np.sum(total, axis=(1, 3)) * route.spacing ** 2
         rows.append(chunk_total)
     total = np.concatenate(rows, 0)
@@ -617,14 +636,39 @@ class Path:
     psi: int = 0
 
 
-def output(moments: Moments) -> Stats:
-    """y = sum_S a_e Y_e: E y^2 = E Q2, E y^4 = 3 E Q2^2, E|y| = sqrt(2 / pi) E sqrt(Q2) (P123 (6.1), (6.2), P121 (88))."""
+def converged(compute: Callable, route: Route):
+    """``compute``(route) at the ranking grid refined by `REFINE` until two agree to `GRID_TOLERANCE` (each component),
+    else refused: the trapezoid over thresholds converges geometrically, at a rate the score map's analyticity sets."""
+    def components(x):
+        return np.atleast_1d(astuple(x) if isinstance(x, Stats) else x)
+    value = compute(route)
+    for _ in range(REFINEMENTS):
+        route = route.refined(REFINE)
+        finer = compute(route)
+        if np.allclose(components(finer), components(value), rtol=GRID_TOLERANCE, atol=0.0):
+            return finer
+        value = finer
+    raise FirstStepRefused(f"routed moments: the ranking grid does not converge (refined {REFINEMENTS} times)")
+
+
+def _output(moments: Moments) -> Stats:
+    """y = sum_S a_e Y_e: E y^2 = E Q2, E y^4 = 3 E Q2^2, E|y| = sqrt(2 / pi) E sqrt(Q2) (P123 (6.1), (6.2), P121 (88));
+    over signed scores sqrt(A2) = |u| at k = 1, refused at k >= 2 (A2 reaches zero inside the range, where the
+    threshold grid does not resolve its root)."""
+    route = moments.route
     q2 = Mark(status=True, power=2)
     ms = moments.expectation([q2], 2)
-    return Stats(ms, GAUSSIAN_ABS * moments.root([], 1), 3 * moments.expectation([q2, q2], 4) / ms ** 2)
+    if not route.signed:
+        root = moments.root([], 1)
+    elif route.k == 1:
+        root = moments.expectation([Mark(status=True, power=1, absolute=True)], 0)
+    else:
+        raise FirstStepRefused("routed moments: E|y| over signed scores with k >= 2 is not derived (A2 reaches zero "
+                               "inside the range)")
+    return Stats(ms, GAUSSIAN_ABS * root, 3 * moments.expectation([q2, q2], 4) / ms ** 2)
 
 
-def values(moments: Moments) -> Stats:
+def _values(moments: Moments) -> Stats:
     """The values' factor a_e: E Q2 / N, E Q1 / N and N E Q4 / (E Q2)^2 (P123 §8 of its referee, P121 (89))."""
     n = moments.route.n
     ms = moments.expectation([Mark(status=True, power=2)], 2) / n
@@ -632,7 +676,7 @@ def values(moments: Moments) -> Stats:
                  moments.expectation([Mark(status=True, power=4)], 4) / n / ms ** 2)
 
 
-def path(moments: Moments, factor: Path) -> Stats:
+def _path(moments: Moments, factor: Path) -> Stats:
     """A path factor's moments: given z it is Gaussian with variance psi^2 V, V = I (eps = 0) or eps (I T^2 + U) / D^2
     with T the divisor's sum over the other members and U the selected others' sum of u^2 (P123 (6.9), (6.10), P121
     (90)-(92))."""
@@ -662,28 +706,57 @@ def path(moments: Moments, factor: Path) -> Stats:
     return Stats(ms, GAUSSIAN_ABS * absolute / n, m4 / ms ** 2)
 
 
-def correlation(moments: Moments, factor: Path | None, rho: float) -> float:
+def output(route: Route) -> Stats:
+    return converged(lambda r: _output(Moments(r)), route)
+
+
+def values(route: Route) -> Stats:
+    return converged(lambda r: _values(Moments(r)), route)
+
+
+def path(route: Route, factor: Path) -> Stats:
+    return converged(lambda r: _path(Moments(r), factor), route)
+
+
+def correlation(route: Route, factor: Path | None, rho: float) -> float:
     """E[f_e f'_e] / E f_e^2 for one member at two positions whose ranking entries correlate ``rho``, the experts' Y
-    shared (None: the values' factor; P123 (6.12), P121 (103)-(105))."""
-    route = moments.route
+    shared (None: the values' factor; P123 (6.12), P121 (103)-(105)); refused beyond `RHO_REACH`."""
     if rho >= 1.0:
         return 1.0
+    if not abs(rho) <= RHO_REACH:
+        raise FirstStepRefused(f"routed moments: two positions whose ranking entries correlate {rho:.6g} (beyond "
+                               f"+-{RHO_REACH}) are not integrated")
+    ms = (values(route) if factor is None else path(route, factor)).ms
+    return converged(lambda r: _numerator(r, factor, rho), route) / (ms * route.n)
+
+
+def _numerator(route: Route, factor: Path | None, rho: float) -> float:
+    """sum_e E[f_e f'_e]; at rho = 0 the positions are independent and f_e = sum_i kappa_ei Y_i, so it is
+    sum_e sum_i (E kappa_ei)^2 = S_own^2 / N + S_others^2 / (N (N - 1)) by exchangeability (P123 (6.12) at rho = 0)."""
     sel = Mark(status=True)
+    if rho == 0.0:
+        n, m = route.n, Moments(route)
+        if factor is None:
+            return m.expectation([Mark(status=True, power=1)], 1) ** 2 / n
+        if factor.divisor is None:
+            return m.expectation([sel * Mark(derivative=1)], 0, d=factor.d) ** 2 / n
+        eps = Mark(status=True if factor.divisor == SELECTED else None, derivative=1)
+        t = Mark(status=route.delta.status, power=1)
+        own = m.expectation([sel * Mark(derivative=1), t], 2, frozenset({(0, 1)}), factor.d, factor.psi)
+        others = m.expectation([eps, Mark(status=True, power=1)], 2, frozenset({(0, 1)}), factor.d, factor.psi)
+        return own ** 2 / n + others ** 2 / (n * (n - 1))
     if factor is None:
         a = Mark(status=True, power=1)
-        num = pair_ratio(route, expand([Pair(a, a)], one=Pair()), (1, 1), rho, None)
-        return num / (values(moments).ms * route.n)
+        return pair_ratio(route, expand([Pair(a, a)], one=Pair()), (1, 1), rho, None)
     d = factor.d
     if factor.divisor is None:
         e = sel * Mark(derivative=1)
-        num = pair_ratio(route, expand([Pair(e, e)], one=Pair()), (0, 0), rho, d)
-    else:
-        eps = Mark(status=True if factor.divisor == SELECTED else None, derivative=1)
-        t = Mark(status=route.delta.status, power=1)
-        w = [Pair(Mark(power=1), ONE), Pair(ONE, Mark(power=1))] * factor.psi
-        own = sel * Mark(derivative=1)
-        both = expand([Pair(own, own), Pair(t, ONE), Pair(ONE, t)] + w, frozenset({(0, 1), (0, 2)}), Pair())
-        shared = expand([Pair(eps, eps), Pair(Mark(status=True, power=1), Mark(status=True, power=1))] + w,
-                        frozenset({(0, 1)}), Pair())
-        num = pair_ratio(route, both, (2, 2), rho, d) + pair_ratio(route, shared, (2, 2), rho, d)
-    return num / (path(moments, factor).ms * route.n)
+        return pair_ratio(route, expand([Pair(e, e)], one=Pair()), (0, 0), rho, d)
+    eps = Mark(status=True if factor.divisor == SELECTED else None, derivative=1)
+    t = Mark(status=route.delta.status, power=1)
+    w = [Pair(Mark(power=1), ONE), Pair(ONE, Mark(power=1))] * factor.psi
+    own = sel * Mark(derivative=1)
+    both = expand([Pair(own, own), Pair(t, ONE), Pair(ONE, t)] + w, frozenset({(0, 1), (0, 2)}), Pair())
+    shared = expand([Pair(eps, eps), Pair(Mark(status=True, power=1), Mark(status=True, power=1))] + w,
+                    frozenset({(0, 1)}), Pair())
+    return pair_ratio(route, both, (2, 2), rho, d) + pair_ratio(route, shared, (2, 2), rho, d)
