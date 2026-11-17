@@ -74,7 +74,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/
 b_h1   hidden           1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_out  out x hidden     1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
 b_out  out              1           1         B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
---- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -110,7 +110,7 @@ W_h1   hidden x hidden  n^(-1/2)    1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) 
 b_h1   hidden           1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_out  out x hidden     n^-1        1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
 b_out  out              1           1         B^2 D^(-3/2)    -    B^-1 D^(1/2)       B D^-1   B D^-1
---- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param  shape            multiplier  init std  lr              eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -194,7 +194,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 b_out  out              1           1         B^(1/2) D^(-1/2)       B^(-1/2)       B^(1/2) D^(-1/2)    B D^-1   B D^-1
---- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param  shape            multiplier  init std  lr           eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1       D^(-1/2) n^-1  1   B D^-1   B D^-1
@@ -230,7 +230,7 @@ W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
 b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)          B D^-1   B D^-1
---- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param  shape            multiplier  init std  lr               eps                wd       1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------  -----------------  -------  -------  -------
 W_in   hidden x in      1           1         B D^-1           D^(-1/2) n^-1      1        B D^-1   B D^-1
@@ -316,7 +316,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)   B^(1/2) D^(-1/2) n^(1/2)   1        1
 b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)           1        1
---- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param   shape            multiplier  init std  lr               eps                wd        1-beta1  1-beta2
 ------  ---------------  ----------  --------  ---------------  -----------------  --------  -------  -------
 W_in*   hidden x in      1           1         B D^-1 n^(1/2)   D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
@@ -356,7 +356,7 @@ W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2)
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
 b_out  out              1           1         B^(1/2) D^(-1/2)          B^(-1/2)           B^(1/2) D^(-1/2)           1        1
---- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param   shape            multiplier  init std  lr              eps                wd        1-beta1  1-beta2
 ------  ---------------  ----------  --------  --------------  -----------------  --------  -------  -------
 W_in*   hidden x in      1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
@@ -444,7 +444,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2)       -
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2)  B^(-1/2)       -                 1        1
 b_out  out              1           1         B^(1/2) D^(-1/2)  B^(-1/2)       B^(1/2) D^(-1/2)  1        1
---- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param   shape            multiplier  init std  lr      eps            wd  1-beta1  1-beta2
 ------  ---------------  ----------  --------  ------  -------------  --  -------  -------
 W_in    hidden x in      1           1         B D^-1  D^(-1/2) n^-1  1   B D^-1   B D^-1
@@ -453,8 +453,9 @@ W_h1*   hidden x hidden  1           n^(-1/2)  B D^-1  D^(-1/2)       -   1     
 b_h1*   hidden           1           1         B D^-1  D^(-1/2) n^-1  1   1        1
 W_out*  out x hidden     1           n^-1      B D^-1  D^(-1/2)       -   1        1
 b_out*  out              1           1         B D^-1  D^(-1/2)       1   1        1
-* run-long mean dominance failed (b_in, W_h1, b_h1, W_out, b_out)
+* run-long mean dominance failed (b_in, b_h1, b_out)
 * fixed-memory spectral mean-dominated response unchecked (W_h1)
+* run-long mean dominance unchecked (W_h1, W_out)
 --- rules unit None
 param  shape            multiplier  init std  lr  eps       wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  --  --------  --  -------  -------
@@ -484,7 +485,7 @@ W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      -                 1        1
 b_out  out              1           1         B^(1/2) D^(-1/2)  B^(-1/2)           B^(1/2) D^(-1/2)  1        1
---- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param   shape            multiplier  init std  lr      eps                wd  1-beta1  1-beta2
 ------  ---------------  ----------  --------  ------  -----------------  --  -------  -------
 W_in    hidden x in      1           1         B D^-1  D^(-1/2) n^-1      1   B D^-1   B D^-1
@@ -493,8 +494,9 @@ W_h1*   hidden x hidden  n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1 
 b_h1*   hidden           1           1         B D^-1  D^(-1/2) n^-1      1   1        1
 W_out*  out x hidden     n^-1        1         B D^-1  D^(-1/2) n^-1      -   1        1
 b_out*  out              1           1         B D^-1  D^(-1/2)           1   1        1
-* run-long mean dominance failed (b_in, W_h1, b_h1, W_out, b_out)
+* run-long mean dominance failed (b_in, b_h1, b_out)
 * fixed-memory spectral mean-dominated response unchecked (W_h1)
+* run-long mean dominance unchecked (W_h1, W_out)
 === mlp2_unitbias / ngpt / default
   param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
   param b_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -570,7 +572,7 @@ W_h1   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       -                 B D^-1   B D^-1
 b_out  out              1           1         B^(1/2) D^(-1/2)       B^(-1/2)       B^(1/2) D^(-1/2)  B D^-1   B D^-1
---- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param  shape            multiplier  init std  lr           eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1       D^(-1/2) n^-1  -   B D^-1   B D^-1
@@ -606,7 +608,7 @@ W_h1   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2
 b_h1   hidden           1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -                 B D^-1   B D^-1
 b_out  out              1           1         B^(1/2) D^(-1/2)           B^(-1/2)           B^(1/2) D^(-1/2)  B D^-1   B D^-1
---- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=0.1)
+--- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', start_angle=None)
 param  shape            multiplier  init std  lr               eps                wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------  -----------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1           D^(-1/2) n^-1      -   B D^-1   B D^-1

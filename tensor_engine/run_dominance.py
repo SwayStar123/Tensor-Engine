@@ -8,10 +8,6 @@ noise-dominant). Its arrival lr is the best among runs whose mean iterate does n
 cusp where the run just reaches W*; past it the loss is set by the overshoot). Per entry in units sigma / (h sqrt(B))
 that update is eta / y_0 times a constant fixed along the family (y_0 = A sqrt(B) / sigma), so its exponent in B/D is
 the slope of log (eta / y_0) on log (B/D), read inside the declared box.
-
-On a fixed-radius sphere with a normalised step (HyperP) the run is read in tangent coordinates at small angle
-(`SMALL_ANGLE_SPHERE`): there the retraction is the identity to first order and removes the radial direction, so the
-step is the flat run on the nm - 1 tangent directions.
 """
 from __future__ import annotations
 
@@ -20,7 +16,6 @@ import math
 import numpy as np
 
 from .assumptions import Stated
-from .calculus import Manifold
 from .exponents import Mono
 from .linear_filter import Filter
 from .linear_lag import SLOPE_TOLERANCE, STEP_BUDGET, numeric, optimum
@@ -37,22 +32,6 @@ RUN_LONG_DOMINANCE = Stated(
     "(`run_dominance`): the arrival lr's exponent in B/D at each corner, from points inside the declared box of at "
     "least one filter memory, within the slope tolerance of 1. It certifies the arrival cusp, not the loss argmin "
     "past it nor the final-loss law at or above it; the readout's own constants are not read.")
-
-
-SMALL_ANGLE_SPHERE = Stated(
-    "small-angle sphere run",
-    "On the per-matrix Frobenius sphere of radius R with a normalised step (lr R per step, then retracted), the run is "
-    "read in tangent coordinates x = R theta at the target W*: to first order in the angle the retraction is the "
-    "identity on the tangent part and removes the radial one, so the step is the flat RMS-normalised run on the nm - 1 "
-    "tangent directions. The gradient's radial share is premised O(theta) along the run (the loss's minimiser on the "
-    "sphere, curvature h; a minimiser off it leaves an O(1) radial gradient that takes the normalised step's size and "
-    "is not modelled). The declared A / sigma is read as the tangent gradient's, so y_0 and the arrival exponent are "
-    "the flat run's. Neglected, relative O(theta_0^2): the force's sin theta / theta, the fresh gradient's tangent "
-    "share cos(theta / 2), a stale filtered gradient's cos phi (phi at most theta_0 within the filter's memory) and the "
-    "retraction's arc atan(lr) / lr (lr <= theta_0). "
-    "Valid where 1 - cos theta_0, the largest, is within the slope tolerance (adopted, not derived: their effect on the "
-    "exponent is not computed); past it (the large-angle run) refused, open on the maths track. Executed: findings "
-    "2026-11-17.")
 
 
 def _unevaluated(why: str) -> ResponseCondition:
@@ -127,25 +106,10 @@ def run_dominance(filter_: Filter | None, training, exposure, theta: float = SLO
 
 
 def rule_condition(data, training, betas, exposure) -> ResponseCondition:
-    """`run_dominance` on ``data``'s (a `calculus.TransformRuleData`) declared filter at the base ``betas``; on a
-    renormalising manifold only the per-matrix sphere's normalised step at a small declared starting angle
-    (`SMALL_ANGLE_SPHERE`)."""
-    if data.manifold is None:
-        return run_dominance(declared_filter(data, betas), training, exposure)
-    sphere = data.manifold
-    if sphere != Manifold():
-        return _unevaluated(f"the {sphere.description} retracts the step to a fixed set, whose run is modelled only "
-                            "for the per-matrix sphere's normalised step")
-    angle = training.start_angle
-    if angle is None:
-        return _unevaluated("the sphere's run is read at small angle, and the starting angle to the target "
-                            "(`TrainingScale.start_angle`) is not declared")
-    if 1 - math.cos(angle) > SLOPE_TOLERANCE:
-        return _unevaluated(f"the starting angle {angle:g} has 1 - cos theta_0 = {1 - math.cos(angle):.3g} past "
-                            f"{SLOPE_TOLERANCE:g}: the large-angle sphere run is not modelled (maths track)")
-    flat = run_dominance(declared_filter(data, betas), training, exposure)
-    if flat.holds is None:
-        return flat
-    stated = Stated(NAME, f"At starting angle {angle:g} on the sphere: {flat.stated.statement}",
-                    entails=(SMALL_ANGLE_SPHERE,))
-    return ResponseCondition(stated, flat.holds, flat.reading, flat.worst)
+    """`run_dominance` on ``data``'s (a `calculus.TransformRuleData`) declared filter at the base ``betas``; not
+    evaluated where a manifold renormalises the step."""
+    if data.manifold is not None:
+        return _unevaluated(f"the {data.manifold.description} retracts the step: the run needs a sphere surrogate (the "
+                            "angle trajectory's tangent force and the step's response, P125 Q3), which the flat "
+                            "recursion is not")
+    return run_dominance(declared_filter(data, betas), training, exposure)

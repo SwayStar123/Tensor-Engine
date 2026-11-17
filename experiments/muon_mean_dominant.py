@@ -34,7 +34,6 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 import sys
-from typing import Callable
 
 import numpy as np
 import torch
@@ -158,33 +157,28 @@ class Setup:
 MEASURED_RATIO = 0.5 / math.sqrt(BASE.batch)    # O10b's 0.5 per step at the base
 
 
-def failing_ratio(setup: Callable[[float], Setup]) -> float:
-    """The measurement's ratio doubled until `sde.schedule` reads every corner of both boxes of ``setup`` (at a ratio)
-    mean-dominant at init (at the measurement's own ratio the D/B x16 corners are noise-dominant there, and the engine
-    refuses)."""
+def failing_ratio() -> float:
+    """The measurement's ratio doubled until `sde.schedule` reads every corner of both boxes mean-dominant at init
+    (at the measurement's own ratio the D/B x16 corners are noise-dominant there, and the engine refuses)."""
     ratio = MEASURED_RATIO
-    while any(setup(ratio).render(BASE, path).undetermined for path in PATHS):
+    while any(Setup(FlatQuadratic(ratio=ratio)).render(BASE, path).undetermined for path in PATHS):
         ratio *= 2
     return ratio
 
 
-def passing_ratio(setup: Callable[[float], Setup], start: float) -> float:
+def passing_ratio(start: float) -> float:
     """``start`` doubled until the run-long condition passes on both paths' boxes."""
     ratio = start
-    while not all(setup(ratio).condition(path).holds for path in PATHS):
+    while not all(Setup(FlatQuadratic(ratio=ratio)).condition(path).holds for path in PATHS):
         ratio *= 2
     return ratio
 
 
-def setups(make: Callable[[float, int, int], Setup], shapes) -> dict[str, Setup]:
-    """"passing" and "failing" ``make`` (ratio, rows, cols) per (rows, cols) in ``shapes``, the ratios read at 32x32."""
-    failing = failing_ratio(lambda ratio: make(ratio, 32, 32))
-    passing = passing_ratio(lambda ratio: make(ratio, 32, 32), failing)
-    return {f"{name} {rows}x{cols}": make(ratio, rows, cols)
-            for name, ratio in (("passing", passing), ("failing", failing)) for rows, cols in shapes}
-
-
-SETUPS = setups(lambda ratio, rows, cols: Setup(FlatQuadratic(n=rows, cols=cols, ratio=ratio)), ((32, 32), (32, 96)))
+FAILING_RATIO = failing_ratio()
+RATIOS = {"passing": passing_ratio(FAILING_RATIO), "failing": FAILING_RATIO}
+SHAPES = ((32, 32), (32, 96))
+SETUPS = {f"{name} {rows}x{cols}": Setup(FlatQuadratic(n=rows, cols=cols, ratio=ratio))
+          for name, ratio in RATIOS.items() for rows, cols in SHAPES}
 RULE = SETUPS["passing 32x32"].rule     # the engine's B / D exponents of the lr
 ARMS = {"rule": RULE, "lr ~ sqrt(B/D)": Mono.of(batch="1/2", tokens="-1/2"), "constant lr": Mono(),
         **{f"rule (B/D)^{s * RESOLUTION:+}": RULE + Mono.of(batch=s * RESOLUTION, tokens=-s * RESOLUTION)

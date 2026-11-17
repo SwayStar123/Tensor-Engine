@@ -368,8 +368,8 @@ class TrainingScale:
     rho3: float | None = None
     mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
-    start_angle: float | None = None    # radians from W0 to W* on a fixed-radius sphere (`run_dominance`; small only
-                                        # near the target, e.g. fine-tuning); None: unknown
+    start_angle: float | None = None    # radians from W0 to W* on a fixed-radius sphere, for its run surrogate (P125
+                                        # Q3, not yet read); None: unknown
 
     @classmethod
     def weak_force(cls, *axes: str) -> "TrainingScale":

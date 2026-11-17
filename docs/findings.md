@@ -639,7 +639,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [HyperP's sphere reads the run-long condition at small angle; exactly normalised steps drift far less than the surrogate](findings_log.md#2026-11-17--hyperps-sphere-reads-the-run-long-condition-at-small-angle-exactly-normalised-steps-drift-far-less-than-the-surrogate)
+- [Exactly normalised Muon steps drift far less than run_dominance's recursion; the sphere matches the flat normalised step](findings_log.md#2026-11-17--exactly-normalised-muon-steps-drift-far-less-than-run_dominances-recursion-the-sphere-matches-the-flat-normalised-step)
 - [Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion](findings_log.md#2026-11-17--muons-bd-rule-needs-run-long-mean-dominance-read-on-an-exact-mean-field-recursion)
 - [Refereed P91-P93: Muon's susceptibility fails for independent-entry and K-FAC laws](findings_log.md#2026-11-16--refereed-p91-p93-muons-susceptibility-fails-for-independent-entry-and-k-fac-laws)
 - [Δ_NL derived (P99 with long-run R)](findings_log.md#2026-11-16--δ_nl-derived-p99-with-long-run-r)
