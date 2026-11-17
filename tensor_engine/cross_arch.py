@@ -13,7 +13,6 @@ Axes match by name; a symmetric product cannot distinguish value from gate (repo
 """
 from __future__ import annotations
 
-import math
 from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
