@@ -3,17 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-17 — First steps by deterministic equivalents: within 1-3% of Monte Carlo; the Stein ratio's mean is short
+## 2026-11-17 — First steps by deterministic equivalents; the Stein ratio is bracketed, its mean 10-60% short
 
 Replacing the seeded draw (todo O17(b)), each equivalent was checked against the executed transforms' mean over
-Gaussian draws of the law (tests/test_equivalents.py: K from 4 to 256 at 16-96 rows and columns, correlated uses, a
-shared spike, probe spectra, lookups). Muon, polar, NorMuon's rows and the entry moment's sign agreement: within 1.5%
-(the spectral equivalent); row and column steps: exact; Adafactor and Sinkhorn: within 1.5%, their action ratios
-within 3.5% (mean field, 1 / rows + 1 / cols). The Stein ratio's mean term matches, but S_D's fluctuation is not small:
-the mean alone is 4-10% short at K / cols <= 1/4 and 29% at K = cols; Wick over the singular directions overshoots
-2.3x (they span Y's columns and are not independent), a linear response in the Wishart fluctuations lands -19% to +5%:
-neither is a bound, so the mean (a lower bound by Jensen, up to the equivalent's own error) ships, `STEIN_MEAN`. Adafactor's 10-row readout reads 18% high
-against the executed MLP (mean field +2% against its Gaussian law): the softmax residuals' tails, pinned with W_h1.
+Gaussian draws of the law (tests/test_equivalents.py: K from 4 to 256 at 16-128 rows and columns, correlated uses up
+to rho = 0.95 within and across sequences, probe spectra, lookups, squares with K >= 4n). Muon and the polar factor:
+within 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff (a component all uses share carries its weight's
+chi-square fluctuation: +3% at 64 x 64, +5% at 32 x 32 with K_eff ~ 1; 360 strong-correlation laws). Row and column
+steps: exact. Adafactor and Sinkhorn: mean field, flat laws within 1 / rows + 1 / cols (gain one-sided +3-4%), far off
+for probe spectra and skewed lookups; Haar frames under probe spectra under-state (-5% to -17%). The Stein ratio's
+target is the ratio of expectations K E tr H^2 / (E tr H)^2 (E[R] is infinite at small square shapes, P121 (41)): its
+mean alone is 10% short at K / cols = 1/4, 31-36% at K = cols, 40-60% above (P121 referee), and its equivalent's own
+error (up to +9%) can cross the target, so a bracket ships (`STEIN_BRACKET`): below, the mean less the equivalent's
+rate; above, the independent-input Wick value (1.2-4.4x above, not proved a bound); greedy reads the upper side.
+Break-it #297: a -14% Muon gain at across = 0.8 was a non-PSD input law (across > rho + (1 - rho) / T) silently
+clipped; it is refused now. Negative Shampoo powers near a square hard edge converge slowly (-10% at 32^3, s^-0.2) and
+are refused at it (2|p| >= 2/3 at three equal dimensions, 1 at two). AdaMuon's gain on a few isotropic uses: its
+fixed-rank limit (P121 (75)), +1% to +4.5% at 256-512 (rate (nu / lambda_1)^2); its size stays underived.
+Adafactor's 10-row readout reads 18% high against the executed MLP (mean field +2% against its Gaussian law): the
+softmax residuals' tails, pinned with W_h1.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

@@ -87,11 +87,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
-    (b) Matrix first steps: done (`equivalents`, no seeded draw). Open: the Stein ratio's fluctuation term (read at
-    its mean, a lower bound 4-29% short at K <= cols), Newton-Schulz of Sign(G) on several uses (AdaMuon refused),
-    a column / entry post-moment's action ratio, non-Gaussian signals in the mean field (Adafactor's readout +18%),
-    a large shared spike's outlier (refused past 1 / min(m, n, K) above t = 1), Haar frames under probe spectra
-    (unvalidated), proved finite-size bounds (pro prompt answer pending); #235's routed draw → order-statistic integrals.
+    (b) Matrix first steps: done (`equivalents`, no seeded draw). Open: the Stein ratio's fluctuation term (bracketed,
+    P123 pending), Newton-Schulz of Sign(G)'s size and K ~ m gain (AdaMuon's entry moment refused on several uses;
+    P121 (70) certificate), a column / entry post-moment's action ratio, the mean field under probe spectra and
+    skewed lookups (P121 (55), (60)-(65) exact), non-Gaussian signals (Adafactor's readout +18%), Sinkhorn's tau beyond
+    the mean field's resolution (refused), proved finite-size bounds; #235's routed draw → order-statistic integrals.
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).

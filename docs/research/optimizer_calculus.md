@@ -16,7 +16,8 @@ reason.
 - Several-use first steps read deterministic equivalents of the Gaussian law (`equivalents`): blind to
   heavy-tailed signals (post-step moments on one use are closed forms in the law, an entry moment reads its
   E ||G||_1); a Gamma-matched law of the signals' tails would remove that bias. Newton-Schulz of Sign(G) on several
-  uses has none (refused). Relative's first step on a vector needs the law to carry the stored init RMS.
+  uses has its gain on a few isotropic uses only (P121 (75)); its size is refused. Relative's first step on a vector
+  needs the law to carry the stored init RMS.
 - The capture ledger constant is read at the fixed `capture.BETAS` (0.9, 0.99): exact for Muon / MARS-Muon (own
   momentum), not for a filter built from the group's beta1 (beta / (1 - beta) ranges 9 to 99); the group's betas
   would need to reach capture.
