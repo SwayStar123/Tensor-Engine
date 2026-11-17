@@ -389,7 +389,7 @@ before they are relied on.
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
     step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
-    fuzzer's calibration band is 0.23: the AttnRes case's narrowed deviations entered its null, not a measurement
+    fuzzer's calibration band is 0.16 (re-selected 2026-11-17 once the pool logits' init-noise deviation left the null)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.

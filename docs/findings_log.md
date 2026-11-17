@@ -10,10 +10,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
   draw of the input makes it flat: the block sum ∑_j h_j p_j (v_j − v̄) g is coherent through Cov(h, v).
 - That coherent part is the engine's reading (`rules.param_activation`). At init its mean over the B·T/r blocks is
   noise, P_eff^-½ above it: the case's documented bias deviation, which it gave only the pool's own parameter. The
-  logits' maps approach the same +½ from below (an incoherent within-block term competes up to n ≈ rank(h), 16
-  feats here). Master hid it in a hand-set count-lineage offset of 1 (W_z measured +1.29).
+  logits' maps are asymptotically +½ too, approached from below (an incoherent within-block term competes up to
+  n ≈ rank(h), 16 feats here). Master's case folded it into a hand-set offset of 1 (W_z +1.29): it exists there.
 - The case now derives the deviation for every parameter reaching the loss only through a pool's logits, measured
-  over a span of 16. Gate excess 0.15 / 0.13 (adam / muon); no band changed.
+  over a span of 16 (the default span sees the maps at +0.24). Gate excess 0.15 / 0.13 (adam / muon), so
+  `calibrate` re-selects the band 0.16 (it selected 0.32 with the pool's 0.31; 0.23 was stored).
 
 ## 2026-11-16 — A mean over positions reads the data's parity
 
