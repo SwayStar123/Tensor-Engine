@@ -1,6 +1,5 @@
 """Exact sign-flip calibration, alignment and cancellation in both layouts, data pooling and explicit refusals."""
 import itertools
-from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -14,9 +13,9 @@ from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_axes, _unit_cotangents,
-                                    coherence_p_value, use_sum_noncancellation)
+from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _coherence_bound, _exact_coherence_tail,
+                                    _TooLarge, _unit_axes, _unit_cotangents, coherence_p_value,
+                                    use_sum_noncancellation)
 
 MLP = {"in": 16, "hidden": 32, "out": 8}
 
@@ -45,13 +44,16 @@ def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
     assert {USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE} <= set(d.stated)
 
 
-@pytest.mark.parametrize("vectors", [[], [[[2]]], [[[0], [0]]], [[[1]] * 8], [[[1], [0.5], [2], [-1]]],
-                                    [[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]]])
-def test_sign_flip_tails_and_calibration_against_the_full_orbit(vectors):
+VECTORS = [[], [[[2]]], [[[0], [0]]], [[[1]] * 8], [[[1], [0.5], [2], [-1]]],
+           [[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]]]
+
+
+@pytest.mark.parametrize("vectors", VECTORS)
+def test_exact_sign_flip_tails_and_calibration_against_the_full_orbit(vectors):
     grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
     orbit = list(_sign_orbit(grams))
     values = [value for _, value in orbit]
-    p_values = [coherence_p_value(transformed) for transformed, _ in orbit]
+    p_values = [_exact_coherence_tail(transformed) for transformed, _ in orbit]
     expected = [Fraction(sum(other >= value for other in values), len(values)) for value in values]
     assert p_values == expected
     strict = [Fraction(sum(other > value for other in values), len(values)) for value in values]
@@ -63,32 +65,56 @@ def test_sign_flip_tails_and_calibration_against_the_full_orbit(vectors):
     assert Fraction(sum(p <= alpha for p in wrong), len(orbit)) > alpha
 
 
+@pytest.mark.parametrize("vectors", VECTORS)
+def test_the_bound_covers_the_exact_tail_on_every_outcome(vectors):
+    grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
+    pairs = [(float(_exact_coherence_tail(transformed)), _coherence_bound(transformed))
+             for transformed, _ in _sign_orbit(grams)]
+    assert all(exact <= bound * (1 + 1e-12) <= 1 + 1e-12 for exact, bound in pairs)
+    if len(grams) and any(exact < 1 for exact, _ in pairs):
+        assert any(bound < 1 for _, bound in pairs), "the bound must not be vacuous"
+        assert any(bound / 2 < exact for exact, bound in pairs), "negative control: half the bound is invalid"
+
+
 def test_aligned_units_have_the_exact_extreme_tail_and_reject():
-    p = coherence_p_value([np.ones((8, 8))])
+    p = _exact_coherence_tail([np.ones((8, 8))])
     assert p == Fraction(1, 128) < Fraction(str(ERROR_RATE))
     assert p != Fraction(1, 256), "negative control: both global signs attain the maximum"
+    assert coherence_p_value([np.ones((8, 8))]) == float(p)
     assert coherence_p_value([np.eye(8)]) == 1
 
 
 @pytest.mark.parametrize("off_diagonal", [1.0, np.nextafter(0.0, 1.0), 2.0 ** -500])
 def test_dyadic_ties_survive_a_large_invariant_diagonal(off_diagonal):
     g = np.array([[2.0 ** 54, off_diagonal], [off_diagonal, 2.0 ** 54]])
-    assert coherence_p_value([g]) == Fraction(1, 2)
-    assert coherence_p_value([g]) != 1, "negative control: floating summation loses the off-diagonal signal"
+    assert _exact_coherence_tail([g]) == Fraction(1, 2)
+    assert _exact_coherence_tail([g]) != 1, "negative control: floating summation loses the off-diagonal signal"
 
 
-def test_sign_flip_dp_refuses_at_its_state_cap(monkeypatch):
-    monkeypatch.setattr(validate, "SIGN_NULL_STATES", 1)
-    with pytest.raises(UnsupportedMeasurementError, match="exceeds 1 DP states"):
-        coherence_p_value([np.ones((2, 2))])
+def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
+    gram = np.ones((20, 20))
+    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 1)
+    with pytest.raises(_TooLarge):
+        _exact_coherence_tail([np.ones((2, 2))])
+    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 2)
+    assert _exact_coherence_tail([np.ones((2, 2))]) == Fraction(1, 2)
+    with pytest.raises(_TooLarge):
+        _exact_coherence_tail([np.ones((2, 2)), np.ones((2, 2))])
+    assert coherence_p_value([gram]) == _coherence_bound([gram]) < ERROR_RATE
     assert coherence_p_value([np.eye(20)]) == 1
+    assert coherence_p_value([gram] * 64) < 1e-100, "pooled examples keep the bound's power"
+    assert coherence_p_value([np.ones((2, 2))] * 3) == _coherence_bound([np.ones((2, 2))] * 3)
 
 
-def test_sign_flip_dp_refuses_at_its_convolution_cap(monkeypatch):
-    monkeypatch.setattr(validate, "SIGN_NULL_STATES", 2)
-    with pytest.raises(UnsupportedMeasurementError, match="exceeds 2 convolution terms"):
-        coherence_p_value([np.ones((2, 2)), np.ones((2, 2))])
-    assert coherence_p_value([np.ones((2, 2))]) == Fraction(1, 2)
+def test_the_bound_rejects_aligned_units_and_keeps_its_level_on_independent_symmetric_ones():
+    rng = np.random.default_rng(0)
+    aligned = [np.ones((40, 40)) * rng.uniform(0.5, 2) for _ in range(6)]
+    assert _coherence_bound(aligned) < ERROR_RATE / 100
+    independent = []
+    for _ in range(200):
+        v = rng.standard_normal((4, 40, 8))
+        independent.append(_coherence_bound([x @ x.T for x in v]))
+    assert np.mean(np.array(independent) <= ERROR_RATE) <= ERROR_RATE
 
 
 @pytest.mark.parametrize("gram", [np.ones(3), np.ones((2, 3)), np.array([[np.nan]]), np.array([[np.inf]])])
@@ -113,15 +139,14 @@ def _shipped(act: str, declared=True) -> ShippedModel:
                         data=DataLaw(targets=(1.0,) + (0.0,) * (MLP["out"] - 1)))
 
 
-@pytest.mark.parametrize("act", ["relu", "tanh"])
-def test_a_null_above_the_exact_budget_is_unmeasured(act):
-    model = _shipped(act)
-    found = use_sum_noncancellation(model)
-    assert not found.margins and not found.partial and not found.confirmed
-    assert set(found.unmeasured) == {"W_in", "W_out"}
-    assert all(why.startswith("exact sign-flip null exceeds 65536") for why in found.unmeasured.values())
-    small = use_sum_noncancellation(replace(model, batch=1, seq=2), seeds=1)
-    assert not small.unmeasured and set(small.partial) == {"W_in", "W_out"}
+def test_a_realistic_size_is_measured_by_the_bound_not_refused():
+    """12 examples of 16 units: far past `EXACT_NULL_STATES`, read through the conservative bound."""
+    relu = use_sum_noncancellation(_shipped("relu"))
+    assert not relu.unmeasured and not relu.confirmed and set(relu.margins) == {"W_in", "W_out"}
+    assert relu.margins["W_out"][0] > 1e6, "the shared mean part aligns W_out's units through ReLU"
+    tanh = use_sum_noncancellation(_shipped("tanh"))
+    assert not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
+    assert all(margin == (1.0,) for margin in tanh.margins.values()), "odd output: nothing shown through tanh"
 
 
 def test_undeclared_data_is_unmeasured_and_seeds_are_required():
@@ -175,7 +200,7 @@ def test_a_module_confirms_repeated_positions_in_its_layout(layout):
     found = use_sum_noncancellation(model, seeds=1)
     assert found.confirmed and set(found.margins) == PARAMS
     level = Fraction(str(ERROR_RATE)) / len(PARAMS)
-    assert all(margin == (float(level / Fraction(1, 128)),) for margin in found.margins.values())
+    assert all(margin == (pytest.approx(float(level / Fraction(1, 128))),) for margin in found.margins.values())
     assert not use_sum_noncancellation(_module("alternating", layout), seeds=1).confirmed
     ops = [op for op in model.derivation.graph.ops if op.param is not None]
     use = model.gradients(ops, [], 0).uses[ops[0]][0]

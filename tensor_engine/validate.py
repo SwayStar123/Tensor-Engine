@@ -2192,16 +2192,19 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
+EXACT_NULL_WORK = 10 ** 6   # counting steps of an exact collision tail, beyond which the bound stands in
+EXACT_NULL_STATES = 65536   # DP states and convolution terms of an exact sign-flip tail, likewise
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
-SIGN_NULL_STATES = 65536    # maximum exact DP states and convolution terms
 
 
-def collision_p_value(ids, size: int) -> Fraction:
+class _TooLarge(Exception):
+    """An exact null's support is past its budget."""
+
+
+def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
     """Inclusive uniform-occupancy tail, counted as integers via A F' = size A' F, F = A**size,
-    A(z, w) = sum_m z**m w**choose(m, 2) / m!; coefficients above the observed count are unnecessary."""
-    ids = np.asarray(ids).ravel()
-    if size < 1 or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
-        raise ValueError("ids must be integers in a nonempty vocabulary")
+    A(z, w) = sum_m z**m w**choose(m, 2) / m!; coefficients above the observed count are unnecessary. Refuses past
+    `EXACT_NULL_WORK` counting steps."""
     n = ids.size
     _, occupancy = np.unique(ids, return_counts=True)
     observed = sum(math.comb(int(count), 2) for count in occupancy)
@@ -2209,7 +2212,7 @@ def collision_p_value(ids, size: int) -> Fraction:
         return Fraction(1)
     if observed == math.comb(n, 2):
         return Fraction(1, size ** (n - 1))
-    counts = [{0: 1}]
+    counts, work = [{0: 1}], 0
     for balls in range(1, n + 1):
         row = {}
         for m in range(1, balls + 1):
@@ -2217,6 +2220,9 @@ def collision_p_value(ids, size: int) -> Fraction:
             if pairs >= observed:
                 break
             factor = size * math.comb(balls - 1, m - 1) - math.comb(balls - 1, m)
+            work += len(counts[balls - m])
+            if work > EXACT_NULL_WORK:
+                raise _TooLarge
             for collisions, ways in counts[balls - m].items():
                 if collisions + pairs < observed:
                     at = collisions + pairs
@@ -2224,6 +2230,31 @@ def collision_p_value(ids, size: int) -> Fraction:
         counts.append({c: ways for c, ways in row.items() if ways})
     total = size ** n
     return Fraction(total - sum(counts[n].values()), total)
+
+
+def _collision_bound(ids: np.ndarray, size: int) -> float:
+    """Hoeffding's U-statistic Chernoff bound exp(-floor(n/2) KL(u || 1/size)) on the upper tail of the colliding
+    share u of the n(n-1)/2 pairs (their average over pairings is an average of floor(n/2) independent indicators)."""
+    n = ids.size
+    share = sum(math.comb(int(c), 2) for c in np.unique(ids, return_counts=True)[1]) / max(math.comb(n, 2), 1)
+    chance = 1 / size
+    if share <= chance:
+        return 1.0
+    rest = (1 - share) * math.log((1 - share) / (1 - chance)) if share < 1 else 0.0
+    return math.exp(-(n // 2) * (share * math.log(share / chance) + rest))
+
+
+def collision_p_value(ids, size: int) -> float:
+    """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) against as many ids i.i.d.
+    uniform over ``size``: exact where the count is affordable (`_exact_collision_tail`), else a conservative bound
+    (`_collision_bound`), never sampled."""
+    ids = np.asarray(ids).ravel()
+    if size < 1 or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
+        raise ValueError("ids must be integers in a nonempty vocabulary")
+    try:
+        return float(_exact_collision_tail(ids, size))
+    except _TooLarge:
+        return _collision_bound(ids, size)
 
 
 def _lookup_reads(d) -> dict:
@@ -2236,9 +2267,10 @@ def _lookup_reads(d) -> dict:
 def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
-    pooled over batches and positions, against the exact uniform occupancy law (`collision_p_value`); margin p / level,
-    `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p below the level, the
-    sample cannot reject: unmeasured. The ids are the law itself: read only where they are declared data."""
+    pooled over batches and positions, against as many uniform ids (`collision_p_value`, a conservative bound);
+    margin p / level, `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p
+    below the level, the sample cannot reject: unmeasured. The ids are the law itself: read only where they are
+    declared data."""
     from .torch_ops import ENCODINGS
     if seeds < 1:
         raise ValueError(f"uniform_ids reads the ids of at least 1 seed, not {seeds}")
@@ -2280,7 +2312,7 @@ def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed:
         ids, size = np.concatenate(pooled[t][1]), pooled[t][0]
         p[t] = collision_p_value(ids, size)
         if (least := collision_p_value(np.zeros_like(ids), size)) >= level:
-            unreachable[t] = (f"the sample cannot reject: {ids.size} ids all one id would have p {float(least):.3g}, not "
+            unreachable[t] = (f"the sample cannot reject: {ids.size} ids all one id would have p {least:.3g}, not "
                               f"below the level {level:.3g}")
     unmeasured |= {name: unreachable[t] for name, found in tested.items() for t in sorted(found) if t in unreachable}
     return CheckReading({name: (min(p[t] for t in found) / level,) for name, found in tested.items()
@@ -2459,14 +2491,12 @@ def _use_grams(found: GradientPass, name: str, ops) -> list[np.ndarray] | str:
     return grams or "its gradient is zero at every unit read"
 
 
-def coherence_p_value(grams: Sequence) -> Fraction:
+def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
     """Inclusive sign-flip tail of pooled sum_b 1' G_b 1 (the trace denominator is invariant).
     Recorded binary floats are exact dyadics; the DP retains each signed sum's pairings with future units.
-    Global sign symmetry fixes each example's first sign. Refuse above SIGN_NULL_STATES states or convolution terms.
+    Global sign symmetry fixes each example's first sign. Refuses above `EXACT_NULL_STATES` states or convolution
+    terms.
     """
-    grams = [np.asarray(g, dtype=np.float64) for g in grams]
-    if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
-        raise ValueError("sign-flip null requires finite square Gram matrices")
     edges = [[[Fraction(float(g[i, j])) + Fraction(float(g[j, i])) for j in range(i + 1, len(g))]
               for i in range(len(g))] for g in grams]
     denominator = max((x.denominator for g in edges for row in g for x in row), default=1)
@@ -2483,18 +2513,51 @@ def coherence_p_value(grams: Sequence) -> Fraction:
                 for sign in (-1, 1):
                     state = (energy + sign * interaction, *(a + sign * b for a, b in zip(pending, row)))
                     following[state] = following.get(state, 0) + ways
-                    if len(following) > SIGN_NULL_STATES:
-                        raise UnsupportedMeasurementError(f"exact sign-flip null exceeds {SIGN_NULL_STATES} DP states")
+                    if len(following) > EXACT_NULL_STATES:
+                        raise _TooLarge
             states = following
         energies = {state[0]: ways for state, ways in states.items()}
-        if len(pooled) * len(energies) > SIGN_NULL_STATES:
-            raise UnsupportedMeasurementError(f"exact sign-flip null exceeds {SIGN_NULL_STATES} convolution terms")
+        if len(pooled) * len(energies) > EXACT_NULL_STATES:
+            raise _TooLarge
         following = {}
         for a, count_a in pooled.items():
             for b, count_b in energies.items():
                 following[a + b] = following.get(a + b, 0) + count_a * count_b
         pooled = following
     return Fraction(sum(ways for value, ways in pooled.items() if value >= observed), sum(pooled.values()))
+
+
+def _coherence_bound(grams: list[np.ndarray]) -> float:
+    """Chernoff bound on the same tail with the Gaussian moment generating function, which dominates the Rademacher
+    one for PSD G (exp(t s'Gs) = E_g exp(sqrt(2t) g'Vs), G = VV', then E_s exp(a's) <= exp(|a|^2 / 2)):
+    min_t exp(-t T) prod_i (1 - 2 t mu_i)^(-1/2) over G's eigenvalues mu_i, T the observed sum. Any t in range is
+    valid (up to the eigenvalues' float rounding), so the slope bisection needs no exactness."""
+    mu = np.concatenate([np.clip(np.linalg.eigvalsh((g + g.T) / 2), 0, None) for g in grams] or [np.zeros(0)])
+    observed = float(sum(g.sum() for g in grams))
+    if mu.size == 0 or observed <= mu.sum():
+        return 1.0
+    lo, hi = 0.0, 1 / (2 * mu.max())
+    for _ in range(200):        # the log bound is convex in t: bisect its slope sum mu / (1 - 2 t mu) - T
+        mid = (lo + hi) / 2
+        if (mu / (1 - 2 * mid * mu)).sum() > observed:
+            hi = mid
+        else:
+            lo = mid
+    return min(1.0, max(math.exp(-lo * observed - np.log1p(-2 * lo * mu).sum() / 2), np.finfo(float).tiny))
+
+
+def coherence_p_value(grams: Sequence) -> float:
+    """The one-sided p-value of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of per-example PSD Gram matrices
+    ``grams`` (positively aligned units raise it) under independent sign flips of every unit, the randomisation null
+    of independent sign-symmetric contributions: exact where the support is affordable (`_exact_coherence_tail`),
+    else a conservative bound (`_coherence_bound`), never sampled."""
+    grams = [np.asarray(g, dtype=np.float64) for g in grams]
+    if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
+        raise ValueError("sign-flip null requires finite square Gram matrices")
+    try:
+        return float(_exact_coherence_tail(grams))
+    except _TooLarge:
+        return _coherence_bound(grams)
 
 
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
@@ -2505,8 +2568,7 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     read. Where that null is not rejected the alignment is not shown at these seeds (partial), not refuted: a
     coherent part below the test's power reads the same. The contributions' law is the data's and the loss's (random
     targets cancel): read only where inputs and targets are declared data and the loss is the user's
-    (`model.surrogate`). One unit per example sums nothing; a sign-flip DP beyond `SIGN_NULL_STATES` is refused:
-    unmeasured, with no sampled or approximate p-value."""
+    (`model.surrogate`). A parameter with one unit per example sums nothing at the base build: unmeasured."""
     if seeds < 1:
         raise ValueError(f"use_sum_noncancellation reads the gradients of at least 1 seed, not {seeds}")
     d = model.derivation
@@ -2537,15 +2599,11 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     level = ERROR_RATE / max(len(read), 1)
     margins, partial = {}, {}
     for name in read:
-        try:
-            p = coherence_p_value(grams[name])
-        except UnsupportedMeasurementError as error:
-            unmeasured[name] = str(error)
-            continue
+        p = coherence_p_value(grams[name])
         margins[name] = (max(level / p, 1.0),)
         if p > level:
             partial[name] = (f"alignment not shown on {len(grams[name])} examples of {len(pooled)} seeds with "
-                             f"distinct data: p = {float(p):.3g} above the level {level:.3g}")
+                             f"distinct data: p = {p:.3g} above the level {level:.3g}")
     return CheckReading(margins, unmeasured, partial)
 
 
