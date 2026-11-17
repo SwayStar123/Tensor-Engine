@@ -22,9 +22,9 @@ not summed over depth (unchecked). The mHC conformance stack, derived
 rules: 0.93-0.97 at init and 1.0-1.2 after Adam steps, L = 2 to 64: its c = 1 is the symmetry-free reading's bound.
 
 **The fix.** `solve._check_depth_feedback`: at the settled gradient, one more sweep with each block's feedback summed
-over the blocks as the transposed propagated change (`DEPTH_COHERENCE`: independent where the stream carries an
-init-map change through untied blocks, else aligned: grown maps only, e.g. zero-init writers, or tied blocks) must
-return at most it, a requirement as the forward's depth bound is. Made the sweep's map instead, it
+over the blocks as the transposed propagated change (`rules.depth_coherence`: aligned through tied blocks or where
+the stream carries only a grown-map change, e.g. zero-init writers, an upper bound; else independent, `DEPTH_COHERENCE`)
+must return at most it, a requirement as the forward's depth bound is. Made the sweep's map instead, it
 unsettled DeepSeek V4's first LP evaluation, and the derivation reached another fixed point of its previous-solve
 iteration (indexer init n^-1, its scores n^-1/2) although the original rules pass the check. No rule moved; onset's
 states are refused (`recurrence refused`, was `attainment step undetermined`) for DeepSeek V4 and

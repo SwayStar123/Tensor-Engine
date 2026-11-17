@@ -90,6 +90,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     gradient scale its failure rests on, not the op whose reading sets it. Not summed over depth (break-it, scale level
     only, `derive` refuses each by its forward rows): a nested stream started on the outer stream (its start is a stream
     op, so no feedback read), and a block's read of another stream (crossed streams: one direction flagged, one not).
+    The feedback's coherence is one per stream: a zero-init writer beside an init-map one is read independent.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
