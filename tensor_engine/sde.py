@@ -336,8 +336,9 @@ class CertificateStatus(Choice):
 
 
 class ResponseStatus(NamedTuple):
-    """One condition of a fixed-memory spectral readout's √(B/D) reading (`response_correction.rule_conditions`):
-    passed, failed or not evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
+    """One condition of a fixed-memory spectral readout's rule (its √(B/D) reading's,
+    `response_correction.rule_conditions`; its spectral dominance where the mean dominates): passed, failed or not
+    evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
     as a failed offset certificate does; it does not discard the exponents."""
     name: str
     status: CertificateStatus
@@ -1088,8 +1089,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
     (pro answer p15 (4.7)), as does fixed memory with an entrywise readout not declared non-monotone or a spectral one,
     linearised at the mean (`FIXED_MEAN_DOMINATED_RESPONSE`, `SPECTRAL_MEAN_DOMINATED_RESPONSE`), either also rescaled
-    to a fixed radius by a manifold (`NORMALISED_MEAN_DOMINATED_RESPONSE`; any other is refused). The displacement Delta scales every lr by Delta
-    (drift and diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
+    to a fixed radius by a manifold (`NORMALISED_MEAN_DOMINATED_RESPONSE`; any other is refused). The displacement
+    Delta scales every lr by Delta (drift and diffusion both matched in units of Delta, claim sde_horizon_response).
+    Off the family (a fixed force; A below
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
