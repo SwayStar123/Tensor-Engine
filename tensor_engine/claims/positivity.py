@@ -20,9 +20,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import ACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
+from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT, INIT_STREAM_BRANCH_ORTHOGONALITY,
+                           SYMMETRIC_ACT_INPUT)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
-                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
+                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER, ACT_TANH_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from .elementwise import (ACT_EXP_SUBGAUSSIAN_BACKWARD, ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD,
                           MUL_FORWARD)
@@ -1340,9 +1341,13 @@ ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, 
 # the lower bounds that pair phi(z) with phi(-z) (relu6: relu's half, on a Gaussian), so rest on a symmetric input
 _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SILU_LOWER, ACT_RELU6_LOWER,
                                     ACT_HARDSWISH_LOWER, ACT_HARDSIGMOID_FORWARD)}
+_GAUSSIAN = {ACT_TANH_LOWER.name, ACT_SIN_LOWER.name}
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
-               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+               if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED},
+            # the forward lower bounds proved on a Gaussian only
+            **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
+               if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}}
 # the backward lower bounds that read the incoming gradient independent of a Gaussian pre-activation
 _INDEPENDENT = {claim.name for claim in (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_EXP_SUBGAUSSIAN_BACKWARD)}
 

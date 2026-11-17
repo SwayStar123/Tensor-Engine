@@ -78,26 +78,35 @@ theorem act_backward_lower_identity_holds : act_backward_lower_identity := by
     linarith
 
 theorem act_backward_lower_scaling_holds : act_backward_lower_scaling := by
-  intro N γ ξ hN hξ
+  -- c (N^γ)² ≤ (N^γ)² E from c ≤ E
+  have key : ∀ (N γ c E : ℝ), c ≤ E → c * (N ^ γ) ^ 2 ≤ (N ^ γ) ^ 2 * E := fun N γ c E h => by
+    rw [mul_comm]; exact mul_le_mul_of_nonneg_left h (sq_nonneg _)
+  -- N^ξ > 0, so the variance (N^ξ)² is a nonzero NNReal
+  have hne : ∀ N ξ : ℝ, 0 < N → ((N ^ ξ) ^ 2).toNNReal ≠ 0 := fun N ξ hN h0 => by
+    have hw : (0 : ℝ) < (N ^ ξ) ^ 2 := by have := Real.rpow_pos_of_pos hN ξ; positivity
+    have := congrArg (fun x : NNReal => (x : ℝ)) h0
+    simp only [Real.coe_toNNReal _ hw.le, NNReal.coe_zero] at this
+    linarith
+  refine ⟨fun N γ ξ hN => ?_, fun N γ ξ hN hξ => ?_⟩
+  · rw [one_mul]
+    have h := hne N ξ hN
+    refine ⟨key N γ _ _ ?_, key N γ _ _ ?_, key N γ _ _ ?_, key N γ _ _ (ActLower.gauss_hardswishVjp_sq h),
+      key N γ _ _ (ActLower.gauss_geluTanhVjp_sq h), key N γ _ _ ?_,
+      fun s h0 h1 => key N γ _ _ (ActLower.leakyReluVjp_sq_lower s _ h0 h1)⟩
+    · rw [ActLower.gauss_reluVjp_sq _ h]
+    · have := (ActLower.gauss_siluVjp_sq ((N ^ ξ) ^ 2).toNNReal).1
+      linarith
+    · rw [ActLower.gauss_absVjp_sq h]
+    · rw [ActLower.gauss_sinVjp_sq]
+      linarith [Real.exp_pos (-2 * (((N ^ ξ) ^ 2).toNNReal : ℝ))]
   rw [one_mul]
   have hN0 : 0 < N := lt_of_lt_of_le one_pos hN
   have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
-  have hwpos : (0 : ℝ) < (N ^ ξ) ^ 2 := by have := Real.rpow_pos_of_pos hN0 ξ; positivity
   have hw1 := ActLower.rpow_sq_le_one hN hξ
   have hc := Real.coe_toNNReal _ hw0
+  have h := hne N ξ hN0
   set w := (N ^ ξ) ^ 2
-  have hne : w.toNNReal ≠ 0 := by
-    intro h0
-    have := congrArg (fun x : NNReal => (x : ℝ)) h0
-    simp only [hc, NNReal.coe_zero] at this
-    linarith
-  have hg := sq_nonneg (N ^ γ)
-  -- c (N^γ)² ≤ (N^γ)² E from c ≤ E
-  have key : ∀ c E : ℝ, c ≤ E → c * (N ^ γ) ^ 2 ≤ (N ^ γ) ^ 2 * E := fun c E h => by
-    rw [mul_comm]; exact mul_le_mul_of_nonneg_left h hg
-  refine ⟨key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_,
-    key _ _ ?_, key _ _ ?_, key _ _ ?_, fun s h0 h1 => key _ _ (ActLower.leakyReluVjp_sq_lower s _ h0 h1)⟩
-  · rw [ActLower.gauss_reluVjp_sq _ hne]
+  refine ⟨key N γ _ _ ?_, key N γ _ _ ?_, key N γ _ _ ?_, key N γ _ _ ?_, key N γ _ _ ?_⟩
   · have h := (ActLower.gauss_tanhVjp_sq w.toNNReal).1
     rw [hc] at h
     refine le_trans ?_ h
@@ -110,20 +119,13 @@ theorem act_backward_lower_scaling_holds : act_backward_lower_scaling := by
     have e : 1 / (16 * Real.sqrt (1 + w)) = (1 / Real.sqrt (1 + w)) / 16 := by field_simp
     rw [e]
     linarith
-  · have := (ActLower.gauss_siluVjp_sq w.toNNReal).1
-    linarith
-  · rw [ActLower.gauss_absVjp_sq hne]
-  · have h := ActLower.gauss_relu6Vjp_sq hne
+  · have h := ActLower.gauss_relu6Vjp_sq h
     rw [hc] at h
     linarith
-  · have h := ActLower.gauss_hardSigmoidVjp_sq hne
+  · have h := ActLower.gauss_hardSigmoidVjp_sq h
     rw [hc] at h
     linarith
-  · exact ActLower.gauss_hardswishVjp_sq hne
-  · exact ActLower.gauss_geluTanhVjp_sq hne
-  · rw [ActLower.gauss_sinVjp_sq]
-    linarith [Real.exp_pos (-2 * (w.toNNReal : ℝ))]
-  · have h := ActLower.gauss_boundedDecayVjp_sq hne
+  · have h := ActLower.gauss_boundedDecayVjp_sq h
     rw [hc] at h
     linarith
 

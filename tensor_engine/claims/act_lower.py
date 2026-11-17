@@ -124,12 +124,19 @@ _VJPS = ("relu", "tanh", "sigmoid", "silu", "abs", "relu6", "hardSigmoid", "hard
          "boundedDecay")
 _FACTOR = "\n".join(f"    ∫ ω, (Ops.{f}Vjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.{f}Vjp 1 (X ω)) ^ 2 ∧"
                      for f in _VJPS)
-# (constant, executed map) of the exponent reading, v = N^(2 xi) <= 1
-_READ = (("relu_moment", "reluVjp"), ("tanh_coef", "tanhVjp"), ("sigmoid_coef", "sigmoidVjp"), ("silu_coef", "siluVjp"),
-         ("abs_moment", "absVjp"), ("relu6_coef", "relu6Vjp"), ("hardsigmoid_coef", "hardSigmoidVjp"),
-         ("hardswish_coef", "hardswishVjp"), ("gelu_tanh_coef", "geluTanhVjp"), ("sin_coef", "sinVjp"),
-         ("bounded_decay_coef", "boundedDecayVjp"))
+# (constant, executed map) of the exponent reading: at every input scale, and at xi <= 0 (v = N^(2 xi) <= 1: the
+# saturating maps, whose input the derivation keeps O(1), `activations` scale class "bounded_input")
+_EVERY_SCALE = (("relu_moment", "reluVjp"), ("silu_coef", "siluVjp"), ("abs_moment", "absVjp"),
+                ("hardswish_coef", "hardswishVjp"), ("gelu_tanh_coef", "geluTanhVjp"), ("sin_coef", "sinVjp"))
+_BOUNDED_SCALE = (("tanh_coef", "tanhVjp"), ("sigmoid_coef", "sigmoidVjp"), ("relu6_coef", "relu6Vjp"),
+                  ("hardsigmoid_coef", "hardSigmoidVjp"), ("bounded_decay_coef", "boundedDecayVjp"))
 _GAUSS = "∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)"
+
+
+def _read(pairs) -> str:
+    return " ∧\n".join(f"""    {{k_{k}}} * (N ^ ({{c0_g}} * γ)) ^ 2
+      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.{f} 1 z) ^ 2 {_GAUSS}""" for k, f in pairs)
+
 
 ACT_BACKWARD_LOWER = Claim(
     name="act_backward_lower",
@@ -137,27 +144,30 @@ ACT_BACKWARD_LOWER = Claim(
              "hardswish / gelu_tanh / sin / bounded_decay: the [g] term of `act_backward` is attained, under the "
              "'activation gradient independence' reading); coefficient certificates (the gradient readings through "
              "tanh / sigmoid / silu: `act_gaussian_brackets`, moments ...D)"),
-    statement=("The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so (1) for an incoming gradient G "
-               "independent of the pre-activation X (both measurable), E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, "
-               "and E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): E[relu'(z)^2] = 1/2 and E[abs'(z)^2] = 1 "
-               "(v != 0; torch's 0 at the kink is a null event), E[tanh'(z)^2] >= 1/sqrt(1 + 4v) (sech^2 >= "
-               "exp(-z^2)), E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = "
-               "E cos^2 z = (1 + e^(-2v))/2; for v != 0, pairing z with -z: c <= phi'(z)^2 + phi'(-z)^2 on (0, r) "
-               "gives E[phi'(z)^2] >= (c/2)(1 - v/r^2) (Chebyshev's minorant of 0 < |z| < r, "
-               "`ActLower.gauss_sq_lower_interval`), and >= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), "
-               "hardsigmoid (slope fl32(1/6) >= 1/6 on (-3, 3): c = 1/18, r = 3), bounded_decay (5 e s (1 - s) >= "
-               "1/540 on (0, 2): c = 1/540^2, r = 2), hardswish and gelu_tanh (phi' >= 1/2 on (0, inf): c = 1/4); "
-               "(3) any law: E[leaky_relu'(X)^2] >= s^2 (slope s in [0, 1]), and for X in L^2 E[tanh'(X)^2] >= "
-               "exp(-2 E[X^2]), E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading: with E[G^2] = N^(2 gamma) "
-               "and v = N^(2 xi), xi <= 0: E[vjp^2] >= c N^(2 gamma) with c = 1/2 (relu), 1/3 (tanh), 1/32 "
-               "(sigmoid), 1/8 (silu, hardswish, gelu_tanh), 1 (abs), s^2 (leaky_relu), 35/72 (relu6), 2/81 "
-               "(hardsigmoid), 1/2 (sin), 1/777600 (bounded_decay): the rule's [g] is attained. The saturating ones "
-               "(tanh, sigmoid, relu6, hardsigmoid, bounded_decay) lose it for xi > 0."),
+    statement=("Per entry, in expectation. The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so (1) for "
+               "an incoming gradient G independent of the pre-activation X (both measurable), E[vjp(G, X)^2] = "
+               "E[G^2] E[phi'(X)^2] exactly, and E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): "
+               "E[relu'(z)^2] = 1/2 and E[abs'(z)^2] = 1, E[tanh'(z)^2] >= 1/sqrt(1 + 4v) (sech^2 >= exp(-z^2)), "
+               "E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = E cos^2 z = "
+               "(1 + e^(-2v))/2; pairing z with -z: c <= phi'(z)^2 + phi'(-z)^2 on (0, r) gives E[phi'(z)^2] >= "
+               "(c/2)(1 - v/r^2) (Chebyshev's minorant of 0 < |z| < r, `ActLower.gauss_sq_lower_interval`), and "
+               ">= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), hardsigmoid (slope fl32(1/6) >= 1/6 "
+               "on (-3, 3): c = 1/18, r = 3), bounded_decay (|phi'(-z)| = 5 e s (1 - s) >= 9/260 on (0, 2), "
+               "s = sigma(-z) in [1/10, 1/2]: c = (9/260)^2, r = 2), hardswish and gelu_tanh (phi' >= 1/2 on "
+               "(0, inf): c = 1/4). The kinked maps (relu, abs, relu6, hardsigmoid, hardswish, bounded_decay's "
+               "pairing) need v > 0: at v = 0 the pre-activation is 0, where torch's phi' may be 0. (3) Any law: "
+               "E[leaky_relu'(X)^2] >= s^2 (slope s in [0, 1]), and for X in L^2 E[tanh'(X)^2] >= exp(-2 E[X^2]), "
+               "E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading, E[G^2] = N^(2 gamma), v = N^(2 xi): "
+               "E[vjp^2] >= c N^(2 gamma) at every xi with c = 1/2 (relu), 1 (abs), s^2 (leaky_relu), 1/8 (silu, "
+               "hardswish, gelu_tanh), 1/2 (sin); at xi <= 0 with c = 1/3 (tanh), 1/32 (sigmoid), 35/72 (relu6), "
+               "2/81 (hardsigmoid), 243/540800 (bounded_decay). These five saturate for xi > 0 (their [g] is not "
+               "attained there); the derivation keeps their input O(1) (scale class bounded_input), so it never "
+               "reads them at xi > 0."),
     terms=ACT_BACKWARD.terms,
     constants=(("relu_moment", F(1, 2)), ("tanh_coef", F(1, 3)), ("sigmoid_coef", F(1, 32)),
                ("silu_coef", F(1, 8)), ("abs_moment", F(1)), ("relu6_coef", F(35, 72)),
                ("hardsigmoid_coef", F(2, 81)), ("hardswish_coef", F(1, 8)), ("gelu_tanh_coef", F(1, 8)),
-               ("sin_coef", F(1, 2)), ("bounded_decay_coef", F(1, 777600))),
+               ("sin_coef", F(1, 2)), ("bounded_decay_coef", F(243, 540800))),
     lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
 """ + _FACTOR + """
     ∀ s : ℝ, ∫ ω, (Ops.leakyReluVjp s (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.leakyReluVjp s 1 (X ω)) ^ 2) ∧
@@ -171,20 +181,21 @@ ACT_BACKWARD_LOWER = Claim(
   (∀ v : NNReal, v ≠ 0 → {k_hardswish_coef} ≤ ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, v ≠ 0 → {k_gelu_tanh_coef} ≤ ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ v : NNReal, ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 + Real.exp (-2 * (v : ℝ))) / 2) ∧
-  (∀ v : NNReal, v ≠ 0 → 1 / 583200 * (1 - (v : ℝ) / 4) ≤ ∫ z, (Ops.boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+  (∀ v : NNReal, v ≠ 0 →
+    81 / 135200 * (1 - (v : ℝ) / 4) ≤ ∫ z, (Ops.boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
   (∀ (s : ℝ) (μ : Measure ℝ), IsProbabilityMeasure μ → 0 ≤ s → s ≤ 1 →
     s ^ 2 ≤ ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 ∂μ) ∧
   """ + PROBABILITY + """ (X : Ω → ℝ), MemLp X 2 →
     Real.exp (-(2 * ∫ ω, (X ω) ^ 2)) ≤ ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
     Real.exp (-((∫ ω, (X ω) ^ 2) / 2)) / 16 ≤ ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2
 """,
-    lean_scaling="""
-∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
-""" + "".join(f"""  {{k_{k}}} * (N ^ ({{c0_g}} * γ)) ^ 2
-      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.{f} 1 z) ^ 2 {_GAUSS} ∧
-""" for k, f in _READ) + f"""  ∀ s : ℝ, 0 ≤ s → s ≤ 1 →
-    s ^ 2 * (N ^ ({{c0_g}} * γ)) ^ 2
-      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 {_GAUSS}
+    lean_scaling=f"""
+(∀ (N γ ξ : ℝ), 0 < N →
+{_read(_EVERY_SCALE)} ∧
+    ∀ s : ℝ, 0 ≤ s → s ≤ 1 →
+      s ^ 2 * (N ^ ({{c0_g}} * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 {_GAUSS}) ∧
+  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+{_read(_BOUNDED_SCALE)}
 """,
 )
 

@@ -46,7 +46,7 @@ def act_silu_lower_scaling : Prop :=
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.silu z) ^ 2 ∂μ ∧
       ∫ z, (Ops.silu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X (both measurable), E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, and E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): E[relu'(z)^2] = 1/2 and E[abs'(z)^2] = 1 (v != 0; torch's 0 at the kink is a null event), E[tanh'(z)^2] >= 1/sqrt(1 + 4v) (sech^2 >= exp(-z^2)), E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = E cos^2 z = (1 + e^(-2v))/2; for v != 0, pairing z with -z: c <= phi'(z)^2 + phi'(-z)^2 on (0, r) gives E[phi'(z)^2] >= (c/2)(1 - v/r^2) (Chebyshev's minorant of 0 < |z| < r, `ActLower.gauss_sq_lower_interval`), and >= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), hardsigmoid (slope fl32(1/6) >= 1/6 on (-3, 3): c = 1/18, r = 3), bounded_decay (5 e s (1 - s) >= 1/540 on (0, 2): c = 1/540^2, r = 2), hardswish and gelu_tanh (phi' >= 1/2 on (0, inf): c = 1/4); (3) any law: E[leaky_relu'(X)^2] >= s^2 (slope s in [0, 1]), and for X in L^2 E[tanh'(X)^2] >= exp(-2 E[X^2]), E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading: with E[G^2] = N^(2 gamma) and v = N^(2 xi), xi <= 0: E[vjp^2] >= c N^(2 gamma) with c = 1/2 (relu), 1/3 (tanh), 1/32 (sigmoid), 1/8 (silu, hardswish, gelu_tanh), 1 (abs), s^2 (leaky_relu), 35/72 (relu6), 2/81 (hardsigmoid), 1/2 (sin), 1/777600 (bounded_decay): the rule's [g] is attained. The saturating ones (tanh, sigmoid, relu6, hardsigmoid, bounded_decay) lose it for xi > 0.
+/-- Per entry, in expectation. The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X (both measurable), E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, and E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): E[relu'(z)^2] = 1/2 and E[abs'(z)^2] = 1, E[tanh'(z)^2] >= 1/sqrt(1 + 4v) (sech^2 >= exp(-z^2)), E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = E cos^2 z = (1 + e^(-2v))/2; pairing z with -z: c <= phi'(z)^2 + phi'(-z)^2 on (0, r) gives E[phi'(z)^2] >= (c/2)(1 - v/r^2) (Chebyshev's minorant of 0 < |z| < r, `ActLower.gauss_sq_lower_interval`), and >= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), hardsigmoid (slope fl32(1/6) >= 1/6 on (-3, 3): c = 1/18, r = 3), bounded_decay (|phi'(-z)| = 5 e s (1 - s) >= 9/260 on (0, 2), s = sigma(-z) in [1/10, 1/2]: c = (9/260)^2, r = 2), hardswish and gelu_tanh (phi' >= 1/2 on (0, inf): c = 1/4). The kinked maps (relu, abs, relu6, hardsigmoid, hardswish, bounded_decay's pairing) need v > 0: at v = 0 the pre-activation is 0, where torch's phi' may be 0. (3) Any law: E[leaky_relu'(X)^2] >= s^2 (slope s in [0, 1]), and for X in L^2 E[tanh'(X)^2] >= exp(-2 E[X^2]), E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading, E[G^2] = N^(2 gamma), v = N^(2 xi): E[vjp^2] >= c N^(2 gamma) at every xi with c = 1/2 (relu), 1 (abs), s^2 (leaky_relu), 1/8 (silu, hardswish, gelu_tanh), 1/2 (sin); at xi <= 0 with c = 1/3 (tanh), 1/32 (sigmoid), 35/72 (relu6), 2/81 (hardsigmoid), 243/540800 (bounded_decay). These five saturate for xi > 0 (their [g] is not attained there); the derivation keeps their input O(1) (scale class bounded_input), so it never reads them at xi > 0.
     Used by: ATTAINS (act backward, relu / tanh / sigmoid / silu / abs / leaky_relu / relu6 / hardsigmoid / hardswish / gelu_tanh / sin / bounded_decay: the [g] term of `act_backward` is attained, under the 'activation gradient independence' reading); coefficient certificates (the gradient readings through tanh / sigmoid / silu: `act_gaussian_brackets`, moments ...D). -/
 def act_backward_lower_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
@@ -72,7 +72,8 @@ def act_backward_lower_identity : Prop :=
     (∀ v : NNReal, v ≠ 0 → ((1 : ℝ) / 8) ≤ ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
     (∀ v : NNReal, v ≠ 0 → ((1 : ℝ) / 8) ≤ ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
     (∀ v : NNReal, ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 + Real.exp (-2 * (v : ℝ))) / 2) ∧
-    (∀ v : NNReal, v ≠ 0 → 1 / 583200 * (1 - (v : ℝ) / 4) ≤ ∫ z, (Ops.boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+    (∀ v : NNReal, v ≠ 0 →
+      81 / 135200 * (1 - (v : ℝ) / 4) ≤ ∫ z, (Ops.boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
     (∀ (s : ℝ) (μ : Measure ℝ), IsProbabilityMeasure μ → 0 ≤ s → s ≤ 1 →
       s ^ 2 ≤ ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 ∂μ) ∧
     ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ), MemLp X 2 →
@@ -81,32 +82,32 @@ def act_backward_lower_identity : Prop :=
 
 /-- Exponent reading of `act_backward_lower_identity` (coefficients generated from the engine). -/
 def act_backward_lower_scaling : Prop :=
-  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
-    ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * γ)) ^ 2
+  (∀ (N γ ξ : ℝ), 0 < N →
+      ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((1 : ℝ) / 3) * (N ^ ((1 : ℝ) * γ)) ^ 2
-        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((1 : ℝ) / 32) * (N ^ ((1 : ℝ) * γ)) ^ 2
-        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
+      ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    (1 : ℝ) * (N ^ ((1 : ℝ) * γ)) ^ 2
+      (1 : ℝ) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.absVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((35 : ℝ) / 72) * (N ^ ((1 : ℝ) * γ)) ^ 2
-        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.relu6Vjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((2 : ℝ) / 81) * (N ^ ((1 : ℝ) * γ)) ^ 2
-        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.hardSigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
+      ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
+      ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * γ)) ^ 2
+      ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ((1 : ℝ) / 777600) * (N ^ ((1 : ℝ) * γ)) ^ 2
-        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-    ∀ s : ℝ, 0 ≤ s → s ≤ 1 →
-      s ^ 2 * (N ^ ((1 : ℝ) * γ)) ^ 2
-        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
+      ∀ s : ℝ, 0 ≤ s → s ≤ 1 →
+        s ^ 2 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.leakyReluVjp s 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)) ∧
+    ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+      ((1 : ℝ) / 3) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((1 : ℝ) / 32) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((35 : ℝ) / 72) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.relu6Vjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((2 : ℝ) / 81) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.hardSigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((243 : ℝ) / 540800) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 
 /-- Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). (1) Any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[gelu(z)^2] <= m/2, from pairing z with -z: gelu(z)^2 + gelu(-z)^2 = z^2 (Phi^2 + (1 - Phi)^2) (Phi(-z) = 1 - Phi(z)) and 1/2 <= Phi^2 + (1 - Phi)^2 <= 1. (2) Any law (X in L^4) and any R > 0: (E[X^2] - E[X^4]/R^2) Phi(-R)^2 <= E[gelu(X)^2] (|gelu x| >= |x| Phi(-R) for |x| <= R; the minorant x^2 - x^4/R^2 is negative for |x| > R). Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant 1/4 (as for silu, `act_silu_lower`: a large symmetric input behaves like relu). The Gaussian quadrature value at v = 1 is about 0.425.
     Used by: ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input); coefficient certificates (`act_gaussian_brackets`, moment geluSq). -/

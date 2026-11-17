@@ -265,58 +265,54 @@ theorem gauss_sinVjp_sq (v : NNReal) :
   simp
   ring
 
-/-- bounded_decay's backward 5 e s (1 − s) (s = σ(z) ∈ (1/2, 9/10), e = exp(−5 s) ≥ 1/243, below the cap) is at
-    least 1/540 on (0, 2): (1/583200)(1 − v/4) ≤ E bounded_decay'(z)². -/
+/-- bounded_decay's backward at x with s = σ(x) ∈ [1/10, 1/2]: 5 e s (1 − s) with e = exp(−5 s) ≥ exp(−5/2) ≥ 1/13
+    (below the cap: e ≤ 2/3) and s (1 − s) ≥ 9/100, so |φ'(x)| ≥ 9/260. -/
+lemma boundedDecayVjp_one_sq_ge {x : ℝ} (h1 : 1 / 10 ≤ Real.sigmoid x) (h2 : Real.sigmoid x ≤ 1 / 2) :
+    (9 / 260) ^ 2 ≤ (boundedDecayVjp 1 x) ^ 2 := by
+  rw [boundedDecayVjp_real, sigmoid_real]
+  set s := Real.sigmoid x
+  set e := Real.exp (-5 * s) with he
+  have hq : 9 / 100 ≤ (1 - s) * s := by nlinarith
+  have hinv : e * Real.exp (5 * s) = 1 := by rw [he, ← Real.exp_add]; simp
+  have hcap : e < 1 - 1 / 16777216 := by
+    nlinarith [Real.add_one_le_exp (5 * s), Real.exp_pos (-5 * s), Real.exp_pos (5 * s)]
+  have he13 : 1 / 13 ≤ e := by
+    -- exp(5/2) = e² exp(1/2) ≤ 13: exp(1/2)² = e < 2.7182818286
+    have hd := Real.exp_one_lt_d9
+    have hh : Real.exp (1 / 2) * Real.exp (1 / 2) = Real.exp 1 := by rw [← Real.exp_add]; norm_num
+    have hh0 := Real.exp_pos (1 / 2)
+    have hhalf : Real.exp (1 / 2) ≤ 165 / 100 := by nlinarith
+    have h52 : Real.exp (5 / 2) = Real.exp 1 * Real.exp 1 * Real.exp (1 / 2) := by
+      rw [← Real.exp_add, ← Real.exp_add]; norm_num
+    have hle : Real.exp (5 / 2) ≤ 13 := by
+      rw [h52]; nlinarith [Real.exp_pos 1, mul_pos (Real.exp_pos 1) (Real.exp_pos 1)]
+    have hmono : Real.exp (-5 / 2) ≤ e := Real.exp_le_exp.2 (by linarith)
+    have hinv' : Real.exp (-5 / 2) * Real.exp (5 / 2) = 1 := by rw [← Real.exp_add]; norm_num
+    nlinarith [Real.exp_pos (-5 / 2), Real.exp_pos (5 / 2)]
+  rw [ite_eq_left hcap]
+  have : (9 / 260 : ℝ) ≤ 5 * e * ((1 - s) * s) := by nlinarith
+  nlinarith
+
+/-- bounded_decay pairs z ∈ (0, 2) with −z, where σ(−z) ∈ [1/10, 1/2] (e^z ≤ e² ≤ 9):
+    (81/135200)(1 − v/4) ≤ E bounded_decay'(z)². -/
 theorem gauss_boundedDecayVjp_sq {v : NNReal} (hv : v ≠ 0) :
-    1 / 583200 * (1 - v / 4) ≤ ∫ z, (boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 v) := by
+    81 / 135200 * (1 - (v : ℝ) / 4) ≤ ∫ z, (boundedDecayVjp 1 z) ^ 2 ∂(gaussianReal 0 v) := by
   have hB := vjp_one_sq_le (f := boundedDecayVjp) fun x =>
     (act_backward_identity_holds 1 (fun _ => 1) (fun _ => x)).2.2.2.2.2.2.2.2.2.2.2.1
-  have h := gauss_sq_lower_interval measurable_boundedDecayVjp_one hB (c := (1 / 540) ^ 2) (r := 2)
+  have h := gauss_sq_lower_interval measurable_boundedDecayVjp_one hB (c := (9 / 260) ^ 2) (r := 2)
     (by positivity) (by norm_num) (fun z h0 h2 => ?_) hv
   · norm_num at h ⊢
     linarith
-  suffices hp : (1 / 540) ^ 2 ≤ (boundedDecayVjp 1 z) ^ 2 by nlinarith [sq_nonneg (boundedDecayVjp 1 (-z))]
-  rw [boundedDecayVjp_real, sigmoid_real]
-  set s := Real.sigmoid z with hs
-  set u := Real.exp (-z) with hu
-  have hu1 : u < 1 := Real.exp_lt_one_iff.2 (by linarith)
+  suffices hp : (9 / 260) ^ 2 ≤ (boundedDecayVjp 1 (-z)) ^ 2 by nlinarith [sq_nonneg (boundedDecayVjp 1 z)]
   have he3 : Real.exp 1 < 3 := lt_trans Real.exp_one_lt_d9 (by norm_num)
-  have hu9 : 1 / 9 ≤ u := by
-    have e2 : Real.exp 2 ≤ 9 := by
-      rw [show (2 : ℝ) = 1 + 1 by norm_num, Real.exp_add]
-      nlinarith [Real.exp_pos 1]
-    have : Real.exp (-2) ≤ u := Real.exp_le_exp.2 (by linarith)
-    rw [Real.exp_neg] at this
-    refine le_trans ?_ this
-    rw [one_div]
-    exact inv_anti₀ (Real.exp_pos 2) e2
-  have hsd : s = 1 / (1 + u) := by rw [hs, Real.sigmoid_def, hu, one_div]
-  have hs1 : 1 / 2 < s := by rw [hsd, lt_div_iff₀ (by positivity)]; linarith
-  have hq : 9 / 100 ≤ (1 - s) * s := by
-    rw [hsd, show (1 - 1 / (1 + u)) * (1 / (1 + u)) = u / (1 + u) ^ 2 by field_simp; ring,
-      le_div_iff₀ (by positivity)]
-    nlinarith
-  set e := Real.exp (-5 * s) with he
-  have he0 : 1 / 243 ≤ e := by
-    have h5 : Real.exp 5 ≤ 243 := by
-      have e5 : Real.exp 5 = Real.exp 1 ^ 5 := by rw [← Real.exp_nat_mul]; norm_num
-      rw [e5]
-      have := pow_le_pow_left₀ (Real.exp_pos 1).le he3.le 5
-      norm_num at this ⊢
-      linarith
-    have hs1' : s < 1 := Real.sigmoid_lt_one z
-    have : Real.exp (-5) ≤ e := Real.exp_le_exp.2 (by linarith)
-    rw [Real.exp_neg] at this
-    refine le_trans ?_ this
-    rw [one_div]
-    exact inv_anti₀ (Real.exp_pos 5) h5
-  have hcap : e < 1 - 1 / 16777216 := by
-    have h1 : -5 * s + 1 ≤ Real.exp (-5 * s) := Real.add_one_le_exp _
-    have h2 : 5 * s + 1 ≤ Real.exp (5 * s) := Real.add_one_le_exp _
-    have h3 : Real.exp (-5 * s) * Real.exp (5 * s) = 1 := by rw [← Real.exp_add]; simp
-    nlinarith [Real.exp_pos (-5 * s), Real.exp_pos (5 * s)]
-  rw [ite_eq_left hcap]
-  have : (1 / 540 : ℝ) ≤ 5 * e * ((1 - s) * s) := by nlinarith
-  nlinarith
+  have hez : Real.exp z ≤ 9 := by
+    have : Real.exp z ≤ Real.exp 2 := Real.exp_le_exp.2 h2.le
+    have e2 : Real.exp 2 = Real.exp 1 * Real.exp 1 := by rw [← Real.exp_add]; norm_num
+    nlinarith [Real.exp_pos 1]
+  have hs : Real.sigmoid (-z) = 1 / (1 + Real.exp z) := by rw [Real.sigmoid_def, neg_neg, one_div]
+  have hz1 : 1 ≤ Real.exp z := Real.one_le_exp h0.le
+  refine boundedDecayVjp_one_sq_ge ?_ ?_ <;> rw [hs]
+  · rw [div_le_div_iff₀ (by norm_num) (by positivity)]; linarith
+  · rw [div_le_div_iff₀ (by positivity) (by norm_num)]; linarith
 
 end TensorEngine.ActLower
