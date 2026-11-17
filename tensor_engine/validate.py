@@ -1011,10 +1011,14 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         engine = engine_slope(m, axis, ratios)
         bound, floor, noise, stated = one_sided.get(key), None, None, d.stated
         if quantity == "param" and floors.get(name) is not None:
-            noise = engine_slope(rules[name].multiplier + floors[name], axis, ratios)
+            upper, lower = (rules[name].multiplier + f for f in floors[name])
+            noise = engine_slope(upper, axis, ratios)
             if noise > engine and not math.isclose(noise, engine, abs_tol=1e-9):     # exact exponents, fitted
-                # the floor leads: the measurement is it, open above only where the reading was a lower bound
-                engine, bound = noise, bound if bound is not None and bound.side == LOWER else None
+                # the floor leads: the measurement is it, open above where the reading was a lower bound, below to its
+                # CLT reading where its uses' coherence is not derived
+                kept = bound if bound is not None and bound.side == LOWER else None
+                engine = noise
+                bound = kept if floors[name].exact else Bound(UPPER, init_gradient.COHERENT_USES, floor=lower)
             else:
                 noise = None
         elif quantity == "param" and name in floors:

@@ -6,12 +6,14 @@ mean-zero gradient xi, so the measured mean carries N^-1/2 times one loss positi
 adding to the coherent part's square. One loss position sums the K = use / loss positions of a use's terms
 (dtheta f)(J^T xi), J the use's Jacobian into the loss: like K^1/2 where each term is odd under the flip of the
 sign-symmetric data (`provenance._symmetric`, INDEPENDENT_DATA) and reads it only position-wise (`InitProvenance.mixed`),
-so distinct positions' terms are uncorrelated given xi; else like K (an upper reading). A term's parity is read off the
+so distinct positions' terms are uncorrelated given xi (none read through an op mixing positions); else between K^1/2
+and K (`Floor`). A term's parity is read off the
 primitives' slot declarations at every width (`_slot`), carried back along the gradient's edges (`jacobians`).
 """
 from __future__ import annotations
 
 from fractions import Fraction
+from typing import NamedTuple
 
 from .assumptions import Stated
 from .errors import DerivationError
@@ -25,6 +27,17 @@ FLOOR_NOT_DERIVED = Stated(
     "This parameter's init-measured gradient is compared at the engine's coherent reading alone: its loss-noise floor "
     "(`init_gradient`) is not derived (a use count not derived, several uses, a depth-tied weight, or no init state), "
     "so where that floor would lead along the axis the measurement is above the reading.")
+
+
+class Floor(NamedTuple):
+    """A floor's exponent: ``upper`` its coherent reading over a loss position's uses, ``lower`` their CLT one (equal
+    where derived, `floor`)."""
+    upper: Mono
+    lower: Mono
+
+    @property
+    def exact(self) -> bool:
+        return self.upper == self.lower
 
 
 def data_parity(graph: Graph, zeros: dict[str, bool], zero: frozenset) -> dict[str, Parity | None]:
@@ -49,6 +62,10 @@ def data_parity(graph: Graph, zeros: dict[str, bool], zero: frozenset) -> dict[s
         if settled == written:
             return parity
         written = settled
+
+
+COHERENT_USES = ("a loss position's uses of the parameter read coherent (its terms are not derived odd and apart): the "
+                 "init-noise floor is at most this, at least their CLT reading")
 
 
 def _weight(op, zero: frozenset) -> Parity | None:
@@ -79,9 +96,15 @@ def _slot(op, xs: list[Parity | None], w: Parity | None, slot) -> tuple[Parity, 
     return out, frozenset(reads)
 
 
+ACROSS = "#across"       # a read's mark: an op mixing positions reads its slots at other positions too
+
+
 def _read(op, slots) -> frozenset[str]:
-    """The tensors (not the parameter) of ``op``'s ``slots``."""
-    return frozenset(op.inputs[k].name for k in slots if isinstance(k, int))
+    """The tensors (not the parameter) of ``op``'s ``slots``, and `ACROSS` where any is read across positions (the op
+    keeps no position map, `Primitive.position_map`)."""
+    from .primitives import of
+    tensors = frozenset(op.inputs[k].name for k in slots if isinstance(k, int))
+    return tensors | ({ACROSS} if tensors and of(op).position_map(op).rows is None else frozenset())
 
 
 def jacobians(d, parity: dict[str, Parity | None], zero: frozenset) -> dict[str, tuple[Parity, frozenset]]:
@@ -139,34 +162,35 @@ def term_parities(d) -> dict[str, tuple[Parity, frozenset]]:
     return out
 
 
-def floor(d) -> dict[str, Mono | None]:
-    """By trained parameter reached at init, the exponent of its init-measured gradient's loss-noise floor (module
-    docstring); None where not derived (`FLOOR_NOT_DERIVED`). The loss count's source positions are the graph's P_eff
-    (`Graph.positions`), the independent positions per example."""
+def floor(d) -> dict[str, Floor | None]:
+    """By trained parameter reached at init, its init-measured gradient's loss-noise floor (module docstring); None where
+    not derived (`FLOOR_NOT_DERIVED`). The loss count's source positions are the graph's P_eff (`Graph.positions`),
+    the independent positions per example."""
     from . import onset, provenance
     from .solve import use_gradients, use_loss_counts
     graph = d.graph
+    trained = [op for op in graph.ops if op.param is not None and op.param.trainable]
     try:
         uses = use_gradients(d, *onset.init_state(d))
     except DerivationError:             # no init state to read (`onset.init_state`)
-        return dict.fromkeys((name for name, p in graph.params.items() if p.trainable), None)
+        return {op.param.name: None for op in trained}
     terms, counts = term_parities(d), use_loss_counts(graph)
     mixed = provenance.init_provenance(graph, provenance.zero_set(d)).mixed
     data = {t.name for t in graph.tensors.values() if t.producer is None and _symmetric(t)}
-    out: dict[str, Mono | None] = {}
-    for op in graph.ops:
+    out: dict[str, Floor | None] = {}
+    for op in trained:
         p = op.param
-        row = None if p is None else uses.get(p.name, {}).get(op.output.name)
-        if row is None or not p.trainable:
-            continue
+        row = uses.get(p.name, {}).get(op.output.name)
         pair, term = counts.get(op.output.name), terms.get(op.output.name)
-        if pair is None or term is None or p.name in graph.depth_tied or len(uses[p.name]) > 1:
+        if None in (row, pair, term) or p.name in graph.depth_tied or len(uses[p.name]) > 1:
             out[p.name] = None
             continue
         use, loss = pair
         share = use.scale - loss.scale
-        losses = Mono.of(batch=1) + loss.scale + (ONE if loss.source is None else graph.positions)
+        base = row - share - (Mono.of(batch=1) + loss.scale + (ONE if loss.source is None else graph.positions)) * Fraction(1, 2)
         parity, reads = term
-        apart = parity.get(DATA) == -1 and not any(mixed[t] & data for t in reads)
-        out[p.name] = row - share + (share * Fraction(1, 2) if apart else share) - losses * Fraction(1, 2)
+        apart = (parity.get(DATA) == -1 and ACROSS not in reads
+                 and not any(mixed[t] & data for t in reads if t != ACROSS))
+        clt = base + share * Fraction(1, 2)
+        out[p.name] = Floor(clt if apart else base + share, clt)
     return out
