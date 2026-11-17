@@ -220,14 +220,11 @@ def pctDecode (s : String) : Except String String := do
   | none => throw s!"bad UTF-8 in '{s}'"
 
 /-- `name>dim~mono;dim~mono` (`init_coherent`: an op's coherent dims, each percent-encoded, with its size). -/
-def parseCoherent (item : String) : Except String (String × List (String × Exp)) :=
-  match item.splitOn ">" with
-  | [n, ds] => do
-    let dims ← (ds.splitOn ";").mapM fun d => match d.splitOn "~" with
-      | [name, m] => do pure (← pctDecode name, ← parseMono m)
-      | _ => throw s!"bad init coherent dim '{d}'"
-    pure (n, dims)
-  | _ => throw s!"bad init coherent '{item}'"
+def parseCoherent (item : String) : Except String (String × List (String × Exp)) := do
+  let [n, ds] := item.splitOn ">" | throw s!"bad init coherent '{item}'"
+  pure (n, ← (ds.splitOn ";").mapM fun d => do
+    let [name, m] := d.splitOn "~" | throw s!"bad init coherent dim '{d}'"
+    pure (← pctDecode name, ← parseMono m))
 
 def assumptions (f : Fields) : Except String Assumptions := do
   let st := str f "st" "-"
@@ -252,8 +249,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, initCoherent, acrossOverlaps, depthTied,
-           copyCommon,
+           valueIndependence := str f "vi" "1", updateRanks, initCoherent, acrossOverlaps, depthTied, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -330,7 +326,6 @@ def runRule (m : RuleM (List (Option Exp))) : String :=
   | .error e => s!"error {e}"
 
 def some' (m : RuleM (List Exp)) : RuleM (List (Option Exp)) := (·.map some) <$> m
-
 
 def parseFields (toks : List String) : Fields :=
   toks.map fun t => match t.splitOn "=" with
