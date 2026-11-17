@@ -6,8 +6,8 @@ rotation, so <W*, S W*> = 0 and every point of the geodesic between them has equ
 flat along the run). g = h (W - W*) + sigma xi with h ~ D^-1/2, h set by the tangent force at W0 (A / sigma is the
 tangent gradient's); run by `EngineOptimizer` on Muon inside the sphere (step normalised to lr R, then retracted). The
 engine leaves the run-long condition unchecked there (`run_dominance.rule_condition`: no sphere surrogate yet, P125 Q3);
-`main` measures the executed optimum's exponent per corner beside the flat step's at the same ratio, the data such a
-surrogate must reproduce.
+`main` measures the executed optimum's exponent per corner beside the flat step's, plain and normalised per matrix, at
+the same ratio: the data such a surrogate must reproduce.
 
 Run: python -m experiments.sphere_mean_dominant [--setup NAME] [--seed N]
 """
@@ -117,7 +117,7 @@ class SphereSetup(Setup):
 
 
 SETUPS = {name: SphereSetup(SphereQuadratic(n=s.quad.n, cols=s.quad.cols, ratio=s.quad.ratio), s.orthogonaliser)
-          for name, s in FLAT_SETUPS.items() if s.quad.kind == "flat"}
+          for name, s in FLAT_SETUPS.items() if s.quad.kind == "flat" and not s.normalised}
 
 
 def main(argv=None) -> None:
@@ -130,8 +130,9 @@ def main(argv=None) -> None:
     for path in PATHS:
         print(f"{path}: {sphere.condition(path).reading}")
         for corner, points in corner_points(sphere, path):
-            print(f"  {corner}: sphere {executed(sphere, points, parsed.seed):.3f}, flat "
-                  f"{executed(sphere.flat, points, parsed.seed):.3f}")
+            flat = {"flat": sphere.flat, "flat normalised": replace(sphere.flat, normalised=True)}
+            found = ", ".join(f"{k} {executed(v, points, parsed.seed):.3f}" for k, v in flat.items())
+            print(f"  {corner}: sphere {executed(sphere, points, parsed.seed):.3f}, {found}")
 
 
 if __name__ == "__main__":
