@@ -430,9 +430,9 @@ def test_random_static_biases_break_the_symmetry():
 
 def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
     def init_grads(**graph):
-        d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
-        i = derive_for(conformance_graph(**graph), ADAM, replace(d.assumptions, gradient_scale=INIT),
-                       init_independent_of=("depth",))
+        g = conformance_graph(**graph)
+        d = derive_for(g, ADAM, init_independent_of=("depth",))
+        i = derive_for(g, ADAM, replace(d.assumptions, gradient_scale=INIT), init_independent_of=("depth",))
         return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
     assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
     assert init_grads(eps=1e-6) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
