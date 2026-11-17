@@ -311,16 +311,6 @@ def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int
                   if any(map(shared, pieces)) or any(overlap(p, q) for p, q in combinations(pieces, 2)))
 
 
-def copied_along(lineage: dict, axis: int) -> frozenset:
-    """The sources a tensor reads only as copies along feature ``axis``: every piece own, one entry at all its
-    coordinates along it, or a repeat of a fixed-size frame axis (a fixed number of entries each read at a growing
-    number of coordinates along a growing ``axis``)."""
-    def copies(p):
-        f = _frame_axis(p, axis)
-        return p.own and (f is None or axis in p.repeats and p.frame.dims[f].size == ONE)
-    return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
-
-
 def _axis_meets(p: Piece, q: Piece, axis: int, lo, hi) -> bool:
     """Along one axis, on [lo, hi) of the region: own ``p`` reads an entry ``q`` reads (q own: the same entry; own
     pieces of one frame on one tensor axis have one slope, the ratio of the axis's extent to the frame axis's). Taken

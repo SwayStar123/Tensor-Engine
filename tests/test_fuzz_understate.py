@@ -15,7 +15,7 @@ from experiments.fuzz.graphs import OPTIMIZERS, Recipe, build, measure_kwargs, r
 from experiments.fuzz.ops import random_ops_recipe
 from experiments.fuzz.shrink import shrink_recipe
 from experiments.fuzz.understate import CONFIRMATION, Finding
-from tensor_engine import provenance
+from tensor_engine import derive_for, provenance
 from tensor_engine.bounds import LOWER, UPPER
 from tests.test_fuzz_gate import RATIOS, SEEDS as LAST_LOOK, slope, synthetic
 
@@ -544,6 +544,18 @@ def test_nothing_is_floored_where_no_quantity_is_an_exact_zero():
 # sqrt 2), so the slope is pre-asymptotic, not an exceeded bound; recorded, not fixed.
 KNOWN_FAST = set()
 KNOWN_OPS = {(32, "delta", name, 1, "adam", "width") for name in ("copies17", "ln16")}
+
+
+def test_seed_32s_known_ln16_sits_at_its_norms_cap_along_width():
+    """The derived change of the known ln16 equals its output's scale (the norm's O(1) cap: an rms norm over two
+    entries, a fixed count), so the engine's n^0 is the saturated bound the measured slope rises towards."""
+    graph = build(random_ops_recipe(random.Random(32)))
+    norm = graph.tensors["ln16"].producer
+    assert norm.kind == "norm" and not any(d.size.powers for d in norm.attrs["over"].extents)
+    derived = derive_for(graph, OPTIMIZERS["adam"])
+    assert derived.delta["ln16"] == derived.forward["ln16"] and not derived.forward["ln16"].powers
+
+
 KNOWN_ARCH = set()         # the six smallest `arch` recipes confirm nothing
 
 

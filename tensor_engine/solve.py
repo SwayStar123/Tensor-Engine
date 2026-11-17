@@ -1996,10 +1996,10 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
         for op in lowered:
             earlier = members[:members.index(op)]
 
-            def held(free: Op) -> dict[str, dict[Var, Fraction]]:
+            def held_but(free: Op) -> dict[str, dict[Var, Fraction]]:
                 return {axis: {**before[axis], **{v: values[v][axis] for m in earlier if m is not free
                                                   for v in of_op[id(m)]}} for axis in axes}
-            for other in [m for m in earlier if rises(op, held(m), False)] or earlier:
+            for other in [m for m in earlier if rises(op, held_but(m), False)] or earlier:
                 joined = group[id(op)] | group[id(other)]
                 for key in joined:
                     group[key] = joined
@@ -6888,13 +6888,15 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 
 
 def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses resolved ``assumptions`` whose `init_coherent` leaves out an expand's sum over copies derived neither
-    identical nor mean-zero (`provenance.CopySum.bound`): the rules would read it as a CLT sum, not derived (a
-    parameter use's is read through its broadcast mean, `_check_broadcast_means`). As `_check_averages`."""
-    if bound := [c for c in copy_sums(graph) if c.bound and graph.tensors[c.site].producer.param is None
+    """Refuses resolved ``assumptions`` that do not read coherent at init a sum over copies derived neither identical
+    nor mean-zero (`provenance.CopySum.bound`): an expand's `init_coherent` leaves it out, or a parameter use's
+    broadcast mean is not read at init (a use the loss ignores has a derived zero mean, none to leave out). The rules
+    would read it as a CLT sum, not derived. As `_check_averages`."""
+    ignored = {name for name, mean in broadcast_parameter_means(graph) if mean.exponent is None}
+    if bound := [c for c in copy_sums(graph) if c.bound and c.site not in ignored
                  and not reads_copies_coherent(graph, c, assumptions)]:
-        raise BoundedCopySum(f"{bound[0].bound}; init_coherent leaves it out, reading it as a CLT sum (leave "
-                             "init_coherent None to read it coherent, a stated upper bound)",
+        raise BoundedCopySum(f"{bound[0].bound}; the assumptions leave it out, reading it as a CLT sum (leave "
+                             "init_coherent / broadcast_means None to read it coherent, a stated upper bound)",
                              frozenset().union(*(copy_sum_readers(graph, c.site) for c in bound)))
 
 

@@ -40,7 +40,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **O1 Under-statement fuzzer** (built). Its findings 2026-11-16 (1)–(5) and engine defects are fixed (#296, one
     copy-sum reading with #208's). Open: `contract_of_copies`' and `first_matching_axis`' triggers never arose; the
-    shrink predicate is the screen; SGD uncalibrated, depth and more arch seeds not hunted; no null on random graphs.
+    shrink predicate is the screen; seed 32's ln16 (rms norm over two entries) rises to its O(1) cap, a known entry to settle; SGD uncalibrated, depth and more arch seeds not hunted; no null on random graphs.
     From #296's break-it (findings 2026-11-17): a broadcast grouped use's backward is CLT over its members after an
     even map (`grouped.BROADCAST_BACKWARD`); a prefix of fixed rank (x_c = U v_c, k fixed) is read as c positions
     (linear's lineage reads uncorrelated outputs as distinct); the sign-step fan-in cap refuses SGD / Muon too where

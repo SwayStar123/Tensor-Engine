@@ -40,7 +40,7 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
-from .provenance import coherent_copy_sums, correlated_operands, init_provenance
+from .provenance import bounded_copy_sums, coherent_copy_sums, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
@@ -171,6 +171,7 @@ class GraphModel(torch.nn.Module):
         # them): the first step's backward reads them so
         assumptions = derivation.assumptions if derivation is not None else resolve_assumptions(graph, Assumptions())
         self.coherent_copies = frozenset(c.site for c in coherent_copy_sums(graph, assumptions))
+        self.bounded_copies = frozenset(c.site for c in bounded_copy_sums(graph, assumptions))
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}

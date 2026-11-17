@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import BoundedCopySum, DerivationError
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
@@ -305,16 +305,24 @@ def test_mean_on_a_pruned_use_is_accepted_and_states_nothing():
 
 
 def test_exact_zero_override_of_a_default_mean_is_stated():
+    graph, output = _copy_bias_graph()
+    name = output.producer.param.name
+    derivation = derive_for(graph, ADAM, Assumptions(broadcast_means=((output.name, BroadcastMean(None)),)))
+    mean = _stated_mean(derivation, name, output.name)
+    assert mean.exponent is None
+    assert mean.statistic == f"user-supplied broadcast mean at {output.name}"
+
+
+def test_exact_zero_override_of_a_default_mean_bound_at_init_is_refused():
+    """A softmax shift's copies have a derived upper bound on their mean at init: an exact zero given would read it as
+    a CLT sum (`solve._check_copy_sums`)."""
     graph = Graph()
     queries, keys = graph.dim("queries", width=1), graph.dim("keys")
     shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
                          param_name="key_bias")
     graph.loss(graph.feature_softmax(shifted, keys, "probabilities"))
-    supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
-    derivation = derive_for(graph, ADAM, supplied)
-    mean = _stated_mean(derivation, "key_bias", shifted.name)
-    assert mean.exponent is None
-    assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
+    with pytest.raises(BoundedCopySum):
+        derive_for(graph, ADAM, Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),)))
 
 
 def test_override_of_a_training_only_default_applies_at_init_and_is_stated():

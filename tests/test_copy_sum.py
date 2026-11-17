@@ -413,8 +413,8 @@ def test_a_parameter_shared_by_growing_separated_copies_states_their_gradients_u
 @pytest.mark.parametrize("shared", COPY_SHARED)
 def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
     """Nothing separates the copies but the loss's targets (`provenance.TARGETS`): the parameter's gradient is their
-    coherent sum at either gradient scale, its mean read at init too, a stated bound, K^1/2 above the CLT reading of
-    mean-zero copies (given: an exactly zero mean)."""
+    coherent sum at either gradient scale, its mean read at init too, a stated bound; the CLT reading of mean-zero
+    copies (a given mean without an exponent) is refused."""
     graph = _identical_copies(shared=shared)
     use = next(op for op in graph.ops if op.param is not None and op.param.name == "w").output
     for scale in ("init", "training"):
@@ -424,9 +424,8 @@ def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
         assert mean.exponent == Mono() and mean.bound and not mean.training_only
         assert f"broadcast gradient mean at {use.name}" in {s.name for s in d.param_stated["w"]}
         assert EXACT_COPIES in d.stated     # copies computed from copies stay exact (`provenance.read_apart`)
-        clt = derive_for(graph, SGD, replace(at, broadcast_means=((use.name, BroadcastMean(None)),)))
-        assert UNCORRELATED_COPY_GRADIENTS in clt.param_stated["w"]
-        assert d.params["w"].grad - clt.params["w"].grad == Mono.of(width=Fraction(1, 2)), scale
+        with pytest.raises(BoundedCopySum):
+            derive_for(graph, SGD, replace(at, broadcast_means=((use.name, BroadcastMean(None)),)))
 
 
 @pytest.mark.parametrize("features, depth", [(True, True), (True, False), (False, True)])
@@ -677,6 +676,15 @@ def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, read
                                   batch=2, seq=8, seeds=COPY_SEEDS)
     read_sum = [c for c in checks if c.name == param and c.quantity in ("grad", "param")]
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
+
+
+def test_a_bounded_parameter_use_refuses_a_broadcast_mean_that_drops_its_bound():
+    """A bias broadcast over copies apart by data alone has a derived bound at b: a supplied mean without an exponent
+    would read it as a CLT sum (n^-3/2 against the executed n^-1), refused as an expand's `init_coherent=()` is."""
+    graph = _copy_graph("bias", "gelu")
+    assert next(c for c in provenance.copy_sums(graph) if c.site == "b").bound
+    with pytest.raises(BoundedCopySum):
+        derive_for(graph, SGD, Assumptions(broadcast_means=(("b", BroadcastMean(None)),)))
 
 
 @pytest.mark.parametrize("fn, after, reading", [("sigmoid", None, "bound"), ("gelu", None, "bound"),

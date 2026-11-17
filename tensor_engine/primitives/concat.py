@@ -15,7 +15,7 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
-                   PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, keyless,
+                   PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal,
                    own_sum, passes, rescaled, union_restrictions, visible_keys, same_axes)
 from .dependence import Gather
 from .keymask import Visibility

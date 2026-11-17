@@ -16,6 +16,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
                                        GradientScale, NORM_EPS_DOMINANCE, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
+from tensor_engine import provenance
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
 from tensor_engine.parameterization import Status
@@ -960,3 +961,13 @@ def test_a_malformed_crossover_ratio_is_rejected():
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
     with pytest.raises(ValueError, match="malformed ratio"):
         load_rules(data)
+
+
+def test_ablations_leave_out_a_parameter_use_s_copy_sum_the_engine_refuses_in_init_coherent():
+    """A bias broadcast over copies apart by data is read through its broadcast mean, never `init_coherent`: its
+    ablation list has no entry for it (a refused derivation would be recorded as a solver failure)."""
+    from tests.test_copy_sum import _copy_graph
+    graph = _copy_graph("bias", "gelu")
+    assert "b" not in provenance.coherent_at_init(graph, every=True)
+    assert all(label.split(":")[1] != "init_coherent" or label.split(":")[2] != "b"
+               for label, _ in _ablations(derive_for(graph, ADAM)))

@@ -1174,7 +1174,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                      tracked=frozenset(name for name, flag in gradient_tracked(graph).items() if flag),
                      coherent=model.coherent_copies,
                      bounded={c.site: coherent_copies_stated(c) for c in copy_sums(graph)
-                              if not c.identical and c.site in model.coherent_copies},
+                              if c.site in model.bounded_copies},
                      token_probs=data.tokens)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)

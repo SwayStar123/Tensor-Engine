@@ -1866,7 +1866,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             unread = sorted(y.name for y in graph.loss_inputs
                             if y.name in reach and not read_out(graph, y, reach, separators))
             bound = None
-            if not all(zero for _, zero in paths) or unread:
+            if count.powers and (not all(zero for _, zero in paths) or unread):     # at a fixed count the exponent is exact
                 bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean zero "
                          "(on every path odd in each copy's own draw of a sign-symmetric weight, and every loss input "
                          "they reach read out by a contraction into fixed outputs; not "
@@ -1918,7 +1918,7 @@ def coherent_at_init(graph: Graph, every: bool = False) -> dict[str, tuple[str, 
     out = {c.op: tuple(d.name for d in (c.over if every else c.coherent)) for c in init_coherence(graph)
            if every or c.coherent}
     for c in copy_sums(graph):
-        if every or (c.identical or c.bound) and graph.tensors[c.site].producer.param is None:
+        if (every or c.identical or c.bound) and graph.tensors[c.site].producer.param is None:
             out[c.site] = out.get(c.site, ()) + tuple(d.name for d in c.over)
     return out
 

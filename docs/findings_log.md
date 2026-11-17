@@ -14,27 +14,20 @@ n^1/2, executed 0.94; `test_a_per_copy_weight_the_loss_reads_through_does_not_se
 only through its broadcast mean, never `init_coherent` (a linear's flag is its fan-in's); loss targets separate copies
 (`TARGETS`), so copies straight into the loss are a stated bound, not identical (exponents unchanged).
 
-## 2026-11-17 — A copy's gradient is mean zero only where its summed term is odd in its own weight
-
-Refines 2026-11-16 (#296's review and three break-it rounds). `separated` read copies mean zero at the first per-copy
-separator from one operand's parity, so a relu after an odd gate, a random bias, a pretrained weight and a shared odd
-factor still read CLT (init, width: W1 grad -1.5 vs exec -1.04 / -1.04, prefix -1.5 vs -1.16, copies_c gate_c^2 S -2 vs
--1.72). Now a path is followed to the op summing the copies and is mean zero only where that term (its input, times the
-op's parameter if affine, else its other operands) is odd in each copy's own draw of a sign-symmetric non-pretrained
-weight that neither the copies nor a factor met on the way reads shared (`own_odd`, `held`; `shared_reads`: a repeat,
-or a producer's input with no axis linked to the copies', e.g. a random map of the whole broadcast back): the copy's
-gradient is the term's derivative.
-`shared_along` reads a sign-symmetric source read apart along a prefix but not odd through entries of its own (relu
-of data, |W x|, u_c^2, gate_c^2 (Wm gate)) as a
-shared part: a sign step acts on its common mean coherently whatever the gradient side (Adam delta W 0 vs exec +0.48 /
-+0.45; now P_eff 1, exec -0.02 to -0.20, the stated `COMMON_PART_POSITIONS` bound). Still open (todo O1): grouped's
-broadcast backward after an even map, a fixed-rank prefix as positions, the fan-in cap refusing SGD / Muon.
-`tests/test_copy_sum.py`, `tests/test_conformance.py`.
+#296's break-it rounds: `separated` had read copies mean zero at the first per-copy separator, so a relu after an odd
+gate, a random bias, a pretrained weight and a shared odd factor still read CLT (init, width: W1 grad -1.5 vs exec
+-1.04, prefix -1.5 vs -1.16, copies_c gate_c^2 S -2 vs -1.72). A path is now followed to the op summing the copies and
+is mean zero only where that term is odd in each copy's own draw of a sign-symmetric non-pretrained weight that nothing
+met on the way reads shared (`own_odd`, `shared_reads`). `shared_along` reads a source apart along a prefix but not odd
+through entries of its own as a shared part: a sign step acts on its common mean coherently (Adam delta W 0 vs exec
++0.48; now P_eff 1, the stated `COMMON_PART_POSITIONS` bound). Open (todo O1): grouped's broadcast backward after an
+even map, a fixed-rank prefix as positions, the fan-in cap refusing SGD / Muon. `tests/test_copy_sum.py`,
+`tests/test_conformance.py`.
 
 ## 2026-11-16 — Copies are one reading: identical, mean-zero only through an odd map, or a stated bound
 
 The O1 fuzzer's five live under-statements (PR #279) shared one mistake: copies read as independent. Fixed by one
-structural reading of copies (`provenance.copy_sums`, `separated`, `odd_apart`, `shared_along`): a sum over copies is
+structural reading of copies (`provenance.copy_sums`, `separated`, `own_odd`, `shared_along`): a sum over copies is
 coherent where nothing separates them (expand's backward, a broadcast bias's mean, a weight's prefix terms, now at init),
 mean-zero only where the copies are odd in a per-copy random weight (init parity: sigmoid / gelu / relu gates are not),
 else a stated upper bound; a weight's P_eff and sign-step fan-in read a shared part as one position. A softmax, attend
