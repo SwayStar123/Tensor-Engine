@@ -1,4 +1,8 @@
 # Done
+- **O6 batch 5 (2026-11-17).** 58 → 59 of 182: `linear_init_forward` read only where `measurable` decides a fresh
+  sign-symmetric draw independent of its input (`Assumptions.independent_draws`, flag `independent_draw`); elsewhere
+  `linear_independent_input` under the two Stateds. Fixed on the way: a zero-at-init upstream tensor (read at its grown
+  size, built through Wᵀ) no longer counts as independent of a downstream weight (`Facts.grown`; executed 130× at N=512).
 - **O6 batch 4 (2026-11-16), honest, no new credit.** `residual_depth_bound` two-sided (uncorrelated mean-zero
   branches, a moment band), conditional on `writes mean zero over depth` / `per-layer buffers differ`;
   `delta_rule_contraction` exact, its premise derived only for β = 1 and a gainless unit-L2 key (not through stream
