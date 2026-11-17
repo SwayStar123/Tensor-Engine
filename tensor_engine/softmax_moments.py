@@ -239,7 +239,7 @@ def _tails(lo: float, hi: float, a: int, m: int, flat: float, sigma: float) -> f
     if flat:
         x0, x1 = a * sigma / math.sqrt(2), (lo + a * sigma) / math.sqrt(2)
         ratio = math.exp(m * math.log1p(1 / flat) + math.log(erfcx(x1) / erfcx(x0)) + x0 * x0 - x1 * x1)
-        left = min(left, max(ratio, TINY))                          # an underflowed ratio is below TINY
+        left = min(left, max(ratio, TINY))                          # the ratio's underflow: below TINY
     return _tail(hi, a * sigma) + left
 
 

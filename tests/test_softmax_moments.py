@@ -262,7 +262,7 @@ def _lattice_left(lo, k, a, m, others, sigma):
 @pytest.mark.parametrize("sigma", [0.5, 3.0, 10.0])
 def test_the_left_tail_bound_holds_on_the_lattice(sigma):
     """`_tails`' (1 + 1/D)^m bound (eq. 26 extended to a selected key) against the exact lattice fraction, where the
-    shifted bound (24) does not apply (reach below (m - a) sigma); without the (1 + 1/D)^m factor it fails."""
+    shifted bound (24) mostly does not apply (reach below (m - a) sigma); without the (1 + 1/D)^m factor it fails."""
     k, lo, m, flat = 1 / 64, 1.0, 4, 1.0
     needed = []
     for a in range(m):
@@ -286,8 +286,8 @@ def _overlap_mc(n, sigma, rho, draws, seed):
 
 @pytest.mark.parametrize("n, sigma, rho", [(6, 2.0, -0.5), (6, 2.0, 0.7)])
 def test_overlap_of_several_logits_against_monte_carlo(n, sigma, rho):
-    """n > 2, both shared and private parts, rho < 0 (value below 1 / n: the retry) and > 0: within 5 standard errors
-    of 2e6 draws; a 1% shift of the value is outside them."""
+    """n > 2, both shared and private parts, rho < 0 and > 0: within 5 standard errors of 2e6 draws; a 1% shift of the
+    value is outside them."""
     certified = sm.overlap(n, sigma, rho)
     mean, error = _overlap_mc(n, sigma, rho, 2_000_000, 0)
     assert abs(certified.value - mean) < 5 * error
@@ -342,6 +342,23 @@ def test_overlap_at_sigma_30_within_budget():
     assert seconds < 60 and peak < 1e9, (seconds, peak)
     assert 0 <= certified.bound <= sm.RTOL * certified.value
     _contains(sm.overlap(8, 30.0, 0.0), 1 / 8)
+
+
+def test_a_small_anticorrelated_overlap_retries_its_reach(monkeypatch):
+    """At n = 5, sigma = 8, rho = -0.95 the value is far below 1 / n, so the first reach does not certify and `overlap`
+    redoes it for the value found: two passes, certified, and within its bound of one pass on nodes |z| <= 14."""
+    calls = []
+    first = sm._overlap_sum
+    monkeypatch.setattr(sm, "_overlap_sum", lambda *args: calls.append(args) or first(*args))
+    sm.overlap.cache_clear()
+    try:
+        certified = sm.overlap(5, 8.0, -0.95)
+    finally:
+        sm.overlap.cache_clear()
+    assert len(calls) == 2
+    value, bound = first(5, 8.0 * math.sqrt(0.95), 8.0 * math.sqrt(0.05), -1, 14.0)
+    assert abs(certified.value - value) <= certified.bound + bound
+    _contains(certified, value)
 
 
 def test_a_correlation_past_one_by_rounding_is_one_and_beyond_it_raises():
