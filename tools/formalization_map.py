@@ -366,6 +366,13 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-memory mean-dominated response": ("conditional transfer regime — the delta method at a dominant filtered "
                                              "mean, an exponent reading over the stated dominance range; not proved; "
                                              "per-entry dominance checked by `validate.mean_dominance`"),
+    "fixed-memory spectral mean-dominated response": ("conditional transfer regime — the delta method at a dominant "
+                                                      "filtered mean in the readout's spectral geometry (above the "
+                                                      "spiked threshold), an exponent reading over the stated range; "
+                                                      "not proved, not checked"),
+    "normalised mean-dominated response": ("derived on paper, not formalised — a fixed-radius rescale of a readout "
+                                           "linearised at its mean keeps its exponents (smooth at a nonzero mean, its "
+                                           "norm's fluctuation bounded by the triangle inequality)"),
     "linear response on the frozen isotropic quadratic": ("conditional transfer regime — the √(B/D) rule's lag and "
                                                           "startup part read in linear response on a frozen isotropic "
                                                           "quadratic with iid noise; the recursion is exact, the model "

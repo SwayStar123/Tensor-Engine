@@ -162,6 +162,31 @@ FIXED_MEAN_DOMINATED_RESPONSE = Stated(
     "findings 2026-11-15).",
     check="mean_dominance",
 )
+SPECTRAL_MEAN_DOMINATED_RESPONSE = Stated(
+    "fixed-memory spectral mean-dominated response",
+    "With the mean dominant in its filtered states (`two-moment dominance`), a spectral readout T(X) = U f(s / ||X||_F) "
+    "V^T of a fixed filter (`Transform.singular_value_rules`) is linearised at the filtered mean M (T's Frechet "
+    "derivative there) where each of M's force-carrying singular values stands above the filtered noise's spiked "
+    "(BBP) threshold sigma_f (nm)^1/4 with margin and f > 0 at it (as the polar factor's and, by claim "
+    "newton_schulz_band, the quintic's on (0, 1]): the drift T(M) descends, <T(M), M> = sum f(t_i) s_i > 0, with no "
+    "monotonicity needed, and m = r, Gamma = 2 (sigma_step - A + r) (an upper bound where f is flat, as the polar "
+    "factor is along its singular values), so lr = h - r as for `FIXED_MEAN_DOMINATED_RESPONSE`. Below the noise's "
+    "operator norm sigma_f (sqrt n + sqrt m) the step's singular vectors align with M's only to Theta(1), which sets "
+    "m's constant, not its exponent. M's null directions add an O(r) noise step (zero mean under a noise law invariant "
+    "under reflecting them, assumed) whose displacement at this lr is O(sqrt(B/D)) against the O(1) drift: subleading "
+    "in exponents, not removed. RMS dominance does not give the threshold: a rank-deficient or steeply decaying mean "
+    "spectrum can be RMS-dominant with force-carrying directions below it, which respond linearly and stop moving "
+    "along the family. Not checked (todo O10).",
+)
+NORMALISED_MEAN_DOMINATED_RESPONSE = Stated(
+    "normalised mean-dominated response",
+    "A manifold step rescaled to a fixed radius R after its filter, R T(X) / ||T(X)|| (per matrix or row), of a "
+    "readout T linearised at its filtered mean M keeps T's m and Gamma: the rescale is smooth at T(M) != 0 and "
+    "descends where T does (<R T(M) / ||T(M)||, M> = R <T(M), M> / ||T(M)||), and ||T(X)||'s relative fluctuation is "
+    "at most ||T(X) - T(M)|| / ||T(M)|| (triangle inequality), which T's premise bounds; a pure-noise part of T (a "
+    "spectral readout's null directions) enters the norm as a scalar noise on the whole step, subleading as that part "
+    "is (on paper, not formalised).",
+)
 DECLARED_RESPONSE = Stated(
     "declared transform response",
     "The stationary mean response and integrated covariance are stated for the declared memory clocks, with an offset "
@@ -311,8 +336,9 @@ class CertificateStatus(Choice):
 
 
 class ResponseStatus(NamedTuple):
-    """One condition of a fixed-memory spectral readout's √(B/D) reading (`response_correction.rule_conditions`):
-    passed, failed or not evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
+    """One condition of a fixed-memory spectral readout's rule (its √(B/D) reading's,
+    `response_correction.rule_conditions`; its spectral dominance where the mean dominates): passed, failed or not
+    evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
     as a failed offset certificate does; it does not discard the exponents."""
     name: str
     status: CertificateStatus
@@ -982,6 +1008,25 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
     return transform_rule_data(transform)
 
 
+def _mean_dominated_premises(data: TransformRuleData) -> tuple[tuple[Stated, ...], str | None]:
+    """What linearising ``data``'s fixed-memory readout at a dominant filtered mean rests on, or why it is refused (with
+    the statements saying why): an entrywise readout not declared non-monotone, a spectral one, or either rescaled
+    to a fixed radius by a manifold."""
+    name = data.transform.name
+    if data.normalised is not None:
+        premises, refusal = _mean_dominated_premises(data.normalised)
+        return (premises, refusal) if refusal else ((*premises, NORMALISED_MEAN_DOMINATED_RESPONSE), None)
+    if data.entrywise:
+        if data.monotonicity is not None and not data.monotonicity.monotone:
+            return ((data.monotonicity.why,), f"transform {name}: its readout is not monotone, so its value at a "
+                                              "dominant mean need not descend")
+        return (FIXED_MEAN_DOMINATED_RESPONSE,), None
+    if data.own_readout and data.transform.singular_value_rules() is not None:
+        return (SPECTRAL_MEAN_DOMINATED_RESPONSE,), None
+    return (), (f"transform {name}: its fixed-memory readout couples entries, so the mean's dominance in RMS does not "
+                "linearise it at the mean, which needs dominance in the readout's own geometry")
+
+
 def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
     """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and ``eps`` (`adam_clock_bound`), which
     `torch_bridge.param_groups` requires its rendered base betas and eps to match."""
@@ -1042,9 +1087,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     law read off the readout's executed filter (`_readout_response`, `_squared_weight_ratio`); a readout of a filter
     faster than the run derives only under its certificate. Elsewhere on the iso-horizon family (A ~ sigma B^-1/2
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
-    (pro answer p15 (4.7)), as does fixed memory with an entrywise readout not declared non-monotone, linearised at
-    the mean (`FIXED_MEAN_DOMINATED_RESPONSE`; any other is refused). The displacement Delta scales every lr by Delta
-    (drift and diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
+    (pro answer p15 (4.7)), as does fixed memory with an entrywise readout not declared non-monotone or a spectral one,
+    linearised at the mean (`FIXED_MEAN_DOMINATED_RESPONSE`, `SPECTRAL_MEAN_DOMINATED_RESPONSE`), either also rescaled
+    to a fixed radius by a manifold (`NORMALISED_MEAN_DOMINATED_RESPONSE`; any other is refused). The displacement
+    Delta scales every lr by Delta (drift and diffusion both matched in units of Delta, claim sde_horizon_response).
+    Off the family (a fixed force; A below
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
@@ -1272,18 +1319,16 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         m, gamma = _readout_response(scale.mean_gradient, b, gain, v or Mono(), grade,
                                      noise=step_noise if mean_dominated else None)
     if mean_dominated:
-        if not data.entrywise:
+        premises, refusal = _mean_dominated_premises(data)
+        assumptions.extend(premises)
+        if refusal:
             response_source = "underived"
-            moment_error = moment_error or (
-                f"transform {name}: its fixed-memory readout couples entries, so the mean's dominance in RMS does not "
-                "linearise it at the mean, which needs dominance in the readout's own geometry")
-        elif data.monotonicity is not None and not data.monotonicity.monotone:
-            response_source = "underived"
-            assumptions.append(data.monotonicity.why)
-            moment_error = moment_error or (f"transform {name}: its readout is not monotone, so its value at a dominant "
-                                            "mean need not descend")
+            moment_error = moment_error or refusal
         else:
-            assumptions.append(FIXED_MEAN_DOMINATED_RESPONSE)
+            if SPECTRAL_MEAN_DOMINATED_RESPONSE in premises:
+                response_status = (ResponseStatus(SPECTRAL_MEAN_DOMINATED_RESPONSE.name, CertificateStatus.UNCHECKED,
+                                                  "spectral dominance unverified: no check reads the filtered mean's "
+                                                  "spectrum yet"),)
             if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):    # its 2 m - Gamma
                 moment_error = moment_error or NO_ISO_HORIZON_FAMILY
     if gated:
