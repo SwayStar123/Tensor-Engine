@@ -10,7 +10,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "highspy==1.15.1"]  # solver certificates record HiGHS pivots; 1.16 changes them
+dependencies = ["numpy", "scipy", "highspy==1.15.1", "python-flint"]  # HiGHS 1.16 changes the solver certificates' pivots; flint: arb balls (`gaussian_forms`)
 
 [project.optional-dependencies]
 torch = ["torch"]

@@ -92,10 +92,3 @@ def gaussian_root(covariance, mean=None, *, offset: float = 0.0, error: bool = F
     value, bound = laplace_root(log_laplace, first, third)
     return (scale * value, scale * bound) if error else scale * value
 
-
-def gaussian_root_variance(covariance, mean=None, *, error: bool = False):
-    """Var ||Z|| = E ||Z||² - (E ||Z||)²."""
-    root, bound = gaussian_root(covariance, mean, error=True)
-    energy = float(np.trace(covariance)) + (0.0 if mean is None else float(np.asarray(mean) @ np.asarray(mean)))
-    value = energy - root * root
-    return (value, 2 * abs(root) * bound + bound * bound) if error else value

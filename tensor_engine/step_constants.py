@@ -95,7 +95,7 @@ class Stat:
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
-    kurt: float = 3.0           # E x^4 / (E x^2)^2; moments alone do not determine a norm mean
+    kurt: float = 3.0           # E x^4 / (E x^2)^2: 3 for a Gaussian; a norm mean reads it (`norm_root`)
     rho_across: float | None = None     # correlation of two uses in different sequences (None: as ``rho``)
     # the full correlation structure of the uses when it is not equicorrelated (`use_kernels.Uses`); None: ``rho``, ``rho_across``
     uses: Uses | None = field(default=None, compare=False, repr=False)
@@ -132,6 +132,11 @@ class Stat:
         """E|x|: given, else that of a Gaussian of this RMS."""
         return sign_mean() * self.rms if self.abs_mean is None else self.abs_mean
 
+    @property
+    def gaussian(self) -> bool:
+        """Read as a Gaussian: no non-Gaussian moment supplied (`gaussian_read`, the width-limit forward law)."""
+        return self.abs_mean is None and self.kurt == 3
+
 
 def gaussian(ms: float) -> Stat:
     """The statistics of a Gaussian tensor of mean square ``ms`` (a sum over many independent terms)."""
@@ -147,7 +152,8 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 def scaled(stat: Stat, factor: float) -> Stat:
     """``stat`` times a constant factor: RMS and mean absolute value scale, the kurtosis and the correlations do not."""
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
+    return replace(stat, rms=abs(factor) * stat.rms,
+                   abs_mean=None if stat.abs_mean is None else abs(factor) * stat.abs_mean)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -268,39 +274,47 @@ class Column:
     active: float = 1.0
 
     def root_mean(self) -> float:
-        """Read the norm mean only when its joint law has been supplied."""
+        """``root``, refused where it is not derived (`dense_columns`)."""
         if self.root is None:
-            raise DerivationError("dense column norm: the joint entry law is missing; RMS, kurtosis and correlations "
-                                  "do not determine E sqrt(sum x**2); supply its Gaussian covariance when Gaussian")
+            raise DerivationError("dense column norm: E sqrt(Sum_u x_u^2) over several uses is not derived")
         return self.root
 
 
-def _gaussian_norm(stat: Stat, count, covariance):
-    from .scalar_integrals import gaussian_root
-
-    covariance = np.asarray(covariance, dtype=float)
-    if covariance.shape != (count, count) or not np.allclose(np.diag(covariance), stat.rms ** 2, rtol=1e-14, atol=0):
-        raise ValueError("norm covariance must describe every coordinate at the declared RMS")
-    if stat.kurt != 3:
-        raise ValueError("Gaussian norm declaration contradicts the supplied kurtosis")
-    if stat.abs_mean is not None and not math.isclose(
-            stat.abs_mean, stat.rms * math.sqrt(2 / math.pi), rel_tol=1e-14, abs_tol=0):
-        raise ValueError("Gaussian norm declaration contradicts the supplied absolute mean")
-    return gaussian_root(covariance)
+MOMENT_MATCHED_NORM = Stated(
+    "moment-matched norm",
+    "E sqrt(Sum_{u <= k} w_u) of k >= 2 i.i.d. energies neither squared Gaussians nor constant (a non-Gaussian norm; a "
+    "non-Gaussian signal read as a Gaussian scale mixture) is read from the Gamma law with their mean and variance "
+    "(`norm_root`). Moments do not determine it (tests/test_o17_constants.py); every law with them lies in "
+    "[sqrt(E S / (1 + nu / k)), sqrt(E S)], nu the unit-mean energy's variance: relative error below nu / (2k)")
 
 
-def dense_columns(n: int, uses: float, x: Stat, *, covariance=None) -> tuple[Column, ...]:
-    """Column energies; root means need one use, constant energy, or a declared Gaussian covariance."""
-    if covariance is not None:
-        root = _gaussian_norm(x, uses, covariance)
-    elif uses == 1:
-        root = x.abs
-    elif x.rms == 0 or uses == 0:
-        root = 0.0
-    elif x.kurt == 1 and int(uses) == uses:
-        root = x.rms * math.sqrt(uses)
-    else:
-        root = None
+def norm_root(k: float, nu: float, gaussian: bool, context: StepContext | None) -> float:
+    """E sqrt(Sum_{u <= k} w_u) for k i.i.d. unit-mean energies w of variance ``nu``: sqrt(k) for constant energies (nu
+    = 0) and the chi mean (claim `step_norm_mean`) for squared standard Gaussians (``gaussian``), exactly; otherwise the
+    Gamma-matched sqrt(nu) Gamma(k / nu + 1/2) / Gamma(k / nu), stated in ``context`` (`MOMENT_MATCHED_NORM`)."""
+    if k <= 0:
+        return 0.0
+    if nu == 0:
+        return math.sqrt(k)
+    if gaussian:
+        return chi_mean(k)
+    if context is not None:
+        context.state(MOMENT_MATCHED_NORM)
+    shape = k / nu
+    return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
+
+
+def vector_norm(stat: Stat, count: float, context: StepContext | None) -> float:
+    """E ||v|| of ``count`` i.i.d. entries of law ``stat``: E|v| for one (`norm_root` otherwise)."""
+    if count == 1:
+        return stat.abs
+    return stat.rms * norm_root(count, stat.kurt - 1, stat.gaussian, context)
+
+
+def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
+    """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and E sqrt(X)
+    = E|x| for one use (no reader takes it on several)."""
+    root = x.abs if uses == 1 else None
     return (Column(n, uses * x.rms ** 2, root),)
 
 
@@ -362,7 +376,7 @@ def _log_binom_pmf(k: int, p: float) -> np.ndarray:
 @dataclass(frozen=True)
 class GradientLaw:
     """The summed gradient of a stored parameter at step 1: G_ij = k Sum_u delta_ui x_uj over the K uses u (positions),
-    whose moments alone do not specify its joint distribution (`step_gain_gaussian` requires Gaussian signals).
+    Gaussian given the forward values with variance k^2 sigma^2 X_j per entry (`step_gain_gaussian`).
 
     ``rows``: m outputs of the matrix (or the coordinates of a vector parameter); ``columns``: the inputs' energies
     (`Column`; a vector parameter has one column holding its own coordinate's energy); ``multiplier``: k, the fused
@@ -468,7 +482,12 @@ def folded_mean(mean: float, sd: float) -> float:
 
 
 def expected_l1(law: GradientLaw) -> float:
-    """Absolute gradient sum; several random-input uses require their joint scale-mixture law."""
+    """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
+    `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: given the energies a
+    Gaussian signal makes the entries Gaussian, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u = x_u^2
+    / ms_x of variance kurt_x - 1 (`norm_root`: exact for a Gaussian or constant-magnitude input); a non-Gaussian signal
+    is read as a Gaussian scale mixture delta = s g (variance kurt_delta kurt_x / 3 - 1); a lookup's inputs are the
+    given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
@@ -477,10 +496,12 @@ def expected_l1(law: GradientLaw) -> float:
     c = STEP_GAIN_GAUSSIAN.value("sign_mean")
     if x is None or law.uses == 1:
         columns = sum(col.count * col.root_mean() for col in law.columns)
-        absolute = c * d.rms if x is None else d.abs
-        return law.rows * k * absolute * columns
-    raise DerivationError("gradient absolute mean: the joint mixing-energy law is missing; its variance "
-                          "does not determine E sqrt(sum energies)")
+        return law.rows * k * (c * d.rms if x is None else d.abs) * columns
+    if not d.gaussian and law.context is not None:
+        law.context.state(MOMENT_MATCHED_NORM)
+    nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
+    root = norm_root(law.effective_uses, nu, d.gaussian and x.gaussian, law.context)
+    return law.rows * law.cols * k * c * d.rms * x.rms * root
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -887,31 +908,22 @@ def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
     return StepResponse(float(np.sum(g * u)), float(np.linalg.norm(u)))
 
 
-def block_rank_one_step(law: GradientLaw, rows: bool, *, input_covariance=None, signal_covariance=None) -> StepResponse:
-    """Rank-one block gain from fixed norms or explicitly declared Gaussian norm laws."""
+def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
+    """Row (``rows``) or column blocks' step on one use's gradient G = k delta x^T (m x n, at eps = 0): row i is
+    sign(delta_i) x sqrt(n) / ||x||, so <G, Q(G)> = |k| ||delta||_1 sqrt(n) ||x||_2 exactly (columns: |k| ||x||_1
+    sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
+    independent, as `expected_l1`, with the norms' means (`vector_norm`). Every row is nonzero: the signal's law (`Stat`)
+    has no atom at zero, as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`)."""
     k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
     if x is None:
+        # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1), fixed at one use
         x_l1 = sum(c.count * c.energy for c in law.columns)
         x_l2 = math.sqrt(x_l1)
     else:
-        x_l1 = n * x.abs
-        x_l2 = x.abs if n == 1 else None
-        if x.kurt == 1:
-            x_l2 = x.rms * math.sqrt(n)
-        if input_covariance is not None:
-            x_l2 = _gaussian_norm(x, n, input_covariance)
+        x_l1, x_l2 = n * x.abs, vector_norm(x, n, law.context) if rows else None
     if rows:
-        if x_l2 is None:
-            raise DerivationError("row block gain: the input's joint norm law is missing; moments do not determine it")
         return StepResponse(k * m * d.abs * math.sqrt(n) * x_l2, math.sqrt(m * n))
-    d_l2 = d.abs if m == 1 else None
-    if d.kurt == 1:
-        d_l2 = d.rms * math.sqrt(m)
-    if signal_covariance is not None:
-        d_l2 = _gaussian_norm(d, m, signal_covariance)
-    if d_l2 is None:
-        raise DerivationError("column block gain: the signal's joint norm law is missing; moments do not determine it")
-    return StepResponse(k * x_l1 * math.sqrt(m) * d_l2, math.sqrt(m * law.active_cols()))
+    return StepResponse(k * x_l1 * math.sqrt(m) * vector_norm(d, m, law.context), math.sqrt(m * law.active_cols()))
 
 
 def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:

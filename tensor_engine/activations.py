@@ -30,8 +30,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
   E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
-* ``abs_mean_claim``: the symmetric-law absolute-moment identity; ``linear_halves``: the two half-line slopes.
-  ``exponential_rate`` declares exp(a x), whose Gaussian moments follow from the moment-generating function.
+* ``abs_mean_claim``: the symmetric-law absolute-moment identity; ``gaussian_form``: the executed function's closed
+  form (`gaussian_forms`: exp(a x), piecewise polynomial, or polynomials times Phi and phi), from which its Gaussian
+  kernels are exact or certified (`constants`); checked against the executor by `tests/test_o17_constants.py`.
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
@@ -65,11 +66,13 @@ from __future__ import annotations
 import importlib
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable
 
 import numpy as np
 from .errors import DerivationError
+from .gaussian_forms import ErfForm, Exponential, Piecewise
 
 
 SCALE_CLASSES = ("homogeneous", "bounded_input")
@@ -262,8 +265,7 @@ class Activation:
     derivative_at_zero: float = 1.0
     second_moment_claim: str | None = None
     abs_mean_claim: str | None = None      # E|phi(Z)| = E|Z|/2 under a symmetric law
-    linear_halves: tuple[float, float] | None = None  # slopes on the negative and positive half-lines
-    exponential_rate: float | None = None  # the executed function is exp(rate * x)
+    gaussian_form: Exponential | Piecewise | ErfForm | None = None  # its closed form (`gaussian_forms`): exact Gaussian moments and kernels
     homogeneity_claim: str | None = None    # the claim proving phi(c y) = c phi(y) for c >= 0 for the executed function
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
@@ -282,6 +284,16 @@ class Activation:
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
     positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
+
+    @property
+    def linear_halves(self) -> tuple[float, float] | None:
+        """Slopes on the negative and positive half-lines where the form is a x + b |x|."""
+        return self.gaussian_form.halves() if isinstance(self.gaussian_form, Piecewise) else None
+
+    @property
+    def exponential_rate(self) -> float | None:
+        """a where the executed function is exp(a x)."""
+        return self.gaussian_form.rate if isinstance(self.gaussian_form, Exponential) else None
 
     def __post_init__(self):
         if self.scale not in SCALE_CLASSES:
@@ -330,6 +342,11 @@ class Activation:
 # sup GELU' = GELU'(sqrt 2) = Phi(sqrt 2) + sqrt 2 phi(sqrt 2)
 GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
 
+def _linear_halves(negative: float, positive: float) -> Piecewise:
+    """a x + b |x|: slope ``negative`` below 0, ``positive`` above."""
+    return Piecewise((Fraction(0),), ((0, Fraction(negative)), (0, Fraction(positive))))
+
+
 @lru_cache(maxsize=64)          # one object per slope a model uses (a handful)
 def _leaky_relu(slope: float) -> Activation:
     """F.leaky_relu at ``negative_slope`` s in (0, 1): x for x > 0, s x else. Positively homogeneous, monotone,
@@ -341,7 +358,7 @@ def _leaky_relu(slope: float) -> Activation:
                       functions=("torch.nn.functional.leaky_relu",), monotone=True, strictly_monotone=True,
                       forward_claim="ACT_LEAKY_RELU_FORWARD",
                       derivative_at_zero=slope, breakpoints=(0.0,), gaussian_mean_nonzero=True, lipschitz=1.0,
-                      linear_halves=(slope, 1.0),
+                      gaussian_form=_linear_halves(slope, 1.0),
                       magnitude=(0.0, 1.0, None),
                       parameter=Parameter("negative_slope", 0.01, 0.0, 1.0, "s", ((0.0, "relu"), (1.0, "identity")),
                                           _leaky_relu))
@@ -394,14 +411,14 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 ACTIVATIONS: dict[str, Activation] = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
-                           magnitude=(0.0, 1.0, None), linear_halves=(1.0, 1.0)),
+                           magnitude=(0.0, 1.0, None), gaussian_form=_linear_halves(1.0, 1.0)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
-                       linear_halves=(0.0, 1.0),
+                       gaussian_form=_linear_halves(0.0, 1.0),
                        gaussian_mean_nonzero=True,
                        lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
@@ -409,19 +426,24 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                         one_signed=True, nonnegative=True, forward_claim="ACT_BOUNDED_FORWARD",
                         derivative_at_zero=0.0,
                         breakpoints=(0.0, 6.0), flat=((-math.inf, 0.0), (6.0, math.inf)), gaussian_mean_nonzero=True,
-                        lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
+                        lipschitz=1.0, magnitude=(0.0, 1.0, 6.0),
+                        gaussian_form=Piecewise((Fraction(0), Fraction(6)), ((), (0, 1), (6,)))),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               monotone=True, one_signed=True, nonnegative=True,
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
                               derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0),
                               flat=((-math.inf, -3.0), (3.0, math.inf)), gaussian_mean_nonzero=True, lipschitz=1 / 6,
-                              magnitude=(0.5, 1 / 6, 1.0)),
+                              magnitude=(0.5, 1 / 6, 1.0),
+                              gaussian_form=Piecewise((Fraction(-3), Fraction(3)),
+                                                      ((), (Fraction(1, 2), Fraction(1, 6)), (1,)))),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
                             flat=((-math.inf, -3.0),), gaussian_mean_nonzero=True, lipschitz=1.5,
-                            magnitude=(0.0, 1.0, None)),
+                            magnitude=(0.0, 1.0, None),
+                            gaussian_form=Piecewise((Fraction(-3), Fraction(3)),
+                                                    ((), (0, Fraction(1, 2), Fraction(1, 6)), (0, 1)))),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
                        strictly_monotone=True,
@@ -433,7 +455,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None)),
+                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None),
+                       gaussian_form=ErfForm((), (0, 1), (), Fraction(1))),
     # tanh-approximated GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))): within 0.0005 of exact GELU,
     # |gelu_tanh z| <= |z|; no forward claim (output ~ input), attained by claims.ACT_GELU_TANH_LOWER.
     # phi'(z) + phi'(-z) = 1, so sup |phi'| = phi'(1.41850...) = 1.1289931 (the root of phi''), rounded up.
@@ -461,14 +484,14 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
                       methods=("abs", "absolute"),
                       one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD",
-                      derivative_at_zero=0.0, linear_halves=(-1.0, 1.0),
+                      derivative_at_zero=0.0, gaussian_form=_linear_halves(-1.0, 1.0),
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
     # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
     "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
-                      exponential_rate=1.0,
+                      gaussian_form=Exponential(1.0),
                       strictly_monotone=True, one_signed=True, nonnegative=True, forward_claim="ACT_EXP_FORWARD",
                       zero_at_zero=False,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",

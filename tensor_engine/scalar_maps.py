@@ -30,7 +30,8 @@ GAUSSIAN_SOURCE = Stated(
     "an init moment computed as one scalar function of one tensor z (`scalar_maps`) reads z per entry as Gaussian with "
     "one variance at every position: its width limit (a random matrix's product over a growing side of a steady input, "
     "a graph input's growing features read as i.i.d., or a one-hot lookup's rows), approximate at finite width; across positions as jointly Gaussian at z's correlation, "
-    "which a lookup's z is not (two positions holding one token hold one row; todo 10.1)")
+    "which a lookup's z is not (two positions holding one token hold one row; todo 10.1); its moments are SciPy "
+    "quadrature estimates, not certified (`constants.scalar_moments`)")
 
 
 @dataclass(frozen=True)

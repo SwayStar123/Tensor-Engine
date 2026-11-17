@@ -427,7 +427,7 @@ def test_gaussian_mean_vector_rejects_a_non_psd_covariance():
 def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monkeypatch):
     """`constants._CORRELATIONS`: a repeated reading returns the fresh value without integrating again; a change of any
     input it reads (activation, derivative, input RMS, correlation, the executed function, its breakpoints, a
-    quadrature constant) integrates again."""
+    quadrature constant) integrates again. silu declares no closed form: its readings are quadrature estimates."""
     from dataclasses import replace
 
     from tensor_engine.activations import ACTIVATIONS as REGISTRY
@@ -436,7 +436,7 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
     correlation = constants._act_corr_value
     monkeypatch.setattr(constants, "_act_corr_value", lambda *a: computed.append(a) or correlation(*a))
 
-    def reading(fn="gelu", r=1.3, rho=0.4, derivative=False):
+    def reading(fn="silu", r=1.3, rho=0.4, derivative=False):
         return constants.act_corr_map(fn, r, derivative)(rho)
 
     fresh = {derivative: reading(derivative=derivative) for derivative in (False, True)}
@@ -454,15 +454,15 @@ def test_act_corr_memo_hits_equal_fresh_values_and_every_keyed_input_misses(monk
         return len(computed) == before + 2
 
     assert misses(fn="tanh") and misses(r=0.7) and misses(rho=-0.2)
-    gelu = constants.ACTIVATIONS["gelu"]
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", lambda x: 2 * gelu(x))
+    silu = constants.ACTIVATIONS["silu"]
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", lambda x: 2 * silu(x))
     assert misses()
-    monkeypatch.setitem(constants.ACTIVATIONS, "gelu", gelu)
+    monkeypatch.setitem(constants.ACTIVATIONS, "silu", silu)
     assert not misses()
-    declared = REGISTRY["gelu"]
-    monkeypatch.setitem(REGISTRY, "gelu", replace(declared, breakpoints=(0.5,)))
+    declared = REGISTRY["silu"]
+    monkeypatch.setitem(REGISTRY, "silu", replace(declared, breakpoints=(0.5,)))
     assert misses()
-    monkeypatch.setitem(REGISTRY, "gelu", declared)
+    monkeypatch.setitem(REGISTRY, "silu", declared)
     for name, value in (("PANEL", constants.PANEL / 2), ("TAIL", constants.TAIL + 1),
                         ("GL_ORDER", constants.GL_ORDER + 1), ("_GL_NODES", constants._GL_NODES.copy()),
                         ("_GL_WEIGHTS", constants._GL_WEIGHTS.copy())):

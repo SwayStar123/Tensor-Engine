@@ -1,6 +1,7 @@
 """Independent identities and high-precision references for the scalar constants."""
 import math
 from dataclasses import replace
+from fractions import Fraction as F
 from types import SimpleNamespace
 
 import mpmath as mp
@@ -11,9 +12,11 @@ from tensor_engine import constants
 from tensor_engine.activations import ACTIVATIONS, key
 from tensor_engine.errors import DerivationError
 from tensor_engine.formats import E4M3, E5M2, BlockScaled
+from tensor_engine.gaussian_forms import Exponential, Piecewise, certified_corr
 from tensor_engine.precision.range import block_fractions
-from tensor_engine.scalar_integrals import gaussian_root, gaussian_root_variance, laplace_root
-from tensor_engine.step_constants import GradientLaw, Stat, block_rank_one_step, dense_columns, expected_l1
+from tensor_engine.scalar_integrals import gaussian_root, laplace_root
+from tensor_engine.step_constants import (MOMENT_MATCHED_NORM, GradientLaw, Stat, StepContext, block_rank_one_step,
+                                          dense_columns, expected_l1)
 
 
 def checked(actual, reference, tolerance=2e-12):
@@ -48,11 +51,10 @@ def test_derivative_moments_against_independent_exact_derivatives(name, derivati
                 d = derivative(scale * z)
                 return (abs(d) if absolute else d) ** power * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi)
 
-            edges = [-mp.inf, 0, mp.inf]
-            if absolute and name in ("silu", "gelu"):
-                zero = mp.findroot(derivative, -1) / scale
-                edges = [-mp.inf, zero, 0, mp.inf]
-            return mp.quad(integrand, edges)
+            grid = [mp.mpf(k) / 8 for k in range(-160, 161)]
+            zeros = [mp.findroot(lambda z: derivative(scale * z), (a, b), solver="anderson")
+                     for a, b in zip(grid, grid[1:]) if derivative(scale * a) * derivative(scale * b) < 0]
+            return mp.quad(integrand, [-mp.inf, *sorted(set(zeros) | {0}), mp.inf])
 
         second = moment(2)
         checked(constants.act_derivative_rms(name, scale), mp.sqrt(second), 2e-12)
@@ -113,16 +115,6 @@ def test_declared_halfline_kernels_against_arccosine_and_arcsine(rho):
         checked(constants.act_corr(name, 0.1, rho), (2 * slope * rho + (1 - slope) ** 2 * kernel) / (1 + slope ** 2), 2e-15)
 
 
-def test_mehler_rejects_an_unacceptable_coefficient_error(monkeypatch):
-    original = constants.quad_vec
-    with monkeypatch.context() as context:
-        context.setattr(constants, "quad_vec", lambda *a, **kw: (np.r_[np.zeros(16), 100.0], 1.0))
-        with pytest.raises(DerivationError, match="quadrature error"):
-            constants._hermite_corr(np.sin, 1, 0.3, (), 1)
-    assert constants.quad_vec is original
-    checked(constants._hermite_corr(lambda x: x, 1, 0.3, (), 1), 0.3)
-
-
 def test_laplace_simpson_enclosure_for_a_discrete_energy_law():
     value, error = laplace_root(lambda t: np.logaddexp(math.log(0.3) - t, math.log(0.7) - 4 * t), 3.1, 45.1)
     assert abs(value - 1.7) <= error + 2e-15
@@ -135,7 +127,7 @@ def test_laplace_simpson_enclosure_for_a_discrete_energy_law():
     ([[1.0, 1.0], [1.0, 1.0]], None),
     ([[2.0, 0.4], [0.4, 0.5]], [0.3, -0.7]),
 ])
-def test_gaussian_norm_and_variance_against_high_precision_laplace_integral(covariance, mean):
+def test_gaussian_norm_against_high_precision_laplace_integral(covariance, mean):
     with mp.workdps(60):
         sigma = mp.matrix(covariance)
         shift = mp.matrix(mean or [0] * len(covariance))
@@ -155,10 +147,6 @@ def test_gaussian_norm_and_variance_against_high_precision_laplace_integral(cova
         assert abs(mp.mpf(value) - reference) <= error + mp.mpf("3e-15") * reference
         assert error <= 2e-12 * math.sqrt(float(sum(sigma[i, i] for i in range(len(covariance))) + (shift.T * shift)[0]))
         checked(value, reference, 3e-12)
-        variance = sum(sigma[i, i] for i in range(len(covariance))) + (shift.T * shift)[0] - reference ** 2
-        actual_variance, variance_error = gaussian_root_variance(covariance, mean, error=True)
-        assert abs(mp.mpf(actual_variance) - variance) <= variance_error + mp.mpf("2e-14")
-        checked(actual_variance, variance, 2e-11)
 
 
 def test_gaussian_norm_degenerate_and_invalid_covariances():
@@ -177,29 +165,33 @@ def test_gaussian_norm_is_homogeneous_without_moment_overflow(scale):
         assert abs(mp.mpf(value) - reference * mp.mpf("1.001")) > error
 
 
-def test_dense_column_and_block_gain_require_the_full_norm_law():
-    x, d = Stat(0.4), Stat(0.3)
-    covariance = np.diag([0.16, 0.16])
-    columns = dense_columns(2, 2, x, covariance=covariance)
+def test_norm_readings_are_exact_where_the_law_is_known_and_stated_elsewhere():
+    """Gaussian factors read the chi mean, constant magnitudes sqrt(K), both unstated; anything else is Gamma-matched,
+    inside Hoelder's bracket, and stated (`MOMENT_MATCHED_NORM`)."""
+    def context():
+        return StepContext(None, 1, 1, frozenset())
+
     with mp.workdps(50):
-        root = mp.mpf("0.4") * mp.sqrt(mp.pi / 2)
-        checked(columns[0].root, root, 3e-12)
-        law = GradientLaw(2, dense_columns(2, 1, x), -2, d, 1, True, x)
-        step = block_rank_one_step(law, True, input_covariance=covariance)
-        checked(step.gain, 2 * 2 * d.abs * mp.sqrt(2) * root, 3e-12)
-    unknown_column = dense_columns(2, 2, x)[0]
-    checked(unknown_column.energy, 2 * x.rms ** 2, 2e-15)
-    with pytest.raises(DerivationError, match="joint entry law"):
-        unknown_column.root_mean()
-    with pytest.raises(DerivationError, match="joint norm law"):
-        block_rank_one_step(law, True)
-    with pytest.raises(ValueError, match="covariance"):
-        dense_columns(2, 2, x, covariance=np.eye(2))
-    with pytest.raises(ValueError, match="absolute mean"):
-        dense_columns(2, 2, replace(x, abs_mean=0.4), covariance=covariance)
-    unknown = replace(law, uses=2)
-    with pytest.raises(DerivationError, match="mixing-energy law"):
-        expected_l1(unknown)
+        chi = lambda k: mp.sqrt(2) * mp.gamma(mp.mpf(k + 1) / 2) / mp.gamma(mp.mpf(k) / 2)
+        x, d = Stat(0.4), Stat(0.3)
+        sc = context()
+        law = GradientLaw(2, dense_columns(5, 1, x), -2, d, 1, True, x, context=sc)
+        checked(block_rank_one_step(law, True).gain, 2 * 2 * d.abs * mp.sqrt(5) * mp.mpf("0.4") * chi(5), 3e-15)
+        checked(block_rank_one_step(law, False).gain, 2 * 5 * x.abs * mp.sqrt(2) * mp.mpf("0.3") * chi(2), 3e-15)
+        several = GradientLaw(2, dense_columns(5, 6, x), -2, d, 6, True, x, context=sc)
+        checked(expected_l1(several), 2 * 5 * 2 * mp.sqrt(2 / mp.pi) * mp.mpf("0.12") * chi(6), 3e-15)
+        constant = Stat(0.4, abs_mean=0.4, kurt=1)
+        checked(expected_l1(replace(several, x=constant, columns=dense_columns(5, 6, constant))),
+                2 * 5 * 2 * mp.sqrt(2 / mp.pi) * mp.mpf("0.12") * mp.sqrt(6), 3e-15)
+        assert not sc.stated
+    heavy = Stat(0.4, abs_mean=0.25, kurt=6)
+    for read in (lambda law: block_rank_one_step(law, True), expected_l1):
+        sc = context()
+        read(GradientLaw(2, dense_columns(5, 6 if read is expected_l1 else 1, heavy), -2, d, 6 if read is expected_l1
+                         else 1, True, heavy, context=sc))
+        assert list(sc.stated) == [MOMENT_MATCHED_NORM]
+    with pytest.raises(DerivationError, match="not derived"):
+        dense_columns(5, 6, x)[0].root_mean()
 
 
 def test_identical_supplied_moments_do_not_determine_the_norm_mean():
@@ -214,12 +206,12 @@ def test_identical_supplied_moments_do_not_determine_the_norm_mean():
 
 def test_zero_energy_variance_determines_norms_without_a_gaussian_declaration():
     x, d = Stat(2.0, abs_mean=2.0, kurt=1), Stat(3.0, abs_mean=3.0, kurt=1)
-    columns = dense_columns(3, 4, x)
-    checked(columns[0].root_mean(), 4.0, 2e-15)
-    law = GradientLaw(2, dense_columns(3, 1, x), 1, d, 1, True, x)
+    sc = StepContext(None, 1, 1, frozenset())
+    law = GradientLaw(2, dense_columns(3, 1, x), 1, d, 1, True, x, context=sc)
     with mp.workdps(50):
         checked(block_rank_one_step(law, True).gain, 2 * 3 * mp.sqrt(3) * 2 * mp.sqrt(3), 2e-15)
         checked(block_rank_one_step(law, False).gain, 3 * 2 * mp.sqrt(2) * 3 * mp.sqrt(2), 2e-15)
+    assert not sc.stated
 
 
 @pytest.mark.parametrize("scale,ma,mb", [(0.0, 1.0, 0.5), (0.7, 1.2, 0.4), (2.0, 0.0, 1.0), (1.0, 0.0, 0.0)])
@@ -275,3 +267,114 @@ def test_block_binades_against_independent_high_precision_order_statistics(eleme
         actual = block_fractions(fmt, rms)
         for value, reference in zip((actual.overflow, actual.subnormal, actual.flush), references):
             checked(value, reference, 3e-14)
+
+
+# ----- declared closed forms (`gaussian_forms`) ------------------------------------------------------------------------
+
+FORMED = [name for name in ACTIVATIONS if ACTIVATIONS[name].gaussian_form is not None] + \
+    [key("leaky_relu", {"negative_slope": 0.2})]
+CERTIFIED = ["relu6", "hardswish", "hardsigmoid", "gelu"]
+
+
+def _form_values(form, x):
+    return np.exp(form.rate * x) if isinstance(form, Exponential) else form(x)
+
+
+@pytest.mark.parametrize("name", FORMED)
+def test_declared_forms_are_the_executed_functions_and_derivatives(name):
+    """Each `gaussian_form` against the executor on a grid that straddles its edges, and its derivative against the
+    executor's autograd away from the kinks (up to one positive factor); a perturbed declaration fails."""
+    form = ACTIVATIONS[name].gaussian_form
+    edges = [float(e) for e in getattr(form, "edges", ())]
+    x = np.concatenate([np.linspace(-9, 9, 1801), *[[e - 1e-7, e + 1e-7] for e in edges]])
+    executed = constants._numpy(name)(x)
+    np.testing.assert_allclose(_form_values(form, x), executed, rtol=4e-15, atol=4e-15)
+    smooth = x[np.all([np.abs(x - e) > 1e-6 for e in edges], axis=0)] if edges else x
+    derivative = (form.rate * np.exp(form.rate * smooth) if isinstance(form, Exponential)
+                  else form.derivative()(smooth))
+    executed_derivative = constants._derivative(name)(smooth)
+    # torch's hardsigmoid backward multiplies by float32 1/6: one positive factor, which no correlation sees
+    factor = float(np.max(np.abs(executed_derivative))) / float(np.max(np.abs(derivative)))
+    assert abs(factor - 1) < 1e-7
+    np.testing.assert_allclose(factor * derivative, executed_derivative, rtol=4e-15, atol=4e-15)
+    if isinstance(form, Piecewise):
+        wrong = Piecewise(form.edges, form.pieces[:-1] + ((*form.pieces[-1], F(1, 1000)),))
+        assert not np.allclose(wrong(x), executed, rtol=4e-15, atol=4e-15)
+
+
+def _nested(f, r, rho, kinks):
+    """E f(rX) f(rY) / E f(rX)^2 by nested adaptive quadrature split at the kinks (an independent algorithm)."""
+    from scipy.integrate import quad
+    density = lambda z: math.exp(-z * z / 2) / math.sqrt(2 * math.pi)  # noqa: E731
+    split = sorted({k / r for k in kinks if abs(k / r) < 12} | {0.0})
+    second = quad(lambda z: f(r * z) ** 2 * density(z), -12, 12, points=split, epsabs=1e-15, epsrel=1e-14,
+                  limit=400)[0]
+    if rho == -1:
+        return quad(lambda z: f(r * z) * f(-r * z) * density(z), -12, 12, points=split, epsabs=1e-15, epsrel=1e-14,
+                    limit=400)[0] / second
+    c = math.sqrt(1 - rho * rho)
+
+    def inner(z):
+        points = [p for p in sorted({(k / r - rho * z) / c for k in kinks} | {-rho * z / c}) if -12 < p < 12]
+        return quad(lambda w: f(r * (rho * z + c * w)) * density(w), -12, 12, points=points, epsabs=1e-15,
+                    epsrel=1e-14, limit=400)[0]
+    return quad(lambda z: f(r * z) * inner(z) * density(z), -12, 12, points=split, epsabs=1e-15, epsrel=1e-14,
+                limit=400)[0] / second
+
+
+@pytest.mark.filterwarnings("ignore::scipy.integrate.IntegrationWarning")
+@pytest.mark.parametrize("name", CERTIFIED)
+@pytest.mark.parametrize("derivative", [False, True])
+@pytest.mark.parametrize("r,rho", [(0.5, -0.7), (1.3, 0.37), (4.0, 0.9), (1.3, -1.0), (1.3, 0.0)])
+def test_certified_correlations_against_nested_quadrature(name, derivative, r, rho):
+    form = ACTIVATIONS[name].gaussian_form
+    form = form.derivative() if derivative else form
+    value = certified_corr(form, r, rho)
+    assert value is not None
+    kinks = [float(e) for e in getattr(form, "edges", ())]
+    checked(value, _nested(lambda x: float(form(np.array(x))), r, rho, kinks), 3e-14)
+    assert constants.act_corr_map(name, r, derivative)(rho) == value
+
+
+def test_certified_enclosures_hold_the_exact_kernel_and_its_energies():
+    """relu as a piecewise form (not its declared arc-cosine shortcut): the enclosure holds the exact kernel; Parseval
+    keeps the partial energies below E f^2 = r^2 / 2."""
+    from tensor_engine.gaussian_forms import hermite_energies
+    relu = Piecewise((F(0),), ((), (0, 1), ))
+    for rho in (-0.6, 0.2, 0.8):
+        with mp.workdps(40):
+            angle = mp.acos(rho)
+            checked(certified_corr(relu, 2.0, rho), (mp.sin(angle) + (mp.pi - angle) * rho) / mp.pi, 2e-14)
+    energies = hermite_energies(relu, 2.0, 64)
+    assert float(sum(energies).mid()) < 2.0
+    checked(float(energies[0].mid()), 4.0 / (2 * math.pi), 1e-15)        # (E relu(2Z))^2 = 4 / (2 pi)
+
+
+def test_unclosed_and_undeclared_kernels_are_labelled_estimates():
+    """A step function's Mehler series does not close within the budget at rho = 0.999: the map falls back to quadrature
+    and says so; a declared smooth form never does; an undeclared one always does."""
+    assert certified_corr(ACTIVATIONS["relu6"].gaussian_form.derivative(), 1.3, 0.999) is None
+    unclosed = constants.act_corr_map("relu6", 1.3, derivative=True)
+    unclosed(0.5)
+    assert not unclosed.estimated
+    unclosed(0.999)
+    assert unclosed.estimated
+    for name, estimated in (("gelu", False), ("tanh", True)):
+        mapped = constants.act_corr_map(name, 1.3)
+        mapped(np.array([0.2, 0.9]))
+        assert mapped.estimated is estimated
+
+
+@pytest.mark.parametrize("act,stated", [("gelu", False), ("tanh", True)])
+def test_the_step_rules_state_kernel_estimates(act, stated):
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+    graph = mlp(depth=2, act=act, biases=False)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
+    result = step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
+    assert (constants.KERNEL_ESTIMATE in result.stated) is stated

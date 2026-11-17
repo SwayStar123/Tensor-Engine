@@ -402,8 +402,8 @@ class Act(Primitive):
 
         import numpy as np
 
-        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis)
+        from ..constants import (KERNEL_ESTIMATE, act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis,
+                                 act_derivative_rms, act_kurtosis)
         from ..step_constants import StepRule
         from ..use_kernels import Uses, mean_offdiagonal
         fn, r = executed(op), xs[0].rms
@@ -419,6 +419,8 @@ class Act(Primitive):
         spread = None if z.spread_within is None else (1.0 - float(h(0.0))) ** 2 * z.spread_within
         out = Uses(with_unit_diagonal(h(z.within)), h(z.across_matrix), spread,
                    (1.0 - float(h(0.0))) ** 2 * z.spread_across)
+        if h.estimated:
+            sc.state(KERNEL_ESTIMATE)
 
         def backward(g):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
@@ -427,10 +429,13 @@ class Act(Primitive):
             gu = sc.uses_of(g)
             # (a use's fn' factor is fully correlated with itself: the gradient's own diagonal, its position variances, stays)
             within, across = gu.within * with_unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
+            share = g.share * float(hd(0.0))
+            if hd.estimated:
+                sc.state(KERNEL_ESTIMATE)
             return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
                             kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within),
                             rho_across=float(across.mean()),
-                            uses=Uses(within, across), share=g.share * float(hd(0.0)), score_rows=None),)
+                            uses=Uses(within, across), share=share, score_rows=None),)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 
     def limit(self, op, model, xs, layer, name):
