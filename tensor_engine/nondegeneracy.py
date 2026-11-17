@@ -278,7 +278,8 @@ def _row_infos(call: sc.LexSolve, build: tuple, init: attainment.InitStructure, 
     producers = {op.output.name: op for op, _, _ in sources if op is not None}
     infos = []
     for r, (expr, why) in enumerate(call.rows):
-        op, phase, source = sources[r]
+        # a solve's added rows have no source (`RowLog.extended`)
+        op, phase, source = sources[r] if r < len(sources) else (None, "", None)
         term = None
         if source is not None and source.kind in ("term", "stream"):
             if source.kind == "term":

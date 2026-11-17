@@ -17,7 +17,7 @@ from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
-_INPUT_KINDS = frozenset({"F", "T", "S", "Sprop", *("D" + channel for channel in CHANGE_CHANNELS)})
+_INPUT_KINDS = frozenset({"F", "T", "S", "Sprop", *(k + channel for k in "DA" for channel in CHANGE_CHANNELS)})
 _NOISE_KINDS = frozenset("N" + channel for channel in NOISE_CHANNELS)
 
 

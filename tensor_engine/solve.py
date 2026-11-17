@@ -719,6 +719,7 @@ class _LPContext(_Channels):
         self.term_rows: dict[int, Var] = {}    # the index in `rows` of each term row, and its variable
         self.pieces: dict[Var, tuple] = {}     # each exact minimum's rows below its two pieces (`minimum`)
         self.minimum_rows = self.rows          # where `minimum` puts its rows (the main build's, in a scratch run)
+        self.main: _LPContext | None = None   # the build's context, in the scratch run of an attained change
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
@@ -1372,6 +1373,7 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
         # kept
         scratch.divisors, scratch.minimums, scratch.pieces = ctx.divisors, dict(ctx.minimums), dict(ctx.pieces)
         scratch.minimum_rows = []
+        scratch.main = ctx
         if exact is not None:
             scratch.exact = {t.name: exact[t] for t in op.inputs}
         runs.append(scratch)
@@ -2298,12 +2300,20 @@ class RowLog:
                 self.op, self.phase = outer[:2]
 
     def keep(self, built: Build) -> None:
-        """The build's log: only its main context's rows and calls (a scratch context's are no LP rows' source)."""
+        """The build's log: its main context's rows and calls, and the calls of an attained change's scratch run
+        (`_attained_change`: the source of the attained-change rows); other scratch contexts' are no LP rows' source."""
         rows = built.rows
         sources = [(op, phase, source) for op, phase, ctx, source in self.rows if ctx.rows is rows]
         calls = {key: kept for key, records in self.calls.items()
-                 if (kept := [record for record in records if record.ctx.rows is rows])}
+                 if (kept := [record for record in records
+                              if record.ctx.rows is rows or (record.ctx.main or record.ctx).rows is rows])}
         self.builds[id(rows)] = (rows, sources, calls, dict(built.pieces))
+
+    def extended(self, rows: list, longer: list) -> None:
+        """``longer``, ``rows`` and the rows a solve added (`_solve_rows`' exchange and symmetric points), has its
+        build's log: the added rows have no source."""
+        if rows is not longer and id(rows) in self.builds:
+            self.builds[id(longer)] = (longer, *self.builds[id(rows)][1:])
 
 
 class AxisSolve(NamedTuple):
@@ -4684,7 +4694,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         """Solved again with ``extra`` rows: the solves before are superseded."""
         nonlocal rows, values
         since.keep((lambda c: False, lambda r: False))
-        rows = [*rows, *extra]
+        longer = [*rows, *extra]
+        if (log := _row_log.get()) is not None:
+            log.extended(rows, longer)
+        rows = longer
         order[:] = ordered
         values = {v: {} for v in order}
         attained.clear()
