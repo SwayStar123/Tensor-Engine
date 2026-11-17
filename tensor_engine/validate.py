@@ -2197,6 +2197,12 @@ EXACT_NULL_STATES = 65536   # DP states and convolution terms of an exact sign-f
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
 
+def _rounded_up(p: Fraction) -> float:
+    """``p`` as a float at least ``p`` and at least the smallest normal (a p-value of 0 would not bound its tail)."""
+    x = float(p)
+    return max(x if x >= p else float(np.nextafter(x, 1.0)), float(np.finfo(float).tiny))
+
+
 class _TooLarge(Exception):
     """An exact null's support is past its budget."""
 
@@ -2204,7 +2210,7 @@ class _TooLarge(Exception):
 def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
     """Inclusive uniform-occupancy tail, counted as integers via A F' = size A' F, F = A**size,
     A(z, w) = sum_m z**m w**choose(m, 2) / m!; coefficients above the observed count are unnecessary. Refuses past
-    `EXACT_NULL_WORK` counting steps."""
+    `EXACT_NULL_WORK` counting steps, each charged per 64 bits of the integers it adds."""
     n = ids.size
     _, occupancy = np.unique(ids, return_counts=True)
     observed = sum(math.comb(int(count), 2) for count in occupancy)
@@ -2212,7 +2218,8 @@ def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
         return Fraction(1)
     if observed == math.comb(n, 2):
         return Fraction(1, size ** (n - 1))
-    counts, work = [{0: 1}], 0
+    counts, work = {0: {0: 1}}, 0
+    longest = max(m for m in range(1, n + 1) if math.comb(m, 2) < observed)
     for balls in range(1, n + 1):
         row = {}
         for m in range(1, balls + 1):
@@ -2220,14 +2227,15 @@ def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
             if pairs >= observed:
                 break
             factor = size * math.comb(balls - 1, m - 1) - math.comb(balls - 1, m)
-            work += len(counts[balls - m])
+            work += len(counts[balls - m]) * (1 + balls * size.bit_length() // 64)
             if work > EXACT_NULL_WORK:
                 raise _TooLarge
             for collisions, ways in counts[balls - m].items():
                 if collisions + pairs < observed:
                     at = collisions + pairs
                     row[at] = row.get(at, 0) + factor * ways
-        counts.append({c: ways for c, ways in row.items() if ways})
+        counts[balls] = {c: ways for c, ways in row.items() if ways}
+        counts.pop(balls - longest, None)   # rows older than the longest term are never read again
     total = size ** n
     return Fraction(total - sum(counts[n].values()), total)
 
@@ -2241,20 +2249,21 @@ def _collision_bound(ids: np.ndarray, size: int) -> float:
     if share <= chance:
         return 1.0
     rest = (1 - share) * math.log((1 - share) / (1 - chance)) if share < 1 else 0.0
-    return math.exp(-(n // 2) * (share * math.log(share / chance) + rest))
+    return max(math.exp(-(n // 2) * (share * math.log(share / chance) + rest)), np.finfo(float).tiny)
 
 
 def collision_p_value(ids, size: int) -> float:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) against as many ids i.i.d.
     uniform over ``size``: exact where the count is affordable (`_exact_collision_tail`), else a conservative bound
-    (`_collision_bound`), never sampled."""
+    (`_collision_bound`), never sampled. A float rounded up and floored at the smallest normal, so never below the
+    tail."""
     ids = np.asarray(ids).ravel()
-    if size < 1 or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
+    if size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
         raise ValueError("ids must be integers in a nonempty vocabulary")
     try:
-        return float(_exact_collision_tail(ids, size))
+        return _rounded_up(_exact_collision_tail(ids, int(size)))
     except _TooLarge:
-        return _collision_bound(ids, size)
+        return _collision_bound(ids, int(size))
 
 
 def _lookup_reads(d) -> dict:
@@ -2267,7 +2276,7 @@ def _lookup_reads(d) -> dict:
 def uniform_ids(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.UNIFORM_IDS` checked at init: per op stating it, per id input it reads, the distinct batches
     executed over the seeds (once per forward: a graph input; a batch repeated at another seed is one draw, not two),
-    pooled over batches and positions, against as many uniform ids (`collision_p_value`, a conservative bound);
+    pooled over batches and positions, against as many uniform ids (`collision_p_value`);
     margin p / level, `ERROR_RATE` split over the inputs tested. Where even one id throughout would not reach p
     below the level, the sample cannot reject: unmeasured. The ids are the law itself: read only where they are
     declared data."""
@@ -2495,8 +2504,10 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
     """Inclusive sign-flip tail of pooled sum_b 1' G_b 1 (the trace denominator is invariant).
     Recorded binary floats are exact dyadics; the DP retains each signed sum's pairings with future units.
     Global sign symmetry fixes each example's first sign. Refuses above `EXACT_NULL_STATES` states or convolution
-    terms.
+    terms, or an example of more than that many bits of units (each state holds one integer per later unit).
     """
+    if any(len(g) - 1 > EXACT_NULL_STATES.bit_length() for g in grams):
+        raise _TooLarge
     edges = [[[Fraction(float(g[i, j])) + Fraction(float(g[j, i])) for j in range(i + 1, len(g))]
               for i in range(len(g))] for g in grams]
     denominator = max((x.denominator for g in edges for row in g for x in row), default=1)
@@ -2529,12 +2540,17 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
 
 def _coherence_bound(grams: list[np.ndarray]) -> float:
     """Chernoff bound on the same tail with the Gaussian moment generating function, which dominates the Rademacher
-    one for PSD G (exp(t s'Gs) = E_g exp(sqrt(2t) g'Vs), G = VV', then E_s exp(a's) <= exp(|a|^2 / 2)):
+    one for PSD G (exp(t s'Gs) = E_g exp(sqrt(2t) g'Vs), G = VV', then E_s exp(a's) <= exp(|a|^2 / 2); a symmetric G
+    is bounded through its PSD part):
     min_t exp(-t T) prod_i (1 - 2 t mu_i)^(-1/2) over G's eigenvalues mu_i, T the observed sum. Any t in range is
     valid (up to the eigenvalues' float rounding), so the slope bisection needs no exactness."""
-    mu = np.concatenate([np.clip(np.linalg.eigvalsh((g + g.T) / 2), 0, None) for g in grams] or [np.zeros(0)])
+    scale = max((np.abs(g).max(initial=0.0) for g in grams), default=0.0)
+    if scale == 0:
+        return 1.0
+    grams = [g / scale for g in grams]       # the tail is scale-invariant: no overflow
+    mu = np.concatenate([np.clip(np.linalg.eigvalsh((g + g.T) / 2), 0, None) for g in grams])
     observed = float(sum(g.sum() for g in grams))
-    if mu.size == 0 or observed <= mu.sum():
+    if observed <= mu.sum():
         return 1.0
     lo, hi = 0.0, 1 / (2 * mu.max())
     for _ in range(200):        # the log bound is convex in t: bisect its slope sum mu / (1 - 2 t mu) - T
@@ -2547,7 +2563,7 @@ def _coherence_bound(grams: list[np.ndarray]) -> float:
 
 
 def coherence_p_value(grams: Sequence) -> float:
-    """The one-sided p-value of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of per-example PSD Gram matrices
+    """The one-sided p-value of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of per-example Gram matrices
     ``grams`` (positively aligned units raise it) under independent sign flips of every unit, the randomisation null
     of independent sign-symmetric contributions: exact where the support is affordable (`_exact_coherence_tail`),
     else a conservative bound (`_coherence_bound`), never sampled."""
@@ -2555,7 +2571,7 @@ def coherence_p_value(grams: Sequence) -> float:
     if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
         raise ValueError("sign-flip null requires finite square Gram matrices")
     try:
-        return float(_exact_coherence_tail(grams))
+        return _rounded_up(_exact_coherence_tail(grams))
     except _TooLarge:
         return _coherence_bound(grams)
 

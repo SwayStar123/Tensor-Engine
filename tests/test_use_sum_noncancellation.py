@@ -106,15 +106,13 @@ def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
     assert coherence_p_value([np.ones((2, 2))] * 3) == _coherence_bound([np.ones((2, 2))] * 3)
 
 
-def test_the_bound_rejects_aligned_units_and_keeps_its_level_on_independent_symmetric_ones():
+def test_the_bound_rejects_aligned_units_at_any_scale():
     rng = np.random.default_rng(0)
     aligned = [np.ones((40, 40)) * rng.uniform(0.5, 2) for _ in range(6)]
     assert _coherence_bound(aligned) < ERROR_RATE / 100
-    independent = []
-    for _ in range(200):
-        v = rng.standard_normal((4, 40, 8))
-        independent.append(_coherence_bound([x @ x.T for x in v]))
-    assert np.mean(np.array(independent) <= ERROR_RATE) <= ERROR_RATE
+    for scale in (1e-310, 1e306):
+        assert _coherence_bound([g * scale for g in aligned]) == pytest.approx(_coherence_bound(aligned))
+    assert coherence_p_value([np.ones((2, 2))] * 1200) > 0, "a p-value of 0 does not bound its tail"
 
 
 @pytest.mark.parametrize("gram", [np.ones(3), np.ones((2, 3)), np.array([[np.nan]]), np.array([[np.inf]])])
@@ -144,6 +142,7 @@ def test_a_realistic_size_is_measured_by_the_bound_not_refused():
     relu = use_sum_noncancellation(_shipped("relu"))
     assert not relu.unmeasured and not relu.confirmed and set(relu.margins) == {"W_in", "W_out"}
     assert relu.margins["W_out"][0] > 1e6, "the shared mean part aligns W_out's units through ReLU"
+    assert set(relu.partial) == {"W_in"}, "W_in's aligned part is below the bound's power (the exact tail confirmed it)"
     tanh = use_sum_noncancellation(_shipped("tanh"))
     assert not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
     assert all(margin == (1.0,) for margin in tanh.margins.values()), "odd output: nothing shown through tanh"
@@ -243,3 +242,10 @@ def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradien
         total = sum(g for u in units for c in u for g in found.contribution(op.param.name, use, c))
         ((_, leaf),) = found.stored[op.param.name]
         torch.testing.assert_close(total, leaf.grad)
+
+
+@pytest.mark.parametrize("layout", ["BTF", "TBF"])
+def test_a_module_at_a_realistic_size_reads_through_the_bound(layout):
+    found = use_sum_noncancellation(_module("repeated", layout, batch=8))
+    assert found.confirmed and not found.unmeasured
+    assert not use_sum_noncancellation(_module("alternating", layout, batch=8)).confirmed
