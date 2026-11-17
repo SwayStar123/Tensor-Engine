@@ -69,7 +69,7 @@ products, a quotient's numerator and sums along tied-constant dims keep the tie,
 
 **Escapes.** A Python read of a varying value (`item`, `tolist`, `numpy`, `bool`, `torch.equal`, ...), an op with a
 value-dependent output shape (`Tag.dynamic_output_shape`, `Tag.data_dependent_output`) or one returning a Python value
-from a varying operand raises `ValueDependent`: one run would follow one branch. The reader then demands every entry.
+from a varying operand is `Refused`: one run would follow one branch. The reader then demands every entry.
 
 **Bookkeeping.** `varies` is kept per storage cell (an element; a byte where a storage is read as two dtypes), so
 views, autograd-saved copies and writes through a view (schema `alias_info.is_write`) stay exact; an in-place op's rule

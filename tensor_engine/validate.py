@@ -38,8 +38,8 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
-                          UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
@@ -2213,8 +2213,11 @@ def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | Non
         return None
     key = next(key for key, count in dead.items() if count)
     total = sum(mask.numel() for mask in masks.values())
+    # an invariance's zero is a cancellation: the coordinates are dead in exact arithmetic only
+    cancelled = any((mask & live.invariant[key]).any() for key, mask in masks.items() if key in live.invariant)
     return sum(dead.values()), total, (f"liveness proves {sum(dead.values())} of {total} coordinates dead ({key}: "
-                                       + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")")
+                                       + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")"
+                                       + (f"; assumes: {EXACT_CANCELLATION.name}" if cancelled else ""))
 
 
 dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]

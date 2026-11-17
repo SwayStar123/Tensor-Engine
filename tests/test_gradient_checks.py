@@ -100,7 +100,16 @@ def test_a_structurally_zero_backward_is_refuted_exactly_there():
     assert found.margins["b_qkv"] == (1 - third / FUSED_SIZES["fused"],)
     assert found.failures["b_qkv"].startswith(f"{third} of {FUSED_SIZES['fused']} required coordinates")
     assert f"liveness proves {third} of {FUSED_SIZES['fused']} coordinates dead" in found.failures["b_qkv"]
-    assert "is invariant to its changes" in found.failures["b_qkv"]
+    assert found.failures["b_qkv"].endswith("is invariant to its changes); assumes: exact cancellation")
+
+
+def test_a_structural_zero_refutes_without_assuming_exact_cancellation():
+    """A fused bias's unread fourth part (the loss reads the keys too, so no part cancels) is dead by structure alone:
+    refuted on a proof that rests on no exact arithmetic."""
+    found = dense_gradient_support(_shipped(fused_attention_graph(key_readout=True, parts=4),
+                                            {**FUSED_SIZES, "fused": 16}), seeds=SEEDS)
+    assert "b_qkv" in found.refuted and "liveness proves 4 of 16 coordinates dead" in found.failures["b_qkv"]
+    assert "invariant" not in found.failures["b_qkv"] and "assumes" not in found.failures["b_qkv"]
 
 
 def test_a_proof_the_seeds_contradict_raises(monkeypatch):

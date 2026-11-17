@@ -27,6 +27,7 @@ import torch
 
 from . import roles, structural
 from .assumptions import Stated
+from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
 from .parameterization import Rule, Status
@@ -184,7 +185,9 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     try:
         with torch.no_grad():
             model(tokens, inputs=inputs)
-    except (RuntimeError, ValueError) as error:
+    except DerivationError:
+        raise                       # the engine's refusal, not sizes the graph does not execute at
+    except (RuntimeError, ValueError) as error:     # torch's shape errors and the executor's size checks
         after = f" after {model.tape[-1][0].output.name!r}" if model.tape else ""
         raise Unexecuted(f"the graph does not execute at these sizes{after}: {error}") from error
     finally:

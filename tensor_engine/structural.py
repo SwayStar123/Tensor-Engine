@@ -47,10 +47,6 @@ class Refused(Exception):
     """The definition is not one the interpreter reads: a reader then takes every entry as live."""
 
 
-class ValueDependent(Refused):
-    """The definition reads a varying value in Python, or makes a shape of one: no single run is the function."""
-
-
 def _storage(t: torch.Tensor):
     """``t``'s storage; refused for a tensor without one of its own (sparse, nested, a functorch wrapper): no byte to
     mark."""
@@ -175,7 +171,7 @@ class _Interpreter(TorchDispatchMode):
         operands = [a for a in tree_flatten((args, kwargs))[0] if isinstance(a, torch.Tensor)]
         varying = any(self.mask(t).any() for t in operands)
         if varying and (func is aten._local_scalar_dense.default or _shaped(self, func, operands)):
-            raise ValueDependent(f"{func} reads a varying value")
+            raise Refused(f"{func} reads a varying value")
         before, unrecorded, written = list(args), [], []
         for i, arg in enumerate(func._schema.arguments):    # declared writes: in place, or to an ``out=`` keyword
             value = args[i] if i < len(args) else kwargs.get(arg.name)
@@ -195,7 +191,7 @@ class _Interpreter(TorchDispatchMode):
         written += [a for name in UNDECLARED_WRITES.get(func.overloadpacket, ())
                     if isinstance(a := _arg(func, args, kwargs, name), torch.Tensor)]
         if varying and any(not isinstance(o, torch.Tensor) for o in tree_flatten(out)[0] if o is not None):
-            raise ValueDependent(f"{func} returns a Python value of a varying tensor")
+            raise Refused(f"{func} returns a Python value of a varying tensor")
         seeded = torch.Tag.nondeterministic_seeded in func.tags or func.overloadpacket in UNINITIALISED
         cancels = (func in (aten.sub.Tensor, aten.div.Tensor) and kwargs.get("alpha", 1) == 1
                    and _same(self, *before[:2]))        # x - x = 0 and x / x = 1 for finite nonzero x
@@ -267,7 +263,7 @@ class _Guard(TorchFunctionMode):
             self.custom(a)
         with _disable_current_modes():      # the bookkeeping is not part of the definition
             if func in ESCAPES and any(self.ip.mask(a).any() for a in operands):
-                raise ValueDependent(f"{getattr(func, '__name__', func)} reads a varying value")
+                raise Refused(f"{getattr(func, '__name__', func)} reads a varying value")
         if func in DERIVATIVES and not kwargs and torch.is_grad_enabled() and args[0].requires_grad and args[0].dim():
             out = DERIVATIVES[func].apply(*args)
         else:

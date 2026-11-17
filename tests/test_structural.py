@@ -173,7 +173,7 @@ def test_seeded_randomness_is_never_fixed():
                                 lambda x: x[x.nonzero(as_tuple=True)], lambda x: x * float(x.sum()),
                                 lambda x: x if "-" in repr(x) else -x])
 def test_a_value_read_in_python_is_refused(fn):
-    with pytest.raises(structural.ValueDependent):
+    with pytest.raises(structural.Refused, match="varying"):
         structural.gradients(lambda xs, w: fn(xs[0]), [((4,), None)], None, torch.ones(4, dtype=torch.bool))
 
 
@@ -417,7 +417,7 @@ def test_a_storage_read_through_a_smaller_dtype_keeps_its_varying_entries(dtype,
     def run(xs, w):
         index = (xs[0].detach().view(dtype)[::step].long().abs() % 3)
         return xs[0][index] * 2
-    with pytest.raises(structural.ValueDependent):
+    with pytest.raises(structural.Refused, match="varying"):
         structural.gradients(run, [((4,), None)], None, torch.ones(4, dtype=torch.bool))
 
 
