@@ -245,10 +245,53 @@ def test_a_rare_mixed_moment_past_the_budget_raises(monkeypatch):
     monkeypatch.setattr(sm, "BUDGET", 5 * 10 ** 6)
     sm.row_moments.cache_clear()
     try:
-        with pytest.raises(DerivationError, match="grid cells"):
+        with pytest.raises(DerivationError, match="grid cells") as raised:
             sm.row_moments(10_000, 1, 10.0, 4)
+        assert "((), 1)" not in str(raised.value)           # the widened pass's moments only: the base pass fit
     finally:
         sm.row_moments.cache_clear()
+
+
+def _lattice_left(lo, k, a, m, others, sigma):
+    """A key's exact tilted lattice mass below -lo given the others' mass ``others`` (lattice z = j k, |z| <= 60)."""
+    z = k * np.arange(-math.ceil(60 / k), math.ceil(60 / k) + 1)
+    log_f = -z * z / 2 + a * sigma * z - m * np.logaddexp(math.log(others), sigma * z)
+    return math.exp(float(logsumexp(log_f[z < -lo - k / 2]) - logsumexp(log_f)))
+
+
+@pytest.mark.parametrize("sigma", [0.5, 3.0, 10.0])
+def test_the_left_tail_bound_holds_on_the_lattice(sigma):
+    """`_tails`' (1 + 1/D)^m bound (eq. 26 extended to a selected key) against the exact lattice fraction, where the
+    shifted bound (24) does not apply (reach below (m - a) sigma); without the (1 + 1/D)^m factor it fails."""
+    k, lo, m, flat = 1 / 64, 1.0, 4, 1.0
+    needed = []
+    for a in range(m):
+        bound = sm._tails(lo, math.inf, a, m, flat, sigma)
+        for others in (flat, flat + 5, 1e6):
+            exact = _lattice_left(lo, k, a, m, others, sigma)
+            assert exact <= bound, (a, others, exact, bound)
+            needed.append(exact / (bound / (1 + 1 / flat) ** m))
+    assert max(needed) > 1
+
+
+def _overlap_mc(n, sigma, rho, draws, seed):
+    """E sum_e p_e p'_e by Monte Carlo: (mean, standard error)."""
+    rng = np.random.default_rng(seed)
+    x = sigma * rng.standard_normal((draws, n))
+    y = rho * x + sigma * math.sqrt(1 - rho * rho) * rng.standard_normal((draws, n))
+    p, q = np.exp(x - x.max(1, keepdims=True)), np.exp(y - y.max(1, keepdims=True))
+    f = (p * q).sum(1) / (p.sum(1) * q.sum(1))
+    return f.mean(), f.std() / math.sqrt(draws)
+
+
+@pytest.mark.parametrize("n, sigma, rho", [(6, 2.0, -0.5), (6, 2.0, 0.7)])
+def test_overlap_of_several_logits_against_monte_carlo(n, sigma, rho):
+    """n > 2, both shared and private parts, rho < 0 (value below 1 / n: the retry) and > 0: within 5 standard errors
+    of 2e6 draws; a 1% shift of the value is outside them."""
+    certified = sm.overlap(n, sigma, rho)
+    mean, error = _overlap_mc(n, sigma, rho, 2_000_000, 0)
+    assert abs(certified.value - mean) < 5 * error
+    assert abs(1.01 * certified.value - mean) > 5 * error
 
 
 def test_a_sink_without_constant_keys():

@@ -10,10 +10,10 @@ m = sum l + e, F_a(t) = E e^{a s - t e^s}: a 1-D outer integral of powers of 1-D
 Two rows whose logits are rho-correlated entry by entry give a 2-D outer integral (`overlap`).
 
 Certificate: every returned bound holds |value - exact| and is <= `RTOL` |value|; a moment that cannot be certified so
-(an invalid, negative or non-finite bound included) raises `DerivationError`. Equation numbers are p120's (the
-`pro-answers` branch). Strip lemma (Trefethen & Weideman 2014, Thm 5.1): the trapezoid rule's error on R is
+(an invalid, negative or non-finite bound included) raises `DerivationError`. Equation numbers are those of the refereed
+answer `pro_answers/p120.txt`. Strip lemma (Trefethen & Weideman 2014, Thm 5.1): the trapezoid rule's error on R is
 <= 2M / (e^{2 pi b / h} - 1) for f analytic on |Im| < b with int |f(x + iy)| dx <= M there.
-* Inner: per key the trapezoid in z = s / sigma, step k (a power of 2) with per-factor bound
+* Inner (`row_moments`): per key the trapezoid in z = s / sigma, step k (a power of 2) with per-factor bound
   delta = 2 e^{b^2/2} / (e^{2 pi b / k} - 1) <= cos(THETA)^m RTOL / (16 n), b = min(THETA / sigma, 2 pi / k) (on
   |Im s| <= THETA, Re Z >= cos THETA Z), nodes on [-T_-, T_+] with mass t outside, normalised. Discretisation (21):
   relative alpha = cos(THETA)^-m ((1 + delta)^n - 1) on the infinite lattice; normalisation: each key's kept lattice
@@ -26,6 +26,11 @@ Certificate: every returned bound holds |value - exact| and is <= `RTOL` |value|
   modulus is <= cos(BETA)^-m times itself shifted: relative 2 cos(BETA)^-m / (e^{2 pi BETA / h} - 1) (27). Every Z(w)
   lies in [sum e^{-sigma T_-} + D, sum e^{sigma T_+} + D], so the cut nodes cost, relative per configuration, a
   regularised incomplete gamma function on either side (28, `TAIL` each).
+* `overlap`: per entry a shared w (n keys, each moving both rows) and private y, y' (2n keys), strips sequential: the
+  y rule at real w gives alpha_y = cos(THETA)^-2 ((1 + delta_y)^{2n} - 1), the w rule on those positive sums
+  alpha_w = cos(THETA)^-2 ((1 + delta_w)^n - 1), together (1 + alpha_w)(1 + alpha_y) - 1, each strip within THETA;
+  truncation absolute (22) (sum_e p_e p'_e <= 1); outer (43) on two coordinates, the cut relative; the K tables carry
+  relative errors up to `CAP` and the rest absolutely; a cell whose log error reaches 1 counts by an upper bound.
 * Rounding: a node score is j times an exact step (one rounding, read as an argument error); each term's relative
   rounding error is bounded from its arguments' sizes (float64, elementary functions accurate to 1 ulp: not checked);
   a sum of N positive terms adds (16 + log2 N) eps (numpy's pairwise sum), a matrix product (N + 2) eps.
@@ -233,7 +238,8 @@ def _tails(lo: float, hi: float, a: int, m: int, flat: float, sigma: float) -> f
     left = _tail(lo, (m - a) * sigma)
     if flat:
         x0, x1 = a * sigma / math.sqrt(2), (lo + a * sigma) / math.sqrt(2)
-        left = min(left, (1 + 1 / flat) ** m * float(erfcx(x1) / erfcx(x0)) * math.exp(x0 * x0 - x1 * x1))
+        ratio = math.exp(m * math.log1p(1 / flat) + math.log(erfcx(x1) / erfcx(x0)) + x0 * x0 - x1 * x1)
+        left = min(left, max(ratio, TINY))                          # an underflowed ratio is below TINY
     return _tail(hi, a * sigma) + left
 
 
@@ -317,6 +323,8 @@ def row_moments(gaussian: int, constant: int, score_rms: float, degree: int,
                 sink: float | None = None) -> dict:
     """{(l descending, e): Certified E[q_1^l_1 .. q_s^l_s c^e]} up to ``degree``: q the weights of distinct Gaussian keys,
     c the constant keys' common weight; 0 where the row has fewer than s Gaussian keys or no constant key."""
+    if not (gaussian >= 0 and constant >= 0 and score_rms >= 0 and math.isfinite(score_rms)):
+        raise DerivationError(f"softmax moments: {gaussian} + {constant} keys at score RMS {score_rms}")
     if sink is not None and sink > 700:
         raise DerivationError(f"softmax moments: a sink logit {sink} overflows e^sink")
     flat = constant + (0.0 if sink is None else math.exp(sink))
@@ -342,12 +350,14 @@ def row_moments(gaussian: int, constant: int, score_rms: float, degree: int,
             out[parts, e] = Certified(value, 8 * EPS * value)
         return out
     sigma = float(score_rms)
-    reach = max(REACH, _reach(RTOL / (16 * float(gaussian) ** (degree + 1))))     # (22) below RTOL n^-degree
+    # (22) at most RTOL / 16 of a moment as small as n^-degree
+    reach = max(REACH, _reach(math.exp(math.log(RTOL / 16) - (degree + 1) * math.log(gaussian))))
     base = _inner(sigma, _tolerance(gaussian, degree), reach, reach)
     results = _row_pass(gaussian, flat, sigma, live, base, dict.fromkeys(range(1, degree + 1), base))
     redo = [(p, e) for (p, e), (value, bound) in results.items() if p and not bound <= RTOL * value]
     if redo:
-        # (24) for the selected keys' right tails (exponent a: dominated a sigma out), their left ones as `_tails` allows
+        # (24) for the selected keys' right tails (exponent a: dominated a sigma out), their left ones as `_tails` allows;
+        # each of <= degree selected keys' shifted tails RTOL / (32 degree), the left D-bound RTOL / (64 degree)
         margin = _reach(RTOL / (32 * degree))
         k = _step(sigma, _tolerance(gaussian, degree))
         wide = {}
@@ -414,6 +424,13 @@ def _overlap_sum(n: int, sw: float, sy: float, sign: int, reach: float):
     points = np.unique(np.concatenate([np.unique(np.add.outer(u[b], t * s)) for t in {1, sign}
                                        for b in _blocks(len(u), len(s))]))
     tables = _factors(own, points, [0, 1], hat=True)                # log B_0 and log of e^v B_1 at v = u + w score
+    # a point off the outer lattice STEP / REFINE (the shared rule unaligned) is u + w score rounded once, an argument
+    # error eps |v| moving log B_a by at most (1 + e^{v + max own score}) times it
+    grid = STEP / REFINE
+    off = np.round(points / grid) * grid != points
+    shift = np.where(off, EPS * np.abs(points) * (1 + np.exp(np.minimum(points + float(np.abs(own.scaled).max()),
+                                                                          700.0))), 0.0)
+    tables = {a: (log, err + shift) for a, (log, err) in tables.items()}
     # each table's error from its log's bound (B's also from the exp's rounding; H_B = 1 - B_0 = -expm1(log B_0) is not
     # rounded by it); where the log's bound passes 1/2 (e^{-e^v} at huge e^v), the value or its exact bound at the
     # lowest node v_min; underflow below TINY
@@ -461,10 +478,14 @@ def _overlap_sum(n: int, sw: float, sy: float, sign: int, reach: float):
                 ceiling += 4 * EPS * np.abs(ceiling)
             fine = np.isfinite(log_w) & (err < 1)
             top = float(np.max(np.where(fine, log_w, ceiling)))
+            if math.isnan(top):
+                raise DerivationError(f"softmax overlap of {n} logits: a cell's bound is not a number")
             if top > -np.inf:
                 w = np.exp(np.where(fine, log_w - top, -np.inf))
                 miss = np.where(fine, w * np.expm1(np.where(fine, err, 0.0)), np.exp(ceiling - top))
                 parts.append((top, float(w.sum()), float(miss.sum())))
+    if not parts:
+        raise DerivationError(f"softmax overlap of {n} logits: every cell underflows")
     top = max(p[0] for p in parts)
     scale = math.exp(top) * STEP * STEP
     value = scale * sum(math.exp(t - top) * v for t, v, _ in parts)
@@ -473,13 +494,12 @@ def _overlap_sum(n: int, sw: float, sy: float, sign: int, reach: float):
     alpha_y = math.cos(THETA) ** -2 * math.expm1(2 * n * math.log1p(own.d))
     low = n * math.log1p(-shared.d - shared.tail) + 2 * n * math.log1p(-own.d - own.tail)
     high = n * math.log1p(shared.d) + 2 * n * math.log1p(own.d)
-    eta = (n * shared.tail * math.exp((n - 1) * math.log1p(shared.d))
-           + 2 * n * own.tail * math.exp((2 * n - 1) * math.log1p(own.d)))
-    rel = max(math.expm1(math.log1p(alpha_w) + math.log1p(alpha_y) - low),
-              -math.expm1(math.log1p(-alpha_w) + math.log1p(-alpha_y) - high))
+    # (22) over the 3n keys: one key's outside mass times the others' full lattice mass
+    eta = (n * shared.tail / (1 + shared.d) + 2 * n * own.tail / (1 + own.d)) * math.exp(high)
+    (rel, absolute), = _inner_error((1 + alpha_w) * (1 + alpha_y) - 1, low, high, math.inf, eta)
     one = _outer_bound(1)
     outer = one * (2 + one) + 2 * (1 + STEP / math.e) * cut          # (43); a cut side times the other's full sum
-    return n * value, n * _close(value, rounding, outer, rel, eta / n)       # eta bounds sum_e p_e p'_e
+    return n * value, n * _close(value, rounding, outer, rel, absolute / n)  # eta bounds sum_e p_e p'_e
 
 
 def _loss(r):
@@ -494,8 +514,10 @@ def overlap(n: int, score_rms: float, rho: float) -> Certified:
     w shared per entry. Per entry, K_a(t, t') = E_w[B_a(t e^{sigma_w w}) B_a(t' e^{sign sigma_w w})] with B_a 1-D in y,
     tabulated once at the distinct u + w scores (few when the w nodes' scores lie on the outer lattice), so K is a
     blocked matrix product (p120 3.2: cubic in the node counts), memory bounded by `CHUNK`. The nodes' reach is set for
-    the absolute truncation (22) at a value of 1 / n (a lower bound for rho >= 0, p120 eq. 58), redone once at half the
+    the absolute truncation (22) at a value of 1 / n (a lower bound for rho >= 0, p120 eq. 58), redone once for the
     value found when that does not certify. |rho| may pass 1 by `RHO_SLACK` (rounding)."""
+    if not (n >= 1 and score_rms >= 0 and math.isfinite(score_rms)):
+        raise DerivationError(f"softmax overlap: {n} logits at RMS {score_rms}")
     if not abs(rho) <= 1 + RHO_SLACK:
         raise DerivationError(f"softmax overlap: correlation {rho} is not in [-1, 1]")
     rho = max(-1.0, min(1.0, rho))
@@ -505,6 +527,7 @@ def overlap(n: int, score_rms: float, rho: float) -> Certified:
         return Certified(1.0 / n, EPS / n)
     sw, sy = score_rms * math.sqrt(abs(rho)), score_rms * math.sqrt(1.0 - abs(rho))
     sign = 1 if rho >= 0 else -1
+    # (22) over 3n keys at most RTOL / 64 of the value 1 / n; on the retry RTOL / 128 of the value found
     value, bound = _overlap_sum(n, sw, sy, sign, _reach(RTOL / (64 * 3 * n * n)))
     if not bound <= RTOL * value and 0 < value < 1 / n:
         value, bound = _overlap_sum(n, sw, sy, sign, _reach(RTOL * value / (128 * 3 * n)))
