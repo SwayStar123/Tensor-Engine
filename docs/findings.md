@@ -356,8 +356,12 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - Along MoE granularity on normalised routes the routed sum's coherence (sqrt(k) or aligned) moves no coefficient; on
   unnormalised ones it moved W_down's lr (34 of 784 derivations). The members' own changes times the weights' changes
-  correlate across members by ρ, not derived and no c / D with one c (the fitted c ≈ 1/16 is marked as such, pending
-  derivation); the aligned reading is the upper bound ρ = 1 (2026-11-12, 2026-11-15).
+  correlate across members by ρ, derived in three regimes (P106, P107, P117; the wide-μP and trained limits at P = 1):
+  gain k attained with a trained stream as members grow and under μP rates at fixed k as D, F → ∞ with F/D fixed
+  (ρ → K/(K+J)·T_V > 0);
+  √k with a frozen stream as members grow (count → 1 + C) and with equal steps at fixed F (ρ = c(F)/D); neither under
+  normalised scores (ρ < 0 possible); c₁ has either sign. Derived for one sign step, η → 0. The fitted
+  1/16 is retracted; aligned ρ = 1 stays the upper bound (2026-11-12, 2026-11-15, 2026-11-16).
 - The training-reading routed change along g (−0.46, recorded −0.32) is the members' √k term below a base-constant
   crossover with the weights' term, which itself is below its aligned reading (alignment unattained on random labels);
   no exponent bug, neither cause recorded (2026-11-15).
@@ -624,6 +628,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
 - [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
 - [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)

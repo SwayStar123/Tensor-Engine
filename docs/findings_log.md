@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
+
+P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
+- **Trained stream, fixed width, k → ∞:** ρ → ρ∞ > 0 (P117 Thm 6B), so the count grows as k. P78 §7's example
+  (D = P = F = 1, V = 2) has r* = 𝒜/ℬ = 0.021477 by quadrature of (56).
+- **Frozen stream, k → ∞:** count → 1 + C, C ∈ [−1, DT − 1] (P107).
+- **Wide, fixed k:** under μP rates with F/D fixed, ρ → K/(K+J)·T_V > 0 (P117 4A/4B). Equal steps give c(F)/D,
+  c(F) = F c₁ + O(1) (P106), with c₁ of either sign (< 0 at A = V = P = 2, numerically). c(F)/D holds only for equal
+  steps at fixed F. At F = D with a frozen stream equal steps match μP (P117 Thm 2). μP at fixed F is not derived (4A
+  needs F → ∞): at F = 8, D = 128 two runs give 0.0106 and 0.0139 (± 0.0016) against 4A's γ = 1/16 limit 0.0149;
+  equal steps give 0.002.
+
+The fitted c ≈ 1/16 was a D = 2, finite-η slope. No coefficient moves. Regression: `tests/test_routed_product_rho.py`.
+
+The quadrature's r* = 0.021477 stands; reproducer `experiments/routed_rstar.py`:
+- **Monte Carlo agrees.** 8·10⁸ samples give 0.021442 ± 0.000077. The referee's 0.0221 ± 0.0002 came from three seeds
+  of 4000 x-draws, but each such seed has sd 0.00069 (heavy x tail).
+- **ρ₀(k) reaches r* at k^-½, but only from k ≈ 512.** Sampling only the j terms, ρ₀ − r* = 0.00385 / 0.00201 /
+  0.00103 / 0.00052 at k = 512 … 32768. So a c₀ + c₁k^-½ fit of ρ₀ over k = 32…2048 is biased high: over 120 replays
+  it gives 0.0225 ± 0.0009. The PR review's 0.0238 ± 0.0007 was such a fit, with seeds shared across k and the
+  delta-method errors understated.
+- **P78 (60)'s bound is vacuous at reachable k.** δ_d ≥ ℬ up to k ≈ 6000, and the bound falls below r* only past
+  k ≈ 1.6·10⁵. The test checks r* > 0 and a count growing faster than √k.
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
