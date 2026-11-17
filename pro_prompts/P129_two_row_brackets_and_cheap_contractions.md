@@ -66,4 +66,14 @@ Please give the complete theory and construction, as far as it goes. Be ambitiou
    - Block 0 is computed exactly. Give the certified propagation of its result into C¹ (through the RMS normalisation N_ε(S)_{ij} = S_{ij}/√((S_ii+ε)(S_jj+ε))), then into the next block's bracket, through depth.
    - Use local sensitivities measured at the computed trajectory, not worst-case global constants.
    - State the condition under which the certified error at depth L stays below a tolerance τ, and its cost.
-6. **The engine rule.** Given 1–5, state what can now be certified (forward Ω, the adjoint Ψ, κ intervals), for which T and depth, at what cost, and what still needs the unbiased multilevel Monte Carlo estimator.
+6. **A cross-row bound from one-row quantities that does not grow with T.**
+   - An independent check found that every cross-row pair needs a 3-D Wishart quadrature with mixed-moment states growing like binom(2T+5, 6). That is about 6.4 core-years at T = 32 and 1.4·10⁷ at T = 256.
+   - A cheaper bound uses only same-row quantities by Cauchy–Schwarz, with an exact θ⁴ closure. It reaches 5.0e-4 relative at T = 8 and 7.9e-4 at T = 32, but rises to 1.1–1.2e-3 at T = 64–128, because the θ-series radius π/range shrinks as T grows.
+   - Give a cross-row bound built from one-row quantities by expanding around the floor (in Z̃) rather than in θ, whose relative error does not grow with T, with explicit constants.
+7. **The θ⁴ term in closed form.** Give Ω₄ = (1/4!)∂⁴_θΩ|₀ by Wick contraction, as Ω₂ was, with its cost, so the closure Ω₀ + θ²Ω₂ + θ⁴Ω₄ is exact to fourth order.
+8. **A uniform remainder-derivative bound for a closure-centred tube.**
+   - Centre the validated tube through depth on the closed-form closure map, whose Jacobian (measured 1.2–1.3) and Hessian (≈ 0.05) are exact and cheap. The exact head map then enters only through its defect from the closure.
+   - Prove a bound on that defect and on its first derivative, uniform on a ball of radius r around the closure trajectory, so the tube is rigorous without certified derivatives of the exact map.
+   - The tube needs a separate defect for the adjoint: state it.
+   - On a depth-4 toy (T = 8) this tube, with estimated constants, bounded the final deviation by 1.73e-3 against an actual 8.8e-4, and certified a toy readout κ to a relative half-width of 2·10⁻³.
+9. **The engine rule.** Given 1–8, state what can now be certified (forward Ω, the adjoint Ψ, κ intervals), for which T and depth, at what cost, and what still needs the unbiased multilevel Monte Carlo estimator.
