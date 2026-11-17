@@ -91,6 +91,12 @@ def _within(value, mean, se, rate):
     return abs(value - mean) <= rate * abs(mean) + SDS * se
 
 
+def _ratio_within(value, mean, se, rate):
+    """``value`` against the ratio of two Monte Carlo means, its standard error by the delta method."""
+    ratio = mean[0] / mean[1]
+    return _within(value, ratio, ratio * math.hypot(se[0] / mean[0], se[1] / mean[1]), rate)
+
+
 def _spectral_rate(law):
     return 1.0 / min(law.rows, law.cols, law.uses)
 
@@ -153,8 +159,8 @@ def test_mean_field_steps_match_their_executed_monte_carlo(shape):
     for moment in ("rows", "columns", "factored"):
         transform = Elementwise(power=2 if moment == "factored" else 1, moment=moment)
         ratio = transform.action_ratio(law, BETAS)
-        mean, _ = _monte_carlo(law, _action(transform), 30)
-        assert abs(ratio / (mean[0] / mean[1]) - 1) <= rate + 0.02, (moment, ratio, mean[0] / mean[1])
+        mean, se = _monte_carlo(law, _action(transform), 30)
+        assert _ratio_within(ratio, mean, se, rate), (moment, ratio, mean[0] / mean[1])
 
 
 @pytest.mark.parametrize("shape", FLAT, ids=str)
@@ -177,20 +183,21 @@ def test_post_moment_steps_on_haar_frames_match_their_executed_monte_carlo(shape
     predicted = entry.gain * math.sqrt(0.05) / law.grad_l1()
     assert _within(predicted, mean[0], se[0], rate), (predicted, mean[0], se[0])
     rows = PostSecondMoment(Orthogonal(), "rows", beta=0.95)
-    mean, _ = _monte_carlo(law, _action(rows), 30)
-    assert abs(rows.action_ratio(law, BETAS) / (mean[0] / mean[1]) - 1) <= rate + 0.02
+    mean, se = _monte_carlo(law, _action(rows), 30)
+    assert _ratio_within(rows.action_ratio(law, BETAS), mean, se, rate)
 
 
 @pytest.mark.parametrize("energies", [(1.0,) * 32 + (0.0,) * 8, (4.0, 3.0, 2.0, 1.0, 1.0, 1.0, 0.5, 0.0)],
                          ids=["uniform", "skewed"])
 def test_lookup_steps_match_their_executed_monte_carlo(energies):
     """A lookup's independent Gaussian columns with their energies (inactive ones zero): Muon on the spectral equivalent,
-    row and column blocks exactly, the factored step in the mean field."""
+    row and column blocks exactly, the factored step and Sinkhorn in the mean field."""
     law = _lookup(24, energies)
     active = sum(e > 0 for e in energies)
     for transform, rate in ((Orthogonal(), 1.0 / min(24, active)), (Elementwise(moment="rows"), 0.0),
                             (Elementwise(moment="columns"), 0.0),
-                            (Elementwise(power=2, moment="factored"), 1.0 / 24 + 1.0 / active)):
+                            (Elementwise(power=2, moment="factored"), 1.0 / 24 + 1.0 / active),
+                            (Balanced(), 1.0 / 24 + 1.0 / active)):
         step = transform.first_step(law, BETAS)
         mean, se = _monte_carlo(law, _executed(transform), 60)
         assert _within(step.gain, mean[0], se[0], rate), (transform.name, step.gain, mean[0], se[0])
@@ -235,8 +242,8 @@ def test_the_stein_ratio_is_its_means_equivalent_and_a_lower_bound(shape):
 
 def test_negative_controls_fire():
     """Each comparison can fail: the spectral equivalent of half the uses, an exact column step of a flat profile against
-    a probe's draws, and the factored mean field of many uses (rows' use norms read as constant, the i.i.d. limit)
-    against four uses' draws all leave their tolerances."""
+    a probe's draws, the factored mean field of many uses (rows' use norms read as constant, the i.i.d. limit) against
+    four uses' draws, and Sinkhorn's likewise, all leave their tolerances."""
     law = _law(**SHAPES["uses ~ cols"])
     half = _law(**dict(SHAPES["uses ~ cols"], uses=32))
     mean, se = _monte_carlo(law, _executed(Orthogonal()), 30)
@@ -251,6 +258,9 @@ def test_negative_controls_fire():
     few, many = _law(**SHAPES["few uses"]), _law(**dict(SHAPES["few uses"], uses=1024))
     mean, se = _monte_carlo(few, _executed(factored), 30)
     iid = factored.first_step(many, BETAS).gain * math.sqrt(few.grad_f2() / many.grad_f2())
+    assert not _within(iid, mean[0], se[0], _field_rate(few))
+    mean, se = _monte_carlo(few, _executed(Balanced()), 30)
+    iid = Balanced().first_step(many, BETAS).gain * math.sqrt(few.grad_f2() / many.grad_f2())
     assert not _within(iid, mean[0], se[0], _field_rate(few))
 
 

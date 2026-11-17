@@ -666,8 +666,9 @@ STEIN_MEAN = Stated(
     "stein ratio at its mean",
     "the coherence ratio of a spectral step's uses is read at the deterministic equivalent of the mean of S_D = X^T D X "
     "(`equivalents.divergence`, `stein_shared`), dropping S_D's fluctuation about it: a lower bound on the ratio of "
-    "expectations (E tr((S_D M)^2) >= tr((E S_D M)^2)), measured 4-10% short at K / cols <= 1/4 and 29% at K = cols "
-    "(tests/test_equivalents.py); the fluctuation term is not derived.")
+    "expectations (E tr((S_D M)^2) >= tr((E S_D M)^2)) up to the equivalent's own error, measured 4-10% short at K / "
+    "cols <= 1/4 and 29% at K = cols; the fluctuation term is not derived; a ratio below 1 (S_D M not positive) is "
+    "read as 1.")
 
 
 def _state(law: GradientLaw, stated: Stated) -> None:
@@ -712,6 +713,7 @@ def gradient_spectrum(law: GradientLaw) -> SingularLaw:
     (`equivalents.singular_law` of `separable`), a quadrature whose weights sum to its rank; exact for rank one or none
     (one normalised singular value 1), else stated (`SPECTRAL_EQUIVALENT`). A spectral transform's first step is a
     function of it."""
+    _no_mean(law, "a spectral step")
     spectrum = singular_law(separable(law)[0])
     if spectrum.weights.sum() > 1:
         _state(law, SPECTRAL_EQUIVALENT)
@@ -815,9 +817,12 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     return StepResponse(k * x_l1 * math.sqrt(m) * gamma_root(m, d.rms, d.kurt), math.sqrt(m * law.active_cols()))
 
 
-def block_step(law: GradientLaw, rows: bool) -> StepResponse:
-    """Row (``rows``) or column blocks' step on several uses, each block to unit RMS: exact over the Gaussian law
-    (`equivalents.row_normalised`, the column step on the transposed law)."""
+def block_step(law: GradientLaw, moment: str) -> StepResponse:
+    """Row or column blocks' step (``moment``) on several uses, each block to unit RMS: exact over the Gaussian law
+    (`equivalents.row_normalised`, the column step on the transposed law); an unresolved block is refused."""
+    if moment not in ("rows", "columns"):
+        raise DerivationError(f"a block step of second moment {moment!r}: resolve it to rows or columns first")
+    rows = moment == "rows"
     _no_mean(law, "a block step")
     sep = separable(law)[0]
     gain, size = row_normalised(sep if rows else sep.transposed())
@@ -853,6 +858,8 @@ ACTIONS = {"rows": ((0, 1), (2, 0)), "columns": ((1, 0), (1, 1)), "factored": ((
 def normalised_action_ratio(law: GradientLaw, kind: str) -> float:
     """`Transform.action_ratio` of a row, column or factored normalisation on several uses (`ACTIONS`;
     `NORMALISED_MEAN_FIELD`); a lookup's is 1."""
+    if kind not in ACTIONS:
+        raise DerivationError(f"action ratio of second moment {kind!r}: resolve it to rows or columns first")
     if law.x is None:
         return 1.0
     _no_mean(law, "an action ratio")

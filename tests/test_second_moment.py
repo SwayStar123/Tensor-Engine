@@ -295,7 +295,7 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
             transform = variants[step.transform]
             clip = transform.d if isinstance(transform, Clipped) else math.inf      # Adafactor clips at RMS d
             inner = (factored_step(step.law) if clip < math.inf
-                     else block_step(step.law, rows=transform.moment.value == "rows"))
+                     else block_step(step.law, transform.moment.value))
             factor = min(1.0, clip / (inner.fro / math.sqrt(step.law.numel)))
             assert (step.response.gain, step.response.fro) == pytest.approx((factor * inner.gain, factor * inner.fro),
                                                                             rel=1e-12)

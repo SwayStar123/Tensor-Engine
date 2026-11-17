@@ -1779,12 +1779,15 @@ def test_a_post_moment_first_step_on_one_use_is_its_closed_form(block):
 @pytest.mark.parametrize("block", ["entry", "rows", "columns"])
 def test_a_population_mean_on_a_matrix_is_refused(block):
     """A population mean makes the one-use gradient G = k delta x^T + mean part of rank above one, so no one-use closed
-    form applies, and no equivalent is derived for a matrix's mean part (the engine forms one only for vectors)."""
+    form applies, and no equivalent is derived for a matrix's mean part (the engine forms one only for vectors): a
+    post-step moment and Muon's spectrum refuse it."""
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.update_norms import PostSecondMoment
     law = dataclasses.replace(_law(1, rows=16, cols=24), mean=0.05, mean_sd=0.02)
     with pytest.raises(DerivationError, match="population mean"):
         PostSecondMoment(Orthogonal(), block, beta=0.95).first_step(law, DEFAULT_BETAS)
+    with pytest.raises(DerivationError, match="population mean"):
+        Orthogonal().first_step(law, DEFAULT_BETAS)
 
 
 def test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement():

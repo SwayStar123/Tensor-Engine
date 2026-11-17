@@ -1505,7 +1505,7 @@ class Elementwise(Transform):
         if not self.moment.sign_first_step(law):
             if self.moment is SecondMoment.FACTORED:
                 return factored_step(law)
-            return block_step(law, rows=self.moment is SecondMoment.ROWS)
+            return block_step(law, self.moment.value)
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
     def action_ratio(self, law, betas):

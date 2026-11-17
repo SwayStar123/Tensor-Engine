@@ -191,7 +191,8 @@ class SingularLaw:
     @property
     def values(self) -> np.ndarray:
         """The normalised singular values t = s / ||G||_F, at most 1 as for every matrix (the equivalent's mass above 1, at
-        small shapes, is its normalisation by the expected norm instead of the realised one: a finite-size error)."""
+        small shapes, is its normalisation by the expected norm instead of the realised one: a finite-size error, refused
+        by `singular_law` beyond 1 / min(rows, cols, K) of the first moment)."""
         return np.minimum(np.sqrt(self.nodes), 1.0)
 
     def above(self, threshold: float) -> float:
@@ -242,7 +243,13 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
                               f"moment {moment:.6g} against 1")
     scale = rank / mass
     first = float(w @ x) * scale
-    return SingularLaw(x / first, w * scale, dx * scale, error, law)
+    out = SingularLaw(x / first, w * scale, dx * scale, error, law)
+    excess = 1.0 - float(out.weights @ out.values ** 2)
+    sizes = [law.rows.size, law.cols.size] + ([] if law.uses is None else [law.uses.size])
+    if excess > 1.0 / min(sizes):
+        raise DerivationError(f"singular-value equivalent: {excess:.3g} of E ||G||_F^2 lies above the normalised "
+                              "singular value 1, beyond its stated finite-size error")
+    return out
 
 
 def _edge(law: Separable, outside: float, inside: float) -> float:
@@ -307,6 +314,11 @@ def _solve_chunk(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray,
             delta, delta2 = delta - step1, delta2 - step2
             if np.all(np.abs(step1) <= tolerance * np.abs(delta)) and np.all(np.abs(step2) <= tolerance * np.abs(delta2)):
                 break
+        else:
+            if level == _LEVELS[-1] and not np.all(np.abs(step1) <= 1e-9 * np.abs(delta)):
+                raise DerivationError("singular-value equivalent: the fixed point did not converge")
+    if np.any(delta.imag < -1e-12 * np.abs(delta)):
+        raise DerivationError("singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)")
     return _kappa(c, s, delta, delta2)[0], delta, delta2
 
 
@@ -444,6 +456,8 @@ def balanced(law: Separable, iterations: int) -> tuple[float, float]:
     gain = sqrt(n / n+) Sum sqrt(r) Sum sqrt(c) Sum_k sigma_k E[a_k^2 / sqrt(Q_row)] E[b_k^2 / sqrt(Q_col)]; every nonzero row
     has norm sqrt(n). A lookup's column latents are unit vectors (`_lookup_uses`): v_k^2 = 1 / (sigma_k mu_k) and its
     column profile is sigma's. One normalisation is `row_normalised`."""
+    if iterations % 2 == 0:
+        raise DerivationError(f"Sinkhorn of {iterations} normalisations: rows first and last needs an odd count")
     if iterations == 1:
         return row_normalised(law)
     m, n = law.rows.positive, law.cols.positive
@@ -456,7 +470,8 @@ def balanced(law: Separable, iterations: int) -> tuple[float, float]:
         nu = 1.0 / (s.values * mu) if lookup else tilted(Profile(s.values * mu, s.counts), 1.0)[1]
     rows = tilted(Profile(s.values * nu, s.counts), 0.5)[1]
     cols = np.sqrt(nu) if lookup else tilted(Profile(s.values * mu, s.counts), 0.5)[1]
-    scale = math.sqrt(law.cols.size / n) * root_sum(law.rows) * (1.0 if lookup else root_sum(law.cols))
+    # a lookup's row energy is its exact sum, the dense one's n+ times its law-of-large-numbers mean
+    scale = root_sum(law.rows) * (math.sqrt(law.cols.size) if lookup else math.sqrt(law.cols.size / n) * root_sum(law.cols))
     return scale * float(s.counts @ (s.values * rows * cols)), size
 
 
@@ -540,12 +555,11 @@ def _frame_moment(weights: np.ndarray, num: np.ndarray, den: np.ndarray) -> floa
 
 def frame_rows(spectrum: SingularLaw, f, rows: Profile, cols: float) -> float:
     """Sum_i <G_i, Q_i> sqrt(n) / ||Q_i|| per unit ||G||_F for a spectral step Q = U f(t) V^T (t = s / ||G||_F), the rows of
-    U uniformly rotated in R^m and scaled by sqrt(r_i / mean r) (`HAAR_FRAMES`): a row's ratio is degree 0 in it, so its
-    mean over the sphere is E_g[Sum t f(t) g^2 / sqrt(Sum f(t)^2 g^2)] / E||g||_m."""
+    U uniformly rotated in R^m and scaled by sqrt(r_i / mean r) (`HAAR_FRAMES`): a row's ratio is degree 1 in it and a
+    Gaussian's norm is independent of its direction, so its mean over the sphere is E_g[Sum t f(t) g^2 / sqrt(Sum f(t)^2 g^2)] / E||g||_m."""
     t = spectrum.values
     p = f(t)
-    from .step_constants import chi_mean
-    ratio = _frame_moment(spectrum.weights, t * p, p * p) / chi_mean(rows.size)
+    ratio = _frame_moment(spectrum.weights, t * p, p * p) / gaussian_root(Profile(np.ones(1), np.full(1, rows.size)))
     return math.sqrt(cols) * root_sum(rows) / math.sqrt(rows.total / rows.size) * ratio
 
 

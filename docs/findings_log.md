@@ -12,7 +12,7 @@ shared spike, probe spectra, lookups). Muon, polar, NorMuon's rows and the entry
 within 3.5% (mean field, 1 / rows + 1 / cols). The Stein ratio's mean term matches, but S_D's fluctuation is not small:
 the mean alone is 4-10% short at K / cols <= 1/4 and 29% at K = cols; Wick over the singular directions overshoots
 2.3x (they span Y's columns and are not independent), a linear response in the Wishart fluctuations lands -19% to +5%:
-neither is a bound, so the mean (a proved lower bound) ships, `STEIN_MEAN`. Adafactor's 10-row readout reads 18% high
+neither is a bound, so the mean (a lower bound by Jensen, up to the equivalent's own error) ships, `STEIN_MEAN`. Adafactor's 10-row readout reads 18% high
 against the executed MLP (mean field +2% against its Gaussian law): the softmax residuals' tails, pinned with W_h1.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there

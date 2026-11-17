@@ -11,8 +11,8 @@ Unknown: LLN contractions without a covariance certificate introduce Unknown, pr
 Numeric error bounds, including unconditional activation Lipschitz multipliers, are not certified
 ([log](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)).
 
-Several-use first steps read deterministic equivalents of the Gaussian law, within 1-3% of Monte Carlo; the Stein
-ratio's mean alone is 4-29% short of its ratio of expectations (fluctuation term underived)
+Several-use first steps read deterministic equivalents of the Gaussian law, within 1.5% of Monte Carlo (action ratios
+3.5%); the Stein ratio's mean alone is 4-29% short of its ratio of expectations (fluctuation term underived)
 ([log](findings_log.md#2026-11-17--first-steps-by-deterministic-equivalents-within-1-3-of-monte-carlo-the-stein-ratios-mean-is-short)).
 
 Two particle counts cannot bound the particle-noise diagnostic's remainder or establish its seed law. Its flags
