@@ -35,8 +35,8 @@ NODES = 6               # Gauss-Legendre nodes per panel
 LAPLACE_ERROR = 1e-8    # the trapezoid error of int t^(p-1) e^(-t D) dt in log t each step is chosen for (`step`)
 SELECTED, ALL = "selected", "all"
 REFINE, GRID_TOLERANCE, REFINEMENTS = 0.7, 1e-5, 4     # the ranking grid's refinement factor, agreement and attempts
-RHO_REACH = 0.9         # the largest |rho| two positions are integrated at: the kernel's width sqrt(1 - rho^2) sets the
-                        # grid, whose cost grows as its inverse to the fourth
+RHO_REACH = 0.9         # the largest |rho| two positions are integrated at (within `PAIR_BUDGET`, which may refuse
+                        # sooner): the kernel's width sqrt(1 - rho^2) sets the grid
 ROOT_DEGREE = 16
 # Chebyshev interpolation of f(x) = sqrt(1 + x) on [0, 1]: f is analytic inside the Bernstein ellipse of rho = 5 (its
 # branch point x = -1 lies at rho = 3 + 2 sqrt 2) with |f| <= sqrt(3.6) there, so the error is at most
@@ -425,8 +425,8 @@ class Moments:
         delta, own_sel = route.delta, Mark(status=True)
         terms = expand([sums[0] * own_sel] + sums[1:])
         weights = {stride: (np.exp(2 * s) * (s[1] - s[0]) * stride,
-                            [np.exp((2 * j - 1) * r) * (r[1] - r[0]) * stride / math.exp(gammaln(2 * j - 1))
-                             for j in range(ROOT_DEGREE + 1)]) for stride in (1, 2)}
+                            [None] + [np.exp((2 * j - 1) * r) * (r[1] - r[0]) * stride / math.exp(gammaln(2 * j - 1))
+                                      for j in range(1, ROOT_DEGREE + 1)]) for stride in (1, 2)}
         rules = {1: 0.0, 2: 0.0}
         block = max(2, 2 * int(GAP_ROOT_BUDGET // (2 * series.size * len(r) * len(route.z))))
         for start in range(0, len(s), block):           # even starts: the stride-2 rule reads even nodes
@@ -526,7 +526,7 @@ class _PairGrid:
 
 
 GAP_ROOT_BUDGET = 3e7   # the entries of `gap_root`'s series by Laplace nodes by ranking nodes held at once
-PAIR_BUDGET = 5e7       # the entries `pair_ratio`'s (Ta, E, Tb, E') arrays are sized to (a 2 GB peak, measured)
+PAIR_BUDGET = 5e7       # the entries `pair_ratio`'s (Ta, E, Tb, E') arrays are sized to (a 2.5 GB peak, measured)
 
 
 def pair_ratio(route: Route, terms: Counter, q: tuple[int, int], rho: float, d: Callable | None) -> float:

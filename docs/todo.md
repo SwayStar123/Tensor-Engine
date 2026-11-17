@@ -37,8 +37,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Route: a rank-reading or drawn step (Muon: its Gaussian draw misses the members' masks), a ranking tensor that
     is not a random map's own rows, maps other than entrywise ones then at most one softmax, normalised top-k over
     scores taking negative values or with an infinite inverse selected-sum moment, E|y| over signed scores at k >= 2,
-    ranking correlations beyond +-0.9 (refused); Gaussian experts (stated); a selection bias read at zero (stated);
-    the routed gains' excess at low exposure (+21% / +25% at k / N = 1 / 32, +40% / +45% at 256 positions; findings
+    ranking correlations beyond +-0.9 or the pair integrals' memory budget (refused); Gaussian experts (stated); a
+    selection bias read at zero (stated); the routed gains' excess at low exposure (+21% / +25% at k / N = 1 / 32, +40% / +45% at 256 positions; findings
     2026-11-12); grouped weights' rms over-read (1.17-1.33).
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
