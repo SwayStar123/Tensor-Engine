@@ -67,7 +67,7 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      STEP_NORM_MEAN)
 from .equivalents import (HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT, Profile, Separable, SingularLaw,
                           UseBasis, balanced, divergence, divergence_traces, factored, frame_action, frame_rows,
-                          frame_signs, inverse_power_limit, inverse_square_correction, moment_exponent,
+                          frame_signs, inverse_moment, inverse_moment_factor, inverse_power_limit, moment_exponent,
                           normalised_action, root_sum, row_normalised, singular_law, zeroed_rows)
 from .errors import DerivationError
 
@@ -677,16 +677,18 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 STEIN_BRACKET = Stated(
     "stein ratio bracket",
     "the coherence ratio of a spectral step's uses targets the ratio of expectations K E tr(H^2) / (E tr H)^2, H = "
-    "M^1/2 X^T D X M^1/2, where it is finite (refused where it is not, `stein_refusal`), and is reported as a bracket "
-    "(`stein_shared`): below, the mean-only K tr((E H)^2) / (tr E H)^2 on the deterministic equivalent of E X^T D X (a "
-    "lower bound by Jensen for a symmetric D, a spectral map's; measured 10% short at K / cols = 1/4, 31-36% at K ~ "
-    "cols, 40-60% above), widened by ((1 - e) / (1 + e))^2 for the equivalent's stated rate e on E H, and at least 1; "
-    "above, the independent-input Wick value with X independent of D (P121 (45); a heuristic, not a bound: 1.2-4.4x "
-    "above the target, 5-35% below it at 2-4 rows), at most its positive-semidefinite cap. The fluctuation E tr((H - "
-    "E H)^2) between them is not derived: it splits between the inputs' and the signals' parts (V_X / V 0.32-0.80, "
-    "P123 referee), so no one-resolvent correction closes it, and P123's proved pieces are vacuous here. rms reads the "
-    "lower side; greedy the side giving the smaller lr; cross-parameter overlaps read the mean templates (no bound "
-    "direction).")
+    "M^1/2 X^T D X M^1/2, where it is finite (refused where it is not, `stein_refusal`), for a flat row profile, where "
+    "the divergence D integrated equals D_R = E[F^T G | X] A^+, the one whose trace against Gamma is the gain (P124 (3); "
+    "refused for a non-flat one), and is reported as a bracket (`stein_shared`): below, the mean-only K tr((E H)^2) / "
+    "(tr E H)^2 on the deterministic equivalent of E X^T D X (a lower bound by Jensen for a symmetric D, a spectral "
+    "map's; measured 10% short at K / cols = 1/4, 31-36% at K ~ cols, 40-60% above), widened by ((1 - e) / (1 + e))^2 "
+    "for the equivalent's stated rate e on E H, and at least 1; above, the independent-input Wick value with X "
+    "independent of D (P121 (45); a heuristic, not a bound: 1.2-4.4x above the target, 5-35% below it at 2-4 rows), at "
+    "most its positive-semidefinite cap. The fluctuation E tr((H - E H)^2) between them is not derived: it splits "
+    "between the inputs' and the signals' parts (V_X / V 0.32-0.80), and neither P123's nor P124's proved pieces close "
+    "it (the V_Delta bound 1.2-36x loose here, the two-sided one vacuous, the polynomial route needing degree >= 450). "
+    "rms reads the lower side; greedy the side giving the smaller lr; cross-parameter overlaps read the mean templates "
+    "(no bound direction).")
 
 
 def _state(law: GradientLaw, stated: Stated) -> None:
@@ -741,11 +743,10 @@ def gradient_spectrum(law: GradientLaw) -> SingularLaw:
 # the Stein ratio of expectations' finiteness (P123 (2.6)-(2.7), its referee's power-map rule), each a named rule: a map
 # with r D bounded (Newton-Schulz) needs rank R x rank(Gamma^1/2 S^1/2) above STEIN_BOUNDED_RANK; s -> s^p needs 2 (1 - p)
 # below P121 (22)'s exponent nu (its (m - r) s^(p - 1) terms; derived and measured for p <= 0, extended to p < 1 by the
-# same divergence of s^(p - 1)), except at equal active row and column ranks at most K ("square") for p <= 0, where the
-# polar factor's jump across det G = 0 adds 2 v v^T delta(s_min) (P123 section 4.1: refused) and a negative power is
-# refused by SQUARE_NEGATIVE_POWERS_REFUSED (P124 says the jump is the polar factor's only; its referee pending)
+# same divergence of s^(p - 1)). A conditionally square law (active rows = min(cols, uses)) has nu = 1; its stated reason
+# is the polar factor's jump 2 v v^T delta(s_min) at p = 0, the a.e. divergence's non-integrable p s_min^(p - 1) at p < 0
+# (P124 (30)-(31))
 STEIN_BOUNDED_RANK = 2
-SQUARE_NEGATIVE_POWERS_REFUSED = True
 
 
 def stein_refusal(sep: Separable, power: float | None) -> str:
@@ -756,20 +757,29 @@ def stein_refusal(sep: Separable, power: float | None) -> str:
             return (f"Stein ratio: rank R x rank(Gamma^1/2 S^1/2) = {rows * uses:g} <= {STEIN_BOUNDED_RANK}, where its "
                     "ratio of expectations is infinite (P123 (2.6)-(2.7))")
         return ""
-    square = power <= 0 and rows == cols <= uses
-    if square and power == 0:
-        return ("Stein ratio: the polar factor at equal active row and column ranks at most K: its divergence carries "
-                "the jump term 2 v v^T delta(s_min) (P123 section 4.1), the ratio of expectations infinite")
-    if square:
-        return (f"Stein ratio: s -> s^{power:g} at equal active row and column ranks at most K: refused "
-                "(`SQUARE_NEGATIVE_POWERS_REFUSED`, pending P124's referee)") if SQUARE_NEGATIVE_POWERS_REFUSED else ""
-    if power < 1:
-        dims = sorted([rows, cols, uses])
-        nu = moment_exponent(dims[0], dims[1:])
-        if 2 * (1 - power) >= nu:
-            return (f"Stein ratio: s -> s^{power:g} with 2 (1 - p) = {2 * (1 - power):g} >= nu = {nu:g}, where its ratio "
-                    "of expectations is infinite")
-    return ""
+    if power >= 1:
+        return ""
+    dims = sorted([rows, cols, uses])
+    nu = moment_exponent(dims[0], dims[1:])
+    if 2 * (1 - power) < nu:
+        return ""
+    reason = ""
+    if rows == min(cols, uses):
+        reason = (" (conditionally square: the polar factor's jump 2 v v^T delta(s_min))" if power == 0 else
+                  " (conditionally square: the a.e. divergence's p s_min^(p - 1) is not integrable, the Stein mean its "
+                  "finite part)" if power < 0 else "")
+    return (f"Stein ratio: s -> s^{power:g} with 2 (1 - p) = {2 * (1 - power):g} >= nu = {nu:g}, where its ratio of "
+            f"expectations is infinite{reason}")
+
+
+def _within_range(m: Block, gamma: Block) -> bool:
+    """Whether M is zero on Gamma's null space (M <= c Gamma), on each of the block form's two parts."""
+    for mp, gp in ((m.e, gamma.e), (m.e + m.batch * m.f, gamma.e + gamma.batch * gamma.f)):
+        w, v = np.linalg.eigh((gp + gp.T) / 2)
+        null = v[:, w <= 1e-9 * max(w.max(), 0.0)]
+        if null.size and np.abs(null.T @ ((mp + mp.T) / 2) @ null).max() > 1e-9 * max(np.abs(mp).max(), 1e-300):
+            return False
+    return True
 
 
 def stein_shared(law: GradientLaw, spectrum: SingularLaw, f: Callable, df: Callable, divided: Callable,
@@ -793,8 +803,17 @@ def stein_shared(law: GradientLaw, spectrum: SingularLaw, f: Callable, df: Calla
     refused = stein_refusal(sep, power)
     if refused:
         return dict(refused=refused)
-    sd = Block(*basis.weighted(divergence(spectrum, f, df, divided, normalised)), coh.batch)
+    if sep.rows.values[sep.rows.values > 0].size > 1:
+        # the coherent change pairs with the signals through D_R = E[F^T G | X] A^+ (P124 (3)), whose trace against Gamma
+        # is the gain; the unweighted D integrated here equals it for a flat row profile only (-12% to -14% at a
+        # half-trace row spike)
+        return dict(refused="Stein ratio: a non-flat row profile, where the coherent change reads D_R = E[F^T G | X] "
+                            "A^+ (P124 (3)), not the unweighted divergence: not derived")
     gram = Block.of(law.delta.gram if law.delta.gram is not None else coh.signals, coh.batch)
+    if not _within_range(gram, Block.of(coh.signals, coh.batch)):
+        return dict(refused="Stein ratio: the Jacobian Gram M weights uses outside the signals' range (range(X M^1/2) "
+                            "not in range(X Gamma X^T)), where the reachable divergence does not hold (P124 (4)-(7))")
+    sd = Block(*basis.weighted(divergence(spectrum, f, df, divided, normalised)), coh.batch)
     sm = sd @ gram
     tr = sm.trace()
     trace_dc, trace_d2c2 = divergence_traces(spectrum, f, df, divided, normalised)
@@ -849,8 +868,8 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     """The first step of a transform that maps each singular value s_j of the gradient to s_j^power (the same singular
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the nonzero singular values of
     `gradient_spectrum`; the singular directions the gradient does not have stay zero. A negative power at or beyond
-    `equivalents.inverse_power_limit` (its named thresholds) is refused; at p = -1 the size reads the exact flat-law
-    factor of `equivalents.inverse_square_correction`."""
+    `equivalents.inverse_power_limit` (its named thresholds) is refused; at p = -1, -2 the size is the exact finite-size
+    moment (`equivalents.inverse_moment`), or the free value times the flat law's factor (`inverse_moment_factor`)."""
     sep = separable(law)[0]
     if power < 0:
         limit = inverse_power_limit(sep)
@@ -868,10 +887,13 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
         return np.where(same, (power + 1) * a ** (power - 1) / 2, (b ** (power + 1) - a ** (power + 1)) / safe)
     stein = stein_shared(law, spectrum, lambda x: x ** power, lambda x: power * x ** (power - 1), divided, False,
                          power)
-    size_sq = float(spectrum.weights @ t ** (2 * power)) * (inverse_square_correction(sep) if math.isclose(power, -1.0)
-                                                           else 1.0)
-    return StepResponse(frob ** (1 + power) * float(spectrum.weights @ t ** (1 + power)), frob ** power * math.sqrt(size_sq),
-                        **stein)
+    size = frob ** power * math.sqrt(float(spectrum.weights @ t ** (2 * power)))
+    k = round(-power)
+    if power < 0 and math.isclose(power, -k):
+        exact = inverse_moment(sep, k)
+        size = (_scale(law, sep) ** power * math.sqrt(exact) if exact is not None
+                else size * math.sqrt(inverse_moment_factor(sep, k)))
+    return StepResponse(frob ** (1 + power) * float(spectrum.weights @ t ** (1 + power)), size, **stein)
 
 
 SIGN_FIXED_RANK = Stated(

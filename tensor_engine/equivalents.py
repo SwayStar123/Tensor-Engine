@@ -48,9 +48,10 @@ SPECTRAL_EQUIVALENT = Stated(
     "(K_eff = (tr Sigma)^2 / tr Sigma^2: a component all uses share, K_eff -> 1, carries the chi-square fluctuation "
     "of its weight; +5% at 32 x 32 with one shared component; up to 1.2x the rate where the inputs sit at the "
     "positive-semidefinite edge, 192 x 192); a negative power's size is under-stated, one-sided, by O(1 / (e - r)) (-9% to -15% "
-    "where admitted: 32^3 at s^-0.2, 8 x 9 x 100 at s^-0.4; at s^-1 the exact flat-law factor of P123 (5.9)-(5.10) "
-    "is applied, `inverse_square_correction`, the leading term for other profiles: 1% short on a two-level row profile), "
-    "and refused beyond `inverse_power_limit`; the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
+    "where admitted: 32^3 at s^-0.2, 8 x 9 x 100 at s^-0.4); at s^-1 and s^-2 the size is the exact finite-size "
+    "moment for flat rows and columns (P124 (68), (70); `inverse_moment`) and otherwise the free value times the flat "
+    "law's factor (P124 (69), (73); `inverse_moment_factor`, 1% short on a two-level row profile); refused beyond "
+    "`inverse_power_limit`; the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
     "error is certified against the exact mass and first moment; a shared component is read as its equivalent's bump, "
     "whose mass above the normalised singular value 1 (its normalisation by the expected norm instead of the "
     "realised one) is read at 1, refused beyond the rate.")
@@ -287,8 +288,8 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
     return out
 
 
-# The negative-power thresholds, each one named quantity (P121 (22) and its hard-edge densities; contested by P123,
-# whose referee is pending): Sum s^-a is read only for a below MOMENT_EXPONENT(d, e, f) / INVERSE_MOMENT_ORDER and below
+# The negative-power thresholds, each one named quantity (P121 (22), confirmed by P123 (5.1), and the hard-edge densities):
+# Sum s^-a is read only for a below moment_exponent(d, e, f) / INVERSE_MOMENT_ORDER and below
 # HARD_EDGE_EXPONENT[number of other dimensions equal to the smallest]
 INVERSE_MOMENT_ORDER = 2        # the moment of Sum s^-a required finite: its variance, so that the mean the equivalent
                                 # reads is a typical value (a choice, not a finiteness condition)
@@ -300,11 +301,56 @@ def moment_exponent(d: float, others) -> float:
     return min(e - d + 1 for e in others)
 
 
-def inverse_square_correction(law: Separable) -> float:
-    """E Sum s^-2 over its free equivalent for flat profiles, exactly: Prod over the other active dimensions e of
-    1 / (1 - 1 / (e - r)), r the smallest (P123 (5.9)-(5.10); the leading correction for other profiles)."""
+def _wishart_pair(law: Separable):
+    """(d, g_e, g_f, t_1, t_2) of P124 (67): G's positive spectrum as W_e^1/2 D0^1/2 W_f D0^1/2 W_e^1/2 with D0 the use
+    profile, for flat active rows and columns (their values folded into D0), where the uses are the bottleneck (d = use
+    rank <= min(rows, cols)) or flat (d the smallest dimension); t_k = Sum_classes D0^-k / d. None otherwise."""
+    if law.uses is None:
+        return None
+    r, c, s = (p.values[p.values > 0] for p in (law.rows, law.cols, law.uses))
+    if r.size != 1 or c.size != 1:
+        return None
+    m, n = law.rows.positive, law.cols.positive
+    keep = law.uses.values > 0
+    sigma, counts = s * r[0] * c[0], law.uses.counts[keep]
+    uses = float(counts.sum())
+    if uses <= min(m, n):
+        d, e, f = uses, m, n
+        t1, t2 = float(counts @ sigma ** -1.0) / d, float(counts @ sigma ** -2.0) / d
+    elif sigma.size == 1:
+        d, e, f = sorted([m, n, uses])
+        t1, t2 = float(sigma[0]) ** -1, float(sigma[0]) ** -2
+    else:
+        return None
+    return d, e - d, f - d, t1, t2
+
+
+def inverse_moment(law: Separable, k: int) -> float | None:
+    """E Sum s^-2k over G's positive singular values (its unit scale), exactly at finite size for k = 1, 2 where
+    `_wishart_pair` holds: d t_1 / ((g_e - 1)(g_f - 1)) and d b(g_e) b(g_f) ([(g_e - 1)(g_f - 1) + 2] t_2 + (g_e + g_f -
+    3) d t_1^2), b(g) = 1 / (g (g - 1)(g - 3)) (P124 (68), (70)); None elsewhere."""
+    pair = _wishart_pair(law) if k in (1, 2) else None
+    if pair is None:
+        return None
+    d, ge, gf, t1, t2 = pair
+    if k == 1:
+        return d * t1 / ((ge - 1) * (gf - 1))
+    b = lambda g: 1 / (g * (g - 1) * (g - 3))
+    return d * b(ge) * b(gf) * (((ge - 1) * (gf - 1) + 2) * t2 + (ge + gf - 3) * d * t1 ** 2)
+
+
+def inverse_moment_factor(law: Separable, k: int) -> float:
+    """The exact-over-free ratio of E Sum s^-2k for flat profiles, read as an approximation elsewhere: 1 / ((1 - 1/g_e)
+    (1 - 1/g_f)) at k = 1 and P124 (73) at k = 2 (theta = d), g the other dimensions' gaps to the smallest; 1 otherwise
+    (two dimensions, a lookup, or k > 2: the free value, its O(1 / g) bias stated)."""
     dims = sorted([law.rows.positive, law.cols.positive] + ([] if law.uses is None else [law.uses.positive]))
-    return math.prod(1 / (1 - 1 / (e - dims[0])) for e in dims[1:])
+    if len(dims) < 3 or k not in (1, 2):
+        return 1.0
+    d, ge, gf = dims[0], dims[1] - dims[0], dims[2] - dims[0]
+    if k == 1:
+        return 1 / ((1 - 1 / ge) * (1 - 1 / gf))
+    return ((1 - (ge + gf + 3 * d - 3) / (ge * gf + d * (ge + gf)))
+            / ((1 - 1 / ge) * (1 - 3 / ge) * (1 - 1 / gf) * (1 - 3 / gf)))
 
 
 def inverse_power_limit(law: Separable) -> float:
@@ -697,7 +743,8 @@ def divergence(spectrum: SingularLaw, f, df, divided, normalised: bool) -> np.nd
     the step has no component on G's right null space, so D enters as P_S D P_S. On G's row space D = c(G^T G), c(t) =
     f'(t) + Sum_{l != k} dd(t, t_l) + (m+ - rank) f(t) / t (- t^2 f'(t) for a normalised map) over the singular law; on
     S's part of the null space (non-empty only when rank = m+, so no new singular value is created and f'(0) never enters)
-    c0 = Sum f(t) / t. Weighed by `use_densities`; a use class of sigma_k = 0 is independent of G and S, so its null energy
+    c0 = Sum f(t) / t: the Stein-reachable value, P_S D P_S (the ambient one adds (m - r) f'(0), P124 (7)); it holds where
+    range(X M^1/2) lies in range(X Gamma X^T), M <= c Gamma (refused otherwise, `step_constants.stein_shared`). Weighed by `use_densities`; a use class of sigma_k = 0 is independent of G and S, so its null energy
     meets S's part of the null space in the fraction (dim S - rank) / (n+ - rank) (`_null_reach`: exact in expectation
     for a flat column profile, read so otherwise)."""
     law = spectrum.law

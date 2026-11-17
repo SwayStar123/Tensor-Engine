@@ -478,22 +478,24 @@ def test_the_stein_ratio_is_refused_where_its_ratio_of_expectations_is_infinite(
     assert (step.shared is not None and not step.refused) == finite, (step.shared, step.refused)
 
 
-@pytest.mark.parametrize("shape", [(48, 48, 24), (16, 48, 8)], ids=str)
-def test_the_inverse_square_reads_its_exact_flat_factor(shape):
-    """s -> s^-1 (full-inverse Shampoo): E Sum s^-2 is the free equivalent times 1 / ((1 - 1/g_a)(1 - 1/g_b)) exactly for
-    flat profiles (P123 (5.9)-(5.10)), +8.9% and +17% here: the executed draws' mean within three standard errors, the
-    uncorrected value outside."""
-    from tensor_engine.equivalents import inverse_square_correction
+@pytest.mark.parametrize("shape, power", [((48, 48, 24), -1.0), ((16, 48, 8), -1.0), ((48, 48, 24), -2.0),
+                                          ((48, 64, 96), -1.0)], ids=str)
+def test_integer_negative_powers_read_their_exact_finite_size_moments(shape, power):
+    """s -> s^-1, s^-2 (Shampoo's full and squared inverse): E Sum s^2p exactly at finite size for flat profiles (P124
+    (68), (70); independent and flat uses here), the executed draws' mean within three standard errors, where the free
+    value (+8.9% to +17% at s^-1) is outside."""
     law = _law(*shape)
-    step = Kronecker(0.5, 0.5).first_step(law, BETAS)
+    e = (1 - power) / 4
+    step = Kronecker(e, e).first_step(law, BETAS)
 
-    def inverse_square(g, x):
+    def moment(g, x):
         s = np.linalg.svd(g, compute_uv=False)
-        return [float(np.sum(s[s > 1e-9 * s[0]] ** -2.0))]
-    mean, se = _monte_carlo(law, inverse_square, 1500)
+        return [float(np.sum(s[s > 1e-9 * s[0]] ** (2 * power)))]
+    mean, se = _monte_carlo(law, moment, 400)
     assert _within(step.size ** 2, mean[0], se[0], 0.0), (step.size ** 2, mean[0], se[0])
-    bare = step.size ** 2 / inverse_square_correction(separable(law)[0])
-    assert not _within(bare, mean[0], se[0], 0.0)
+    spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
+    free = frob ** (2 * power) * float(spectrum.weights @ spectrum.values ** (2 * power))
+    assert not _within(free, mean[0], se[0], 0.0)
 
 
 def test_a_post_step_moments_coherence_ratio_is_refused_not_read_entrywise():
@@ -528,17 +530,25 @@ def test_mass_above_the_normalised_value_one_is_refused_beyond_the_rate(monkeypa
     equivalents._singular_law.cache_clear()
 
 
-def test_square_polar_and_square_negative_powers_are_refused_by_their_own_rules(monkeypatch):
-    """At equal active row and column ranks at most K the polar factor's Stein ratio is refused for its jump term, and a
-    negative power's by the named `SQUARE_NEGATIVE_POWERS_REFUSED` (one switch, pending P124's referee)."""
-    from tensor_engine import step_constants
-    law = _law(16, 16, 32, batch=2, rho=0.5, across=0.3)
-    assert "jump term" in Kronecker(0.25, 0.25).first_step(law, BETAS).refused
-    shampoo = Kronecker(0.3, 0.3)                       # s^-0.2
-    assert "SQUARE_NEGATIVE_POWERS_REFUSED" in shampoo.first_step(law, BETAS).refused
-    monkeypatch.setattr(step_constants, "SQUARE_NEGATIVE_POWERS_REFUSED", False)
-    assert not shampoo.first_step(law, BETAS).refused
-    assert "jump term" in Kronecker(0.25, 0.25).first_step(law, BETAS).refused
+@pytest.mark.parametrize("shape", [(16, 16, 32), (16, 32, 16)], ids=str)
+def test_conditionally_square_stein_ratios_are_refused_with_their_reasons(shape):
+    """Active rows = min(cols, uses) (G | X square): nu = 1 refuses every p <= 1/2; the stated reason is the polar
+    factor's jump term at p = 0 and the non-integrable a.e. divergence at p < 0 (P124 (30)-(31))."""
+    law = _law(*shape, batch=2, rho=0.5, across=0.3)
+    assert "jump" in Kronecker(0.25, 0.25).first_step(law, BETAS).refused
+    assert "not integrable" in Kronecker(0.3, 0.3).first_step(law, BETAS).refused         # s^-0.2
+
+
+def test_the_stein_ratio_is_refused_where_its_unweighted_divergence_is_not_the_gains():
+    """A non-flat row profile: the coherent change pairs through D_R = E[F^T G | X] A^+ (P124 (3)), not the unweighted
+    divergence integrated here, so the ratio is refused; and a Jacobian Gram weighting uses outside the signals' range
+    (M not <= c Gamma) is refused."""
+    spiked = _law(32, 32, 32, batch=2, rho=0.5, across=0.3, row_profile=np.r_[31.0, np.ones(31)])
+    assert "D_R" in Orthogonal().first_step(spiked, BETAS).refused
+    law = _law(32, 32, 32, batch=2, rho=0.5, across=0.3, signals=-1.0 / 15)       # signals sum to zero per sequence
+    gram = replace(law.delta, gram=Uses(np.eye(16), 0.0))
+    assert "range" in Orthogonal().first_step(replace(law, delta=gram), BETAS).refused
+    assert not Orthogonal().first_step(law, BETAS).refused
 
 
 def test_newton_schulz_stein_ratio_is_refused_at_rank_two():
