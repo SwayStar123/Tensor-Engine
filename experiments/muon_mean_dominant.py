@@ -34,6 +34,7 @@ from tensor_engine.response_correction import box_corners, ranges_of
 from tensor_engine.run_dominance import SpectralReadout, _slope_points, run_dominance, spectral_optimum
 from tensor_engine.sde import Exposure, TrainingScale
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
 
 MOMENTUM = 0.95                             # the MUON preset's
 BETAS = (MOMENTUM, MOMENTUM)
@@ -78,15 +79,26 @@ class SpectralQuadratic(Quadratic):
         return unit_offset(self.n, self.cols, self.kind)
 
 
+class NormalisedSteps(EngineOptimizer):
+    """The shipped direction rescaled to Frobenius norm sqrt(min(rows, cols)) per matrix: a sphere's normalised step
+    without its retraction, which no shipped path runs (`SpectralReadout.normalised`)."""
+
+    def _direction(self, group, state, g, weight):
+        u = super()._direction(group, state, g, weight)
+        return u * math.sqrt(min(u.shape)) / u.norm()
+
+
 @dataclass(frozen=True)
 class Setup:
     quad: SpectralQuadratic
     orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ
+    normalised: bool = False
 
     @property
     def readout(self) -> SpectralReadout:
         rows, cols = self.quad.shape
-        return SpectralReadout(self.orthogonaliser, rows, cols, tuple(profile(self.quad.kind, min(rows, cols))))
+        return SpectralReadout(self.orthogonaliser, rows, cols, tuple(profile(self.quad.kind, min(rows, cols))),
+                               self.normalised)
 
     def training(self, path: str) -> TrainingScale:
         return self.quad.training((BASE, *PATHS[path]), BASE)
@@ -120,7 +132,8 @@ def optimum(setup: Setup, condition: Condition, seed: int = 0, seeds: int = SEED
     centre = setup.surrogate(condition) - lr
 
     def mean_log_loss(grid, count, stream):
-        found = losses(setup.rendered, setup.quad, condition, BASE, "lr", grid, count, stream)
+        found = losses(setup.rendered, setup.quad, condition, BASE, "lr", grid, count, stream,
+                       optimizer_class=NormalisedSteps if setup.normalised else EngineOptimizer)
         return np.log(found.mean(1))
     coarse = centre + COARSE
     found = mean_log_loss(coarse, COARSE_SEEDS, 2 * seed)
@@ -157,10 +170,10 @@ def predicted(setup: Setup, points: list[Condition]) -> float:
                             [setup.surrogate(c) for c in points], 1)[0])
 
 
-SETUPS = {f"{o.value} {kind} {rows}x{cols} ratio {ratio:g}":
-          Setup(SpectralQuadratic(n=rows, cols=cols, ratio=ratio / math.sqrt(BASE.batch), kind=kind), o)
-          for o in Orthogonaliser for kind in ("flat", "rank one", "k^-1") for rows, cols in ((32, 32), (32, 96))
-          for ratio in (4.0, 2.0)}
+SETUPS = {f"{o.value}{' normalised' * normalised} {kind} {rows}x{cols} ratio {ratio:g}":
+          Setup(SpectralQuadratic(n=rows, cols=cols, ratio=ratio / math.sqrt(BASE.batch), kind=kind), o, normalised)
+          for o in Orthogonaliser for normalised in (False, True) if not normalised or o is Orthogonaliser.NEWTON_SCHULZ
+          for kind in ("flat", "rank one", "k^-1") for rows, cols in ((32, 32), (32, 96)) for ratio in (4.0, 2.0)}
 
 
 def main(argv=None) -> None:

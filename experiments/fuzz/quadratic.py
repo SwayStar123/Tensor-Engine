@@ -236,9 +236,11 @@ def stream_seed(*parts) -> int:
 
 
 def losses(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition, quantity: str,
-           log2_multipliers, seeds: int, seed: int = 0, fixed: dict[str, float] | None = None) -> np.ndarray:
-    """(grid, seeds) losses after ``condition.steps`` shipped steps over the initial loss, ``quantity``'s rendered
-    value times 2^m per grid point, the other quantities times ``fixed``; an invalid beta or a diverged run is inf."""
+           log2_multipliers, seeds: int, seed: int = 0, fixed: dict[str, float] | None = None,
+           optimizer_class: type[EngineOptimizer] = EngineOptimizer) -> np.ndarray:
+    """(grid, seeds) losses after ``condition.steps`` steps of ``optimizer_class`` over the initial loss, ``quantity``'s
+    rendered value times 2^m per grid point, the other quantities times ``fixed``; an invalid beta or a diverged run is
+    inf."""
     tokens_ratio = condition.tokens / base.tokens
     h, star = quad.curvature(tokens_ratio), torch.zeros(quad.shape, dtype=torch.float64)
     start = star + quad.offset(tokens_ratio)
@@ -255,7 +257,7 @@ def losses(rendered: Rendered, quad: Quadratic, condition: Condition, base: Cond
         p = start.expand(seeds, *quad.shape).clone().requires_grad_(True)
         params.append(p)
         groups.append({**group, "params": [p], **layout(transform.entrywise, quad, seeds)})
-    optimizer = EngineOptimizer(groups) if groups else None
+    optimizer = optimizer_class(groups) if groups else None
     if optimizer is not None:
         _warm(optimizer, quad, h, star, seeds, condition.batch, stream_seed(seed, "warm", condition.batch,
                                                                             condition.steps))
