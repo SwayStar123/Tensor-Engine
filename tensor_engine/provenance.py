@@ -1882,7 +1882,8 @@ COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     """The sources ``t`` reads an entry of at two coordinates along feature ``axis`` (`lineage.repeated_along`), and
     the weights a factor of it carries alike at every coordinate along it: odd in an input of one of its producers
-    along the axis that has no axis linked to it (a broadcast, a random map of the whole)."""
+    along the axis that has no axis linked to it (a broadcast, a random map of the whole; every input of a producer
+    whose links are not derived, an unrecorded layout)."""
     from .primitives import of
     from .primitives.base import linked_slots
     parity = init_provenance(graph).parity
@@ -1893,7 +1894,10 @@ def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
             continue
         seen.add((y.name, k))
         op = y.producer
-        ins = {s[1]: s[2] for s in linked_slots(op, of(op).axis_links(op)).get(("out", k), ()) if s[0] == "in"}
+        try:
+            ins = {s[1]: s[2] for s in linked_slots(op, of(op).axis_links(op)).get(("out", k), ()) if s[0] == "in"}
+        except DerivationError:         # an unrecorded layout: its links are not derived, so none is read apart
+            ins = {}
         for m, x in enumerate(op.inputs):
             if m in ins:
                 todo.append((x, ins[m]))

@@ -4332,7 +4332,7 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
     (`rules.summed_dims`, or its backward over copies: `provenance.copy_sums`; `rules.coherent_size` trusts the
     names) or more often than it does, or only part of the
     growing summed dims of a contraction whose rules read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear
-    map, a delta rule's scores)."""
+    map, a delta rule's scores; a sum over copies named by its copy axes is one)."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
     copied = {c.site: c.over for c in copy_sums(graph)}
@@ -4352,7 +4352,8 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
                                               for n in rulelang.walk(rule_set.forward))
         growing = sorted(d.name for d in summed_dims if grows((d,)))
-        if uniform and Counter(growing) - Counter(dims):
+        copies = Counter(dims) == Counter(copied.get(output.name, ()))     # its sum over copies, read as one
+        if uniform and not copies and Counter(growing) - Counter(dims):
             raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "
                                   f"growing summed dim ({growing}) alike, not along {list(dims)} alone")
 
