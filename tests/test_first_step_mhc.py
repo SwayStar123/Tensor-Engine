@@ -451,7 +451,7 @@ def test_hyper_residual_rms_keeps_the_cross_term_of_nonzero_means():
                           numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
     xs = [Stat(rms, rho=1.0, along=Along(1.0)) for rms in (2.0, 1 / BASE["n"], 3.0, 5.0)]
     primitive = PRIMITIVES["hyper_residual"]
-    rule = primitive.first_step(op, xs, None, StepContext(ctx, batch=1, seq_len=1))
+    rule = primitive.first_step(op, xs, None, StepContext(ctx, batch=1, seq_len=1, tracked=frozenset()))
     values = [torch.full((1, 1, *(BASE[d.name] for d in tensor.dims)), stat.rms, dtype=torch.float64)
               for tensor, stat in zip(op.inputs, xs)]
     actual = primitive.run(op, values, None, ctx)
@@ -706,7 +706,7 @@ def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale(monkeypatch):
     executed outputs over 64 seeds do; without the scale (mutant) they have a Gaussian's 3."""
     model, _ = _model("written_sharp", ADAM)
     op = model.graph.tensors["W_post"].producer
-    sc = StepContext(model.ctx, batch=8, seq_len=16)
+    sc = StepContext(model.ctx, batch=8, seq_len=16, tracked=frozenset())
     source, row = Stat(1.0, along=Along(0.0), row=SCALED_ROWS), Stat(1.0, row=GAUSSIAN_ROWS)
     normals = np.random.default_rng(0).standard_normal((20000, 5))
 

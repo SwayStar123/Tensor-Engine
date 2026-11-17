@@ -123,7 +123,7 @@ def test_the_feature_softmax_rule_has_the_executed_ops_moments(n, rms, rho, rho_
     over = g.dim("n")
     gate = g.feature_softmax(g.input("x", over, encoding=DENSE), over, "gate")
     op = gate.producer
-    sc = StepContext(SimpleNamespace(size=lambda dim: n), batch=1, seq_len=2)
+    sc = StepContext(SimpleNamespace(size=lambda dim: n), batch=1, seq_len=2, tracked=frozenset())
     rule = feature_softmax.FeatureSoftmax().first_step(op, [Stat(rms, rho)], None, sc)
     back = rule.backward(Stat(1.0, rho_g))[0]
     rng = np.random.default_rng(11)

@@ -100,7 +100,7 @@ def norm_on_tape(graph, base, value, shape, *, virtual=1, weight=None, resolutio
     layout = Layout(graph, base, virtual)
     model = SimpleNamespace(layout=layout, tape=Tape(layout, resolution=resolution), dtype=torch.float64,
                             ctx=SimpleNamespace(dtype=torch.float64), eps_moments={}, held=set(), _symmetry={},
-                            at_init=True, _init_inputs={}, _degenerate={}, smooth_reach={}, stated=[])
+                            at_init=True, _init_inputs={}, _degenerate={}, smooth_reach={}, stated=[], hyper={})
     model.refuse = model.tape.refuse
     for method in ("init_input", "degenerate_at_init", "record_reach", "rests_on"):
         setattr(model, method, partial(getattr(LimitModel, method), model))
