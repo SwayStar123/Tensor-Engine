@@ -1,0 +1,2511 @@
+There is a rigorous way to remove the depth bias, but **the six targets do not all hold as stated**.
+
+The main conclusions are:
+
+1. **Attention’s unbounded values are manageable.** Uniform boundedness of the sample map can be replaced by explicit fourth-moment and derivative-moment bounds. These give a finite-depth antithetic theorem with level second moments bounded by a constant times \(4^{-k}\). For the forward covariance, the values can also be integrated out exactly.
+2. **The requested smooth, exact-in-law replacement of the clamp is impossible under the derivative-moment bounds needed by the usual second-order multilevel proof.** Its changing probability mass on the unit sphere is an obstruction. There are, however, exact **expectation-level** replacements.
+3. **A pure \(1/V\) expansion through arbitrary fixed depth is provable**, with explicit remainders. It needs derivative bounds for conditional moment maps—not merely for the population forward map. I give a \(V^{-2}\) certificate and a stronger \(V^{-3}\) certificate that justifies three-width Richardson extrapolation.
+4. **There is a general finite-width readout construction for every group**, and explicit Wick formulas and remainder bounds for SGD. There is no universal numerical \(c_{\mathrm{ro}}\) determined by \(C^\ell,P^\ell\) alone.
+5. **A universal \(c_{\mathrm{ro}}/n\) expansion for sign descent is false.** A Gaussian counterexample below has a nonzero \(n^{-1/2}\) correction despite every marginal gradient variance being bounded below.
+6. **Your definition of \(b\) and your four-term readout correction refer to different curvatures.** The distinction changes the quoted \(9.82\).
+
+I will distinguish **proved results under explicit hypotheses**, **numerical observations supplied in the question**, and **engineering recommendations**. No new numerical simulation is claimed here.
+
+---
+
+# 1. Definitions that must be fixed first
+
+## 1.1 Two different curvatures
+
+**Proved.** Along the frozen optimizer direction, the loss satisfies
+
+\[
+\frac{d^2}{dt^2}\mathcal L(f(\theta+t d))\bigg|_{t=0}
+=
+\dot f^\top H(f)\dot f+r(f)^\top\ddot f.
+\]
+
+Therefore define separately
+
+\[
+b_{\mathrm{GGN}}
+=
+\mathbb E[\dot f^\top H(f)\dot f],
+\]
+
+and
+
+\[
+b_{\mathrm{loss}}
+=
+b_{\mathrm{GGN}}+\mathbb E[r(f)^\top\ddot f].
+\]
+
+Your stated \(b_h\) is \(b_{\mathrm{GGN}}\). Term (iv) belongs to \(b_{\mathrm{loss}}\).
+
+Using your supplied decomposition,
+
+\[
+3.00-3.14+23.77=23.63,
+\]
+
+whereas
+
+\[
+3.00-3.14+23.77-13.81=9.82.
+\]
+
+Thus the supplied four-term \(9.82\) is consistent with the **full loss curvature**, not with the displayed definition of \(b_h\). Both quantities can be computed, but the engine must choose which one its learning-rate rule uses.
+
+## 1.2 Residual-map notation
+
+Write
+
+\[
+H_\ell(C)=\mathbb E_{\rm head}[oo^\top],
+\qquad
+\Phi_\ell(C)=C+\alpha^2H_\ell(C).
+\]
+
+Then the linearized covariance transport is
+
+\[
+\delta C^{\ell+1}
+=
+D\Phi_\ell(C^\ell)[\delta C^\ell]
+=
+\delta C^\ell+\alpha^2DH_\ell(C^\ell)[\delta C^\ell].
+\]
+
+If \(\Phi_\ell\) already includes the residual connection, writing
+\(\delta C+\alpha^2D\Phi_\ell[\delta C]\) counts it twice.
+
+## 1.3 Positive definiteness is an additional hypothesis
+
+The condition
+
+\[
+C^0\succeq c_0I,\qquad c_0>0,
+\tag{1.1}
+\]
+
+does not follow from RMSNorm with positive \(\varepsilon\). Repeated tokens can give identical embedding coordinates and a singular initial covariance.
+
+The results below using (1.1) apply either:
+
+- on the full position space when (1.1) holds; or
+- on an identified common support with a certified positive lower spectral bound.
+
+Adding covariance jitter changes the target. It is legitimate only with a separate error certificate.
+
+---
+
+# 2. Attention: explicit moment bounds despite unbounded values
+
+This section is **proved**, assuming (1.1), fixed \(M=BT\), fixed \(d=d_h\), and unit projection variances. Nonunit variances enter by multiplying the corresponding \(q,k,v\) factors.
+
+Use Frobenius norms for covariance matrices and their directions.
+
+## 2.1 A better Gaussian representation
+
+Let
+
+\[
+D(C)=\operatorname{diag}(C_{tt}+\varepsilon),
+\qquad
+A(C)=D(C)^{-1/2}C^{1/2}.
+\]
+
+Then
+
+\[
+R(C)=A(C)A(C)^\top
+=
+D(C)^{-1/2}CD(C)^{-1/2}
+\]
+
+is the covariance after population RMS normalization.
+
+Use
+
+\[
+Q=A(C)Z_q,\qquad K=A(C)Z_k,\qquad V=A(C)Z_v,
+\tag{2.1}
+\]
+
+with independent standard Gaussian \(M\times d\) matrices.
+
+This has exactly the desired law. It is preferable for the proof to differentiating \(R(C)^{1/2}\): the smallest eigenvalue of \(R(C)\) can approach zero even when \(C\succeq c_0I\).
+
+Put \(\delta=c_0+\varepsilon\), and define
+
+\[
+a_0=\sqrt M,
+\]
+
+\[
+a_1=
+\frac1{2\delta}
++
+\frac1{2\sqrt{c_0\delta}},
+\]
+
+\[
+a_2=
+\frac3{4\delta^2}
++
+\frac1{2\delta^{3/2}\sqrt{c_0}}
++
+\frac1{4\delta^{1/2}c_0^{3/2}}.
+\tag{2.2}
+\]
+
+For Frobenius-unit symmetric directions \(U,W\),
+
+\[
+\|A(C)\|_F\le a_0,
+\qquad
+\|DA(C)[U]\|_F\le a_1,
+\qquad
+\|D^2A(C)[U,W]\|_F\le a_2.
+\tag{2.3}
+\]
+
+These bounds hold uniformly over **all** \(C\succeq c_0I\); no upper bound on \(C\) is required.
+
+### Proof
+
+Let \(S=C^{1/2}\). Its derivative solves
+
+\[
+S\,DS[U]+DS[U]\,S=U.
+\]
+
+Consequently,
+
+\[
+\|DS[U]\|_F\le \frac{\|U\|_F}{2\sqrt{c_0}}.
+\]
+
+Differentiating again gives
+
+\[
+\|D^2S[U,W]\|_F
+\le
+\frac{\|U\|_F\|W\|_F}{4c_0^{3/2}}.
+\]
+
+Every row of \(A\) has norm at most one. In
+
+\[
+DA[U]
+=
+-\frac12D^{-1}\operatorname{diag}(U)A+D^{-1/2}DS[U],
+\]
+
+the first term is bounded by
+\(\|\operatorname{diag}U\|_2/(2\delta)\). Differentiating once more gives the three terms in \(a_2\). ∎
+
+## 2.2 Gaussian matrix moments
+
+For \(p\ge2\), define
+
+\[
+g_p(d)
+=
+\left(
+2^{p/2}\frac{\Gamma((d+p)/2)}{\Gamma(d/2)}
+\right)^{1/p}.
+\]
+
+For every deterministic matrix \(B\),
+
+\[
+\big\|\|BZ\|_F\big\|_{L^p}
+\le \|B\|_F g_p(d).
+\tag{2.4}
+\]
+
+Indeed, after diagonalization,
+
+\[
+\|BZ\|_F^2\overset d=\sum_i\lambda_i X_i,
+\qquad X_i\sim\chi_d^2,
+\]
+
+and Jensen’s inequality proves (2.4).
+
+Thus the moments of \(AZ,DA[U]Z,D^2A[U,W]Z\) are bounded by \(a_0g_p(d),a_1g_p(d),a_2g_p(d)\).
+
+## 2.3 Attention output and its derivatives
+
+Let
+
+\[
+E=\tau QK^\top,\qquad
+P=\operatorname{causalsoftmax}(E),\qquad
+O=PV,
+\]
+
+where the mask is block diagonal across sequences. Your convention is \(\tau=1/d\).
+
+For a softmax row,
+
+\[
+\|D\operatorname{softmax}\|_{\rm op}\le \frac12,
+\qquad
+\|D^2\operatorname{softmax}[u,v]\|_2
+\le \|u\|_2\|v\|_2.
+\tag{2.5}
+\]
+
+Also \(\|P\|_{\rm op}\le\sqrt T\).
+
+The first bound follows from the covariance matrix
+\(\operatorname{diag}p-pp^\top\). For the second, use
+
+\[
+D^2p_i[u,v]
+=
+p_i\left[
+(u_i-\mathbb E_pu)(v_i-\mathbb E_pv)
+-\operatorname{Cov}_p(u,v)
+\right]
+\]
+
+and Cauchy–Schwarz.
+
+Define
+
+\[
+U_0(p)=\sqrt T\,a_0g_p(d),
+\]
+
+\[
+U_1(p)
+=
+a_1g_p(d)
+\left[\sqrt T+|\tau|a_0^2g_p(d)^2\right],
+\]
+
+and
+
+\[
+\begin{aligned}
+U_2(p)=g_p(d)\Big[
+&\sqrt T\,a_2\\
+&+|\tau|(a_0^2a_2+3a_0a_1^2)g_p(d)^2\\
+&+4\tau^2a_0^3a_1^2g_{2p}(d)^4
+\Big].
+\end{aligned}
+\tag{2.6}
+\]
+
+Then
+
+\[
+\|O\|_{L^p(F)}\le U_0(p),
+\]
+
+\[
+\|DO[U]\|_{L^p(F)}\le U_1(p),
+\]
+
+\[
+\|D^2O[U,W]\|_{L^p(F)}\le U_2(p).
+\tag{2.7}
+\]
+
+These follow directly from the product rule, (2.4)–(2.5), independence of \(Z_q,Z_k,Z_v\), and Hölder’s inequality.
+
+For the per-channel covariance sample
+
+\[
+h(C,Z)=\frac1dOO^\top,
+\]
+
+valid bounds are
+
+\[
+G_0(p)=\frac{U_0(2p)^2}{d},
+\]
+
+\[
+G_1(p)=\frac{2U_0(2p)U_1(2p)}d,
+\]
+
+\[
+G_2(p)=
+\frac{2\left[U_1(2p)^2+U_0(2p)U_2(2p)\right]}d.
+\tag{2.8}
+\]
+
+Specifically,
+
+\[
+\|h\|_{L^p(F)}\le G_0(p),\quad
+\|Dh[U]\|_{L^p(F)}\le G_1(p),\quad
+\|D^2h[U,W]\|_{L^p(F)}\le G_2(p).
+\]
+
+**The consequence is stronger than finite fourth moments: every finite moment required by a fixed-depth induction exists, with explicit constants.**
+
+### Optional output RMS
+
+If an attention variant also applies per-head output RMS,
+
+\[
+\mathcal R_\varepsilon(o)
+=
+\frac{o}{\sqrt{\varepsilon+\|o\|^2/d}},
+\]
+
+then
+
+\[
+\|\mathcal R_\varepsilon(o)\|\le\sqrt d,
+\quad
+\|D\mathcal R_\varepsilon\|_{\rm op}\le\varepsilon^{-1/2},
+\quad
+\|D^2\mathcal R_\varepsilon[u,v]\|
+\le\frac6{\sqrt d\,\varepsilon}\|u\|\|v\|.
+\]
+
+Replace \(U_0,U_1,U_2\) by
+
+\[
+\widetilde U_0=\sqrt{Md},
+\]
+
+\[
+\widetilde U_1(p)=\varepsilon^{-1/2}U_1(p),
+\]
+
+\[
+\widetilde U_2(p)
+=
+\varepsilon^{-1/2}U_2(p)
++\frac6{\sqrt d\,\varepsilon}U_1(2p)^2.
+\]
+
+## 2.4 Exact value integration
+
+For ordinary attention, conditional on \(Q,K\),
+
+\[
+\mathbb E_V\!\left[\frac1dOO^\top\mid Q,K\right]
+=
+P R(C)P^\top.
+\tag{2.9}
+\]
+
+Since \(|R_{ij}|\le1\) and each row of \(P\) is a probability vector,
+
+\[
+\left|[PRP^\top]_{ij}\right|\le1,
+\qquad
+\|PRP^\top\|_F\le M.
+\tag{2.10}
+\]
+
+Thus the value-integrated **forward covariance sample map is bounded**. Its derivatives still have Gaussian polynomial envelopes.
+
+Your stated \(2Md\)-dimensional attention integral appears already to assume this elimination. It removes the value-tail problem, although it can increase arithmetic cost substantially.
+
+---
+
+# 3. A corrected finite-depth antithetic theorem
+
+The following theorem is **proved**. It is an implementation-ready replacement for a uniformly bounded sample-map theorem.
+
+The randomization principle is the usual unbiased multilevel construction; functions of expectations and repeatedly nested expectations have established treatments in this framework. The specific hypotheses and constants below are supplied explicitly rather than inferred from those general results. [web.stanford.edu](https://web.stanford.edu/~glynn/papers/2015/RheeG15.html?utm_source=chatgpt.com)
+
+## 3.1 Hypotheses
+
+Consider a finite sequence of Hilbert-space states,
+
+\[
+x_{j+1}=\mu_j(x_j),
+\qquad
+\mu_j(x)=\mathbb E f_j(x,Z),
+\]
+
+and its empirical approximation
+
+\[
+X_{j+1}^{N}
+=
+\frac1N\sum_{i=1}^N f_j(X_j^N,Z_{j,i}).
+\tag{3.1}
+\]
+
+Each stage uses fresh randomness independent of previous stages. All states and Taylor segments lie in a convex invariant domain.
+
+Assume
+
+\[
+\sup_x\|D\mu_j(x)\|\le L_j,
+\qquad
+\sup_x\|D^2\mu_j(x)\|\le H_j,
+\]
+
+\[
+\sup_x\|f_j(x,Z)-\mu_j(x)\|_{L^4}\le m_j,
+\]
+
+and
+
+\[
+\sup_{x,\|u\|=1}
+\|(Df_j(x,Z)-D\mu_j(x))u\|_{L^2}
+\le v_j.
+\tag{3.2}
+\]
+
+A random uniform derivative envelope is unnecessary. Uniform bounds on directional moments suffice.
+
+Couple a \(2N\)-particle trajectory with two \(N\)-particle trajectories by splitting the fresh samples at **every stage**.
+
+Define
+
+\[
+a_0=b_0=0,
+\]
+
+\[
+a_{j+1}=L_ja_j+3^{1/4}m_j,
+\tag{3.3}
+\]
+
+\[
+b_{j+1}
+=
+L_jb_j+\frac{H_j}{2}a_j^2
++\left(1+\frac1{\sqrt2}\right)v_ja_j.
+\tag{3.4}
+\]
+
+Then
+
+\[
+\|X_j^N-x_j\|_{L^4}\le\frac{a_j}{\sqrt N},
+\tag{3.5}
+\]
+
+and
+
+\[
+\left\|
+X_j^{2N}-\frac{X_j^{N,A}+X_j^{N,B}}2
+\right\|_{L^2}
+\le\frac{b_j}{N}.
+\tag{3.6}
+\]
+
+### Proof
+
+For centered independent Hilbert-valued variables,
+
+\[
+\mathbb E\left\|\frac1N\sum_i\xi_i\right\|^4
+\le\frac{3}{N^2}\mathbb E\|\xi_1\|^4.
+\]
+
+Conditioning on the previous state proves (3.3).
+
+For the antithetic estimate, put
+
+\[
+m=\frac{X_A+X_B}{2},\qquad d=\frac{X_A-X_B}{2}.
+\]
+
+The population part satisfies
+
+\[
+\left\|
+\mu(X_F)-\frac{\mu(X_A)+\mu(X_B)}2
+\right\|
+\le
+L\|X_F-m\|+\frac H2\|d\|^2.
+\]
+
+For the centered empirical noise \(G_A=\widehat\mu_A-\mu\),
+
+\[
+\|G_A(X_F)-G_A(X_A)\|_{L^2}
+\le
+\frac v{\sqrt N}\|X_F-X_A\|_{L^2},
+\]
+
+because current-stage samples are independent of the previous states. Finally,
+
+\[
+\|X_F-X_A\|_{L^2}
+\le
+\left(1+\frac1{\sqrt2}\right)\frac a{\sqrt N},
+\qquad
+\|d\|_{L^4}\le\frac a{\sqrt N}.
+\]
+
+Combining these proves (3.4). The quadratic term is explicitly present. ∎
+
+## 3.2 Terminal functional
+
+If \(G\) has derivative bounds \(L_G,H_G\), define
+
+\[
+D_*=L_Gb_J+\frac{H_G}{2}a_J^2.
+\]
+
+Then
+
+\[
+\Delta_N
+=
+G(X_J^{2N})
+-\frac{G(X_J^{N,A})+G(X_J^{N,B})}{2}
+\]
+
+satisfies
+
+\[
+\boxed{\mathbb E\Delta_N^2\le D_*^2/N^2.}
+\tag{3.7}
+\]
+
+For the attention forward map \(f(C,Z)=C+\alpha^2h(C,Z)\), valid choices are
+
+\[
+L=1+\alpha^2G_1(2),\quad
+H=\alpha^2G_2(2),\quad
+m=2\alpha^2G_0(4),\quad
+v=2\alpha^2G_1(2).
+\tag{3.8}
+\]
+
+PSD increments preserve \(C^N\succeq C^0\succeq c_0I\).
+
+## 3.3 Unbiased estimator, variance, and work
+
+Let \(N_0\) be the base particle count, let \(\Delta_0=G(X_J^{N_0})\), and let \(\Delta_k\) use fine count \(N_02^k\).
+
+Choose
+
+\[
+q=2^{-3/2},
+\qquad
+p_k=(1-q)q^k,
+\]
+
+draw \(K_*\) independently, and return
+
+\[
+Z_{\rm ML}=\frac{\Delta_{K_*}}{p_{K_*}}.
+\tag{3.9}
+\]
+
+Then
+
+\[
+\mathbb EZ_{\rm ML}=G(x_J),
+\]
+
+and
+
+\[
+\boxed{
+\mathbb EZ_{\rm ML}^2
+\le
+\frac{\mathbb E\Delta_0^2}{1-q}
++
+\frac{4D_*^2}
+{N_0^2(1-q)(4q-1)}.
+}
+\tag{3.10}
+\]
+
+The coefficients are approximately \(1.546918\) and \(14.938363\).
+
+If base sample work is \(cN_0\), and a coupled correction costs at most \(2cN_02^k\), expected sample work is
+
+\[
+\boxed{
+\left(2+\frac{5\sqrt2}{4}\right)cN_0
+=
+3.76776695\ldots\,cN_0.
+}
+\tag{3.11}
+\]
+
+For \(R=32\), variance is divided by \(32\). This does **not** establish that \(32\) replicas reach a particular tolerance; that requires evaluating the variance bound.
+
+A hard maximum level \(k_{\max}\), with omitted higher contributions, has certified bias
+
+\[
+|\operatorname{bias}|
+\le
+\frac{2D_*}{N_02^{k_{\max}}}.
+\tag{3.12}
+\]
+
+Runtime is unbounded without such a cap.
+
+### The weakest abstract condition
+
+For level second moments \(V_k=\mathbb E\Delta_k^2\) and costs \(c_k\), a single-term level law can have both finite second moment and finite expected cost precisely when
+
+\[
+\sum_k\sqrt{V_kc_k}<\infty,
+\tag{3.13}
+\]
+
+under the usual positive lower bound on per-level cost.
+
+Necessity is Cauchy–Schwarz; sufficiency follows by taking
+\(p_k\propto\sqrt{V_k/c_k}\).
+
+Thus a fourth moment is a convenient sufficient condition, not a universal “weakest moment assumption.”
+
+## 3.4 Extending this to \(C,P\)
+
+The forward theorem does not automatically establish the complete engine theorem.
+
+A backward map linear in \(P\) generally has \(C\)-derivatives proportional to \(P\). Sampled \(P\) is unbounded, so uniform augmented-state bounds need additional work.
+
+A valid construction is:
+
+1. certify a bounded region containing the population \(P\)-trajectory;
+2. insert a smooth deterministic localization after empirical averages, equal to the identity on that region;
+3. apply the theorem to the localized finite-\(N\) approximations.
+
+The population target remains unchanged. The finite-\(N\) approximation changes, which is harmless for the telescoping construction.
+
+The same approach applies to a terminal ratio if its population denominator has a certified positive lower bound. It does not remove sign atoms or changing-rank singularities.
+
+---
+
+# 4. GDN/KDA: the clamp obstruction and exact expectation alternatives
+
+## 4.1 The requested smooth exact-law sampler cannot exist
+
+Consider the simpler scale family
+
+\[
+Q_s=\frac{sZ}{\max(s\|Z\|,c)},
+\qquad Z\sim N(0,I_d),\quad s>0.
+\]
+
+It has boundary mass
+
+\[
+\pi(s)=\Pr(\|Q_s\|=1)=\Pr(\chi_d\ge c/s),
+\]
+
+with
+
+\[
+\pi'(s)=\frac{c}{s^2}f_{\chi_d}(c/s)>0.
+\tag{4.1}
+\]
+
+### Boundary-mass theorem — proved
+
+Suppose \(G_t\ge0\) has almost surely \(C^2\) paths and, locally uniformly,
+
+\[
+\|G_t''\|_{L^p}\le M,\qquad p>1,
+\]
+
+and
+
+\[
+\Pr(0<G_t\le\delta)\le A\delta,
+\qquad 0<\delta\le\delta_0.
+\]
+
+Then \(\Pr(G_t=0)\) is constant in \(t\).
+
+**Proof.** On \(\{G_t=0\}\), nonnegativity implies \(G_t'=0\). Hence
+
+\[
+\|G_{t+h}\mathbf1_{\{G_t=0\}}\|_p\le Mh^2/2.
+\]
+
+Therefore
+
+\[
+\Pr(G_t=0,G_{t+h}>0)
+\le
+A\delta+\left(\frac{Mh^2}{2\delta}\right)^p.
+\]
+
+Apply the same bound backwards. With
+\(\delta=|h|^{2p/(p+1)}\),
+
+\[
+|\Pr(G_{t+h}=0)-\Pr(G_t=0)|
+\le
+\left[A+(M/2)^p\right]|h|^{2p/(p+1)}
+\]
+
+whenever \(|h|^{2p/(p+1)}\le\delta_0\).
+
+The exponent exceeds one. Subdivision of a compact interval proves constancy. ∎
+
+Now set \(G_s=1-\|Q_s\|^2\). Its interior density is
+
+\[
+p_s(g)=
+\frac{c^d}{2^{d/2}\Gamma(d/2)s^d}
+(1-g)^{d/2-1}
+\exp\!\left[-\frac{c^2(1-g)}{2s^2}\right],
+\qquad 0<g<1.
+\]
+
+On \(s\in[s_-,s_+]\), \(0<g\le1/2\), one explicit density bound is
+
+\[
+A=
+\frac{c^d\,2^{\max(1-d/2,0)}}
+{2^{d/2}\Gamma(d/2)s_-^d}.
+\]
+
+If an exact-law representation \(Y_s\) had locally uniform \(L^4\) first derivatives and \(L^2\) second derivatives, then
+
+\[
+G_s''=-2\left(\|Y_s'\|^2+Y_s^\top Y_s''\right)
+\]
+
+would satisfy the theorem, contradicting (4.1).
+
+**Therefore the direct exact-law repair requested in target 2 is false.**
+
+This does not rule out smoothing an expectation by marginalization, or a smooth sampler whose derivative moments diverge.
+
+## 4.2 Why backward integrands are harder
+
+For \(f(x)=x_+\),
+
+\[
+f(X)-\frac{f(X+h)+f(X-h)}2
+=
+-\frac12(h-|X|)_+.
+\]
+
+If \(p_X\) is continuous at zero,
+
+\[
+\lim_{h\downarrow0}\frac{\mathbb E\Delta^2}{h^3}
+=
+\frac{p_X(0)}6.
+\]
+
+For \(f'(x)=\mathbf1_{\{x>0\}}\),
+
+\[
+\lim_{h\downarrow0}\frac{\mathbb E\Delta^2}{h}
+=
+\frac{p_X(0)}2.
+\]
+
+Thus a forward kink can give a usable antithetic rate while its derivative does not. The clamp Jacobian has such a jump in its radial eigenvalue.
+
+Consequently, a forward-only GDN multilevel experiment cannot establish the backward or curvature rate.
+
+## 4.3 Local Gaussian density derivatives avoid the global likelihood ratio
+
+Let
+
+\[
+\mu(x)=\mathbb E[f(Y_x)],
+\qquad
+Y_x\sim N(0,\Sigma(x)).
+\]
+
+Initially suppose \(\Sigma\) is affine. For direction \(u\), write
+
+\[
+E_u=\Sigma^{-1/2}D\Sigma[u]\Sigma^{-1/2}.
+\]
+
+With \(Z\sim N(0,I_D)\), define
+
+\[
+S_E(Z)=\frac12(Z^\top EZ-\operatorname{tr}E),
+\]
+
+\[
+T_E(Z)=
+\frac14(Z^\top EZ-\operatorname{tr}E)^2
+-Z^\top E^2Z+\frac12\operatorname{tr}E^2.
+\]
+
+**Proved by differentiating the Gaussian density:**
+
+\[
+D\mu(x)[u]=\mathbb E[f(Y_x)S_{E_u}(Z)],
+\]
+
+\[
+D^2\mu(x)[u,u]=\mathbb E[f(Y_x)T_{E_u}(Z)].
+\tag{4.2}
+\]
+
+No differentiability of the clamped integrand is required.
+
+Wick contraction gives
+
+\[
+\|S_E\|_2=\frac{\|E\|_F}{\sqrt2},
+\]
+
+\[
+\|T_E\|_2^2
+=
+\frac12\|E\|_F^4+\operatorname{tr}E^4
+\le\frac32\|E\|_F^4.
+\tag{4.3}
+\]
+
+For higher moments, completely elementary explicit bounds are available. With \(g_p(D)\) defined as before,
+
+\[
+\|S_E\|_p
+\le
+\frac12\left[g_{2p}(D)^2+\sqrt D\right]\|E\|_F,
+\]
+
+\[
+\|T_E\|_p
+\le
+\left[
+\frac14\left(g_{4p}(D)^2+\sqrt D\right)^2
++g_{2p}(D)^2+\frac12
+\right]\|E\|_F^2.
+\tag{4.4}
+\]
+
+These follow from
+\(|Z^\top EZ|\le\|E\|_F\|Z\|^2\) and
+\(|\operatorname{tr}E|\le\sqrt D\|E\|_F\).
+
+For nonlinear \(\Sigma(x)\), the second derivative adds the first-score term associated with \(D^2\Sigma[u,u]\). For unbounded \(f\), apply Hölder with its \(L^{2p}\) bound.
+
+These are **local derivative estimators under the current Gaussian law**. They do not incur a fixed factor \((2/\sqrt3)^D\).
+
+## 4.4 An unbiased population-difference oracle
+
+Let
+
+\[
+m=(a+b)/2,\qquad d=(a-b)/2,\qquad e=f-m.
+\]
+
+The exact identity
+
+\[
+\begin{aligned}
+\mu(f)-\frac{\mu(a)+\mu(b)}2
+={}&
+\int_0^1D\mu(m+te)[e]\,dt\\
+&-\frac12\int_0^1(1-t)
+\left[
+D^2\mu(m+td)[d,d]+D^2\mu(m-td)[d,d]
+\right]dt
+\end{aligned}
+\tag{4.5}
+\]
+
+gives an unbiased estimator using a uniform \(t\), a random sign, and the local score estimators.
+
+If \(\|f\|\le F_0\) and
+
+\[
+\|\Sigma^{-1/2}D\Sigma[u]\Sigma^{-1/2}\|_F
+\le\kappa\|u\|,
+\]
+
+then, for affine \(\Sigma\),
+
+\[
+\boxed{
+\|\widehat D(f,a,b)\|_2
+\le
+\frac{F_0}{\sqrt2}
+\left(\kappa\|e\|+\kappa^2\|d\|^2\right).
+}
+\tag{4.6}
+\]
+
+The second term uses
+\(\|1-t\|_2=1/\sqrt3\) and (4.3).
+
+This restores the required second-order behavior at the level of **expectations**, including for discontinuous backward integrands.
+
+## 4.5 A compatible through-depth construction
+
+One cannot simply substitute (4.5) into an ordinary plug-in telescope without checking consistency. The following construction supplies that consistency.
+
+**Proved, under the following oracle hypotheses.**
+
+Suppose
+
+\[
+x_{j+1}=\mu_j(x_j),
+\]
+
+with \(\mu_j\) \(l_j\)-Lipschitz, raw unbiased oracle noise bounded by \(s_{j,p}\), and a difference oracle satisfying
+
+\[
+\|\widehat D_j(f,a,b)\|_p
+\le
+u_{j,p}\left\|f-\frac{a+b}{2}\right\|
++
+v_{j,p}\left\|\frac{a-b}{2}\right\|^2.
+\tag{4.7}
+\]
+
+Build a complete binary tree with \(N=2^k\) leaves. Initially every node equals \(x_0\).
+
+At each stage:
+
+- a leaf updates with one raw oracle;
+- an internal node updates by
+  \[
+  X_\nu^{j+1}
+  =
+  \frac{X_{\nu0}^{j+1}+X_{\nu1}^{j+1}}2
+  +
+  \widehat D_j(X_\nu^j,X_{\nu0}^j,X_{\nu1}^j).
+  \tag{4.8}
+  \]
+
+All oracle randomness is fresh.
+
+The conditional mean of (4.8) is exactly \(\mu_j(X_\nu^j)\).
+
+Define \(A_{0,p}=B_{0,p}=0\), and
+
+\[
+B_{j+1,p}
+=
+u_{j,p}B_{j,p}+2v_{j,p}A_{j,2p}^2,
+\]
+
+\[
+Q_{j,p}=2B_{j+1,p},
+\]
+
+\[
+A_{j+1,p}
+=
+l_jA_{j,p}
++
+(p-1)\sqrt{s_{j,p}^2+Q_{j,p}^2}.
+\tag{4.9}
+\]
+
+Then
+
+\[
+\|X_k^j-x_j\|_p\le A_{j,p}2^{-k/2},
+\]
+
+\[
+\left\|
+X_k^j-\frac{X_{k-1,A}^j+X_{k-1,B}^j}{2}
+\right\|_p
+\le B_{j,p}2^{-k}.
+\tag{4.10}
+\]
+
+### Proof
+
+At one stage, unroll the root into leaf noises and internal-node noises. A node at height \(h\) has root weight \(2^h/N\), and there are \(N/2^h\) such nodes. Its centered noise has \(L^p\) norm at most \(Q_{j,p}2^{-h}\).
+
+The sum of squared weighted norms is bounded by
+
+\[
+N^{-1}(s_{j,p}^2+Q_{j,p}^2).
+\]
+
+The Hilbert-valued martingale moment bound, with safe constant \(p-1\), gives the root-noise estimate. Lipschitz propagation gives \(A\); the exact node difference gives \(B\). ∎
+
+For a terminal \(G\) with bounds \(g_1,g_2\),
+
+\[
+\|\Delta_k\|_2\le D\,2^{-k},
+\qquad
+D=g_1B_{J,2}+g_2A_{J,4}^2.
+\]
+
+Consequently the same unbiased randomization principle applies.
+
+For example, with levels \(k\ge1\),
+
+\[
+p_k=(2^r-1)2^{-rk},\qquad 1<r<2,
+\]
+
+the randomized correction has second moment at most
+
+\[
+\frac{D^2}{(2^r-1)(2^{2-r}-1)},
+\]
+
+and expected tree size
+
+\[
+\mathbb E2^{K_*}
+=
+\frac{2^r-1}{2^{r-1}-1}.
+\]
+
+At \(r=3/2\), these are approximately \(1.320377D^2\) and \(4.414214\). Add an independent base-level estimate to obtain the full unbiased estimator.
+
+### What this establishes for GDN/KDA
+
+For fixed \(T\), positive clamp thresholds, positive RMS \(\varepsilon\), bounded decay operators, and gates/activations with polynomial growth, the forward and backward head integrands have all finite moments:
+
+- normalized \(q,k\) are bounded;
+- the clamp Jacobian is bounded by \(1/c\);
+- off-boundary higher clamp derivatives have bounds involving powers of \(1/c\);
+- finite recurrent unrolling produces polynomial envelopes in the Gaussian sources;
+- RMS denominators are bounded below.
+
+Thus the moment orders in (4.9) are finite. Gaussian density differentiation supplies the population derivatives.
+
+However:
+
+- signed tree states need not remain PSD, so a smooth covariance extension is required;
+- the straightforward proof doubles required moment order with depth;
+- each internal oracle can require a new covariance factorization.
+
+This is a constructive finite-cost unbiased theorem. **It is not a practical-cost certificate for the demo.**
+
+## 4.6 What polar integration actually solves
+
+For the isotropic Gaussian clamp,
+
+\[
+Q=U\rho,
+\qquad
+\rho=\min(sR/c,1),
+\]
+
+where \(U\) is uniform on the sphere and \(R\sim\chi_d\), independently.
+
+For \(j>0\),
+
+\[
+\mathbb E\rho^j
+=
+\left(\frac{s}{c}\right)^j
+\frac{2^{j/2}\gamma((d+j)/2,c^2/(2s^2))}
+{\Gamma(d/2)}
++
+\frac{\Gamma(d/2,c^2/(2s^2))}{\Gamma(d/2)}.
+\tag{4.11}
+\]
+
+Even angular moments are pairing tensors divided by
+
+\[
+d(d+2)\cdots(d+2r-2).
+\]
+
+This exactly eliminates radii for polynomial observables of independent isotropic vectors.
+
+It does not eliminate the actual GDN integral: SiLU destroys rotational symmetry; temporal covariance couples radii; and gates and post-state RMS introduce nonpolynomial observables.
+
+---
+
+# 5. A certified pure-\(1/V\) expansion through depth
+
+This is the most direct route to a certified extrapolation backend.
+
+## 5.1 Why derivatives of \(\Phi\) alone are insufficient
+
+**Proved counterexample.**
+
+Let
+
+\[
+X_1^V=\frac1V\sum_{i=1}^V Z_i,
+\qquad Z_i\sim N(0,1),
+\]
+
+and
+
+\[
+X_2^V=\sqrt{|X_1^V|}\,
+\frac1V\sum_{i=1}^V W_i,
+\]
+
+with independent standard Gaussians.
+
+Both population maps are identically zero and hence analytic with zero derivatives. For the analytic terminal function \(F(x)=x^2\),
+
+\[
+\mathbb EF(X_2^V)
+=
+\frac{\mathbb E|X_1^V|}{V}
+=
+\sqrt{\frac2\pi}\,V^{-3/2}.
+\tag{5.1}
+\]
+
+Therefore smooth population means alone do not imply a pure integer-power expansion. Here the conditional covariance map is \(\Sigma(x)=|x|\).
+
+The correct hypotheses must include smoothness of conditional moment maps.
+
+## 5.2 One-stage operators and explicit local remainders
+
+Consider
+
+\[
+X'=\frac1V\sum_{i=1}^V f(x,Z_i),
+\qquad
+\mu(x)=\mathbb Ef(x,Z),
+\]
+
+and set
+
+\[
+\xi=f(x,Z)-\mu(x).
+\]
+
+Let
+
+\[
+m_r=\sup_x\big(\mathbb E\|\xi\|^r\big)^{1/r},
+\]
+
+\[
+\Sigma(x)=\mathbb E[\xi^{\otimes2}],
+\qquad
+T_3(x)=\mathbb E[\xi^{\otimes3}].
+\]
+
+Define
+
+\[
+Q\phi=\phi\circ\mu,
+\]
+
+\[
+\mathcal A\phi
+=
+\frac12D^2\phi(\mu):\Sigma,
+\]
+
+\[
+\mathcal B\phi
+=
+\frac16D^3\phi(\mu):T_3
++
+\frac18D^4\phi(\mu):(\Sigma\otimes\Sigma).
+\tag{5.2}
+\]
+
+The symmetric derivative makes an explicit symmetrization of
+\(\Sigma\otimes\Sigma\) unnecessary.
+
+Let \(Q_V\phi(x)=\mathbb E[\phi(X')\mid x]\).
+
+For derivative suprema over all relevant Taylor segments, define
+
+\[
+R_1(\phi)=\frac{m_2^2}{2}\|D^2\phi\|_\infty,
+\]
+
+\[
+R_2(\phi)
+=
+\frac{m_3^3}{6}\|D^3\phi\|_\infty
++
+\frac{m_4^4}{8}\|D^4\phi\|_\infty,
+\]
+
+\[
+\begin{aligned}
+R_3(\phi)
+={}&
+\frac{m_4^4+3m_2^4}{24}\|D^4\phi\|_\infty\\
+&+\frac{m_5^5}{12}\|D^5\phi\|_\infty
++\frac{m_6^6}{48}\|D^6\phi\|_\infty.
+\end{aligned}
+\tag{5.3}
+\]
+
+Then, for every integer \(V\ge1\),
+
+\[
+\|Q_V\phi-Q\phi\|_\infty\le R_1(\phi)/V,
+\]
+
+\[
+\left\|Q_V\phi-Q\phi-\frac{\mathcal A\phi}{V}\right\|_\infty
+\le R_2(\phi)/V^2,
+\]
+
+\[
+\boxed{
+\left\|Q_V\phi-Q\phi-\frac{\mathcal A\phi}{V}
+-\frac{\mathcal B\phi}{V^2}\right\|_\infty
+\le R_3(\phi)/V^3.
+}
+\tag{5.4}
+\]
+
+### Proof
+
+Expand at \(\mu(x)\). Centering gives
+
+\[
+\mathbb E\bar\xi^{\otimes2}=\Sigma/V,
+\qquad
+\mathbb E\bar\xi^{\otimes3}=T_3/V^2.
+\]
+
+In a Hilbert norm,
+
+\[
+\mathbb E\|\bar\xi\|^4\le 3m_4^4/V^2.
+\]
+
+The fourth tensor moment equals its three pairings at order \(V^{-2}\), plus a remainder bounded by
+
+\[
+(m_4^4+3m_2^4)/V^3.
+\]
+
+For the fifth tensor moment, only index partitions of types \(5\) and \(3+2\) survive. Their count is
+
+\[
+V+10V(V-1)\le10V^2.
+\]
+
+Thus its contraction against \(D^5\phi\) is bounded by
+\(10m_5^5\|D^5\phi\|/V^3\).
+
+For the sixth absolute Hilbert moment, the surviving partitions give
+
+\[
+V+25V(V-1)+15V(V-1)(V-2)\le15V^3,
+\]
+
+so
+
+\[
+\mathbb E\|\bar\xi\|^6\le15m_6^6/V^3.
+\]
+
+Taylor’s coefficients now give (5.3)–(5.4). ∎
+
+The fifth-order estimate is a **signed tensor-moment estimate**. Replacing it by an absolute fifth-moment estimate would incorrectly introduce \(V^{-5/2}\).
+
+## 5.3 Through-depth recursion
+
+Let \(J\) be the number of stochastic stages in an augmented forward/backward computation. Store whatever previous covariances the backward stages need in the state.
+
+Use fresh conditional head samples at every stochastic transition.
+
+Set terminal functions
+
+\[
+u_J=F,\qquad v_J=w_J=0.
+\]
+
+Recursively define
+
+\[
+u_j=Q_ju_{j+1},
+\]
+
+\[
+v_j=Q_jv_{j+1}+\mathcal A_ju_{j+1},
+\]
+
+\[
+w_j=Q_jw_{j+1}
++\mathcal A_jv_{j+1}
++\mathcal B_ju_{j+1}.
+\tag{5.5}
+\]
+
+Then
+
+\[
+u_0(x_0)=F(x_J),
+\]
+
+and the first expansion is
+
+\[
+\boxed{
+\mathbb EF(X_J^V)
+=
+u_0(x_0)+\frac{v_0(x_0)}V+\mathcal R_{2,V},
+}
+\]
+
+with
+
+\[
+|\mathcal R_{2,V}|
+\le \frac{B_2}{V^2},
+\]
+
+\[
+\boxed{
+B_2=
+\sum_{j=0}^{J-1}
+\left[
+R_{2,j}(u_{j+1})+R_{1,j}(v_{j+1})
+\right].
+}
+\tag{5.6}
+\]
+
+With the stronger smoothness assumptions,
+
+\[
+\boxed{
+\mathbb EF(X_J^V)
+=
+u_0(x_0)+\frac{v_0(x_0)}V
++\frac{w_0(x_0)}{V^2}
++\mathcal R_{3,V},
+}
+\]
+
+where
+
+\[
+|\mathcal R_{3,V}|\le B_3/V^3,
+\]
+
+\[
+\boxed{
+B_3=
+\sum_{j=0}^{J-1}
+\left[
+R_{3,j}(u_{j+1})
++R_{2,j}(v_{j+1})
++R_{1,j}(w_{j+1})
+\right].
+}
+\tag{5.7}
+\]
+
+### Proof
+
+Apply the local expansions to
+\(u_{j+1}+V^{-1}v_{j+1}\), or to
+\(u_{j+1}+V^{-1}v_{j+1}+V^{-2}w_{j+1}\).
+
+The recursions (5.5) cancel the coefficients through the required order. Each Markov operator is a contraction in supremum norm, so local remainder bounds add. ∎
+
+This proves the nested pure-\(1/V\) expansion for every fixed finite depth.
+
+### Required derivative data
+
+For (5.6), it suffices to control the propagated \(u_j\) in \(C^4\) and \(v_j\) in \(C^2\). For (5.7), control \(u_j,v_j,w_j\) in \(C^6,C^4,C^2\).
+
+These require derivatives of \(\Sigma_j,T_{3,j}\), as well as \(\mu_j\).
+
+All composition bounds can be generated from
+
+\[
+\|D^r(f\circ\mu)\|
+\le
+\sum_{\pi\in\mathcal P_r}
+\|D^{|\pi|}f\|
+\prod_{B\in\pi}\|D^{|B|}\mu\|.
+\tag{5.8}
+\]
+
+For example, if \(s_r\) bounds the \(r\)-th derivative of \(\Sigma\) in tensor nuclear norm,
+
+\[
+\|D^2(\mathcal A\phi)\|
+\le\frac12
+\left[
+\|\phi^{(4)}\|L^2s_0
++\|\phi^{(3)}\|Hs_0
++2\|\phi^{(3)}\|Ls_1
++\|\phi^{(2)}\|s_2
+\right].
+\tag{5.9}
+\]
+
+Thus the constants are computable by derivative-bound propagation. Item 8 supplies part of the necessary data, but not all of it.
+
+## 5.4 Certified Richardson estimators
+
+Let \(Y_V=F(X_J^V)\).
+
+The two-width estimator
+
+\[
+\widehat F_{\rm R2}=2Y_{2V}-Y_V
+\]
+
+has
+
+\[
+\boxed{
+|\mathbb E\widehat F_{\rm R2}-F(x_J)|
+\le \frac{3B_2}{2V^2}.
+}
+\tag{5.10}
+\]
+
+For the requested widths \(V/2,V,2V\), use
+
+\[
+\widehat F_{\rm R3}
+=
+\frac13Y_{V/2}-2Y_V+\frac83Y_{2V}.
+\tag{5.11}
+\]
+
+With (5.7),
+
+\[
+\boxed{
+|\mathbb E\widehat F_{\rm R3}-F(x_J)|
+\le\frac{5B_3}{V^3}.
+}
+\tag{5.12}
+\]
+
+If only (5.6) has been established, the same three-width combination has merely
+
+\[
+|\operatorname{bias}|\le4B_2/V^2.
+\]
+
+**Three widths do not themselves certify a third-order remainder.**
+
+### Variance and work
+
+Suppose
+
+\[
+\operatorname{Var}(Y_V)\le S/V.
+\]
+
+For independent width runs,
+
+\[
+\operatorname{Var}(\widehat F_{\rm R2})\le3S/V,
+\]
+
+\[
+\operatorname{Var}(\widehat F_{\rm R3})\le\frac{70S}{9V}.
+\tag{5.13}
+\]
+
+Averaging \(32\) replicas divides these bounds by \(32\).
+
+Head-sample work is respectively \(3V\) and \(3.5V\) per stage. Coupling can reduce observed variance, but its certified variance is
+\(w^\top\operatorname{Cov}(Y)w\); one should not assume a reduction without bounding that covariance.
+
+A suitable \(S\) follows from
+
+\[
+s_0=0,\qquad
+s_{j+1}=L_j^2s_j+m_{2,j}^2,
+\]
+
+because
+
+\[
+\mathbb E\|X_j^V-x_j\|^2\le s_j/V.
+\]
+
+For an \(L_F\)-Lipschitz terminal functional, take \(S=L_F^2s_J\).
+
+**Richardson is certified-biased, not unbiased.**
+
+---
+
+# 6. Deterministic closure and controlled approximations
+
+## 6.1 Zero-score attention
+
+**Proved.** Let \(A_0\) be causal row averaging. At zero score temperature,
+
+\[
+H_0(C)=A_0R(C)A_0^\top.
+\]
+
+Thus
+
+\[
+C^{\ell+1}=C^\ell+\alpha^2A_0R(C^\ell)A_0^\top
+\]
+
+and its adjoint are exactly deterministic at every depth and sequence length.
+
+The matrix products can be evaluated using prefix sums. No head sampling is needed.
+
+At exactly zero temperature, \(W_q,W_k\) are inactive, so their gain and curvature both vanish; their \(\kappa\) is undefined.
+
+## 6.2 Small-score attention
+
+Let scores be
+
+\[
+\theta\,q_t^\top k_u/d,
+\]
+
+and assume normalized covariance diagonals are at most \(r\). Write \(\Omega_\theta\) for the per-channel output covariance.
+
+**Proved:**
+
+\[
+\boxed{
+\|\Omega_\theta-\Omega_0\|_{\max}
+\le
+\delta_\theta
+:=
+\min\left(
+2r,\,
+\frac{3r^3\theta^2}{d}[2\log(2T)+2]
+\right).
+}
+\tag{6.1}
+\]
+
+To prove it, put \(a_t=\max_u|q_t^\top k_u/d|\). Along the score direction,
+
+\[
+\|p_t'\|_1\le a_t,\qquad
+\|p_t''\|_1\le2a_t^2.
+\]
+
+The joint score law is symmetric, eliminating the linear expectation term. Conditional Gaussian maximum bounds give
+
+\[
+\mathbb Ea_t^2
+\le
+\frac{r^2}{d}[2\log(2T)+2].
+\]
+
+Taylor’s integral remainder gives (6.1).
+
+If stream diagonals remain at least \(v_0\), RMS covariance normalization is \(2/(v_0+\varepsilon)\)-Lipschitz in maximum norm. Therefore
+
+\[
+\boxed{
+\|C_\theta^L-C_0^L\|_{\max}
+\le
+\alpha^2\delta_\theta
+\sum_{j=0}^{L-1}
+\left(1+\frac{2\alpha^2}{v_0+\varepsilon}\right)^j.
+}
+\tag{6.2}
+\]
+
+For \(d=8,r=1\), the quadratic coefficients in (6.1) are approximately \(3.869162\) at \(T=32\), and \(5.428743\) at \(T=256\).
+
+This certifies a genuinely small-score regime. At \(\theta=1\), the bound is usually uninformative.
+
+An adjoint certificate additionally needs derivative-error bounds. A forward covariance certificate alone does not certify \(P\).
+
+## 6.3 Delta-rule closure
+
+**Proved under simplified hypotheses.** If current coefficients are independent of the past state and the output has no nonlinear state normalization, vectorization gives
+
+\[
+s_t=A_ts_{t-1}+u_t.
+\]
+
+Mean and second moment close using
+
+\[
+\mathbb EA_t,\quad
+\mathbb E[A_t\otimes A_t],\quad
+\mathbb Eu_t,\quad
+\mathbb E[u_tu_t^\top],
+\]
+
+and the appropriate coefficient–innovation cross moments.
+
+For scalar decay, isotropic \(k\), independent mean-zero isotropic \(v\), and
+
+\[
+m_2=\mathbb E\|k\|^2,\qquad m_4=\mathbb E\|k\|^4,
+\]
+
+the state energy obeys
+
+\[
+r_t=\lambda r_{t-1}
++\mathbb E\beta^2\,d\sigma_v^2m_2,
+\]
+
+\[
+\lambda
+=
+\mathbb E\alpha_t^2
+-\frac{2m_2}{d}\mathbb E[\alpha_t^2\beta_t]
++\frac{m_4}{d}\mathbb E[\alpha_t^2\beta_t^2].
+\tag{6.3}
+\]
+
+For independent isotropic \(q\),
+
+\[
+\mathbb E\|o_t\|^2
+=
+\frac{\mathbb E\|q\|^2}{d}r_t.
+\]
+
+Polynomial variants with jointly Gaussian inputs can also be evaluated exactly by Wick contraction at every finite \(T,L\), but the polynomial degree and pairing count grow rapidly.
+
+The actual GDN/KDA does not inherit this closure. Temporal dependence violates the independent-coefficient hypothesis, and post-state RMS introduces quantities such as
+
+\[
+\mathbb E\frac{X^2}{X^2+\varepsilon},
+\]
+
+which are not determined by \(\mathbb EX^2\), or by any fixed finite list of ordinary moments over unrestricted laws.
+
+## 6.4 Decay-dominated truncation
+
+Assume
+
+\[
+\|\alpha_t\|_{\rm op}\le\rho<1,\quad
+0\le\beta_t\le1,\quad
+\|q_t\|,\|k_t\|\le1,
+\]
+
+and an output-gate operator bound \(G\). Let
+
+\[
+v_2=\sup_t\|v_t\|_{L^2(\ell_2)}.
+\]
+
+Since
+
+\[
+\|I-\beta kk^\top\|_{\rm op}\le1,
+\]
+
+discarding history more than \(w\) steps old gives
+
+\[
+\|S_t-S_t^{(w)}\|_{L^2(F)}
+\le\frac{\rho^wv_2}{1-\rho}.
+\]
+
+After RMS and output gating, the per-channel covariance error is at most
+
+\[
+\boxed{
+\frac{2G^2v_2}{\sqrt{d\varepsilon}(1-\rho)}\rho^w.
+}
+\tag{6.4}
+\]
+
+If layerwise propagation amplifies local errors by a total factor \(A_L\), a sufficient window for tolerance \(\tau_{\rm err}\) is
+
+\[
+w\ge
+\frac{
+\log\!\left(
+\frac{2G^2v_2A_L}
+{\tau_{\rm err}\sqrt{d\varepsilon}(1-\rho)}
+\right)}
+{-\log\rho}.
+\tag{6.5}
+\]
+
+This reduces local integration dimension; it does not eliminate the remaining integral.
+
+The condition \(\alpha_t<1\) almost surely is insufficient. For perfectly correlated \(\alpha_t=A\) with support approaching one, \(\mathbb EA^w\) need not decay geometrically.
+
+---
+
+# 7. The complete conditional readout construction
+
+## 7.1 Exact identities for every hidden parameter group
+
+This section is **proved**, conditional on a complete hidden derivative tape and almost-sure existence of the required parameter derivatives.
+
+Let
+
+\[
+h_a=N(x_a^L),
+\qquad
+D_{ap}=\partial_{\theta_p}h_a,
+\qquad
+E_{apq}=\partial_{\theta_p}\partial_{\theta_q}h_a.
+\]
+
+These cover:
+
+- attention \(W_q,W_k,W_v,W_o\);
+- GDN/KDA projections, gates, convolutions, output gates and \(W_o\);
+- MLP/SwiGLU parameters;
+- embeddings.
+
+Because the readout is untied, these objects are independent of \(R=Z/n\).
+
+Define
+
+\[
+f_{ac}=\frac1nZ_c^\top h_a,
+\]
+
+\[
+J_{ac,p}=\frac1nZ_c^\top D_{ap},
+\qquad
+\mathcal H_{ac,pq}=\frac1nZ_c^\top E_{apq}.
+\]
+
+The actual finite-width gradient is
+
+\[
+g_p(Z)=
+\sum_{i,c}w_i r_{ic}(f_i(Z))J_{ic,p}(Z).
+\]
+
+For
+
+\[
+d_p(Z)=-\eta_p\psi(g_p(Z)),
+\]
+
+we have
+
+\[
+\dot f_{ac}=\sum_pJ_{ac,p}d_p,
+\qquad
+\ddot f_{ac}=\sum_{p,q}\mathcal H_{ac,pq}d_pd_q.
+\tag{7.1}
+\]
+
+Therefore
+
+\[
+a_h=-\mathbb E_Z\sum_a v_a r_a(f_a)^\top\dot f_a,
+\]
+
+\[
+b_{h,\rm GGN}
+=
+\mathbb E_Z\sum_a v_a\dot f_a^\top H(f_a)\dot f_a,
+\]
+
+\[
+b_{h,\rm loss}
+=
+b_{h,\rm GGN}
++
+\mathbb E_Z\sum_a v_a r_a(f_a)^\top\ddot f_a.
+\tag{7.2}
+\]
+
+These are exact for SGD, damped Adam and sign descent, with a specified convention for \(\operatorname{sign}(0)\).
+
+All Gaussian dependence is determined by the full block Gram matrix of
+
+\[
+\{h_a,D_{ap},E_{apq}\}.
+\]
+
+For example,
+
+\[
+\operatorname{Cov}(J_{ac,p},J_{bd,q})
+=
+\frac{\delta_{cd}}{n^2}\langle D_{ap},D_{bq}\rangle.
+\tag{7.3}
+\]
+
+The Gaussian integration dimension can be reduced to \(Kr\), where \(r\) is the dimension of the span of these tape vectors. There is no guarantee that \(r\) is small.
+
+### Finite-width conditional Gaussianity
+
+At zero logits, residuals are fixed and \(g_p\) is Gaussian.
+
+At finite width,
+
+\[
+g_p
+=
+\sum_{i,c}w_i r_{ic}(Rh_i)(R_cD_{ip})
+\]
+
+is generally not Gaussian. Thus the supplied Gaussian readout elimination applies directly to the frozen-residual limit; it does not by itself supply the complete realized-residual finite-width correction.
+
+## 7.2 Final RMSNorm terms
+
+For
+
+\[
+s=\sqrt{\varepsilon+\|x\|^2/n},
+\]
+
+\[
+DN_x[u]
+=
+\frac us-\frac{x\langle x,u\rangle}{ns^3},
+\]
+
+\[
+D^2N_x[u,v]
+=
+-\frac{
+u\langle x,v\rangle+
+v\langle x,u\rangle+
+x\langle u,v\rangle}{ns^3}
++
+\frac{3x\langle x,u\rangle\langle x,v\rangle}{n^2s^5}.
+\tag{7.4}
+\]
+
+Hence
+
+\[
+D_{ap}=DN_{x_a}[\partial_px_a],
+\]
+
+\[
+E_{apq}
+=
+DN_{x_a}[\partial_{pq}x_a]
++
+D^2N_{x_a}[\partial_px_a,\partial_qx_a].
+\]
+
+This includes the final-norm projection exactly. Its contribution is group- and tape-dependent; \(-3.14\) is not a universal normalization constant.
+
+## 7.3 SGD: exact general cross-Gram/Wishart formula
+
+Define
+
+\[
+M_{ai}
+=
+\frac1{n^2}
+\sum_{p\in h}\eta_pD_{ap}D_{ip}^\top.
+\]
+
+The class tangent kernel is
+
+\[
+G_{ac,id}=Z_c^\top M_{ai}Z_d.
+\]
+
+For arbitrary real matrices \(A,B\), Wick’s formula gives
+
+\[
+\begin{aligned}
+\mathbb E[(Z_c^\top AZ_d)(Z_e^\top BZ_f)]
+={}&
+\delta_{cd}\delta_{ef}\operatorname{tr}A\operatorname{tr}B\\
+&+\delta_{ce}\delta_{df}\operatorname{tr}(AB^\top)\\
+&+\delta_{cf}\delta_{de}\operatorname{tr}(AB).
+\end{aligned}
+\tag{7.5}
+\]
+
+Put
+
+\[
+u_i=w_i(\mathbf1/K-e_{y_i}).
+\]
+
+The exact conditional zero-logit curvature is
+
+\[
+\boxed{
+\begin{aligned}
+B_0
+=
+\sum_a v_a\sum_{i,j}(u_i^\top u_j)
+\Big[
+&\frac{\operatorname{tr}M_{ai}\operatorname{tr}M_{aj}}K\\
+&+\frac{K-1}{K}\operatorname{tr}(M_{ai}M_{aj}^\top)\\
+&+\frac1K\operatorname{tr}(M_{ai}M_{aj})
+\Big].
+\end{aligned}
+}
+\tag{7.6}
+\]
+
+Here
+
+\[
+u_i^\top u_j
+=
+w_iw_j\left(\delta_{y_i,y_j}-\frac1K\right).
+\]
+
+The first term is the mean-kernel term. The other two are the exact readout Wishart terms, including the nonsymmetric cross-Gram.
+
+If \(M_{ai}=m_{ai}I_n/n\), their relative contribution is exactly \(K/n\). This is compatible with a coefficient \(+3\) when \(K=3\).
+
+It also shows why these terms should often be retained exactly at \(K=50304\): fixed-\(K\) asymptotics do not ensure that \(K/n\) is small.
+
+### Leading kernels do not determine the correction
+
+Compare
+
+\[
+M_n^{(1)}=I_n/n
+\]
+
+with a diagonal \(M_n^{(2)}\) having half its entries \((1+a)/n\) and half \((1-a)/n\).
+
+Both have trace one, but
+
+\[
+n\operatorname{tr}[(M_n^{(1)})^2]=1,
+\qquad
+n\operatorname{tr}[(M_n^{(2)})^2]=1+a^2.
+\]
+
+Thus identical leading kernels can have different readout corrections. Additional tape contractions are indispensable.
+
+## 7.4 SGD: realized residual/Hessian correction with a certificate
+
+Hold the hidden tape fixed. Introduce \(t\) only inside residuals and Hessians.
+
+Let
+
+\[
+r_{i0}=\mathbf1/K-e_{y_i},
+\]
+
+\[
+r_{i1}=H_0f_i,
+\qquad
+r_{i2}=\frac12D^2\operatorname{softmax}_0[f_i,f_i].
+\]
+
+Let \(u_j\) stack \(w_ir_{ij}\), and put \(q_{aj}=-G_au_j\).
+
+Then
+
+\[
+B_{\rm GGN}=B_0+B_2+\mathcal R_B,
+\]
+
+where
+
+\[
+\boxed{
+\begin{aligned}
+B_2=\mathbb E\sum_a v_a\Big[
+&q_{a1}^\top H_0q_{a1}
++2q_{a0}^\top H_0q_{a2}\\
+&+2q_{a0}^\top H_1[f_a]q_{a1}\\
+&+\frac12q_{a0}^\top H_2[f_a,f_a]q_{a0}
+\Big].
+\end{aligned}
+}
+\tag{7.7}
+\]
+
+Every term has Gaussian degree six, so the coefficient is exactly a sum over the 15 Wick pairings. Class indices can be contracted symbolically before numerical evaluation.
+
+For \(\xi=f-\overline f\,\mathbf1\),
+
+\[
+p'_0=\xi/K,
+\qquad
+p''_0=(\xi^{\odot2}-\overline{\xi^2}\mathbf1)/K,
+\]
+
+\[
+H_1[f]=\operatorname{diag}(p'_0)-p'_0u^\top-up_0'^\top,
+\]
+
+\[
+H_2[f,f]
+=
+\operatorname{diag}(p''_0)-p''_0u^\top-up_0''^\top
+-2p'_0p_0'^\top,
+\qquad u=\mathbf1/K.
+\]
+
+Put
+
+\[
+F_*=\max_{a,c}|f_{ac}|,
+\qquad
+W_2^2=\sum_iw_i^2.
+\]
+
+An explicit remainder is
+
+\[
+\boxed{
+|\mathcal R_B|
+\le
+867W_2^2
+\sum_a|v_a|
+\mathbb E[\|G_a\|_{\rm op}^2F_*^4].
+}
+\tag{7.8}
+\]
+
+### Proof of the constant
+
+For \(p(t)=\operatorname{softmax}(tf)\), quotient differentiation gives
+
+\[
+\|p^{(j)}(t)\|_1\le a_jF_*^j,
+\qquad
+(a_0,\ldots,a_4)=(1,2,6,26,150).
+\]
+
+Residual bounds use \(c=(2,2,6,26,150)\), while
+\(H=\operatorname{diag}p-pp^\top\) gives
+
+\[
+h=(2,6,26,150,1082).
+\]
+
+The fourth Leibniz derivative has coefficient
+
+\[
+\sum_{j+k+l=4}\frac{4!}{j!k!l!}c_jh_kc_l=20808.
+\]
+
+Divide by \(4!=24\). Odd expected Taylor terms vanish under \(Z\mapsto-Z\). ∎
+
+Final RMSNorm ensures \(\operatorname{Var}(f_{ac}\mid\text{tape})\le1/n\). If \(D_{\rm logit}\) is the number of retained training and held-out logits, and \(A=\log(2D_{\rm logit})\), Gaussian tails give
+
+\[
+\mathbb EF_*^8
+\le
+\left(\frac2n\right)^4
+(A^4+4A^3+12A^2+24A+24).
+\]
+
+Therefore
+
+\[
+\boxed{
+|\mathcal R_B|
+\le
+\frac{3468W_2^2}{n^2}
+\sqrt{A^4+4A^3+12A^2+24A+24}
+\sum_a|v_a|
+\sqrt{\mathbb E\|G_a\|_{\rm op}^4}.
+}
+\tag{7.9}
+\]
+
+This is a certified \(n^{-2}\) remainder when the displayed tangent-kernel moments are uniformly bounded along the width family.
+
+The gain has the analogous second-order coefficient
+
+\[
+A_2
+=
+\mathbb E\sum_a v_a
+\left[
+r_{a1}^\top G_au_1+
+r_{a2}^\top G_au_0+
+r_{a0}^\top G_au_2
+\right],
+\]
+
+with remainder bounded by
+
+\[
+\frac{154}{3}W_2
+\sum_a|v_a|\mathbb E[\|G_a\|_{\rm op}F_*^4].
+\tag{7.10}
+\]
+
+## 7.5 SGD: network curvature
+
+Define the bilinear map
+
+\[
+\mathcal T_{a,c;id;je}
+=
+\sum_{p,q}\eta_p\eta_q
+(R_cE_{apq})(R_dD_{ip})(R_eD_{jq}).
+\]
+
+Then
+
+\[
+\ddot f_a=\mathcal T_a[u_T,u_T].
+\]
+
+The leading nonzero contribution to the full-loss curvature is
+
+\[
+\boxed{
+\begin{aligned}
+C_1=\mathbb E\sum_a v_a\Big[
+&r_{a1}^\top\mathcal T_a[u_0,u_0]\\
+&+r_{a0}^\top\mathcal T_a[u_1,u_0]\\
+&+r_{a0}^\top\mathcal T_a[u_0,u_1]
+\Big].
+\end{aligned}
+}
+\tag{7.11}
+\]
+
+These are degree-four Gaussian polynomials and require three Wick pairings.
+
+A remainder bound is
+
+\[
+\boxed{
+|\mathcal R_C|
+\le
+132W_2^2
+\sum_a|v_a|
+\mathbb E[\|\mathcal T_a\|F_*^3].
+}
+\tag{7.12}
+\]
+
+The constant comes from the third derivative of three residual factors: the coefficient sum is \(792\), divided by \(3!=6\).
+
+If
+
+\[
+\sqrt{\mathbb E\|\mathcal T_a\|^2}\le t_a/\sqrt n,
+\]
+
+then
+
+\[
+|\mathcal R_C|
+\le
+\frac{132\,2^{3/2}W_2^2}{n^2}
+\sqrt{A^3+3A^2+6A+6}
+\sum_a|v_a|t_a.
+\tag{7.13}
+\]
+
+The required scaling of \(\mathcal T_a\) is a group-specific condition; it does not follow from the forward covariance recursion alone.
+
+## 7.6 The readout group itself
+
+For SGD on \(R\) alone,
+
+\[
+G_{ai}
+=
+\left(\sum_j\eta_jh_{aj}h_{ij}\right)I_K
+\]
+
+is deterministic conditional on the hidden tape, and
+
+\[
+\ddot f=0.
+\]
+
+Hence this group has:
+
+- no tangent-kernel readout Wishart term;
+- no derivative of final normalization with respect to the updated parameter;
+- no network-curvature term.
+
+Only realized-residual/Hessian corrections remain.
+
+Under Adam or sign, its frozen-residual gradient is a deterministic function of hidden features and labels, rather than the Gaussian hidden-group gradient used in your result 1.
+
+## 7.7 Why the requested \(+9.82\) check cannot be completed from the prompt
+
+The formulas above provide a checkable route:
+
+1. form the hidden first- and second-derivative contractions;
+2. evaluate (7.6), (7.7), and, for full loss curvature, (7.11);
+3. use the exact final-norm derivatives;
+4. subtract the precisely defined kernel reference;
+5. extract the \(1/n\) coefficient with the corresponding remainder bounds.
+
+But the actual tape, initialization scales, loss weights, coordinate learning rates and reference split are absent. The supplied arithmetic gives \(9.82\); it is not an independent validation of the formula against that experiment.
+
+---
+
+# 8. Sign descent and damped Adam: where a universal correction fails
+
+## 8.1 A decisive \(n^{-1/2}\) counterexample
+
+**Proved.** Let \(X,Y\) be independent standard Gaussians and
+
+\[
+g_{+,n}=X+Y/\sqrt n,
+\qquad
+g_{-,n}=X-Y/\sqrt n.
+\]
+
+Every marginal variance is at least one, and the covariance matrix differs from its limit by terms proportional to \(1/n\). Nevertheless,
+
+\[
+\boxed{
+\mathbb E[\operatorname{sign}(g_{+,n})
+          \operatorname{sign}(g_{-,n})]
+=
+1-\frac4\pi\arctan(n^{-1/2}).
+}
+\tag{8.1}
+\]
+
+The signs disagree exactly when
+\(|X|<|Y|/\sqrt n\). Rotational symmetry gives (8.1).
+
+Consequently,
+
+\[
+\mathbb E[\operatorname{sign}(g_{+,n})
+          \operatorname{sign}(g_{-,n})]
+=
+1-\frac4{\pi\sqrt n}+\rho_n,
+\]
+
+with
+
+\[
+|\rho_n|\le\frac4{3\pi n^{3/2}}.
+\tag{8.2}
+\]
+
+The limiting pair covariance has rank one. This shows that **marginal variance lower bounds do not guarantee a \(1/n\) curvature correction**.
+
+A valid theorem needs stable relevant ranks and sufficient joint nondegeneracy, or an explicit cancellation of the problematic cross terms.
+
+## 8.2 Atoms and boundary terms
+
+On an event with \(g_0=0\), if
+
+\[
+g(t)=tg_1+o(t),
+\]
+
+then
+
+\[
+\operatorname{sign}g(t)\longrightarrow\operatorname{sign}g_1,
+\]
+
+which generally differs from \(\operatorname{sign}(0)=0\). This is an order-one atom contribution.
+
+Away from atoms, suppose
+
+\[
+g(t)=g_0+tg_1+t^2g_2+o(t^2).
+\]
+
+Under regular density and domination hypotheses, the distributional expansion is
+
+\[
+\operatorname{sign}g(t)
+=
+\operatorname{sign}g_0
++
+2tg_1\delta(g_0)
++
+t^2\left[
+2g_2\delta(g_0)+g_1^2\delta'(g_0)
+\right]+\cdots.
+\tag{8.3}
+\]
+
+For a product of signs, the second-order coefficient also contains
+
+\[
+4g_{1p}g_{1q}\delta(g_{0p})\delta(g_{0q}).
+\tag{8.4}
+\]
+
+These are integrals over gradient-zero surfaces and their intersections. They require joint density bounds and transversality. The diagonal quantities \(\Gamma_{pp}\) do not determine them.
+
+Equations (8.3)–(8.4) identify the missing terms, but are **not** a certified expansion without those regularity hypotheses and a remainder bound.
+
+## 8.3 Positive damping does not make the sample map analytic
+
+For
+
+\[
+\psi_e(g)=\frac g{|g|+e},
+\]
+
+\(\psi_e\) is \(C^1\), but not \(C^2\), at zero. Away from zero,
+
+\[
+\psi'_e(g)=\frac e{(e+|g|)^2},
+\qquad
+\psi''_e(g)=
+-\frac{2e\,\operatorname{sign}g}{(e+|g|)^3}.
+\]
+
+Distributionally,
+
+\[
+\psi'''_e(g)
+=
+\frac{6e}{(e+|g|)^4}
+-\frac4{e^2}\delta(g).
+\tag{8.5}
+\]
+
+Gaussian integration can smooth the expected functional under suitable nondegeneracy. Its constants generally depend on inverse gradient variances and powers of \(e^{-1}\). They are not automatically uniform as \(e\downarrow0\).
+
+The engine must specify whether \(e\) is fixed in normalized gradient units or tends to zero with width.
+
+---
+
+# 9. Costs and the engine rule
+
+## 9.1 Dimensions and forward arithmetic
+
+The following are arithmetic counts for the specified \(M=BT\), not measured runtime.
+
+| Quantity | Tiny model | Demo |
+|---|---:|---:|
+| \(B,T,L\) | \(4,32,4\) | \(2,256,12\) |
+| \(M\) | 128 | 512 |
+| \(2Md\), values integrated | 2,048 | 8,192 |
+| \(3Md\), values sampled | 3,072 | 12,288 |
+| Float64 \(M\times M\) matrix | 128 KiB | 2 MiB |
+
+For a straightforward dense implementation, sampled-value attention uses approximately
+
+\[
+4M^2d+BT(T+1)d
+\]
+
+multiply-accumulate terms per head:
+
+| Forward attention implementation | Tiny MAC/head | Demo MAC/head |
+|---|---:|---:|
+| Sample values; form \(OO^\top/d\) | 558,080 | 9,441,280 |
+| Integrate values; form \(PRP^\top\) | 1,327,616 | 138,938,368 |
+
+The second row counts
+
+\[
+2M^2d+2M^2T+\frac{BT(T+1)d}{2}.
+\]
+
+Thus value integration can reduce variance while increasing per-head arithmetic by about \(14.7\) times at the demo dimensions.
+
+Covariance square roots/factorizations must be charged separately. The proof in Section 2 uses a principal-root coupling; using a different factorization requires matching its coupling bounds.
+
+For ordinary antithetic multilevel:
+
+- expected sample work is \(3.767767\) times base sample work;
+- expected number of three-path setup operations is \(1+2q=1.707107\) times base setup work.
+
+Across \(32\) replicas, expected **forward** head evaluations are approximately:
+
+| Model | Expected head evaluations |
+|---|---:|
+| Four-layer dense attention | \(482.274\,N_0\) |
+| Twelve-layer dense attention | \(1446.823\,N_0\) |
+| Demo’s three attention layers | \(361.706\,N_0\), plus delta-rule work |
+
+These do not include backward propagation or group-specific final contractions.
+
+For GDN/KDA, a head needs correlated Gaussian projections, recurrence work proportional to \(Md^2\), and covariance formation proportional to \(M^2d\). Exact constants depend on the unspecified convolution, gate dimensions, and implementation.
+
+The score-tree construction uses at most one raw evaluation per leaf and two local-score evaluations per internal node: \(3N-2\) Gaussian evaluations per stage. Unlike ordinary plug-in MLMC, these can require distinct covariance factorizations at nearly every node.
+
+### Memory
+
+Streaming head samples avoids storing all \(N\) heads in ordinary MLMC.
+
+Retaining \(C^0,\ldots,C^L\) and one current adjoint for three coupled paths requires
+
+\[
+3(L+2)M^2\cdot8
+\]
+
+bytes:
+
+- tiny: \(2.25\) MiB;
+- demo: \(84\) MiB.
+
+Thirty-two concurrent replicas multiply these figures to \(72\) MiB and \(2.625\) GiB. Tangent covariances, root workspaces and head/autodiff buffers are additional.
+
+The score tree retains \(2N-1\) distinct states per stage unless states are recomputed. Saving its full forward tape introduces an additional factor proportional to depth.
+
+If \(M=BT\) excludes held-out positions that must be retained jointly, substitute the total joint position count. Doubling \(M\) multiplies matrix memory by four.
+
+**Wall-clock time and a certified tolerance at \(R=32\) cannot be inferred from the supplied information.** In particular, \(c_0,\varepsilon,\alpha\), clamp thresholds, decay/gate parameters, denominator margins, base particle count and the actual adjoint maps are needed to evaluate the constants.
+
+## 9.2 What each backend may claim
+
+| Backend | Valid claim | Required certificate |
+|---|---|---|
+| Exact per-head formulas at population inputs | Exact mathematical expectation, or certified quadrature | Your supplied reductions and quadrature errors |
+| Ordinary attention antithetic MLMC | Unbiased, finite variance and finite expected cost | Section 3 bounds for every augmented stage and terminal functional |
+| GDN/KDA score-tree MLMC | Unbiased conditional construction | Density-score moments, smooth covariance extension, terminal regularity |
+| Two-width Richardson | Bias at most \(3B_2/(2V^2)\) | Section 5 first expansion |
+| Three-width Richardson | Bias at most \(5B_3/V^3\) | Section 5 second expansion |
+| Capped MLMC | Certified-biased | Explicit omitted-tail bound |
+| Zero-score attention | Deterministic covariance/adjoint closure | Exact zero-temperature architecture |
+| Small-score or decay truncation | Certified-biased approximation | Sections 6.2 or 6.4 and depth amplification |
+
+For finite-width readout corrections:
+
+| Group | SGD | Damped Adam / sign |
+|---|---|---|
+| Attention projections and \(W_o\) | Exact tape construction; Wick coefficients and displayed remainder bounds | Exact tape integral; no universal \(c_{\rm ro}/n\) theorem |
+| GDN/KDA projections, gates, convolution, output gate and \(W_o\) | Same construction with the appropriate \(D,E\) tape | Requires atom, rank and boundary analysis |
+| MLP/SwiGLU and embeddings | Same construction | Same additional obligations |
+| Readout | Deterministic conditional tangent kernel; only realized-residual/Hessian correction | Separate hidden-feature gradient analysis; not the hidden-group Gaussian formula |
+
+## 9.3 Ratios and numerical certificates
+
+Unbiased estimates of \(A=\mathbb Ea_h\) and \(B=\mathbb Eb_h\) do not make their sample ratio unbiased.
+
+There are two valid approaches:
+
+- estimate \(A,B\) separately and form a certified ratio interval;
+- include the ratio in the multilevel terminal functional, after certifying \(A\ge a_0>0\) and smoothly localizing finite-level denominators.
+
+For separately unbiased estimates with known variance bounds \(S_A/R,S_B/R\), Chebyshev gives simultaneous intervals with total failure probability at most \(\delta\) using radii
+
+\[
+\sqrt{\frac{2S_A}{R\delta}},
+\qquad
+\sqrt{\frac{2S_B}{R\delta}}.
+\]
+
+Bias certificates must be added to these radii. If the denominator interval contains zero, the engine cannot certify \(\kappa_h\).
+
+Likewise, fixed deterministic quadrature error is not removed by head-count debiasing. If stage errors are bounded by \(\epsilon_j\), their propagated contribution is bounded by
+
+\[
+L_F\sum_j\epsilon_j\prod_{k>j}L_k.
+\tag{9.1}
+\]
+
+An “unbiased” label must either use exact or unbiased inner oracles, or send their certified errors to zero within the telescope with a proved level bound.
+
+## 9.4 What must remain stated or refused
+
+The engine must retain explicit conditions for:
+
+- leave-one-head backward isotropy;
+- the covariance support and spectral margin;
+- conditional moment-map derivatives through the whole forward/backward program;
+- sign-gradient atoms and changing joint ranks;
+- a nonzero gain denominator;
+- finite-width tape contractions beyond leading \(C,P\);
+- the choice between GGN curvature and full loss curvature.
+
+**Engineering recommendation:** implement the nested moment-operator expansion and certified Richardson bounds first. They handle hard clamps at the population-expectation level and directly provide an auditable bias certificate. Use ordinary antithetic MLMC as the unbiased attention backend where its augmented-state bounds have been verified. Treat the score-tree construction as an unbiased fallback whose factorization cost and constants still need evaluation.
+
+For the finite-width release rule, ship the exact SGD cross-Gram contractions and conditional remainder bounds. A generic sign-descent \(c_{\mathrm{ro}}/n\) correction should be refused until stable-rank and boundary conditions are established for that group. The counterexample in (8.1) shows that this is a mathematical requirement, not merely a conservative implementation choice.
