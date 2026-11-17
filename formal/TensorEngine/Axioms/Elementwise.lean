@@ -52,6 +52,8 @@ namespace TensorEngine
 #print axioms mul_delta_scaling_holds
 #print axioms add_forward_identity_holds
 #print axioms add_forward_scaling_holds
+#print axioms add_orthogonal_parts_identity_holds
+#print axioms add_orthogonal_parts_scaling_holds
 #print axioms add_bound_identity_holds
 #print axioms add_bound_scaling_holds
 #print axioms add_backward_identity_holds
@@ -69,6 +71,8 @@ namespace TensorEngine
 #print axioms gain_param_gradient_scaling_holds
 #print axioms residual_forward_identity_holds
 #print axioms residual_forward_scaling_holds
+#print axioms residual_uncorrelated_writes_identity_holds
+#print axioms residual_uncorrelated_writes_scaling_holds
 #print axioms residual_backward_identity_holds
 #print axioms residual_backward_scaling_holds
 #print axioms lerp_forward_identity_holds
@@ -106,5 +110,6 @@ namespace TensorEngine
 #print axioms broadcast_backward_sum_identity_equal_moments
 #print axioms gain_param_gradient_identity_equal_moments
 #print axioms residual_forward_identity_equal_moments
+#print axioms residual_forward_identity_fixed_start
 
 end TensorEngine

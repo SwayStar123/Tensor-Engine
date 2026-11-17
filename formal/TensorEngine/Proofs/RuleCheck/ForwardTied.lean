@@ -35,7 +35,7 @@ theorem forward_residual_tied_run (op : OpInfo) (hk : op.kind = "residual") (hn 
       = .ok ([one.add x], { requires := s.requires ++ gs.map (fun g => ((((k.add g).add y).sub x), one)),
                             emits := s.emits }) := by
   have hc : ctx.assumptions.depthTied.contains op.outputName = true := by simpa using ht
-  simp [forwardPrim, hk, hn, hf, hd, hc, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, hgs, ht,
+  simp [forwardPrim, hk, hn, hf, hd, hc, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, RESIDUAL_UNCORRELATED_WRITES, hgs, ht,
     ← List.map_eq_flatMap, List.map_map, Function.comp_def]
   split_ifs with hg
   · subst hg

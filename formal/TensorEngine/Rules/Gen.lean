@@ -25,6 +25,7 @@ import TensorEngine.Rules.Claims.ActSqrtLipschitz
 import TensorEngine.Rules.Claims.AddBackward
 import TensorEngine.Rules.Claims.AddBound
 import TensorEngine.Rules.Claims.AddForward
+import TensorEngine.Rules.Claims.AddOrthogonalParts
 import TensorEngine.Rules.Claims.AttendBackwardProbs
 import TensorEngine.Rules.Claims.AttendBackwardValues
 import TensorEngine.Rules.Claims.AttendMeanPlusNoise
@@ -88,6 +89,7 @@ import TensorEngine.Rules.Claims.ReshapeForward
 import TensorEngine.Rules.Claims.ResidualBackward
 import TensorEngine.Rules.Claims.ResidualDepthBound
 import TensorEngine.Rules.Claims.ResidualForward
+import TensorEngine.Rules.Claims.ResidualUncorrelatedWrites
 import TensorEngine.Rules.Claims.RmsNormBackward
 import TensorEngine.Rules.Claims.RmsNormOutput
 import TensorEngine.Rules.Claims.RopeRotation
@@ -517,7 +519,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `add` -/
 @[simp] def add : RuleSet where
-  forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false)
+  forward := (.ite (.flag .orthogonalSum) (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false) (.claim Claims.ADD_ORTHOGONAL_PARTS (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false))
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) (.cons "b" (.change 1) .nil)) true)
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
@@ -531,7 +533,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `bias` -/
 @[simp] def bias : RuleSet where
-  forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) "grown")) .nil)) false)
+  forward := (.ite (.flag .orthogonalSum) (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) "grown")) .nil)) false) (.claim Claims.ADD_ORTHOGONAL_PARTS (.cons "a" (.input 0) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) "grown")) .nil)) false))
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) (.cons "b" (.ite (.flag .hasParam) (.var .mu) .none) .nil)) true)
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := some (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.BROADCAST_BACKWARD_SUM (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 none))))
@@ -671,7 +673,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `offset` -/
 @[simp] def offset : RuleSet where
-  forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" .unit .nil)) false)
+  forward := (.ite (.flag .orthogonalSum) (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" .unit .nil)) false) (.claim Claims.ADD_ORTHOGONAL_PARTS (.cons "a" (.input 0) (.cons "b" .unit .nil)) false))
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) .nil) true)
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
@@ -699,7 +701,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `residual` -/
 @[simp] def residual : RuleSet where
-  forward := (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_FORWARD .nil false) (.letE "kept" (.term (.claim Claims.RESIDUAL_FORWARD (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false) 0 (some 2)) (.seq (.require (.ite (.flag .depthTied) (.sub (.sum (.sum (.var .factor) (.sumGains (.attr .depth) (.lit "aligned"))) (.input 1)) (.input 0)) (.claim Claims.RESIDUAL_DEPTH_BOUND (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false)) .unit) (.ref "kept"))))
+  forward := (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_FORWARD .nil false) (.letE "kept" (.term (.ite (.flag .uncorrelatedWrites) (.claim Claims.RESIDUAL_FORWARD (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false) (.claim Claims.RESIDUAL_UNCORRELATED_WRITES (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false)) 0 (some 2)) (.seq (.require (.ite (.flag .depthTied) (.sub (.sum (.sum (.var .factor) (.sumGains (.attr .depth) (.lit "aligned"))) (.input 1)) (.input 0)) (.claim Claims.RESIDUAL_DEPTH_BOUND (.cons "stream" (.input 0) (.cons "factor" (.var .factor) (.cons "depth" (.attr .depth) (.cons "branch" (.input 1) .nil)))) false)) .unit) (.ref "kept"))))
   delta := (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.cat (.cat (.change 0) (.ite (.and (.strIn (.var .channel) ["prop_grown"]) (.and (.strIn (.var .depthHow) ["aligned"]) (.and (.not (.absent (.change 0))) (.not (.absent (.change 1)))))) residualGrownResponse (.sum (.sum residualBranchFactor (.ref "over_depth")) (.change 1)))) (.sum (.sum (.sum (.var .factor) (.ite (.flag .hasParam) (.var .mu) .none)) (.ref "over_depth")) (.cat (.input 0) (.input 1)))))
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.ite (.flag .normalized) (.claim Claims.NORMALIZED_RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false) (.claim Claims.RESIDUAL_BACKWARD (.cons "g" (.var .grad) (.cons "factor" residualBranchFactor .nil)) false))]
   paramActivation := some (.sum (.var .factor) (.ite (.absent (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none) (.maxOf (.cat (.sum (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.var .broadcastMean)) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" (.maxOf (.cat (.input 0) (.input 1))) (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none)))))

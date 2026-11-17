@@ -1,8 +1,5 @@
 /- The rule model's shared gains (`rules.sum_gains`, `aligned_gain`, `update_gains`, `propagation_gain`,
-   `_effective_count`, `_prune`), read by the forward, change and backward rules, and the equal readings of the
-   claims a flag's two arms name. Lean core only. -/
-import TensorEngine.Rules.Claims.AddForward
-import TensorEngine.Rules.Claims.AddOrthogonalParts
+   `_effective_count`, `_prune`), read by the forward, change and backward rules. Lean core only. -/
 import TensorEngine.Rules.Claims.AlignedUpdateAction
 import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction
@@ -10,8 +7,6 @@ import TensorEngine.Rules.Claims.IndependentUpdateAction
 import TensorEngine.Rules.Claims.LinearIndependentInput
 import TensorEngine.Rules.Claims.LinearInitForward
 import TensorEngine.Rules.Claims.PropagationSplit
-import TensorEngine.Rules.Claims.ResidualForward
-import TensorEngine.Rules.Claims.ResidualUncorrelatedWrites
 import TensorEngine.Rules.Claims.SignUpdateCoherence
 import TensorEngine.Rules.Claims.SumOfMeanPlusNoise
 import TensorEngine.Rules.Op
@@ -27,22 +22,6 @@ open Claims
     LINEAR_INDEPENDENT_INPUT.exponent [("sigma", σ), ("fan_in", f), ("x", x), ("factor", k)]
       = LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", f), ("x", x), ("factor", k)] := by
   rfl
-
-/-- claims.ADD_ORTHOGONAL_PARTS reads as claims.ADD_FORWARD (the same terms): the sums' `orthogonal_sum` arms agree. -/
-@[simp high] theorem addOrthogonalParts_exponent (a b : Exp) :
-    ADD_ORTHOGONAL_PARTS.exponent [("a", a), ("b", b)] = ADD_FORWARD.exponent [("a", a), ("b", b)] := by
-  first
-  | simp [Claim.exponent, Claim.termValue, ADD_ORTHOGONAL_PARTS, ADD_FORWARD]
-  | rfl
-
-/-- claims.RESIDUAL_UNCORRELATED_WRITES reads as claims.RESIDUAL_FORWARD (the same terms): the residual's
-    `uncorrelated_writes` arms agree. -/
-@[simp high] theorem residualUncorrelatedWrites_exponent (x k d y : Exp) :
-    RESIDUAL_UNCORRELATED_WRITES.exponent [("stream", x), ("factor", k), ("depth", d), ("branch", y)]
-      = RESIDUAL_FORWARD.exponent [("stream", x), ("factor", k), ("depth", d), ("branch", y)] := by
-  first
-  | simp [Claim.exponent, Claim.termValue, RESIDUAL_UNCORRELATED_WRITES, RESIDUAL_FORWARD]
-  | rfl
 
 /-- `exponents.mono_max` of a nonempty list (Python's `mono_max` of an empty one is `None`). -/
 def maxOf (terms : List Exp) : RuleM Exp := need (Exp.maxList terms) "a term (max of an empty list)"

@@ -42,7 +42,8 @@ theorem biasZero_rule_get (hk : op.kind = "bias" ∨ op.kind = "score_bias") {mu
   subst hp
   rw [forward_of_noGrown (by simp [pretrainedShape])] at hrun
   rcases hk with hk | hk <;>
-    simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, Claims.ADD_FORWARD] at hrun <;>
+    simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, Claims.ADD_FORWARD,
+      Claims.ADD_ORTHOGONAL_PARTS] at hrun <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun) <;>
     simp [maxList] at hm <;> subst hm <;> simp
 

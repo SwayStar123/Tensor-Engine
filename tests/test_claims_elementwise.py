@@ -1131,7 +1131,7 @@ def _sum_ratio(kind: str, n: int = 256, seeds: range = range(8)) -> float:
         xs = torch.randn(8, 1, n, dtype=torch.float64)
         if kind == "bias(W x, 0)":
             xs = xs[:1].expand(8, 1, n).clone()
-            _, rec = m(None, inputs={"x": xs}, record=True)
+            _, rec = m(None, inputs={"x": xs}, record=True, retain_grad=True)
             (rec[name][0].pow(2).sum() / 2).backward()
             bias = m.params[m._key(op, 0)]
             with torch.no_grad():
@@ -1190,8 +1190,11 @@ def test_a_residual_reads_residual_forward_exactly_where_its_writes_are_decided_
     from tensor_engine.claims.core import claims_used
     g = _stream_graph(write)
     op = g.tensors["res_c"].producer
+    d = derive_for(g, ADAM)
+    ctx = _Ctx(factor=Mono.of(depth=-1))
+    ctx.assumptions = d.assumptions
     with claims_used() as used:
-        d = derive_for(g, ADAM)
+        rules.forward(op, [X, Mono.of(width=F(-1, 2))], None, ctx)
     assert ("res_c" in d.assumptions.uncorrelated_writes) is decided
     assert (STREAM_WRITES_UNCORRELATED in measurable.stated(op, measurable.analyse(g), d.assumptions)) is not decided
     assert (STREAM_WRITES_UNCORRELATED.name in {s.name for s in d.stated}) is not decided

@@ -49,7 +49,7 @@ theorem forward_bias_zero_lower (op : OpInfo) (hk : op.kind = "bias") (x gr : Ex
     (hle : gr.le x = true) (qy qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c)
     (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD, ADD_ORTHOGONAL_PARTS] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -122,6 +122,7 @@ theorem forward_residual_lower (op : OpInfo) (hk : op.kind = "residual") (hn : o
     (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by
   simp [forwardPrim, hk, hn, hf, hd, hu, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
+    RESIDUAL_UNCORRELATED_WRITES,
     RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -164,7 +165,7 @@ theorem forward_add_lower (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (rest
     (hle : y.le x = true) (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c)
     (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD, ADD_ORTHOGONAL_PARTS] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm

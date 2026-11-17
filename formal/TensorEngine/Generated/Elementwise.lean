@@ -431,7 +431,7 @@ def mul_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * δa + (1 : ℝ) * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
 
 /-- The sum of two tensors as executed (`Ops.biasAdd`: x + b; the `add` op; `Ops.offsetBy` for a constant): for random entries X, Y with finite second moments that are orthogonal, E[XY] = 0 (the only property the identity uses: e.g. uncorrelated with one of them mean zero; independence with E[X] = 0 implies it, `add_forward_identity_of_indep`, but so does a dependent pair such as X = S Z, Y = S' Z with independent signs S, S' and a shared Z): E[(X + Y)^2] = E[X^2] + E[Y^2]. So the sum's scale exponent is the max of the parts' (the rule's [x, b] / list(xs)). For a constant offset c (Y = c): E[(X + c)^2] = E[X^2] + c^2 (X mean zero): exponent max(x, 0). If the parts are correlated (E[XY] != 0) the sum can cancel (x = -b gives 0): the max is then only an upper bound up to a constant, see `add_bound`.
-    Used by: rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1]).
+    Used by: rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1]) where the parts are orthogonal at init (`Flag("orthogonal_sum")`, `measurable.orthogonal_sum`: their product odd under a certified sign flip, so E[XY] = 0 exactly; neither read at its grown size; tensors in L^2, as every reading presumes); elsewhere `add_orthogonal_parts` under the stated premise.
     Read by (generated): primitives.bias.Bias.rule_set.forward, primitives.add.Add.rule_set.forward, primitives.offset.Offset.rule_set.forward. -/
 def add_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -442,6 +442,21 @@ def add_forward_identity : Prop :=
 
 /-- Exponent reading of `add_forward_identity` (coefficients generated from the engine). -/
 def add_forward_scaling : Prop :=
+  ∀ (N α β : ℝ), 0 < N →
+    (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * β)) ^ 2
+
+/-- `add_forward`'s identity, read where its hypothesis E[XY] = 0 (E[X] = 0 for a constant part) is an assumption, not a fact of the construction: E[(X + Y)^2] = E[X^2] + E[Y^2]. Exponent max(a, b).
+    Used by: rules.forward (bias, add, offset) where the parts are not decided orthogonal at init (correlated or unknown parts, a part read at its grown size: `Flag("orthogonal_sum")` false): the parts read as orthogonal, which the stated premise carries.
+    Read by (generated): primitives.bias.Bias.rule_set.forward, primitives.add.Add.rule_set.forward, primitives.offset.Offset.rule_set.forward. -/
+def add_orthogonal_parts_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (X Y : Ω → ℝ) (c : ℝ),
+    (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
+      ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
+    (MemLp X 2 → ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
+
+/-- Exponent reading of `add_orthogonal_parts_identity` (coefficients generated from the engine). -/
+def add_orthogonal_parts_scaling : Prop :=
   ∀ (N α β : ℝ), 0 < N →
     (N ^ α) ^ 2 + (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * β)) ^ 2
 
@@ -575,19 +590,38 @@ def gain_param_gradient_scaling : Prop :=
       = (N ^ ((1 : ℝ) * k + (1 : ℝ) * ξ + (1 : ℝ) * μ)) ^ 2
         + (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * ξ + (1 : ℝ) * σ)) ^ 2
 
-/-- A stream x0 through L residual blocks as executed (`Ops.residualStack`: L applications of `Ops.residualAdd`, h <- h + factor * branch_l, = torch_ops.residual L times) whose branches b_l are mean zero, of finite second moment s_l^2 = E[b_l^2] and pairwise uncorrelated, E[b_l b_l'] = 0 for l != l': E[(output)^2] = x0^2 + factor^2 sum_l s_l^2; for a common s_l = s, x0^2 + L factor^2 s^2 (`residual_forward_identity_equal_moments`). This is the CLT stack identity the rule's depth term rests on. x0 is a fixed number; for a random start apply the identity given x0: when the branches' last weights are independent of x0 (below) the hypotheses hold given x0, so E[out^2 | x0] = x0^2 + factor^2 sum_l E[b_l^2 | x0], and averaging gives E[x0^2] + factor^2 sum_l s_l^2 (the equal-moment form needs s_l not to depend on x0, which holds for pre-norm blocks with Gaussian weights, since |norm(h)|^2 = d up to the norm's eps). Only second moments enter: independent branches satisfy the hypothesis (`residual_forward_identity_of_indep`), but it does not need independence, and that matters, since block l's branch is computed from the stream, which contains the earlier branches, so the branches are in general dependent (single-token pre-norm blocks with Gaussian weights give exactly independent branches; dependence comes from blocks without a norm, norm gains, several tokens sharing the weights). At init the uncorrelatedness is exact for branches whose last op is a random matrix W_l with E[W_l] = 0 entrywise, independent of x0, of all earlier blocks' weights and of the block's own other weights, with f(h_l) b_l' integrable: b_l = W_l f(h_l) gives E[b_l b_l'] = E[W_l] E[f(h_l) b_l'] = 0 for l' < l, and E[b_l] = 0. The per-branch moments may differ (without a norm they grow with depth, as the stream does); the exponent reading takes them at one scale N^branch (sum_l s_l^2 = L s^2): an upper bound with s^2 the largest s_l^2 if they differ, exact up to a constant when all are of that scale (equal for pre-norm blocks). Exponent: max(stream, factor + depth/2 + branch); the rule requires the second term to be <= the first (the stream is not dominated by the branches) and returns [stream]. For branches that share a common part (what training aligns) the sum is coherent, L^2 instead of L: `sum_of_mean_plus_noise` (the rule's `sum_gains`).
-    Used by: rules.forward (residual: branches summed over depth stay within the stream's scale at init).
+/-- A stream x0 through L residual blocks as executed (`Ops.residualStack`: L applications of `Ops.residualAdd`, h <- h + factor * branch_l, = torch_ops.residual L times) whose start x0 and branches b_l are in L^2, each branch orthogonal to the start, E[x0 b_l] = 0, and to the other branches, E[b_l b_l'] = 0 for l != l': E[(output)^2] = E[x0^2] + factor^2 sum_l E[b_l^2]; a fixed start with mean-zero branches is the special case (`residual_forward_identity_fixed_start`), independent branches satisfy it (`residual_forward_identity_of_indep`). It does not need independence, which matters: block l's branch is computed from the stream, which holds the earlier branches. A branch odd under a sign flip of block l's own draw, which neither the stream nor any earlier block reads, has E[b_l | stream, earlier blocks] = 0, so both orthogonalities hold. Exponent: max(stream, factor + depth/2 + branch), the branch moments at one scale N^branch (sum_l E[b_l^2] = Theta(L s^2), the template's one scale, as `residual_depth_bound`); the rule keeps the first term (E[out^2] >= E[x0^2], attained) and requires the second to be <= it (`residual_depth_bound`). For branches that share a common part (what training aligns) the sum is coherent, L^2 instead of L: `sum_of_mean_plus_noise` (the rule's `sum_gains`).
+    Used by: rules.forward (residual) where each write is odd under a per-block sign-symmetric draw its stream is invariant under (`Flag("uncorrelated_writes")`, `measurable.uncorrelated_write`): mean zero given the stream and every earlier block's writes, so orthogonal to the start and to the other writes; read at init (not grown); tensors in L^2. Elsewhere `residual_uncorrelated_writes` under the stated premises.
     Read by (generated): primitives.residual.Residual.rule_set.forward. -/
 def residual_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ),
+    (L : ℕ) (a : ℝ) (x0 : Ω → ℝ) (b : Fin L → Ω → ℝ),
+    MemLp x0 2 →
     (∀ l, MemLp (b l) 2) →
+    (∀ l, ∫ ω, x0 ω * b l ω = 0) →
     (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
-    (∀ l, ∫ ω, b l ω = 0) →
-    ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
+    ∫ ω, (Ops.residualStack a (x0 ω) (fun l => b l ω)) ^ 2 = (∫ ω, (x0 ω) ^ 2) + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
 
 /-- Exponent reading of `residual_forward_identity` (coefficients generated from the engine). -/
 def residual_forward_scaling : Prop :=
+  ∀ (N ς k κ β : ℝ), 0 < N →
+    (N ^ ς) ^ 2 + N ^ k * ((N ^ κ) ^ 2 * (N ^ β) ^ 2)
+      = (N ^ ((1 : ℝ) * ς)) ^ 2 + (N ^ ((1 : ℝ) * κ + ((1 : ℝ) / 2) * k + (1 : ℝ) * β)) ^ 2
+
+/-- `residual_forward`'s identity, read where its hypotheses (each branch orthogonal to the start and to the other branches) are assumptions, not facts of the construction: E[(output)^2] = E[x0^2] + factor^2 sum_l E[b_l^2]. Exponent max(stream, factor + depth/2 + branch); the rule keeps the first.
+    Used by: rules.forward (residual) where a write is not decided uncorrelated with its stream and the other blocks' writes (a depth-tied or reused weight, a write identical in every block, one fed by a per-layer buffer, one read at its grown size: `Flag("uncorrelated_writes")` false): the writes read as orthogonal, which the stated premises carry.
+    Read by (generated): primitives.residual.Residual.rule_set.forward. -/
+def residual_uncorrelated_writes_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (a : ℝ) (x0 : Ω → ℝ) (b : Fin L → Ω → ℝ),
+    MemLp x0 2 →
+    (∀ l, MemLp (b l) 2) →
+    (∀ l, ∫ ω, x0 ω * b l ω = 0) →
+    (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
+    ∫ ω, (Ops.residualStack a (x0 ω) (fun l => b l ω)) ^ 2 = (∫ ω, (x0 ω) ^ 2) + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
+
+/-- Exponent reading of `residual_uncorrelated_writes_identity` (coefficients generated from the engine). -/
+def residual_uncorrelated_writes_scaling : Prop :=
   ∀ (N ς k κ β : ℝ), 0 < N →
     (N ^ ς) ^ 2 + N ^ k * ((N ^ κ) ^ 2 * (N ^ β) ^ 2)
       = (N ^ ((1 : ℝ) * ς)) ^ 2 + (N ^ ((1 : ℝ) * κ + ((1 : ℝ) / 2) * k + (1 : ℝ) * β)) ^ 2

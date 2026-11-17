@@ -121,7 +121,7 @@ theorem add_rule_get {op : OpInfo} (hk : op.kind = "add") {p : Option ParamScale
     ∀ z, get m z = max (get x z) (get y z) := by
   obtain ⟨ts, eff, hrun, -, hmax⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD] at hrun
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD, ADD_ORTHOGONAL_PARTS] at hrun
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
   simp [maxList] at hmax
   subst hmax

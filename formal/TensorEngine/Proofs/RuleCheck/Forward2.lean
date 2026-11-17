@@ -169,7 +169,7 @@ theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   simp [forwardPrim, hk, hn, hf, hd, hu, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
-    RESIDUAL_DEPTH_BOUND, requireLe] at h
+    RESIDUAL_UNCORRELATED_WRITES, RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [List.nil_append, List.mem_singleton, forall_eq] at hreq

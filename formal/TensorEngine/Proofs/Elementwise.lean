@@ -1202,7 +1202,9 @@ theorem residual_forward_identity_holds : residual_forward_identity := by
       rw [Finset.mul_sum]
       exact Finset.sum_congr rfl fun l _ => by ring
     simp_rw [hsplit]
-    rw [integral_finsetSum _ fun l _ => (hx0.integrable_mul (hL2 l)).mul_const _]
+    have hl : ∀ l : Fin L, Integrable (fun ω => x0 ω * b l ω * a) := fun l =>
+      (hx0.integrable_mul (hL2 l)).mul_const a
+    rw [integral_finsetSum _ fun l _ => hl l]
     simp [integral_mul_const, horthX]
   simp only [residualStack_eq]
   have hexp : ∀ ω, (x0 ω + ∑ l, b l ω * a) ^ 2

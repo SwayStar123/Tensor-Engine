@@ -23,7 +23,7 @@ theorem add_terms (hk : op.kind = "add") (hng : pretrainedShape p = false) {x y 
     (h : (forwardNode op inputs p ctx).rule [x, y] = some m) : maxList [one.add x, one.add y] = some m := by
   obtain ⟨ts, eff, hrun, -, hmax⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, Claim.termValue] at hrun
+  simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, ADD_ORTHOGONAL_PARTS, Claim.termValue] at hrun
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
   exact hmax
 
@@ -32,7 +32,7 @@ theorem offset_terms (hk : op.kind = "offset") (hng : pretrainedShape p = false)
     (h : (forwardNode op inputs p ctx).rule [x] = some m) : maxList [one.add x, one.add one] = some m := by
   obtain ⟨ts, eff, hrun, -, hmax⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, Claim.termValue] at hrun
+  simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, ADD_ORTHOGONAL_PARTS, Claim.termValue] at hrun
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
   exact hmax
 
@@ -45,7 +45,7 @@ theorem bias_terms (hk : op.kind = "bias" ∨ op.kind = "score_bias") {σ : Exp}
   rw [forward_of_noGrown hng] at hrun
   subst hp
   rcases hk with hk | hk <;>
-  · simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, Claim.termValue] at hrun
+  · simp [forwardPrim, hk, nth, need, Claim.exponent, ADD_FORWARD, ADD_ORTHOGONAL_PARTS, Claim.termValue] at hrun
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
     exact hmax
 
