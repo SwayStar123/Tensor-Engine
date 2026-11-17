@@ -6,17 +6,19 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-17 — The init-noise floor is derived; the gate band re-selects as 0.16
 
 - `init_gradient` derives each parameter's init loss-noise floor: N_loss^-1/2 times one loss position's gradient,
-  whose K uses add like K^1/2 where the term is odd under the data flip and reads the data position-wise, else K.
-  `validate` compares a step-1 parameter gradient against it where it leads the engine's reading. It replaces the pool
-  case's offsets and `_through_logits`: every derived offset is the old one (W_z, W_z2, both biases +1/2 along
-  compression) and the break-it carriers follow (a bias after the pool +1/2, measured +0.48; with random logits
-  W_in / W_v / W_out +1/2, measured +0.14 to +0.21 from below). Across the conformance cases it leads only there.
+  whose K uses add like K^1/2 where every term is odd under the data flip and reads the data position-wise, else
+  between K^1/2 and K (an upper bound). `validate` compares a step-1 parameter gradient against it where it leads the
+  engine's reading. It replaces the pool case's offsets and `_through_logits`: both biases +1/2 two-sided (as before);
+  W_z, W_z2 at most +1/2, at least 0 (their block sums' coherence is not derived; measured +0.35 / +0.40). Break-it
+  carriers follow: a bias after the pool +1/2 (measured +0.48); with random logits W_in / W_v / W_out at most +1/2
+  (measured +0.14 to +0.21). Across the conformance cases the floor leads only on pool/compression.
 - Parity derivation checked on execution (x vs -x at a fixed loss seed, six graphs). Not covered: the use mean of
   the recurrence tests (`USE_MEAN`): along width the floor is engine − 1, the measurement engine − 1/2 (a coherent part).
 - `calibrate` selects 0.16 (26 runs; pool/compression 0.13 / 0.15, was 0.31; top depth_stack/depth/muon 0.18).
   Held out at fresh seeds, 2 of 23 runs fire (upper 0.28 > 0.25): sinkhorn/width `delta head` step 3 −0.22 is
   finite-width (local slopes −0.37 → 0.00 to 32x); depth_push/depth `param read_out` +0.27 persists (local slopes
-  +0.08, +0.34, +0.21, +0.48 to 16x): an under-statement the 0.23 band hid.
+  +0.08, +0.34, +0.21, +0.48 to 16x): an under-statement the 0.23 band hid. At 0.16 the synthetic finite-size bias
+  (0.5 at the base, 1/size) shifts X by −0.16, on the band's edge: `test_a_finite_size_bias...` fails.
 
 ## 2026-11-17 — A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend
 

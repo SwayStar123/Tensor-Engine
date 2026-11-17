@@ -287,8 +287,7 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        # the logits' maps reach their init-noise floor (`init_gradient`, +1/2 along compression) from below: their
-        # within-block sum competes with an incoherent part up to r ~ rank(h), 16 feats; a span of 16 sees it
+        # along compression the gradients through the logits are read at their init-noise floor (`init_gradient`)
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
                                        ("seeds", 14)))
