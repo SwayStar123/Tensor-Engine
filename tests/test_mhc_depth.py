@@ -128,6 +128,17 @@ def upper_gradients(d):
             if what == "param" and bound.side == UPPER}
 
 
+def lowered(d, names, shift: Mono):
+    """``d`` with every gradient reading of ``names`` moved by ``shift``: the training-scale one, the peak a
+    gradient-linear lr is sized at and the smallest reading eps is sized at (`onset.peak_gradients`,
+    `solve.size_eps`), all read through the same backward."""
+    def moved(scale):
+        return None if scale is None else scale + shift
+    return replace(d, params={name: replace(p, grad=p.grad + shift, grad_peak=moved(p.grad_peak),
+                                            eps_gradient=moved(p.eps_gradient)) if name in names else p
+                              for name, p in d.params.items()})
+
+
 @pytest.mark.parametrize("eps", [0.0, 1e-6])
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_on_them(optimizer, eps):
@@ -142,8 +153,7 @@ def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_o
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     shift = Mono.of(depth=-1)
     rules = parameterize(d, optimizer)
-    moved = parameterize(replace(d, params={name: replace(p, grad=p.grad + shift) if name in behind else p
-                                            for name, p in d.params.items()}), optimizer)
+    moved = parameterize(lowered(d, behind, shift), optimizer)
     assert {name for name in rules if moved[name] != rules[name]} == behind
     for name in behind:
         transform = optimizer.transform_for(d.graph.params[name], d.params[name].geometry)
@@ -223,8 +233,7 @@ def test_one_sided_coefficients_are_exactly_the_rule_fields_that_read_an_upper_b
     weak = upper_gradients(d)
     assert weak
     rules = parameterize(d, optimizer)
-    moved = parameterize(replace(d, params={name: replace(p, grad=p.grad + Mono.of(depth=-1, width=-1))
-                                            if name in weak else p for name, p in d.params.items()}), optimizer)
+    moved = parameterize(lowered(d, weak, Mono.of(depth=-1, width=-1)), optimizer)
     changed = {name: {f.name for f in fields(Rule) if getattr(moved[name], f.name) != getattr(rules[name], f.name)}
                for name in rules}
     assert {name for name, fs in changed.items() if fs} == weak

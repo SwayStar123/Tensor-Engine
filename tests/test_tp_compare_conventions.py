@@ -93,8 +93,10 @@ def test_forward_downstream_of_a_zero_init_bias_is_judged_at_init(optimizer):
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
 def test_step_orders_read_the_forward_at_that_step(opt):
-    """At step 1 the zero-init bias is zero: the readout's input is W_h1's alone (n^-1/2 at a 1/n init), so onset's
-    step-1 readout update is the limit's, below the steady one, and no step-1..3 order is below the limit."""
+    """At step 1 the zero-init bias is zero: the readout's input is W_h1's alone (n^-1/2 at a 1/n init), so its step-1
+    gradient is below the steady one. Onset's step-1 readout update is the limit's: below the steady one where the step
+    grows with the gradient (SGD), the steady one where it is normalised (Adam: its eps, sized at the smallest gradient
+    of the run, damps no step). No step-1..3 order is below the limit."""
     from tensor_engine.onset import orders
     from tensor_engine.tp.compare import STEP_QUANTITIES, scalar_exp
 
@@ -109,8 +111,12 @@ def test_step_orders_read_the_forward_at_that_step(opt):
     def onset_of(r):
         return scalar_exp(ahead.at(STEP_QUANTITIES[r.quantity][0], r.name, step(r)))
 
+    out = d.params["W_out"]
+    assert scalar_exp(ahead.at("grad", "W_out", 1)) < scalar_exp(out.grad)
     readout = next(r for r in ref.rows if (r.quantity, r.name, r.step) == ("update", "W_out", 1))
-    assert onset_of(readout) == readout.tp < scalar_exp(d.scales["W_out"].mu)
+    steady = scalar_exp(d.scales["W_out"].mu)
+    assert onset_of(readout) == readout.tp
+    assert readout.tp < steady if opt.sized_by_peak(out.param, out.geometry) else readout.tp == steady
     rows = [r for r in ref.rows if r.kind != "convention" and r.quantity in STEP_QUANTITIES and r.tp is not None
             and 1 <= step(r) <= 3]
     assert rows

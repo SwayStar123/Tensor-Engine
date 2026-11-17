@@ -21,7 +21,7 @@ from tensor_engine import parts, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import ONE, Mono
+from tensor_engine.exponents import ONE, Mono, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -760,19 +760,20 @@ def stated_sets(d) -> dict[str, bool]:
 
 
 @pytest.mark.parametrize("slicing", ["chunk", "unbind"])
-def test_a_fused_projection_states_its_eps_damped_onset_as_its_slices_do(slicing):
-    """Adam's eps is per entry: a fused q / k / v step is eps-damped at onset where any slice's init-scale gradient is
-    below the gradient its eps is sized at (`solve.eps_damped`), as the separate q and k are and v is not: the whole
-    stated sets agree (the fused projection standing for the three), embedding, head and norms included."""
+def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
+    """Adam's eps is per entry: a fused q / k / v step's eps sits at its smallest slice reading at either gradient scale
+    (`solve.size_eps`), as each separate projection's sits at its own smallest reading: neither model states an
+    eps-damped onset (the stated sets agree, embedding, head and norms included)."""
     separate = derived(lambda w: Attention(w, "separate", separate_bias=slicing == "unbind"))[1]
     fused = derived(lambda w: Attention(w, slicing))[1]
-    assert {"qkv.weight"} <= {n for n, on in stated_sets(separate).items() if on}
-    assert {n for n, on in stated_sets(fused).items() if on} == {n for n, on in stated_sets(separate).items() if on}
+    assert not any(stated_sets(separate).values()) and not any(stated_sets(fused).values())
+    read = [g for scale in GradientScale for g in parts.slice_gradients(fused, scale)[0]["qkv.weight"]]
+    assert fused.params["qkv.weight"].eps_gradient == mono_min(read)
 
 
 def test_a_refused_slice_reading_breaks_the_fused_and_separate_agreement(monkeypatch):
     """Negative control: with the slices' gradients never read, every damped fused step is stated, so the stated sets
-    no longer agree: the test above does read them."""
+    no longer agree (neither states anything when they are read: the test above)."""
     separate = derived(lambda w: Attention(w, "separate"))[1]
 
     def refused(*args, **kwargs):
@@ -801,16 +802,40 @@ def bottlenecked_halves():
 
 
 # Clipped declares no row-block share (None): its per-entry eps is read per slice
-@pytest.mark.parametrize("optimizer, stated", [(ADAM, True), (Chain(Clipped(ADAM.transform)), True), (MUON, False)],
+@pytest.mark.parametrize("optimizer, per_slice", [(ADAM, True), (Chain(Clipped(ADAM.transform)), True), (MUON, False)],
                          ids=["adam", "clipped-adam", "muon"])
-def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, stated):
-    """A slice's init-scale gradient below the matrix's is no onset where eps reads the whole matrix (Muon's Frobenius
-    damping: sized at the whole gradient, which does not fall); where it is per row block (Adam's) the slice is below
-    the eps sized at the smallest slice's trained gradient, and the step is stated."""
+def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, per_slice):
+    """A slice's init-scale gradient below the matrix's sizes eps where it is per row block (Adam's): eps sits at or
+    below it. Where eps reads the whole matrix (Muon's Frobenius damping) it is sized at the whole gradient's readings,
+    which do not fall that far. Neither is stated."""
     d = derive_for(bottlenecked_halves(), optimizer)
     low, high = sorted(parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"], key=lambda g: g.get("width"))
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
-    assert (EPS_DAMPED_ONSET in d.param_stated.get("W_ab", ())) is stated
+    assert d.params["W_ab"].eps_gradient.le(low) is per_slice
+    assert EPS_DAMPED_ONSET not in d.param_stated.get("W_ab", ())
+
+
+def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
+    """The whole parameter's recurrence reads the max over its slices: a per-entry eps also reads each slice's
+    gradient at every step of the split graph's recurrence (`parts.slice_steps`). It sits at or below each, and a slice
+    step planted below every other reading lowers it there (read, not merely bounded)."""
+    d = derive_for(bottlenecked_halves(), ADAM)
+    steps = parts.slice_steps(d, ADAM)["W_ab"]
+    assert steps and all(d.params["W_ab"].eps_gradient.le(g) for g in steps)
+    low = d.params["W_ab"].eps_gradient - Mono.of(width=1)
+    real = parts.slice_steps
+    monkeypatch.setattr(parts, "slice_steps", lambda *args: {n: [*g, low] for n, g in real(*args).items()})
+    planted = derive_for(bottlenecked_halves(), ADAM)
+    assert planted.params["W_ab"].eps_gradient == low and EPS_DAMPED_ONSET not in planted.param_stated["W_ab"]
+
+
+def test_a_refused_slice_steps_reading_states_the_fused_step(monkeypatch):
+    def refused(*args):
+        raise DerivationError("planted refusal")
+
+    monkeypatch.setattr(parts, "slice_steps", refused)
+    d = derive_for(bottlenecked_halves(), ADAM)
+    assert EPS_DAMPED_ONSET in d.param_stated["W_ab"]
 
 
 class DetachedValue(Attention):
@@ -827,10 +852,12 @@ class DetachedValue(Attention):
 @pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=lambda o: o.name)
 def test_a_detached_slice_has_no_step_and_is_stated(optimizer):
     """A slice no gradient reaches takes no step: it is left out of the row-block comparison (`GRADIENT_FREE_SLICE`)
-    rather than read as a gradient (it crashed `row_block_steps`); Adam's eps per row block states its exactly zero
-    gradient as an onset (`EPS_DAMPED_ONSET`)."""
+    rather than read as a gradient (it crashed `row_block_steps`); Adam's eps per row block, which that slice never
+    reads, sits at or below the other slices' readings: no onset is stated (`solve.eps_readings`)."""
     d = derived(lambda w: DetachedValue(w, "chunk"), optimizer)[1]
     assert parts.GRADIENT_FREE_SLICE in d.row_steps[1].param_stated["qkv.weight"]
     assert None in parts.slice_gradients(d)[0]["qkv.weight"]
     if optimizer is ADAM:
-        assert EPS_DAMPED_ONSET in d.param_stated["qkv.weight"]
+        read = [g for scale in GradientScale for g in parts.slice_gradients(d, scale)[0]["qkv.weight"] if g is not None]
+        assert read and all(d.params["qkv.weight"].eps_gradient.le(g) for g in read)
+        assert EPS_DAMPED_ONSET not in d.param_stated["qkv.weight"]

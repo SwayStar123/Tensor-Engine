@@ -8,6 +8,8 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, compounding, derive, derive_for, parameterize
+from tensor_engine.exponents import mono_min
+from tensor_engine.onset import orders
 from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD, SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.errors import DerivationError
@@ -63,8 +65,10 @@ def test_stored_exponents_follow_the_gauge(graph):
         rules = parameterize(d, ADAM, gauge)
         stored = tensors[gauge.name]
         for name, r in d.params.items():
-            # Adam's eps tracks the stored gradient it is added to (`calculus`): an independent derivation of it
-            assert rules[name].eps == stored[Kind.GRADIENT, name, TRAINED].rms
+            # Adam's eps tracks the stored gradient it is added to (`calculus`) at the smallest reading of its run
+            # (`solve.size_eps`): an independent derivation of it, off the stored gradient rows of every regime
+            grads = [t.rms for (kind, row, _), t in stored.items() if kind is Kind.GRADIENT and row == name]
+            assert rules[name].eps == mono_min(grads), name
             assert isinstance(stored[Kind.WEIGHT, name, INIT].rms, Undetermined) is (r.sigma is None)
     mup, unit = tensors["mup"], tensors["unit"]
     for key, t in mup.items():
@@ -574,9 +578,29 @@ def test_a_temporal_second_moment_has_no_square_law_window(memory_class):
         assert all(c.size is None and c.why == row.law.reason for c in found)
 
 
+def test_rows_state_what_their_gradient_order_rests_on():
+    """The transformer under Adam: W_q / W_k's trained gradient order rests on the training-built alignment alone
+    (`onset.gradient_rests`), so their trained gradient and v rows state it, as do the backward rows of the tensors
+    whose gradient does; W_v0's do not (negative control). Every row of a stepped parameter carries its premises
+    (`Derivation.param_stated`)."""
+    from tensor_engine.onset import gradient_rests
+    from tests.derivation_grid import GRAPHS as GRID
+
+    d = derive_for(GRID["transformer"](), ADAM)
+    rests = gradient_rests(d, ADAM)
+    assert rests.params == {"W_q0", "W_k0", "W_q1", "W_k1"} and rests.tensors
+    for t in stored_tensors(d, ADAM)[0]:
+        if t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT, Kind.UPDATE):
+            assert set(d.param_stated[t.param]) <= set(t.assumes), t.key
+        if t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT) and t.regime is TRAINED or t.kind is Kind.BACKWARD:
+            aligned = (t.param if t.kind is not Kind.BACKWARD else None) in rests.params or (
+                t.kind is Kind.BACKWARD and t.name in rests.tensors)
+            assert (rests.stated in t.assumes) == aligned, t.key
+
+
 def test_init_gradient_behind_a_normaliser_is_its_own_row():
     """W_r feeds a norm over a fixed dim: its input is n^-1/2 at init, so the init gradient is n^1/2 larger
-    (`ParamResult.grad_init`); both regimes are reported, the init one being the larger."""
+    (onset's step 1); both regimes are reported, the init one being the larger."""
     g = Graph()
     vocab, d_model, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d_model, "embed")
@@ -586,7 +610,7 @@ def test_init_gradient_behind_a_normaliser_is_its_own_row():
     stored = by_key(stored_tensors(d, SGD)[0])
     alpha = parameterize(d, SGD)["W_r"].multiplier
     assert stored[Kind.GRADIENT, "W_r", TRAINED].rms == alpha + d.params["W_r"].grad
-    assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + d.params["W_r"].grad_init
+    assert stored[Kind.GRADIENT, "W_r", INIT].rms == alpha + orders(d, SGD).at("grad", "W_r", 1)
     gap = stored[Kind.GRADIENT, "W_r", INIT].rms - stored[Kind.GRADIENT, "W_r", TRAINED].rms
     assert gap.get("width") == Fraction(1, 2)
     assert (Kind.GRADIENT, "unembed", INIT) not in stored                # no larger init gradient there

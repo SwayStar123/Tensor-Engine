@@ -26,7 +26,9 @@ _ARRAYS = f"Programs.Idx ({_NET}.nMat T) n → ℝ"
 _ENGINE = ("`derive_for` + `parameterize` on `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM (per-group "
            "init / lr / eps width and depth exponents, residual L^-1 and scores n^-1 factors), which "
            "tests/test_claims_transformer_adam.py pins; the Lean gauge is tied to the shipped `EngineOptimizer` through "
-           "a Python transcription of the Lean run (the differential test), not by executing the Lean")
+           "a Python transcription of the Lean run (the differential test), not by executing the Lean; W_q / W_k's eps "
+           "excepted: the shipped engine sizes them at their init reading, n^-1/2 below `Cfg.epsN`'s (the training "
+           "gradient), which these statements do not cover")
 _NETWORK = ("The network (`Transformer/Net.lean`): the executed `Ops` transformer with embedding E x_p, L pre-norm "
             "layers (RMS norms with gains, H heads of causal softmax attention with scores ⟨Q, K⟩_n/n, residual factor "
             "c₀/L, a d_ff = n MLP with activation act), the final norm and the untied readout R with multiplier 1/n, "

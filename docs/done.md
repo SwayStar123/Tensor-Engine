@@ -25,6 +25,23 @@
   lifted the forms reach 67 terms in 28 min and still grow. On `cl-share-bound` (#251) both derive at depth 4 with at
   most 9 monomials (cap unread). Fixed: a crossover past the float range is infinite, not an `OverflowError` (master
   crashed both models at depth 2), exported as "inf".
+- **Delta-rule gate channel laws (2026-11-16).** `DeltaRule.predict` averages per-channel energies over each gate's
+  law (chi^2 factors through Gaussian maps, a sphere projection through a norm over a growing statistic;
+  `channel_law`); executed KDA bottleneck +0.2% vs pooled +3.3%. Pooled is stated where no law derives (a stream,
+  embedding, constant bias); `independent scan inputs` newly states what predict assumed silently. Fixed-rank keys'
+  erasure horizon is r/h (measured) but explains neither delta-rule shortfall.
+- **SGD's lr at the onset recurrence's peak (2026-11-16).** `onset.peak_gradients` replaces the init-scale reading
+  (`grad_init`, a state at no one time); a short first step is an onset (`PEAK_STEP_ONSET`, decided), not a
+  `NotMaximal` gap (89 golden gaps to 5); a rule states attainment only where it reads an order resting on the
+  training-built alignment, and every reader of such a gradient order states it (`onset.gradient_rests`: the
+  derivation, `compounding`, the range rows). Measured: no step over-steps; W_q's first step at its onset.
+- **ε at the run's smallest gradient (2026-11-15).** Every step with an ε has it sized at the smallest gradient of its
+  run (both gradient scales, its row slices' and their steps, each step of the onset recurrence: `solve.size_eps`), so
+  it damps no step; every damped optimizer at once. KDA's decay path agrees with the TP limit at every step
+  (`test_delta_mixers_gate.py`). `eps-damped onset` is stated where a reading is refused, unsettled or zero, a falling
+  step keeps ε at its sizing gradient, a concat's column blocks are unread, or a step still damped lowers another.
+  A derivation's ε sizes are its optimizer's (`parameterize` refuses another). An ε below the trained gradient states
+  that its share falls in training (`EPS_BELOW_TRAINED_GRADIENT`).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),

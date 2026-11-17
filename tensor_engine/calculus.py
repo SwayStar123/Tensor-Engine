@@ -77,6 +77,20 @@ class Optimizer:
     """
     name = "optimizer"
 
+    def __eq__(self, other) -> bool:
+        """The same descriptor: its type and settings (a copy is the optimizer it copies)."""
+        return isinstance(other, Optimizer) and self._descriptor() == other._descriptor()
+
+    def __hash__(self) -> int:
+        return hash((type(self).__qualname__, self.name))
+
+    def __repr__(self) -> str:
+        """Its descriptor, so equal optimizers (a copy) print alike."""
+        return f"{type(self).__qualname__}({', '.join(f'{k}={v!r}' for k, v in vars(self).items())})"
+
+    def _descriptor(self) -> tuple:
+        return type(self).__module__, type(self).__qualname__, vars(self)
+
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform this parameter's updates run."""
         raise NotImplementedError
@@ -122,9 +136,10 @@ class Optimizer:
         the run sizes it (`ParamResult.grad_peak`); a normalised one is sized at the training scale."""
         return self.noise_powers(param, geometry)[0] > 0
 
-    def step_gradient(self, r) -> Mono:
-        """The gradient entry scale ``r``'s step is sized by (`sized_by_peak`)."""
-        return r.grad_peak if self.sized_by_peak(r.param, r.geometry) else r.grad
+    def step_gradient(self, r) -> Scale:
+        """The gradient entry scale ``r``'s step is sized by: its peak where `sized_by_peak` and one is derived
+        (`onset.peak_gradients`, under `GradientScale.TRAINING`), else its gradient."""
+        return r.grad_peak if r.grad_peak is not None and self.sized_by_peak(r.param, r.geometry) else r.grad
 
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
@@ -252,6 +267,11 @@ class Optimizer:
 
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None
+
+    def has_eps(self, param, geometry: ParamGeometry) -> bool:
+        """Whether the step has an eps (damping its size or, normalised, only its direction), read off its transform:
+        `eps` reads the fans, which a lookup-only step may refuse ray by ray (`ParamGeometry.read_fan_in`)."""
+        return False
 
     def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
@@ -2499,9 +2519,9 @@ class Kronecker(Transform):
         Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
         vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
         (`step_constants.spectral_response`). Taken at eps = 0, an upper bound: the damping added to L and R only lowers
-        the gain and size. `eps`'s exponents keep eps / s_j^2 = Theta(1) where the init gradient is not below the training
-        one; below it by a deficit (`damping`), the bound is loose by deficit^(2 (e_left + e_right)) ((eps / s_j^2)^(e_left +
-        e_right)). Unexecuted blocks have no such first step."""
+        the gain and size. `eps`'s exponents keep eps / s_j^2 = O(1) (sized at the run's smallest gradient,
+        `solve.size_eps`); a step still eps-damped by a deficit (`EPS_DAMPED_ONSET`) is loose by deficit^(2 (e_left +
+        e_right)) ((eps / s_j^2)^(e_left + e_right)). Unexecuted blocks have no such first step."""
         if self.block is not None:
             raise DerivationError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
@@ -3179,6 +3199,9 @@ class Chain(Optimizer):
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
 
+    def has_eps(self, param, geometry):
+        return self._for(param, geometry).eps(ONE, param.fan_in, param.fan_out) is not None
+
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the
         init reading, whose lr wd = lr^2 matches decay to the step's own growth of ||W||^2, whatever ``radius`` asks.
@@ -3496,6 +3519,11 @@ class Assignment(Optimizer):
         if manifold is None:
             return optimizer.eps(r, alpha)
         return manifold.eps(lambda: optimizer.eps(r, alpha))
+
+    def has_eps(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        inner = optimizer.has_eps(param, geometry)
+        return inner if manifold is None else manifold.eps(lambda: ONE if inner else None) is not None
 
     def records_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

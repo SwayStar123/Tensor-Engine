@@ -25,21 +25,21 @@ def _sampled_statements(rule) -> list[str]:
 
 def test_a_sampled_coupled_rule_is_stated_on_its_rule():
     """The default-budget MoE derivation sets mu[embed], mu[ln], mu[W_down] from the sampled fallback; each owner
-    states it about itself, in its export too. W_up's and W_gate's eps read mu[W_down] (their gradients pass W_down):
-    with mu[W_down] at its per-axis product their exported eps differs, so they state it too, naming it."""
+    states it about itself, in its export too. W_up's and W_gate's gradients read mu[W_down] (they pass W_down): with
+    mu[W_down] at its per-axis product their gradients differ, so they state it too, naming it."""
     d = derive_for(moe_block(), ADAM)
     marker = "certificate-checked on the samples"
     assert all(marker in d.coupled[k].text() for k in ("mu[embed]", "mu[ln]", "mu[W_down]"))
     assert any(marker in s.statement for s in d.stated)
     rules = parameterize(d, ADAM)
-    moved = parameterize(_at_product(d, "W_down"), ADAM)
+    moved = _at_product(d, "W_down")
     exported = export_rules(d, rules, optimizer=ADAM, base_sizes={"experts": 8, "granularity": 2, "width": 64})
     for name in ("embed", "ln", "W_down", "W_up", "W_gate"):
         (own,) = _sampled_statements(rules[name])
         assert own.startswith(f"{name}: ")
         assert own in {item["statement"] for item in exported["parameters"][name]["rests_on"]}
     for name in ("W_up", "W_gate"):
-        assert moved[name].eps != rules[name].eps
+        assert moved.params[name].grad != d.params[name].grad
         assert name in d.coupled["mu[W_down]"].owners and "mu[W_down]: composed rule" in _sampled_statements(
             rules[name])[0]
     assert all(_sampled_statements(rules[name]) == [] for name in ("ln_f", "unembed"))
@@ -69,8 +69,8 @@ def sliced_moe():
 
 def test_a_sampled_rule_read_by_a_row_block_step_is_stated():
     """W_p's gradient (training and init scale) is the same with mu[W_down] at its per-axis product, but its slices'
-    are not: there its damped Adam step sizes eps at the smaller slice (`eps_gradients`), which it does not at the
-    returned rules. Its eps reads mu[W_down], so its rule states it."""
+    are not: there its row-block step reads the smaller slice (`eps_gradients`). Its rule reads mu[W_down], so states
+    it."""
     d = derive_for(sliced_moe(), ADAM)
     assert d.coupled["mu[W_down]"].kind is Checked.SAMPLED
     moved = _at_product(d, "W_down")
@@ -78,7 +78,8 @@ def test_a_sampled_rule_read_by_a_row_block_step_is_stated():
     assert moved.params["W_p"].grad == d.params["W_p"].grad
     assert (evaluate_resolved(d.graph, moved.scales, init, d.evaluated_factors).params["W_p"].grad
             == evaluate_resolved(d.graph, d.scales, init, d.evaluated_factors).params["W_p"].grad)
-    assert d.params["W_p"].eps_gradient is None and "W_p" in parts.row_block_steps(moved, ADAM).eps_gradients
+    assert "W_p" in parts.row_block_steps(moved, ADAM).eps_gradients and "W_p" not in parts.row_block_steps(
+        d, ADAM).eps_gradients
     (own,) = _sampled_statements(parameterize(d, ADAM)["W_p"])
     assert own.startswith("W_p: ") and "mu[W_down]: composed rule" in own
 

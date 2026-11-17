@@ -12,17 +12,16 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
   Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
   Task 133 opens:
-  - Adam's ε at the trained gradient leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed step in the TP
-    limit (`test_delta_mixers_gate.py`); stated per parameter (`eps-damped onset`), not fixed. Fix ε sizing at its
-    root (ε at the smaller of the init-time and trained gradient orders): its own task.
-  - Each transform declares whether its ε reads the whole matrix; Kronecker blocked or powers > ½ returns None today
-    and is read per slice, an over-statement.
+  - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
+    gradients instead (derive, don't state).
   - Unstated direction effect of ε: a normalized sphere step has gradient degree 0, so ε shrinks only its direction;
     in the ε-dominated regime the step ∝ G is neither orthogonalised nor sign-like.
-  - `DeltaRule.predict` reads one E[α²] over channels: a per-channel decay with unequal laws (KDA) is stated, not
-    computed (P54: no rank law).
-  - Keys mapping a fixed-size input have covariance rank ≤ in, so their i.i.d. erasure horizon is Θ(1), not Θ(dk)
-    (P54's r/h): a hypothesis for part of the erasing-memory shortfall, unmeasured.
+  - `DeltaRule.predict` derives a gate's channel law along Gaussian maps and norms from a dense input (`channel_law`);
+    the traced LMs stay pooled (`pooled gate energy`): a one-hot embedding, a constant (-4) bias table and a traced
+    norm's constant gain sit on their gates' chains (a zero-init bias passes).
+  - Fixed-rank keys' erasure horizon is r/h, not dk/h (measured), but it explains neither shortfall
+    ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
+    Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
@@ -53,9 +52,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
   - **O4 Unexplained.** The κ particle bias steps between V = 8 and 16 instead of shrinking like 1/V; the execution
     golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
-    1200 s on master.
-  - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
-    KDA's per-channel decay energy stated, not computed (P54).
+    1200 s on master. Executed (`experiments/eps_onset_check.py`, `sgd_onset_check.py`): the transformers' `ln_f` gain
+    gradient falls ~n^-1.5 (engine n^-1) at widths to 256, under any ε sizing; at 32–1024 it reads n^-1.01.
+    Shampoo's ε/Q on KDA's matrices reads −0.47..+0.82 against tr(L)/rank(L) (findings 2026-11-16).
+  - **O5 Deferred root causes.** An embedding, constant bias table or traced constant gain on a gate's chain leaves its
+    law pooled (R1 above). The scan's inputs' per-position dependence and fixed-rank keys' anisotropy are stated
+    (`independent scan inputs`), not computed (+0.8% to +9% measured). Item 3 Phase 2: the built fraction and a derived
+    attainment step (P59, sent); `attainment step undetermined` stays on 125 lists. The Lean transformer / attention Adam
+    claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
+    it, uncovered (a limit with ε → 0 relative to the gradient for those groups).
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
@@ -107,7 +112,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
-    ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
+    ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
+    attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
 - **Paused (breadth):** DeepSeek release-readiness (item 27's DeepSeek part, P0.10.2's DeepSeek misses, the mix law),
   frontier primitives beyond the demo mixers, P0.6, theory moonshots not on R1–R3.
@@ -470,10 +476,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (pre-existing); the leading-order update approximation (Adam/Muon) represents no floor for the gradient orders it
     does not read (breakit adam_break (b): a nonzero r^-1/2 step term read as absent, pre-existing); flooring them
     refuses Adam rows broadly (8 TP tests), so it needs its own design (e.g. derive the next-order step term).
-- **The init-scale reading (`ParamResult.grad_init`) is a state at no one time.** Step damping's step-1 gradient and
-  steps, and SGD's `grad_peak`, read it; damping refuses `readout_into_stack` under Adam / Muon / mixes. Derive them
-  from onset's true-init states (`onset._forward_at`) or justify the reading (SGD's is a theory question). → findings
-  2026-11-09 'Step damping and SGD's lr sizing read a state at no one time'
+- **A sliced SGD step's per-slice peak still reads the init-scale state at no one time** (`parts._slice_gradients`);
+  SGD's lr and step damping now read onset's recurrence (`onset.peak_gradients`). `derive_for` still switches grown
+  starts off wherever a step grows with the gradient (`solve._grown_starts_off`), which the peak may not need (the
+  forced start now settles, `test_a_forced_start_sized_at_the_recurrences_peak_settles`).
 - **P0.6 Cross-architecture validation.** Explain HyperP's small systematic negative lr drift on every vision task
   (−0.18 to −0.28 octaves per doubling, width and depth; findings 2026-10-03) using the sphere-step rank probe;
   packaged for JUPITER (`experiments/p06_jupiter.py`), not run. Runs: P2.17a-b.

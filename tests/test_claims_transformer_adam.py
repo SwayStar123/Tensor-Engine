@@ -8,6 +8,7 @@ trained by the shipped `EngineOptimizer`); and a transcription of `Transformer/N
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction as F
 
 import torch
@@ -33,7 +34,8 @@ GROUPS = {
     ("embed",): ((0, 0), (0, 0), (-1, 0)),
     ("ln_attn", "ln_mlp"): ((0, 0), (0, 0), (-1, -1)),
     ("ln_f",): ((0, 0), (0, 0), (-1, 0)),
-    ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down"): ((F(-1, 2), 0), (-1, 0), (-1, -1)),
+    ("W_q", "W_k"): ((F(-1, 2), 0), (-1, 0), (F(-3, 2), -1)),
+    ("W_v", "W_o", "W_up", "W_down"): ((F(-1, 2), 0), (-1, 0), (-1, -1)),
     ("unembed",): ((-1, 0), (-1, 0), (0, 0)),
 }
 FACTORS = {"res_attn": (0, -1), "res_mlp": (0, -1), "scores": (-1, 0)}
@@ -65,6 +67,13 @@ def test_claims_are_registered_and_tied_to_the_engine():
 def _engine():
     d = derive_for(deep_transformer(qk_norm=False, scale_heads=False), ADAM)
     return d, parameterize(d, ADAM)
+
+
+def _training_sized_eps(d, rules) -> dict:
+    """Each eps the engine sizes below its training gradient (`solve.size_eps`), re-read at that gradient: the sizing the
+    Lean gauge's `Cfg.epsN` is rescaled from."""
+    return {k: ADAM.eps(replace(d.params[k], eps_gradient=None), rules[k].multiplier) for k in rules
+            if d.params[k].eps_gradient is not None and d.params[k].eps_gradient != d.params[k].grad}
 
 
 def _exponents(mono):
@@ -173,12 +182,18 @@ def _lean_run(lean, tokens, target, grads=None):
     return _run(p, _lean_forward, step, tokens, target)
 
 
-def test_lean_gauge_is_the_shipped_engine_run():
+def test_lean_gauge_is_the_engine_run_but_the_query_and_key_eps():
     """The Lean gauge (iid N(0, 1) arrays, multipliers 1/sqrt(n) and 1/n, scores 1/n, residual c0 / L, lr / eps of the
     table's Lean-gauge column, hand-written Adam) equals the engine gauge (arrays W / sqrt(n) and R / n, multipliers,
     factors, lr and eps read from `parameterize`, the shipped `EngineOptimizer` Adam) in outputs and rescaled weights to
-    1e-9 at every step (n = 64, L = H = 2, S = 3 one-hot tokens, T = 3, squared loss)."""
+    1e-9 at every step (n = 64, L = H = 2, S = 3 one-hot tokens, T = 3, squared loss), but W_q / W_k's eps: the engine
+    sizes them at their init reading, n^-1/2 below their training gradient, where `Cfg.epsN` puts every matrix's (the
+    Lean claims do not cover the shipped W_q / W_k eps): the run reads theirs at the training gradient, and with the
+    shipped ones it differs (negative control)."""
     d, rules = _engine()
+    trained = _training_sized_eps(d, rules)
+    assert set(trained) == {"W_q", "W_k"}
+    assert all(rules[k].eps == trained[k] + Mono.of(width=F(-1, 2)) for k in trained)
     lean, tokens, target = _lean_init()
     sq = math.sqrt(N)
     run_lean = _lean_run(lean, tokens, target)
@@ -187,21 +202,26 @@ def test_lean_gauge_is_the_shipped_engine_run():
     ratios = {"width": float(N), "depth": float(L)}
     val = lambda mono: mono.value(ratios)
     scale = {k: sq if k.startswith("W_") else float(N) if k == "unembed" else 1.0 for k in SHAPES}
-    p_eng = {k: (v / scale[k]).requires_grad_() for k, v in lean.items()}
     mult = {k: val(rules[k].multiplier) for k in SHAPES}
     assert set(mult.values()) == {1.0}
-    opt = EngineOptimizer([{"params": [p_eng[k]], "lr": ETA * val(rules[k].lr), "eps": EPS0 * val(rules[k].eps),
-                            "direction": "adam", "betas": BETAS} for k in SHAPES])
     res_attn, res_mlp, scores = (val(d.factors[k]) for k in ("res_attn", "res_mlp", "scores"))
     assert res_attn == res_mlp
-    run_eng = _run(p_eng, lambda p, tok: _forward(p, 1.0, 1.0, C0 * res_attn, scores, tok),
-                   lambda t: (opt.step(), opt.zero_grad()), tokens, target)
 
-    for (f_lean, w_lean), (f_eng, w_eng) in zip(run_lean, run_eng):
+    def engine_run(eps):
+        p_eng = {k: (v / scale[k]).requires_grad_() for k, v in lean.items()}
+        opt = EngineOptimizer([{"params": [p_eng[k]], "lr": ETA * val(rules[k].lr), "eps": EPS0 * val(eps[k]),
+                                "direction": "adam", "betas": BETAS} for k in SHAPES])
+        return _run(p_eng, lambda p, tok: _forward(p, 1.0, 1.0, C0 * res_attn, scores, tok),
+                    lambda t: (opt.step(), opt.zero_grad()), tokens, target)
+
+    lean_eps = engine_run({k: trained.get(k, rules[k].eps) for k in SHAPES})
+    for (f_lean, w_lean), (f_eng, w_eng) in zip(run_lean, lean_eps):
         torch.testing.assert_close(f_lean, f_eng, rtol=0, atol=1e-9)
         for k in SHAPES:
             torch.testing.assert_close(w_lean[k], w_eng[k] * scale[k], rtol=0, atol=1e-9)
     assert (run_lean[T][0] - run_lean[0][0]).abs().max() > 0.05        # the run moves the outputs
+    shipped = engine_run({k: rules[k].eps for k in SHAPES})
+    assert (run_lean[T][0] - shipped[T][0]).abs().max() > 1e-6
 
 
 # ---- transcription of Transformer/Net.lean (`blockBack`, `gstream`, `State.step`) and Cfg.lrN / Cfg.epsN ----
