@@ -1,21 +1,27 @@
 """Fixed-memory Muon's mean-dominated batch / duration schedule, executed by the shipped `EngineOptimizer`.
 
 At a dominant filtered mean `sde.schedule` derives lr ~ B/D over D/B steps and reads it through the run with
-`run_dominance` (passed: the filtered state stays mean-dominant; failed: the crossover). On a frozen isotropic matrix
-quadratic with a flat offset (every singular value equal, so every direction carries the same force; g = h (W - W*) +
-sigma xi, h ~ D^-1/2) the derived rule predicts the mean log final normalised loss to be the same at every (B, D)
-where the condition passes. Mean-dominated losses are nearly deterministic (seed sd ~1e-5), so #249's z resolves
-O(sigma^2 / A^2) corrections far below any exponent: the statistic reads the shift of the mean against the base
-point as an lr exponent error, z = (|shift| - margin) / se with margin the shift an exponent error of half
-`RESOLUTION` makes over the point's B/D (|S| |log2 (B/D)| `RESOLUTION` / 2, S = d mean log loss / d log2 lr measured
-at the base on common seeds). Its null: the shift's z between base runs on independent seed streams (`null_z`). The
-log spread is reported (`spread_z`), not tested: it is a second-order quantity there. Arms: the rule, lr ~ sqrt(B/D)
-(the noise-dominant rule), constant lr and the rule times (B/D)^(+-0.1).
+`run_dominance` (passed: the surrogate's optimal update exponent stays within the slope tolerance of 1; failed: the
+crossover). Quadratic: frozen, isotropic, with a flat offset (every singular value equal, so every direction carries
+the same force; g = h (W - W*) + sigma xi, h ~ D^-1/2).
 
-Setups (`SETUPS`): "passing", the per-sample ratio the condition derives (the first power of 2 at which the worst
-corner's least filtered SNR reaches `TARGET`), and "failing", the O10b measurement's 0.5 per step at the base doubled
-until the engine reads every corner mean-dominant at init (`failing_ratio`), where the condition reports the crossover; 32x32 and 32x96, momentum 0.95 (the MUON preset), the base lr one octave under
-the surrogate's optimum.
+The rule certifies the optimal lr's exponent: `arrival` locates the executed optimum (a cusp where the run just
+reaches W*) at the base and at D/B x16, and its shift reads the optimal lr's exponent (`location_error`); past it a
+long run's loss sits on a flat basin set by the overshoot, whose argmin is not the cusp. Below the optimum the
+run ends on its straight approach and the rule also keeps the mean log final normalised loss; at and above it the loss
+is set after arrival at W* by an overshoot fixed in steps, which no power keeps. That loss statistic: mean-dominated
+losses are nearly deterministic (seed sd ~1e-5), so #249's z resolves O(sigma^2 / A^2) corrections far below any
+exponent; it reads the shift of the mean against the base point as an lr exponent error, z = (|shift| - margin) / se
+with margin the shift an exponent error of half `RESOLUTION` makes over the point's B/D (|S| |log2 (B/D)| `RESOLUTION`
+/ 2, S = d mean log loss / d log2 lr measured at the base on common seeds). Its null: the shift's z between base runs
+on independent seed streams (`null_z`). The log spread is reported (`spread_z`), not tested: it is a second-order
+quantity there. Arms: the rule, lr ~ sqrt(B/D) (the noise-dominant rule), constant lr and the rule times
+(B/D)^(+-0.1).
+
+Setups (`SETUPS`): "failing", the O10b measurement's 0.5 per step at the base doubled until the engine reads every
+corner mean-dominant at init (`failing_ratio`), where the condition reports the crossover, and "passing", that ratio
+doubled until the condition passes on both paths (`passing_ratio`); 32x32 and 32x96, momentum 0.95 (the MUON
+preset), the base lr one octave under the surrogate's optimum.
 
 Run: python -m experiments.muon_mean_dominant [--seed-sets N] [--setup NAME]
 """
@@ -38,7 +44,8 @@ from experiments.fuzz.quadratic import Condition, Quadratic, layout, losses, rat
 from experiments.muon_batch_duration import z_scores
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain, Orthogonal
-from tensor_engine.run_dominance import optimum, run_dominance
+from tensor_engine.linear_lag import optimum
+from tensor_engine.run_dominance import run_dominance
 from tensor_engine.sde import Exposure, TrainingScale
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -47,16 +54,13 @@ SEEDS = 32                                  # stacked seeds per run
 THRESHOLD = 4.0                             # z above which a point breaks invariance (as `muon_batch_duration`)
 NULL_PAIRS = 16
 RESOLUTION = Fraction(1, 10)                # the exponent error on B/D the statistic must resolve
-TARGET = 2.0                                # the passing setup's least filtered SNR at its worst corner
 STEP = 0.25                                 # log2 lr offset of the sensitivity's central difference
+APPROACH = np.arange(-8, -1) / 16           # log2 lr offsets under the surrogate's optimum (`arrival`)
+APPROACH_SEEDS = 8
 BASE = Condition(16, 64)
 PATHS = {"fixed_batch": (Condition(16, 256), Condition(16, 1024)),
          "fixed_tokens": (Condition(4, 256), Condition(1, 1024))}
 POINTS = tuple(c for path in PATHS.values() for c in path)
-RULE = Mono.of(batch=1, tokens=-1)          # what the engine derives (`Setup.rule` asserts it)
-ARMS = {"rule": RULE, "lr ~ sqrt(B/D)": Mono.of(batch="1/2", tokens="-1/2"), "constant lr": Mono(),
-        **{f"rule (B/D)^{s * RESOLUTION:+}": RULE + Mono.of(batch=s * RESOLUTION, tokens=-s * RESOLUTION)
-           for s in (1, -1)}}
 
 
 @functools.cache
@@ -90,9 +94,10 @@ FILTER = CHAIN.transform.momentum_filter(None)
 class Setup:
     quad: FlatQuadratic
 
-    def training(self, path: str | None = None) -> TrainingScale:
-        """Over one path's box (the condition's ranges), or every point (None)."""
-        return self.quad.training((BASE, *(PATHS[path] if path else POINTS)), BASE)
+    def training(self, path: str) -> TrainingScale:
+        """Over one path's box: the condition's ranges and the rendering's (the boxes' union reaches B = 1 at D/B x256,
+        where A/sigma meets the noise at the setups' ratios and the engine refuses)."""
+        return self.quad.training((BASE, *PATHS[path]), BASE)
 
     def condition(self, path: str):
         """`run_dominance` on the executed filter over ``path``'s box."""
@@ -100,14 +105,14 @@ class Setup:
 
     @functools.cached_property
     def rendered(self):
-        return render(CHAIN, self.quad, BASE, BASE, self.training())
+        return render(CHAIN, self.quad, BASE, BASE, self.training("fixed_tokens"))
 
     @functools.cached_property
     def lr0_log2(self) -> float:
-        """The base lr's multiplier, one octave under the surrogate's optimal move eta* (`run_dominance.optimum`,
+        """The base lr's multiplier, one octave under the surrogate's optimal move eta* (`linear_lag.optimum`,
         units sigma / (h sqrt(B)), per-sample sigma 1) mapped through the shipped step's RMS move at the mean."""
         y0 = self.quad.ratio * math.sqrt(BASE.batch)
-        eta = optimum(FILTER, y0, BASE.steps).log2_lr + math.log2(y0)
+        eta = optimum(FILTER, y0, BASE.steps, rms=True)
         h = float(self.quad.curvature(1.0).flatten()[0])
         return eta - 1 - math.log2(h * math.sqrt(BASE.batch) * self.step_rms())
 
@@ -119,15 +124,6 @@ class Setup:
         p.grad = self.quad.curvature(1.0) * p.detach()
         optimizer.step()
         return float((p.detach() - start).square().mean().sqrt())
-
-
-def ladder_ratio() -> float:
-    """The first power of 2 per-sample ratio at the base tokens whose worst corner (y_0 the ratio, 16 K0 steps: B/D
-    the base's / 16 on either path) reaches `TARGET` least filtered SNR."""
-    k = 0
-    while optimum(FILTER, 2.0 ** k, 16 * BASE.steps).snr < TARGET:
-        k += 1
-    return 2.0 ** k
 
 
 MEASURED_RATIO = 0.5 / math.sqrt(BASE.batch)    # O10b's 0.5 per step at the base
@@ -143,17 +139,59 @@ def failing_ratio() -> float:
     return ratio
 
 
+def passing_ratio(start: float) -> float:
+    """``start`` doubled until the run-long condition passes on both paths' boxes."""
+    ratio = start
+    while not all(Setup(FlatQuadratic(ratio=ratio)).condition(path).holds for path in PATHS):
+        ratio *= 2
+    return ratio
+
+
+FAILING_RATIO = failing_ratio()
 SETUPS = {f"{name} {rows}x{cols}": Setup(FlatQuadratic(n=rows, cols=cols, ratio=ratio))
-          for name, ratio in (("passing", ladder_ratio()), ("failing", failing_ratio()))
+          for name, ratio in (("passing", passing_ratio(FAILING_RATIO)), ("failing", FAILING_RATIO))
           for rows, cols in ((32, 32), (32, 96))}
+_LR = SETUPS["passing 32x32"].rendered.rule.lr      # determined: `failing_ratio` checks both boxes
+RULE = Mono.of(batch=_LR.get("batch"), tokens=_LR.get("tokens"))      # the engine's B / D exponents of the lr
+ARMS = {"rule": RULE, "lr ~ sqrt(B/D)": Mono.of(batch="1/2", tokens="-1/2"), "constant lr": Mono(),
+        **{f"rule (B/D)^{s * RESOLUTION:+}": RULE + Mono.of(batch=s * RESOLUTION, tokens=-s * RESOLUTION)
+           for s in (1, -1)}}
+
+
+@functools.cache
+def _rendered(setup: Setup, arm: str, condition: Condition):
+    """The engine's group at ``condition`` with ``arm``'s lr (the rule's group times the arm's ratio)."""
+    path = next(path for path, points in PATHS.items() if condition in (BASE, *points))
+    rendered = render(CHAIN, setup.quad, condition, BASE, setup.training(path), mutant={"lr": ARMS[arm] - RULE})
+    if rendered.undetermined:
+        raise ValueError(f"the engine refuses the rule at {condition}: {rendered.undetermined}")
+    return rendered
 
 
 @functools.cache
 def log_losses(setup: Setup, arm: str, condition: Condition, seed: int, offset: float = 0.0) -> np.ndarray:
-    """Log final normalised losses of `SEEDS` shipped runs at ``arm``'s lr (the rule's group times the arm's ratio),
-    times 2^``offset``."""
-    rendered = render(CHAIN, setup.quad, condition, BASE, setup.training(), mutant={"lr": ARMS[arm] - RULE})
+    """Log final normalised losses of `SEEDS` shipped runs at ``arm``'s lr times 2^``offset``."""
+    rendered = _rendered(setup, arm, condition)
     return np.log(losses(rendered, setup.quad, condition, BASE, "lr", [setup.lr0_log2 + offset], SEEDS, seed)[0])
+
+
+@functools.cache
+def arrival(setup: Setup, arm: str, condition: Condition, seed: int) -> float:
+    """The executed optimum's location: the log2 lr offset (about the surrogate's optimum, lr0 + 1 octave) at which
+    the straight approach reaches W*. Below it the normalised loss is (1 - a 2^g)^2 at offset g (the run stops a
+    fraction a 2^g of the way); a is fitted through the origin on `APPROACH` (`APPROACH_SEEDS` shipped runs each) and
+    the cusp sits at g = -log2 a."""
+    grid = setup.lr0_log2 + 1 + APPROACH
+    loss = losses(_rendered(setup, arm, condition), setup.quad, condition, BASE, "lr", grid, APPROACH_SEEDS, seed)
+    x, y = 2.0 ** APPROACH, 1 - np.sqrt(loss.mean(1))
+    return float(-math.log2(x @ y / (x @ x)))
+
+
+def location_error(setup: Setup, arm: str, condition: Condition, seed: int) -> float:
+    """The executed optimum's shift from the base's over log2 of the point's B/D ratio: the optimal lr's exponent
+    minus ``arm``'s."""
+    scale = math.log2(ratios(condition, BASE)["batch"] / ratios(condition, BASE)["tokens"])
+    return (arrival(setup, arm, condition, seed) - arrival(setup, arm, BASE, seed)) / scale
 
 
 def null_z(setup: Setup, seed_set: int = 0) -> np.ndarray:
@@ -183,6 +221,10 @@ class Shift:
     @property
     def exponent_error(self) -> float:
         return self.mean / (2 * self.margin / float(RESOLUTION))
+
+    @property
+    def exponent_se(self) -> float:
+        return self.se / (2 * self.margin / float(RESOLUTION))
 
 
 def shifts(setup: Setup, arm: str, seed_set: int = 0) -> dict[Condition, Shift]:
@@ -219,7 +261,9 @@ def main(argv=None) -> None:
         for arm in ARMS:
             found = shifts(setup, arm, s)
             cells = "  ".join(f"z {f.z:+9.1f} e {f.exponent_error:+.4f} sp {f.spread_z:+5.1f}" for f in found.values())
-            print(f"{arm:21} {cells}  {'breaks' if breaks(found) else 'invariant'}")
+            located = "  ".join(f"{location_error(setup, arm, points[-1], s):+.4f}" for points in PATHS.values())
+            print(f"{arm:21} {cells}  {'breaks' if breaks(found) else 'invariant'}; optimum's exponent error at x16 "
+                  f"{located}")
 
 
 if __name__ == "__main__":

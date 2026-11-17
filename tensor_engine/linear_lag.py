@@ -5,7 +5,10 @@ zero before step 0) is replaced by its linear response u_t / (sqrt(v_t) sigma), 
 of sigma / h the run is linear, y_{t+1} = y_t - eta u_t / sqrt(v_t) with unit noise, so its mean and covariance
 recursions give the expected loss, the lr optimum and the filtered SNR without Monte Carlo. Along fixed_tokens (B up,
 K = D / B down, y_0 = ratio sqrt(B)) eta = c B for an lr c sqrt(B), so the lr's slope in B is d log2 eta* / d log2 B
-- 1/2: the √(B/D) rule's lag and zero-init startup part, with no nonlinearity.
+- 1/2: the √(B/D) rule's lag and zero-init startup part, with no nonlinearity. With ``rms`` the normaliser is the
+filtered state's own RMS sqrt((E u_t)^2 + Var u_t) (over many entries the RMS of u concentrates there, so the run stays
+linear given it): noise-dominant this is the run above, mean-dominant the step moves eta along the mean each step
+(`run_dominance`).
 """
 from __future__ import annotations
 
@@ -81,6 +84,7 @@ class _Run(NamedTuple):
     variance: np.ndarray        # Var y_K
     mean_snr: np.ndarray        # per step (before its update) and log2 eta: |E f_t| / sqrt(v_t)
     fluct_snr: np.ndarray       # sd(f_t) / sqrt(v_t)
+    passed: np.ndarray          # per log2 eta: whether E y_t changed sign (the mean iterate passed W*)
 
     @property
     def loss(self) -> np.ndarray:
@@ -96,8 +100,9 @@ def _step(real: _Realisation, gain: np.ndarray) -> tuple[np.ndarray, np.ndarray]
             real.noise - gain[:, None] * real.a0 * first)
 
 
-def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bool = False) -> _Run:
-    """The mean and variance of y_K per log2 eta; with ``trace`` also the filtered SNR's two parts per step."""
+def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bool = False, rms: bool = False) -> _Run:
+    """The mean and variance of y_K per log2 eta; with ``trace`` also the filtered SNR's parts per step; ``rms``: the
+    normaliser is the state's own RMS (module docstring)."""
     real = _realise(filter_)
     eta = 2.0 ** np.asarray(log2_eta, dtype=float)
     n = len(real.noise)
@@ -106,41 +111,52 @@ def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bo
     cov = np.zeros((len(eta), n, n))
     power = filter_.truncated_cross(np.arange(steps), 0)
     mean_snr, fluct_snr = [], []
+    passed = np.zeros(len(eta), dtype=bool)
     with np.errstate(all="ignore"):
         for t in range(steps):
-            root = math.sqrt(power[t])
+            noise = math.sqrt(power[t])
             if trace:
-                mean_snr.append(np.abs(z @ real.q) / root)
-                fluct_snr.append(np.sqrt(np.einsum("i,bij,j->b", real.q, cov, real.q)) / root)
-            a, b = _step(real, eta / root)
+                mean_snr.append(np.abs(z @ real.q) / noise)
+                fluct_snr.append(np.sqrt(np.einsum("i,bij,j->b", real.q, cov, real.q)) / noise)
+            if rms:     # E u_t^2: its mean squared plus its variance (the noise's a0^2 included)
+                noise = np.sqrt((z @ real.p) ** 2 + np.einsum("i,bij,j->b", real.p, cov, real.p) + real.a0 ** 2)
+            a, b = _step(real, eta / noise)
             z = np.einsum("bij,bj->bi", a, z)
             cov = a @ cov @ np.swapaxes(a, 1, 2) + b[:, :, None] * b[:, None, :]
-    return _Run(z[:, 0], cov[:, 0, 0], np.array(mean_snr), np.array(fluct_snr))
+            passed |= z[:, 0] * y0 < 0
+    return _Run(z[:, 0], cov[:, 0, 0], np.array(mean_snr), np.array(fluct_snr), passed)
+
+
+def _loss(run: _Run, rms: bool) -> np.ndarray:
+    """The run's expected final loss; with ``rms`` infinite where the mean iterate passed W*: a nearly deterministic
+    run that passes it oscillates about it on its filter's lag, and its loss has spurious minima there."""
+    return np.where(run.passed, np.inf, run.loss) if rms else run.loss
 
 
 @functools.cache
-def optimum(filter_: Filter, y0: float, steps: int) -> float:
-    """log2 eta minimising the expected final loss: the `COARSE` grid, the `FINE` one about its best point, and the
-    vertex of the parabola through the best fine point and its neighbours (deterministic, two recursions; cached)."""
+def optimum(filter_: Filter, y0: float, steps: int, rms: bool = False) -> float:
+    """log2 eta minimising the expected final loss (`_loss`): the `COARSE` grid (raised to reach y_0 / K, the
+    mean-dominant move, where that is above 1), the `FINE` one about its best point, and the vertex of the parabola
+    through the best fine point and its neighbours (deterministic, two recursions; cached)."""
     if steps < 1:
         raise ValueError(f"a run of {steps} steps has no optimum")
-    loss = _run(filter_, y0, steps, COARSE).loss
-    best = int(np.argmin(loss))
-    if not 0 < best < len(COARSE) - 1:
-        raise ValueError(f"optimum at the edge of log2 eta in [{COARSE[0]}, {COARSE[-1]}]")
-    grid = COARSE[best] + FINE
-    loss = np.log(_run(filter_, y0, steps, grid).loss)
+    coarse = COARSE + max(0, math.ceil(math.log2(y0 / steps)))
+    best = int(np.argmin(_loss(_run(filter_, y0, steps, coarse, rms=rms), rms)))
+    if not 0 < best < len(coarse) - 1:
+        raise ValueError(f"optimum at the edge of log2 eta in [{coarse[0]}, {coarse[-1]}]")
+    grid = coarse[best] + FINE
+    loss = np.log(_loss(_run(filter_, y0, steps, grid, rms=rms), rms))
     i = min(max(int(np.argmin(loss)), 1), len(grid) - 2)
     left, centre, right = loss[i - 1:i + 2]
     curvature = left - 2 * centre + right
-    shift = 0.0 if curvature <= 0 else (left - right) / (2 * curvature)
+    shift = 0.0 if not np.isfinite(curvature) or curvature <= 0 else (left - right) / (2 * curvature)
     return float(grid[i] + shift * (grid[1] - grid[0]))
 
 
-def slope_lin(filter_: Filter, ratio: float, tokens: float, batches=(1, 2, 4)) -> float:
-    """The exact linear-response fixed_tokens slope d log lr* / d log B (1/2 under the √(B/D) rule) over ``batches``
-    at D = ``tokens``, ``ratio`` the per-sample A / sigma (B = 1 is one sample)."""
-    log2_eta = [optimum(filter_, ratio * math.sqrt(b), round(tokens / b)) for b in batches]
+def slope_lin(filter_: Filter, ratio: float, tokens: float, batches=(1, 2, 4), rms: bool = False) -> float:
+    """The exact linear-response fixed_tokens slope d log lr* / d log B (1/2 under the √(B/D) rule, 1 under B/D)
+    over ``batches`` at D = ``tokens``, ``ratio`` the per-sample A / sigma (B = 1 is one sample); ``rms`` as `_run`."""
+    log2_eta = [optimum(filter_, ratio * math.sqrt(b), round(tokens / b), rms) for b in batches]
     return float(np.polyfit(np.log2(batches), log2_eta, 1)[0]) - 0.5
 
 

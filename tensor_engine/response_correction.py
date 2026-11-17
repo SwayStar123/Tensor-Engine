@@ -58,8 +58,9 @@ COST_BOUND = 128 ** 2       # base-shape entries past which the cubic Monte Carl
 
 @dataclass(frozen=True)
 class ResponseCondition:
-    """One condition of the √(B/D) rule's reading; ``holds`` None: not evaluated; ``reading``: what the rule reads
-    under it (one line, the export's); ``worst``: (b)'s exponent shift of largest |Delta_1| over the corners."""
+    """One condition of a fixed-memory rule's reading; ``holds`` None: not evaluated; ``reading``: what the rule reads
+    under it (one line, the export's); ``worst``: (b)'s exponent shift of largest |Delta_1| over the corners
+    (`run_dominance`'s: its exponent farthest from 1)."""
     stated: Stated
     holds: bool | None
     reading: str
@@ -67,7 +68,7 @@ class ResponseCondition:
 
 
 @dataclass(frozen=True)
-class _Corner:
+class TokenCorner:
     """A corner of the ranges at B = B_max, at the parameter's own data (``exposure``): its tokens D, the per-sample
     per-entry A / sigma there, its batch range and its shortest run D / B_max (steps are D / B either way)."""
     tokens: float
@@ -76,22 +77,28 @@ class _Corner:
     shortest: float
 
 
-def _corners(training, exposure) -> list[_Corner]:
+def token_corners(training, exposure) -> list[TokenCorner]:
     """The corners, each at the parameter's data: B and D times the exposure's constant and its scale at the corner;
     A / sigma at the constant times D (``training``'s mean gradient reads the scale already, as `sde.schedule`
     rewrites it)."""
     ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
-    gap, (low, top) = training.mean_gradient - training.token_noise, ranges["batch"]
+    low, top = ranges["batch"]
     out = []
     for point in itertools.product(*(ranges[a] for a in sorted(ranges))):
         corner = dict(zip(sorted(ranges), point))
         if corner["batch"] != top:
             continue
-        constant = float(exposure.constant)
-        share = constant * exposure.scale.value(corner)
-        ratio = training.mean_noise_ratio * gap.value({**corner, "batch": 1.0, "tokens": constant * corner["tokens"]})
-        out.append(_Corner(share * corner["tokens"], ratio, (share * low, share * top), corner["tokens"] / top))
+        share, ratio = at_data(training, exposure, corner)
+        out.append(TokenCorner(share * corner["tokens"], ratio, (share * low, share * top), corner["tokens"] / top))
     return out
+
+
+def at_data(training, exposure, point: dict) -> tuple[float, float]:
+    """(the parameter's share of the data, its per-sample A / sigma) at ``point`` of the ranges (`token_corners`)."""
+    constant = float(exposure.constant)
+    gap = training.mean_gradient - training.token_noise
+    return (constant * exposure.scale.value(point),
+            training.mean_noise_ratio * gap.value({**point, "batch": 1.0, "tokens": constant * point["tokens"]}))
 
 
 def _lag(filter_: Filter, corners, theta: float) -> ResponseCondition:
@@ -173,6 +180,14 @@ def _self_induced(filter_: Filter, cubic: CubicResponse, corners) -> ResponseCon
         "inside the window" if holds else "outside the window (diagnostic)")
 
 
+def declared_filter(data, betas) -> Filter | None:
+    """``data``'s (a `calculus.TransformRuleData`) declared momentum filter at the base ``betas``; None: none."""
+    try:
+        return data.momentum_filter(betas)
+    except (TypeError, NotImplementedError):
+        return None
+
+
 def unread(training, exposure) -> str | None:
     """Why ``training`` lacks the corners a run surrogate reads (None: it has them)."""
     ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
@@ -189,7 +204,8 @@ def unread(training, exposure) -> str | None:
 def _unevaluated(training, exposure) -> str | None:
     """Why ``training`` lacks what the conditions read (None: it has it)."""
     why = unread(training, exposure)
-    if why is None and len(next(set(bounds) for axis, *bounds in training.axis_ranges if axis == "batch")) == 1:
+    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
+    if why is None and ranges["batch"][0] == ranges["batch"][1]:
         return "they need a batch range (the fixed_tokens slope moves B)"
     return why
 
@@ -215,12 +231,12 @@ def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, 
     per-sample A / sigma, read at the ranges' least-tokens corner (the measured build as the range's shortest run), in
     place of the declared one; its scaling along the ranges stays the declared one."""
     if ratio is not None and _unevaluated(unit := replace(training, mean_noise_ratio=1.0), exposure) is None:
-        least = min(_corners(unit, exposure), key=lambda c: c.tokens).ratio
+        least = min(token_corners(unit, exposure), key=lambda c: c.tokens).ratio
         training = replace(training, mean_noise_ratio=ratio / least)
     why = _unevaluated(training, exposure)
     if why is not None:
         return (_lag_unevaluated(why),)
-    corners = _corners(training, exposure)
+    corners = token_corners(training, exposure)
     lag = _lag(filter_, corners, theta)
     if cubic is None:
         return lag, _nonlinearity_unevaluated("the base shape, which sets the readout's cubic coefficient "
@@ -260,10 +276,7 @@ def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition,
                "linear surrogate and the cubic response model")
     if why is not None:
         return (_lag_unevaluated(why), *out)
-    try:
-        filter_ = data.momentum_filter(betas)
-    except (TypeError, NotImplementedError):
-        filter_ = None
+    filter_ = declared_filter(data, betas)
     if not numeric(filter_):
         return (_lag_unevaluated(f"the momentum filter is not numeric at the base betas {betas}"), *out)
     shape = data.base_shape

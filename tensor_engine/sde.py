@@ -173,9 +173,7 @@ SPECTRAL_MEAN_DOMINATED_RESPONSE = Stated(
     "Gamma = 2 (sigma_step - A + r) (an upper bound where f is flat), so lr = h - r, no monotonicity needed. M's null "
     "directions add an O(r) step of zero mean (under a noise law invariant under reflecting them, assumed) whose "
     "displacement is O(sqrt(B/D)): subleading, not removed. RMS dominance does not give the threshold (a decaying "
-    "spectrum can be RMS-dominant with much of its nuclear mass below it). It must hold over the whole run, not only "
-    "at init: the force decays as the iterate relaxes, so a run starting mean-dominant can end noise-dominant (measured: "
-    "the optimal lr's local exponent 0.84 to 0.51 over D/B x1-16, flat spectrum).",
+    "spectrum can be RMS-dominant with much of its nuclear mass below it). Over the whole run: `run_dominance`.",
     check="spectral_mean_dominance",
 )
 NORMALISED_MEAN_DOMINATED_RESPONSE = Stated(
@@ -336,9 +334,9 @@ class CertificateStatus(Choice):
 
 
 class ResponseStatus(NamedTuple):
-    """One condition of a fixed-memory spectral readout's rule (its √(B/D) reading's,
-    `response_correction.rule_conditions`; its spectral dominance where the mean dominates): passed, failed or not
-    evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
+    """One condition of a fixed-memory readout's rule (a spectral readout's √(B/D) reading's,
+    `response_correction.rule_conditions`; at a dominant mean, the spectral and run-long dominance, `run_dominance`):
+    passed, failed or not evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
     as a failed offset certificate does; it does not discard the exponents."""
     name: str
     status: CertificateStatus
@@ -1342,7 +1340,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                                   "validate.spectral_mean_dominance"),)
             if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):    # its 2 m - Gamma
                 moment_error = moment_error or NO_ISO_HORIZON_FAMILY
-            if SPECTRAL_MEAN_DOMINATED_RESPONSE in premises and not moment_error:   # the B/D rule's run-long reading
+            if not moment_error:        # the B/D rule's run-long reading
                 run_long = run_dominance.rule_condition(data, scale, betas, exposure)
                 assumptions.append(run_long.stated)
                 response_status += (_response_status(run_long),)

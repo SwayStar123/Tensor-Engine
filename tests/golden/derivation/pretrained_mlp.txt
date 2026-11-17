@@ -299,12 +299,15 @@ b_out  out              1           1         -        -         -         -    
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param  shape            multiplier  init std  lr                eps                wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
-W_in   hidden x in      1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+W_in*  hidden x in      1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+b_in*  hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
 W_h1   hidden x hidden  1           n^(-1/2)  -                 -                  -                 -        -
 b_h1   hidden           1           1         -                 -                  -                 -        -
 W_out  out x hidden     1           n^-1      -                 -                  -                 -        -
 b_out  out              1           1         -                 -                  -                 -        -
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param  shape            multiplier  init std  lr                        eps                wd                         1-beta1  1-beta2
 -----  ---------------  ----------  --------  ------------------------  -----------------  -------------------------  -------  -------
@@ -317,12 +320,15 @@ b_out  out              1           1         -                         -       
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
 param  shape            multiplier  init std  lr              eps                wd        1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------------  -----------------  --------  -------  -------
-W_in   hidden x in      1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-b_in   hidden           1           1         B D^-1          D^(-1/2) n^-1      1         1        1
+W_in*  hidden x in      1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+b_in*  hidden           1           1         B D^-1          D^(-1/2) n^-1      1         1        1
 W_h1   hidden x hidden  1           n^(-1/2)  -               -                  -         -        -
 b_h1   hidden           1           1         -               -                  -         -        -
 W_out  out x hidden     1           n^-1      -               -                  -         -        -
 b_out  out              1           1         -               -                  -         -        -
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 --- rules unit None
 param  shape            multiplier  init std  lr       eps       wd        1-beta1  1-beta2
 -----  ---------------  ----------  --------  -------  --------  --------  -------  -------
@@ -335,12 +341,15 @@ b_out  out              1           1         -        -         -         -    
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param  shape            multiplier  init std  lr                eps                wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
-W_in   hidden x in      1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+W_in*  hidden x in      1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+b_in*  hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
 W_h1   hidden x hidden  n^(-1/2)    1         -                 -                  -                 -        -
 b_h1   hidden           1           1         -                 -                  -                 -        -
 W_out  out x hidden     n^-1        1         -                 -                  -                 -        -
 b_out  out              1           1         -                 -                  -                 -        -
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param  shape            multiplier  init std  lr                        eps                wd                         1-beta1  1-beta2
 -----  ---------------  ----------  --------  ------------------------  -----------------  -------------------------  -------  -------
@@ -353,12 +362,15 @@ b_out  out              1           1         -                         -       
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
 param  shape            multiplier  init std  lr              eps                wd        1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------------  -----------------  --------  -------  -------
-W_in   hidden x in      1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-b_in   hidden           1           1         B D^-1          D^(-1/2) n^-1      1         1        1
+W_in*  hidden x in      1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+b_in*  hidden           1           1         B D^-1          D^(-1/2) n^-1      1         1        1
 W_h1   hidden x hidden  n^(-1/2)    1         -               -                  -         -        -
 b_h1   hidden           1           1         -               -                  -         -        -
 W_out  out x hidden     n^-1        1         -               -                  -         -        -
 b_out  out              1           1         -               -                  -         -        -
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 === pretrained_mlp / hyperp / default
   param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
   param b_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -420,11 +432,12 @@ b_out  out              1           1         -   -     -   -        -
 param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
+b_in*  hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
 W_h1   hidden x hidden  1           n^(-1/2)  -                 -              -                 -        -
 b_h1   hidden           1           1         -                 -              -                 -        -
 W_out  out x hidden     1           n^-1      -                 -              -                 -        -
 b_out  out              1           1         -                 -              -                 -        -
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
@@ -438,11 +451,12 @@ b_out  out              1           1         -                 -              -
 param  shape            multiplier  init std  lr      eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1  D^(-1/2) n^-1  1   B D^-1   B D^-1
-b_in   hidden           1           1         B D^-1  D^(-1/2) n^-1  1   1        1
+b_in*  hidden           1           1         B D^-1  D^(-1/2) n^-1  1   1        1
 W_h1   hidden x hidden  1           n^(-1/2)  -       -              -   -        -
 b_h1   hidden           1           1         -       -              -   -        -
 W_out  out x hidden     1           n^-1      -       -              -   -        -
 b_out  out              1           1         -       -              -   -        -
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 --- rules unit None
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  --  ----  --  -------  -------
@@ -456,11 +470,12 @@ b_out  out              1           1         -   -     -   -        -
 param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
+b_in*  hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
 W_h1   hidden x hidden  n^(-1/2)    1         -                 -              -                 -        -
 b_h1   hidden           1           1         -                 -              -                 -        -
 W_out  out x hidden     n^-1        1         -                 -              -                 -        -
 b_out  out              1           1         -                 -              -                 -        -
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
@@ -474,11 +489,12 @@ b_out  out              1           1         -                 -              -
 param  shape            multiplier  init std  lr      eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1  D^(-1/2) n^-1  1   B D^-1   B D^-1
-b_in   hidden           1           1         B D^-1  D^(-1/2) n^-1  1   1        1
+b_in*  hidden           1           1         B D^-1  D^(-1/2) n^-1  1   1        1
 W_h1   hidden x hidden  n^(-1/2)    1         -       -              -   -        -
 b_h1   hidden           1           1         -       -              -   -        -
 W_out  out x hidden     n^-1        1         -       -              -   -        -
 b_out  out              1           1         -       -              -   -        -
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (b_in)
 === pretrained_mlp / ngpt / default
   param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
   param b_in: sigma=1 mu=1 grad=n^-1 struct=sign

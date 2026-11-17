@@ -683,8 +683,7 @@ def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determi
         assert premise in result.assumes and CENTRED_RESPONSE_LAW not in result.assumes
         assert result.response_source == "transform"
         assert [c.name for c in result.response_status] == (
-            [] if premise is not SPECTRAL_MEAN_DOMINATED_RESPONSE else
-            [premise.name, RUN_LONG_DOMINANCE.name] if determined else [premise.name])
+            [premise.name] * (premise is SPECTRAL_MEAN_DOMINATED_RESPONSE) + [RUN_LONG_DOMINANCE.name] * determined)
         if determined:
             assert (result.lr, result.weight_decay_decoupled) == (slow.lr, slow.weight_decay_decoupled) == (
                 DRIFT, DRIFT)

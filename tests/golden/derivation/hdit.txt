@@ -2209,52 +2209,55 @@ dec.down              w0 x ff0                1           n^(-1/2)  1         de
 out_norm              w0                      1           1         1         n^-1                 1         1        1
 patch_out             patch_pixels x w0       1           n^-1      n^(-1/2)  n^(1/2)              n^(1/2)   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param                 shape                   multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
-time_in               d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
-map_in                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-map.norm              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-map.up                d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
-map.norm2             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-map.gate              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
-map.down              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
-map_out               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-patch_in              w0 x patch_pixels       1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)             n^(-1/2)          1        1
-enc.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
-enc.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.up                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.gate              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-enc.down              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-merge                 w1 x w0x4               1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
-mid.attn_norm.linear  w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.wq                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.wk                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.wv                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.scale             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2)  1        1
-mid.out_proj          w1 x w1                 1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.ff_norm.linear    w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.up                ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.gate              ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-mid.down              w1 x ff1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
-split                 w0x4 x w1               1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
-fac                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                      B^(1/2) D^(-1/2)  1        1
-dec.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
-dec.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.up                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.gate              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-dec.down              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
-out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-patch_out             patch_pixels x w0       1           n^-1      B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)              n^(1/2)           1        1
+param                  shape                   multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
+time_in*               d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
+map_in*                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+map.norm*              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+map.up*                d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
+map.norm2*             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+map.gate*              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
+map.down*              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
+map_out*               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+patch_in*              w0 x patch_pixels       1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)             n^(-1/2)          1        1
+enc.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
+enc.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.up*                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.gate*              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+enc.down*              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+merge*                 w1 x w0x4               1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
+mid.attn_norm.linear*  w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.wq*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.wk*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.wv*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.scale*             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2)  1        1
+mid.out_proj*          w1 x w1                 1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.ff_norm.linear*    w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.up*                ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.gate*              ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+mid.down*              w1 x ff1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         1                 1        1
+split*                 w0x4 x w1               1           n^(-1/2)  B D^-1            D^(-1/2)                      1                 1        1
+fac*                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                      B^(1/2) D^(-1/2)  1        1
+dec.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
+dec.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.up*                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.gate*              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+dec.down*              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       1                 1        1
+out_norm*              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+patch_out*             patch_pixels x w0       1           n^-1      B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)              n^(1/2)           1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param                 shape                   multiplier  init std  lr                         eps                           wd                         1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------------------------  ----------------------------  -------------------------  -------  -------
@@ -2303,52 +2306,55 @@ dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1                 B^(1/2) D^(-1/2)           1        1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)              B^(1/2) D^(-1/2) n^(1/2)   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param                 shape                   multiplier  init std  lr               eps                           wd        1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  ---------------  ----------------------------  --------  -------  -------
-time_in               d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
-map_in                d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
-map.norm              d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
-map.up                d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
-map.norm2             d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
-map.gate              d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
-map.down              d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
-map_out               d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
-patch_in              w0 x patch_pixels       1           1         B D^-1 n^(1/2)   D^(-1/2) n^(-1/2)             n^(-1/2)  1        1
-enc.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.scale             heads0                  1           1         B D^-1           depth_outer^-1 D^(-1/2) n^-1  1         1        1
-enc.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.up                ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.gate              ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-enc.down              w0 x ff0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-merge                 w1 x w0x4               1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
-mid.attn_norm.linear  w1 x d_map              1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.wq                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.wk                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.wv                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.scale             heads1                  1           1         B D^-1           depth_mid^-1 D^(-1/2) n^-1    1         1        1
-mid.out_proj          w1 x w1                 1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.ff_norm.linear    w1 x d_map              1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.up                ff1 x w1                1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.gate              ff1 x w1                1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-mid.down              w1 x ff1                1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
-split                 w0x4 x w1               1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
-fac                                           1           1         B D^-1           D^(-1/2)                      1         1        1
-dec.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.scale             heads0                  1           1         B D^-1           depth_outer^-1 D^(-1/2) n^-1  1         1        1
-dec.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.up                ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.gate              ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-dec.down              w0 x ff0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
-out_norm              w0                      1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
-patch_out             patch_pixels x w0       1           n^-1      B D^-1 n^(-1/2)  D^(-1/2) n^(1/2)              n^(1/2)   1        1
+param                  shape                   multiplier  init std  lr               eps                           wd        1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  ---------------  ----------------------------  --------  -------  -------
+time_in*               d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
+map_in*                d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
+map.norm*              d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
+map.up*                d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
+map.norm2*             d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
+map.gate*              d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
+map.down*              d_map x d_map           1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
+map_out*               d_map                   1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
+patch_in*              w0 x patch_pixels       1           1         B D^-1 n^(1/2)   D^(-1/2) n^(-1/2)             n^(-1/2)  1        1
+enc.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.scale*             heads0                  1           1         B D^-1           depth_outer^-1 D^(-1/2) n^-1  1         1        1
+enc.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.up*                ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.gate*              ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+enc.down*              w0 x ff0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+merge*                 w1 x w0x4               1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
+mid.attn_norm.linear*  w1 x d_map              1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.wq*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.wk*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.wv*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.scale*             heads1                  1           1         B D^-1           depth_mid^-1 D^(-1/2) n^-1    1         1        1
+mid.out_proj*          w1 x w1                 1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.ff_norm.linear*    w1 x d_map              1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.up*                ff1 x w1                1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.gate*              ff1 x w1                1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+mid.down*              w1 x ff1                1           n^(-1/2)  B D^-1           depth_mid^-1 D^(-1/2)         1         1        1
+split*                 w0x4 x w1               1           n^(-1/2)  B D^-1           D^(-1/2)                      1         1        1
+fac*                                           1           1         B D^-1           D^(-1/2)                      1         1        1
+dec.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.scale*             heads0                  1           1         B D^-1           depth_outer^-1 D^(-1/2) n^-1  1         1        1
+dec.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.up*                ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.gate*              ff0 x w0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+dec.down*              w0 x ff0                1           n^(-1/2)  B D^-1           depth_outer^-1 D^(-1/2)       1         1        1
+out_norm*              w0                      1           1         B D^-1           D^(-1/2) n^-1                 1         1        1
+patch_out*             patch_pixels x w0       1           n^-1      B D^-1 n^(-1/2)  D^(-1/2) n^(1/2)              n^(1/2)   1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 --- rules unit None
 param                 shape                   multiplier  init std  lr       eps                      wd        1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  -------  -----------------------  --------  -------  -------
@@ -2397,52 +2403,55 @@ dec.down              w0 x ff0                n^(-1/2)    1         n^(1/2)  dep
 out_norm              w0                      1           1         1        n^-1                     1         1        1
 patch_out             patch_pixels x w0       n^-1        1         n^(1/2)  n^(-1/2)                 n^(-1/2)  1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param                 shape                   multiplier  init std  lr                eps                               wd                1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  ----------------  --------------------------------  ----------------  -------  -------
-time_in               d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
-map_in                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-map.norm              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-map.up                d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
-map.norm2             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-map.gate              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
-map.down              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
-map_out               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-patch_in              w0 x patch_pixels       1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
-enc.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
-enc.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.up                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.gate              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-enc.down              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-merge                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
-mid.attn_norm.linear  w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.wq                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.wk                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.wv                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.scale             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2)  1        1
-mid.out_proj          w1 x w1                 n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.ff_norm.linear    w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.up                ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.gate              ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-mid.down              w1 x ff1                n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
-split                 w0x4 x w1               n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
-fac                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                          B^(1/2) D^(-1/2)  1        1
-dec.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
-dec.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.up                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.gate              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-dec.down              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-patch_out             patch_pixels x w0       n^-1        1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+param                  shape                   multiplier  init std  lr                eps                               wd                1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  ----------------  --------------------------------  ----------------  -------  -------
+time_in*               d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+map_in*                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+map.norm*              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+map.up*                d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+map.norm2*             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+map.gate*              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+map.down*              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+map_out*               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+patch_in*              w0 x patch_pixels       1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+enc.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
+enc.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.up*                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.gate*              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+enc.down*              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+merge*                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+mid.attn_norm.linear*  w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.wq*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.wk*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.wv*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.scale*             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2)  1        1
+mid.out_proj*          w1 x w1                 n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.ff_norm.linear*    w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.up*                ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.gate*              ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+mid.down*              w1 x ff1                n^(-1/2)    1         B D^-1 n^(1/2)    depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)          1        1
+split*                 w0x4 x w1               n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+fac*                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                          B^(1/2) D^(-1/2)  1        1
+dec.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
+dec.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.up*                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.gate*              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+dec.down*              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)    depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+out_norm*              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+patch_out*             patch_pixels x w0       n^-1        1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)                 n^(-1/2)          1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param                 shape                   multiplier  init std  lr                        eps                               wd                         1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ------------------------  --------------------------------  -------------------------  -------  -------
@@ -2491,52 +2500,55 @@ dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1                     B^(1/2) D^(-1/2)           1        1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)                 B^(1/2) D^(-1/2) n^(-1/2)  1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param                 shape                   multiplier  init std  lr              eps                               wd        1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  --------------  --------------------------------  --------  -------  -------
-time_in               d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
-map_in                d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
-map.norm              d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
-map.up                d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
-map.norm2             d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
-map.gate              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
-map.down              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
-map_out               d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
-patch_in              w0 x patch_pixels       1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
-enc.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.scale             heads0                  1           1         B D^-1          depth_outer^-1 D^(-1/2) n^-1      1         1        1
-enc.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.up                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.gate              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-enc.down              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-merge                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
-mid.attn_norm.linear  w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.wq                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.wk                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.wv                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.scale             heads1                  1           1         B D^-1          depth_mid^-1 D^(-1/2) n^-1        1         1        1
-mid.out_proj          w1 x w1                 n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.ff_norm.linear    w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.up                ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.gate              ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-mid.down              w1 x ff1                n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
-split                 w0x4 x w1               n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
-fac                                           1           1         B D^-1          D^(-1/2)                          1         1        1
-dec.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.scale             heads0                  1           1         B D^-1          depth_outer^-1 D^(-1/2) n^-1      1         1        1
-dec.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.up                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.gate              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-dec.down              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-out_norm              w0                      1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
-patch_out             patch_pixels x w0       n^-1        1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+param                  shape                   multiplier  init std  lr              eps                               wd        1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  --------------  --------------------------------  --------  -------  -------
+time_in*               d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+map_in*                d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
+map.norm*              d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
+map.up*                d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+map.norm2*             d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
+map.gate*              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+map.down*              d_map x d_map           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+map_out*               d_map                   1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
+patch_in*              w0 x patch_pixels       1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+enc.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.scale*             heads0                  1           1         B D^-1          depth_outer^-1 D^(-1/2) n^-1      1         1        1
+enc.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.up*                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.gate*              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+enc.down*              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+merge*                 w1 x w0x4               n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+mid.attn_norm.linear*  w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.wq*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.wk*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.wv*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.scale*             heads1                  1           1         B D^-1          depth_mid^-1 D^(-1/2) n^-1        1         1        1
+mid.out_proj*          w1 x w1                 n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.ff_norm.linear*    w1 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.up*                ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.gate*              ff1 x w1                n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+mid.down*              w1 x ff1                n^(-1/2)    1         B D^-1 n^(1/2)  depth_mid^-1 D^(-1/2) n^(-1/2)    n^(-1/2)  1        1
+split*                 w0x4 x w1               n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+fac*                                           1           1         B D^-1          D^(-1/2)                          1         1        1
+dec.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.scale*             heads0                  1           1         B D^-1          depth_outer^-1 D^(-1/2) n^-1      1         1        1
+dec.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.up*                ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.gate*              ff0 x w0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+dec.down*              w0 x ff0                n^(-1/2)    1         B D^-1 n^(1/2)  depth_outer^-1 D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+out_norm*              w0                      1           1         B D^-1          D^(-1/2) n^-1                     1         1        1
+patch_out*             patch_pixels x w0       n^-1        1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)                 n^(-1/2)  1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (time_in, map.up, map.gate, map.down, patch_in, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 === hdit / hyperp / default
   param time_in: sigma=n^(-1/2) mu=n^(-1/2) grad=n^-1 struct=flat
   param map_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -3055,52 +3067,55 @@ dec.down              w0 x ff0                1           n^(-1/2)  1   depth_ou
 out_norm              w0                      1           1         1   n^-1                 1   1        1
 patch_out             patch_pixels x w0       1           n^-1      1   1                    -   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param                 shape                   multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
-time_in               d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
-map_in                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-map.norm              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-map.up                d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
-map.norm2             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-map.gate              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
-map.down              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
-map_out               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-patch_in              w0 x patch_pixels       1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  B D^-1   B D^-1
-enc.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
-enc.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.up                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.gate              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-enc.down              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-merge                 w1 x w0x4               1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
-mid.attn_norm.linear  w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.wq                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.wk                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.wv                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.scale             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2)  1        1
-mid.out_proj          w1 x w1                 1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.ff_norm.linear    w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.up                ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.gate              ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-mid.down              w1 x ff1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
-split                 w0x4 x w1               1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
-fac                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                      B^(1/2) D^(-1/2)  1        1
-dec.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
-dec.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.up                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.gate              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-dec.down              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
-out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
-patch_out             patch_pixels x w0       1           n^-1      B D^-1            B^(-1/2)                      -                 1        1
+param                  shape                   multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
+time_in*               d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
+map_in*                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+map.norm*              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+map.up*                d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
+map.norm2*             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+map.gate*              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
+map.down*              d_map x d_map           1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
+map_out*               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+patch_in               w0 x patch_pixels       1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  B D^-1   B D^-1
+enc.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
+enc.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.up*                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.gate*              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+enc.down*              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+merge*                 w1 x w0x4               1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
+mid.attn_norm.linear*  w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.wq*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.wk*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.wv*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.scale*             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1    B^(1/2) D^(-1/2)  1        1
+mid.out_proj*          w1 x w1                 1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.ff_norm.linear*    w1 x d_map              1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.up*                ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.gate*              ff1 x w1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+mid.down*              w1 x ff1                1           n^(-1/2)  B D^-1            depth_mid^-1 D^(-1/2)         -                 1        1
+split*                 w0x4 x w1               1           n^(-1/2)  B D^-1            D^(-1/2)                      -                 1        1
+fac*                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                      B^(1/2) D^(-1/2)  1        1
+dec.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1  B^(1/2) D^(-1/2)  1        1
+dec.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.up*                ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.gate*              ff0 x w0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+dec.down*              w0 x ff0                1           n^(-1/2)  B D^-1            depth_outer^-1 D^(-1/2)       -                 1        1
+out_norm*              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
+patch_out*             patch_pixels x w0       1           n^-1      B D^-1            B^(-1/2)                      -                 1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param                 shape                   multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
@@ -3149,52 +3164,55 @@ dec.down              w0 x ff0                1           n^(-1/2)  B^(1/2) D^(-
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                 B^(1/2) D^(-1/2)  1        1
 patch_out             patch_pixels x w0       1           n^-1      B^(1/2) D^(-1/2)  B^(-1/2)                      -                 1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param                 shape                   multiplier  init std  lr      eps                           wd  1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  ------  ----------------------------  --  -------  -------
-time_in               d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
-map_in                d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
-map.norm              d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
-map.up                d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
-map.norm2             d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
-map.gate              d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
-map.down              d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
-map_out               d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
-patch_in              w0 x patch_pixels       1           1         B D^-1  D^(-1/2) n^-1                 1   B D^-1   B D^-1
-enc.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.scale             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1  1   1        1
-enc.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.up                ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.gate              ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-enc.down              w0 x ff0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-merge                 w1 x w0x4               1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
-mid.attn_norm.linear  w1 x d_map              1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.wq                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.wk                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.wv                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.scale             heads1                  1           1         B D^-1  depth_mid^-1 D^(-1/2) n^-1    1   1        1
-mid.out_proj          w1 x w1                 1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.ff_norm.linear    w1 x d_map              1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.up                ff1 x w1                1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.gate              ff1 x w1                1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-mid.down              w1 x ff1                1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
-split                 w0x4 x w1               1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
-fac                                           1           1         B D^-1  D^(-1/2)                      1   1        1
-dec.attn_norm.linear  w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.wq                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.wk                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.wv                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.scale             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1  1   1        1
-dec.out_proj          w0 x w0                 1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.ff_norm.linear    w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.up                ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.gate              ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-dec.down              w0 x ff0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
-out_norm              w0                      1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
-patch_out             patch_pixels x w0       1           n^-1      B D^-1  D^(-1/2)                      -   1        1
+param                  shape                   multiplier  init std  lr      eps                           wd  1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  ------  ----------------------------  --  -------  -------
+time_in*               d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
+map_in*                d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
+map.norm*              d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
+map.up*                d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
+map.norm2*             d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
+map.gate*              d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
+map.down*              d_map x d_map           1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
+map_out*               d_map                   1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
+patch_in               w0 x patch_pixels       1           1         B D^-1  D^(-1/2) n^-1                 1   B D^-1   B D^-1
+enc.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.scale*             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1  1   1        1
+enc.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.up*                ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.gate*              ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+enc.down*              w0 x ff0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+merge*                 w1 x w0x4               1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
+mid.attn_norm.linear*  w1 x d_map              1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.wq*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.wk*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.wv*                heads1 x head_dim x w1  1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.scale*             heads1                  1           1         B D^-1  depth_mid^-1 D^(-1/2) n^-1    1   1        1
+mid.out_proj*          w1 x w1                 1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.ff_norm.linear*    w1 x d_map              1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.up*                ff1 x w1                1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.gate*              ff1 x w1                1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+mid.down*              w1 x ff1                1           n^(-1/2)  B D^-1  depth_mid^-1 D^(-1/2)         -   1        1
+split*                 w0x4 x w1               1           n^(-1/2)  B D^-1  D^(-1/2)                      -   1        1
+fac*                                           1           1         B D^-1  D^(-1/2)                      1   1        1
+dec.attn_norm.linear*  w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.wq*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.wk*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.wv*                heads0 x head_dim x w0  1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.scale*             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1  1   1        1
+dec.out_proj*          w0 x w0                 1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.ff_norm.linear*    w0 x d_map              1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.up*                ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.gate*              ff0 x w0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+dec.down*              w0 x ff0                1           n^(-1/2)  B D^-1  depth_outer^-1 D^(-1/2)       -   1        1
+out_norm*              w0                      1           1         B D^-1  D^(-1/2) n^-1                 1   1        1
+patch_out*             patch_pixels x w0       1           n^-1      B D^-1  D^(-1/2)                      -   1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 --- rules unit None
 param                 shape                   multiplier  init std  lr  eps                      wd  1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  --  -----------------------  --  -------  -------
@@ -3243,52 +3261,55 @@ dec.down              w0 x ff0                n^(-1/2)    1         1   depth_ou
 out_norm              w0                      1           1         1   n^-1                     1   1        1
 patch_out             patch_pixels x w0       n^-1        1         1   n^-1                     -   1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param                 shape                   multiplier  init std  lr                eps                               wd                1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  ----------------  --------------------------------  ----------------  -------  -------
-time_in               d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
-map_in                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-map.norm              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-map.up                d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
-map.norm2             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-map.gate              d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
-map.down              d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
-map_out               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-patch_in              w0 x patch_pixels       1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
-enc.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
-enc.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.up                ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.gate              ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-enc.down              w0 x ff0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-merge                 w1 x w0x4               n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
-mid.attn_norm.linear  w1 x d_map              n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.wq                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.wk                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.wv                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.scale             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2)  1        1
-mid.out_proj          w1 x w1                 n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.ff_norm.linear    w1 x d_map              n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.up                ff1 x w1                n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.gate              ff1 x w1                n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-mid.down              w1 x ff1                n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
-split                 w0x4 x w1               n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
-fac                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                          B^(1/2) D^(-1/2)  1        1
-dec.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.scale             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
-dec.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.up                ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.gate              ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-dec.down              w0 x ff0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
-out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
-patch_out             patch_pixels x w0       n^-1        1         B D^-1            B^(-1/2) n^-1                     -                 1        1
+param                  shape                   multiplier  init std  lr                eps                               wd                1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  ----------------  --------------------------------  ----------------  -------  -------
+time_in*               d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
+map_in*                d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+map.norm*              d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+map.up*                d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
+map.norm2*             d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+map.gate*              d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
+map.down*              d_map x d_map           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
+map_out*               d_map                   1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+patch_in               w0 x patch_pixels       1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
+enc.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
+enc.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.up*                ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.gate*              ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+enc.down*              w0 x ff0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+merge*                 w1 x w0x4               n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
+mid.attn_norm.linear*  w1 x d_map              n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.wq*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.wk*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.wv*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.scale*             heads1                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_mid^-1 n^-1        B^(1/2) D^(-1/2)  1        1
+mid.out_proj*          w1 x w1                 n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.ff_norm.linear*    w1 x d_map              n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.up*                ff1 x w1                n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.gate*              ff1 x w1                n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+mid.down*              w1 x ff1                n^(-1/2)    1         B D^-1            depth_mid^-1 D^(-1/2) n^(-1/2)    -                 1        1
+split*                 w0x4 x w1               n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)                 -                 1        1
+fac*                                           1           1         B^(1/2) D^(-1/2)  B^(-1/2)                          B^(1/2) D^(-1/2)  1        1
+dec.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.scale*             heads0                  1           1         B^(1/2) D^(-1/2)  B^(-1/2) depth_outer^-1 n^-1      B^(1/2) D^(-1/2)  1        1
+dec.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.up*                ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.gate*              ff0 x w0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+dec.down*              w0 x ff0                n^(-1/2)    1         B D^-1            depth_outer^-1 D^(-1/2) n^(-1/2)  -                 1        1
+out_norm*              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
+patch_out*             patch_pixels x w0       n^-1        1         B D^-1            B^(-1/2) n^-1                     -                 1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param                 shape                   multiplier  init std  lr                eps                               wd                1-beta1  1-beta2
 --------------------  ----------------------  ----------  --------  ----------------  --------------------------------  ----------------  -------  -------
@@ -3337,52 +3358,55 @@ dec.down              w0 x ff0                n^(-1/2)    1         B^(1/2) D^(-
 out_norm              w0                      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     B^(1/2) D^(-1/2)  1        1
 patch_out             patch_pixels x w0       n^-1        1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                     -                 1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param                 shape                   multiplier  init std  lr      eps                               wd  1-beta1  1-beta2
---------------------  ----------------------  ----------  --------  ------  --------------------------------  --  -------  -------
-time_in               d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
-map_in                d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
-map.norm              d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
-map.up                d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
-map.norm2             d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
-map.gate              d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
-map.down              d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
-map_out               d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
-patch_in              w0 x patch_pixels       1           1         B D^-1  D^(-1/2) n^-1                     1   B D^-1   B D^-1
-enc.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.scale             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1      1   1        1
-enc.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.up                ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.gate              ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-enc.down              w0 x ff0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-merge                 w1 x w0x4               n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
-mid.attn_norm.linear  w1 x d_map              n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.wq                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.wk                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.wv                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.scale             heads1                  1           1         B D^-1  depth_mid^-1 D^(-1/2) n^-1        1   1        1
-mid.out_proj          w1 x w1                 n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.ff_norm.linear    w1 x d_map              n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.up                ff1 x w1                n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.gate              ff1 x w1                n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-mid.down              w1 x ff1                n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
-split                 w0x4 x w1               n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
-fac                                           1           1         B D^-1  D^(-1/2)                          1   1        1
-dec.attn_norm.linear  w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.wq                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.wk                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.wv                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.scale             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1      1   1        1
-dec.out_proj          w0 x w0                 n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.ff_norm.linear    w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.up                ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.gate              ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-dec.down              w0 x ff0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
-out_norm              w0                      1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
-patch_out             patch_pixels x w0       n^-1        1         B D^-1  D^(-1/2) n^-1                     -   1        1
+param                  shape                   multiplier  init std  lr      eps                               wd  1-beta1  1-beta2
+---------------------  ----------------------  ----------  --------  ------  --------------------------------  --  -------  -------
+time_in*               d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
+map_in*                d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
+map.norm*              d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
+map.up*                d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
+map.norm2*             d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
+map.gate*              d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
+map.down*              d_map x d_map           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
+map_out*               d_map                   1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
+patch_in               w0 x patch_pixels       1           1         B D^-1  D^(-1/2) n^-1                     1   B D^-1   B D^-1
+enc.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.scale*             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1      1   1        1
+enc.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.up*                ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.gate*              ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+enc.down*              w0 x ff0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+merge*                 w1 x w0x4               n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
+mid.attn_norm.linear*  w1 x d_map              n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.wq*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.wk*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.wv*                heads1 x head_dim x w1  n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.scale*             heads1                  1           1         B D^-1  depth_mid^-1 D^(-1/2) n^-1        1   1        1
+mid.out_proj*          w1 x w1                 n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.ff_norm.linear*    w1 x d_map              n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.up*                ff1 x w1                n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.gate*              ff1 x w1                n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+mid.down*              w1 x ff1                n^(-1/2)    1         B D^-1  depth_mid^-1 D^(-1/2) n^(-1/2)    -   1        1
+split*                 w0x4 x w1               n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)                 -   1        1
+fac*                                           1           1         B D^-1  D^(-1/2)                          1   1        1
+dec.attn_norm.linear*  w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.wq*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.wk*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.wv*                heads0 x head_dim x w0  n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.scale*             heads0                  1           1         B D^-1  depth_outer^-1 D^(-1/2) n^-1      1   1        1
+dec.out_proj*          w0 x w0                 n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.ff_norm.linear*    w0 x d_map              n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.up*                ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.gate*              ff0 x w0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+dec.down*              w0 x ff0                n^(-1/2)    1         B D^-1  depth_outer^-1 D^(-1/2) n^(-1/2)  -   1        1
+out_norm*              w0                      1           1         B D^-1  D^(-1/2) n^-1                     1   1        1
+patch_out*             patch_pixels x w0       n^-1        1         B D^-1  D^(-1/2) n^-1                     -   1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (time_in, map.up, map.gate, map.down, enc.attn_norm.linear, enc.wq, enc.wk, enc.wv, enc.out_proj, enc.ff_norm.linear, enc.up, enc.gate, enc.down, merge, mid.attn_norm.linear, mid.wq, mid.wk, mid.wv, mid.out_proj, mid.ff_norm.linear, mid.up, mid.gate, mid.down, split, dec.attn_norm.linear, dec.wq, dec.wk, dec.wv, dec.out_proj, dec.ff_norm.linear, dec.up, dec.gate, dec.down, patch_out)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (map_in, map.norm, map.norm2, map_out, enc.scale, mid.scale, fac, dec.scale, out_norm)
 === hdit / ngpt / default
   param time_in: sigma=n^(-1/2) mu=n^-1 grad=n^-1 struct=sign
   param map_in: sigma=1 mu=1 grad=n^-1 struct=sign

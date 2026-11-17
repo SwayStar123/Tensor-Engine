@@ -397,16 +397,19 @@ W_o      d_model x d_model           1           n^(-1/2)  1         1         1
 ln_f     d_model                     1           1         1         n^-1      1         1        1
 unembed  vocab x d_model             1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps                wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             1           n^-1      B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)   n^(1/2)           1        1
+param     shape                       multiplier  init std  lr                eps                wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2)           1                 1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             1           n^-1      B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)   n^(1/2)           1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                         eps                wd                         1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------------------------  -----------------  -------------------------  -------  -------
@@ -419,16 +422,19 @@ W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2)     
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
 unembed  vocab x d_model             1           n^-1      B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)   B^(1/2) D^(-1/2) n^(1/2)   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr               eps                wd        1-beta1  1-beta2
--------  --------------------------  ----------  --------  ---------------  -----------------  --------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)   D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-ln       d_model                     1           1         B D^-1           D^(-1/2) n^-1      1         1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
-ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^-1      1         1        1
-unembed  vocab x d_model             1           n^-1      B D^-1 n^(-1/2)  D^(-1/2) n^(1/2)   n^(1/2)   1        1
+param     shape                       multiplier  init std  lr               eps                wd        1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ---------------  -----------------  --------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)   D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+ln*       d_model                     1           1         B D^-1           D^(-1/2) n^-1      1         1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1           D^(-1/2)           1         1        1
+ln_f*     d_model                     1           1         B D^-1           D^(-1/2) n^-1      1         1        1
+unembed*  vocab x d_model             1           n^-1      B D^-1 n^(-1/2)  D^(-1/2) n^(1/2)   n^(1/2)   1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules unit None
 param    shape                       multiplier  init std  lr       eps       wd        1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------  --------  --------  -------  -------
@@ -441,16 +447,19 @@ W_o      d_model x d_model           n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^
 ln_f     d_model                     1           1         1        n^-1      1         1        1
 unembed  vocab x d_model             n^-1        1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps                wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             n^-1        1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+param     shape                       multiplier  init std  lr                eps                wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             n^-1        1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                        eps                wd                         1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ------------------------  -----------------  -------------------------  -------  -------
@@ -463,16 +472,19 @@ W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           1        1
 unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr              eps                wd        1-beta1  1-beta2
--------  --------------------------  ----------  --------  --------------  -----------------  --------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-ln       d_model                     1           1         B D^-1          D^(-1/2) n^-1      1         1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
-ln_f     d_model                     1           1         B D^-1          D^(-1/2) n^-1      1         1        1
-unembed  vocab x d_model             n^-1        1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+param     shape                       multiplier  init std  lr              eps                wd        1-beta1  1-beta2
+--------  --------------------------  ----------  --------  --------------  -----------------  --------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+ln*       d_model                     1           1         B D^-1          D^(-1/2) n^-1      1         1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+ln_f*     d_model                     1           1         B D^-1          D^(-1/2) n^-1      1         1        1
+unembed*  vocab x d_model             n^-1        1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)  n^(-1/2)  1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 === attn_plain / hyperp / default
   param embed: sigma=1 mu=1 grad=n^-1 struct=sign
   param ln: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -555,16 +567,19 @@ W_o      d_model x d_model           1           n^(-1/2)  1   1     -   1      
 ln_f     d_model                     1           1         1   n^-1  1   1        1
 unembed  vocab x d_model             1           n^-1      1   1     -   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps            wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             1           n^-1      B D^-1            B^(-1/2)       -                 1        1
+param     shape                       multiplier  init std  lr                eps            wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
+embed     d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2)       -                 1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             1           n^-1      B D^-1            B^(-1/2)       -                 1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                eps            wd                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
@@ -577,16 +592,19 @@ W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  1        1
 unembed  vocab x d_model             1           n^-1      B^(1/2) D^(-1/2)  B^(-1/2)       -                 1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr      eps            wd  1-beta1  1-beta2
--------  --------------------------  ----------  --------  ------  -------------  --  -------  -------
-embed    d_model x vocab             1           1         B D^-1  D^(-1/2) n^-1  1   B D^-1   B D^-1
-ln       d_model                     1           1         B D^-1  D^(-1/2) n^-1  1   1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
-ln_f     d_model                     1           1         B D^-1  D^(-1/2) n^-1  1   1        1
-unembed  vocab x d_model             1           n^-1      B D^-1  D^(-1/2)       -   1        1
+param     shape                       multiplier  init std  lr      eps            wd  1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ------  -------------  --  -------  -------
+embed     d_model x vocab             1           1         B D^-1  D^(-1/2) n^-1  1   B D^-1   B D^-1
+ln*       d_model                     1           1         B D^-1  D^(-1/2) n^-1  1   1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1  D^(-1/2)       -   1        1
+ln_f*     d_model                     1           1         B D^-1  D^(-1/2) n^-1  1   1        1
+unembed*  vocab x d_model             1           n^-1      B D^-1  D^(-1/2)       -   1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules unit None
 param    shape                       multiplier  init std  lr  eps       wd  1-beta1  1-beta2
 -------  --------------------------  ----------  --------  --  --------  --  -------  -------
@@ -599,16 +617,19 @@ W_o      d_model x d_model           n^(-1/2)    1         1   n^(-1/2)  -   1  
 ln_f     d_model                     1           1         1   n^-1      1   1        1
 unembed  vocab x d_model             n^-1        1         1   n^-1      -   1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps                wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             n^-1        1         B D^-1            B^(-1/2) n^-1      -                 1        1
+param     shape                       multiplier  init std  lr                eps                wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
+embed     d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1            D^(-1/2) n^(-1/2)  -                 1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             n^-1        1         B D^-1            B^(-1/2) n^-1      -                 1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                eps                wd                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
@@ -621,16 +642,19 @@ W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  1        1
 unembed  vocab x d_model             n^-1        1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      -                 1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr      eps                wd  1-beta1  1-beta2
--------  --------------------------  ----------  --------  ------  -----------------  --  -------  -------
-embed    d_model x vocab             1           1         B D^-1  D^(-1/2) n^-1      1   B D^-1   B D^-1
-ln       d_model                     1           1         B D^-1  D^(-1/2) n^-1      1   1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
-ln_f     d_model                     1           1         B D^-1  D^(-1/2) n^-1      1   1        1
-unembed  vocab x d_model             n^-1        1         B D^-1  D^(-1/2) n^-1      -   1        1
+param     shape                       multiplier  init std  lr      eps                wd  1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ------  -----------------  --  -------  -------
+embed     d_model x vocab             1           1         B D^-1  D^(-1/2) n^-1      1   B D^-1   B D^-1
+ln*       d_model                     1           1         B D^-1  D^(-1/2) n^-1      1   1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1  D^(-1/2) n^(-1/2)  -   1        1
+ln_f*     d_model                     1           1         B D^-1  D^(-1/2) n^-1      1   1        1
+unembed*  vocab x d_model             n^-1        1         B D^-1  D^(-1/2) n^-1      -   1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 === attn_plain / ngpt / default
   param embed: sigma=1 mu=1 grad=n^-1 struct=sign
   param ln: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -1187,16 +1211,19 @@ W_o      d_model x d_model           1           n^(-1/2)  1         n^(1/2)    
 ln_f     d_model                     1           1         1         n^(-1/2)             1         1        1
 unembed  vocab x d_model             1           n^(-1/2)  n^(-1/2)  n^(1/2)              n^(1/2)   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2)                      n^(-1/2)          1        1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   1                 1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   1                 1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   1                 1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2) n^(1/2)              1                 1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)              n^(1/2)           1        1
+param     shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2)                      n^(-1/2)          1        1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   1                 1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   1                 1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   1                 1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2) n^(1/2)              1                 1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)              n^(1/2)           1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                         eps                           wd                         1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------------------------  ----------------------------  -------------------------  -------  -------
@@ -1209,16 +1236,19 @@ W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2)     
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)           1        1
 unembed  vocab x d_model             1           n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)              B^(1/2) D^(-1/2) n^(1/2)   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr               eps                           wd        1-beta1  1-beta2
--------  --------------------------  ----------  --------  ---------------  ----------------------------  --------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)   D^(-1/2)                      n^(-1/2)  1        1
-ln       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^(-1/2)  1         1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   1         1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   1         1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   1         1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1           D^(-1/2) n^(1/2)              1         1        1
-ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1         1        1
-unembed  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)  D^(-1/2) n^(1/2)              n^(1/2)   1        1
+param     shape                       multiplier  init std  lr               eps                           wd        1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ---------------  ----------------------------  --------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)   D^(-1/2)                      n^(-1/2)  1        1
+ln*       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^(-1/2)  1         1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   1         1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   1         1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   1         1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1           D^(-1/2) n^(1/2)              1         1        1
+ln_f*     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1         1        1
+unembed*  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)  D^(-1/2) n^(1/2)              n^(1/2)   1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules unit None
 param    shape                       multiplier  init std  lr       eps                  wd        1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------  -------------------  --------  -------  -------
@@ -1231,16 +1261,19 @@ W_o      d_model x d_model           n^(-1/2)    1         n^(1/2)  1           
 ln_f     d_model                     1           1         1        n^(-1/2)             1         1        1
 unembed  vocab x d_model             n^(-1/2)    1         1        1                    1         1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2)                      n^(-1/2)          1        1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    seq^(-1/2) D^(-1/2)           n^(-1/2)          1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    seq^(-1/2) D^(-1/2)           n^(-1/2)          1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    seq^(-1/2) D^(-1/2)           n^(-1/2)          1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2)                      n^(-1/2)          1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             n^(-1/2)    1         B D^-1            D^(-1/2)                      1                 1        1
+param     shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)    D^(-1/2)                      n^(-1/2)          1        1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    seq^(-1/2) D^(-1/2)           n^(-1/2)          1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    seq^(-1/2) D^(-1/2)           n^(-1/2)          1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)    seq^(-1/2) D^(-1/2)           n^(-1/2)          1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)    D^(-1/2)                      n^(-1/2)          1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             n^(-1/2)    1         B D^-1            D^(-1/2)                      1                 1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                        eps                           wd                         1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ------------------------  ----------------------------  -------------------------  -------  -------
@@ -1253,16 +1286,19 @@ W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)           1        1
 unembed  vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2)          B^(-1/2)                      B^(1/2) D^(-1/2)           1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr              eps                           wd        1-beta1  1-beta2
--------  --------------------------  ----------  --------  --------------  ----------------------------  --------  -------  -------
-embed    d_model x vocab             1           1         B D^-1 n^(1/2)  D^(-1/2)                      n^(-1/2)  1        1
-ln       d_model                     1           1         B D^-1          seq^(-1/2) D^(-1/2) n^(-1/2)  1         1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  seq^(-1/2) D^(-1/2)           n^(-1/2)  1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  seq^(-1/2) D^(-1/2)           n^(-1/2)  1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  seq^(-1/2) D^(-1/2)           n^(-1/2)  1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2)                      n^(-1/2)  1        1
-ln_f     d_model                     1           1         B D^-1          D^(-1/2) n^(-1/2)             1         1        1
-unembed  vocab x d_model             n^(-1/2)    1         B D^-1          D^(-1/2)                      1         1        1
+param     shape                       multiplier  init std  lr              eps                           wd        1-beta1  1-beta2
+--------  --------------------------  ----------  --------  --------------  ----------------------------  --------  -------  -------
+embed*    d_model x vocab             1           1         B D^-1 n^(1/2)  D^(-1/2)                      n^(-1/2)  1        1
+ln*       d_model                     1           1         B D^-1          seq^(-1/2) D^(-1/2) n^(-1/2)  1         1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  seq^(-1/2) D^(-1/2)           n^(-1/2)  1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  seq^(-1/2) D^(-1/2)           n^(-1/2)  1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(1/2)  seq^(-1/2) D^(-1/2)           n^(-1/2)  1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1 n^(1/2)  D^(-1/2)                      n^(-1/2)  1        1
+ln_f*     d_model                     1           1         B D^-1          D^(-1/2) n^(-1/2)             1         1        1
+unembed*  vocab x d_model             n^(-1/2)    1         B D^-1          D^(-1/2)                      1         1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 === attn_plain / hyperp / init_grads
   param embed: sigma=1 mu=1 grad=n^(-1/2) struct=sign
   param ln: sigma=1 mu=1 grad=seq^(-1/2) n^(-1/2) struct=sign
@@ -1345,16 +1381,19 @@ W_o      d_model x d_model           1           n^(-1/2)  1         n^(1/2)    
 ln_f     d_model                     1           1         1         n^(-1/2)             1   1        1
 unembed  vocab x d_model             1           n^(-1/2)  n^(-1/2)  1                    -   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  B D^-1   B D^-1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   -                 1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   -                 1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   -                 1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2) n^(1/2)              -                 1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)   B^(-1/2)                      -                 1        1
+param     shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
+embed     d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  B D^-1   B D^-1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   -                 1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   -                 1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1            seq^(-1/2) D^(-1/2) n^(1/2)   -                 1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1            D^(-1/2) n^(1/2)              -                 1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)   B^(-1/2)                      -                 1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                         eps                           wd                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------------------------  ----------------------------  ----------------  -------  -------
@@ -1367,16 +1406,19 @@ W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) D^(-1/2)     
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
 unembed  vocab x d_model             1           n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2)                      -                 1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr               eps                           wd  1-beta1  1-beta2
--------  --------------------------  ----------  --------  ---------------  ----------------------------  --  -------  -------
-embed    d_model x vocab             1           1         B D^-1           D^(-1/2) n^(-1/2)             1   B D^-1   B D^-1
-ln       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^(-1/2)  1   1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   -   1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   -   1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   -   1        1
-W_o      d_model x d_model           1           n^(-1/2)  B D^-1           D^(-1/2) n^(1/2)              -   1        1
-ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1   1        1
-unembed  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)  D^(-1/2)                      -   1        1
+param     shape                       multiplier  init std  lr               eps                           wd  1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ---------------  ----------------------------  --  -------  -------
+embed     d_model x vocab             1           1         B D^-1           D^(-1/2) n^(-1/2)             1   B D^-1   B D^-1
+ln*       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^(-1/2)  1   1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   -   1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   -   1        1
+W_v*      heads x head_dim x d_model  1           n^(-1/2)  B D^-1           seq^(-1/2) D^(-1/2) n^(1/2)   -   1        1
+W_o*      d_model x d_model           1           n^(-1/2)  B D^-1           D^(-1/2) n^(1/2)              -   1        1
+ln_f*     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1   1        1
+unembed*  vocab x d_model             1           n^(-1/2)  B D^-1 n^(-1/2)  D^(-1/2)                      -   1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules unit None
 param    shape                       multiplier  init std  lr        eps                  wd  1-beta1  1-beta2
 -------  --------------------------  ----------  --------  --------  -------------------  --  -------  -------
@@ -1389,16 +1431,19 @@ W_o      d_model x d_model           n^(-1/2)    1         1         1          
 ln_f     d_model                     1           1         1         n^(-1/2)             1   1        1
 unembed  vocab x d_model             n^(-1/2)    1         n^(-1/2)  n^(-1/2)             -   1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  B D^-1   B D^-1
-ln       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            seq^(-1/2) D^(-1/2)           -                 1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            seq^(-1/2) D^(-1/2)           -                 1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            seq^(-1/2) D^(-1/2)           -                 1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1            D^(-1/2)                      -                 1        1
-ln_f     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)   B^(-1/2) n^(-1/2)             -                 1        1
+param     shape                       multiplier  init std  lr                eps                           wd                1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ----------------  ----------------------------  ----------------  -------  -------
+embed     d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  B D^-1   B D^-1
+ln*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            seq^(-1/2) D^(-1/2)           -                 1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            seq^(-1/2) D^(-1/2)           -                 1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1            seq^(-1/2) D^(-1/2)           -                 1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1            D^(-1/2)                      -                 1        1
+ln_f*     d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)   B^(-1/2) n^(-1/2)             -                 1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std  lr                         eps                           wd                1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------------------------  ----------------------------  ----------------  -------  -------
@@ -1411,16 +1456,19 @@ W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) D^(-1/2)     
 ln_f     d_model                     1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^(-1/2)             B^(1/2) D^(-1/2)  1        1
 unembed  vocab x d_model             n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(-1/2)             -                 1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std  lr               eps                           wd  1-beta1  1-beta2
--------  --------------------------  ----------  --------  ---------------  ----------------------------  --  -------  -------
-embed    d_model x vocab             1           1         B D^-1           D^(-1/2) n^(-1/2)             1   B D^-1   B D^-1
-ln       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^(-1/2)  1   1        1
-W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1           seq^(-1/2) D^(-1/2)           -   1        1
-W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1           seq^(-1/2) D^(-1/2)           -   1        1
-W_v      heads x head_dim x d_model  n^(-1/2)    1         B D^-1           seq^(-1/2) D^(-1/2)           -   1        1
-W_o      d_model x d_model           n^(-1/2)    1         B D^-1           D^(-1/2)                      -   1        1
-ln_f     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1   1        1
-unembed  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-1/2)             -   1        1
+param     shape                       multiplier  init std  lr               eps                           wd  1-beta1  1-beta2
+--------  --------------------------  ----------  --------  ---------------  ----------------------------  --  -------  -------
+embed     d_model x vocab             1           1         B D^-1           D^(-1/2) n^(-1/2)             1   B D^-1   B D^-1
+ln*       d_model                     1           1         B D^-1           seq^(-1/2) D^(-1/2) n^(-1/2)  1   1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1           seq^(-1/2) D^(-1/2)           -   1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1           seq^(-1/2) D^(-1/2)           -   1        1
+W_v*      heads x head_dim x d_model  n^(-1/2)    1         B D^-1           seq^(-1/2) D^(-1/2)           -   1        1
+W_o*      d_model x d_model           n^(-1/2)    1         B D^-1           D^(-1/2)                      -   1        1
+ln_f*     d_model                     1           1         B D^-1           D^(-1/2) n^(-1/2)             1   1        1
+unembed*  vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  D^(-1/2) n^(-1/2)             -   1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 === attn_plain / ngpt / init_grads
   param embed: sigma=1 mu=1 grad=n^(-1/2) struct=sign
   param ln: sigma=1 mu=1 grad=seq^(-1/2) n^(-1/2) struct=sign
@@ -1977,16 +2025,19 @@ W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   seq^(1/4) 
 ln_f     d_model                     1           1                    1          n^-1                1           1        1
 unembed  vocab x d_model             1           n^-1                 n^(-1/2)   n^(1/2)             n^(1/2)     1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std             lr                eps                          wd                1-beta1  1-beta2
--------  --------------------------  ----------  -------------------  ----------------  ---------------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1                    B D^-1 n^(1/2)    seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
-ln       d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1                 1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1                 1        1
-W_v      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B D^-1            seq^(1/4) D^(-1/2)           1                 1        1
-W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   B seq^(1/4) D^-1  seq^(-1/4) D^(-1/2)          seq^(-1/4)        1        1
-ln_f     d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) n^-1                B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             1           n^-1                 B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)             n^(1/2)           1        1
+param     shape                       multiplier  init std             lr                eps                          wd                1-beta1  1-beta2
+--------  --------------------------  ----------  -------------------  ----------------  ---------------------------  ----------------  -------  -------
+embed*    d_model x vocab             1           1                    B D^-1 n^(1/2)    seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)          1        1
+ln*       d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1                 1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1                 1        1
+W_v*      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B D^-1            seq^(1/4) D^(-1/2)           1                 1        1
+W_o*      d_model x d_model           1           seq^(1/4) n^(-1/2)   B seq^(1/4) D^-1  seq^(-1/4) D^(-1/2)          seq^(-1/4)        1        1
+ln_f*     d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) n^-1                B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             1           n^-1                 B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)             n^(1/2)           1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std             lr                          eps                          wd                           1-beta1  1-beta2
 -------  --------------------------  ----------  -------------------  --------------------------  ---------------------------  ---------------------------  -------  -------
@@ -1999,16 +2050,19 @@ W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   B^(1/2) se
 ln_f     d_model                     1           1                    B^(1/2) D^(-1/2)            B^(-1/2) n^-1                B^(1/2) D^(-1/2)             1        1
 unembed  vocab x d_model             1           n^-1                 B^(1/2) D^(-1/2) n^(-1/2)   B^(-1/2) n^(1/2)             B^(1/2) D^(-1/2) n^(1/2)     1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std             lr                eps                          wd          1-beta1  1-beta2
--------  --------------------------  ----------  -------------------  ----------------  ---------------------------  ----------  -------  -------
-embed    d_model x vocab             1           1                    B D^-1 n^(1/2)    seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)    1        1
-ln       d_model                     1           1                    B D^-1            seq^(1/4) D^(-1/2) n^-1      1           1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1           1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1           1        1
-W_v      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B D^-1            seq^(1/4) D^(-1/2)           1           1        1
-W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   B seq^(1/4) D^-1  seq^(-1/4) D^(-1/2)          seq^(-1/4)  1        1
-ln_f     d_model                     1           1                    B D^-1            D^(-1/2) n^-1                1           1        1
-unembed  vocab x d_model             1           n^-1                 B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)             n^(1/2)     1        1
+param     shape                       multiplier  init std             lr                eps                          wd          1-beta1  1-beta2
+--------  --------------------------  ----------  -------------------  ----------------  ---------------------------  ----------  -------  -------
+embed*    d_model x vocab             1           1                    B D^-1 n^(1/2)    seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)    1        1
+ln*       d_model                     1           1                    B D^-1            seq^(1/4) D^(-1/2) n^-1      1           1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1           1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)           1           1        1
+W_v*      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B D^-1            seq^(1/4) D^(-1/2)           1           1        1
+W_o*      d_model x d_model           1           seq^(1/4) n^(-1/2)   B seq^(1/4) D^-1  seq^(-1/4) D^(-1/2)          seq^(-1/4)  1        1
+ln_f*     d_model                     1           1                    B D^-1            D^(-1/2) n^-1                1           1        1
+unembed*  vocab x d_model             1           n^-1                 B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)             n^(1/2)     1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules unit None
 param    shape                       multiplier           init std  lr                 eps                 wd                   1-beta1  1-beta2
 -------  --------------------------  -------------------  --------  -----------------  ------------------  -------------------  -------  -------
@@ -2021,16 +2075,19 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         n^(1/2)     
 ln_f     d_model                     1                    1         1                  n^-1                1                    1        1
 unembed  vocab x d_model             n^-1                 1         n^(1/2)            n^(-1/2)            n^(-1/2)             1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier           init std  lr                        eps                          wd                   1-beta1  1-beta2
--------  --------------------------  -------------------  --------  ------------------------  ---------------------------  -------------------  -------  -------
-embed    d_model x vocab             1                    1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
-ln       d_model                     1                    1         B^(1/2) D^(-1/2)          B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)     1        1
-W_q      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
-W_k      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
-W_v      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1 n^(1/2)  D^(-1/2) n^(-1/2)            seq^(-1/4) n^(-1/2)  1        1
-W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
-ln_f     d_model                     1                    1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1                B^(1/2) D^(-1/2)     1        1
-unembed  vocab x d_model             n^-1                 1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
+param     shape                       multiplier           init std  lr                        eps                          wd                   1-beta1  1-beta2
+--------  --------------------------  -------------------  --------  ------------------------  ---------------------------  -------------------  -------  -------
+embed*    d_model x vocab             1                    1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
+ln*       d_model                     1                    1         B^(1/2) D^(-1/2)          B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)     1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
+W_v*      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1 n^(1/2)  D^(-1/2) n^(-1/2)            seq^(-1/4) n^(-1/2)  1        1
+W_o*      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
+ln_f*     d_model                     1                    1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1                B^(1/2) D^(-1/2)     1        1
+unembed*  vocab x d_model             n^-1                 1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier           init std  lr                                  eps                          wd                                    1-beta1  1-beta2
 -------  --------------------------  -------------------  --------  ----------------------------------  ---------------------------  ------------------------------------  -------  -------
@@ -2043,16 +2100,19 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B^(1/2) D^(-
 ln_f     d_model                     1                    1         B^(1/2) D^(-1/2)                    B^(-1/2) n^-1                B^(1/2) D^(-1/2)                      1        1
 unembed  vocab x d_model             n^-1                 1         B^(1/2) D^(-1/2) n^(1/2)            B^(-1/2) n^(-1/2)            B^(1/2) D^(-1/2) n^(-1/2)             1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier           init std  lr                        eps                          wd                   1-beta1  1-beta2
--------  --------------------------  -------------------  --------  ------------------------  ---------------------------  -------------------  -------  -------
-embed    d_model x vocab             1                    1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
-ln       d_model                     1                    1         B D^-1                    seq^(1/4) D^(-1/2) n^-1      1                    1        1
-W_q      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
-W_k      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
-W_v      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1 n^(1/2)  D^(-1/2) n^(-1/2)            seq^(-1/4) n^(-1/2)  1        1
-W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
-ln_f     d_model                     1                    1         B D^-1                    D^(-1/2) n^-1                1                    1        1
-unembed  vocab x d_model             n^-1                 1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
+param     shape                       multiplier           init std  lr                        eps                          wd                   1-beta1  1-beta2
+--------  --------------------------  -------------------  --------  ------------------------  ---------------------------  -------------------  -------  -------
+embed*    d_model x vocab             1                    1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
+ln*       d_model                     1                    1         B D^-1                    seq^(1/4) D^(-1/2) n^-1      1                    1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1 n^(1/2)            seq^(1/4) D^(-1/2) n^(-1/2)  n^(-1/2)             1        1
+W_v*      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1 n^(1/2)  D^(-1/2) n^(-1/2)            seq^(-1/4) n^(-1/2)  1        1
+W_o*      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
+ln_f*     d_model                     1                    1         B D^-1                    D^(-1/2) n^-1                1                    1        1
+unembed*  vocab x d_model             n^-1                 1         B D^-1 n^(1/2)            D^(-1/2) n^(-1/2)            n^(-1/2)             1        1
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, W_q, W_k, W_v, W_o, unembed)
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
 === attn_plain / hyperp / indep_act_beta_half
   param embed: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
   param ln: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
@@ -2135,16 +2195,19 @@ W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   1         
 ln_f     d_model                     1           1                    1          n^-1            1   1        1
 unembed  vocab x d_model             1           n^-1                 1          1               -   1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std             lr                eps                      wd                1-beta1  1-beta2
--------  --------------------------  ----------  -------------------  ----------------  -----------------------  ----------------  -------  -------
-embed    d_model x vocab             1           1                    B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
-ln       d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1  B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -                 1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -                 1        1
-W_v      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B seq^(1/4) D^-1  seq^(1/4) D^(-1/2)       -                 1        1
-W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   B D^-1            seq^(-1/4) D^(-1/2)      -                 1        1
-ln_f     d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) n^-1            B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             1           n^-1                 B D^-1            B^(-1/2)                 -                 1        1
+param     shape                       multiplier  init std             lr                eps                      wd                1-beta1  1-beta2
+--------  --------------------------  ----------  -------------------  ----------------  -----------------------  ----------------  -------  -------
+embed     d_model x vocab             1           1                    B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+ln*       d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1  B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -                 1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -                 1        1
+W_v*      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B seq^(1/4) D^-1  seq^(1/4) D^(-1/2)       -                 1        1
+W_o*      d_model x d_model           1           seq^(1/4) n^(-1/2)   B D^-1            seq^(-1/4) D^(-1/2)      -                 1        1
+ln_f*     d_model                     1           1                    B^(1/2) D^(-1/2)  B^(-1/2) n^-1            B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             1           n^-1                 B D^-1            B^(-1/2)                 -                 1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier  init std             lr                          eps                      wd                1-beta1  1-beta2
 -------  --------------------------  ----------  -------------------  --------------------------  -----------------------  ----------------  -------  -------
@@ -2157,16 +2220,19 @@ W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   B^(1/2) D^
 ln_f     d_model                     1           1                    B^(1/2) D^(-1/2)            B^(-1/2) n^-1            B^(1/2) D^(-1/2)  1        1
 unembed  vocab x d_model             1           n^-1                 B^(1/2) D^(-1/2)            B^(-1/2)                 -                 1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier  init std             lr                eps                      wd  1-beta1  1-beta2
--------  --------------------------  ----------  -------------------  ----------------  -----------------------  --  -------  -------
-embed    d_model x vocab             1           1                    B D^-1            seq^(1/4) D^(-1/2) n^-1  1   B D^-1   B D^-1
-ln       d_model                     1           1                    B D^-1            seq^(1/4) D^(-1/2) n^-1  1   1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -   1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -   1        1
-W_v      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B seq^(1/4) D^-1  seq^(1/4) D^(-1/2)       -   1        1
-W_o      d_model x d_model           1           seq^(1/4) n^(-1/2)   B D^-1            seq^(-1/4) D^(-1/2)      -   1        1
-ln_f     d_model                     1           1                    B D^-1            D^(-1/2) n^-1            1   1        1
-unembed  vocab x d_model             1           n^-1                 B D^-1            D^(-1/2)                 -   1        1
+param     shape                       multiplier  init std             lr                eps                      wd  1-beta1  1-beta2
+--------  --------------------------  ----------  -------------------  ----------------  -----------------------  --  -------  -------
+embed     d_model x vocab             1           1                    B D^-1            seq^(1/4) D^(-1/2) n^-1  1   B D^-1   B D^-1
+ln*       d_model                     1           1                    B D^-1            seq^(1/4) D^(-1/2) n^-1  1   1        1
+W_q*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -   1        1
+W_k*      heads x head_dim x d_model  1           n^(-1/2)             B D^-1            seq^(1/4) D^(-1/2)       -   1        1
+W_v*      heads x head_dim x d_model  1           seq^(-1/4) n^(-1/2)  B seq^(1/4) D^-1  seq^(1/4) D^(-1/2)       -   1        1
+W_o*      d_model x d_model           1           seq^(1/4) n^(-1/2)   B D^-1            seq^(-1/4) D^(-1/2)      -   1        1
+ln_f*     d_model                     1           1                    B D^-1            D^(-1/2) n^-1            1   1        1
+unembed*  vocab x d_model             1           n^-1                 B D^-1            D^(-1/2)                 -   1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules unit None
 param    shape                       multiplier           init std  lr         eps                 wd  1-beta1  1-beta2
 -------  --------------------------  -------------------  --------  ---------  ------------------  --  -------  -------
@@ -2179,16 +2245,19 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         1          n
 ln_f     d_model                     1                    1         1          n^-1                1   1        1
 unembed  vocab x d_model             n^-1                 1         1          n^-1                -   1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier           init std  lr                eps                          wd                1-beta1  1-beta2
--------  --------------------------  -------------------  --------  ----------------  ---------------------------  ----------------  -------  -------
-embed    d_model x vocab             1                    1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
-ln       d_model                     1                    1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)  1        1
-W_q      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -                 1        1
-W_k      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -                 1        1
-W_v      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1  D^(-1/2) n^(-1/2)            -                 1        1
-W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1            D^(-1/2) n^(-1/2)            -                 1        1
-ln_f     d_model                     1                    1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                B^(1/2) D^(-1/2)  1        1
-unembed  vocab x d_model             n^-1                 1         B D^-1            B^(-1/2) n^-1                -                 1        1
+param     shape                       multiplier           init std  lr                eps                          wd                1-beta1  1-beta2
+--------  --------------------------  -------------------  --------  ----------------  ---------------------------  ----------------  -------  -------
+embed     d_model x vocab             1                    1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
+ln*       d_model                     1                    1         B^(1/2) D^(-1/2)  B^(-1/2) seq^(1/4) n^-1      B^(1/2) D^(-1/2)  1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -                 1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -                 1        1
+W_v*      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1  D^(-1/2) n^(-1/2)            -                 1        1
+W_o*      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1            D^(-1/2) n^(-1/2)            -                 1        1
+ln_f*     d_model                     1                    1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1                B^(1/2) D^(-1/2)  1        1
+unembed*  vocab x d_model             n^-1                 1         B D^-1            B^(-1/2) n^-1                -                 1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param    shape                       multiplier           init std  lr                          eps                          wd                1-beta1  1-beta2
 -------  --------------------------  -------------------  --------  --------------------------  ---------------------------  ----------------  -------  -------
@@ -2201,16 +2270,19 @@ W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B^(1/2) D^(-
 ln_f     d_model                     1                    1         B^(1/2) D^(-1/2)            B^(-1/2) n^-1                B^(1/2) D^(-1/2)  1        1
 unembed  vocab x d_model             n^-1                 1         B^(1/2) D^(-1/2)            B^(-1/2) n^-1                -                 1        1
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian')
-param    shape                       multiplier           init std  lr                eps                          wd  1-beta1  1-beta2
--------  --------------------------  -------------------  --------  ----------------  ---------------------------  --  -------  -------
-embed    d_model x vocab             1                    1         B D^-1            seq^(1/4) D^(-1/2) n^-1      1   B D^-1   B D^-1
-ln       d_model                     1                    1         B D^-1            seq^(1/4) D^(-1/2) n^-1      1   1        1
-W_q      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -   1        1
-W_k      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -   1        1
-W_v      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1  D^(-1/2) n^(-1/2)            -   1        1
-W_o      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1            D^(-1/2) n^(-1/2)            -   1        1
-ln_f     d_model                     1                    1         B D^-1            D^(-1/2) n^-1                1   1        1
-unembed  vocab x d_model             n^-1                 1         B D^-1            D^(-1/2) n^-1                -   1        1
+param     shape                       multiplier           init std  lr                eps                          wd  1-beta1  1-beta2
+--------  --------------------------  -------------------  --------  ----------------  ---------------------------  --  -------  -------
+embed     d_model x vocab             1                    1         B D^-1            seq^(1/4) D^(-1/2) n^-1      1   B D^-1   B D^-1
+ln*       d_model                     1                    1         B D^-1            seq^(1/4) D^(-1/2) n^-1      1   1        1
+W_q*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -   1        1
+W_k*      heads x head_dim x d_model  n^(-1/2)             1         B D^-1            seq^(1/4) D^(-1/2) n^(-1/2)  -   1        1
+W_v*      heads x head_dim x d_model  seq^(-1/4) n^(-1/2)  1         B seq^(1/4) D^-1  D^(-1/2) n^(-1/2)            -   1        1
+W_o*      d_model x d_model           seq^(1/4) n^(-1/2)   1         B D^-1            D^(-1/2) n^(-1/2)            -   1        1
+ln_f*     d_model                     1                    1         B D^-1            D^(-1/2) n^-1                1   1        1
+unembed*  vocab x d_model             n^-1                 1         B D^-1            D^(-1/2) n^-1                -   1        1
+* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln, ln_f)
+* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o)
+* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, unembed)
 === attn_plain / ngpt / indep_act_beta_half
   param embed: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
   param ln: sigma=1 mu=1 grad=seq^(1/4) n^-1 struct=sign
