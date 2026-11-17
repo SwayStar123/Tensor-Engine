@@ -805,6 +805,10 @@ ASSUMPTION_DISPOSITIONS = {
                                   "the stated centred fixed-memory response law"),
     "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
                              "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
+    "coherent uses at init": ("validation reading — conformance gates an init-noise floor read at coherent uses as an "
+                              "upper bound with its CLT reading below; no rule reads it"),
+    "init-noise floor not derived": ("validation reading — a parameter gradient's init check falls back to the "
+                                     "engine's reading where its noise floor is not derived; no rule reads it"),
     "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",
     "Kahan stall bound": "conditional numerical regime — derived sure-stall bound of a compensated update, checked by torch emulation (tests/test_precision_stagnation.py), not proved in Lean",
     "batch-noise entry scale": "conditional modelling assumption — the step's batch-noise part has the step's width and depth entry exponents",
@@ -846,7 +850,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
-    "query cross-row correlation unconfirmed"})
+    "query cross-row correlation unconfirmed", "coherent uses at init", "init-noise floor not derived"})
 
 RESEARCH_AREA_REASONS = {
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
