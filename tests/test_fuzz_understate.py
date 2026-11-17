@@ -337,7 +337,7 @@ def test_a_flagged_recipe_is_confirmed_minimised_and_reconfirmed_on_fresh_seeds(
 def test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored(tmp_path, monkeypatch):
     """`hunt(plant=...)` with the measurements stubbed to assert the engine is planted when they run: one plant entry
     per screen, confirm and reproducer task, the engine function the real control replaces back afterwards."""
-    original = provenance.correlated_along
+    original = provenance.correlated
     active = []
 
     class Probe:
@@ -378,14 +378,14 @@ def test_every_stage_runs_in_the_plant_and_leaves_the_engine_restored(tmp_path, 
     seen_planted = []
 
     def screen_in_real_plant(*args, **kwargs):
-        seen_planted.append(provenance.correlated_along is not original)
+        seen_planted.append(provenance.correlated is not original)
         return inner(*args, **kwargs)
 
     monkeypatch.setattr(understate, "screen", screen_in_real_plant)
     monkeypatch.setattr(understate, "confirm_stats", inner_confirm)
     understate.hunt(SEEDS[:1], tmp_path / "real", generators=("arch",), optimizers=(OPTIMIZERS["adam"],), budget=3,
                     plant="copy_axis_clt")
-    assert seen_planted and all(seen_planted) and provenance.correlated_along is original
+    assert seen_planted and all(seen_planted) and provenance.correlated is original
 
 
 def test_a_crash_in_a_stage_is_recorded_not_raised(monkeypatch):
