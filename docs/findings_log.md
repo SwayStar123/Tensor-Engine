@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend
+
+- `pool/compression` W_z2's init gradient grew past the engine's 0 (fuzz excess 0.31). Measured out to ratio 128
+  (r = 256, T = 1024): ms ∝ r at width 32 and 128, so it is not a transient. Feeding the values an independent
+  draw of the input makes it flat: the block sum ∑_j h_j p_j (v_j − v̄) g is coherent through Cov(h, v).
+- That coherent part is the engine's reading (`rules.param_activation`). At init its mean over the B·T/r blocks is
+  noise, P_eff^-½ above it: the case's documented bias deviation, which it gave only the pool's own parameter. The
+  logits' maps approach the same +½ from below (an incoherent within-block term competes up to n ≈ rank(h), 16
+  feats here). Master hid it in a hand-set count-lineage offset of 1 (W_z measured +1.29).
+- The case now derives the deviation for every parameter reaching the loss only through a pool's logits, measured
+  over a span of 16. Gate excess 0.15 / 0.13 (adam / muon); no band changed.
+
 ## 2026-11-16 — A mean over positions reads the data's parity
 
 - Positions sharing a nonzero mean are coherent (E[y_t y_s] ≥ E[y]²). A weight is one draw every position shares, so
