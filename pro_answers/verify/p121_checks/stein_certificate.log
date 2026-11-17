@@ -1,0 +1,11 @@
+c1 = 6.557867928375898  c0 = -11.718958075930123
+PASS (40) 6.55 < c1 < 6.57 (exact rational) 
+PASS (40) -11.73 < c0 < -11.71 (exact rational) 
+PASS x1 + 15 x0 = 1 (||G*||_F = 1) 
+PASS Daleckii-Krein diag(D(G*)) matches c1, c0 6.5578679284 -11.7189580759
+PASS finite differences of the executed iteration (eps=0) match max diff 3.15e-08
+  executed eps = 1e-7 shifts D by 3.34e-05
+PASS tr A* = 0 tr = 2.04e-11
+PASS tr A*^2 = 240 c0^2 
+PASS d tr / dX11 = 2 c1 X11 != 0 
+FAILS: 0

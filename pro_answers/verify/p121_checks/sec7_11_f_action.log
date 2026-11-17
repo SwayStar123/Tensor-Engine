@@ -1,0 +1,79 @@
+PASS (80) action = tr(B XX^T)/(K sigma^2), tr B=1, lam_min/K<=A<=lam_max/K, all 8 steps  | max dev 4.4e-15
+PASS (81)/(82) n=2 K=50 m=6 SGD  | E A=1.0341+-0.0043 (<= n=2); E|A-tr(BC)|=0.1347 <= RHS(82)=1.883 (nontrivial)
+PASS (81)/(82) n=2 K=50 m=6 Muon  | E A=0.9914+-0.0040 (<= n=2); E|A-tr(BC)|=0.1224 <= RHS(82)=1.883 (nontrivial)
+PASS (81)/(82) n=2 K=50 m=6 row-norm  | E A=1.0265+-0.0040 (<= n=2); E|A-tr(BC)|=0.1236 <= RHS(82)=1.883 (nontrivial)
+PASS (81)/(82) n=2 K=200 m=4 SGD  | E A=1.0044+-0.0077 (<= n=2); E|A-tr(BC)|=0.0728 <= RHS(82)=0.820 (nontrivial)
+PASS (81)/(82) n=2 K=200 m=4 Muon  | E A=0.9855+-0.0063 (<= n=2); E|A-tr(BC)|=0.0623 <= RHS(82)=0.820 (nontrivial)
+PASS (81)/(82) n=2 K=200 m=4 row-norm  | E A=0.9988+-0.0072 (<= n=2); E|A-tr(BC)|=0.0691 <= RHS(82)=0.820 (nontrivial)
+PASS (81)/(82) n=4 K=64 m=6 SGD  | E A=1.0673+-0.0031 (<= n=4); E|A-tr(BC)|=0.1054 <= RHS(82)=2.274 (nontrivial)
+PASS (81)/(82) n=4 K=64 m=6 Muon  | E A=1.0090+-0.0024 (<= n=4); E|A-tr(BC)|=0.0753 <= RHS(82)=2.274 (nontrivial)
+PASS (81)/(82) n=4 K=64 m=6 row-norm  | E A=1.0444+-0.0029 (<= n=4); E|A-tr(BC)|=0.0945 <= RHS(82)=2.274 (nontrivial)
+PASS (81)/(82) n=8 K=400 m=4 SGD  | E A=1.0201+-0.0035 (<= n=8); E|A-tr(BC)|=0.0365 <= RHS(82)=1.071 (nontrivial)
+PASS (81)/(82) n=8 K=400 m=4 Muon  | E A=1.0151+-0.0033 (<= n=8); E|A-tr(BC)|=0.0335 <= RHS(82)=1.071 (nontrivial)
+PASS (81)/(82) n=8 K=400 m=4 row-norm  | E A=1.0187+-0.0034 (<= n=8); E|A-tr(BC)|=0.0351 <= RHS(82)=1.071 (nontrivial)
+PASS (81)/(82) n=6 K=3 m=6 SGD  | E A=2.8996+-0.0307 (<= n=6); E|A-tr(BC)|=1.9015 <= RHS(82)=28.743 (vacuous (>n+1))
+PASS (81)/(82) n=6 K=3 m=6 Muon  | E A=2.0009+-0.0182 (<= n=6); E|A-tr(BC)|=1.0135 <= RHS(82)=28.743 (vacuous (>n+1))
+PASS (81)/(82) n=6 K=3 m=6 row-norm  | E A=2.6937+-0.0273 (<= n=6); E|A-tr(BC)|=1.6966 <= RHS(82)=28.743 (vacuous (>n+1))
+PASS (81)/(82) n=3 K=1 m=5 SGD  | E A=2.9024+-0.0639 (<= n=3); E|A-tr(BC)|=2.0868 <= RHS(82)=44.653 (vacuous (>n+1))
+PASS (81)/(82) n=3 K=1 m=5 Muon  | E A=3.0151+-0.0633 (<= n=3); E|A-tr(BC)|=2.1879 <= RHS(82)=44.653 (vacuous (>n+1))
+PASS (81)/(82) n=3 K=1 m=5 row-norm  | E A=2.9490+-0.0635 (<= n=3); E|A-tr(BC)|=2.1348 <= RHS(82)=44.653 (vacuous (>n+1))
+PASS (83) tr Psi(H) = 1  | 1.00000000
+PASS (83) E[U_row^T U_row | X] = n m_+ Psi(H) (entries, matrix 5x5, rank-3 H)  | max |z| over 25 entries = 1.05; Frobenius err 1.57e-04
+PASS CONTROL(fires) Psi replaced by H/trH  | max|z|=760.3
+PASS (83) E A_row n=5 K=3: executed row-norm vs formula (diff of means; SE combined)  | formula=0 MC=0.00648032+-0.015 z=+0.44
+    n=5 K=3: formula 2.3332+-0.0104, MC row-norm 2.3396+-0.0105, MC SGD 2.6475
+PASS CONTROL(fires) (83) row-norm action != SGD action n=5 K=3  | wrong=2.64754 MC=2.33964+-0.01 z=-29.4
+PASS (83) E A_row n=4 K=1: executed row-norm vs formula (diff of means; SE combined)  | formula=0 MC=-0.0122583+-0.045 z=-0.27
+    n=4 K=1: formula 4.0215+-0.0316, MC row-norm 4.0092+-0.0319, MC SGD 3.9891
+PASS (83) E A_row n=6 K=8: executed row-norm vs formula (diff of means; SE combined)  | formula=0 MC=0.0013719+-0.006 z=+0.23
+    n=6 K=8: formula 1.6233+-0.0042, MC row-norm 1.6247+-0.0043, MC SGD 1.8084
+PASS CONTROL(fires) (83) row-norm action != SGD action n=6 K=8  | wrong=1.80839 MC=1.62469+-0.0043 z=-42.8
+  --- flat n=5: sign-direction value (84) = 3.5465; n = 5
+PASS (84) K=1 flat n=5 SGD  | formula=5 MC=4.99832+-0.029 z=-0.06
+PASS CONTROL(fires) (84) K=1 flat n=5 SGD: other class value  | wrong=3.54648 MC=4.99832+-0.029 z=+49.9
+PASS (84) K=1 flat n=5 NS5(G)  | formula=5 MC=4.98806+-0.029 z=-0.41
+PASS CONTROL(fires) (84) K=1 flat n=5 NS5(G): other class value  | wrong=3.54648 MC=4.98806+-0.029 z=+50.1
+PASS (84) K=1 flat n=5 row-norm  | formula=5 MC=4.99328+-0.028 z=-0.24
+PASS CONTROL(fires) (84) K=1 flat n=5 row-norm: other class value  | wrong=3.54648 MC=4.99328+-0.028 z=+50.9
+PASS (84) K=1 flat n=5 Adafactor  | formula=3.54648 MC=3.54819+-0.022 z=+0.08
+PASS CONTROL(fires) (84) K=1 flat n=5 Adafactor: other class value  | wrong=5 MC=3.54819+-0.022 z=-66.6
+PASS (84) K=1 flat n=5 Sinkhorn L=11  | formula=3.54648 MC=3.55558+-0.022 z=+0.42
+PASS CONTROL(fires) (84) K=1 flat n=5 Sinkhorn L=11: other class value  | wrong=5 MC=3.55558+-0.022 z=-67.1
+PASS (84) K=1 flat n=5 NS5(sign G)  | formula=3.54648 MC=3.56276+-0.022 z=+0.75
+PASS CONTROL(fires) (84) K=1 flat n=5 NS5(sign G): other class value  | wrong=5 MC=3.56276+-0.022 z=-66.0
+PASS (84) K=1 flat n=5 col-norm  | formula=3.54648 MC=3.52231+-0.021 z=-1.13
+PASS CONTROL(fires) (84) K=1 flat n=5 col-norm: other class value  | wrong=5 MC=3.52231+-0.021 z=-68.8
+PASS (84) K=1 flat n=5 entry-sign post(NS5 G)  | formula=3.54648 MC=3.5429+-0.022 z=-0.16
+PASS CONTROL(fires) (84) K=1 flat n=5 entry-sign post(NS5 G): other class value  | wrong=5 MC=3.5429+-0.022 z=-66.9
+  --- c nonflat with a zero n=6: sign-direction value (84) = 4.0606; n = 6
+PASS (84) K=1 c nonflat with a zero n=6 SGD  | formula=6 MC=6.00706+-0.038 z=+0.18
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 SGD: other class value  | wrong=4.06063 MC=6.00706+-0.038 z=+50.6
+PASS (84) K=1 c nonflat with a zero n=6 NS5(G)  | formula=6 MC=5.97644+-0.038 z=-0.62
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 NS5(G): other class value  | wrong=4.06063 MC=5.97644+-0.038 z=+50.7
+PASS (84) K=1 c nonflat with a zero n=6 row-norm  | formula=6 MC=5.92187+-0.037 z=-2.10
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 row-norm: other class value  | wrong=4.06063 MC=5.92187+-0.037 z=+50.0
+PASS (84) K=1 c nonflat with a zero n=6 Adafactor  | formula=4.06063 MC=4.06436+-0.026 z=+0.14
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 Adafactor: other class value  | wrong=6 MC=4.06436+-0.026 z=-75.0
+PASS (84) K=1 c nonflat with a zero n=6 Sinkhorn L=11  | formula=4.06063 MC=4.10335+-0.026 z=+1.64
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 Sinkhorn L=11: other class value  | wrong=6 MC=4.10335+-0.026 z=-72.9
+PASS (84) K=1 c nonflat with a zero n=6 NS5(sign G)  | formula=4.06063 MC=4.03243+-0.025 z=-1.12
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 NS5(sign G): other class value  | wrong=6 MC=4.03243+-0.025 z=-78.4
+PASS (84) K=1 c nonflat with a zero n=6 col-norm  | formula=4.06063 MC=4.10352+-0.026 z=+1.68
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 col-norm: other class value  | wrong=6 MC=4.10352+-0.026 z=-74.2
+PASS (84) K=1 c nonflat with a zero n=6 entry-sign post(NS5 G)  | formula=4.06063 MC=4.05241+-0.025 z=-0.33
+PASS CONTROL(fires) (84) K=1 c nonflat with a zero n=6 entry-sign post(NS5 G): other class value  | wrong=6 MC=4.05241+-0.025 z=-77.3
+PASS SGD n=5 K=1: ratio of expectations = 1+(n+1)/K  | formula=7 MC=6.98254+-0.026 z=-0.67
+    n=5 K=1: E[action ratio]=4.9977+-0.0129   ratio of expectations=6.9825
+PASS SGD K=1: E[action ratio] = n  | formula=5 MC=4.99769+-0.013 z=-0.18
+PASS CONTROL(fires) SGD K=1: E[action ratio] vs ratio of expectations n+2  | wrong=7 MC=4.99769+-0.013 z=-155.4
+PASS SGD n=5 K=3: ratio of expectations = 1+(n+1)/K  | formula=3 MC=3.00293+-0.0067 z=+0.44
+    n=5 K=3: E[action ratio]=2.5840+-0.0046   ratio of expectations=3.0029
+PASS SGD n=4 K=6: ratio of expectations = 1+(n+1)/K  | formula=1.83333 MC=1.83106+-0.0033 z=-0.70
+    n=4 K=6: E[action ratio]=1.6492+-0.0024   ratio of expectations=1.8311
+PASS (85) kernel h=sign(a.b), p=2,K=3, n=4  | formula=3.517 MC=3.50626+-0.013 z=-0.82
+PASS CONTROL(fires) (85) with n instead of n-1  | wrong=4.08965 MC=3.50626+-0.013 z=-44.6
+PASS CONTROL(fires) (85) without diagonal term  | wrong=1.71796 MC=3.50626+-0.013 z=+136.7
+PASS (85) kernel h=sign(a.b), p=2,K=3, n=6  | formula=4.6623 MC=4.66505+-0.015 z=+0.19
+PASS CONTROL(fires) (85) with n instead of n-1  | wrong=5.23495 MC=4.66505+-0.015 z=-39.1
+PASS CONTROL(fires) (85) without diagonal term  | wrong=2.86326 MC=4.66505+-0.015 z=+123.7
+TOTAL FAIL COUNT = 0

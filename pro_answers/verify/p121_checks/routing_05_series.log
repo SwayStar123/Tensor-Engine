@@ -1,0 +1,37 @@
+PASS J=1: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=2: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=3: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=4: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=5: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=6: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=7: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=8: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=9: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS J=10: sum_(j<=J) c_j = 1-C(2J,J)/4^J exactly (rational; c_j=u_(j-1)-u_j telescopes, u_J->0, so tail sum_(j>J) c_j = u_J) 
+PASS (100) 0 <= P_J(x)-sqrt(x) <= C(2J,J)/4^J (1-a)^(J+1), 40-digit, 32080 points (k in 2..100, J=1..10, a=1/k) lower violations=0 upper violations=0; max ratio err/bound=0.826446
+PASS control: bound with constant halved (u_J/2)(1-a)^(J+1) IS violated 217 violations
+info: bound with (1-a)^(J+2) in place of (1-a)^(J+1) has 0 violations of 32080
+PASS (100) with a=0 (no (1-a) factor) still valid on (0,1]; sup ratio -> 1 at x=0 max ratio=1.00000000
+Note: x=Q in [1/k,1]; for the derivative application x=(1-2w+Q)/2 can approach 0, where only the a=0 form u_J (no (1-a) factor) holds - which is what (101) states.
+PASS (101) softplus N=8 k=2 sigma=1.0 J=1: error in E|dy/dz_e| (mean 1.691e-02, max per-draw 4.200e-02) within [0, 1.199e-01] exact E|dy/dz|=0.062599; mean error/bound=1.411e-01; max/bound=0.350
+PASS (101) softplus N=8 k=2 sigma=1.0 J=2: error in E|dy/dz_e| (mean 7.853e-03, max per-draw 2.599e-02) within [0, 8.992e-02] exact E|dy/dz|=0.062599; mean error/bound=8.733e-02; max/bound=0.289
+PASS (101) softplus N=8 k=2 sigma=1.0 J=4: error in E|dy/dz_e| (mean 2.667e-03, max per-draw 1.501e-02) within [0, 6.557e-02] exact E|dy/dz|=0.062599; mean error/bound=4.068e-02; max/bound=0.229
+PASS (101) softplus N=8 k=2 sigma=1.0 J=8: error in E|dy/dz_e| (mean 5.942e-04, max per-draw 8.533e-03) within [0, 4.709e-02] exact E|dy/dz|=0.062599; mean error/bound=1.262e-02; max/bound=0.181
+PASS (101) sigmoid N=16 k=4 sigma=0.5 J=1: error in E|dy/dz_e| (mean 3.165e-03, max per-draw 4.922e-03) within [0, 5.995e-02] exact E|dy/dz|=0.026005; mean error/bound=5.280e-02; max/bound=0.082
+PASS (101) sigmoid N=16 k=4 sigma=0.5 J=2: error in E|dy/dz_e| (mean 1.107e-03, max per-draw 1.724e-03) within [0, 4.496e-02] exact E|dy/dz|=0.026005; mean error/bound=2.463e-02; max/bound=0.038
+PASS (101) sigmoid N=16 k=4 sigma=0.5 J=4: error in E|dy/dz_e| (mean 2.143e-04, max per-draw 3.338e-04) within [0, 3.278e-02] exact E|dy/dz|=0.026005; mean error/bound=6.536e-03; max/bound=0.010
+PASS (101) sigmoid N=16 k=4 sigma=0.5 J=8: error in E|dy/dz_e| (mean 1.478e-05, max per-draw 2.432e-05) within [0, 2.354e-02] exact E|dy/dz|=0.026005; mean error/bound=6.278e-04; max/bound=0.001
+PASS (101) sqrtsp N=8 k=2 sigma=0.5 J=1: error in E|dy/dz_e| (mean 9.419e-03, max per-draw 1.194e-02) within [0, 5.995e-02] exact E|dy/dz|=0.037509; mean error/bound=1.571e-01; max/bound=0.199
+PASS (101) sqrtsp N=8 k=2 sigma=0.5 J=2: error in E|dy/dz_e| (mean 4.143e-03, max per-draw 5.353e-03) within [0, 4.496e-02] exact E|dy/dz|=0.037509; mean error/bound=9.215e-02; max/bound=0.119
+PASS (101) sqrtsp N=8 k=2 sigma=0.5 J=4: error in E|dy/dz_e| (mean 1.228e-03, max per-draw 2.020e-03) within [0, 3.278e-02] exact E|dy/dz|=0.037509; mean error/bound=3.745e-02; max/bound=0.062
+PASS (101) sqrtsp N=8 k=2 sigma=0.5 J=8: error in E|dy/dz_e| (mean 1.905e-04, max per-draw 5.521e-04) within [0, 2.354e-02] exact E|dy/dz|=0.037509; mean error/bound=8.090e-03; max/bound=0.023
+PASS (101) softplus N=6 k=6 sigma=1.0 J=1: error in E|dy/dz_e| (mean 1.433e-02, max per-draw 3.647e-02) within [0, 1.599e-01] exact E|dy/dz|=0.12896; mean error/bound=8.963e-02; max/bound=0.228
+PASS (101) softplus N=6 k=6 sigma=1.0 J=2: error in E|dy/dz_e| (mean 5.148e-03, max per-draw 2.238e-02) within [0, 1.199e-01] exact E|dy/dz|=0.12896; mean error/bound=4.294e-02; max/bound=0.187
+PASS (101) softplus N=6 k=6 sigma=1.0 J=4: error in E|dy/dz_e| (mean 1.140e-03, max per-draw 1.223e-02) within [0, 8.742e-02] exact E|dy/dz|=0.12896; mean error/bound=1.304e-02; max/bound=0.140
+PASS (101) softplus N=6 k=6 sigma=1.0 J=8: error in E|dy/dz_e| (mean 1.321e-04, max per-draw 5.623e-03) within [0, 6.278e-02] exact E|dy/dz|=0.12896; mean error/bound=2.105e-03; max/bound=0.090
+PASS (101) sigmoid N=8 k=3 sigma=2.0 J=1: error in E|dy/dz_e| (mean 3.528e-03, max per-draw 3.249e-02) within [0, 1.199e-01] exact E|dy/dz|=0.025386; mean error/bound=2.943e-02; max/bound=0.271
+PASS (101) sigmoid N=8 k=3 sigma=2.0 J=2: error in E|dy/dz_e| (mean 1.316e-03, max per-draw 1.876e-02) within [0, 8.992e-02] exact E|dy/dz|=0.025386; mean error/bound=1.464e-02; max/bound=0.209
+PASS (101) sigmoid N=8 k=3 sigma=2.0 J=4: error in E|dy/dz_e| (mean 2.961e-04, max per-draw 9.350e-03) within [0, 6.557e-02] exact E|dy/dz|=0.025386; mean error/bound=4.515e-03; max/bound=0.143
+PASS (101) sigmoid N=8 k=3 sigma=2.0 J=8: error in E|dy/dz_e| (mean 3.052e-05, max per-draw 4.873e-03) within [0, 4.709e-02] exact E|dy/dz|=0.025386; mean error/bound=6.480e-04; max/bound=0.103
+
+FAIL count = 0   (controls not discriminating = 0)

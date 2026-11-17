@@ -1,0 +1,23 @@
+Exact lower bound: k h(z_max) >= A1 >= h(z_max)  =>  E A1^-q >= k^-q E h(z_max)^-q,  E h(z_max)^-q = int N phi Phi^(N-1) exp(q e^-t) dt.
+   q=1  log integrand at t=-2:        -5.49  (phi*Phi^(N-1) is e^-8-ish, exp(q e^T)=7.4 in the exponent)
+   q=1  log integrand at t=-4:        15.99  (phi*Phi^(N-1) is e^-32-ish, exp(q e^T)=54.6 in the exponent)
+   q=1  log integrand at t=-6:       323.69  (phi*Phi^(N-1) is e^-72-ish, exp(q e^T)=403.4 in the exponent)
+   q=1  log integrand at t=-8:      2844.39  (phi*Phi^(N-1) is e^-128-ish, exp(q e^T)=2981.0 in the exponent)
+   q=1  log integrand at t=-10:     21817.24  (phi*Phi^(N-1) is e^-200-ish, exp(q e^T)=22026.5 in the exponent)
+   q=1  log integrand at t=-12:    162457.03  (phi*Phi^(N-1) is e^-288-ish, exp(q e^T)=162754.8 in the exponent)
+PASS q=1: log integrand -> +inf as t->-inf (exponent q e^T beats -N T^2/2), so E A1^-1 = inf for every k 
+   q=2  log integrand at t=-2:         1.90  (phi*Phi^(N-1) is e^-8-ish, exp(q e^T)=14.8 in the exponent)
+   q=2  log integrand at t=-4:        70.58  (phi*Phi^(N-1) is e^-32-ish, exp(q e^T)=109.2 in the exponent)
+   q=2  log integrand at t=-6:       727.11  (phi*Phi^(N-1) is e^-72-ish, exp(q e^T)=806.9 in the exponent)
+   q=2  log integrand at t=-8:      5825.34  (phi*Phi^(N-1) is e^-128-ish, exp(q e^T)=5961.9 in the exponent)
+   q=2  log integrand at t=-10:     43843.71  (phi*Phi^(N-1) is e^-200-ish, exp(q e^T)=44052.9 in the exponent)
+   q=2  log integrand at t=-12:    325211.82  (phi*Phi^(N-1) is e^-288-ish, exp(q e^T)=325509.6 in the exponent)
+PASS q=2: log integrand -> +inf as t->-inf (exponent q e^T beats -N T^2/2), so E A1^-2 = inf for every k 
+(88),(89): Q=A2/A1^2 in [1/k,1] and A_r/A1^r <= 1 for positive h, so they stay finite for this h (claim after (93) concerns only inverse-sum moments).
+(91): A2>=A1^2/k => (k-2)/A1^2 + k A2/A1^4 >= (k-1)/A1^2, expectation infinite for k>=2 (score derivative d=1). At k=1 it vanishes identically.
+   k=2 M=1e+05: E(dy/dz_0)^2 (c=1) = 0.031222 +- 0.00041   (stable => finite)
+   k=2 M=1e+06: E(dy/dz_0)^2 (c=1) = 0.030777 +- 0.00012   (stable => finite)
+   k=2 M=1e+07: E(dy/dz_0)^2 (c=1) = 0.030809 +- 4e-05   (stable => finite)
+PASS z-chain second moment finite: <= (2/N) int phi e^(-2t) H_(N,k) (finite Gaussian integral) MC=0.03081 <= bound=0.1784
+
+FAIL count = 0   (controls not discriminating = 0)

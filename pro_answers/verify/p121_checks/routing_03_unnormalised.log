@@ -1,0 +1,211 @@
+
+=== N=8 k=2 sigma=1.0 h=identity unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=0.37198781 MC=0.37143579 +- 0.00038 (z=1.46)
+     control[H with N instead of N-1]=0.35010197 -> z=56.4 fails as it should
+     control[sum to k instead of k-1]=0.45921431 -> z=232.2 fails as it should
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.25931248 MC=0.25969203 +- 0.0003 (z=1.27)
+     control[H with N instead of N-1]=0.23049998 -> z=97.8 fails as it should
+     control[gamma_r dropped]=0.325 -> z=218.7 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=0.71090341 MC=0.70941304 +- 0.00094 (z=1.58)
+     control[H with N instead of N-1]=0.68679588 -> z=24.0 fails as it should
+     control[sum to k instead of k-1]=0.8005431 -> z=96.7 fails as it should
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.4225 MC=0.42399444 +- 0.0007 (z=2.12)
+     control[H with N instead of N-1]=0.37555556 -> z=68.8 fails as it should
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=4.0730786 MC=4.058555 +- 0.01 (z=1.45)
+     control[H with N instead of N-1]=4.0256022 -> z=3.3 WEAK: does not discriminate
+     control[sum to k instead of k-1]=4.2362855 -> z=17.7 fails as it should
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=2.142075 MC=2.1597102 +- 0.0073 (z=2.42)
+     control[H with N instead of N-1]=1.9040667 -> z=35.1 fails as it should
+     control[gamma_r dropped]=0.714025 -> z=198.3 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=5.6872273 MC=5.6846276 +- 0.0055 (z=0.47)
+     control[without factor N]=0.71090341 -> z=898.8 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=1.7577296 MC=1.7576844 +- 0.00088 (z=0.05)
+     control[gamma1 dropped]=2.2029874 -> z=503.7 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=18.118809 MC=18.131145 +- 0.015 (z=0.83)
+     control[first term only (k>=2: pairs dropped)]=11.408784 -> z=453.6 fails as it should
+     control[factor 2 dropped in (96)]=14.763797 -> z=227.2 fails as it should
+     control[J summed to k-1 instead of k-2]=22.442358 -> z=290.9 fails as it should
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=155.24739 MC=154.80645 +- 0.52 (z=0.85)
+     control[3 dropped]=51.749131 -> z=197.7 fails as it should
+
+=== N=6 k=6 sigma=1.0 h=identity unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=1.0372499 MC=1.0377382 +- 0.00039 (z=1.25)
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=1.0372499 MC=1.0374969 +- 0.00039 (z=0.63)
+     control[gamma_r dropped]=1.3 -> z=669.6 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=1.69 MC=1.6911426 +- 0.0012 (z=0.96)
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=1.69 MC=1.6911863 +- 0.0012 (z=0.99)
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=8.5683 MC=8.5680353 +- 0.014 (z=0.02)
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=8.5683 MC=8.5847666 +- 0.014 (z=1.17)
+     control[gamma_r dropped]=2.8561 -> z=408.7 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=10.14 MC=10.142795 +- 0.0088 (z=0.32)
+     control[without factor N]=1.69 -> z=961.2 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=2.4375384 MC=2.4375485 +- 0.0011 (z=0.01)
+     control[gamma1 dropped]=3.0550014 -> z=568.7 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=48 MC=48.011904 +- 0.029 (z=0.40)
+     control[first term only (k>=2: pairs dropped)]=18 -> z=1020.3 fails as it should
+     control[factor 2 dropped in (96)]=33 -> z=510.3 fails as it should
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=411.2784 MC=412.22617 +- 1.1 (z=0.86)
+     control[3 dropped]=137.0928 -> z=249.8 fails as it should
+
+=== N=16 k=4 sigma=0.5 h=identity unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=0.19528017 MC=0.19543096 +- 0.00019 (z=0.78)
+     control[H with N instead of N-1]=0.18930527 -> z=31.8 fails as it should
+     control[sum to k instead of k-1]=0.218827 -> z=121.5 fails as it should
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.25931248 MC=0.25946448 +- 0.0003 (z=0.51)
+     control[H with N instead of N-1]=0.24405881 -> z=51.7 fails as it should
+     control[gamma_r dropped]=0.325 -> z=219.9 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=0.18632149 MC=0.18658883 +- 0.00024 (z=1.12)
+     control[H with N instead of N-1]=0.18329485 -> z=13.8 fails as it should
+     control[sum to k instead of k-1]=0.19773592 -> z=46.8 fails as it should
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.4225 MC=0.4225547 +- 0.0007 (z=0.08)
+     control[H with N instead of N-1]=0.39764706 -> z=35.6 fails as it should
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=0.26100123 MC=0.26186592 +- 0.00063 (z=1.36)
+     control[H with N instead of N-1]=0.25988486 -> z=3.1 WEAK: does not discriminate
+     control[sum to k instead of k-1]=0.26497941 -> z=4.9 WEAK: does not discriminate
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=2.142075 MC=2.1394695 +- 0.0072 (z=0.36)
+     control[H with N instead of N-1]=2.0160706 -> z=17.1 fails as it should
+     control[gamma_r dropped]=0.714025 -> z=197.4 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=2.9811439 MC=2.9792307 +- 0.0025 (z=0.76)
+     control[without factor N]=0.18632149 -> z=1106.0 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=1.3260297 MC=1.3257284 +- 0.00058 (z=0.52)
+     control[gamma1 dropped]=1.6619318 -> z=576.4 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=4.0284736 MC=4.0268254 +- 0.0023 (z=0.73)
+     control[first term only (k>=2: pairs dropped)]=1.4621406 -> z=1139.6 fails as it should
+     control[factor 2 dropped in (96)]=2.7453071 -> z=569.5 fails as it should
+     control[J summed to k-1 instead of k-2]=4.5229002 -> z=220.4 fails as it should
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=34.517171 MC=34.38519 +- 0.085 (z=1.55)
+     control[3 dropped]=11.505724 -> z=268.1 fails as it should
+
+=== N=8 k=2 sigma=1.0 h=softplus unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=0.47113855 MC=0.4712555 +- 0.00044 (z=0.27)
+     control[H with N instead of N-1]=0.43356429 -> z=86.3 fails as it should
+     control[sum to k instead of k-1]=0.63046115 -> z=364.5 fails as it should
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.19203128 MC=0.1918345 +- 0.00022 (z=0.88)
+     control[H with N instead of N-1]=0.17377649 -> z=80.9 fails as it should
+     control[gamma_r dropped]=0.24067552 -> z=218.7 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=0.98448941 MC=0.98511924 +- 0.0011 (z=0.57)
+     control[H with N instead of N-1]=0.93005517 -> z=50.2 fails as it should
+     control[sum to k instead of k-1]=1.2038388 -> z=199.5 fails as it should
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.23660494 MC=0.23628192 +- 0.00041 (z=0.79)
+     control[H with N instead of N-1]=0.21732816 -> z=46.4 fails as it should
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=5.7640366 MC=5.7768299 +- 0.011 (z=1.13)
+     control[H with N instead of N-1]=5.6259123 -> z=13.3 fails as it should
+     control[sum to k instead of k-1]=6.277383 -> z=44.1 fails as it should
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.72383265 MC=0.72352412 +- 0.0028 (z=0.11)
+     control[H with N instead of N-1]=0.68025731 -> z=15.7 fails as it should
+     control[gamma_r dropped]=0.24127755 -> z=174.5 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=7.8759153 MC=7.8921458 +- 0.0067 (z=2.43)
+     control[without factor N]=0.98448941 -> z=1033.3 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=2.1647144 MC=2.1663032 +- 0.00094 (z=1.69)
+     control[gamma1 dropped]=2.7130672 -> z=582.1 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=28.011905 MC=28.034106 +- 0.017 (z=1.32)
+     control[first term only (k>=2: pairs dropped)]=16.145195 -> z=705.6 fails as it should
+     control[factor 2 dropped in (96)]=22.07855 -> z=353.4 fails as it should
+     control[J summed to k-1 instead of k-2]=39.39094 -> z=674.0 fails as it should
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=240.0144 MC=241.05743 +- 0.63 (z=1.64)
+     control[3 dropped]=80.004801 -> z=253.8 fails as it should
+
+=== N=16 k=4 sigma=0.5 h=sigmoid unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=0.20897279 MC=0.20900008 +- 0.00018 (z=0.15)
+     control[H with N instead of N-1]=0.19795465 -> z=60.6 fails as it should
+     control[sum to k instead of k-1]=0.25531019 -> z=254.3 fails as it should
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.058521973 MC=0.058511451 +- 6.8e-05 (z=0.16)
+     control[H with N instead of N-1]=0.054820605 -> z=54.6 fails as it should
+     control[gamma_r dropped]=0.073346416 -> z=219.6 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=0.17631429 MC=0.17635591 +- 0.00016 (z=0.27)
+     control[H with N instead of N-1]=0.16802138 -> z=53.2 fails as it should
+     control[sum to k instead of k-1]=0.21083651 -> z=220.2 fails as it should
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.021687561 MC=0.02167893 +- 3.6e-05 (z=0.24)
+     control[H with N instead of N-1]=0.020223194 -> z=39.9 fails as it should
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=0.12910906 MC=0.12917356 +- 0.00012 (z=0.52)
+     control[H with N instead of N-1]=0.1243475 -> z=39.1 fails as it should
+     control[sum to k instead of k-1]=0.14854764 -> z=156.9 fails as it should
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.0057970222 MC=0.0057928338 +- 2.1e-05 (z=0.20)
+     control[H with N instead of N-1]=0.0053584192 -> z=21.2 fails as it should
+     control[gamma_r dropped]=0.0019323407 -> z=188.1 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=2.8210286 MC=2.8203172 +- 0.002 (z=0.35)
+     control[without factor N]=0.17631429 -> z=1310.8 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=1.3376665 MC=1.3372949 +- 0.00051 (z=0.73)
+     control[gamma1 dropped]=1.6765163 -> z=665.7 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=2.8277204 MC=2.8281227 +- 0.00034 (z=1.17)
+     control[first term only (k>=2: pairs dropped)]=0.72327475 -> z=6136.7 fails as it should
+     control[factor 2 dropped in (96)]=1.7754976 -> z=3069.0 fails as it should
+     control[J summed to k-1 instead of k-2]=3.9315902 -> z=3217.2 fails as it should
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=24.228757 MC=24.228563 +- 0.041 (z=0.00)
+     control[3 dropped]=8.0762524 -> z=394.3 fails as it should
+
+=== N=4 k=1 sigma=2.0 h=sqrtsp unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=0.47322595 MC=0.47271609 +- 0.00043 (z=1.19)
+     control[H with N instead of N-1]=0.39887498 -> z=171.8 fails as it should
+     control[sum to k instead of k-1]=0.80735724 -> z=778.4 fails as it should
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.074801263 MC=0.074742509 +- 8.6e-05 (z=0.68)
+     control[H with N instead of N-1]=0.059279993 -> z=178.8 fails as it should
+     control[gamma_r dropped]=0.09374948 -> z=219.8 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=0.9638116 MC=0.96276622 +- 0.00097 (z=1.07)
+     control[H with N instead of N-1]=0.84379349 -> z=122.0 fails as it should
+     control[sum to k instead of k-1]=1.4626171 -> z=512.8 fails as it should
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.035511506 MC=0.035494444 +- 6e-05 (z=0.28)
+     control[H with N instead of N-1]=0.027889376 -> z=126.7 fails as it should
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=4.7303878 MC=4.7278906 +- 0.0063 (z=0.39)
+     control[H with N instead of N-1]=4.3522064 -> z=59.2 fails as it should
+     control[sum to k instead of k-1]=6.1472123 -> z=223.7 fails as it should
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.015673815 MC=0.015669711 +- 5.6e-05 (z=0.07)
+     control[H with N instead of N-1]=0.012107748 -> z=63.8 fails as it should
+     control[gamma_r dropped]=0.0052246049 -> z=187.0 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=3.8552464 MC=3.8559665 +- 0.0032 (z=0.22)
+     control[without factor N]=0.9638116 -> z=892.0 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=1.5101686 MC=1.5101897 +- 0.00066 (z=0.03)
+     control[gamma1 dropped]=1.8927156 -> z=578.5 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=6.624961 MC=6.6244495 +- 0.0034 (z=0.15)
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=56.764653 MC=56.921704 +- 0.14 (z=1.15)
+     control[3 dropped]=18.921551 -> z=277.3 fails as it should
+
+=== N=6 k=6 sigma=1.0 h=softplus unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=1.0478769 MC=1.047497 +- 0.00034 (z=1.12)
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.51862496 MC=0.51853943 +- 0.00024 (z=0.36)
+     control[gamma_r dropped]=0.65 -> z=552.5 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=1.5569056 MC=1.5557361 +- 0.001 (z=1.14)
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.49581057 MC=0.49530192 +- 0.00047 (z=1.09)
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=6.6768539 MC=6.6659359 +- 0.011 (z=0.97)
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=1.1275396 MC=1.1226978 +- 0.003 (z=1.62)
+     control[gamma_r dropped]=0.37584652 -> z=249.7 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=9.3414335 MC=9.3386848 +- 0.0079 (z=0.35)
+     control[without factor N]=1.5569056 -> z=982.9 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=2.3544674 MC=2.3552537 +- 0.001 (z=0.77)
+     control[gamma1 dropped]=2.9508872 -> z=581.7 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=39.487334 MC=39.480614 +- 0.023 (z=0.29)
+     control[first term only (k>=2: pairs dropped)]=14.026513 -> z=1091.3 fails as it should
+     control[factor 2 dropped in (96)]=26.756923 -> z=545.5 fails as it should
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=338.33932 MC=337.94714 +- 0.88 (z=0.44)
+     control[3 dropped]=112.77977 -> z=254.7 fails as it should
+
+=== N=8 k=2 sigma=2.0 h=sigmoid unnormalised (c=1.3) ===
+PASS (94)/(95) E|dy/dY_0|^1 = |c|^r int phi |h|^r H_(N,k): formula=0.27957777 MC=0.27929572 +- 0.00025 (z=1.15)
+     control[H with N instead of N-1]=0.25324499 -> z=106.1 fails as it should
+     control[sum to k instead of k-1]=0.39200339 -> z=459.2 fails as it should
+PASS (95) E|dy/dv_0|^1 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.027066181 MC=0.027053755 +- 3.9e-05 (z=0.32)
+     control[H with N instead of N-1]=0.022044316 -> z=129.5 fails as it should
+     control[gamma_r dropped]=0.033922427 -> z=177.5 fails as it should
+PASS (94)/(95) E|dy/dY_0|^2 = |c|^r int phi |h|^r H_(N,k): formula=0.31935195 MC=0.31895571 +- 0.00029 (z=1.37)
+     control[H with N instead of N-1]=0.2933015 -> z=89.0 fails as it should
+     control[sum to k instead of k-1]=0.42639821 -> z=372.7 fails as it should
+PASS (95) E|dy/dv_0|^2 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.0067344407 MC=0.0067218359 +- 1.7e-05 (z=0.74)
+     control[H with N instead of N-1]=0.0051404643 -> z=92.5 fails as it should
+PASS (94)/(95) E|dy/dY_0|^4 = |c|^r int phi |h|^r H_(N,k): formula=0.43492761 MC=0.43423804 +- 0.00042 (z=1.64)
+     control[H with N instead of N-1]=0.40711491 -> z=64.7 fails as it should
+     control[sum to k instead of k-1]=0.54337088 -> z=260.2 fails as it should
+PASS (95) E|dy/dv_0|^4 = gamma_r |c|^r int phi |d|^r H_(N,k): formula=0.0012238736 MC=0.0012138691 +- 8.2e-06 (z=1.23)
+     control[H with N instead of N-1]=0.00086056294 -> z=43.3 fails as it should
+     control[gamma_r dropped]=0.00040795787 -> z=98.7 fails as it should
+PASS E y^2 = c^2 E A2 = c^2 N int phi h^2 H: formula=2.5548156 MC=2.5548434 +- 0.0019 (z=0.01)
+     control[without factor N]=0.31935195 -> z=1198.8 fails as it should
+PASS E|y| = |c| gamma1 E sqrt(A2) (Y-sampled vs RB of sqrt A2): formula=1.2668508 MC=1.2670492 +- 0.00049 (z=0.40)
+     control[gamma1 dropped]=1.587762 -> z=651.0 fails as it should
+PASS (96) E A2^2 = N int phi h^4 H + 2N(N-1) int phi h^2 J [int_t^inf phi h^2]: formula=2.3861563 MC=2.3858115 +- 0.00043 (z=0.79)
+     control[first term only (k>=2: pairs dropped)]=1.218242 -> z=2684.1 fails as it should
+     control[factor 2 dropped in (96)]=1.8021991 -> z=1341.6 fails as it should
+     control[J summed to k-1 instead of k-2]=4.0152786 -> z=3745.9 fails as it should
+PASS E y^4 = 3 c^4 E A2^2 using (96): formula=20.445303 MC=20.436714 +- 0.036 (z=0.24)
+     control[3 dropped]=6.815101 -> z=379.9 fails as it should
+
+FAIL count = 0   (controls not discriminating = 3)

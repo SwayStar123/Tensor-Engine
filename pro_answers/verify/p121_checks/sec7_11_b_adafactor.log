@@ -1,0 +1,7 @@
+PASS (55) size and gain identities vs executed Adafactor (600 draws)  | max rel err=5.52e-16; clipped draws 445/600
+PASS CONTROL(fires) unclipped sqrt(J) differs from executed norm on clipped draws  | max 0.988
+PASS (56) rank-one => U = sign G (no clipping)  | max|U-sign|=6.66e-16
+PASS CONTROL(fires) rank two is not sign G  | 0.999
+  (57) E[J|X] quadrature=13.31896 (err 6.0e-03); MC mean=13.25347 +- 0.11604; MC median ratio check
+PASS (57) E[J|X] Laplace double integral vs MC  | formula=13.319 MC=13.2535+-0.12 z=-0.56
+TOTAL FAIL COUNT = 0

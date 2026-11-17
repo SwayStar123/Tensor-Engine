@@ -1,0 +1,39 @@
+corr(D,V) = 0.00015153893376742422  (independent Gaussians, var 2 sig^2 each: 1.9981976721634478 2.0000272325127093 )
+PASS sum w^2 = 1/2 + V^2/(2D^2) identity 
+PASS P(sum w^2 > 2) exact Cauchy law: formula=0.33333333 MC=0.33327 +- 0.00015 (z=0.42)
+PASS P(sum w^2 > 10) exact Cauchy law: formula=0.14356629 MC=0.1435864 +- 0.00011 (z=0.18)
+PASS P(sum w^2 > 100) exact Cauchy law: formula=0.045053414 MC=0.0449335 +- 6.6e-05 (z=1.83)
+     control[tail index 1: 1/x-type]=0.45053414 -> z=6191.5 fails as it should
+PASS P(sum w^2 > 1000) exact Cauchy law: formula=0.014236437 MC=0.0142094 +- 3.7e-05 (z=0.72)
+     control[tail index 1: 1/x-type]=0.45019568 -> z=11649.1 fails as it should
+PASS P(sum w^2 > 10000) exact Cauchy law: formula=0.0045016191 MC=0.0045059 +- 2.1e-05 (z=0.20)
+     control[tail index 1: 1/x-type]=0.45016191 -> z=21042.1 fails as it should
+PASS Hill tail index (m=2000) ~ 1/2 alpha_hat=0.5054 (se~0.0112)
+PASS Hill tail index (m=10000) ~ 1/2 alpha_hat=0.4988 (se~0.0050)
+PASS Hill tail index (m=50000) ~ 1/2 alpha_hat=0.5013 (se~0.0022)
+truncated moments over decades of T (heavy tail => growth, not convergence):
+   T=   1e+01  E[S;S<T]=    1.387  E[sqrt(S);S<T]= 0.9805  E[S^2;S<T]=         5.1
+   T=   1e+02  E[S;S<T]=    4.493  E[sqrt(S);S<T]= 1.5046  E[S^2;S<T]=       151.2
+   T=   1e+03  E[S;S<T]=   14.192  E[sqrt(S);S<T]= 2.0215  E[S^2;S<T]=      4721.6
+   T=   1e+04  E[S;S<T]=   44.908  E[sqrt(S);S<T]= 2.5385  E[S^2;S<T]=    149643.8
+   T=   1e+05  E[S;S<T]=  142.264  E[sqrt(S);S<T]= 3.0576  E[S^2;S<T]=   4743551.0
+   T=   1e+06  E[S;S<T]=  449.116  E[sqrt(S);S<T]= 3.5727  E[S^2;S<T]= 151007595.2
+PASS E[S;S<T] grows ~ sqrt(T) (ratio over 2 decades ~10, exact (2/pi)*...) ratio=10.00
+density of D at 0 = 0.28209 > 0  => int D^-2 f_D = inf (and int |D|^-1 f_D = inf, log), so E y^2=E|y|=E y^4=inf. [exact]
+
+Generalisation, signed identity normalised, S=sum_S z^2/(sum_S z)^2 (=Q):
+/usr/local/lib/python3.13/site-packages/numpy/_core/fromnumeric.py:3862: RuntimeWarning: Mean of empty slice
+  return _methods._mean(a, axis=axis, dtype=dtype,
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+PASS (N,k)=(4,1): Q==1 identically so E y^2=c^2 finite max Q=1.000000
+PASS (N,k)=(4,2): Q tail index 1/2 above 1e3 => E y^2=E|y|=E y^4=inf Hill=0.499 (n_above=58720, se=0.002); density of D=sum_S z at 0 (eps=.4,.2,.1)=0.1839,0.1834,0.1833; E[Q;Q<1e2]=2.07, E[Q;Q<1e4]=16.14
+PASS (N,k)=(8,2): Q tail index 1/2 above 1e3 => E y^2=E|y|=E y^4=inf Hill=0.492 (n_above=4085, se=0.008); density of D=sum_S z at 0 (eps=.4,.2,.1)=0.0282,0.0253,0.0247; E[Q;Q<1e2]=0.67, E[Q;Q<1e4]=1.64
+PASS (N,k)=(16,4): Q tail index 1/2 above 1e3 => E y^2=E|y|=E y^4=inf Hill=0.468 (n_above=156, se=0.040); density of D=sum_S z at 0 (eps=.4,.2,.1)=0.0006,0.0005,0.0005; E[Q;Q<1e2]=0.29, E[Q;Q<1e4]=0.33
+PASS (N,k)=(12,3): Q tail index 1/2 above 1e3 => E y^2=E|y|=E y^4=inf Hill=0.481 (n_above=909, se=0.017); density of D=sum_S z at 0 (eps=.4,.2,.1)=0.0040,0.0035,0.0034; E[Q;Q<1e2]=0.41, E[Q;Q<1e4]=0.62
+PASS (N,k)=(6,6): Q tail index 1/2 above 1e3 => E y^2=E|y|=E y^4=inf Hill=0.499 (n_above=263153, se=0.001); density of D=sum_S z at 0 (eps=.4,.2,.1)=0.1621,0.1628,0.1627; E[Q;Q<1e2]=6.29, E[Q;Q<1e4]=68.55
+PASS (N,k)=(3,3): Q tail index 1/2 above 1e3 => E y^2=E|y|=E y^4=inf Hill=0.500 (n_above=218681, se=0.001); density of D=sum_S z at 0 (eps=.4,.2,.1)=0.2283,0.2298,0.2303; E[Q;Q<1e2]=5.44, E[Q;Q<1e4]=57.47
+PASS (N,k)=(5,3): Q tail index 1/2 above 1e3 => E y^2=E|y|=E y^4=inf Hill=0.502 (n_above=84693, se=0.002); density of D=sum_S z at 0 (eps=.4,.2,.1)=0.1464,0.1460,0.1457; E[Q;Q<1e2]=2.55, E[Q;Q<1e4]=22.52
+Reason: for k>=2 the selected sum D has positive density at 0 (e.g. z=(1,-1,<=-1,...)); numerator sum_S z^2 stays bounded away from 0 there, so Q~1/D^2 and E 1/D^2=inf; k=1 gives w=1.
+
+FAIL count = 0   (controls not discriminating = 0)

@@ -1,0 +1,23 @@
+PASS [flat 60,60,60] (7) nonzero mass K mu_K = d = 60 60.1427
+PASS [flat 60,60,60] first moment = E tr HH^T = m n L1 / K^2 59.99977 vs 60.00000
+PASS [flat 60,60,60] four-scalar density == PR #297 `_density` (rel 1e-6) max rel 1.10e-09
+PASS [flat 60,60,60] CDF at MC quantiles within 0.02 [-0.0011 -0.0015 -0.0006 -0.0006  0.0016]
+PASS [profiles 40,80,120 (K > m)] (7) nonzero mass K mu_K = d = 40 40.0369
+PASS [profiles 40,80,120 (K > m)] first moment = E tr HH^T = m n L1 / K^2 22.00023 vs 22.00000
+PASS [profiles 40,80,120 (K > m)] four-scalar density == PR #297 `_density` (rel 1e-6) max rel 6.69e-09
+PASS [profiles 40,80,120 (K > m)] CDF at MC quantiles within 0.02 [-0.0142 -0.008  -0.0022 -0.0017 -0.0004]
+PASS [profiles 90,50,30 (K < n < m)] (7) nonzero mass K mu_K = d = 30 30.0004
+PASS [profiles 90,50,30 (K < n < m)] first moment = E tr HH^T = m n L1 / K^2 150.00084 vs 150.00000
+PASS [profiles 90,50,30 (K < n < m)] four-scalar density == PR #297 `_density` (rel 1e-6) max rel 2.17e-09
+PASS [profiles 90,50,30 (K < n < m)] CDF at MC quantiles within 0.02 [-0.0058 -0.0058 -0.0034 -0.0052 -0.0015]
+PASS (9) cubic residual at 60,60,60 1.6e-15
+PASS (9) cubic residual at 30,90,45 5.7e-16
+PASS (13) top eigenvalue at theta=2.0: bulk edge 27/4 6.7500 MC 6.5548 ± 0.0418
+PASS (13) top eigenvalue at theta=6.0: outlier 8.6400 MC 8.6071 ± 0.1361
+   PR #297 equivalent: mass above the bulk 1.0002 (one outlier: 1), its mean location 8.6276 vs MC 8.6071
+PASS (1) Var ||G0||_F^2 MC 1713.589 ± 17.070 vs 1721.970
+PASS (1) control (drop the L2 in the last term) fails 1503.360
+PASS (17) E tr W^2 exact MC 34.33860 ± 0.24894 vs 34.49056
+PASS (17) control: the free (tree) part alone fails 21.16222
+PASS (18) flat m=n=K=6: E tr W^2 = 3N + 3 + 3/N 21.4757 vs 21.5000
+FAILS: 0

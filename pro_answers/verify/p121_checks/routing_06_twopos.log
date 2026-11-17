@@ -1,0 +1,146 @@
+
+=== N=8 k=2 sigma=1.0 h=softplus ===
+PASS (103) rho=-0.5 g=1 (E I I') [grid 241 vs 321 differ 1.0e-17]: formula=0.021687174 MC=0.02172175 +- 2.8e-05 (z=1.23)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.025688561 -> z=141.6 fails as it should
+PASS (103) rho=-0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 0.0e+00]: formula=0.034105655 MC=0.034178242 +- 4.7e-05 (z=1.53)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.038043502 -> z=81.4 fails as it should
+PASS (103) rho=-0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 3.5e-18]: formula=0.010543024 MC=0.010562668 +- 1.4e-05 (z=1.42)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.012069363 -> z=108.5 fails as it should
+PASS (103) rho=+0.0 g=1 (E I I') [grid 241 vs 321 differ 2.9e-14]: formula=0.0625 MC=0.062418167 +- 4.1e-05 (z=2.00)
+     control[density with rho=0.5 instead of 0]=0.10728853 -> z=1096.6 fails as it should
+PASS (103) rho=+0.0 g=g'=h (Y-factor) [grid 241 vs 321 differ 3.0e-13]: formula=0.1313441 MC=0.13121795 +- 0.0001 (z=1.25)
+     control[density with rho=0.5 instead of 0]=0.27504996 -> z=1429.1 fails as it should
+PASS (103) rho=+0.0 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 2.2e-14]: formula=0.034274974 MC=0.034236406 +- 2.3e-05 (z=1.66)
+     control[density with rho=0.5 instead of 0]=0.063755859 -> z=1271.8 fails as it should
+PASS (103) rho=+0.5 g=1 (E I I') [grid 241 vs 321 differ 1.2e-13]: formula=0.1158963 MC=0.11587533 +- 4.5e-05 (z=0.47)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.10728853 -> z=191.6 fails as it should
+PASS (103) rho=+0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.9e-12]: formula=0.28538925 MC=0.28524108 +- 0.00015 (z=1.00)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.27504996 -> z=68.5 fails as it should
+PASS (103) rho=+0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.1e-13]: formula=0.067399008 MC=0.067376144 +- 2.8e-05 (z=0.82)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.063755859 -> z=130.4 fails as it should
+PASS (103) rho=+0.9 g=1 (E I I') [grid 241 vs 321 differ 1.1e-13]: formula=0.1861871 MC=0.18610162 +- 4e-05 (z=2.15)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.15400383 -> z=805.7 fails as it should
+PASS (103) rho=+0.9 g=g'=h (Y-factor) [grid 241 vs 321 differ 4.9e-12]: formula=0.47364898 MC=0.47353051 +- 0.00018 (z=0.65)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.43345851 -> z=220.0 fails as it should
+PASS (103) rho=+0.9 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.1e-13]: formula=0.1091125 MC=0.10906605 +- 2.7e-05 (z=1.72)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.095227718 -> z=512.2 fails as it should
+
+=== N=16 k=4 sigma=0.5 h=sigmoid ===
+PASS (103) rho=-0.5 g=1 (E I I') [grid 241 vs 321 differ 6.9e-18]: formula=0.020057093 MC=0.020061021 +- 1.9e-05 (z=0.21)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.022083059 -> z=107.0 fails as it should
+PASS (103) rho=-0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 4.3e-18]: formula=0.0076431503 MC=0.0076451888 +- 7.2e-06 (z=0.28)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.0083042574 -> z=91.0 fails as it should
+PASS (103) rho=-0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 2.2e-19]: formula=0.0010911061 MC=0.0010912916 +- 1e-06 (z=0.18)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.0012111076 -> z=116.0 fails as it should
+PASS (103) rho=+0.0 g=1 (E I I') [grid 241 vs 321 differ 2.9e-14]: formula=0.0625 MC=0.062512458 +- 2.8e-05 (z=0.45)
+     control[density with rho=0.5 instead of 0]=0.11314733 -> z=1810.8 fails as it should
+PASS (103) rho=+0.0 g=g'=h (Y-factor) [grid 241 vs 321 differ 1.8e-14]: formula=0.025840016 MC=0.025847789 +- 1.2e-05 (z=0.66)
+     control[density with rho=0.5 instead of 0]=0.049217161 -> z=1986.5 fails as it should
+PASS (103) rho=+0.0 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.9e-16]: formula=0.0031832525 MC=0.003183747 +- 1.4e-06 (z=0.34)
+     control[density with rho=0.5 instead of 0]=0.0055240125 -> z=1620.5 fails as it should
+PASS (103) rho=+0.5 g=1 (E I I') [grid 241 vs 321 differ 1.2e-13]: formula=0.11766731 MC=0.11763604 +- 3e-05 (z=1.04)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.11314733 -> z=149.4 fails as it should
+PASS (103) rho=+0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 9.6e-14]: formula=0.050745218 MC=0.050727957 +- 1.4e-05 (z=1.27)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.049217161 -> z=111.6 fails as it should
+PASS (103) rho=+0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 4.2e-16]: formula=0.0057884748 MC=0.0057872494 +- 1.5e-06 (z=0.80)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.0055240125 -> z=172.3 fails as it should
+PASS (103) rho=+0.9 g=1 (E I I') [grid 241 vs 321 differ 1.1e-13]: formula=0.1879608 MC=0.18797015 +- 2.5e-05 (z=0.37)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.16976049 -> z=724.7 fails as it should
+PASS (103) rho=+0.9 g=g'=h (Y-factor) [grid 241 vs 321 differ 1.0e-13]: formula=0.081302052 MC=0.081300345 +- 1.2e-05 (z=0.14)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.075117503 -> z=502.2 fails as it should
+PASS (103) rho=+0.9 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.2e-16]: formula=0.0093249771 MC=0.009326191 +- 1.4e-06 (z=0.88)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.0082602786 -> z=770.9 fails as it should
+
+=== N=6 k=3 sigma=1.0 h=sqrtsp ===
+PASS (103) rho=-0.5 g=1 (E I I') [grid 241 vs 321 differ 2.8e-17]: formula=0.17204663 MC=0.17205378 +- 6.2e-05 (z=0.11)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.18645945 -> z=231.6 fails as it should
+PASS (103) rho=-0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.8e-17]: formula=0.16781981 MC=0.16784444 +- 6.5e-05 (z=0.38)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.17784169 -> z=153.1 fails as it should
+PASS (103) rho=-0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 3.5e-18]: formula=0.016218726 MC=0.016219919 +- 5.9e-06 (z=0.20)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.01747701 -> z=212.6 fails as it should
+PASS (103) rho=+0.0 g=1 (E I I') [grid 241 vs 321 differ 5.9e-14]: formula=0.25 MC=0.24995717 +- 6.5e-05 (z=0.66)
+     control[density with rho=0.5 instead of 0]=0.31354055 -> z=985.0 fails as it should
+PASS (103) rho=+0.0 g=g'=h (Y-factor) [grid 241 vs 321 differ 1.6e-13]: formula=0.27736073 MC=0.27728385 +- 8.3e-05 (z=0.93)
+     control[density with rho=0.5 instead of 0]=0.38145865 -> z=1259.3 fails as it should
+PASS (103) rho=+0.0 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 3.4e-15]: formula=0.023769542 MC=0.023765883 +- 6.2e-06 (z=0.59)
+     control[density with rho=0.5 instead of 0]=0.030063194 -> z=1018.5 fails as it should
+PASS (103) rho=+0.5 g=1 (E I I') [grid 241 vs 321 differ 1.2e-13]: formula=0.32795337 MC=0.32790194 +- 6.2e-05 (z=0.83)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.31354055 -> z=231.0 fails as it should
+PASS (103) rho=+0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 5.8e-13]: formula=0.39163221 MC=0.39153811 +- 9.5e-05 (z=0.99)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.38145865 -> z=106.3 fails as it should
+PASS (103) rho=+0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 5.7e-15]: formula=0.031324284 MC=0.031319626 +- 6e-06 (z=0.78)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.030063194 -> z=210.2 fails as it should
+PASS (103) rho=+0.9 g=1 (E I I') [grid 241 vs 321 differ 1.1e-13]: formula=0.41998064 MC=0.41990178 +- 5.3e-05 (z=1.50)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.37335529 -> z=886.3 fails as it should
+PASS (103) rho=+0.9 g=g'=h (Y-factor) [grid 241 vs 321 differ 7.4e-13]: formula=0.50804888 MC=0.50783286 +- 0.0001 (z=2.16)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.4748451 -> z=329.9 fails as it should
+PASS (103) rho=+0.9 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 4.2e-15]: formula=0.040264833 MC=0.040255896 +- 5.1e-06 (z=1.75)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.036167797 -> z=801.5 fails as it should
+
+=== N=4 k=1 sigma=1.0 h=identity ===
+PASS (103) rho=-0.5 g=1 (E I I') [grid 241 vs 321 differ 3.5e-18]: formula=0.023992585 MC=0.023999417 +- 4.3e-05 (z=0.16)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.031711502 -> z=181.4 fails as it should
+PASS (103) rho=-0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.9e-17]: formula=0.011747077 MC=0.011700125 +- 3.8e-05 (z=1.25)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.012311417 -> z=16.3 fails as it should
+PASS (103) rho=-0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 3.5e-18]: formula=0.023992585 MC=0.023999417 +- 4.3e-05 (z=0.16)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.031711502 -> z=181.4 fails as it should
+PASS (103) rho=+0.0 g=1 (E I I') [grid 241 vs 321 differ 2.9e-14]: formula=0.0625 MC=0.0625335 +- 6.3e-05 (z=0.54)
+     control[density with rho=0.5 instead of 0]=0.098332088 -> z=572.7 fails as it should
+PASS (103) rho=+0.0 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.1e-13]: formula=0.066225854 MC=0.066284139 +- 0.00011 (z=0.55)
+     control[density with rho=0.5 instead of 0]=0.16427858 -> z=931.4 fails as it should
+PASS (103) rho=+0.0 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 2.9e-14]: formula=0.0625 MC=0.0625335 +- 6.3e-05 (z=0.54)
+     control[density with rho=0.5 instead of 0]=0.098332088 -> z=572.7 fails as it should
+PASS (103) rho=+0.5 g=1 (E I I') [grid 241 vs 321 differ 1.2e-13]: formula=0.11502384 MC=0.11498825 +- 7.2e-05 (z=0.49)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.098332088 -> z=231.5 fails as it should
+PASS (103) rho=+0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.9e-12]: formula=0.17221287 MC=0.17224133 +- 0.00018 (z=0.15)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.16427858 -> z=43.3 fails as it should
+PASS (103) rho=+0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.2e-13]: formula=0.11502384 MC=0.11498825 +- 7.2e-05 (z=0.49)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.098332088 -> z=231.5 fails as it should
+PASS (103) rho=+0.9 g=1 (E I I') [grid 241 vs 321 differ 1.1e-13]: formula=0.18758171 MC=0.18763233 +- 6.2e-05 (z=0.81)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.13281237 -> z=877.7 fails as it should
+PASS (103) rho=+0.9 g=g'=h (Y-factor) [grid 241 vs 321 differ 4.9e-12]: formula=0.31523092 MC=0.31550969 +- 0.00024 (z=1.15)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.28095329 -> z=142.2 fails as it should
+PASS (103) rho=+0.9 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.1e-13]: formula=0.18758171 MC=0.18763233 +- 6.2e-05 (z=0.81)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.13281237 -> z=877.7 fails as it should
+
+=== N=8 k=2 sigma=1.0 h=identity ===
+PASS (103) rho=-0.5 g=1 (E I I') [grid 241 vs 321 differ 1.0e-17]: formula=0.021687174 MC=0.021688667 +- 2.8e-05 (z=0.05)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.025688561 -> z=143.0 fails as it should
+PASS (103) rho=-0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 3.5e-18]: formula=0.01585193 MC=0.015865006 +- 2.8e-05 (z=0.47)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.016714692 -> z=30.3 fails as it should
+PASS (103) rho=-0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.0e-17]: formula=0.021687174 MC=0.021688667 +- 2.8e-05 (z=0.05)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.025688561 -> z=143.0 fails as it should
+PASS (103) rho=+0.0 g=1 (E I I') [grid 241 vs 321 differ 2.9e-14]: formula=0.0625 MC=0.062512 +- 4.1e-05 (z=0.29)
+     control[density with rho=0.5 instead of 0]=0.10728853 -> z=1094.8 fails as it should
+PASS (103) rho=+0.0 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.3e-13]: formula=0.080927816 MC=0.080984967 +- 7.7e-05 (z=0.74)
+     control[density with rho=0.5 instead of 0]=0.19497841 -> z=1481.0 fails as it should
+PASS (103) rho=+0.0 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 2.9e-14]: formula=0.0625 MC=0.062512 +- 4.1e-05 (z=0.29)
+     control[density with rho=0.5 instead of 0]=0.10728853 -> z=1094.8 fails as it should
+PASS (103) rho=+0.5 g=1 (E I I') [grid 241 vs 321 differ 1.2e-13]: formula=0.1158963 MC=0.11593346 +- 4.5e-05 (z=0.83)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.10728853 -> z=193.0 fails as it should
+PASS (103) rho=+0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.9e-12]: formula=0.19895505 MC=0.19905697 +- 0.00013 (z=0.78)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.19497841 -> z=31.2 fails as it should
+PASS (103) rho=+0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.2e-13]: formula=0.1158963 MC=0.11593346 +- 4.5e-05 (z=0.83)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.10728853 -> z=193.0 fails as it should
+PASS (103) rho=+0.9 g=1 (E I I') [grid 241 vs 321 differ 1.1e-13]: formula=0.1861871 MC=0.18621004 +- 4e-05 (z=0.58)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.15400383 -> z=808.3 fails as it should
+PASS (103) rho=+0.9 g=g'=h (Y-factor) [grid 241 vs 321 differ 4.9e-12]: formula=0.34837505 MC=0.34837541 +- 0.00018 (z=0.00)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.33063146 -> z=100.7 fails as it should
+PASS (103) rho=+0.9 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.1e-13]: formula=0.1861871 MC=0.18621004 +- 4e-05 (z=0.58)
+     control[H_rho replaced by H(t)H(u) (independent selections)]=0.15400383 -> z=808.3 fails as it should
+
+=== N=6 k=6 sigma=1.0 h=softplus ===
+PASS (103) rho=-0.5 g=1 (E I I') [grid 241 vs 321 differ 2.3e-13]: formula=1 MC=1 +- 2e-06 (z=0.00)
+PASS (103) rho=-0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 3.5e-14]: formula=0.53007817 MC=0.53003154 +- 9.2e-05 (z=0.51)
+PASS (103) rho=-0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 4.7e-15]: formula=0.22857167 MC=0.22856298 +- 2.7e-05 (z=0.32)
+PASS (103) rho=+0.0 g=1 (E I I') [grid 241 vs 321 differ 2.3e-13]: formula=1 MC=1 +- 2e-06 (z=0.00)
+PASS (103) rho=+0.0 g=g'=h (Y-factor) [grid 241 vs 321 differ 6.6e-13]: formula=0.64973141 MC=0.64945812 +- 0.00015 (z=1.78)
+PASS (103) rho=+0.0 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 5.9e-14]: formula=0.25 MC=0.24991197 +- 3.6e-05 (z=2.43)
+PASS (103) rho=+0.5 g=1 (E I I') [grid 241 vs 321 differ 2.3e-13]: formula=1 MC=1 +- 2e-06 (z=0.00)
+PASS (103) rho=+0.5 g=g'=h (Y-factor) [grid 241 vs 321 differ 2.9e-12]: formula=0.78007817 MC=0.78024052 +- 0.00022 (z=0.74)
+PASS (103) rho=+0.5 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.1e-13]: formula=0.27142833 MC=0.27147495 +- 4.4e-05 (z=1.07)
+PASS (103) rho=+0.9 g=1 (E I I') [grid 241 vs 321 differ 2.2e-13]: formula=1 MC=1 +- 2e-06 (z=0.00)
+PASS (103) rho=+0.9 g=g'=h (Y-factor) [grid 241 vs 321 differ 4.9e-12]: formula=0.89213142 MC=0.89237683 +- 0.00027 (z=0.90)
+PASS (103) rho=+0.9 g=g'=d=h' (chain factor, times eta) [grid 241 vs 321 differ 1.1e-13]: formula=0.28891801 MC=0.2889798 +- 4.9e-05 (z=1.26)
+
+FAIL count = 0   (controls not discriminating = 0)

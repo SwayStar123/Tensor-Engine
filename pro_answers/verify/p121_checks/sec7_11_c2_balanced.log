@@ -1,0 +1,16 @@
+  d=2 m=n=500: top sv^2 mean [0.52011 0.47989]; mean ||sv^2-1/d||_2=0.02845; trace=1.000000; sqrt(m)*dev=0.636
+  d=2 m=n=2000: top sv^2 mean [0.51081 0.48919]; mean ||sv^2-1/d||_2=0.01529; trace=1.000000; sqrt(m)*dev=0.684
+  d=2 m=n=6000: top sv^2 mean [0.50434 0.49566]; mean ||sv^2-1/d||_2=0.00613; trace=1.000000; sqrt(m)*dev=0.475
+PASS §8.2 A=I_2: squared sv of U/sqrt(mn) -> 1/d, deviation is O(1/sqrt m) fluctuation (dev*sqrt(m) ~ const within 1.5x, shrinks >2.5x 500->6000)  | dev 0.0284 -> 0.0153 -> 0.0061
+  d=3 m=n=500: top sv^2 mean [0.3531  0.33706 0.30985]; mean ||sv^2-1/d||_2=0.03144; trace=1.000000; sqrt(m)*dev=0.703
+  d=3 m=n=2000: top sv^2 mean [0.34675 0.33123 0.32201]; mean ||sv^2-1/d||_2=0.01833; trace=1.000000; sqrt(m)*dev=0.820
+  d=3 m=n=6000: top sv^2 mean [0.34131 0.33192 0.32677]; mean ||sv^2-1/d||_2=0.01046; trace=1.000000; sqrt(m)*dev=0.810
+PASS §8.2 A=I_3: squared sv of U/sqrt(mn) -> 1/d, deviation is O(1/sqrt m) fluctuation (dev*sqrt(m) ~ const within 1.5x, shrinks >2.5x 500->6000)  | dev 0.0314 -> 0.0183 -> 0.0105
+PASS CONTROL(fires) Lambda=diag(2,0.3) is not balanced at 1/2  | sv^2 = [0.6522 0.3478]
+  lam=[1.5 0.5]: recursion (62) normalised eig [0.59058 0.40942]; MC m=500 [0.58647 0.41353]; max dev 0.0041
+  lam=[1.5 0.5]: recursion (62) normalised eig [0.59058 0.40942]; MC m=4000 [0.59187 0.40813]; max dev 0.0013
+PASS (61)-(62) recursion vs MC lam=[1.5 0.5] (dev shrinks with m, <0.01 at m=4000)  | 0.0041 -> 0.0013
+  lam=[1. 1. 1.]: recursion (62) normalised eig [0.33333 0.33333 0.33333]; MC m=500 [0.35972 0.33537 0.30491]; max dev 0.0284
+  lam=[1. 1. 1.]: recursion (62) normalised eig [0.33333 0.33333 0.33333]; MC m=4000 [0.34321 0.33164 0.32514]; max dev 0.0099
+PASS (61)-(62) recursion vs MC lam=[1. 1. 1.] (dev shrinks with m, <0.01 at m=4000)  | 0.0284 -> 0.0099
+TOTAL FAIL COUNT = 0

@@ -1,0 +1,15 @@
+  max_t p(t) on [0,1] = 1.20237  (p(1)=0.69644)
+PASS float32 NS5 reproduces float64 size^2 (m=1024,d=3)  | 778.904 vs 778.904
+  d=2 m=n=4096: size^2 MC 545.55+-1.23; formula (73) 599.14; ratio 0.911; cap pmax^2*m = 5922; (149s/rep)
+  d=2 m=n=8192: size^2 MC 570.11+-0.07; formula (73) 599.14; ratio 0.952; cap pmax^2*m = 11843; (73s/rep)
+PASS (73) d=2: formula exceeds the structural cap pmax^2*min(m,n) at m=2048 (so MC cannot match there)  | formula 599.1 vs cap 2960.8
+PASS (73) d=2: MC size^2 within 10% of formula at m=8192  | ratio 0.952
+  d=3 m=n=4096: size^2 MC 2319.84+-3.34; formula (73) 4137.03; ratio 0.561; cap pmax^2*m = 5922; (111s/rep)
+  d=3 m=n=8192: size^2 MC 3041.67+-0.95; formula (73) 4137.03; ratio 0.735; cap pmax^2*m = 11843; (68s/rep)
+PASS (73) d=3: formula exceeds the structural cap pmax^2*min(m,n) at m=2048 (so MC cannot match there)  | formula 4137.0 vs cap 2960.8
+FAIL (73) d=3: MC size^2 within 10% of formula at m=8192  | ratio 0.735
+  d=4 m=n=4096: size^2 MC 3146.73+-1.93; formula (73) 10025.79; ratio 0.314; cap pmax^2*m = 5922; (54s/rep)
+  d=4 m=n=8192: size^2 MC 5177.92+-3.35; formula (73) 10025.79; ratio 0.516; cap pmax^2*m = 11843; (71s/rep)
+PASS (73) d=4: formula exceeds the structural cap pmax^2*min(m,n) at m=2048 (so MC cannot match there)  | formula 10025.8 vs cap 2960.8
+FAIL (73) d=4: MC size^2 within 10% of formula at m=8192  | ratio 0.516
+TOTAL FAIL COUNT = 2

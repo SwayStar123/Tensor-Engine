@@ -1,0 +1,19 @@
+PASS (23) E sum s^-2 = d/((e-d-1)(f-d-1)) at m,n,K=10,12,4 MC 0.11436 ± 0.00013 vs 0.11429; tail index 3.05 (pred 3.5)
+PASS (23) E sum s^-2 = d/((e-d-1)(f-d-1)) at m,n,K=4,10,12 MC 0.11423 ± 0.00013 vs 0.11429; tail index 3.30 (pred 3.5)
+PASS (23) E sum s^-2 = d/((e-d-1)(f-d-1)) at m,n,K=12,4,10 MC 0.11428 ± 0.00013 vs 0.11429; tail index 3.12 (pred 3.5)
+PASS (22) m=n=K=6: tail index of sum s^-2.0 is 1/a = 0.50 (finite mean iff a < 1) Hill 0.476
+PASS (22) m=n=K=6: tail index of sum s^-1.0 is 1/a = 1.00 (finite mean iff a < 1) Hill 0.952
+PASS (22) m=n=K=6: tail index of sum s^-0.8 is 1/a = 1.25 (finite mean iff a < 1) Hill 1.190
+PASS (22) m=n=K=12: tail index of sum s^-2.0 is 1/a = 0.50 (finite mean iff a < 1) Hill 0.455
+PASS (22) m=n=K=12: tail index of sum s^-1.0 is 1/a = 1.00 (finite mean iff a < 1) Hill 0.911
+PASS (22) m=n=K=12: tail index of sum s^-0.8 is 1/a = 1.25 (finite mean iff a < 1) Hill 1.139
+m,n,K=32,32,32 p=-0.2: engine size^2=41.145 gain=60.113 | MC size^2 mean=45.539 ± 0.119 (tail index 3.14; infinite mean if <= 1) median=42.012 gain=59.566
+m,n,K=32,32,32 p=-0.4: engine size^2=192.86 gain=48.209 | MC size^2 mean=486.13 ± 42.8 (tail index 1.06; infinite mean if <= 1) median=134.09 gain=47.749
+m,n,K=32,32,32 p=-1.0: engine size^2=3.8426e+06 gain=32 | MC size^2 mean=2.0729e+10 ± 1.05e+10 (tail index 0.42; infinite mean if <= 1) median=54550 gain=32
+m,n,K=16,48,8 p=-0.2: engine size^2=5.8691 gain=16.563 | MC size^2 mean=5.954 ± 0.00156 (tail index 61.27; infinite mean if <= 1) median=5.9434 gain=16.38
+m,n,K=16,48,8 p=-0.4: engine size^2=4.4765 gain=13.635 | MC size^2 mean=4.6428 ± 0.00275 (tail index 25.35; infinite mean if <= 1) median=4.6099 gain=13.498
+m,n,K=16,48,8 p=-1.0: engine size^2=2.5 gain=8 | MC size^2 mean=2.9388 ± 0.00695 (tail index 5.24; infinite mean if <= 1) median=2.7352 gain=8
+m,n,K=48,48,24 p=-0.2: engine size^2=14.948 gain=73.764 | MC size^2 mean=15.062 ± 0.00165 (tail index 167.38; infinite mean if <= 1) median=15.059 gain=73.354
+m,n,K=48,48,24 p=-0.4: engine size^2=9.9255 gain=54.611 | MC size^2 mean=10.122 ± 0.00256 (tail index 67.42; infinite mean if <= 1) median=10.11 gain=54.332
+m,n,K=48,48,24 p=-1.0: engine size^2=4.1667 gain=24 | MC size^2 mean=4.5366 ± 0.00453 (tail index 14.95; infinite mean if <= 1) median=4.4652 gain=24
+FAILS: 0

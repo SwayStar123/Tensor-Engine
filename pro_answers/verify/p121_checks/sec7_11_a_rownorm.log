@@ -1,0 +1,48 @@
+PASS (48) M1 v=[1.].. len1  | formula=0.797885 MC=0.796749+-0.00043 z=-2.67
+PASS (48) M1 v=[1. 1.].. len2  | formula=1.25331 MC=1.25343+-0.00046 z=+0.25
+PASS (48) M1 v=[1. 1. 1. 1. 1.].. len5  | formula=2.12769 MC=2.12727+-0.00049 z=-0.86
+PASS (48) M1 v=[9.   0.01 0.01].. len3  | formula=2.40455 MC=2.40468+-0.0013 z=+0.10
+PASS (48) M1 v=[3.  0.2].. len2  | formula=1.48716 MC=1.48722+-0.0007 z=+0.08
+PASS (48) M1 v=[5.  1.  0.1 0.1 0. ].. len5  | formula=2.16875 MC=2.16829+-0.00087 z=-0.54
+PASS (48) M1 v=[1. 1. 1. 1. 1.].. len30  | formula=5.43178 MC=5.43284+-0.0005 z=+2.13
+PASS CONTROL(fires) (48) M1 vs sqrt(sum v) flat K=2  | wrong=1.41421 MC=1.25303+-0.00046 z=-348.1
+PASS (50) gain_row profile0  | formula=35.7771 MC=35.7966+-0.019 z=+1.03
+PASS (51) gain_col profile0  | formula=36.0717 MC=36.0962+-0.019 z=+1.29
+PASS size_row = n m_+ exactly profile0  | 30.000000 vs 30
+PASS size_col = m n_+ exactly profile0  | 30.000000 vs 30
+PASS (49) E||G_i|| profile0  | formula=2.66667 MC=2.66727+-0.0027 z=+0.23
+PASS CONTROL(fires) (50) with sqrt(E||row||^2) profile0  | wrong=42.4264 MC=35.7966+-0.019 z=-352.4
+PASS CONTROL(fires) (51) with sqrt(E||col||^2) profile0  | wrong=42.4264 MC=36.0962+-0.019 z=-333.4
+PASS (50) gain_row profile1  | formula=35.7063 MC=35.7156+-0.029 z=+0.32
+PASS (51) gain_col profile1  | formula=37.5846 MC=37.5868+-0.029 z=+0.08
+PASS size_row = n m_+ exactly profile1  | 25.000000 vs 25
+PASS size_col = m n_+ exactly profile1  | 30.000000 vs 30
+PASS (49) E||G_i|| profile1  | formula=4.83672 MC=4.83221+-0.0064 z=-0.70
+PASS CONTROL(fires) (50) with n<->m swapped sqrt factor  | wrong=39.1143 MC=35.7156+-0.029 z=-116.3
+PASS (50) gain_row profile2  | formula=61.2649 MC=61.2439+-0.047 z=-0.45
+PASS (51) gain_col profile2  | formula=67.7383 MC=67.7011+-0.055 z=-0.68
+PASS size_row = n m_+ exactly profile2  | 30.000000 vs 30
+PASS size_col = m n_+ exactly profile2  | 30.000000 vs 30
+PASS (49) E||G_i|| profile2  | formula=7.23531 MC=7.23062+-0.0097 z=-0.48
+PASS CONTROL(fires) (50) with sqrt(E||row||^2) profile2  | wrong=80.4189 MC=61.2439+-0.047 z=-409.6
+PASS CONTROL(fires) (51) with sqrt(E||col||^2) profile2  | wrong=90.0999 MC=67.7011+-0.055 z=-410.0
+PASS (50) gain_row profile3  | formula=29.7812 MC=29.8311+-0.023 z=+2.14
+PASS (51) gain_col profile3  | formula=26.4794 MC=26.5217+-0.019 z=+2.21
+PASS size_row = n m_+ exactly profile3  | 12.000000 vs 12
+PASS size_col = m n_+ exactly profile3  | 12.000000 vs 12
+PASS (49) E||G_i|| profile3  | formula=6.22036 MC=6.2331+-0.0071 z=+1.79
+PASS (50) gain_row profile4  | formula=15.6257 MC=15.6237+-0.014 z=-0.13
+PASS (51) gain_col profile4  | formula=15.4505 MC=15.4455+-0.014 z=-0.35
+PASS size_row = n m_+ exactly profile4  | 20.000000 vs 20
+PASS size_col = m n_+ exactly profile4  | 18.000000 vs 18
+PASS (49) E||G_i|| profile4  | formula=2.06675 MC=2.06625+-0.0031 z=-0.17
+PASS (52) both bounds hold on 2500 random v (one-hot, two-point, dirichlet, lognormal, flat)  | violations=0, min slack lower=-5.285e-14, min slack(rhs-lhs)=1.925e-02, max (1-M1/sqrt)/(sum v^2/(sum v)^2)=0.2492
+PASS (52) two-point scan  | max ratio lhs/rhs=0.2275
+  flat K=1: 1-M1/sqrt=0.20212  bound=1.00000
+  flat K=2: 1-M1/sqrt=0.11377  bound=0.50000
+  flat K=5: 1-M1/sqrt=0.04847  bound=0.20000
+  flat K=50: 1-M1/sqrt=0.00499  bound=0.02000
+PASS (53) analytic I'' matches finite difference  | 0.800535 vs 0.800535
+PASS (53) truncation bound on 300 random (v,u,V)  | violations=0
+PASS (53) stated sup|I''| is an upper bound (dense grid, 300 cases)  | violations=0
+TOTAL FAIL COUNT = 0

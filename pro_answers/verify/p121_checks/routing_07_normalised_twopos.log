@@ -1,0 +1,90 @@
+
+=== (104) N=8 k=2 sigma=1.0 h=softplus, d=h' (chain through z) ===
+     (eta=0: formula is identically 0; LHS must average to 0)
+PASS (104) rho=+0.5 eta=0.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0 MC=4.2081142e-06 +- 1.3e-05 (z=0.32)
+PASS (104) rho=+0.5 eta=0.3: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0014704746 MC=0.0014663049 +- 1.4e-05 (z=0.30)
+     control[Q12 term omitted]=-0.00024277461 -> z=124.4 fails as it should
+     control[sign of Q12 flipped]=-0.0019560238 -> z=249.2 fails as it should
+PASS (104) rho=+0.5 eta=1.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0049049538 MC=0.0049264268 +- 2e-05 (z=1.06)
+     control[Q12 term omitted]=-0.000811146 -> z=284.0 fails as it should
+     control[sign of Q12 flipped]=-0.0065272458 -> z=567.0 fails as it should
+PASS (104) rho=-0.5 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0005100579 MC=0.00051512302 +- 7.5e-06 (z=0.68)
+     control[Q12 term omitted]=6.8845884e-05 -> z=59.7 fails as it should
+     control[sign of Q12 flipped]=-0.00037236613 -> z=118.7 fails as it should
+PASS (104) rho=+0.9 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.006100576 MC=0.0060806686 +- 2.2e-05 (z=0.89)
+     control[Q12 term omitted]=-0.00093313151 -> z=313.3 fails as it should
+     control[sign of Q12 flipped]=-0.007966839 -> z=627.5 fails as it should
+
+=== (104) N=16 k=4 sigma=0.5 h=sigmoid, d=h' (chain through z) ===
+     (eta=0: formula is identically 0; LHS must average to 0)
+PASS (104) rho=+0.5 eta=0.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0 MC=7.4594347e-07 +- 2.2e-06 (z=0.33)
+PASS (104) rho=+0.5 eta=0.3: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.00033201667 MC=0.00033301775 +- 2.4e-06 (z=0.41)
+     control[Q12 term omitted]=0.00025761892 -> z=30.9 fails as it should
+     control[sign of Q12 flipped]=0.00018322116 -> z=61.4 fails as it should
+PASS (104) rho=+0.5 eta=1.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0011086697 MC=0.0011072864 +- 3.9e-06 (z=0.35)
+     control[Q12 term omitted]=0.00085994346 -> z=63.1 fails as it should
+     control[sign of Q12 flipped]=0.00061121723 -> z=126.5 fails as it should
+PASS (104) rho=-0.5 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.00011636792 MC=0.00011718035 +- 1.3e-06 (z=0.60)
+     control[Q12 term omitted]=0.00010251779 -> z=10.9 fails as it should
+     control[sign of Q12 flipped]=8.8667653e-05 -> z=21.2 fails as it should
+PASS (104) rho=+0.9 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0011782961 MC=0.0011721153 +- 3.9e-06 (z=1.58)
+     control[Q12 term omitted]=0.00083632055 -> z=85.7 fails as it should
+     control[sign of Q12 flipped]=0.00049434498 -> z=172.9 fails as it should
+
+=== (104) N=6 k=3 sigma=1.0 h=sqrtsp, d=h' (chain through z) ===
+     (eta=0: formula is identically 0; LHS must average to 0)
+PASS (104) rho=+0.5 eta=0.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0 MC=2.5068163e-06 +- 4.3e-06 (z=0.58)
+PASS (104) rho=+0.5 eta=0.3: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0010833049 MC=0.0010863519 +- 4.7e-06 (z=0.65)
+     control[Q12 term omitted]=0.00060321214 -> z=103.6 fails as it should
+     control[sign of Q12 flipped]=0.0001231194 -> z=206.5 fails as it should
+PASS (104) rho=+0.5 eta=1.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0036000746 MC=0.0035979938 +- 7.2e-06 (z=0.29)
+     control[Q12 term omitted]=0.0020040237 -> z=220.8 fails as it should
+     control[sign of Q12 flipped]=0.00040797277 -> z=441.8 fails as it should
+PASS (104) rho=-0.5 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0010222838 MC=0.0010218993 +- 4e-06 (z=0.09)
+     control[Q12 term omitted]=0.00072280603 -> z=73.9 fails as it should
+     control[sign of Q12 flipped]=0.00042332828 -> z=147.9 fails as it should
+PASS (104) rho=+0.9 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0030659452 MC=0.0030657085 +- 6.5e-06 (z=0.04)
+     control[Q12 term omitted]=0.0015569924 -> z=231.2 fails as it should
+     control[sign of Q12 flipped]=4.8039664e-05 -> z=462.5 fails as it should
+
+=== (104) N=6 k=6 sigma=1.0 h=softplus, d=h' (chain through z) ===
+     (eta=0: formula is identically 0; LHS must average to 0)
+PASS (104) rho=+0.5 eta=0.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0 MC=-6.7918808e-06 +- 1.2e-05 (z=0.57)
+PASS (104) rho=+0.5 eta=0.3: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.005401863 MC=0.0053931898 +- 1.3e-05 (z=0.68)
+     control[Q12 term omitted]=0.0040191092 -> z=108.3 fails as it should
+     control[sign of Q12 flipped]=0.0026363554 -> z=217.3 fails as it should
+PASS (104) rho=+0.5 eta=1.0: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.018012558 MC=0.01798405 +- 1.8e-05 (z=1.56)
+     control[Q12 term omitted]=0.013398974 -> z=251.1 fails as it should
+     control[sign of Q12 flipped]=0.00878539 -> z=503.7 fails as it should
+PASS (104) rho=-0.5 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.0095248982 MC=0.009526924 +- 1.3e-05 (z=0.16)
+     control[Q12 term omitted]=0.0077436142 -> z=141.7 fails as it should
+     control[sign of Q12 flipped]=0.0059623301 -> z=283.2 fails as it should
+PASS (104) rho=+0.9 eta=0.6: E[dv y dv' y'] = c^2 eta E[I I' d d'/(A A') (1-w-w'+Q12)]: formula=0.011501792 MC=0.011505869 +- 1.6e-05 (z=0.26)
+     control[Q12 term omitted]=0.0082140725 -> z=210.2 fails as it should
+     control[sign of Q12 flipped]=0.0049263534 -> z=420.1 fails as it should
+
+=== (105) transform with W_ab = exp(-u0 a h(z) - v0 b h(z')): E prod_e W = E exp(-u0 A1 - v0 A1') ===
+PASS (105) at rho=0 equals L(u0,0) L(v0,0) from (97) (N=4,k=2,softplus) (105)=0.030842249 (term1=0.00771056, term2=0.0231317) vs (97) product=0.030842244
+PASS (105) at rho=0 equals L(u0,0) L(v0,0) from (97) (N=5,k=3,sigmoid) (105)=0.045907159 (term1=0.00918143, term2=0.0367257) vs (97) product=0.04590715
+PASS (105) N=4 k=2 sigma=1.0 softplus rho=+0.5: formula=0.035071241 MC=0.035066326 +- 2.1e-05 (z=0.23)
+     control[term 1 only (same-label)]=0.010065534 -> z=1175.8 fails as it should
+     control[term 2 only (different-label)]=0.025005707 -> z=473.2 fails as it should
+     control[term 2 without index shifts k-1-a,k-1-b]=0.04504455 -> z=469.3 fails as it should
+PASS (105) N=4 k=2 sigma=1.0 softplus rho=-0.5: formula=0.027877219 MC=0.027877346 +- 1.2e-05 (z=0.01)
+     control[term 1 only (same-label)]=0.0069886119 -> z=1708.1 fails as it should
+     control[term 2 only (different-label)]=0.020888607 -> z=571.5 fails as it should
+     control[term 2 without index shifts k-1-a,k-1-b]=0.033442075 -> z=455.0 fails as it should
+PASS (105) N=4 k=2 sigma=0.5 sigmoid rho=+0.9: formula=0.14307436 MC=0.14304574 +- 1.9e-05 (z=1.52)
+     control[term 1 only (same-label)]=0.077265773 -> z=3496.7 fails as it should
+     control[term 2 only (different-label)]=0.065808592 -> z=4105.7 fails as it should
+     control[term 2 without index shifts k-1-a,k-1-b]=0.25828964 -> z=6126.0 fails as it should
+PASS (105) N=5 k=3 sigma=1.0 sqrtsp rho=+0.5: formula=0.0072622553 MC=0.0072601369 +- 3e-06 (z=0.72)
+     control[term 1 only (same-label)]=0.0016510983 -> z=1893.8 fails as it should
+     control[term 2 only (different-label)]=0.005611157 -> z=556.8 fails as it should
+     control[term 2 without index shifts k-1-a,k-1-b]=0.0073284529 -> z=23.1 fails as it should
+PASS (105) N=6 k=2 sigma=1.0 softplus rho=+0.5: formula=0.018542506 MC=0.018532317 +- 1.1e-05 (z=0.89)
+     control[term 1 only (same-label)]=0.0039145614 -> z=1274.9 fails as it should
+     control[term 2 only (different-label)]=0.014627945 -> z=340.5 fails as it should
+     control[term 2 without index shifts k-1-a,k-1-b]=0.019848754 -> z=114.8 fails as it should
+
+FAIL count = 0   (controls not discriminating = 0)

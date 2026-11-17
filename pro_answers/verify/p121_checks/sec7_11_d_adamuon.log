@@ -1,0 +1,74 @@
+PASS (66) alpha lam=[1.]  | formula=0.63662 MC=0.634643+-0.00077 z=-2.57
+PASS (66) bounds 2/pi<=alpha<=sqrt(2/pi) lam=[1.]  | 0.63662
+PASS (66) alpha lam=[3.  0.2 1. ]  | formula=0.706812 MC=0.707203+-0.00071 z=+0.55
+PASS CONTROL(fires) (66) alpha=sqrt(2/pi) (Gaussian entry) when lam spiky  | wrong=0.797885 MC=0.707203+-0.00071 z=-128.0
+PASS (66) bounds 2/pi<=alpha<=sqrt(2/pi) lam=[3.  0.2 1. ]  | 0.70681
+PASS (66) alpha lam=[9.   0.01 0.01]  | formula=0.638808 MC=0.637891+-0.00077 z=-1.19
+PASS CONTROL(fires) (66) alpha=sqrt(2/pi) (Gaussian entry) when lam spiky  | wrong=0.797885 MC=0.637891+-0.00077 z=-208.3
+PASS (66) bounds 2/pi<=alpha<=sqrt(2/pi) lam=[9.   0.01 0.01]  | 0.63881
+PASS (67) E[sign sign|X] pair (0, 1) rho=-0.939  | formula=-0.776868 MC=-0.776655+-0.00045 z=+0.48
+PASS CONTROL(fires) (67) linear 2/pi*rho instead of arcsin pair (0, 1)  | wrong=-0.597915 MC=-0.776655+-0.00045 z=-401.3
+PASS (67) E[sign sign|X] pair (2, 3) rho=0.486  | formula=0.32339 MC=0.323341+-0.00067 z=-0.07
+PASS CONTROL(fires) (67) linear 2/pi*rho instead of arcsin pair (2, 3)  | wrong=0.30966 MC=0.323341+-0.00067 z=+20.4
+PASS (67) E[sign sign|X] pair (1, 4) rho=0.281  | formula=0.18124 MC=0.180882+-0.0007 z=-0.51
+  d=2 l=1: formula +0.63661977 quadrature +0.63661977 h=2
+  d=2 l=3: formula -0.21220659 quadrature -0.21220659 h=2
+  d=2 l=5: formula +0.12732395 quadrature +0.12732395 h=2
+  d=2 l=7: formula -0.09094568 quadrature -0.09094568 h=2
+  d=3 l=1: formula +0.50000000 quadrature +0.50000000 h=3
+  d=3 l=3: formula -0.12500000 quadrature -0.12500000 h=7
+  d=3 l=5: formula +0.06250000 quadrature +0.06250000 h=11
+  d=3 l=7: formula -0.03906250 quadrature -0.03906250 h=15
+  d=4 l=1: formula +0.42441318 quadrature +0.42441318 h=4
+  d=4 l=3: formula -0.08488264 quadrature -0.08488264 h=16
+  d=4 l=5: formula +0.03637827 quadrature +0.03637827 h=36
+  d=4 l=7: formula -0.02021015 quadrature -0.02021015 h=64
+  d=5 l=1: formula +0.37500000 quadrature +0.37500000 h=5
+  d=5 l=3: formula -0.06250000 quadrature -0.06250000 h=30
+  d=5 l=5: formula +0.02343750 quadrature +0.02343750 h=91
+  d=5 l=7: formula -0.01171875 quadrature -0.01171875 h=204
+PASS (72) eigenvalues (with signs) match Funk-Hecke quadrature for d=2..5, l=1,3,5,7
+PASS (72) multiplicity h_{d,l}  | d=3: 2l+1, d=4: (l+1)^2
+  d=1: lam=1 trivially
+PASS (72) sum_j h lam^2 = 1 for d=2  | partial sum=0.999999898679, 1-s=1.01e-07 (tail est 5.07e-08)
+PASS (72) sum_j h lam^2 = 1 for d=3  | partial sum=0.999999840845, 1-s=1.59e-07 (tail est 7.94e-08)
+PASS (72) sum_j h lam^2 = 1 for d=4  | partial sum=0.999999797358, 1-s=2.03e-07 (tail est 1.01e-07)
+PASS (72) sum_j h lam^2 = 1 for d=5  | partial sum=0.999999761268, 1-s=2.39e-07 (tail est 1.19e-07)
+  formula d=1: size^2=0.48502  gain/F*=0.44337
+  formula d=2: size^2=599.14180  gain/F*=1.06090
+  formula d=3: size^2=4137.02951  gain/F*=1.12536
+  formula d=4: size^2=10025.78845  gain/F*=1.99884
+  d=1 m=n=256: size^2 MC 0.4850+-0.0000 (formula 0.4850); gain/F* MC 0.43934+-0.00139 (formula 0.44337)
+  d=2 m=n=256: size^2 MC 108.7538+-1.2011 (formula 599.1418); gain/F* MC 1.05269+-0.00406 (formula 1.06090)
+  d=2 m=n=1024: size^2 MC 405.1900+-2.9845 (formula 599.1418); gain/F* MC 1.05775+-0.00242 (formula 1.06090)
+  d=2 m=n=2048: size^2 MC 493.9389+-0.8792 (formula 599.1418); gain/F* MC 1.05608+-0.00325 (formula 1.06090)
+  d=3 m=n=256: size^2 MC 198.7512+-0.3221 (formula 4137.0295); gain/F* MC 1.19456+-0.00568 (formula 1.12536)
+  d=3 m=n=1024: size^2 MC 784.3319+-1.2944 (formula 4137.0295); gain/F* MC 1.14782+-0.00782 (formula 1.12536)
+  d=3 m=n=2048: size^2 MC 1473.7876+-0.7522 (formula 4137.0295); gain/F* MC 1.14466+-0.00459 (formula 1.12536)
+  d=4 m=n=256: size^2 MC 207.6886+-0.1625 (formula 10025.7884); gain/F* MC 1.88283+-0.00872 (formula 1.99884)
+  d=4 m=n=1024: size^2 MC 799.2336+-0.3883 (formula 10025.7884); gain/F* MC 1.96487+-0.00436 (formula 1.99884)
+  d=4 m=n=2048: size^2 MC 1623.8372+-1.0652 (formula 10025.7884); gain/F* MC 1.98882+-0.00608 (formula 1.99884)
+PASS (75) gain/F* d=1: |MC-formula| shrinks with m and rel err at m=256 < 2%  | abs devs [0.00403]; rel -0.0091; z=-2.9
+PASS (73) size^2 d=1 [limit formula; finite-m MC]: dev shrinks with m and rel err at m=256 < 10%  | abs devs [0.]; rel +0.0000
+PASS (75) gain/F* d=2: |MC-formula| shrinks with m and rel err at m=2048 < 2%  | abs devs [0.00821 0.00316 0.00482]; rel -0.0045; z=-1.5
+FAIL (73) size^2 d=2 [limit formula; finite-m MC]: dev shrinks with m and rel err at m=2048 < 10%  | abs devs [490.3879 193.9518 105.2029]; rel -0.1756
+PASS (75) gain/F* d=3: |MC-formula| shrinks with m and rel err at m=2048 < 2%  | abs devs [0.06921 0.02247 0.01931]; rel +0.0172; z=+4.2
+FAIL (73) size^2 d=3 [limit formula; finite-m MC]: dev shrinks with m and rel err at m=2048 < 10%  | abs devs [3938.2783 3352.6976 2663.2419]; rel -0.6438
+PASS (75) gain/F* d=4: |MC-formula| shrinks with m and rel err at m=2048 < 2%  | abs devs [0.116   0.03397 0.01002]; rel -0.0050; z=-1.6
+FAIL (73) size^2 d=4 [limit formula; finite-m MC]: dev shrinks with m and rel err at m=2048 < 10%  | abs devs [9818.0999 9226.5548 8401.9512]; rel -0.8380
+  --- Gaussian-equivalence control
+  d=1 m=256: Gauss-equiv size^2 222.677+-0.253 gain/F* 0.9509+-0.0237  | exact sign: size^2 0.485 gain/F* 0.4393
+PASS CONTROL(fires) Gaussian-equivalence NS5 differs from exact sign MC (d=1, m=256): size z=+878.0, gain z=+21.5
+  d=2 m=256: Gauss-equiv size^2 225.215+-0.172 gain/F* 1.1428+-0.0151  | exact sign: size^2 108.754 gain/F* 1.0527
+PASS CONTROL(fires) Gaussian-equivalence NS5 differs from exact sign MC (d=2, m=256): size z=+96.0, gain z=+5.7
+  d=2 m=1024: Gauss-equiv size^2 868.892+-0.581 gain/F* 1.1020+-0.0126  | exact sign: size^2 405.190 gain/F* 1.0577
+PASS CONTROL(fires) Gaussian-equivalence NS5 differs from exact sign MC (d=2, m=1024): size z=+152.5, gain z=+3.4
+  d=3 m=256: Gauss-equiv size^2 226.555+-0.134 gain/F* 1.8407+-0.0110  | exact sign: size^2 198.751 gain/F* 1.1946
+  d=3 m=1024: Gauss-equiv size^2 867.212+-0.481 gain/F* 1.9231+-0.0119  | exact sign: size^2 784.332 gain/F* 1.1478
+  d=4 m=256: Gauss-equiv size^2 226.126+-0.175 gain/F* 2.1434+-0.0037  | exact sign: size^2 207.689 gain/F* 1.8828
+  d=4 m=1024: Gauss-equiv size^2 864.065+-0.608 gain/F* 2.1186+-0.0079  | exact sign: size^2 799.234 gain/F* 1.9649
+PASS (sign cancel) E gain(r,c) = factor*E gain(flat), factor=0.7300  | formula=0 MC=-0.000601854+-0.0027 z=-0.22
+PASS CONTROL(fires) factor = 1 (profiles ignored)  | wrong=0 MC=-0.284717+-0.0031 z=-93.3
+PASS CONTROL(fires) factor = (1/m sum r^{1/2})(1/n sum c^{1/2}) replaced by sqrt of mean r times mean c... = 1  | wrong=0 MC=-0.284717+-0.0031 z=-93.3
+PASS CONTROL(fires) factor squared  | wrong=0 MC=0.206799+-0.003 z=+68.8
+TOTAL FAIL COUNT = 3

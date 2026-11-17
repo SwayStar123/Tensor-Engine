@@ -1,0 +1,11 @@
+PASS rank-one full support: L=3,5,11,13 give sign G on retained rows  | failures per L (of 300): {1: 300, 3: 0, 5: 0, 11: 0, 13: 0}
+PASS CONTROL(fires) L=1 is NOT sign G  | L=1 fails 300/300
+PASS (58) fixed point of eq. (58) equals Sinkhorn limit, m=8,n=5,K=3  | max|U^2/n - solve58|=7.29e-09, row sums->1.000000..1.000000, col sums 1.60000..1.60000 vs m0/n0=1.60000
+PASS (58) fixed point of eq. (58) equals Sinkhorn limit, m=6,n=10,K=2  | max|U^2/n - solve58|=5.11e-09, row sums->1.000000..1.000000, col sums 0.60000..0.60000 vs m0/n0=0.60000
+PASS (58) fixed point of eq. (58) equals Sinkhorn limit, m=20,n=20,K=4  | max|U^2/n - solve58|=9.31e-09, row sums->1.000000..1.000000, col sums 1.00000..1.00000 vs m0/n0=1.00000
+PASS (58) fixed point of eq. (58) equals Sinkhorn limit, m=12,n=7,K=12  | max|U^2/n - solve58|=1.02e-08, row sums->1.000000..1.000000, col sums 1.71429..1.71429 vs m0/n0=1.71429
+PASS CONTROL(fires) column sums are NOT 1 when m0 != n0  | col-sum mean 1.7143
+PASS (59) per-cycle contraction <= q=(1-delta^2)^2 on 4000 random matrices/pairs  | violations 0; max observed contraction/q = 0.9411
+PASS (59) span(v_l-v*) <= q/(1-q) span(v_l - v_{l-1})  | violations 0/4000
+PASS (59) adversarial search (Nelder-Mead) for counterexample to q  | max contraction/q found = 0.99998
+TOTAL FAIL COUNT = 0

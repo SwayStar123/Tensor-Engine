@@ -1,0 +1,117 @@
+PASS (76) E[g sign q]/E|g| = Corr(g,q), rho=0.6  | formula=0.6 MC=0.600105+-0.00078 z=+0.14
+PASS CONTROL(fires) (76) E[sign g sign q] (arcsine) vs rho  | wrong=0.6 MC=0.410156+-0.00064 z=-294.4
+PASS (77) N(s,f) integral vs MC s=[1.  0.4]  | formula=0.835699 MC=0.836168+-0.00037 z=+1.25
+PASS (77) N(s,f) integral vs MC s=[0.7 0.2 0.5]  | formula=0.788285 MC=0.788456+-0.00028 z=+0.61
+PASS (78) E<G,sign Q> m=5 n=7 d=2  | formula=4.29595 MC=4.29663+-0.00071 z=+0.95
+PASS (78) E|G|_1 m=5 n=7 d=2  | formula=4.71949 MC=4.72017+-0.00062 z=+1.10
+PASS (79) E gain_row(Q) m=5 n=7 d=2  | formula=5.19589 MC=5.19607+-0.00051 z=+0.35
+PASS (79) E gain_col(Q) m=5 n=7 d=2  | formula=5.12322 MC=5.12396+-0.00048 z=+1.56
+  m=5 n=7: a=N/M1=0.9103, MC ratio of expectations=0.9103, Frobenius cosine rho=0.8339
+PASS CONTROL(fires) (78) ratio = Frobenius cosine (m=5,n=7,d=2)  | wrong=0.833853 MC=0.91027+-0.00019 z=+397.6
+PASS (78) E<G,sign Q> m=6 n=6 d=3  | formula=4.10018 MC=4.09956+-0.00038 z=-1.65
+PASS (78) E|G|_1 m=6 n=6 d=3  | formula=4.10887 MC=4.1083+-0.00038 z=-1.53
+PASS (79) E gain_row(Q) m=6 n=6 d=3  | formula=4.93002 MC=4.92965+-0.00028 z=-1.29
+PASS (79) E gain_col(Q) m=6 n=6 d=3  | formula=4.93002 MC=4.92975+-0.00028 z=-0.96
+  m=6 n=6: a=N/M1=0.9979, MC ratio of expectations=0.9979, Frobenius cosine rho=0.9967
+PASS CONTROL(fires) (78) ratio = Frobenius cosine (m=6,n=6,d=3)  | wrong=0.996723 MC=0.997873+-0.00013 z=+8.9
+PASS (78) E<G,sign Q> m=9 n=4 d=2  | formula=3.9375 MC=3.93655+-0.0007 z=-1.35
+PASS (78) E|G|_1 m=9 n=4 d=2  | formula=4.38881 MC=4.38829+-0.00071 z=-0.73
+PASS (79) E gain_row(Q) m=9 n=4 d=2  | formula=4.63876 MC=4.63841+-0.00048 z=-0.72
+PASS (79) E gain_col(Q) m=9 n=4 d=2  | formula=4.8 MC=4.79936+-0.00056 z=-1.14
+  roots t* of p(sqrt(1-t^2))=p(t) in (0.1,0.5): [0.12158177428229229, 0.13387191222209677, 0.20214738932622195, 0.2255674431571933, 0.244137826229198, 0.2730710844485607, 0.4898758195326695]  p at roots: [0.7050912186872793, 0.707176196421164, 0.7240632396720965, 0.7316535889815889, 0.737889101532923, 0.7468285695289316, 0.8312165362898167]
+PASS exists t* in (0.1,0.5) with p(sqrt(1-t^2))=p(t)>0  | 7 root(s)
+PASS rank-2 reduction of executed NS5 matches matrix iteration  | 1.1e-14
+  t*=0.121582: f=[0.70509135 0.70509129], a formula=0.86220, a general N/M1=0.86220, rho=0.78783, M1=0.80979 < Echi2/sqrt2=0.88623
+PASS a_formula == N/M1 (f equal) at t*=0.1216 and a>rho  | 0.86220 vs 0.86220
+    m=n=250: a MC=0.86505+-0.00117 (formula 0.86220), rho MC=0.78783+-0.00000 (formula 0.78783); gap a-rho = 0.07722
+PASS a>rho at m=250 (t*=0.1216)  | gap=0.0772
+    m=n=500: a MC=0.86090+-0.00103 (formula 0.86220), rho MC=0.78783+-0.00000 (formula 0.78783); gap a-rho = 0.07307
+PASS a>rho at m=500 (t*=0.1216)  | gap=0.0731
+    m=n=1000: a MC=0.86478+-0.00104 (formula 0.86220), rho MC=0.78783+-0.00000 (formula 0.78783); gap a-rho = 0.07695
+PASS a>rho at m=1000 (t*=0.1216)  | gap=0.0770
+    m=n=2000: a MC=0.86323+-0.00115 (formula 0.86220), rho MC=0.78783+-0.00000 (formula 0.78783); gap a-rho = 0.07540
+PASS (NS5 counterex) a vs formula t*=0.1216 m=2000  | formula=0.8622 MC=0.863234+-0.0011 z=+0.90
+PASS CONTROL(fires) (NS5 counterex) a vs Frobenius rho t*=0.1216 m=2000  | wrong=0.787832 MC=0.863234+-0.0011 z=+65.7
+PASS a>rho at m=2000 (t*=0.1216)  | gap=0.0754
+  t*=0.133872: f=[0.70717633 0.70717608], a formula=0.86848, a general N/M1=0.86848, rho=0.79540, M1=0.81165 < Echi2/sqrt2=0.88623
+PASS a_formula == N/M1 (f equal) at t*=0.1339 and a>rho  | 0.86848 vs 0.86848
+    m=n=250: a MC=0.86833+-0.00094 (formula 0.86848), rho MC=0.79540+-0.00000 (formula 0.79540); gap a-rho = 0.07292
+PASS a>rho at m=250 (t*=0.1339)  | gap=0.0729
+    m=n=500: a MC=0.86771+-0.00099 (formula 0.86848), rho MC=0.79540+-0.00000 (formula 0.79540); gap a-rho = 0.07231
+PASS a>rho at m=500 (t*=0.1339)  | gap=0.0723
+    m=n=1000: a MC=0.87217+-0.00104 (formula 0.86848), rho MC=0.79540+-0.00000 (formula 0.79540); gap a-rho = 0.07677
+PASS a>rho at m=1000 (t*=0.1339)  | gap=0.0768
+    m=n=2000: a MC=0.86832+-0.00120 (formula 0.86848), rho MC=0.79540+-0.00000 (formula 0.79540); gap a-rho = 0.07291
+PASS (NS5 counterex) a vs formula t*=0.1339 m=2000  | formula=0.868483 MC=0.868317+-0.0012 z=-0.14
+PASS CONTROL(fires) (NS5 counterex) a vs Frobenius rho t*=0.1339 m=2000  | wrong=0.795404 MC=0.868317+-0.0012 z=+61.0
+PASS a>rho at m=2000 (t*=0.1339)  | gap=0.0729
+  t*=0.202147: f=[0.72406339 0.72406343], a formula=0.89969, a general N/M1=0.89969, rho=0.83545, M1=0.82294 < Echi2/sqrt2=0.88623
+PASS a_formula == N/M1 (f equal) at t*=0.2021 and a>rho  | 0.89969 vs 0.89969
+    m=n=250: a MC=0.90091+-0.00077 (formula 0.89969), rho MC=0.83545+-0.00000 (formula 0.83545); gap a-rho = 0.06546
+PASS a>rho at m=250 (t*=0.2021)  | gap=0.0655
+    m=n=500: a MC=0.89966+-0.00073 (formula 0.89969), rho MC=0.83545+-0.00000 (formula 0.83545); gap a-rho = 0.06421
+PASS a>rho at m=500 (t*=0.2021)  | gap=0.0642
+    m=n=1000: a MC=0.89992+-0.00077 (formula 0.89969), rho MC=0.83545+-0.00000 (formula 0.83545); gap a-rho = 0.06447
+PASS a>rho at m=1000 (t*=0.2021)  | gap=0.0645
+    m=n=2000: a MC=0.89883+-0.00132 (formula 0.89969), rho MC=0.83545+-0.00000 (formula 0.83545); gap a-rho = 0.06338
+PASS (NS5 counterex) a vs formula t*=0.2021 m=2000  | formula=0.899693 MC=0.898831+-0.0013 z=-0.65
+PASS CONTROL(fires) (NS5 counterex) a vs Frobenius rho t*=0.2021 m=2000  | wrong=0.835448 MC=0.898831+-0.0013 z=+47.9
+PASS a>rho at m=2000 (t*=0.2021)  | gap=0.0634
+  t*=0.225567: f=[0.73165373 0.7316535 ], a formula=0.90910, a general N/M1=0.90910, rho=0.84838, M1=0.82703 < Echi2/sqrt2=0.88623
+PASS a_formula == N/M1 (f equal) at t*=0.2256 and a>rho  | 0.90910 vs 0.90910
+    m=n=250: a MC=0.90949+-0.00077 (formula 0.90910), rho MC=0.84838+-0.00000 (formula 0.84838); gap a-rho = 0.06111
+PASS a>rho at m=250 (t*=0.2256)  | gap=0.0611
+    m=n=500: a MC=0.90867+-0.00068 (formula 0.90910), rho MC=0.84838+-0.00000 (formula 0.84838); gap a-rho = 0.06029
+PASS a>rho at m=500 (t*=0.2256)  | gap=0.0603
+    m=n=1000: a MC=0.91045+-0.00074 (formula 0.90910), rho MC=0.84838+-0.00000 (formula 0.84838); gap a-rho = 0.06207
+PASS a>rho at m=1000 (t*=0.2256)  | gap=0.0621
+    m=n=2000: a MC=0.90943+-0.00082 (formula 0.90910), rho MC=0.84838+-0.00000 (formula 0.84838); gap a-rho = 0.06105
+PASS (NS5 counterex) a vs formula t*=0.2256 m=2000  | formula=0.909104 MC=0.909435+-0.00082 z=+0.40
+PASS CONTROL(fires) (NS5 counterex) a vs Frobenius rho t*=0.2256 m=2000  | wrong=0.848383 MC=0.909435+-0.00082 z=+74.2
+PASS a>rho at m=2000 (t*=0.2256)  | gap=0.0611
+  t*=0.244138: f=[0.73788923 0.73788918], a formula=0.91614, a general N/M1=0.91614, rho=0.85834, M1=0.83031 < Echi2/sqrt2=0.88623
+PASS a_formula == N/M1 (f equal) at t*=0.2441 and a>rho  | 0.91614 vs 0.91614
+    m=n=250: a MC=0.91548+-0.00073 (formula 0.91614), rho MC=0.85834+-0.00000 (formula 0.85834); gap a-rho = 0.05714
+PASS a>rho at m=250 (t*=0.2441)  | gap=0.0571
+    m=n=500: a MC=0.91568+-0.00065 (formula 0.91614), rho MC=0.85834+-0.00000 (formula 0.85834); gap a-rho = 0.05734
+PASS a>rho at m=500 (t*=0.2441)  | gap=0.0573
+    m=n=1000: a MC=0.91608+-0.00045 (formula 0.91614), rho MC=0.85834+-0.00000 (formula 0.85834); gap a-rho = 0.05774
+PASS a>rho at m=1000 (t*=0.2441)  | gap=0.0577
+    m=n=2000: a MC=0.91596+-0.00041 (formula 0.91614), rho MC=0.85834+-0.00000 (formula 0.85834); gap a-rho = 0.05762
+PASS (NS5 counterex) a vs formula t*=0.2441 m=2000  | formula=0.916144 MC=0.91596+-0.00041 z=-0.45
+PASS CONTROL(fires) (NS5 counterex) a vs Frobenius rho t*=0.2441 m=2000  | wrong=0.858342 MC=0.91596+-0.00041 z=+140.6
+PASS a>rho at m=2000 (t*=0.2441)  | gap=0.0576
+  t*=0.273071: f=[0.74682866 0.74682827], a formula=0.92641, a general N/M1=0.92641, rho=0.87332, M1=0.83544 < Echi2/sqrt2=0.88623
+PASS a_formula == N/M1 (f equal) at t*=0.2731 and a>rho  | 0.92641 vs 0.92641
+    m=n=250: a MC=0.92711+-0.00062 (formula 0.92641), rho MC=0.87332+-0.00000 (formula 0.87332); gap a-rho = 0.05378
+PASS a>rho at m=250 (t*=0.2731)  | gap=0.0538
+    m=n=500: a MC=0.92635+-0.00053 (formula 0.92641), rho MC=0.87332+-0.00000 (formula 0.87332); gap a-rho = 0.05303
+PASS a>rho at m=500 (t*=0.2731)  | gap=0.0530
+    m=n=1000: a MC=0.92753+-0.00058 (formula 0.92641), rho MC=0.87332+-0.00000 (formula 0.87332); gap a-rho = 0.05420
+PASS a>rho at m=1000 (t*=0.2731)  | gap=0.0542
+    m=n=2000: a MC=0.92602+-0.00105 (formula 0.92641), rho MC=0.87332+-0.00000 (formula 0.87332); gap a-rho = 0.05270
+PASS (NS5 counterex) a vs formula t*=0.2731 m=2000  | formula=0.926412 MC=0.92602+-0.001 z=-0.37
+PASS CONTROL(fires) (NS5 counterex) a vs Frobenius rho t*=0.2731 m=2000  | wrong=0.873323 MC=0.92602+-0.001 z=+50.3
+PASS a>rho at m=2000 (t*=0.2731)  | gap=0.0527
+  t*=0.489876: f=[0.83121737 0.8312169 ], a formula=0.98062, a general N/M1=0.98062, rho=0.96284, M1=0.87016 < Echi2/sqrt2=0.88623
+PASS a_formula == N/M1 (f equal) at t*=0.4899 and a>rho  | 0.98062 vs 0.98062
+    m=n=250: a MC=0.98067+-0.00016 (formula 0.98062), rho MC=0.96284+-0.00000 (formula 0.96284); gap a-rho = 0.01783
+PASS a>rho at m=250 (t*=0.4899)  | gap=0.0178
+    m=n=500: a MC=0.98056+-0.00017 (formula 0.98062), rho MC=0.96284+-0.00000 (formula 0.96284); gap a-rho = 0.01772
+PASS a>rho at m=500 (t*=0.4899)  | gap=0.0177
+    m=n=1000: a MC=0.98049+-0.00023 (formula 0.98062), rho MC=0.96284+-0.00000 (formula 0.96284); gap a-rho = 0.01764
+PASS a>rho at m=1000 (t*=0.4899)  | gap=0.0176
+    m=n=2000: a MC=0.98070+-0.00018 (formula 0.98062), rho MC=0.96284+-0.00000 (formula 0.96284); gap a-rho = 0.01786
+PASS (NS5 counterex) a vs formula t*=0.4899 m=2000  | formula=0.980618 MC=0.980704+-0.00018 z=+0.48
+PASS CONTROL(fires) (NS5 counterex) a vs Frobenius rho t*=0.4899 m=2000  | wrong=0.962845 MC=0.980704+-0.00018 z=+99.2
+PASS a>rho at m=2000 (t*=0.4899)  | gap=0.0179
+PASS NS5(G) entries/rows nonzero a.s. m=64,n=64,K=64  | exact zeros=0; min|Q_ij|/mean|Q|=2.56e-06; min row norm ratio=0.845
+PASS NS5(G) entries/rows nonzero a.s. m=64,n=64,K=3  | exact zeros=0; min|Q_ij|/mean|Q|=1.11e-06; min row norm ratio=0.039
+PASS NS5(G) entries/rows nonzero a.s. m=40,n=90,K=5  | exact zeros=0; min|Q_ij|/mean|Q|=2.42e-06; min row norm ratio=0.121
+PASS NS5(G) entries/rows nonzero a.s. m=90,n=40,K=2  | exact zeros=0; min|Q_ij|/mean|Q|=6.48e-06; min row norm ratio=0.008
+  info NS5(sign G) m=64 n=64 d=1: fraction of entries <1e-9*max: 0.0000
+  info NS5(sign G) m=64 n=64 d=2: fraction of entries <1e-9*max: 0.0000
+  info NS5(sign G) m=64 n=64 d=3: fraction of entries <1e-9*max: 0.0000
+  info NS5(sign G) m=6 n=6 d=2: fraction of entries <1e-9*max: 0.0000
+  info NS5(sign G) m=5 n=5 d=1: fraction of entries <1e-9*max: 0.0000
+TOTAL FAIL COUNT = 0

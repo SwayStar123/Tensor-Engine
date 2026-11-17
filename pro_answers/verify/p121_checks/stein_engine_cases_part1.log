@@ -1,0 +1,27 @@
+{'rows': 16, 'cols': 16, 'uses': 16, 'batch': 2, 'rho': 0.5, 'across': 0.3} m,n,K=16,16,16: engine=1.6589 MC mean-only=1.6871 RoE=2.5764±0.0036 fresh-input RoE=7.8611 median R=2.4207 E[min(R,1e4)]=2.4812 P(T<=0)=0  engine/RoE-1=-35.6% DE err=-1.7% fluct=-34.5%
+PASS Jensen: MC mean-only <= RoE at 16,16,16 
+{'rows': 8, 'cols': 8, 'uses': 8, 'batch': 2, 'rho': 0.5, 'across': 0.3} m,n,K=8,8,8: engine=1.3867 MC mean-only=1.3741 RoE=2.8764±0.0243 fresh-input RoE=10.7675 median R=2.2532 E[min(R,1e4)]=2.4208 P(T<=0)=0  engine/RoE-1=-51.8% DE err=+0.9% fluct=-52.2%
+PASS Jensen: MC mean-only <= RoE at 8,8,8 
+{'rows': 6, 'cols': 6, 'uses': 6, 'batch': 2, 'rho': 0.9, 'across': 0.5} m,n,K=6,6,6: engine=2.2284 MC mean-only=2.0468 RoE=3.9536±0.0946 fresh-input RoE=15.6770 median R=2.6707 E[min(R,1e4)]=3.9205 P(T<=0)=0.0004  engine/RoE-1=-43.6% DE err=+8.9% fluct=-48.2%
+PASS Jensen: MC mean-only <= RoE at 6,6,6 
+{'rows': 16, 'cols': 8, 'uses': 32, 'batch': 4, 'rho': 0.5, 'across': 0.3} m,n,K=16,8,32: engine=2.5068 MC mean-only=2.5937 RoE=6.2401±0.0078 fresh-input RoE=11.1234 median R=5.8312 E[min(R,1e4)]=5.9938 P(T<=0)=0  engine/RoE-1=-59.8% DE err=-3.4% fluct=-58.4%
+PASS Jensen: MC mean-only <= RoE at 16,8,32 
+{'rows': 64, 'cols': 16, 'uses': 256, 'batch': 16, 'rho': 0.8, 'across': 0.5} m,n,K=64,16,256: engine=19.2623 MC mean-only=20.5350 RoE=31.8166±0.0379 fresh-input RoE=95.2981 median R=30.7736 E[min(R,1e4)]=31.2239 P(T<=0)=0  engine/RoE-1=-39.5% DE err=-6.2% fluct=-35.5%
+PASS Jensen: MC mean-only <= RoE at 64,16,256 
+Traceback (most recent call last):
+  File "/home/user/wtv/pro_answers/verify/p121_checks/stein_engine_cases.py", line 46, in <module>
+    engine = muon_spectrum_response(law).shared
+             ~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "/home/user/wt297/tensor_engine/step_constants.py", line 758, in muon_spectrum_response
+    spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
+                     ~~~~~~~~~~~~~~~~~^^^^^
+  File "/home/user/wt297/tensor_engine/step_constants.py", line 717, in gradient_spectrum
+    spectrum = singular_law(separable(law)[0])
+  File "/home/user/wt297/tensor_engine/equivalents.py", line 212, in singular_law
+    return _singular_law(law.rows.key(), law.cols.key(), None if law.uses is None else law.uses.key())
+  File "/home/user/wt297/tensor_engine/equivalents.py", line 253, in _singular_law
+    raise DerivationError(f"singular-value equivalent: {excess:.3g} of E ||G||_F^2 lies above the normalised "
+                          "singular value 1, beyond its stated finite-size error")
+tensor_engine.errors.DerivationError: singular-value equivalent: 0.0947 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+
+[exited with code 0]

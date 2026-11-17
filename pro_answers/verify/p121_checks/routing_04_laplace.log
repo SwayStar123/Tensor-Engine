@@ -1,0 +1,118 @@
+
+=== N=8 k=2 sigma=1.0 h=softplus ===
+PASS (97) L(u=1.0,v=0.5): formula=0.018589026 MC=0.018596227 +- 1.5e-05 (z=0.50)
+     control[C(N,k) instead of C_{N,k}]=0.0092945129 -> z=640.8 fails as it should
+PASS (97) L(u=0.3,v=2.0): formula=0.0045686 MC=0.004572564 +- 8.3e-06 (z=0.48)
+     control[C(N,k) instead of C_{N,k}]=0.0022843 -> z=277.0 fails as it should
+PASS (99) E Q = int u (-dL/dv)(u,0) du: formula=0.5172706 MC=0.51726758 +- 1.3e-05 (z=0.24)
+     control[integrate u^0 (E A2/A1)]=1.5025814 -> z=78144.2 fails as it should
+     control[u^{q-1} w/ 1/Gamma dropped x2]=1.0345412 -> z=41024.4 fails as it should
+PASS (99) E Q^2 = (1/6) int u^3 d2L/dv2 du: formula=0.2682048 MC=0.26820169 +- 1.4e-05 (z=0.22)
+     control[1/2 instead of 1/6]=0.80461441 -> z=38589.1 fails as it should
+     control[u^2 weight (1/2 int u^2..)]=0.78071306 -> z=36869.7 fails as it should
+PASS (98) E A4/A1^4 (=(89) r=4 times N): formula=0.151373 MC=0.15136842 +- 2e-05 (z=0.23)
+     control[E Q^2 instead]=0.2682048 -> z=5975.0 fails as it should
+PASS E sqrt(Q) via 2-D Laplace integral of (97): formula=0.71901342 MC=0.7190116 +- 8.5e-06 (z=0.21)
+     control[E Q (sqrt omitted)]=0.5172706 -> z=23697.3 fails as it should
+PASS (97) nested scipy.quad vs grid engine agree quad=0.01858902576 grid=0.01858902576
+
+=== N=16 k=4 sigma=0.5 h=sigmoid ===
+PASS (97) L(u=1.0,v=0.5): formula=0.034280398 MC=0.034282184 +- 4.5e-06 (z=0.40)
+     control[C(N,k) instead of C_{N,k}]=0.0085700994 -> z=5717.7 fails as it should
+PASS (97) L(u=0.3,v=2.0): formula=0.018155692 MC=0.018157096 +- 4.2e-06 (z=0.33)
+     control[C(N,k) instead of C_{N,k}]=0.0045389229 -> z=3227.7 fails as it should
+PASS (99) E Q = int u (-dL/dv)(u,0) du: formula=0.25139995 MC=0.25139994 +- 6.5e-07 (z=0.01)
+     control[integrate u^0 (E A2/A1)]=0.64659655 -> z=604109.7 fails as it should
+     control[u^{q-1} w/ 1/Gamma dropped x2]=0.5027999 -> z=384297.7 fails as it should
+PASS (99) E Q^2 = (1/6) int u^3 d2L/dv2 du: formula=0.063203644 MC=0.063203642 +- 3.3e-07 (z=0.01)
+     control[1/2 instead of 1/6]=0.18961093 -> z=382316.5 fails as it should
+     control[u^2 weight (1/2 int u^2..)]=0.16256009 -> z=300501.7 fails as it should
+PASS (98) E A4/A1^4 (=(89) r=4 times N): formula=0.016165975 MC=0.01616597 +- 2.6e-07 (z=0.02)
+     control[E Q^2 instead]=0.063203644 -> z=179770.9 fails as it should
+PASS E sqrt(Q) via 2-D Laplace integral of (97): formula=0.50139619 MC=0.5013963 +- 1e-06 (z=0.11)
+     control[E Q (sqrt omitted)]=0.25139995 -> z=249300.2 fails as it should
+
+=== N=4 k=1 sigma=2.0 h=sqrtsp ===
+     (k=1: C(N,k)=C_{N,k}=N, control not applicable)
+PASS (97) L(u=1.0,v=0.5): formula=0.11379588 MC=0.1137896 +- 5.2e-05 (z=0.12)
+     (k=1: C(N,k)=C_{N,k}=N, control not applicable)
+PASS (97) L(u=0.3,v=2.0): formula=0.045063552 MC=0.045071595 +- 4.4e-05 (z=0.18)
+PASS (99) E Q = int u (-dL/dv)(u,0) du: formula=1 MC=1 +- 2e-06 (z=0.00)
+     control[integrate u^0 (E A2/A1)]=1.456078 -> z=228039.0 fails as it should
+     control[u^{q-1} w/ 1/Gamma dropped x2]=2 -> z=500000.0 fails as it should
+PASS (99) E Q^2 = (1/6) int u^3 d2L/dv2 du: formula=1 MC=1 +- 2e-06 (z=0.00)
+     control[1/2 instead of 1/6]=3 -> z=1000000.0 fails as it should
+     control[u^2 weight (1/2 int u^2..)]=1.4560799 -> z=228039.9 fails as it should
+PASS (98) E A4/A1^4 (=(89) r=4 times N): formula=1 MC=1 +- 2e-06 (z=0.00)
+     control[E Q^2 instead]=1 -> z=0.0 WEAK: does not discriminate
+PASS E sqrt(Q) via 2-D Laplace integral of (97): formula=0.99999973 MC=1 +- 2e-06 (z=0.14)
+     control[E Q (sqrt omitted)]=1 -> z=0.0 WEAK: does not discriminate
+
+=== N=6 k=6 sigma=1.0 h=softplus ===
+PASS (97) L(u=1.0,v=0.5): formula=0.00441 MC=0.0044117543 +- 5.4e-06 (z=0.32)
+     control[C(N,k) instead of C_{N,k}]=0.00073499999 -> z=675.0 fails as it should
+PASS (97) L(u=0.3,v=2.0): formula=0.0023577164 MC=0.0023565674 +- 5.7e-06 (z=0.20)
+     control[C(N,k) instead of C_{N,k}]=0.00039295274 -> z=347.3 fails as it should
+PASS (99) E Q = int u (-dL/dv)(u,0) du: formula=0.22196613 MC=0.22196182 +- 1.7e-05 (z=0.25)
+     control[integrate u^0 (E A2/A1)]=1.0713349 -> z=49778.5 fails as it should
+     control[u^{q-1} w/ 1/Gamma dropped x2]=0.44393227 -> z=13008.8 fails as it should
+PASS (99) E Q^2 = (1/6) int u^3 d2L/dv2 du: formula=0.050432645 MC=0.050431643 +- 8.5e-06 (z=0.12)
+     control[1/2 instead of 1/6]=0.15129794 -> z=11821.1 fails as it should
+     control[u^2 weight (1/2 int u^2..)]=0.24279514 -> z=22544.1 fails as it should
+PASS (98) E A4/A1^4 (=(89) r=4 times N): formula=0.018618056 MC=0.018618036 +- 7.1e-06 (z=0.00)
+     control[E Q^2 instead]=0.050432645 -> z=4455.2 fails as it should
+PASS E sqrt(Q) via 2-D Laplace integral of (97): formula=0.46985233 MC=0.46984706 +- 1.7e-05 (z=0.30)
+     control[E Q (sqrt omitted)]=0.22196613 -> z=14278.4 fails as it should
+PASS (97) nested scipy.quad vs grid engine agree quad=0.004409999965 grid=0.004409999965
+
+=== N=8 k=2 sigma=0.5 h=sqrtsp ===
+PASS (97) L(u=1.0,v=0.5): formula=0.049856276 MC=0.049862475 +- 7.7e-06 (z=0.80)
+     control[C(N,k) instead of C_{N,k}]=0.024928138 -> z=3231.9 fails as it should
+PASS (97) L(u=0.3,v=2.0): formula=0.01108975 MC=0.011093388 +- 3.7e-06 (z=0.98)
+     control[C(N,k) instead of C_{N,k}]=0.0055448749 -> z=1496.3 fails as it should
+PASS (99) E Q = int u (-dL/dv)(u,0) du: formula=0.50164171 MC=0.50164176 +- 1.3e-06 (z=0.04)
+     control[integrate u^0 (E A2/A1)]=1.0127765 -> z=390481.5 fails as it should
+     control[u^{q-1} w/ 1/Gamma dropped x2]=1.0032834 -> z=383229.3 fails as it should
+PASS (99) E Q^2 = (1/6) int u^3 d2L/dv2 du: formula=0.25165124 MC=0.25165131 +- 1.3e-06 (z=0.05)
+     control[1/2 instead of 1/6]=0.75495373 -> z=379983.8 fails as it should
+     control[u^2 weight (1/2 int u^2..)]=0.50810519 -> z=193617.8 fails as it should
+PASS (98) E A4/A1^4 (=(89) r=4 times N): formula=0.12746733 MC=0.12746741 +- 2e-06 (z=0.04)
+     control[E Q^2 instead]=0.25165124 -> z=62997.7 fails as it should
+PASS E sqrt(Q) via 2-D Laplace integral of (97): formula=0.70826412 MC=0.70826434 +- 1.4e-06 (z=0.15)
+     control[E Q (sqrt omitted)]=0.50164171 -> z=145865.5 fails as it should
+
+=== N=16 k=4 sigma=1.0 h=sigmoid ===
+PASS (97) L(u=1.0,v=0.5): formula=0.016879293 MC=0.016875047 +- 3.9e-06 (z=1.08)
+     control[C(N,k) instead of C_{N,k}]=0.0042198233 -> z=3211.5 fails as it should
+PASS (97) L(u=0.3,v=2.0): formula=0.0054832677 MC=0.0054803095 +- 2.7e-06 (z=1.10)
+     control[C(N,k) instead of C_{N,k}]=0.0013708169 -> z=1532.2 fails as it should
+PASS (99) E Q = int u (-dL/dv)(u,0) du: formula=0.25230521 MC=0.25230497 +- 1.1e-06 (z=0.22)
+     control[integrate u^0 (E A2/A1)]=0.76119864 -> z=455979.8 fails as it should
+     control[u^{q-1} w/ 1/Gamma dropped x2]=0.50461042 -> z=226071.2 fails as it should
+PASS (99) E Q^2 = (1/6) int u^3 d2L/dv2 du: formula=0.063662901 MC=0.063662779 +- 5.7e-07 (z=0.21)
+     control[1/2 instead of 1/6]=0.1909887 -> z=223768.5 fails as it should
+     control[u^2 weight (1/2 int u^2..)]=0.19202406 -> z=225588.0 fails as it should
+PASS (98) E A4/A1^4 (=(89) r=4 times N): formula=0.016512628 MC=0.01651256 +- 4.5e-07 (z=0.15)
+     control[E Q^2 instead]=0.063662901 -> z=105862.3 fails as it should
+PASS E sqrt(Q) via 2-D Laplace integral of (97): formula=0.50229492 MC=0.50229481 +- 1.1e-06 (z=0.09)
+     control[E Q (sqrt omitted)]=0.25230521 -> z=226163.1 fails as it should
+
+=== N=6 k=3 sigma=2.0 h=softplus ===
+PASS (97) L(u=1.0,v=0.5): formula=0.0094697373 MC=0.0094778023 +- 1.9e-05 (z=0.43)
+     control[C(N,k) instead of C_{N,k}]=0.0031565791 -> z=336.3 fails as it should
+PASS (97) L(u=0.3,v=2.0): formula=0.0061416415 MC=0.0061466697 +- 1.9e-05 (z=0.26)
+     control[C(N,k) instead of C_{N,k}]=0.0020472138 -> z=211.2 fails as it should
+PASS (99) E Q = int u (-dL/dv)(u,0) du: formula=0.40613527 MC=0.40611236 +- 3.7e-05 (z=0.62)
+     control[integrate u^0 (E A2/A1)]=2.139623 -> z=46831.1 fails as it should
+     control[u^{q-1} w/ 1/Gamma dropped x2]=0.81227054 -> z=10972.4 fails as it should
+PASS (99) E Q^2 = (1/6) int u^3 d2L/dv2 du: formula=0.17043272 MC=0.17040806 +- 3.6e-05 (z=0.69)
+     control[1/2 instead of 1/6]=0.51129817 -> z=9550.0 fails as it should
+     control[u^2 weight (1/2 int u^2..)]=0.888163 -> z=20107.8 fails as it should
+PASS (98) E A4/A1^4 (=(89) r=4 times N): formula=0.099864468 MC=0.0998418 +- 4e-05 (z=0.56)
+     control[E Q^2 instead]=0.17043272 -> z=1743.3 fails as it should
+PASS E sqrt(Q) via 2-D Laplace integral of (97): formula=0.63495896 MC=0.63494325 +- 2.7e-05 (z=0.58)
+     control[E Q (sqrt omitted)]=0.40613527 -> z=8412.0 fails as it should
+PASS (97) identity h, N=6 k=2, L(0.3,0.5): formula=0.28981673 MC=0.29004777 +- 0.00014 (z=1.69)
+     control[C(N,k)]=0.14490836 -> z=1063.8 fails as it should
+
+FAIL count = 0   (controls not discriminating = 2)

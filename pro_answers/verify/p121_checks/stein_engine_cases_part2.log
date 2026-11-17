@@ -1,0 +1,14 @@
+{'rows': 32, 'cols': 32, 'uses': 32, 'batch': 4, 'rho': 0.9, 'across': 0.9, 'signals': 0.5}: PR #297 refuses: singular-value equivalent: 0.0947 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+{'rows': 24, 'cols': 24, 'uses': 8, 'batch': 2, 'rho': 0.95, 'across': 0.9} m,n,K=24,24,8: engine=3.1905 MC mean-only=2.9325 RoE=3.1335±0.0086 fresh-input RoE=8.2021 median R=2.9792 E[min(R,1e4)]=3.0074 P(T<=0)=0  engine/RoE-1=+1.8% DE err=+8.8% fluct=-6.4%
+PASS Jensen: MC mean-only <= RoE at 24,24,8 
+{'rows': 64, 'cols': 64, 'uses': 16, 'batch': 2, 'rho': 0.5, 'across': 0.3} m,n,K=64,64,16: engine=1.5361 MC mean-only=1.5547 RoE=1.7241±0.0027 fresh-input RoE=3.8797 median R=1.7084 E[min(R,1e4)]=1.7082 P(T<=0)=0  engine/RoE-1=-10.9% DE err=-1.2% fluct=-9.8%
+PASS Jensen: MC mean-only <= RoE at 64,64,16 
+{'rows': 48, 'cols': 48, 'uses': 48, 'batch': 6, 'rho': 0.5, 'across': 0.3} m,n,K=48,48,48: engine=1.6819 MC mean-only=1.6451 RoE=2.4470±0.0044 fresh-input RoE=9.1993 median R=2.3728 E[min(R,1e4)]=2.4273 P(T<=0)=0  engine/RoE-1=-31.3% DE err=+2.2% fluct=-32.8%
+PASS Jensen: MC mean-only <= RoE at 48,48,48 
+{'rows': 128, 'cols': 128, 'uses': 32, 'batch': 4, 'rho': 0.5, 'across': 0.3} m,n,K=128,128,32: engine=1.3921 MC mean-only=1.3813 RoE=1.5579±0.0023 fresh-input RoE=5.3025 median R=1.5122 E[min(R,1e4)]=1.5517 P(T<=0)=0  engine/RoE-1=-10.6% DE err=+0.8% fluct=-11.3%
+PASS Jensen: MC mean-only <= RoE at 128,128,32 
+{'rows': 64, 'cols': 64, 'uses': 64, 'batch': 8, 'rho': 0.5, 'across': 0.3} m,n,K=64,64,64: engine=1.6430 MC mean-only=1.6063 RoE=2.3972±0.0039 fresh-input RoE=10.5192 median R=2.3242 E[min(R,1e4)]=2.3838 P(T<=0)=0  engine/RoE-1=-31.5% DE err=+2.3% fluct=-33.0%
+PASS Jensen: MC mean-only <= RoE at 64,64,64 
+{'rows': 64, 'cols': 64, 'uses': 256, 'batch': 8, 'rho': 0.5, 'across': 0.3} m,n,K=64,64,256: engine=3.8147 MC mean-only=3.6520 RoE=8.2008±0.0127 fresh-input RoE=36.2738 median R=7.9651 E[min(R,1e4)]=8.1489 P(T<=0)=0  engine/RoE-1=-53.5% DE err=+4.5% fluct=-55.5%
+PASS Jensen: MC mean-only <= RoE at 64,64,256 
+FAILS: 0
