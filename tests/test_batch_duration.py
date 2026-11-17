@@ -670,10 +670,10 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved():
     STRONG_FORCE, mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=100), True)], ids=["fixed force", "iso-horizon"])
 def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determined):
     """With the mean dominant, fixed-memory Adam is read at its filtered mean (`FIXED_MEAN_DOMINATED_RESPONSE`), and
-    Muon's spectral readout, quintic or polar, at it in its own geometry (`SPECTRAL_MEAN_DOMINATED_RESPONSE`, its
-    dominance unverified): m = r and Gamma = 2 (sigma_step - A + r), so each derives slow memory's drift-only lr on the
-    iso-horizon family and is refused off it, as slow memory is; no susceptibility certificate is read. A readout
-    coupling entries with no singular-value map (unit-norm rows) or declared not monotone is refused."""
+    Muon's spectral readout, quintic or polar, at it in its own geometry (`SPECTRAL_MEAN_DOMINATED_RESPONSE`, unchecked
+    until `validate.spectral_mean_dominance`): m = r and Gamma = 2 (sigma_step - A + r), so each derives slow memory's
+    drift-only lr on the iso-horizon family and is refused off it, as slow memory is; no susceptibility certificate is
+    read. A readout coupling entries with no singular-value map (unit-norm rows) or declared not monotone is refused."""
     slow = schedule(Elementwise(), scale)
     for transform, premise in ((FIXED_ADAM, FIXED_MEAN_DOMINATED_RESPONSE),
                                (Orthogonal(), SPECTRAL_MEAN_DOMINATED_RESPONSE),

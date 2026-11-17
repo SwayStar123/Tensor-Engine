@@ -172,6 +172,7 @@ CHECKS = {"norm_eps_dominance": ("norm eps dominance",), "dense_gradient_support
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
           "mean_susceptibility": ("positive Newton-Schulz susceptibility", "positive normalised-step susceptibility"),
           "mean_dominance": ("fixed-memory mean-dominated response",),
+          "spectral_mean_dominance": ("fixed-memory spectral mean-dominated response",),
           "response_nonlinearity": ("initial-SNR nonlinearity", "self-induced filtered SNR")}
 
 _SUPPLIED = object()    # `Irreducible`'s builder's token (`supplied`): no other code builds one

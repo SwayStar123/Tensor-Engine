@@ -369,7 +369,8 @@ ASSUMPTION_DISPOSITIONS = {
     "fixed-memory spectral mean-dominated response": ("conditional transfer regime — the delta method at a dominant "
                                                       "filtered mean in the readout's spectral geometry (above the "
                                                       "spiked threshold), an exponent reading over the stated range; "
-                                                      "not proved, not checked"),
+                                                      "not proved; checked by "
+                                                      "`validate.spectral_mean_dominance`"),
     "normalised mean-dominated response": ("derived on paper, not formalised — a fixed-radius rescale of a readout "
                                            "linearised at its mean keeps its exponents (smooth at a nonzero mean, its "
                                            "norm's fluctuation bounded by the triangle inequality)"),

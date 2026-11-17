@@ -41,7 +41,7 @@ from . import roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
                           UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
-from .calculus import ManifoldStep, Optimizer
+from .calculus import ManifoldStep, MemoryClass, Optimizer
 from .cubic_response import cubic_response, purity
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
@@ -49,7 +49,10 @@ from .init_law import InitLaw
 from .linear_filter import Filter
 from .linear_lag import SLOPE_TOLERANCE
 from .lipschitz import layout_of
+from .newton_schulz import Orthogonaliser
 from .onset import gradient_tracked, onset
+from .orthogonalised_mean import Regime, bbp_threshold, expected_step, filtered_state
+from .orthogonalised_mean import Spectrum as FilteredSpectrum
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -2957,6 +2960,249 @@ def mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
 
 
 mean_dominance.checks = CHECKS[mean_dominance.__name__]
+
+
+REGIME_TOLERANCE = 0.1      # `_spectral_band`: phi_k within this share of Phi(M)_k is the delta method's regime
+FORCE_SHARE = 0.9           # `spectral_mean_dominance`: the force-weighted share of M's directions that must be in it
+FAMILY_POWER = 0.5          # `sde.ISO_HORIZON`: along the family the per-step ratio A / sigma_step moves as (B/D)^1/2
+FAMILY_LIMIT = 1e4          # `_family`: the crossover is searched within B/D times [1 / this, this] of the base
+FAMILY_STEPS = 6            # `_family`: bisection steps in log(B/D)
+SHIFT_STEP = 0.05           # `_family`: Delta's central difference in log(B/D)
+IID_EQUIVALENT = (
+    "the filtered noise read as iid Gaussian at the fitted law's mean per-entry variance tr Sigma / (n m) (its "
+    "per-entry floor plus its spikes' mean square; `orthogonalised_mean` covers iid noise only): the quintic's "
+    "normaliser ||X||_F concentrates at the same value, but spikes above the floor and an uneven floor move the bulk's "
+    "edge, which this reading does not carry; not whitened, since neither readout commutes with a non-orthogonal map")
+BAND_READING = (
+    "M's singular values within dc_gain ||G-bar - G||_op of the estimate's (Weyl), bounded at Gaussian batches by "
+    "sqrt(||Sigma||_op / K) (sqrt n + sqrt m + t) (Sudakov-Fernique, then Gaussian concentration), ||Sigma||_op read "
+    "as the fitted law's top spike plus its largest floor entry over a chi^2 lower point; each direction's regime "
+    "taken as set by its own singular value and constant between the band's two ends where they agree (in a regime "
+    "where both read it there, out where neither does): not proved, and the quintic's value at the mean ripples")
+
+
+class SpectralRegime(NamedTuple):
+    """`spectral_mean_dominance`'s reading of one matrix: its decided regime (None: undecided), the force-weighted
+    share of M's directions in the dominant regime at the point estimate and its confidence ``bounds``
+    (`_spectral_band`), M's largest singular value over the BBP threshold, and along the iso-horizon family at the
+    point estimate (`_family`): the ``crossover``, the factor on B/D from the base at which the dominant share crosses
+    `FORCE_SHARE` (None: not within `FAMILY_LIMIT`), and the local exponent shift Delta = d log(1 / Phi-bar) /
+    d log(B/D) at the base (Phi-bar `OrthogonalisedStep.weighted_response`; 0 mean-dominant, -1/2 noise-dominant, so
+    the unified lr (B/D) / Phi-bar moves as (B/D)^(1 + Delta): reported, not shipped); ``span``: the declared axis
+    ranges' max / min B/D (1: none), so a crossover within [1 / span, span] lies inside them from some base."""
+    matrix: str
+    regime: Regime | None
+    share: float
+    bounds: tuple[float, float]
+    above_threshold: float
+    crossover: float | None
+    shift: float
+    span: float
+
+
+@dataclass(frozen=True)
+class SpectralReading(CheckReading):
+    """`spectral_mean_dominance`'s reading: its margins, plus per parameter read each seed's and matrix's
+    `SpectralRegime` (``regimes``), the approximations its readings rest on (``assumed``) and the family-wise error
+    rate its decisions spend (``family``)."""
+    regimes: Mapping[str, tuple[SpectralRegime, ...]] = field(default_factory=dict)
+    assumed: Mapping[str, str] = field(default_factory=dict)
+    family: float = 0.0
+
+    def __post_init__(self):
+        super().__post_init__()
+        object.__setattr__(self, "regimes", MappingProxyType({k: tuple(v) for k, v in self.regimes.items()}))
+        object.__setattr__(self, "assumed", MappingProxyType(dict(self.assumed)))
+
+
+class SpectralBand(NamedTuple):
+    """`_spectral_band`'s dominant share bounds (``low``, ``high``), the noise-dominant share's lower bound
+    (``noise``), the point estimate's filtered state (``point``) and the fitted law's spike count."""
+    low: float
+    high: float
+    noise: float
+    point: FilteredSpectrum
+    spikes: int
+
+
+def _share(inside: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
+    """The force-weighted share of the directions ``inside`` a regime, bounded below: theirs at ``low``, the rest's at
+    ``high``; 1 where no force lies outside."""
+    kept, rest = float(low[inside].sum()), float(high[~inside].sum())
+    return 1.0 if rest == 0 else kept / (kept + rest)
+
+
+def _in(step, regime: Regime) -> np.ndarray:
+    return np.array([found is regime for found in step.regimes(REGIME_TOLERANCE)])
+
+
+def _spectral_band(member: torch.Tensor, filt: Filter, orthogonaliser: Orthogonaliser, level: float) -> SpectralBand:
+    """One matrix's dominant-share bounds at ``level`` from its K minibatch gradients ``member`` (K, n, m): the filtered
+    state M = dc_gain G-bar over iid noise at the fitted law's mean per-entry variance through ``filt``
+    (`orthogonalised_mean.filtered_state`, `IID_EQUIVALENT`), each end of M's singular-value band (`BAND_READING`) at
+    the noise's matching chi^2 end, read by `orthogonalised_mean.expected_step`; ``level`` split over the band, the
+    floor's bound and the noise's two ends."""
+    batches, rows, cols = member.shape
+    member = member.double()
+    mean = member.mean(0)
+    factor = (member - mean).flatten(1).T / math.sqrt(batches - 1)
+    law = _fitted(factor, batches - 1)
+    third = level / 3
+    top = law.residual.max().item() + (torch.linalg.matrix_norm(law.spikes, 2).item() ** 2 if law.spikes.shape[1]
+                                       else 0.0)
+    top *= (batches - 1) / stats.chi2.ppf(third, batches - 1)
+    error = math.sqrt(top / batches) * (math.sqrt(rows) + math.sqrt(cols) + math.sqrt(2 * math.log(1 / third)))
+    dof, total = (batches - 1) * rows * cols, factor.square().sum().item() * (batches - 1)
+    noise = [math.sqrt(total / stats.chi2.ppf(q, dof)) for q in (third / 2, 1 - third / 2)]
+    theta = torch.linalg.svdvals(mean).numpy()
+    low, high = (expected_step(filtered_state(filt, s, 1, t, rows, cols), orthogonaliser)
+                 for s, t in ((noise[0], np.clip(theta - error, 0, None)), (noise[1], theta + error)))
+    lows, highs = low.spectrum.theta, high.spectrum.theta
+    dominant = _in(low, Regime.MEAN_DOMINANT), _in(high, Regime.MEAN_DOMINANT)
+    noise_dominant = _in(low, Regime.NOISE_DOMINANT) & _in(high, Regime.NOISE_DOMINANT)
+    return SpectralBand(_share(dominant[0] & dominant[1], lows, highs),
+                        1 - _share(~(dominant[0] | dominant[1]), lows, highs), _share(noise_dominant, lows, highs),
+                        filtered_state(filt, math.sqrt(total / (batches - 1) / (rows * cols)), 1, theta, rows, cols),
+                        law.spikes.shape[1])
+
+
+def _decision(band: SpectralBand) -> tuple[float | None, Regime | None]:
+    """(margin, regime): confirmed mean-dominant where the share's lower bound is at least `FORCE_SHARE` (margin that
+    bound over it); refuted where its upper bound is below (margin likewise), noise-dominant where the noise share's
+    lower bound reaches `FORCE_SHARE`, crossover otherwise; (None, None): undecided."""
+    if band.low >= FORCE_SHARE:
+        return band.low / FORCE_SHARE, Regime.MEAN_DOMINANT
+    if band.high < FORCE_SHARE:
+        return band.high / FORCE_SHARE, Regime.NOISE_DOMINANT if band.noise >= FORCE_SHARE else Regime.CROSSOVER
+    return None, None
+
+
+def _family(point: FilteredSpectrum, orthogonaliser: Orthogonaliser) -> tuple[float, float | None, float]:
+    """The point estimate's dominant share at the base, its crossover along the iso-horizon family (M scaled by
+    (B/D)^`FAMILY_POWER` at fixed noise; the share taken monotone along it; bisected `FAMILY_STEPS` times in log B/D)
+    and Delta (`SpectralRegime`)."""
+    def step(log_ratio):
+        return expected_step(replace(point, theta=point.theta * math.exp(FAMILY_POWER * log_ratio)), orthogonaliser)
+
+    def dominant(found) -> float:
+        return _share(_in(found, Regime.MEAN_DOMINANT), found.spectrum.theta, found.spectrum.theta)
+    share = dominant(step(0.0))
+    shift = (math.log(step(-SHIFT_STEP).weighted_response) - math.log(step(SHIFT_STEP).weighted_response)) / (
+        2 * SHIFT_STEP)
+    side = share >= FORCE_SHARE
+    near, far = 0.0, math.log(FAMILY_LIMIT) * (-1 if side else 1)
+    if (dominant(step(far)) >= FORCE_SHARE) == side:
+        return share, None, shift
+    for _ in range(FAMILY_STEPS):
+        middle = (near + far) / 2
+        near, far = (middle, far) if (dominant(step(middle)) >= FORCE_SHARE) == side else (near, middle)
+    return share, math.exp((near + far) / 2), shift
+
+
+def _span(model, name: str) -> float:
+    """The declared axis ranges' max / min B/D for ``name`` (1: no training scale or range)."""
+    training = getattr(model, "training", None)
+    training = training.get(name) if isinstance(training, Mapping) else training
+    ranges = {axis: (low, high) for axis, low, high in (training.axis_ranges if training is not None else ())}
+    (b_low, b_high), (d_low, d_high) = ranges.get("batch", (1, 1)), ranges.get("tokens", (1, 1))
+    return b_high * d_high / (b_low * d_low)
+
+
+def spectral_mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0,
+                            batches: int = 1024, eps: float = DEFAULT_EPS) -> SpectralReading:
+    """`sde.SPECTRAL_MEAN_DOMINATED_RESPONSE` checked at the base shape and batch, and a regime read for every
+    fixed-memory spectral readout: per stepped parameter stating it (`model.assumes`), or of fixed memory under the
+    same training scale, whose executed transform declares a singular-value map `orthogonalised_mean` reads, per
+    seed, on every layer and stack member, its ``batches`` minibatch gradients at init give the mean G-bar and the
+    fitted noise law (`_fitted`), the filtered state through the group's executed momentum filter at its betas, and
+    each of M's directions' regime from E Phi(M + Z) (`_spectral_band`).
+    - Decision (`_decision`): mean-dominant where the force-weighted share of M's directions with phi_k within
+      `REGIME_TOLERANCE` of Phi(M)_k (the delta method's regime) has a lower confidence bound of at least
+      `FORCE_SHARE`; refuted where its upper bound is below it (the noise-dominant reading where the noise share's
+      lower bound reaches `FORCE_SHARE`, crossover otherwise); else undecided. A seed's margin is its matrices' least,
+      given where all confirm or one refutes; an undecided seed leaves its parameter ``partial`` (``unmeasured`` if
+      none decides). Margins are given for the parameters stating the premise only; the others (read on their noise)
+      are in ``regimes``.
+    - Error rate: each matrix read on a seed (a unit) gets `ERROR_RATE` / U, U the units read; its band holds with that
+      probability under `BAND_READING` (``family``: the total).
+    - Iso-horizon family (`_family`): the crossover in B/D and Delta at the base, at the point estimate: reported,
+      not gated. Every reading rests on `IID_EQUIVALENT` and `BAND_READING` (``assumed``).
+    The mean's error shrinks as 1 / sqrt(K) against a filtered threshold that holds dc_gain / sqrt(sum h^2) more
+    noise, so K must exceed that amplification squared by far: hence the large default. It validates; it sets no
+    coefficient."""
+    premises, params = set(spectral_mean_dominance.checks), model.derivation.params
+    assumes = {name: {s.name for s in assumed} for name, assumed in model.assumes().items()}
+    stating = [name for name, assumed in assumes.items() if premises & assumed]
+    read = stating + [name for name in assumes if name not in stating and model.optimizer.rule_data_for(
+        params[name].param, params[name].geometry).memory_class is MemoryClass.FIXED]
+    regimes: dict[str, list[SpectralRegime]] = {name: [] for name in read}
+    unmeasured: dict[str, str] = {}
+    partial: dict[str, list[str]] = {name: [] for name in stating}
+    margins: dict[str, list[float]] = {}
+    assumed: dict[str, str] = {}
+    level, spent = None, 0
+    for seed in range(first_seed, first_seed + seeds) if read else ():
+        found = model.minibatch_gradients(seed, batches, eps)
+        if isinstance(found, str):
+            unmeasured |= {name: found for name in stating}
+            break
+        groups, gradients = found
+        optimizer = EngineOptimizer(groups)
+        readable = {}
+        for group in (g for g in optimizer.param_groups if g["name"].rsplit("__", 1)[0] in read):
+            name, rules = group["name"].rsplit("__", 1)[0], group["transform"].singular_value_rules()
+            orthogonaliser = next((o for o in Orthogonaliser if rules is not None and o.rules is rules), None)
+            if orthogonaliser is None or gradients[group["name"]] is None:
+                if name in stating:
+                    unmeasured.setdefault(name, f"{group['name']}: " + (
+                        "no gradient reaches it" if orthogonaliser is not None else
+                        "its step declares no singular-value map `orthogonalised_mean` reads"))
+                continue
+            try:
+                readable[group["name"]] = name, orthogonaliser, group["transform"].momentum_filter(group["betas"])
+            except UnsupportedMeasurementError as error:
+                unmeasured.setdefault(name, f"{group['name']}: {error}")
+        if level is None:
+            units = seeds * sum(optimizer._members(g, g["params"][0])[0] for g in optimizer.param_groups
+                                if g["name"] in readable)
+            level = ERROR_RATE / max(units, 1)
+        unit_margins: dict[str, list[float]] = {}
+        for group in (g for g in optimizer.param_groups if g["name"] in readable):
+            name, orthogonaliser, filt = readable[group["name"]]
+            members, rows = optimizer._members(group, group["params"][0])
+            for member in gradients[group["name"]].view(batches, members, rows, -1).unbind(1):
+                try:
+                    band = _spectral_band(member, filt, orthogonaliser, level)
+                    share, crossover, shift = _family(band.point, orthogonaliser)
+                except ArithmeticError as error:
+                    unmeasured.setdefault(name, f"{group['name']}: {error}")
+                    continue
+                spent += 1
+                margin, regime = _decision(band)
+                point = band.point
+                assumed.setdefault(name, f"{group['name']} ({band.spikes} spikes): {IID_EQUIVALENT}; {BAND_READING}")
+                regimes[name].append(SpectralRegime(
+                    group["name"], regime, share, (band.low, band.high),
+                    float(point.theta.max()) / bbp_threshold(point.rows, point.cols, point.noise), crossover, shift,
+                    _span(model, name)))
+                if name in stating:
+                    unit_margins.setdefault(name, []).append(math.nan if margin is None else margin)
+        for name, found in unit_margins.items():
+            decided = [m for m in found if not math.isnan(m)]
+            if decided and (min(decided) < 1 or len(decided) == len(found)):
+                margins.setdefault(name, []).append(min(decided))
+            else:
+                partial[name].append(f"seed {seed} undecided: no matrix's share bound below {FORCE_SHARE}, one not "
+                                     "above it")
+    why = {name: "; ".join(risks) for name, risks in partial.items() if risks}
+    return SpectralReading(
+        margins, {name: w for name, w in why.items() if name not in margins} | unmeasured,
+        {name: w for name, w in why.items() if name in margins},
+        regimes={name: found for name, found in regimes.items() if found}, assumed=assumed,
+        family=spent * (level or 0.0))
+
+
+spectral_mean_dominance.checks = CHECKS[spectral_mean_dominance.__name__]
 
 
 # ----- the √(B/D) rule's nonlinearity at a layer's own law: `response_correction` (b) and (c) -------------------------
