@@ -22,9 +22,10 @@ from scipy import integrate, stats
 from torch import nn
 
 from tensor_engine import TrainingScale, derive_for, parameterize
-from tensor_engine.calculus import Orthogonal
+from tensor_engine.calculus import Elementwise, Orthogonal
 from tensor_engine.sde import _filter_constant
 from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.filter_transforms import Corrected
 from tensor_engine.frontend import trace
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
@@ -699,3 +700,9 @@ def test_the_proof_bound_holds_for_two_weights():
                 tail = integrate.quad(lambda x: stats.chi2.cdf((c - w * x) / (1 - w), n) * stats.chi2.pdf(x, n), 0,
                                       c / w, limit=200)[0]
                 assert tail <= a
+
+
+def test_a_corrected_step_holds_no_moment_of_squares_of_g():
+    """MARS's `Corrected` runs its inner Adam on c_t = (1 + gain) g_t - gain g_(t-1): its V holds c_t's squares, so it
+    declares `moment_of_squares` False against the plain Adam's True (the held state is not built from diag Sigma)."""
+    assert Elementwise().moment_of_squares and not Corrected(inner=Elementwise()).moment_of_squares

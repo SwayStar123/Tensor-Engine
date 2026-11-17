@@ -42,10 +42,12 @@ from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, 
                           UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import ManifoldStep, Optimizer
+from .cubic_response import cubic_response, purity
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .linear_filter import Filter
+from .linear_lag import SLOPE_TOLERANCE
 from .lipschitz import layout_of
 from .onset import forward_sweep, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
@@ -56,6 +58,7 @@ from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import scoped, zero_set
+from .response_correction import response_conditions
 from .sde import TrainingScale, parameter_schedules
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
@@ -2941,6 +2944,118 @@ def mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3, first_se
 
 
 mean_dominance.checks = CHECKS[mean_dominance.__name__]
+
+
+# ----- the √(B/D) rule's nonlinearity at a layer's own law: `response_correction` (b) and (c) -------------------------
+
+class Response(NamedTuple):
+    """`response_nonlinearity`'s reading of one matrix: the mean gradient's purity tau(e) = sum s^4 of its normalised
+    spectrum, kappa(e) (`cubic_response` at the layer's shape) and kappa(e) d, the 10% window rho s_10 =
+    sqrt(0.1 / |kappa|) / sqrt(d), the batches' per-sample per-entry A / sigma (``ratio``), (b)'s worst exponent
+    shift Delta_1 and whether (b) and (c) hold (`response_correction.response_conditions`)."""
+    matrix: str
+    tau: float
+    kappa: float
+    kappa_d: float
+    window: float
+    ratio: float
+    shift: float
+    nonlinearity: bool
+    self_induced: bool | None
+
+
+@dataclass(frozen=True)
+class ResponseReading(CheckReading):
+    """`response_nonlinearity`'s reading: its margins (theta / |Delta_1|, at least 1 where (b) holds) plus each seed's
+    and matrix's numbers (``responses``)."""
+    responses: Mapping[str, tuple[Response, ...]] = field(default_factory=dict)
+
+    def __post_init__(self):
+        super().__post_init__()
+        object.__setattr__(self, "responses", MappingProxyType({k: tuple(v) for k, v in self.responses.items()}))
+
+
+def _mean_ratio(member: torch.Tensor, batch: int) -> tuple[torch.Tensor, float] | str:
+    """(the mean gradient, the per-sample per-entry A / sigma) of one matrix's ``member`` minibatch gradients, each
+    the mean of ``batch`` samples: |mean|^2 less its sampling bias tr(Sigma-hat) / B over d, against the entries' mean
+    minibatch variance times ``batch`` (per-sample noise, iid samples): an estimate. Or why it is not read."""
+    batches, entries = len(member), member[0].numel()
+    mean, variance = member.mean(0), member.var(0)
+    signal = mean.square().sum().item() - variance.sum().item() / batches
+    if not signal > 0:
+        return (f"its mean gradient is not resolved from the noise ({batches} batches: |mean|^2 within its sampling "
+                "bias)")
+    return mean, math.sqrt(signal / entries / (variance.mean().item() * batch))
+
+
+def response_nonlinearity(model: ShippedModel, *, seeds: int = 3, first_seed: int = 0, batches: int = 32,
+                          samples: int = 20000, eps: float = DEFAULT_EPS) -> ResponseReading:
+    """`response_correction`'s (b) initial-SNR nonlinearity and (c) self-induced SNR at each layer's own law, for each
+    parameter whose schedule attached them (`model.assumes`): per seed and matrix of its ``batches`` minibatch
+    gradients at init, the mean gradient's direction e and purity tau(e) (`cubic_response.purity`), kappa(e) at the
+    matrix's own shape (`cubic_response`, at most ``samples`` draws, so bounded at any shape; numerical), kappa(e) d
+    and the window rho s_10, and (b) and (c) (`response_correction.response_conditions` at tau(e)) with the declared
+    training scale's ranges and scaling but its A / sigma at the ranges' least-tokens corner the batches'
+    (`_mean_ratio`: the filtered initial SNR^2 rho^2 |H x0|^2 / sigma^2 read as rho^2 d r^2 B, an estimate). A seed's margin is theta / |Delta_1| over its
+    matrices' worst (at least 1 where (b) holds, below 1 where it fails); (c) is a diagnostic, reported, not a margin.
+    It needs the model's training scale (a traced module's rules do not carry it: unmeasured). It validates; it sets
+    no coefficient."""
+    premises = set(response_nonlinearity.checks)
+    stating = [name for name, assumed in model.assumes().items() if premises & {s.name for s in assumed}]
+    responses: dict[str, list[Response]] = {name: [] for name in stating}
+    margins: dict[str, list[float]] = {}
+    unmeasured: dict[str, str] = {}
+    if stating and not isinstance(model, ShippedModel):
+        return ResponseReading({}, {name: "its training scale is not recorded with the module's rules"
+                                    for name in stating})
+    schedules = parameter_schedules(model.derivation, model.optimizer, model.training, base_betas=DEFAULT_BETAS) \
+        if stating else {}
+    for seed in range(first_seed, first_seed + seeds) if stating else ():
+        found = model.minibatch_gradients(seed, batches, eps)
+        if isinstance(found, str):
+            unmeasured |= {name: found for name in stating}
+            break
+        groups, gradients = found
+        optimizer = EngineOptimizer(groups)
+        for name in stating:
+            r = model.derivation.params[name]
+            data = model.optimizer.rule_data_for(r.param, r.geometry)
+            rules = data.transform.singular_value_rules()
+            training = model.training[name] if isinstance(model.training, Mapping) else model.training
+            shifts = []
+            for group in (g for g in optimizer.param_groups if g["name"].rsplit("__", 1)[0] == name):
+                p, drawn = group["params"][0], gradients[group["name"]]
+                if drawn is None or rules is None:
+                    unmeasured.setdefault(name, f"{group['name']}: " + ("no gradient reaches it" if drawn is None else
+                                                                        "its step declares no singular-value map"))
+                    continue
+                members, rows = optimizer._members(group, p)
+                for member in drawn.view(batches, members, rows, -1).unbind(1):
+                    read = _mean_ratio(member, model.batch)
+                    if isinstance(read, str):
+                        unmeasured.setdefault(name, f"{group['name']}: {read}")
+                        continue
+                    mean, ratio = read
+                    m, n = mean.shape
+                    cubic = cubic_response(rules.singular_value_map, m, n, samples=samples)
+                    tau = purity(mean.numpy())
+                    conditions = response_conditions(data.momentum_filter(DEFAULT_BETAS), cubic, training,
+                                                     schedules[name].exposure, tau=tau, ratio=ratio)
+                    if len(conditions) < 2 or conditions[1].holds is None:
+                        unmeasured.setdefault(name, f"{group['name']}: {conditions[-1].reading}")
+                        continue
+                    nonlinear, induced = conditions[1], (conditions[2] if len(conditions) > 2 else None)
+                    responses[name].append(Response(
+                        group["name"], tau, cubic.kappa(tau), cubic.kappa(tau) * cubic.size, cubic.window(tau), ratio,
+                        nonlinear.worst, nonlinear.holds, None if induced is None else induced.holds))
+                    shifts.append(nonlinear.worst)
+            if shifts:
+                worst = max(map(abs, shifts))
+                margins.setdefault(name, []).append(math.inf if worst == 0 else SLOPE_TOLERANCE / worst)
+    return ResponseReading(margins, unmeasured, responses={k: v for k, v in responses.items() if v})
+
+
+response_nonlinearity.checks = CHECKS[response_nonlinearity.__name__]
 
 
 def param_uses(graph, name: str) -> list:
