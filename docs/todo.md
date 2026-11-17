@@ -68,7 +68,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     counterexamples (P91-P93, 2026-11-16). Open: the P91-P93 referee's Q1-Q4 (a two-sided Kronecker condition-number
     bound K, none below 37.6; the Gaussian-factor rank threshold; a feasible one-sided certificate; the damped rank-2
     sign); derive a one-sided Kronecker law where structure gives one; read HyperP's Adam-inner sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`), and Muon / sphere steps with
-    the mean dominant (964 golden rows refuse: a coupled readout is not linearised by RMS dominance). Finite K: the lag / startup part is
+    the mean dominant (1929 golden rows refuse: at Muon's β the grid's per-step ratio 0.5 is mean-dominant after the filter, and a coupled readout is not linearised by RMS dominance). Finite K: the lag / startup part is
     exact (`linear_lag`), Δ_NL derived at first order (`response_correction`, P99 with the long-run R, refereed
     2026-11-16). Open (round-2 Muon referee): second order in A (first order overshoots 40% at κAB ≈ 0.6); the
     fivefold K-FAC threshold; the tall-shape cubic sign (k_rank1 > 0 at 12x192, its crossover n*(m)); a per-entry

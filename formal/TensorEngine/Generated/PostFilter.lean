@@ -206,7 +206,7 @@ def ns_universal_damping_301_identity : Prop :=
   K0 < 90000 ∧ (301 : ℝ) ^ 4 - 90000 * 302 ^ 2 = 181201 ∧ ∀ e : ℝ, 301 ≤ e → K0 / e ^ 3 < e / (1 + e) ^ 2
 
 /-- For any odd polynomial q(x) = sum_(j<N) c_j x^(2j+1) (the executed quintic's five-step map is one), Psi(X) = sum_j c_j X (X^T X)^j and a diagonal square X = diag(t): along the line X + tau H the entry (i, k) of Psi has derivative q[t_i, t_k] (H_ik + H_ki) / 2 + q[t_i, -t_k] (H_ik - H_ki) / 2 at tau = 0, q[x, y] = sum_j c_j sum_(l <= 2j) x^l y^(2j-l), which is (q(x) - q(y)) / (x - y) for x != y and q'(x) for x = y (P93 (2) restricted to a square diagonal point). Not proved: general X by the SVD's orthogonal equivariance, the rectangular rows (I - U U^T) H V diag(q(t) / t), and Theorem 1's sym D Phi = (T - (v u^T + u v^T) / 2) / s (the normalisation's chain rule and the self-adjointness of T).
-    Used by: not yet consumed by the engine; the singular-value-polynomial derivative T of P93 (2) (diagonal case) would be applied by the Jacobian reading of the mean-susceptibility check of `validate` once it calls an SVD-based derivative. -/
+    Used by: `validate._one_svd` (with `_divided`): P93's one-SVD derivative of a declared singular-value map, the operator `validate.mean_susceptibility` runs Lanczos on, checked there against the executed step's finite difference. -/
 def one_svd_diag_derivative_identity : Prop :=
   ∀ (n N : ℕ) (c : ℕ → ℝ) (t : Fin n → ℝ) (H : Matrix (Fin n) (Fin n) ℝ),
     let Ψ : Matrix (Fin n) (Fin n) ℝ → Matrix (Fin n) (Fin n) ℝ := fun X =>

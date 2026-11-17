@@ -45,22 +45,22 @@ def test_runs_render_the_schedule(momentum):
     assert render(setup.chain, setup.fixed, base, base, fixed).undetermined is not None
 
 
-STRUCTURAL = {0.5: [True, True, True], 0.95: [True, False, True]}     # (a)-(c) at kappa's worse endpoint
+STRUCTURAL = [True, False, True]     # (a)-(c) at kappa's worse endpoint (rank one): both arms fail (b)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("momentum", SETUPS)
 def test_arm_sits_inside_the_rules_response_conditions(momentum):
     """Each arm claims invariance only where the rule's linear-response reading holds at its offset's own purity
-    (`response_correction.response_conditions`): its runs exceed the lag K*, the derived exponent shift Delta_1 is
-    within tolerance and the self-induced SNR inside the window. At kappa's structural extreme the 0.5 arm still
-    holds; the 0.95 arm reads √(B/D) times the derived correction. Its expectation is 1/2 + Delta_1 at its own purity,
-    and Delta_1 is within the slope tolerance, below the statistic's `RESOLUTION`."""
+    (`response_correction.response_conditions`): its runs exceed the lag K*, the leading term |kappa| A_max / z0 is
+    within tolerance and the self-induced SNR inside the window. At kappa's structural extreme (rank one) both arms'
+    leading term |kappa| A_max / z0 leaves the tolerance, so they read √(B/D) times the derived correction. Each
+    arm's expectation is 1/2 + Delta_1 at its own purity, within the slope tolerance, below `RESOLUTION`."""
     setup = SETUPS[momentum]
     filter_, cubic = setup.chain.transform.momentum_filter(None), cubic_response(newton_schulz_polynomial, 8, 8)
     own = response_conditions(filter_, cubic, setup.training, Exposure(), tau=purity(setup.quad._unit_offset().numpy()))
     assert [c.holds for c in own] == [True, True, True] and SLOPE_TOLERANCE < RESOLUTION
-    assert [c.holds for c in response_conditions(filter_, cubic, setup.training, Exposure())] == STRUCTURAL[momentum]
+    assert [c.holds for c in response_conditions(filter_, cubic, setup.training, Exposure())] == STRUCTURAL
 
 
 def _calibrated(setup, seed_set):

@@ -22,7 +22,7 @@ from .linear_filter import Filter
 from .linear_lag import (LINEAR_RESPONSE_QUADRATIC, SLOPE_TOLERANCE, contraction, gain, numeric, passing_from,
                          stationary_snr)
 
-VALIDITY = 0.3              # kappa A_max past which first order overshoots (0.6 gave +40%, referee): an upper estimate
+VALIDITY = 0.3              # adopted tolerance (referee): past kappa A_max = 0.3, Delta_1 is an upper estimate
 NONLINEARITY_CHECK = "response_nonlinearity"    # the `validate` function reading (b) and (c) at a layer's own law
 
 FIRST_ORDER_CORRECTION = Stated(
@@ -111,7 +111,7 @@ def _lag(filter_: Filter, corners, theta: float) -> ResponseCondition:
         "The √(B/D) exponent's lag and startup part, the exact linear-response fixed_tokens slope of the declared "
         f"filter over each corner's batch range (`linear_lag.slope_lin`), is within {theta:g} of 1/2 for runs of at "
         "least K* steps at B_max (K*: the rung of `linear_lag.duration_ladder` from which every evaluated rung "
-        f"passes): {'; '.join(rows)}.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds,
+        f"passes; runs past the ladder's top rung are read at it, not evaluated): {'; '.join(rows)}.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds,
         "lag within tolerance" if holds else f"lag outside tolerance: {'; '.join(rows)}")
 
 
@@ -136,12 +136,13 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, theta: float,
         else:
             shift, at = exponent_shift(first_order(amplitude / factors[-1], z0, cubic.kappa(tau), cubic.nu,
                                                    cubic.size), factors), tau
-        holds &= bool(abs(shift) <= theta)
+        leading = abs(cubic.kappa(at)) * amplitude / z0
+        holds &= bool(leading <= theta)
         worst = max(worst, shift, key=abs)
         order = ("first order" if abs(cubic.kappa(at)) * amplitude <= VALIDITY else
                  "an upper estimate, kappa A_max > 0.3")
         rows.append(f"D = {c.tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, tau {at:.4g} "
-                    f"(kappa {cubic.kappa(at):.4g}), "
+                    f"(kappa {cubic.kappa(at):.4g}), |kappa| A_max / z0 = {leading:.3g}, "
                     f"Delta_1 = {shift:+.3f} over B in [{low:g}, {top:g}] ({order})")
     where = "the worse of tau = 1/h and 1" if tau is None else f"the mean gradient's tau = {tau:.4g}"
     reading = (f"√(B/D) to {theta:g}" if holds else
@@ -149,8 +150,9 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, theta: float,
     return ResponseCondition(Stated(
         "initial-SNR nonlinearity",
         f"The readout's nonlinearity at the run's filtered initial SNR^2 A = rho^2 d r^2 B (r the per-sample, "
-        f"per-entry A / sigma) moves the lr exponent by the derived Delta_1, the fitted slope of log2(1 + Delta_1 B) "
-        f"over the batch range, within {theta:g} at every corner; kappa at {where} at the base shape "
+        f"per-entry A / sigma), its leading term |kappa| A_max / z0, is within {theta:g} at every corner; the derived "
+        f"Delta_1 (the fitted slope of log2(1 + Delta_1 B) over the batch range) is reported; kappa at {where} at "
+        f"the base shape "
         f"{cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "
         f"Reading: {reading}.", entails=(FIRST_ORDER_CORRECTION,), check=NONLINEARITY_CHECK), holds, reading, worst)
 
@@ -219,16 +221,23 @@ def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, 
         return lag, _nonlinearity_unevaluated("the base shape, which sets the readout's cubic coefficient "
                                               "(`cubic_response`), is not given")
     try:
-        return lag, _nonlinearity(filter_, cubic, corners, theta, tau), _self_induced(filter_, cubic, corners)
+        nonlinear = _nonlinearity(filter_, cubic, corners, theta, tau)
     except ValueError as refused:       # a degenerate corner: the surrogate has no optimum there
         return lag, _nonlinearity_unevaluated(str(refused))
+    try:
+        return lag, nonlinear, _self_induced(filter_, cubic, corners)
+    except ValueError as refused:       # (c) is a diagnostic: its refusal keeps (b)'s reading
+        return lag, nonlinear, ResponseCondition(Stated(
+            "self-induced filtered SNR", f"Diagnostic not evaluated: {refused}.", check=NONLINEARITY_CHECK), None,
+            f"not evaluated: {refused}")
 
 
 def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition, ...]:
     """The conditions `sde.schedule` attaches to a fixed-memory spectral readout's √(B/D) rule (``data``: its
     `calculus.TransformRuleData`, ``betas``: the base betas or None): (a)-(c) of `response_conditions` on the declared
     filter and the readout at ``data.base_shape`` (past `COST_BOUND` entries (b) and (c) are left to `validate`),
-    (d) its susceptibility premise, unverified until checked, (e) beta fixed and eps co-scaled."""
+    (d) its susceptibility premise, unverified until checked, (e) beta fixed and eps co-scaled; (a)-(c) are not
+    evaluated where a manifold renormalises the step (``data.own_readout`` False)."""
     rules = data.transform.singular_value_rules()
     premise = data.monotonicity.premise if data.monotonicity is not None else None
     out = [] if premise is None else [ResponseCondition(Stated(
@@ -238,8 +247,12 @@ def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition,
     out.append(ResponseCondition(Stated(
         "fixed beta, co-scaled eps", "The rule holds at a fixed beta (the fixed memory class: a token-clock beta, "
         "1 - beta ~ B, would make lr ~ B at fixed D, P116 (67), and is not this rule) and with eps co-scaled with the "
-        "step's noise sigma sqrt(v) / sqrt(B), as derived here."), True, "fixed beta, co-scaled eps"))
+        "step's noise sigma sqrt(v) / sqrt(B), as derived here. Holds by construction: the rule is attached only to the "
+        "fixed memory class, whose eps exponent this derivation sets."), True, "fixed beta, co-scaled eps"))
     why = _unevaluated(training, exposure)
+    if why is None and not data.own_readout:
+        why = ("a manifold renormalises the step after its filter, so its readout is not the transform's map the "
+               "linear surrogate and the cubic response model")
     if why is not None:
         return (_lag_unevaluated(why), *out)
     try:

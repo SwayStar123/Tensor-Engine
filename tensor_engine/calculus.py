@@ -444,6 +444,7 @@ class TransformRuleData:
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
     base_shape: tuple[int, int] | None = None   # (fan_out, read fan_in) at the base build (`ParamGeometry`); None: unknown
+    own_readout: bool = True    # the executed readout is the transform's map (False: a manifold renormalises it)
 
     def __post_init__(self):
         if self.damping is not None:
@@ -3577,7 +3578,7 @@ class Assignment(Optimizer):
             # the premise is about the normalised step; a tangent step (`tangent.steepest`) declares none
             normalised = manifold.step == ManifoldStep.NORMALIZED
             return dataclasses.replace(data, centred_response=False, entrywise=False, centring_claims=(),
-                                       response_claims=(), response_scope=None,
+                                       response_claims=(), response_scope=None, own_readout=False,
                                        monotonicity=NORMALISED_STEP_RESPONSE if normalised else None)
         return data
 

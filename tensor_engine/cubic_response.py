@@ -64,7 +64,8 @@ class CubicResponse:
     def window(self, tau: float) -> float:
         """The filtered SNR rho s at which the cubic term costs `WINDOW_LOSS` of the efficiency: sqrt(0.1 / |kappa|)
         per sqrt(d) (a = ||mean|| / sigma in Frobenius units, rho s its per-entry rms)."""
-        return math.sqrt(WINDOW_LOSS / abs(self.kappa(tau))) / math.sqrt(self.size)
+        kappa = abs(self.kappa(tau))
+        return math.inf if kappa == 0 else math.sqrt(WINDOW_LOSS / kappa) / math.sqrt(self.size)
 
     @property
     def nu(self) -> float:

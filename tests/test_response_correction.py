@@ -11,7 +11,7 @@ import pytest
 
 from experiments.fuzz.quadratic import Quadratic
 from tensor_engine import Mono, derive_for
-from tensor_engine.calculus import MUON, Orthogonal
+from tensor_engine.calculus import MUON, Orthogonal, Sphere
 from tensor_engine.cubic_response import cubic_response, purity
 from tensor_engine.graph import Graph
 from tensor_engine.parameterization import parameterize
@@ -148,9 +148,10 @@ def test_without_a_base_shape_only_the_lag_is_evaluated():
 
 
 @pytest.mark.slow
-def test_condition_gates_on_the_derived_shift_not_on_the_leading_proxy(square8):
+def test_condition_gates_on_the_leading_term_and_reports_the_derived_shift(square8):
     """Nesterov 0.5, B in [4, 64], D in [256, 4096], the harness offset's purity: the leading term |kappa| A_max / z0
-    exceeds the tolerance, but the derived exponent shift Delta_1 is inside it, so the condition holds."""
+    exceeds the tolerance, so (b) fails and the rule reads √(B/D) times the derived correction, its smaller derived
+    exponent shift Delta_1 reported beside it."""
     filter_ = Orthogonal(momentum=0.5).momentum_filter(None)
     ratio = 0.0477                                    # per-sample, per-entry A / sigma at D = 256
     training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 4, 64), ("tokens", 256, 4096)),
@@ -159,8 +160,26 @@ def test_condition_gates_on_the_derived_shift_not_on_the_leading_proxy(square8):
     amplitude = filter_.amplification ** 2 * square8.size * ratio ** 2 * 64
     proxy = abs(square8.kappa(tau)) * amplitude / contraction(filter_, ratio * 8, 4)
     nonlinear = response_conditions(filter_, square8, training, Exposure(), tau=tau)[1]
-    assert proxy > 0.02 and nonlinear.holds
-    assert "Delta_1 = +0.017" in nonlinear.stated.statement
+    assert proxy > 0.02 and nonlinear.holds is False
+    assert f"|kappa| A_max / z0 = {proxy:.3g}" in nonlinear.stated.statement
+    assert "times the derived correction, exponent shift Delta_1 = +0.017" in nonlinear.reading
+
+
+def test_self_induced_snr_fails_outside_the_window_and_its_refusal_keeps_b(square8, monkeypatch):
+    """Nesterov 0.95 at A / sigma 0.1, B in [4, 64], D in [256, 4096]: the stationary self-induced SNR leaves the 8x8
+    window, so (c) fails (a diagnostic); where its recursion refuses, (c) is unevaluated and (b) keeps its failure."""
+    filter_ = Orthogonal(momentum=0.95).momentum_filter(None)
+    training = _scale((4, 64), (256, 4096), 0.1)
+    _, nonlinear, induced = response_conditions(filter_, square8, training, Exposure())
+    assert induced.holds is False and induced.reading == "outside the window (diagnostic)"
+    assert nonlinear.holds is False
+
+    def unstable(*_):
+        raise ValueError("the recursion is unstable")
+    monkeypatch.setattr("tensor_engine.response_correction.stationary_snr", unstable)
+    _, kept, refused = response_conditions(filter_, square8, training, Exposure())
+    assert (kept.holds, kept.reading) == (False, nonlinear.reading)
+    assert refused.holds is None and "unstable" in refused.reading
 
 
 def _scale(batches, tokens, ratio):
@@ -190,6 +209,19 @@ def _graph(m, n):
 def _status(m, n, training):
     schedules = parameter_schedules(derive_for(_graph(m, n), MUON), MUON, training, base_betas=DEFAULT_BETAS)
     return schedules["W"], {c.name: c for c in schedules["W"].response_status}
+
+
+def test_a_renormalised_step_is_not_read_as_its_transforms_map():
+    """Muon on the sphere (HyperP's step): the linear surrogate and the cubic response model the free readout, so
+    (a)-(c) are not evaluated; (d) and (e) stay attached."""
+    sphere = Sphere(MUON)
+    schedules = parameter_schedules(derive_for(_graph(8, 8), sphere), sphere, _scale((4, 64), (256, 4096), 0.01),
+                                    base_betas=DEFAULT_BETAS)
+    status = {c.name: c for c in schedules["W"].response_status}
+    assert status["linear-response duration"].status is CertificateStatus.UNCHECKED
+    assert "renormalises" in status["linear-response duration"].reading
+    assert "initial-SNR nonlinearity" not in status and "self-induced filtered SNR" not in status
+    assert status["susceptibility premise unverified"].reading == "premise unverified"
 
 
 def test_degenerate_ranges_are_refused_with_a_reason():

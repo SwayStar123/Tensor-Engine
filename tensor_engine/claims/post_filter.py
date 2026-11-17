@@ -366,9 +366,9 @@ K0 < 90000 ∧ (301 : ℝ) ^ 4 - 90000 * 302 ^ 2 = 181201 ∧ ∀ e : ℝ, 301 �
 
 ONE_SVD_DIAG_DERIVATIVE = Claim(
     name="one_svd_diag_derivative",
-    used_by=("not yet consumed by the engine; the singular-value-polynomial derivative T of P93 (2) (diagonal case) "
-             "would be applied by the Jacobian reading of the mean-susceptibility check of `validate` once it "
-             "calls an SVD-based derivative"),
+    used_by=("`validate._one_svd` (with `_divided`): P93's one-SVD derivative of a declared singular-value map, the "
+             "operator `validate.mean_susceptibility` runs Lanczos on, checked there against the executed step's "
+             "finite difference"),
     statement=("For any odd polynomial q(x) = sum_(j<N) c_j x^(2j+1) (the executed quintic's five-step map is one), "
                "Psi(X) = sum_j c_j X (X^T X)^j and a diagonal square X = diag(t): along the line X + tau H the entry "
                "(i, k) of Psi has derivative q[t_i, t_k] (H_ik + H_ki) / 2 + q[t_i, -t_k] (H_ik - H_ki) / 2 at tau = 0, "

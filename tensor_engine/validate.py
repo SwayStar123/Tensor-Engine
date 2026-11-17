@@ -3038,9 +3038,10 @@ def response_nonlinearity(model: ShippedModel, *, seeds: int = 3, first_seed: in
             shifts = []
             for group in (g for g in optimizer.param_groups if g["name"].rsplit("__", 1)[0] == name):
                 p, drawn = group["params"][0], gradients[group["name"]]
-                if drawn is None or rules is None:
-                    unmeasured.setdefault(name, f"{group['name']}: " + ("no gradient reaches it" if drawn is None else
-                                                                        "its step declares no singular-value map"))
+                if drawn is None or rules is None or not data.own_readout:
+                    unmeasured.setdefault(name, f"{group['name']}: " + (
+                        "no gradient reaches it" if drawn is None else "its step declares no singular-value map"
+                        if rules is None else "a manifold renormalises its step: the readout is not modelled"))
                     continue
                 members, rows = optimizer._members(group, p)
                 for member in drawn.view(batches, members, rows, -1).unbind(1):
