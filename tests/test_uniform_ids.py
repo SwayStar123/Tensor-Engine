@@ -49,7 +49,7 @@ def test_exact_collision_tails_and_calibration_against_enumerated_uniform_ids(n,
     public = [collision_p_value(ids, size) for ids in outcomes]
     assert all(q >= p and q == pytest.approx(float(p), rel=1e-12) for q, p in zip(public, p_values))
     bounds = [_collision_bound(np.array(ids, dtype=int), size) for ids in outcomes]
-    assert all(p <= b * (1 + 1e-12) <= 1 + 1e-12 for p, b in zip(p_values, bounds))
+    assert all(p <= b <= 1 for p, b in zip(p_values, bounds))
     if n > 1:
         assert any(b < 1 for b in bounds), "the bound must not be vacuous"
         assert any(b / 2 < p for p, b in zip(p_values, bounds)), "negative control: half the bound is invalid"

@@ -2197,6 +2197,12 @@ EXACT_NULL_STATES = 65536   # DP states and convolution terms of an exact sign-f
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
 
 
+def _inflated(bound: float) -> float:
+    """A float-evaluated bound raised by 1e-9 relative (exponents up to 745 carry under 1e-12), floored at the smallest
+    normal, so it stays a bound."""
+    return min(1.0, max(bound * (1 + 1e-9), float(np.finfo(float).tiny)))
+
+
 def _rounded_up(p: Fraction) -> float:
     """``p`` as a float at least ``p`` and at least the smallest normal (a p-value of 0 would not bound its tail)."""
     x = float(p)
@@ -2216,10 +2222,12 @@ def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
     observed = sum(math.comb(int(count), 2) for count in occupancy)
     if observed == 0:
         return Fraction(1)
+    if n * size.bit_length() > 2 ** 20:       # the integers alone would be megabytes
+        raise _TooLarge
     if observed == math.comb(n, 2):
         return Fraction(1, size ** (n - 1))
     counts, work = {0: {0: 1}}, 0
-    longest = max(m for m in range(1, n + 1) if math.comb(m, 2) < observed)
+    longest = min(n, (1 + math.isqrt(1 + 8 * (observed - 1))) // 2)       # the largest m with choose(m, 2) < observed
     for balls in range(1, n + 1):
         row = {}
         for m in range(1, balls + 1):
@@ -2249,16 +2257,15 @@ def _collision_bound(ids: np.ndarray, size: int) -> float:
     if share <= chance:
         return 1.0
     rest = (1 - share) * math.log((1 - share) / (1 - chance)) if share < 1 else 0.0
-    return max(math.exp(-(n // 2) * (share * math.log(share / chance) + rest)), np.finfo(float).tiny)
+    return _inflated(math.exp(-(n // 2) * (share * math.log(share / chance) + rest)))
 
 
 def collision_p_value(ids, size: int) -> float:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) against as many ids i.i.d.
     uniform over ``size``: exact where the count is affordable (`_exact_collision_tail`), else a conservative bound
-    (`_collision_bound`), never sampled. A float rounded up and floored at the smallest normal, so never below the
-    tail."""
+    (`_collision_bound`, inflated by float error), never sampled; floored at the smallest normal."""
     ids = np.asarray(ids).ravel()
-    if size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
+    if not np.isfinite(size) or size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
         raise ValueError("ids must be integers in a nonempty vocabulary")
     try:
         return _rounded_up(_exact_collision_tail(ids, int(size)))
@@ -2504,7 +2511,8 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
     """Inclusive sign-flip tail of pooled sum_b 1' G_b 1 (the trace denominator is invariant).
     Recorded binary floats are exact dyadics; the DP retains each signed sum's pairings with future units.
     Global sign symmetry fixes each example's first sign. Refuses above `EXACT_NULL_STATES` states or convolution
-    terms, or an example of more than that many bits of units (each state holds one integer per later unit).
+    terms in total, or an example of over `EXACT_NULL_STATES.bit_length() + 1` units (each state holds one integer
+    per later unit).
     """
     if any(len(g) - 1 > EXACT_NULL_STATES.bit_length() for g in grams):
         raise _TooLarge
@@ -2513,7 +2521,7 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
     denominator = max((x.denominator for g in edges for row in g for x in row), default=1)
     edges = [[[x.numerator * (denominator // x.denominator) for x in row] for row in g] for g in edges]
     observed = sum(x for g in edges for row in g for x in row)
-    pooled = {0: 1}
+    pooled, terms = {0: 1}, 0
     for g in edges:
         if not g:
             continue
@@ -2528,7 +2536,8 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
                         raise _TooLarge
             states = following
         energies = {state[0]: ways for state, ways in states.items()}
-        if len(pooled) * len(energies) > EXACT_NULL_STATES:
+        terms += len(pooled) * len(energies)
+        if terms > EXACT_NULL_STATES:
             raise _TooLarge
         following = {}
         for a, count_a in pooled.items():
@@ -2559,7 +2568,7 @@ def _coherence_bound(grams: list[np.ndarray]) -> float:
             hi = mid
         else:
             lo = mid
-    return min(1.0, max(math.exp(-lo * observed - np.log1p(-2 * lo * mu).sum() / 2), np.finfo(float).tiny))
+    return _inflated(math.exp(-lo * observed - np.log1p(-2 * lo * mu).sum() / 2))
 
 
 def coherence_p_value(grams: Sequence) -> float:

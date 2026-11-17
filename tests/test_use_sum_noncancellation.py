@@ -70,7 +70,7 @@ def test_the_bound_covers_the_exact_tail_on_every_outcome(vectors):
     grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
     pairs = [(float(_exact_coherence_tail(transformed)), _coherence_bound(transformed))
              for transformed, _ in _sign_orbit(grams)]
-    assert all(exact <= bound * (1 + 1e-12) <= 1 + 1e-12 for exact, bound in pairs)
+    assert all(exact <= bound <= 1 for exact, bound in pairs)
     if len(grams) and any(exact < 1 for exact, _ in pairs):
         assert any(bound < 1 for _, bound in pairs), "the bound must not be vacuous"
         assert any(bound / 2 < exact for exact, bound in pairs), "negative control: half the bound is invalid"
@@ -104,6 +104,8 @@ def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
     assert coherence_p_value([np.eye(20)]) == 1
     assert coherence_p_value([gram] * 64) < 1e-100, "pooled examples keep the bound's power"
     assert coherence_p_value([np.ones((2, 2))] * 3) == _coherence_bound([np.ones((2, 2))] * 3)
+    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 65536)
+    assert coherence_p_value([np.ones((2, 2))] * 4000) > 0, "the exact path refuses at its total, not per example"
 
 
 def test_the_bound_rejects_aligned_units_at_any_scale():
