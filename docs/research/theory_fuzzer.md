@@ -34,7 +34,7 @@ V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank che
 - the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25);
 - the band re-selected to 0.23 at train 11 (was 0.20): the AttnRes case's in-allowance depth profile now enters
   the null (findings 2026-11-06); whether the fuzzer should drop a case's documented in-allowance mechanisms; the
-  random-graph rate and power are not re-measured at 0.16 (selected with the init-noise floor, findings 2026-11-17);
+  random-graph rate and power are not re-measured at 0.15 (selected with the init-noise floor and the depth read's own feature, findings 2026-11-17);
 - a quantity the engine bounds is judged on its closed side only: an upper bound's attained floor
   (`Check.floor`) is not gated on fuzzed graphs, so a collapse below it agrees.
 

@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — depth_push's read_out was the depth read's own feature; the band re-selects as 0.15
+
+- The held-out `read_out` fire (+0.27 along depth at band 0.16, local slopes to +0.33 / +0.43 at 16x / 32x against the
+  engine's 0) is #296's finding (d): a key is its source normalised, so the query gradient's own-feature term
+  g_i v_si^2 / rms is aligned over the n sources at init; read independent, the final read was L^1/2 short.
+  Cherry-picked (#296, 1668a3f42); its regression test (minimal stack, d 8, 8-64 blocks) fails before (engine -1/2,
+  measured -0.08) and passes after. On the O7 base a block's read is measured at block 1 (one source): its query
+  gradient is the over-statement `EARLY_READS` states (engine +1/2, measured -0.02 to +0.13), now a documented
+  open-below deviation as its tensor gradient was.
+- `calibrate` selects 0.15 (depth_stack/depth/muon 0.18 → 0.14). Held out at 0.15: 2 of 23 runs fire (upper 0.28 >
+  0.25): sinkhorn/width `delta head` (finite-width, steps 1 and 3) and depth_push/depth `read_out` from below
+  (engine +1/2, measured +0.26, X -0.24 ± 0.09): the own feature outgrows the independent sum only past sources ~
+  features, a crossover the max reading does not place; the case's depths straddle it. At 0.16 the held-out half
+  fires 1 of 23 (upper 0.22), sinkhorn only.
+
 ## 2026-11-17 — The init-noise floor is derived; the gate band re-selects as 0.16
 
 - `init_gradient` derives each parameter's init loss-noise floor: N_loss^-1/2 times one loss position's gradient,

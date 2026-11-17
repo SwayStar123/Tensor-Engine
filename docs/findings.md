@@ -389,8 +389,8 @@ before they are relied on.
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
     step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
-    fuzzer's calibration band is 0.16 with the derived init-noise floor (`init_gradient`); held out it fires 2 of 23 runs, one
-    a real depth_push `read_out` deviation (findings 2026-11-17)
+    fuzzer's calibration band is 0.15 with the derived init-noise floor (`init_gradient`) and the depth read's own feature;
+    held out it fires 2 of 23 runs: a finite-width head change and `read_out`'s unplaced own-feature crossover (findings 2026-11-17)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
@@ -615,6 +615,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [depth_push's read_out was the depth read's own feature; the band re-selects as 0.15](findings_log.md#2026-11-17--depth_pushs-read_out-was-the-depth-reads-own-feature-the-band-re-selects-as-015)
 - [The init-noise floor is derived; the gate band re-selects as 0.16](findings_log.md#2026-11-17--the-init-noise-floor-is-derived-the-gate-band-re-selects-as-016)
 - [A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend](findings_log.md#2026-11-17--a-pools-logit-maps-carry-its-biass-init-noise-deviation-not-a-finite-size-bend)
 - [A mean over positions reads the data's parity](findings_log.md#2026-11-16--a-mean-over-positions-reads-the-datas-parity)
