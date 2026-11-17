@@ -30,34 +30,22 @@ def test_attention_math_is_owned_by_its_primitives():
         assert not any("attend" in name or "softmax" in name for name in vars(module))
 
 
-def test_attention_prediction_does_not_cache_softmax_draws(monkeypatch):
-    import weakref
-
-    from tensor_engine.primitives import softmax
+def test_attention_prediction_caches_one_moment_table_per_row_composition():
+    from tensor_engine import softmax_moments
     from tensor_engine.primitives.attend import attend_moments
 
-    draws = softmax.softmax_draws
-    retained = []
-
-    def track_draws(*args):
-        weights = draws(*args)
-        retained.append(weakref.ref(weights))
-        return weights
-
-    softmax.row_moments.cache_clear()
+    softmax_moments.row_moments.cache_clear()
     attend_moments.cache_clear()
-    monkeypatch.setattr(softmax, "softmax_draws", track_draws)
     try:
         energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        assert len(retained) == 16                          # one row composition per visible-key count
-        assert all(weights() is None for weights in retained)
-        assert softmax.row_moments.cache_info().currsize == 16
+        assert softmax_moments.row_moments.cache_info().currsize == 16      # one per visible-key count
+        attend_moments.cache_clear()
         repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
         np.testing.assert_array_equal(repeated_energy, energy)
         np.testing.assert_array_equal(repeated_overlap, overlap)
-        assert len(retained) == 16
+        assert softmax_moments.row_moments.cache_info().currsize == 16
     finally:
-        softmax.row_moments.cache_clear()
+        softmax_moments.row_moments.cache_clear()
         attend_moments.cache_clear()
 
 

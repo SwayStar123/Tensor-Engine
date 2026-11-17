@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — Exact softmax moments expose attend_out's unequal-power reading at a half-shared value
+
+With certified moments (`softmax_moments`, todo O17) the sink test's tolerance is the measurement's own: at value
+share ρ = 0.5 under block causality with a sink, `attend_out`'s correlation (the live rows' mean cosine) is 0.557, the
+exact covariance ratio 0.554, measured 0.5545 ± 0.0005. The known unequal-powers reading (ρ = 1: 0.665 vs 0.652) is
+already visible at ρ = 0.5; Monte Carlo tolerance had hidden it. Not resolved: which reading consumers need.
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's

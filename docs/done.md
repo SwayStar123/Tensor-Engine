@@ -1960,3 +1960,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
+- **O17(a) Exact softmax moments (2026-11-17).** Row moments, E Σp², two correlated rows' overlap and the
+  cross-entropy gradient's E|p|² are certified quadratures (`softmax_moments`: Gamma identity → 1-D outer integral of
+  powers of 1-D Gaussian integrals, Trefethen–Weideman bounds made relative by a cos θ rescaling, ≤ 1e-10 relative);
+  top-k visibility is hypergeometric over the kinds of keys seen. The fixed-seed Monte Carlo and σ rounding are gone.
