@@ -94,7 +94,7 @@ def test_a_crossed_init_held_above_its_joint_bound_is_not_derived():
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
     assert isinstance(solve._crossed_init_held(graph, {}, "merge", d.params["merge"].sigma, "why", []), NotMaximal)
     above = solve._crossed_init_held(graph, {}, "merge", bound + Mono.of(width=1, outer=1), "why", [])
-    assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds the largest stable init" in above
+    assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds its uses' fan bound" in above
 
 
 @pytest.mark.parametrize("moved, failing, refused", [
@@ -127,7 +127,7 @@ def test_a_crossed_init_held_is_refused_only_where_a_failed_requirement_reads_it
 @pytest.mark.parametrize("factor", [Mono.of(outer=-1), Mono.of(inner=-2, outer=-2)], ids=str)
 def test_a_crossed_init_held_is_bounded_with_its_uses_multiplier(factor):
     """A multiplier on merge's use moves its held stored init by the inverse factor and leaves the effective init
-    sigma + factor unchanged: the stored init is bounded by its uses' stable bound over that factor, so it is still a
+    sigma + factor unchanged: the stored init is bounded by its uses' fan bound over that factor, so it is still a
     `NotMaximal` gap, not `NotDerived`."""
     graph = two_stage_stack()
     for op in graph.ops:
@@ -138,7 +138,7 @@ def test_a_crossed_init_held_is_bounded_with_its_uses_multiplier(factor):
     uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
     assert isinstance(issue, NotMaximal), issue
-    assert (d.params["merge"].sigma + factor).le(bound) and f"keep stable, {bound - factor} " in issue
+    assert (d.params["merge"].sigma + factor).le(bound) and f"fan bound {bound - factor} " in issue
 
 
 def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():

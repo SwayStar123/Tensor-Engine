@@ -1939,3 +1939,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Kimi K3 case split (O18 a, 2026-11-17).** The desiderata case split prunes a piece whose relaxation is no better
   than the incumbent (bound leaves in the search certificate, which Lean's checker already accepts): the 4659-node split
   of `kimi_k3_residual/adam` visits 32; the derivation 3148 s -> 120 s, every result unchanged.
+- **Depth feedback (O18 b, 2026-11-17).** The stream gradient's fixed point must hold with each block's feedback
+  summed over depth (`solve._check_depth_feedback`); held crossed-fan inits name the gradient reading their failure
+  rests on and no longer call the fan bound stable. No rule moved.

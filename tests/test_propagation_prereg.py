@@ -104,6 +104,10 @@ GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed 
 KIMI_GROWN_AND_HELD = ("DeepSeek's two kinds (`GROWN_AND_HELD`) on K3's routed experts and routers: #190 refutes the "
                        "w_in / w_gate sign updates' tested gain; from ed320f8b (Task 110) the coupled rules' evaluation "
                        "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
+# The Muon rows were stale (recorded before ed320f8b): regenerated 2026-11-17, the engine before the depth-feedback change
+# gives the same issues
+DEEPSEEK_UNSPLIT_AND_HELD = ("K3's Muon issues (`KIMI_UNSPLIT_AND_HELD`) on DeepSeek's routes and routers, from ed320f8b "
+                             "(Task 110)")
 KIMI_UNSPLIT_AND_HELD = ("from ed320f8b (Task 110) each route refuses its scores' upstream parameters, whose Muon "
                          "(polar, flat) update has no coherent / own split (`route._unsplit`), and the routers' crossed "
                          "inits are held as under Adam")
@@ -217,7 +221,10 @@ def _deepseek_changes(version, optimizer):
         prefix = "blocks.0." if version == "deepseek_v4" else ""
         old, new, reason = changes[("issues",)]
         stated = [ROW_BLOCK_ISSUE.format(f"{prefix}{layer}.hc", i, i + 1, i + 2, i) for layer, i in mixers]
-        changes[("issues",)] = (old, new + stated, f"{reason}; {ROW_BLOCKS}")
+        refused = [Issue(ROUTE_UNSPLIT_ISSUE, route) for route in ("route", "route_1")]
+        held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/muon"]]
+        changes[("issues",)] = (old, refused + new + stated + held,
+                                f"{reason}; {ROW_BLOCKS}; {DEEPSEEK_UNSPLIT_AND_HELD}")
     return changes
 
 

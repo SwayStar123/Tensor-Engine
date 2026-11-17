@@ -84,10 +84,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
     of 5), residual_forward's base scales, the norm eps moment's base value.
   - **O18 Kimi K3's search and convergence.** (a) The frontier's remaining time is outside the case splits (DeepSeek
-    Adam 360-480 s, its splits ≤ 91 s): unprofiled. (b) The routers' held inits (findings 2026-11-17): the issue should
-    name the aligned score-gradient reading its divergence rests on and stop calling the fan bound stable; and does a
-    stream gain a/L per MoE layer, a growing on other axes, compound over depth unflagged (the fixed point flags only
-    gains above 1)?
+    Adam 360-480 s, its splits ≤ 91 s): unprofiled. (b) Depth feedback (findings 2026-11-17): `solve.state` reads no
+    copy symmetry, so on an mHC stream its per-block feedback is 1 and the depth check refuses onset's states (DeepSeek
+    V4: "recurrence refused"); executed, the stream gradient stays flat to L = 64. A held init's issue names only the
+    gradient scale its failure rests on, not the op whose reading sets it. Not summed over depth (break-it, scale level
+    only, `derive` refuses each by its forward rows): a nested stream started on the outer stream (its start is a stream
+    op, so no feedback read), and a block's read of another stream (crossed streams: one direction flagged, one not).
+    The feedback's coherence is one per stream: a zero-init writer beside an init-map one is read independent.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.

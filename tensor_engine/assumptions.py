@@ -723,7 +723,8 @@ PER_BLOCK_ACTION = Stated(
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
-    "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
+    "Untied PROP is read independently over depth, and so is each block's feedback into its stream's gradient (the "
+    "transposed maps, `solve._check_depth_feedback`): assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
     "gives both.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),

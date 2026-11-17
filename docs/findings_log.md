@@ -3,6 +3,41 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — The stream gradient's fixed point did not compound its blocks' feedback over depth
+
+**The gap.** `solve._backward` iterates a stream's gradient as x = max(seed, c x), c one block's feedback through its
+readers of the stream, so it settles wherever c <= 1. Unrolled, the L blocks compound it: (1 + c)^L for tied blocks,
+(1 + c^2)^(L/2) for independent ones, without bound once c L or c^2 L grows (exponentially where the stream's scale
+does not grow; a pre-norm stack's growing stream damps it to a power). A gain c = a / L with a growing on
+another axis is c > 1 on that axis and was flagged; c in (L^-1/2, 1] (or (L^-1, 1] tied) was not.
+
+**Reach.** Every final derivation of the zoo, the derivation grid and the five reduced frontier replicas (Adam, Muon,
+dual) feeds back L^-1 per block, or L^-1/2 at an imposed alpha = 1/2 through untied blocks: inside the bound. The
+forward's depth rows imply it for scale readings symmetric in forward and backward. It was reached by readings without
+copy symmetry: DeepSeek V4's first LP evaluation and onset's training states (`solve.state`) read its mHC gate path at
+c = 1 per hyper residual, L^3/2 per block. Executed (pre-norm ReLU stack, d 64, 5 seeds, rms stream gradient at block 0
+over the last block's, L = 4, 16, 64, 256): alpha 1/4 untied 1.51, 1.94, 2.48, 3.20; alpha 1/2 untied 1.29, 1.30,
+1.29, 1.27; alpha 1/2 tied 1.74, 2.82, 4.97, 9.18; alpha 1 tied 1.26 throughout. Feedback reads of another stream are
+not summed over depth (unchecked). The mHC conformance stack, derived
+rules: 0.93-0.97 at init and 1.0-1.2 after Adam steps, L = 2 to 64: its c = 1 is the symmetry-free reading's bound.
+
+**The fix.** `solve._check_depth_feedback`: at the settled gradient, one more sweep with each block's feedback summed
+over the blocks as the transposed propagated change (`rules.depth_coherence`: aligned through tied blocks or where
+the stream carries only a grown-map change, e.g. zero-init writers, an upper bound; else independent, `DEPTH_COHERENCE`)
+must return at most it, a requirement as the forward's depth bound is. Made the sweep's map instead, it
+unsettled DeepSeek V4's first LP evaluation, and the derivation reached another fixed point of its previous-solve
+iteration (indexer init n^-1, its scores n^-1/2) although the original rules pass the check. No rule moved; onset's
+states are refused (`recurrence refused`, was `attainment step undetermined`) for DeepSeek V4 and
+readout_stack_final_norm / SGD.
+
+**Break-it.** A stack with W_a, W_b tied across depth and an untied ones gain derived alpha = 1/2 settled: the
+untied gain made `roles.depth_tied_streams` read it untied, so both the forward sum and the feedback were read
+independent, while the executed gradient grows as the fully tied stack's (1.74, 2.82, 4.97, 9.18). A parameter the
+same in every block at init no longer unties a block; the stack is refused like the fully tied one.
+
+**Wording.** A held crossed-fan init's issue calls the fan bound its uses' fan bound, not a stable init, and names the
+gradient scale an unsettled coupled evaluation rests on (K3: training scale; the init-scale reading settles).
+
 ## 2026-11-17 — Under the aligned score-gradient reading, K3's stream-gradient bound diverges; a case split never moved its objectives
 
 **Not a sweep bug.** Each LatentMoE layer feeds the stream gradient G back through its router as c·G. With the score
