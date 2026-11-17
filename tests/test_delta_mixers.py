@@ -160,7 +160,8 @@ def kda_checks(kda):
 
 
 def release_level(checks):
-    return coord.test_level(n_tests(checks))
+    """The group-sequential gate's first look, whose level is the largest and so its margin the tightest."""
+    return coord.test_level(n_tests(checks), 0)
 
 
 @pytest.mark.slow
@@ -208,12 +209,13 @@ def coord_rows(case_, widths, seeds, monkeypatch):
             samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
         rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
     rows = criteria("engine", held_reading(derivation), widths, rms, STEPS)
-    return judge_at(rows, coord.test_level(n_row_tests(rows)))
+    return judge_at(rows, coord.test_level(n_row_tests(rows), 0), coord.pass_level(0))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("mixer", ("gdn", "kda"))
 def test_coord_readings_along_width(mixer, request, monkeypatch):
-    """Gates only the logits (one block, hence no stack axis)."""
-    rows = coord_rows(request.getfixturevalue(mixer), (16, 32, 64, 128), 32, monkeypatch)
+    """Gates only the logits (one block, hence no stack axis). A row passes only if its fit's decayed law is excluded
+    at the pass level (`judge_at`): GDN's out.weight delta is not at 32 seeds (D2 4.7 < 7.0), it is at 48 and 64."""
+    rows = coord_rows(request.getfixturevalue(mixer), (16, 32, 64, 128), 64, monkeypatch)
     assert rows and [(row["quantity"], row["tensor"], row["undetermined"]) for row in rows if not row["passed"]] == []
