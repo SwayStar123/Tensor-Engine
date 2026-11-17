@@ -618,6 +618,7 @@ before they are relied on.
 - [The init-noise floor is derived; the gate band re-selects as 0.16](findings_log.md#2026-11-17--the-init-noise-floor-is-derived-the-gate-band-re-selects-as-016)
 - [A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend](findings_log.md#2026-11-17--a-pools-logit-maps-carry-its-biass-init-noise-deviation-not-a-finite-size-bend)
 - [A mean over positions reads the data's parity](findings_log.md#2026-11-16--a-mean-over-positions-reads-the-datas-parity)
+- [A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess](findings_log.md#2026-11-16--a-depth-reads-query-gradient-pairs-each-key-with-its-own-feature-depth_stackdepthmuons-excess)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
 - [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
 - [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)

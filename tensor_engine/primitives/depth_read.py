@@ -26,7 +26,8 @@ large source cannot dominate the weights), values the raw sources. With n = the 
   logit-change bound), times alpha_s (g . (v_s - h)) of the value path's size, so it never exceeds the value path and
   is left out.
 * the query's gradient: sum_s alpha_s (g . (v_s - h)) u_s, the softmax mixture's derivative: a sum over the features
-  (g . v_s) and over the n sources of terms of weight 1/n (coherent in training, independent at init).
+  (g . v_s) and over the n sources of terms of weight 1/n (coherent in training, independent at init but for each
+  key's own feature, aligned over the sources: g_i v_si u_si = g_i v_si^2 / rms).
 """
 from __future__ import annotations
 
@@ -116,14 +117,19 @@ DELTA = Let(
                    init=(1,), grown=(2,), decorrelates=True))))
 
 
-def source_read(how: str) -> Expr:
-    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s sums over the features, then over the n sources
+def source_read(features: Expr, how: str) -> Expr:
+    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s sums over ``features``, then over the n sources
     with weight 1/n, both as ``how``."""
-    return Sum(MaxOf(Each(Item("input"))), Term(SumGains(Var("output_size"), how), 0, 1),
-               Term(SumGains(SOURCES, how), 0, 1), WEIGHT)
+    return Sum(MaxOf(Each(Item("input"))), Term(SumGains(features, how), 0, 1), Term(SumGains(SOURCES, how), 0, 1),
+               WEIGHT)
 
 
-GRADIENT = Cat(source_read("aligned"), source_read("independent"))      # coherent in training, independent at init
+# a key is its own source normalised (u_s = v_s / rms), so g . v_s's own feature pairs with u_s's: g_i v_si^2 / rms has
+# g_i's sign at every source, aligned over the n sources even at init (the feature sum's other terms are independent)
+OWN_FEATURE = source_read(ONE_, "aligned")
+# coherent in training; at init the larger of the independent sum and the own feature's
+GRADIENT = Cat(source_read(Var("output_size"), "aligned"),
+               MaxOf(Cat(source_read(Var("output_size"), "independent"), OWN_FEATURE)))
 
 
 def _partial(op) -> bool:
