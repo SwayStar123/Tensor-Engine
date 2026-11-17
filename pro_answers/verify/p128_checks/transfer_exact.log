@@ -1,0 +1,36 @@
+PASS GDN engine gates silu-conv: transfer (10)-(14) = MC on all 528 (t, s): max|z| 3.66, max|err|/max 4.3e-03; E o_31.o_31/p MC 0.05117 +- 0.00013 pred 0.05102; E o_31.o_20/p MC 0.002418 +- 0.000048 pred 0.002419
+PASS GDN engine gates silu-conv: control without the mixed terms M(h) of (11) fires: max|z| 22.1
+PASS GDN engine gates silu-conv: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 16.8
+PASS GDN engine gates: (70) reverse transfer E|vbar_t|^2 = MC, all t (raw, i.i.d. cotangents): max|z| 2.05; t=0: 1.03467 vs 1.03319 +- 0.00252
+PASS GDN engine gates AR1: transfer (10)-(14) = MC on all 528 (t, s): max|z| 2.76, max|err|/max 4.2e-03; E o_31.o_31/p MC 0.15193 +- 0.00033 pred 0.15161; E o_31.o_20/p MC 0.006507 +- 0.000117 pred 0.006533
+PASS GDN engine gates AR1: control without the mixed terms M(h) of (11) fires: max|z| 68.2
+PASS GDN engine gates AR1: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 18.8
+PASS KDA engine gates silu-conv: transfer (10)-(14) = MC on all 528 (t, s): max|z| 3.83, max|err|/max 7.1e-03; E o_31.o_31/p MC 0.05148 +- 0.00013 pred 0.05114; E o_31.o_20/p MC 0.002428 +- 0.000048 pred 0.002412
+PASS KDA engine gates silu-conv: control without the mixed terms M(h) of (11) fires: max|z| 23.8
+PASS KDA engine gates silu-conv: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 17.7
+INFO KDA engine gates silu-conv: a GDN transfer with KDA's marginal decay law: max|z| 3.9, E o_31.o_31/p 0.05123
+PASS KDA engine gates: (70) reverse transfer E|vbar_t|^2 = MC, all t (raw, i.i.d. cotangents): max|z| 3.27; t=0: 1.03325 vs 1.03658 +- 0.00250
+INFO KDA engine gates: the forward map E[A W A^T] in place of the dual (70): max|z| 3.27
+PASS KDA engine gates AR1: transfer (10)-(14) = MC on all 528 (t, s): max|z| 3.06, max|err|/max 6.2e-03; E o_31.o_31/p MC 0.15178 +- 0.00032 pred 0.15178; E o_31.o_20/p MC 0.006648 +- 0.000116 pred 0.006454
+PASS KDA engine gates AR1: control without the mixed terms M(h) of (11) fires: max|z| 70.5
+PASS KDA engine gates AR1: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 19.7
+INFO KDA engine gates AR1: a GDN transfer with KDA's marginal decay law: max|z| 4.2, E o_31.o_31/p 0.15218
+PASS GDN wide gates silu-conv: transfer (10)-(14) = MC on all 528 (t, s): max|z| 3.01, max|err|/max 8.1e-03; E o_31.o_31/p MC 0.01574 +- 0.00008 pred 0.01561; E o_31.o_20/p MC 0.000124 +- 0.000013 pred 0.000120
+INFO GDN wide gates silu-conv: without M(h) max|z| 3.0 (short memory)
+PASS GDN wide gates silu-conv: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 15.6
+PASS GDN wide gates: (70) reverse transfer E|vbar_t|^2 = MC, all t (raw, i.i.d. cotangents): max|z| 2.46; t=0: 0.33013 vs 0.33194 +- 0.00118
+PASS GDN wide gates AR1: transfer (10)-(14) = MC on all 528 (t, s): max|z| 3.20, max|err|/max 1.0e-02; E o_31.o_31/p MC 0.04264 +- 0.00015 pred 0.04268; E o_31.o_20/p MC 0.000203 +- 0.000029 pred 0.000212
+PASS GDN wide gates AR1: control without the mixed terms M(h) of (11) fires: max|z| 8.1
+PASS GDN wide gates AR1: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 21.8
+PASS KDA wide gates silu-conv: transfer (10)-(14) = MC on all 528 (t, s): max|z| 3.64, max|err|/max 1.1e-02; E o_31.o_31/p MC 0.01578 +- 0.00008 pred 0.01587; E o_31.o_20/p MC 0.000119 +- 0.000014 pred 0.000129
+INFO KDA wide gates silu-conv: without M(h) max|z| 3.6 (short memory)
+PASS KDA wide gates silu-conv: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 16.3
+INFO KDA wide gates silu-conv: a GDN transfer with KDA's marginal decay law: max|z| 4.0, E o_31.o_31/p 0.01573
+PASS KDA wide gates: (70) reverse transfer E|vbar_t|^2 = MC, all t (raw, i.i.d. cotangents): max|z| 2.32; t=0: 0.33318 vs 0.33389 +- 0.00116
+INFO KDA wide gates: the forward map E[A W A^T] in place of the dual (70): max|z| 2.33
+PASS KDA wide gates AR1: transfer (10)-(14) = MC on all 528 (t, s): max|z| 2.99, max|err|/max 9.8e-03; E o_31.o_31/p MC 0.04316 +- 0.00015 pred 0.04317; E o_31.o_20/p MC 0.000190 +- 0.000029 pred 0.000208
+PASS KDA wide gates AR1: control without the mixed terms M(h) of (11) fires: max|z| 8.9
+PASS KDA wide gates AR1: control E b^j Ea_a Ea_b for E[b^j a_a a_b] (the 3.4 mistake) fires: max|z| 22.6
+INFO KDA wide gates AR1: a GDN transfer with KDA's marginal decay law: max|z| 5.3, E o_31.o_31/p 0.04281
+PASS silu keys break sign symmetry: E k_i > 0 (5.2): E k_i = 0.1024
+0 FAIL

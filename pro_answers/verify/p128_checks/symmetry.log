@@ -1,0 +1,12 @@
+PASS GDN conv=None: E[S_ia S_jb] (t = 15) in span{I, J} x {same, cross}: max|z| over 4096 entries 3.74; (i=j,a=b) 0.04858 (i!=j,a=b) 0.00508 (i=j,a!=b) 0.00586 (i!=j,a!=b) 0.00239
+PASS GDN conv=random: E[S_ia S_jb] (t = 15) in span{I, J} x {same, cross}: max|z| over 4096 entries 3.71; (i=j,a=b) 0.04689 (i!=j,a=b) 0.00399 (i=j,a!=b) 0.00563 (i!=j,a!=b) 0.00189
+PASS KDA conv=None: E[S_ia S_jb] (t = 15) in span{I, J} x {same, cross}: max|z| over 4096 entries 3.38; (i=j,a=b) 0.04848 (i!=j,a=b) 0.00490 (i=j,a!=b) 0.00585 (i!=j,a!=b) 0.00231
+PASS KDA conv=random: E[S_ia S_jb] (t = 15) in span{I, J} x {same, cross}: max|z| over 4096 entries 3.81; (i=j,a=b) 0.04678 (i!=j,a=b) 0.00387 (i=j,a!=b) 0.00561 (i!=j,a!=b) 0.00183
+PASS engine clamp c = 1e-12 never binds: ||k|| = 1, u1 = u3 = 1, u4 = u2: max|R - 1| 6.7e-16; u = [1.0, 1.441652, 1.0, 1.441652, 3.61955]
+PASS table: M2, K4(I), K4(J) diag/off-diag from u1..u5: max diff 7.0e-05
+PASS GDN (29)/(30): 2x2 recursion from u1..u5 and (d_l, e_l) = dense transfer: dense [0.217268 0.031254] vs 2x2 [0.217266 0.031258]
+PASS KDA (29)/(30): 2x2 recursion from u1..u5 and (d_l, e_l) = dense transfer: dense [0.217928 0.030741] vs 2x2 [0.217927 0.030745]
+PASS (34) deterministic 1-D measure convolution = MC (11 moment types; c -> 0, bin 0.002): k1 0.103015/0.102627+-2e-04; k1^2 0.124999/0.124761+-1e-04; k1k2 0.007884/0.007819+-5e-05; k1^3 0.065205/0.065016+-9e-05; k1^2k2 0.005402/0.005359+-3e-05; k1k2k3 0.000385/0.000375+-1e-05; k1^4 0.054436/0.054272+-7e-05; k1^3k2 0.002697/0.002668+-2e-05; k1^2k2^2 0.010080/0.010066+-1e-05; k1^2k2k3 0.000415/0.000411+-6e-06; k1k2k3k4 0.000029/0.000025+-3e-06
+PASS u2 = E Z^2 and u5 = E Z^4 from the deterministic moments: u2 1.44148 vs MC 1.44165; u5 3.6184 vs MC 3.6195
+PASS (35) global bin bound at the engine's c = 1e-12 is vacuous: m d Delta / (2 c^(m+2)) at m = 4: 3.2e+70
+0 FAIL

@@ -1,0 +1,23 @@
+== GDN fixedtaps: MC 200000 heads 84s; IP transfer 0.01s
+   F_tt (MC): t=0 0.00267 t=3 0.02721 t=31 0.05353; IP: 0.00266 0.02595 0.05280; F_31,30 0.03490 IP 0.03340; F_31,0 0.000035 IP 0.000035
+   IP rel err: diag max 7.011% (max|z| 16.1); off-diag max |err| / F_tt 19.006%; MC se/F_tt 0.49%
+PASS GDN fixedtaps: IP transfer (exact only for independent packets) vs MC, diag: max rel err 7.011%, max|z| 16.1
+   RMS truth Y_31,30 0.60090 +- 0.00101, Y_31,0 -0.00028, Y_tt min 0.96373; RMS1 psi8(rho) 0.62918, 0.00276; max|RMS1 - Y| off-diag 0.0816 (max|Y| off 0.6339)
+PASS GDN fixedtaps: RMS1 (second-moment closure) error: max|psi8(rho_F) - Y| over t>s 0.0816, at max |Y_ts| 0.6339
+   RMS2 E psi8(rho_head) 0.60293, 0.00126; max|RMS2 - Y| off-diag 0.0074
+PASS GDN fixedtaps: RMS2 (Gaussian-value elimination per head) error: max|E psi8(rho_head) - Y| over t>s 0.0074
+   ADJ E|vbar_t|^2 MC t=0 286.1268 t=16 28.9880 t=31 9.0009; closure 10986.0239 72.1380 20.3826; max rel 3739.56%; E|qbar_t|^2 MC t=0 1195.7 t=31 106.301, J-independent closure 5694.6 222.424; E|kbar|^2 t=0 1457.2 t=31 22.489; E betabar^2 t=31 4.3826
+PASS GDN fixedtaps: ADJ closure error, E|vbar_t|^2: max rel err 3739.56%
+PASS GDN fixedtaps: J-independence closure error, E|qbar_t|^2: max rel err 376.26%
+== GDN repeats: MC 200000 heads 56s; IP transfer 0.01s
+   F_tt (MC): t=0 0.00300 t=3 0.02568 t=31 0.05255; IP: 0.00300 0.02593 0.05279; F_31,30 0.01009 IP 0.01088; F_31,0 0.000149 IP 0.000039
+   IP rel err: diag max 3.915% (max|z| 9.7); off-diag max |err| / F_tt 2.459%; MC se/F_tt 0.89%
+PASS GDN repeats: IP transfer (exact only for independent packets) vs MC, diag: max rel err 3.915%, max|z| 9.7
+   RMS truth Y_31,30 0.16525 +- 0.00133, Y_31,0 0.00724, Y_tt min 0.94697; RMS1 psi8(rho) 0.18089, 0.01118; max|RMS1 - Y| off-diag 0.0252 (max|Y| off 0.1670)
+PASS GDN repeats: RMS1 (second-moment closure) error: max|psi8(rho_F) - Y| over t>s 0.0252, at max |Y_ts| 0.1670
+   RMS2 E psi8(rho_head) 0.16772, 0.00118; max|RMS2 - Y| off-diag 0.0138
+PASS GDN repeats: RMS2 (Gaussian-value elimination per head) error: max|E psi8(rho_head) - Y| over t>s 0.0138
+   ADJ E|vbar_t|^2 MC t=0 478.7542 t=16 40.9747 t=31 10.8666; closure 15868.0598 100.0443 28.5358; max rel 3214.45%; E|qbar_t|^2 MC t=0 1300.0 t=31 112.727, J-independent closure 9417.6 311.496; E|kbar|^2 t=0 1529.0 t=31 35.452; E betabar^2 t=31 7.1305
+PASS GDN repeats: ADJ closure error, E|vbar_t|^2: max rel err 3214.45%
+PASS GDN repeats: J-independence closure error, E|qbar_t|^2: max rel err 624.41%
+0 FAIL

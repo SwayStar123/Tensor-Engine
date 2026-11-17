@@ -1,0 +1,54 @@
+PASS (6) lambda_max(A A^T + b b^T) <= 1 (2000 sequences x 40 packets; beta = 1, Lam = I edges): max 1.000000000000003
+PASS (7) ||L_t L_t^T|| <= 1, ||l_t|| <= 1: max 1.000000000000001
+PASS (6) control: ||k|| = 1.3 (no clamp) violates it: 2.166
+PASS (5) Gamma = l^T R l against MC over values (fixed packets, AR(1) R): max|diff| 0.0007 (MC se ~0.0006), max|Gamma| 0.4992 <= ||R|| 5.465
+PASS (5) value channels uncorrelated (Gaussian centred v): max off-diag 0.0007
+PASS GDN (1) S_{t-1} Lam H + v b^T = torch_ops.delta_rule (transposed): max diff 4.4e-16
+PASS GDN (64) reverse scan = central FD (all of q, k, v, beta, alpha): max |FD - (64)| 2.3e-09
+PASS KDA (1) S_{t-1} Lam H + v b^T = torch_ops.delta_rule (transposed): max diff 4.4e-16
+PASS KDA (64) reverse scan = central FD (all of q, k, v, beta, alpha): max |FD - (64)| 3.0e-09
+PASS KDA control: the left (value-channel) decay is a different scan: max diff 0.892
+PASS (27) rho_2 d=8 sigma=0.4 c=1.0: 0.883135 vs MC 0.883175 +- 1.4e-04
+PASS (27) rho_4 d=8 sigma=0.4 c=1.0: 0.817991 vs MC 0.818060 +- 2.0e-04
+PASS (24) K4(X) = v (tr X I + X + X^T), d=8: max diff 2.9e-04 (scale 0.042)
+PASS (27) rho_2 d=8 sigma=1.0 c=1.5: 0.993563 vs MC 0.993544 +- 3.4e-05
+PASS (27) rho_4 d=8 sigma=1.0 c=1.5: 0.989511 vs MC 0.989481 +- 5.3e-05
+PASS (24) K4(X) = v (tr X I + X + X^T), d=8: max diff 6.9e-04 (scale 0.049)
+PASS (27) rho_2 d=4 sigma=1.0 c=0.7: 0.991136 vs MC 0.991117 +- 4.7e-05
+PASS (27) rho_4 d=4 sigma=1.0 c=0.7: 0.986812 vs MC 0.986791 +- 6.6e-05
+PASS (24) K4(X) = v (tr X I + X + X^T), d=4: max diff 8.6e-04 (scale 0.176)
+PASS (32)/(33) commutant dims (d, r) in (4,0),(4,1),(5,2),(5,3),(6,1),(4,2): [(4, 0, np.int64(3), 3, np.int64(2), 2), (4, 1, np.int64(10), 10, np.int64(6), 6), (5, 2, np.int64(43), 43, np.int64(21), 21), (5, 3, np.int64(138), 138, np.int64(59), 59), (6, 1, np.int64(10), 10, np.int64(6), 6), (4, 2, np.int64(43), 43, np.int64(21), 21)]
+PASS (32) needs reflections: SO(4) at r = 0 has the Hodge star, Mat_4 commutant 4 not 3: 4
+PASS permutation commutant on Mat_8: dim 15 (Bell B_4); invariant matrices {I, J}: 2: 15, 2
+PASS (52) Phi_eps(a=1.0, b=0.5, z=0.4, eps=0.3) = MC: 0.364975 vs 0.364893 +- 9.7e-05
+PASS (52) Phi_eps(a=0.2, b=2.0, z=-0.5, eps=0.05) = MC: -0.667072 vs -0.667106 +- 8.2e-05
+PASS (52) Phi_eps(a=1.0, b=1.0, z=1.0, eps=0.1) = MC: 0.887137 vs 0.887150 +- 3.0e-05
+PASS (52) Phi_eps(a=0.01, b=0.02, z=0.01, eps=0.001) = MC: 0.627525 vs 0.627643 +- 1.0e-04
+PASS (52) control: exponent -p/2 in place of -p/2-1: 0.43175 vs 0.36498
+PASS (60)/(61) Phi_0 = psi_8(rho=0.3) = E cos angle (MC): psi8 0.283159, 2F1 form 0.283159, MC 0.283380 +- 1.6e-04
+PASS (60)/(61) Phi_0 = psi_8(rho=-0.7) = E cos angle (MC): psi8 -0.675557, 2F1 form -0.675557, MC -0.675714 +- 1.1e-04
+PASS (60)/(61) Phi_0 = psi_8(rho=0.95) = E cos angle (MC): psi8 0.942648, 2F1 form 0.942648, MC 0.942682 +- 2.5e-05
+PASS (62) sup tail <= 6/(N+1)^4 (at rho = 1): N=1: 1.35e-02 <= 3.75e-01 (ratio 27.9); N=3: 2.03e-03 <= 2.34e-02 (ratio 11.6); N=10: 7.33e-05 <= 4.10e-04 (ratio 5.6); N=30: 1.60e-06 <= 6.50e-06 (ratio 4.1)
+PASS (62) coefficient identity and <= 24/(n+1)^5: max rel 7.9e-14
+PASS (59) truncation |Phi - Phi_U| <= 2 erfc sqrt(eps U), eps=0.3 U=5.0: 2.94e-03 <= 1.67e-01
+PASS (59) truncation |Phi - Phi_U| <= 2 erfc sqrt(eps U), eps=0.05 U=30.0: 2.47e-05 <= 1.67e-01
+PASS (59) truncation |Phi - Phi_U| <= 2 erfc sqrt(eps U), eps=0.3 U=1.0: 1.05e-01 <= 8.77e-01
+PASS (63) 1 - E y^2 <= (eps p/2)^q Gamma(p/2-q)/Gamma(p/2) a^-q (a=1.0, eps=0.05): 0.0609 <= 0.0667
+PASS (63) 1 - E y^2 <= (eps p/2)^q Gamma(p/2-q)/Gamma(p/2) a^-q (a=0.3, eps=0.01): 0.0418 <= 0.0444
+PASS (54)/(55) counterexample: E Phi(a) at a in {0, 2} vs a = 1 (equal E a): 0.4695 vs 0.8872
+PASS (43) J(0.1) = int (1-th)/(1-nu th)^2: 0.53605157 vs 0.53605157
+PASS (43) J(0.5) = int (1-th)/(1-nu th)^2: 0.77258872 vs 0.77258872
+PASS (43) J(0.9) = int (1-th)/(1-nu th)^2: 1.73158653 vs 1.73158653
+PASS (43) J(0.99) = int (1-th)/(1-nu th)^2: 3.68857278 vs 3.68857278
+PASS (42) <= (43), m_g=1: 0.9800 <= 2.6292
+PASS (42) <= (43), m_g=8: 5.7913 <= 14.7502
+PASS (65) |silu'| <= 5/4: sup 1.09984 (true sup ~1.0998)
+PASS (67) sup|alpha'| = (A/(A+1))^(A+1), A=0.5: 0.192450 vs 0.192450
+PASS (67) sup|alpha'| = (A/(A+1))^(A+1), A=1.0: 0.250000 vs 0.250000
+PASS (67) sup|alpha'| = (A/(A+1))^(A+1), A=5.0: 0.334898 vs 0.334898
+PASS (67) does not cover the engine decay exp(-5 sigmoid(x - 4)) (a different map); its sup|alpha'|: 0.3020 = max_s 5 s(1-s) e^(-5 s)
+PASS (69) E[J X J] radial (p_c = 0.582): max diff 1.166e-03 of 2.033
+PASS (73) ||J_eps|| <= eps^-1/2: 9.998 <= 10.000
+PASS section 12.1, 12.3, 10.4, 6.1 counts: [(2112, 2112), (65792, 65792), (4096, 4096), (131072, 131072), (165888, 165888), (663552, 663552), (1081344, 1081344), (33685504, 33685504), (281474976710656, 281474976710656), (8385, 8385), (18721, 18721), (330, 330)]
+PASS (49) storage 4^24 x 36 x 8 B = 81.06 PB; 4^32 x 128, x 512: 81.06 PB
+0 FAIL

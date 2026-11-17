@@ -1,0 +1,23 @@
+GDN T=32 B=4: MC forward+RMS 0.359 ms/head (numpy, 1 core); per-head CV of F_tt 0.78, F_t,t-1 4.49, F_t,t-4 5.23, F_t,t-16 7.96; Y_t,t-1 3.23, Y_t,t-4 4.47, Y_t,t-16 9.91
+   rel se 0.01 at lag 16: 6.34e+05 heads (228 s) for F, 9.82e+05 (353 s) for Y
+   rel se 0.001 at lag 16: 6.34e+07 heads (22784 s) for F, 9.82e+07 (35287 s) for Y
+   cross-sequence E o^1_t.o^2_s/p (t=s=T-1) 7.84e-04 vs E o_t.E o_s/p 1.10e-03; F_tt 4.754e-02
+PASS GDN T=32 B=4: timing and variance (reported): 0.359 ms/head
+KDA T=32 B=4: MC forward+RMS 0.366 ms/head (numpy, 1 core); per-head CV of F_tt 0.76, F_t,t-1 4.23, F_t,t-4 5.16, F_t,t-16 8.83; Y_t,t-1 3.29, Y_t,t-4 4.35, Y_t,t-16 9.98
+   rel se 0.01 at lag 16: 7.80e+05 heads (285 s) for F, 9.95e+05 (364 s) for Y
+   rel se 0.001 at lag 16: 7.80e+07 heads (28519 s) for F, 9.95e+07 (36402 s) for Y
+   cross-sequence E o^1_t.o^2_s/p (t=s=T-1) 1.74e-03 vs E o_t.E o_s/p 1.19e-03; F_tt 4.892e-02
+PASS KDA T=32 B=4: timing and variance (reported): 0.366 ms/head
+IP transfer T=32: 0.00 s per sequence law (python loop over 528 pairs)
+GDN T=256 B=2: MC forward+RMS 1.207 ms/head (numpy, 1 core); per-head CV of F_tt 1.01, F_t,t-1 5.72, F_t,t-4 6.88, F_t,t-16 9.58; Y_t,t-1 4.38, Y_t,t-4 5.78, Y_t,t-16 11.02
+   rel se 0.01 at lag 16: 9.18e+05 heads (1109 s) for F, 1.22e+06 (1467 s) for Y
+   rel se 0.001 at lag 16: 9.18e+07 heads (110883 s) for F, 1.22e+08 (146695 s) for Y
+   cross-sequence E o^1_t.o^2_s/p (t=s=T-1) 6.25e-04 vs E o_t.E o_s/p 1.31e-03; F_tt 4.863e-02
+PASS GDN T=256 B=2: timing and variance (reported): 1.207 ms/head
+KDA T=256 B=2: MC forward+RMS 1.408 ms/head (numpy, 1 core); per-head CV of F_tt 1.00, F_t,t-1 5.83, F_t,t-4 6.68, F_t,t-16 9.68; Y_t,t-1 4.45, Y_t,t-4 5.82, Y_t,t-16 11.17
+   rel se 0.01 at lag 16: 9.37e+05 heads (1319 s) for F, 1.25e+06 (1758 s) for Y
+   rel se 0.001 at lag 16: 9.37e+07 heads (131876 s) for F, 1.25e+08 (175796 s) for Y
+   cross-sequence E o^1_t.o^2_s/p (t=s=T-1) 2.48e-03 vs E o_t.E o_s/p 1.42e-03; F_tt 5.016e-02
+PASS KDA T=256 B=2: timing and variance (reported): 1.408 ms/head
+IP transfer T=256: 0.37 s per sequence law (python loop over 32896 pairs)
+0 FAIL

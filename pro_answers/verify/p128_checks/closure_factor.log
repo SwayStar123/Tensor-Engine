@@ -1,0 +1,34 @@
+== GDN factor: MC 200000 heads 85s; IP transfer 0.01s
+   F_tt (MC): t=0 0.00302 t=3 0.02641 t=31 0.05278; IP: 0.00303 0.02660 0.05793; F_31,30 0.02012 IP 0.02369; F_31,0 0.000251 IP 0.000103
+   IP rel err: diag max 10.717% (max|z| 19.7); off-diag max |err| / F_tt 8.398%; MC se/F_tt 0.88%
+PASS GDN factor: IP transfer (exact only for independent packets) vs MC, diag: max rel err 10.717%, max|z| 19.7
+   RMS truth Y_31,30 0.32103 +- 0.00138, Y_31,0 0.00948, Y_tt min 0.94634; RMS1 psi8(rho) 0.36079, 0.01871; max|RMS1 - Y| off-diag 0.0832 (max|Y| off 0.3219)
+PASS GDN factor: RMS1 (second-moment closure) error: max|psi8(rho_F) - Y| over t>s 0.0832, at max |Y_ts| 0.3219
+   RMS2 E psi8(rho_head) 0.32747, 0.01139; max|RMS2 - Y| off-diag 0.0241
+PASS GDN factor: RMS2 (Gaussian-value elimination per head) error: max|E psi8(rho_head) - Y| over t>s 0.0241
+   ADJ E|vbar_t|^2 MC t=0 495.7483 t=16 53.6184 t=31 14.7021; closure 16265.8957 229.1736 65.0072; max rel 3181.08%; E|qbar_t|^2 MC t=0 1408.8 t=31 149.608, J-independent closure 9630.5 725.793; E|kbar|^2 t=0 1638.2 t=31 42.439; E betabar^2 t=31 7.9349
+PASS GDN factor: ADJ closure error, E|vbar_t|^2: max rel err 3181.08%
+PASS GDN factor: J-independence closure error, E|qbar_t|^2: max rel err 583.59%
+== KDA factor: MC 200000 heads 68s; IP transfer 0.01s
+   F_tt (MC): t=0 0.00301 t=3 0.02608 t=31 0.05587; IP: 0.00300 0.02649 0.05755; F_31,30 0.02130 IP 0.02341; F_31,0 0.000259 IP 0.000101
+   IP rel err: diag max 7.483% (max|z| 14.3); off-diag max |err| / F_tt 8.826%; MC se/F_tt 0.92%
+PASS KDA factor: IP transfer (exact only for independent packets) vs MC, diag: max rel err 7.483%, max|z| 14.3
+   RMS truth Y_31,30 0.32026 +- 0.00138, Y_31,0 0.01010, Y_tt min 0.94605; RMS1 psi8(rho) 0.36225, 0.01875; max|RMS1 - Y| off-diag 0.0838 (max|Y| off 0.3230)
+PASS KDA factor: RMS1 (second-moment closure) error: max|psi8(rho_F) - Y| over t>s 0.0838, at max |Y_ts| 0.3230
+   RMS2 E psi8(rho_head) 0.33016, 0.01089; max|RMS2 - Y| off-diag 0.0236
+PASS KDA factor: RMS2 (Gaussian-value elimination per head) error: max|E psi8(rho_head) - Y| over t>s 0.0236
+   ADJ E|vbar_t|^2 MC t=0 499.6088 t=16 52.5162 t=31 13.5354; closure 16248.6780 163.2402 44.6411; max rel 3152.28%; E|qbar_t|^2 MC t=0 1365.5 t=31 155.280, J-independent closure 9595.8 523.913; E|kbar|^2 t=0 1623.8 t=31 35.711; E betabar^2 t=31 7.7436
+PASS KDA factor: ADJ closure error, E|vbar_t|^2: max rel err 3152.28%
+PASS KDA factor: J-independence closure error, E|qbar_t|^2: max rel err 602.75%
+== GDN ar1: MC 200000 heads 73s; IP transfer 0.00s
+   F_tt (MC): t=0 0.00297 t=3 0.02707 t=31 0.05697; IP: 0.00302 0.02677 0.05562; F_31,30 0.03133 IP 0.02977; F_31,0 0.000004 IP 0.000017
+   IP rel err: diag max 2.812% (max|z| 5.5); off-diag max |err| / F_tt 4.558%; MC se/F_tt 0.87%
+PASS GDN ar1: IP transfer (exact only for independent packets) vs MC, diag: max rel err 2.812%, max|z| 5.5
+   RMS truth Y_31,30 0.48311 +- 0.00122, Y_31,0 0.00052, Y_tt min 0.94621; RMS1 psi8(rho) 0.52483, 0.00027; max|RMS1 - Y| off-diag 0.0619 (max|Y| off 0.4831)
+PASS GDN ar1: RMS1 (second-moment closure) error: max|psi8(rho_F) - Y| over t>s 0.0619, at max |Y_ts| 0.4831
+   RMS2 E psi8(rho_head) 0.49314, -0.00010; max|RMS2 - Y| off-diag 0.0181
+PASS GDN ar1: RMS2 (Gaussian-value elimination per head) error: max|E psi8(rho_head) - Y| over t>s 0.0181
+   ADJ E|vbar_t|^2 MC t=0 506.9577 t=16 46.9779 t=31 13.7502; closure 16654.8387 177.1396 48.9945; max rel 3185.25%; E|qbar_t|^2 MC t=0 1243.4 t=31 141.074, J-independent closure 9551.8 585.982; E|kbar|^2 t=0 1509.8 t=31 38.011; E betabar^2 t=31 6.9544
+PASS GDN ar1: ADJ closure error, E|vbar_t|^2: max rel err 3185.25%
+PASS GDN ar1: J-independence closure error, E|qbar_t|^2: max rel err 668.22%
+0 FAIL
