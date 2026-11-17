@@ -1995,13 +1995,13 @@ def _even_scaled(g, vocab, x):
     return g.contract(t, s, over=(c, b), name="summed")
 
 
-@pytest.mark.xfail(strict=True, reason="over-statement of `provenance.product_coherence`: no two terms may share a "
-                                       "source entry, and its read-once guard takes an even factor for a joint flip")
-@pytest.mark.parametrize("build", [_shifted_slices, _even_scaled])
+@pytest.mark.parametrize("build", [_shifted_slices, pytest.param(_even_scaled, marks=pytest.mark.xfail(
+    strict=True, reason="over-statement of `provenance.product_coherence`: its read-once guard takes an even factor "
+                        "for a joint flip"))])
 def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
-    """Shifted overlapping slices of one map (terms i and i + n/4 share row i + n/4, but row i flips the first alone)
-    and operands scaled by an even copy (a flip of W_t alone flips t) are CLT sums, as executed: the derived growth of
-    rms(summed) / rms(t) is the executed one (derived 1/2, executed 0 and -0.35)."""
+    """Shifted overlapping slices of one map (terms i and i + n/4 share row i + n/4, but row i flips the first alone) and operands scaled by an even copy (a flip of W_t alone flips t) are CLT
+    sums, as executed: the derived growth of rms(summed) / rms(t) is the executed one (derived 1/2, executed 0 and
+    -0.35)."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d")

@@ -405,8 +405,10 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         if self.layout_preserving:
             layouts = [tensor.physical_layout for tensor in op.inputs]
-            if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
-                return layouts[0]
+            if layouts and None not in layouts and len({len(layout) for layout in layouts}) == 1:
+                axes = [set(entries) - {ONE} for entries in zip(*layouts)]     # a fixed (ONE) axis broadcasts
+                if all(len(entries) <= 1 for entries in axes):
+                    return tuple(next(iter(entries), ONE) for entries in axes)
         return None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:

@@ -233,7 +233,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
 
     def shared_along(terms, factors, d, axis):
         """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
-        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free))
+        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free, bounded=True))
         dropped = shared | unread
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]

@@ -654,3 +654,16 @@ def test_rows_shared_by_two_dispatches_reject():
         trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"})
     assert str(error.value) == "unsqueeze_3: top-k dispatch from topk: rows repeated for this dispatch are also read " \
                                "without its selection (e.g. shared with another top-k's dispatch)"
+
+
+@pytest.mark.parametrize("options", [{"k": 1}, {"k": 1, "softmax": True}, {"k": 1, "dispatch": "scattered"}])
+def test_lint_of_a_graph_reads_a_router_no_gradient_reaches_as_fixed_in_its_gauge_drift(options):
+    """A normalised top-1 router gets no gradient (mu None: not stepped) but a random init. Linting the bare graph
+    (no executed liveness, so it is not dead) reads its gauge drift without that router moving anything."""
+    from tensor_engine import lint
+    from tensor_engine.exponents import Mono
+    traced = _trace(**options)
+    router = derive_for(traced.graph, ADAM).params["router.weight"]
+    assert router.mu is None and isinstance(router.sigma, Mono)
+    gauges = [f for f in lint(traced.graph) if f.kind == "gauge" and "router.weight" in f.params]
+    assert gauges and all("router.weight is not stepped and never moves" in f.scaling for f in gauges)

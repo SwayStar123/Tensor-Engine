@@ -2129,3 +2129,18 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
     transposed = of(moved.producer).run(moved.producer, [values], None, ctx)
     result = of(scores.producer).run(scores.producer, [transposed, transposed if self_contract else values], None, ctx)
     torch.testing.assert_close(result, torch.full((1, 1, 1), 4.0 if self_contract else 0.0))
+
+
+def test_a_layout_preserving_op_broadcasts_a_one_position_axis():
+    """A table over one position added to a stream keeps the stream's recorded layout (position axis from the stream)."""
+    g = Graph()
+    n, m = g.dim("n", base_size=4, width=1), g.dim("m", base_size=2)
+    stream = g.input("stream", (n, m))
+    stream.layout = ("batch", Mono.of(seq=1), n, m)
+    table = g.input("table", (n, m))
+    table.layout = ("batch", ONE, n, m)
+    assert g.add(stream, table, "sum").physical_layout == stream.layout
+    assert g.add(table, stream, "swapped").physical_layout == stream.layout
+    other = g.input("other", (n, m))
+    other.layout = ("batch", Mono.of(seq=2), n, m)
+    assert g.add(stream, other, "mismatch").physical_layout is None

@@ -280,14 +280,16 @@ def copied_along(lineage: dict, axis: int) -> frozenset:
     return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
 
 
-def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int, ...] = ()) -> list[str]:
+def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int, ...] = (),
+                   bounded: bool = False) -> list[str]:
     """The sources a tensor reads one entry of at two coordinates that differ along feature ``axis`` (of ``extent``
     entries; None: unknown), whatever they are along the axes ``free`` (a sum's other summed axes), correlating them:
     a spread piece (but one read through a norm, `normed`), a centred one or an own one copied or repeated along the
     axis spanning more than one of them, or two pieces whose regions meet off the axis and ``free`` reading
     overlapping entries (an own piece alone reads distinct entries along an axis it reads its frame along and does
     not repeat, and so do two of one frame and use that read it by one map; two spread pieces of one region and
-    coupling read as one does)."""
+    coupling read as one does). ``bounded``: not two own pieces that each read distinct entries along the axis (a
+    shift, a rotate-half pair): they share an entry between boundedly many coordinates."""
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1
@@ -299,10 +301,14 @@ def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int
         return (p.own and q.own and (p.frame, p.via) == (q.frame, q.via) and f is not None
                 and f == _frame_axis(q, axis) and axis not in p.repeats | q.repeats and _line(p, axis) == _line(q, axis))
 
+    def distinct(p):
+        return p.own and _frame_axis(p, axis) is not None and axis not in p.repeats
+
     def overlap(p, q):
         off_axis = all(overlaps(a, b) for k, (a, b) in enumerate(zip(p.region, q.region))
                        if k != axis and k not in free)
-        return off_axis and not one_read(p, q) and read_overlap(p, q)
+        return (off_axis and not one_read(p, q) and not (bounded and distinct(p) and distinct(q))
+                and read_overlap(p, q))
 
     def shared(p):
         copy = p.own and (_frame_axis(p, axis) is None or axis in p.repeats)

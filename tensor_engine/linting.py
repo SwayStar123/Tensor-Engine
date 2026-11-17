@@ -292,14 +292,15 @@ def _drift(gauge, optimizer, derivation) -> str:
     """What holds of Q_v = sum_p v_p ||theta_p||^2 / eta_p: gradient flow (theta_p -= eta_p g_p, the `Identity`
     transform) conserves it and a momentum-free gradient step moves it by exactly sum_p v_p eta_p ||g_p||^2 (its cross
     term vanishes); any other update has no such identity, only the first-order bound from the relative update
-    mu - sigma. Nothing restores Q."""
+    mu - sigma. Nothing restores Q. A parameter the derivation does not step (``mu`` None) never moves: it adds nothing
+    to the drift."""
     from .calculus import Identity
     results = [derivation.params[p] for p in gauge.params]
     flow = all(isinstance(optimizer.transform_for(r.param, r.geometry), Identity) for r in results)
     text = ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is " + (
         "conserved by gradient flow, restored by nothing: it drifts with the steps" if flow else
         "not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps"))
-    ratios = [r.mu - r.sigma for r in results if r.sigma is not None]
+    ratios = [r.mu - r.sigma for r in results if r.sigma is not None and r.mu is not None]
     if ratios:
         step = mono_max(ratios)
         text += f", each moving it by O({step}) relative to the init scale"
@@ -308,7 +309,10 @@ def _drift(gauge, optimizer, derivation) -> str:
                      "sum_p v_p eta_p ||g_p||^2, its cross term vanishes)")
     zero = [r.param.name for r in results if r.sigma is None]
     start = "starts" if len(zero) == 1 else "start"
-    return text + (f"; {', '.join(zero)} {start} at zero: no init scale to measure it against" if zero else "")
+    fixed = [r.param.name for r in results if r.mu is None and r.sigma is not None]
+    never = "is" if len(fixed) == 1 else "are"
+    return (text + (f"; {', '.join(zero)} {start} at zero: no init scale to measure it against" if zero else "")
+            + (f"; {', '.join(fixed)} {never} not stepped and never move{'s' * (len(fixed) == 1)}" if fixed else ""))
 
 
 def _gauge_fix(gauge, rules) -> str:
