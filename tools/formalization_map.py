@@ -765,6 +765,15 @@ ASSUMPTION_DISPOSITIONS = {
                        "proves it"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
+    "effective-uses norm": ("approximation, no error bound — K correlated uses' energy read as K_eff i.i.d. uses' in a "
+                            "norm mean (`step_constants.expected_l1`)"),
+    "Gaussian kernel quadrature estimate": ("numerical estimate, not certified — an activation kernel without a declared "
+                                            "closed form, or whose Mehler enclosure does not close, by quadrature "
+                                            "(`constants._act_corr_value`)"),
+    "moment-matched norm": ("approximation with a stated bound — a non-Gaussian norm mean read from the Gamma law with "
+                            "its energy's mean and variance; relative error below nu / (2k) (`step_constants.norm_root`)"),
+    "scale-mixture signal": ("conditional modelling assumption, no error bound — a non-Gaussian signal read as a "
+                             "Gaussian scale mixture (`step_constants.expected_l1`)"),
     "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
                          "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
                          "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),
