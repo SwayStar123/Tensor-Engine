@@ -94,8 +94,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
     (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
-    (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
-    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
+    (f) #280's RQMC: exact conditional expectation given the common draw.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.
