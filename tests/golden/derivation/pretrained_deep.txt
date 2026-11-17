@@ -643,7 +643,7 @@ W_down   d_model x d_ff              1           n^(-1/2)  -               -    
 ln_f     d_model                     1           1         -               -                  -         -        -
 unembed  vocab x d_model             1           n^-1      -               -                  -         -        -
 * fixed-memory spectral mean-dominated response unchecked (embed)
-* run-long mean dominance failed (embed)
+* run-long mean dominance unchecked (embed)
 --- rules unit None
 param    shape                       multiplier  init std  lr       eps       wd        1-beta1  1-beta2
 -------  --------------------------  ----------  --------  -------  --------  --------  -------  -------
@@ -711,7 +711,7 @@ W_down   d_model x d_ff              n^(-1/2)    1         -               -    
 ln_f     d_model                     1           1         -               -                  -         -        -
 unembed  vocab x d_model             n^-1        1         -               -                  -         -        -
 * fixed-memory spectral mean-dominated response unchecked (embed)
-* run-long mean dominance failed (embed)
+* run-long mean dominance unchecked (embed)
 === pretrained_deep / hyperp / default
   param embed: sigma=1 mu=1 grad=n^-1 struct=sign
   param ln_attn: sigma=1 mu=None grad=L^-1 n^-1 struct=sign

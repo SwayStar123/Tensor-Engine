@@ -166,14 +166,22 @@ FIXED_MEAN_DOMINATED_RESPONSE = Stated(
 )
 SPECTRAL_MEAN_DOMINATED_RESPONSE = Stated(
     "fixed-memory spectral mean-dominated response",
-    "With the mean dominant in its filtered states (`two-moment dominance`), a spectral readout T(X) = U f(s / ||X||_F) "
-    "V^T of a fixed filter, f > 0 on (0, 1] (`newton_schulz.positive_on_unit`), is linearised at the filtered mean M "
-    "where the singular values carrying M's nuclear mass (the drift's descent <T(M), M> = sum f(t_i) s_i weights them "
-    "by s_i, not s_i^2) stand above the filtered noise's spiked (BBP) threshold sigma_f (nm)^1/4 with margin: m = r, "
-    "Gamma = 2 (sigma_step - A + r) (an upper bound where f is flat), so lr = h - r, no monotonicity needed. M's null "
-    "directions add an O(r) step of zero mean (under a noise law invariant under reflecting them, assumed) whose "
-    "displacement is O(sqrt(B/D)): subleading, not removed. RMS dominance does not give the threshold (a decaying "
-    "spectrum can be RMS-dominant with much of its nuclear mass below it). Over the whole run: `run_dominance`.",
+    "With the mean dominant in its filtered states (`two-moment dominance`), a spectral readout T(X) = U f(s / "
+    "||X||_F) V^T of a fixed filter, f > 0 on (0, 1] (`newton_schulz.positive_on_unit`), is linearised at the filtered"
+    " mean M where the directions carrying M's nuclear mass (the drift's descent <T(M), M> = sum f(t_i) s_i weights "
+    "them by s_i, not s_i^2) are in the delta method's regime: E T(M + Z)'s value on each "
+    "(`orthogonalised_mean.expected_step`) within the regime tolerance of T(M)'s, and, for a map not monotone (the "
+    "quintic, whose expected response oscillates about q(1) and can sit near it off the regime), the necessary "
+    "conditions n m s^2 << ||M||_F^2 and max |f'| over the band (s_i -+ s (sqrt n + sqrt m)) / ||M||_F times s (sqrt n"
+    " + sqrt m) / ||M||_F << 1 (`OrthogonalisedStep.regimes`). The BBP threshold s (nm)^1/4 marks detectability, not "
+    "this regime (the polar response there is 2 / pi). Then m = r, Gamma = 2 (sigma_step - A + r) (an upper bound "
+    "where f is flat), so lr = h - r. Read at the stationary filtered state (`validate.spectral_mean_dominance`): from"
+    " a zero state the first steps' amplification sum h / sqrt(sum h^2) runs up from 1 (P125 Prop 1). M's null "
+    "directions add a step of zero mean (under a noise law invariant under reflecting them, assumed) of O(r) for both "
+    "maps at engine ratios: the quintic is smooth at rank deficiency, but its null block's noise dies only once s_1 >>"
+    " q'(0) s (sqrt n + sqrt m) (d ~ 10^3 at 32 x 32, P125 claim 4). Its displacement is O(sqrt(B/D)): it moves the "
+    "final loss's constant, not the drift's exponent (P125 (17.2)). RMS dominance does not give the regime (a decaying"
+    " spectrum can be RMS-dominant with much of its nuclear mass below it). Over the whole run: `run_dominance`.",
     check="spectral_mean_dominance",
 )
 NORMALISED_MEAN_DOMINATED_RESPONSE = Stated(
@@ -337,7 +345,8 @@ class ResponseStatus(NamedTuple):
     """One condition of a fixed-memory readout's rule (a spectral readout's √(B/D) reading's,
     `response_correction.rule_conditions`; at a dominant mean, the spectral and run-long dominance, `run_dominance`):
     passed, failed or not evaluated (unchecked), and what the rule reads under it. A failed one qualifies the rule,
-    as a failed offset certificate does; it does not discard the exponents."""
+    as a failed offset certificate does, except the run-long dominance's: its lr is then undetermined, or the exponent
+    its surrogate reads (`run_dominance.RunLong`)."""
     name: str
     status: CertificateStatus
     reading: str
@@ -1237,6 +1246,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     response_source = "transform"
     offset_certificate_status = CertificateStatus.UNCHECKED
     response_status: tuple[ResponseStatus, ...] = ()
+    horizon_share = 1           # the update's exponent in B/D a failed run-long reading emits (`run_dominance`)
 
     damping = data.damping
     output = data.output
@@ -1344,10 +1354,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                                   "validate.spectral_mean_dominance"),)
             if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):    # its 2 m - Gamma
                 moment_error = moment_error or NO_ISO_HORIZON_FAMILY
-            if not moment_error:        # the B/D rule's run-long reading
+            if not moment_error:        # the B/D rule's run-long reading: failed, its exponent or undetermined
                 run_long = run_dominance.rule_condition(data, scale, betas, exposure)
                 assumptions.append(run_long.stated)
                 response_status += (_response_status(run_long),)
+                if run_long.holds is False:
+                    moment_error, horizon_share = run_long.why, run_long.exponent
     if gated:
         if v is not None:
             assumptions.append(FAST_STATE_DIFFUSION_LIMIT)
@@ -1416,7 +1428,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
     lr = (SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m, displacement=scale.displacement)[0]
-          if not moment_error else Mono())
+          - horizon * (1 - horizon_share) if not moment_error else Mono())
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown

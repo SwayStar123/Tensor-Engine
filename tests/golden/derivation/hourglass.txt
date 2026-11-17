@@ -374,7 +374,7 @@ W_b*    b x b    1           inner^(-1/2)                             B D^-1    
 split*  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B inner^(-1/2) outer^(1/2) D^-1  inner^(1/2) outer^(-1/2) D^(-1/2)  inner^(1/2) outer^(-1/2)  1        1
 W_out*  out x a  1           outer^-1                                 B outer^(-1/2) D^-1              outer^(1/2) D^(-1/2)               outer^(1/2)               1        1
 * fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, W_b, split, W_out)
-* run-long mean dominance failed (W_in, W_a, merge, W_b, split, W_out)
+* run-long mean dominance unchecked (W_in, W_a, merge, W_b, split, W_out)
 --- rules unit None
 param  shape    multiplier                               init std  lr                             eps                              wd                               1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -----------------------------  -------------------------------  -------------------------------  -------  -------
@@ -414,7 +414,7 @@ W_b*    b x b    inner^(-1/2)                             1         B inner^(1/2
 split*  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B inner^(1/2) D^-1, B outer^(1/2) D^-1)  min(inner^(-1/2) D^(-1/2), outer^(-1/2) D^(-1/2))  min(inner^(-1/2), outer^(-1/2))  1        1
 W_out*  out x a  outer^-1                                 1         B outer^(1/2) D^-1                           outer^(-1/2) D^(-1/2)                              outer^(-1/2)                     1        1
 * fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, W_b, split, W_out)
-* run-long mean dominance failed (W_in, W_a, merge, W_b, split, W_out)
+* run-long mean dominance unchecked (W_in, W_a, merge, W_b, split, W_out)
 === hourglass / hyperp / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
   param W_a: sigma=outer^(-1/2) mu=outer^(-1/2) grad=outer^-1 struct=flat

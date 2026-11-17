@@ -198,3 +198,74 @@ def test_quadrature_budget_holds_on_phi_at_a_tiny_noise():
     step = sr.expected_step(sr.Spectrum(theta, 32, 64, 1e-9), Orthogonaliser.NEWTON_SCHULZ)
     assert step.quadrature_error <= sr.TOLERANCE
     assert step.phi[:2] == pytest.approx(newton_schulz_polynomial(theta[:2] / np.linalg.norm(theta)), abs=1e-6)
+
+
+def test_second_moment_matches_the_executed_step():
+    """E ||Phi||_F^2: the polar factor's rank, the quintic's trace contour (g = S_n / (1 - S_n)) against Monte Carlo."""
+    rows, cols = 32, 64
+    for theta in (np.zeros(32), np.r_[40.0, 10.0, np.zeros(30)], np.full(32, 3.0)):
+        spectrum = sr.Spectrum(theta * NOISE, rows, cols, NOISE)
+        gen = torch.Generator().manual_seed(3)
+        mean = torch.zeros(rows, cols, dtype=torch.float64)
+        mean[range(32), range(32)] = torch.tensor(spectrum.theta)
+        for orthogonaliser in Orthogonaliser:
+            draws = [orthogonaliser(mean + NOISE * torch.randn(rows, cols, generator=gen, dtype=torch.float64))
+                     .square().sum().item() for _ in range(300)]
+            se = np.std(draws, ddof=1) / math.sqrt(len(draws))
+            predicted = sr.second_moment(spectrum, orthogonaliser)
+            assert abs(np.mean(draws) - predicted) <= Z_MAX * se + predicted * finite_size(rows, cols)
+
+
+def test_null_slope_is_a_vanishing_directions_response():
+    """`OrthogonalisedStep.null_slope`: phi of a direction of theta -> 0 over theta / s, the rest held; None with no
+    null direction."""
+    rows, cols = 32, 64
+    for orthogonaliser in Orthogonaliser:
+        theta = np.r_[30.0, 8.0, np.zeros(30)]
+        step = sr.expected_step(sr.Spectrum(theta, rows, cols, NOISE), orthogonaliser)
+        tiny = 1e-6
+        probe = sr.expected_step(sr.Spectrum(np.r_[30.0, 8.0, tiny, np.zeros(29)], rows, cols, NOISE), orthogonaliser)
+        assert step.null_slope == pytest.approx(probe.phi[2] / (tiny / NOISE), rel=1e-4)
+        assert sr.expected_step(sr.Spectrum(np.full(32, 3.0), 32, 32, NOISE), orthogonaliser).null_slope is None
+
+
+def test_the_quintics_regime_needs_the_delta_methods_conditions():
+    """P125 referee c4: along RMS 0.25 to 4 a rank-one 32x32 mean's quintic response oscillates about q(1), so
+    proximity alone read most points mean-dominant; the delta method's conditions (n m s^2 << ||M||^2, |q'| over the
+    reached band) put none in the regime until both are small. The polar factor is monotone: read by proximity."""
+    steps = {rms: sr.expected_step(sr.Spectrum(np.r_[rms * 32, np.zeros(31)], 32, 32, 1.0),
+                                   Orthogonaliser.NEWTON_SCHULZ) for rms in (0.25, 0.5, 1.0, 2.0, 4.0)}
+    near = [rms for rms, step in steps.items() if abs(step.phi[0] - step.at_mean()[0]) <= 0.1 * step.phi[0]]
+    assert len(near) >= 3
+    assert all(step.regimes(0.1)[0] is not sr.Regime.MEAN_DOMINANT for step in steps.values())
+    strong = sr.expected_step(sr.Spectrum(np.r_[300 * 32, np.zeros(31)], 32, 32, 1.0), Orthogonaliser.NEWTON_SCHULZ)
+    normaliser, band = strong.delta_conditions()
+    assert normaliser <= 0.1 and band[0] <= 0.1 and strong.regimes(0.1)[0] is sr.Regime.MEAN_DOMINANT
+
+
+def test_square_flat_mean_at_the_triple_root():
+    """theta^2 = n on a square flat mean puts a triple root of the equivalent's equation at z -> 0, where zeta alone
+    converges only to its cube root's precision; the solve converges on the terms it feeds (before: refused)."""
+    step = sr.expected_step(sr.Spectrum(np.full(32, math.sqrt(32)), 32, 32, 1.0), Orthogonaliser.EXACT_POLAR)
+    gen = torch.Generator().manual_seed(4)
+    mean = math.sqrt(32) * torch.eye(32, dtype=torch.float64)
+    draws = [torch.diagonal(sr.Orthogonaliser.EXACT_POLAR(mean + torch.randn(32, 32, generator=gen,
+                                                                                dtype=torch.float64))).mean().item()
+             for _ in range(400)]
+    se = np.std(draws, ddof=1) / math.sqrt(len(draws))
+    assert abs(np.mean(draws) - step.phi[0]) <= Z_MAX * se + finite_size(32, 32)
+
+
+def test_polar_error_bound_bounds_the_equivalents_error():
+    """P125 Cor 10 (7.2) bounds |phi - equivalent| per direction; Monte Carlo's error sits inside it. At 32 x 32 it is
+    vacuous (0.6 to 2) and it tightens with the shape (P125 referee: valid, useless at the operating point); the
+    quintic's (6.2) floor tightens likewise."""
+    theta = np.r_[60.0, 20.0, np.zeros(30)]
+    spectrum = sr.Spectrum(theta, 32, 32, 1.0)
+    bound = sr.polar_error_bound(spectrum)
+    mean, se = monte_carlo(spectrum, Orthogonaliser.EXACT_POLAR, 400)
+    assert np.all(np.abs(mean - sr.expected_step(spectrum, Orthogonaliser.EXACT_POLAR).phi) <= bound + Z_MAX * se)
+    large = sr.polar_error_bound(sr.Spectrum(np.r_[60.0 * 4, np.zeros(511)], 512, 512, 1.0))
+    assert large[0] < bound[0] and np.all(bound > 0)
+    wide = sr.Spectrum(np.r_[theta * 8, np.zeros(224)], 256, 256, 1.0)
+    assert 0 < sr.quintic_dilation(wide) < sr.quintic_dilation(spectrum)

@@ -51,7 +51,7 @@ from .linear_lag import SLOPE_TOLERANCE
 from .lipschitz import layout_of
 from .newton_schulz import Orthogonaliser
 from .onset import gradient_tracked, onset
-from .orthogonalised_mean import Regime, bbp_threshold, expected_step, filtered_state
+from .orthogonalised_mean import Regime, bbp_threshold, expected_step, filtered_state, polar_error_bound
 from .orthogonalised_mean import Spectrum as FilteredSpectrum
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -2989,13 +2989,18 @@ BAND_READING = (
 class SpectralRegime(NamedTuple):
     """`spectral_mean_dominance`'s reading of one matrix: its decided regime (None: undecided), the force-weighted
     share of M's directions in the dominant regime at the point estimate and its bands under `BAND_READING`
-    (``bands``), M's largest singular value over the BBP threshold, ``anisotropy`` (the ||Sigma||_op bound over the
-    mean variance: how far the confirming end's noise sits above the point estimate's), and along the iso-horizon
-    family at the point estimate (`_family`): the ``crossover``, the factor on B/D from the base at which the dominant
-    share crosses `FORCE_SHARE` (None: not within `FAMILY_LIMIT`), and the local exponent shift Delta = d log(1 /
+    (``bands``), M's largest singular value over the BBP threshold (detectability, not the regime: the polar response
+    there is 2 / pi), ``anisotropy`` (the ||Sigma||_op bound over the mean variance: how far the confirming end's noise
+    sits above the point estimate's), and along the iso-horizon family at the point estimate (`_family`): the
+    ``crossover``, the factor on B/D from the base at which the dominant share crosses `FORCE_SHARE` (None: not within
+    `FAMILY_LIMIT`, or not searched), whether it was searched (``searched``: only for a monotone map, whose share is
+    monotone along the family; the quintic's response oscillates), and the local exponent shift Delta = d log(1 /
     Phi-bar) / d log(B/D) at the base (Phi-bar `OrthogonalisedStep.weighted_response`; 0 mean-dominant, -1/2
     noise-dominant: the unified lr (B/D) / Phi-bar moves as (B/D)^(1 + Delta), reported, not shipped); ``span``: the
-    declared axis ranges' max / min B/D (1: none), so a crossover within [1 / span, span] lies inside them."""
+    declared axis ranges' max / min B/D (1: none), so a crossover within [1 / span, span] lies inside them;
+    ``error_bound``: the largest estimated P125 Cor 10 bound on |phi_k - its equivalent| at the point estimate
+    (`polar_error_bound`, for the polar factor's constant singular-value map; None for the quintic, whose (7.3) is
+    not evaluated)."""
     matrix: str
     regime: Regime | None
     share: float
@@ -3003,8 +3008,10 @@ class SpectralRegime(NamedTuple):
     above_threshold: float
     anisotropy: float
     crossover: float | None
+    searched: bool
     shift: float
     span: float
+    error_bound: float | None
 
 
 @dataclass(frozen=True)
@@ -3108,9 +3115,10 @@ def _decision(band: SpectralBand) -> tuple[float | None, Regime | None]:
     return None, None
 
 
-def _family(point: FilteredSpectrum, orthogonaliser: Orthogonaliser) -> tuple[float, float | None, float]:
+def _family(point: FilteredSpectrum, orthogonaliser: Orthogonaliser) -> tuple[float, float | None, bool, float]:
     """The point estimate's dominant share at the base, its crossover along the iso-horizon family (M scaled by
-    (B/D)^`FAMILY_POWER` at fixed noise; the share taken monotone along it) and Delta (`SpectralRegime`)."""
+    (B/D)^`FAMILY_POWER` at fixed noise), searched by bisection only for a monotone map (its share is monotone along
+    the family; else None, not searched), and Delta (`SpectralRegime`)."""
     def step(log_ratio):
         return expected_step(replace(point, theta=point.theta * math.exp(FAMILY_POWER * log_ratio)), orthogonaliser)
 
@@ -3119,14 +3127,16 @@ def _family(point: FilteredSpectrum, orthogonaliser: Orthogonaliser) -> tuple[fl
     share = dominant(step(0.0))
     shift = (math.log(step(-SHIFT_STEP).weighted_response) - math.log(step(SHIFT_STEP).weighted_response)) / (
         2 * SHIFT_STEP)
+    if not orthogonaliser.rules.monotonicity.monotone:
+        return share, None, False, shift
     side = share >= FORCE_SHARE
     near, far = 0.0, math.log(FAMILY_LIMIT) * (-1 if side else 1)
     if (dominant(step(far)) >= FORCE_SHARE) == side:
-        return share, None, shift
+        return share, None, True, shift
     for _ in range(FAMILY_STEPS):
         middle = (near + far) / 2
         near, far = (middle, far) if (dominant(step(middle)) >= FORCE_SHARE) == side else (near, middle)
-    return share, math.exp((near + far) / 2), shift
+    return share, math.exp((near + far) / 2), True, shift
 
 
 def _span(model: ShippedModel | UserModule, name: str) -> float:
@@ -3157,7 +3167,10 @@ def spectral_mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3,
     ``unmeasured`` (``unread`` for a regime-only one). Error rate: `ERROR_RATE` / U per matrix and seed, U those read
     over all seeds (``family``: the total). The family reading (`_family`) is reported, not gated; every reading rests
     on `IID_EQUIVALENT` and `BAND_READING` (``assumed``). The mean's error falls as 1 / sqrt(K) against a threshold
-    the filter's amplification shrinks, hence the large default. It validates; it sets no coefficient."""
+    the filter's amplification shrinks, hence the large default. It certifies the stationary filtered state (the
+    filter's amplification sum h / sqrt(sum h^2), 5.74 at Nesterov 0.95), not the run's first steps from a zero
+    state, whose H_t / sqrt(V_t) starts at 1 (P125 Prop 1; `run_dominance` reads them). It validates; it sets no
+    coefficient."""
     premises, params = set(spectral_mean_dominance.checks), model.derivation.params
     assumes = {name: {s.name for s in assumed} for name, assumed in model.assumes().items()}
     stating = [name for name, assumed in assumes.items() if premises & assumed]
@@ -3208,7 +3221,9 @@ def spectral_mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3,
                 if why is None:
                     try:
                         band = _spectral_band(member, filt, orthogonaliser, level)
-                        share, crossover, shift = _family(band.point, orthogonaliser)
+                        share, crossover, searched, shift = _family(band.point, orthogonaliser)
+                        error_bound = (float(polar_error_bound(band.point).max()) if orthogonaliser is
+                                       Orthogonaliser.EXACT_POLAR else None)
                     except ArithmeticError as error:
                         why = str(error)
                 if why is not None:
@@ -3219,7 +3234,8 @@ def spectral_mean_dominance(model: ShippedModel | UserModule, *, seeds: int = 3,
                 regimes[name].append(SpectralRegime(
                     group["name"], regime, share, (band.low, band.high),
                     float(point.theta.max()) / bbp_threshold(point.rows, point.cols, point.noise),
-                    bounds.top * point.rows * point.cols / bounds.estimate, crossover, shift, _span(model, name)))
+                    bounds.top * point.rows * point.cols / bounds.estimate, crossover, searched, shift,
+                    _span(model, name), error_bound))
                 if name in stating:
                     unit_margins.setdefault(name, []).append(margin)
         for name, found in unit_margins.items():

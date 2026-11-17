@@ -392,7 +392,7 @@ mid.up*    f x b    1           inner^(-1/2)                             B D^-1 
 mid.down*  b x f    1           0                                        B D^-1                           L^-1 D^(-1/2)                      1                         1        1
 W_out*     out x b  1           inner^-1                                 B inner^(-1/2) D^-1              inner^(1/2) D^(-1/2)               inner^(1/2)               1        1
 * fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
-* run-long mean dominance failed (W_in, W_a, merge, mid.up, mid.down, W_out)
+* run-long mean dominance unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
 --- rules unit None
 param     shape    multiplier                               init std  lr                             eps                              wd                               1-beta1  1-beta2
 --------  -------  ---------------------------------------  --------  -----------------------------  -------------------------------  -------------------------------  -------  -------
@@ -432,7 +432,7 @@ mid.up*    f x b    inner^(-1/2)                             1         B inner^(
 mid.down*  b x f    1                                        0         B D^-1                                       L^-1 D^(-1/2)                                      1                                1        1
 W_out*     out x b  inner^-1                                 1         B inner^(1/2) D^-1                           inner^(-1/2) D^(-1/2)                              inner^(-1/2)                     1        1
 * fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
-* run-long mean dominance failed (W_in, W_a, merge, mid.up, mid.down, W_out)
+* run-long mean dominance unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
 === readout_stack_final_norm / hyperp / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
   param W_a: sigma=outer^(-1/2) mu=outer^(-1/2) grad=outer^-1 struct=flat
@@ -542,8 +542,7 @@ mid.up*    f x b    1           inner^(-1/2)                             B D^-1 
 mid.down*  b x f    1           0                                        B D^-1  L^-1 D^(-1/2)                      1   1        1
 W_out*     out x b  1           inner^-1                                 B D^-1  D^(-1/2)                           -   1        1
 * fixed-memory spectral mean-dominated response unchecked (W_a, merge, mid.up, mid.down)
-* run-long mean dominance unchecked (W_a, merge, mid.up, W_out)
-* run-long mean dominance failed (mid.down)
+* run-long mean dominance unchecked (W_a, merge, mid.up, mid.down, W_out)
 --- rules unit None
 param     shape    multiplier                               init std  lr  eps                              wd  1-beta1  1-beta2
 --------  -------  ---------------------------------------  --------  --  -------------------------------  --  -------  -------
@@ -583,8 +582,7 @@ mid.up*    f x b    inner^(-1/2)                             1         B D^-1  L
 mid.down*  b x f    1                                        0         B D^-1  L^-1 D^(-1/2)                                      1   1        1
 W_out*     out x b  inner^-1                                 1         B D^-1  inner^-1 D^(-1/2)                                  -   1        1
 * fixed-memory spectral mean-dominated response unchecked (W_a, merge, mid.up, mid.down)
-* run-long mean dominance unchecked (W_a, merge, mid.up, W_out)
-* run-long mean dominance failed (mid.down)
+* run-long mean dominance unchecked (W_a, merge, mid.up, mid.down, W_out)
 === readout_stack_final_norm / ngpt / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
   param W_a: sigma=outer^(-1/2) mu=outer^-1 grad=outer^-1 struct=sign

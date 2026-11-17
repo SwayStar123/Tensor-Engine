@@ -1969,5 +1969,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   information-plus-noise equivalent), `validate.spectral_mean_dominance`, `run_dominance` (arrival cusp's exponent);
   1930 golden rows derive, statuses footnoted.
 - **O10 sphere harness (2026-11-17).** `TrainingScale.start_angle` declared; `experiments.sphere_mean_dominant` executes
-  HyperP's sphere (B/D followed; normalisation controls); the run-long condition stays refused there, pointing at the
-  sphere surrogate (P125 Q3).
+  HyperP's sphere beside the flat step (cusp controls: findings); the run-long condition stays refused there, pointing
+  at the sphere surrogate (P125 Q3).

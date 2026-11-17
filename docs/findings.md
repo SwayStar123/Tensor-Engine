@@ -639,7 +639,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Exactly normalised Muon steps drift far less than run_dominance's recursion; the sphere matches the flat normalised step](findings_log.md#2026-11-17--exactly-normalised-muon-steps-drift-far-less-than-run_dominances-recursion-the-sphere-matches-the-flat-normalised-step)
+- [HyperP's sphere: its arrival cusp is the flat normalised step's; the run-long reading stays refused](findings_log.md#2026-11-17--hyperps-sphere-its-arrival-cusp-is-the-flat-normalised-steps-the-run-long-reading-stays-refused)
+- [P125 fixes: Muon's run-long reading is spectral and certifies the optimum, not the cusp](findings_log.md#2026-11-17--p125-fixes-muons-run-long-reading-is-spectral-and-certifies-the-optimum-not-the-cusp)
 - [Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion](findings_log.md#2026-11-17--muons-bd-rule-needs-run-long-mean-dominance-read-on-an-exact-mean-field-recursion)
 - [Refereed P91-P93: Muon's susceptibility fails for independent-entry and K-FAC laws](findings_log.md#2026-11-16--refereed-p91-p93-muons-susceptibility-fails-for-independent-entry-and-k-fac-laws)
 - [Δ_NL derived (P99 with long-run R)](findings_log.md#2026-11-16--δ_nl-derived-p99-with-long-run-r)

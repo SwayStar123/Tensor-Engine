@@ -1,71 +1,53 @@
-"""HyperP's normalised sphere step at a dominant mean, executed by the shipped `EngineOptimizer` on the sphere
-(`experiments.sphere_mean_dominant`).
+"""HyperP's normalised sphere step at a dominant mean (`experiments.sphere_mean_dominant`).
 
 The engine derives Muon's B/D rule on the sphere and leaves the run-long condition unchecked: a retracting manifold
-needs a sphere surrogate. Executed, the arrival cusp at D/B x16 follows the derived exponent within the slope tolerance
-and the rule times (B/D)^0.1 leaves it (fast: the higher ratio, seed set 0; slow: two more seed sets, 32x96 and the
-lower ratio); one octave below the optimum wrong rules break the loss law (slow)."""
+needs a surrogate on that manifold (P125 Q3), which the flat recursion is not. The sphere quadratic, the validation
+target for that surrogate, starts on the target's sphere at the declared angle with the declared tangent force."""
 import dataclasses
 import math
 
 import pytest
+import torch
 
-from experiments.muon_mean_dominant import (ARMS, BASE, BETAS, PATHS, RESOLUTION, RULE, THRESHOLD, breaks,
-                                            location_error, null_locations, shifts)
+from experiments.fuzz.quadratic import GRAPH
+from experiments.muon_mean_dominant import BASE, BETAS, PATHS
 from experiments.sphere_mean_dominant import SETUPS
+from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import Manifold, Stiefel
-from tensor_engine.linear_lag import SLOPE_TOLERANCE
 from tensor_engine.run_dominance import RUN_LONG_DOMINANCE, rule_condition
-from tensor_engine.sde import CertificateStatus, Exposure
-from tests.test_muon_mean_dominant import EXPECTED, _calibrated
+from tensor_engine.sde import CertificateStatus, Exposure, TrainingScale
 
-pytestmark = pytest.mark.usefixtures("one_thread")
-
-X16 = tuple(points[-1] for points in PATHS.values())
-WRONG = f"rule (B/D)^{RESOLUTION:+}"     # (B/D)^-0.1 overshoots the cusp at x16: `arrival` cannot locate it
+SETUP = SETUPS["newton_schulz flat 32x32 ratio 4"]
 
 
 def test_the_sphere_derives_the_rule_and_leaves_the_run_long_condition_unchecked():
-    """`sde.schedule` derives the flat setup's B/D rule on the sphere, its run-long condition unchecked for want of a
-    surrogate on the manifold; every renormalising manifold is refused, naming it."""
-    setup = SETUPS["passing 32x32"]
-    training = setup.training("fixed_batch")
-    assert setup.rule == RULE
-    status = {s.name: s for s in setup.render(BASE, "fixed_batch").rule.response_status}[RUN_LONG_DOMINANCE.name]
+    """At a dominant mean (the golden's box) `sde.schedule` derives lr ~ B/D on the sphere, its run-long condition
+    unchecked for want of a surrogate on the manifold though the angle is declared; every renormalising manifold is
+    refused, naming it."""
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                             mean_noise_ratio=100, start_angle=SETUP.quad.angle)
+    rule = parameterize(derive_for(GRAPH, SETUP.optimizer), SETUP.optimizer, training=training,
+                        base_betas=BETAS)["W_out"]
+    assert (rule.lr.get("batch"), rule.lr.get("tokens")) == (1, -1)
+    status = {s.name: s for s in rule.response_status}[RUN_LONG_DOMINANCE.name]
     assert status.status is CertificateStatus.UNCHECKED and "surrogate on that manifold" in status.reading
     for manifold in (Manifold(), Manifold(per="row"), Manifold(step="raw"), Manifold(step="tangent"), Stiefel()):
-        refused = rule_condition(dataclasses.replace(setup.data, manifold=manifold), training, BETAS, Exposure())
+        refused = rule_condition(dataclasses.replace(SETUP.data, manifold=manifold), training, BETAS, Exposure())
         assert refused.holds is None and manifold.description in refused.reading
 
 
-def _follows_the_rule(setup, seed_set):
-    """At D/B x16 on each path the executed cusp error is inside the slope tolerance and the wrong rule's outside."""
-    for c in X16:
-        assert abs(location_error(setup, "rule", c, seed_set)) <= SLOPE_TOLERANCE
-        assert abs(location_error(setup, WRONG, c, seed_set)) > SLOPE_TOLERANCE
+@pytest.mark.parametrize("name", sorted(SETUPS))
+def test_the_sphere_quadratic_starts_at_the_declared_angle_and_force(name):
+    """W0 lies on W*'s sphere at the declared angle, the force's tangent part at W0 has RMS the declared ratio, and
+    the force stays flat (equal singular values) at W0."""
+    quad = SETUPS[name].quad
+    star, start = quad.target(), quad.target() + quad.offset(1.0)
+    assert float(start.norm()) == pytest.approx(float(star.norm()), rel=1e-12)
+    assert math.acos(float((start * star).sum() / star.square().sum())) == pytest.approx(quad.angle, rel=1e-9)
+    assert quad.training((BASE, *PATHS["fixed_batch"]), BASE).start_angle == quad.angle
+    force = quad.curvature(1.0) * (start - star)
+    tangent = force - (force * start).sum() / start.square().sum() * start
+    assert float(tangent.square().mean().sqrt()) == pytest.approx(quad.ratio, rel=1e-12)
+    singular = torch.linalg.svdvals(force)
+    assert float(singular.max() / singular.min()) == pytest.approx(1.0, abs=1e-9)
 
-
-def test_executed_sphere_arrival_follows_the_derived_exponent():
-    """The executed arrival cusp on the sphere (`muon_mean_dominant.arrival`) follows the derived B/D exponent; its
-    null (base vs base on independent seeds) is centred."""
-    setup = SETUPS["passing 32x32"]
-    null = null_locations(setup, 0)
-    assert abs(null.mean()) <= THRESHOLD * null.std(ddof=1) / math.sqrt(len(null))
-    _follows_the_rule(setup, 0)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("name, seed_set", [("passing 32x32", 1), ("passing 32x32", 2), ("passing 32x96", 0),
-                                            ("failing 32x32", 0), ("failing 32x32", 1), ("failing 32x32", 2)])
-def test_sphere_arrival_on_more_seed_sets_shapes_and_the_lower_ratio(name, seed_set):
-    """As above on two more seed sets, at 32x96, and at the ratio where the flat condition fails."""
-    _follows_the_rule(SETUPS[name], seed_set)
-
-
-@pytest.mark.slow
-def test_sphere_rule_keeps_the_law_and_wrong_rules_break_it():
-    """One octave below the optimum the derived lr keeps the mean log final loss on the sphere (calibrated on
-    base-vs-base reruns) while lr ~ sqrt(B/D), constant lr and the rule times (B/D)^(+-0.1) break it."""
-    setup = SETUPS["passing 32x32"]
-    _calibrated(setup, 0)
-    assert {arm: breaks(shifts(setup, arm, 0)) for arm in ARMS} == EXPECTED
