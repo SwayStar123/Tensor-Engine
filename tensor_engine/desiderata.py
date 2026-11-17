@@ -67,6 +67,15 @@ class Read:
             alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
 
+    def required_scale(self, derivation):
+        """The scale an `enforced` read's nondegeneracy desideratum holds at Theta(1): its attained alternatives and,
+        where its change is `change_open`, the change's attained part (`solve.build` reads that part there too)."""
+        alternatives = [self.attained_scale(derivation)]
+        if self.change_open and derivation.attained_delta.get(self.tensor) is not None:
+            alternatives.append(derivation.attained_delta[self.tensor] + self.gain)
+        alternatives = [v for v in alternatives if v is not None]
+        return mono_max(alternatives) if alternatives else None
+
 
 @dataclass(frozen=True)
 class Desideratum:
@@ -126,7 +135,7 @@ class DesiderataReport:
     def _nondegenerate_violations(self) -> dict[Read, Mono]:
         """Enforced reads lacking an attained Theta(1) alternative."""
         return {read: scale for read in self.reads if read.enforced
-                and (scale := read.attained_scale(self)) is not None and _vanishing_ray(scale) is not None}
+                and (scale := read.required_scale(self)) is not None and _vanishing_ray(scale) is not None}
 
     def degenerate(self) -> dict[Read, Mono]:
         """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
@@ -335,5 +344,5 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
                 return True
         return False
 
-    checks = {"non_lazy": lazy, "nondegenerate": lambda: any(at(r.attained_scale(d)) < 0 for r in reads if r.enforced)}
+    checks = {"non_lazy": lazy, "nondegenerate": lambda: any(at(r.required_scale(d)) < 0 for r in reads if r.enforced)}
     return tuple(name for name in a.desiderata if checks[name]())

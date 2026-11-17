@@ -1336,6 +1336,18 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     assert forced.factors["res"] == Mono.of(depth=-1) and forced.lazy() == {}
 
 
+@pytest.mark.parametrize("change, violated", [(Mono.of(width=-1), ("nondegenerate",)), (ONE, ())])
+def test_an_open_change_read_is_checked_at_its_attained_change(change, violated):
+    """A read enforced through `change_open` alone (no attained alternative) is checked at the change's attained part,
+    as `solve.build` imposes it."""
+    from types import SimpleNamespace
+    read = desiderata_module.Read("probs", "softmax", "scores", "input", True, ONE, False, False, change_open=True)
+    d = SimpleNamespace(forward={"scores": ONE}, delta={"scores": ONE}, attained_delta={"scores": change})
+    assert read.enforced and read.attained_scale(d) is None
+    assert desiderata_module.violates(d, (read,), (), Assumptions(desiderata=("nondegenerate",)),
+                                      {"width": F(1)}) == violated
+
+
 def test_attainment_is_read_from_claims_not_from_primitives():
     """Claims mark potentially unattained readings; primitive structural guards refine their application."""
     from tensor_engine import claims
