@@ -107,7 +107,7 @@ class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
     # parameter -> slice -> its update over the rule (moved slices only)
     shifts: dict[str, dict[str, Mono]] = field(default_factory=dict)
-    # parameter -> the gradient its damping is sized at (not its own)
+    # parameter -> its smallest slice's gradient, at or above its eps size (`solve.size_eps` lowers it further)
     eps_gradients: dict[str, Mono | Envelope] = field(default_factory=dict)
     issues: list[NotDerived] = field(default_factory=list)      # the steps not derived, or moving a slice above its rule
     stated: tuple[Stated, ...] = ()
@@ -177,7 +177,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
 
 def row_steps_mismatch(d, optimizer) -> str | None:
     """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises)."""
-    if d.row_steps is not None and d.row_steps[0] is optimizer:
+    if d.row_steps is not None and d.row_steps[0] == optimizer:
         return None
     with scoped(zero_set(d)):
         steps = row_block_steps(d, optimizer)
@@ -257,6 +257,26 @@ def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadR
     owner = {name: part.param for name, part in slices.parts.items()}
     return backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales,
                                evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
+
+
+def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list[Mono]]:
+    """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
+    (`onset.orders`, aligned and not), a step before a slice's onset left out. Refused (`solve.DerivationError`) where
+    the split graph's evaluation or either recurrence is, or one is cut before its fixed point."""
+    slices = slices or slices_of(d.graph)
+    if slices.graph is None:
+        return {}
+    from .onset import orders       # cycle: onset imports solve, which imports this module
+    at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies)
+    run = orders(at, optimizer, damping=False)
+    if not run.bracketed:
+        raise solve.DerivationError("the split graph's onset recurrence: a bracket refused or cut early")
+    found: dict[str, list[Mono]] = {}
+    for name, part in slices.parts.items():
+        if part.param in d.params:
+            found.setdefault(part.param, []).extend(
+                step[name] for step in (*run.grad, *run.lower.grad) if step.get(name) is not None)
+    return found
 
 
 def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: RowBlockSteps):

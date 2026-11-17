@@ -56,8 +56,11 @@ def test_complete_d_p_transformer():
         assert got == claimed, f"{param} {quantity}: engine {got}, paper {claimed}"
 
 
-def test_shared_qk_norm_epsilon_depends_on_gradient_assumption():
-    """Heads-shared gains: gradient sums over heads coherently in training (Theta(1)), CLT at init."""
-    shared = lambda a: parameterize(derive(transformer(scale_heads=True, qk_norm=True), a), ADAM)["q_norm0"].eps  # noqa: E731
-    assert shared(Assumptions()) == Mono()
-    assert shared(Assumptions(gradient_scale="init")) == n("-1/2")
+def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
+    """Heads-shared gains: the gradient sums over heads coherently in training (Theta(1)), CLT at init (n^-1/2); eps
+    sits at the run's smaller reading under either gradient assumption (`solve.size_eps`)."""
+    grads, eps = {}, {}
+    for scale in ("training", "init"):
+        d = derive(transformer(scale_heads=True, qk_norm=True), Assumptions(gradient_scale=scale))
+        grads[scale], eps[scale] = d.params["q_norm0"].grad, parameterize(d, ADAM)["q_norm0"].eps
+    assert grads == {"training": Mono(), "init": n("-1/2")} and eps["training"] == eps["init"] == grads["init"]

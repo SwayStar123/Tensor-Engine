@@ -10,10 +10,10 @@ from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO,
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
                                       NESTED_BUILT_SHARE, Propagation, nested_share)
-from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
-from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, readout_into_stack, two_heads
-from tensor_engine.onset import orders, untrained
+from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
+from tensor_engine.onset import _step_order, orders, untrained
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
@@ -21,7 +21,6 @@ from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_gra
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
-from .test_tp_compare_conventions import MUON_HIDDEN_ADAM_EDGES
 from .tp_models import attention_graph, mlp_zero_readout
 
 HALF = Mono.of(width=Fraction(1, 2))
@@ -31,10 +30,9 @@ def _report(graph, optimizer, steps=3):
     return damping(derive_for(graph, optimizer), optimizer, steps)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
-def test_retained_attention_gradient_damps_the_first_step_only(optimizer):
-    """The first retained attention gradient is damped."""
-    r = _report(attention_graph(scale_heads=False), optimizer)
+def test_retained_attention_gradient_damps_the_first_step_only():
+    """The first retained attention gradient falls short of the training one SGD's lr is sized by."""
+    r = _report(attention_graph(scale_heads=False), SGD)
     assert r.damped == {"W_q": [1], "W_k": [1]}
     for p in ("W_q", "W_k"):
         first, second = r.steps[p][:2]
@@ -44,10 +42,22 @@ def test_retained_attention_gradient_damps_the_first_step_only(optimizer):
         assert r.update(p, 1).status == "exact"
 
 
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step(optimizer):
+    """A damped step's eps sits at its run's smallest gradient (`solve.size_eps`), here the retained one: no step is
+    damped."""
+    r = _report(attention_graph(scale_heads=False), optimizer)
+    assert r.damped == {}
+    for p in ("W_q", "W_k"):
+        assert r.steps[p][0].grad == r.retained[p] == r.derivation.params[p].eps_gradient
+        assert r.retained[p].strictly_below(r.training[p])
+
+
 def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
-    """The reference is `Optimizer.step_gradient`: a normaliser makes W_r's init gradient (n^1/2) exceed its training
-    one (1); SGD's lr is sized by that peak, so W_r's and embed's delayed steps (a zero-init readout) fall n^1/2 short;
-    Shampoo's falling step (degree -1) is sized by the training gradient, so they are full."""
+    """The reference is `Optimizer.step_gradient`: behind a zero-init readout W_r has no step-1 gradient (nothing
+    retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
+    peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
+    training gradient, so they are full."""
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
@@ -55,7 +65,8 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
     for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
         r = _report(g, optimizer)
-        assert (r.retained["W_r"], r.training["W_r"]) == (HALF, ONE)
+        assert (r.retained["W_r"], r.training["W_r"]) == (None, ONE)
+        assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
         for p in ("embed", "W_r"):
             assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
 
@@ -97,7 +108,26 @@ def test_below_damping_homogeneity_composes(optimizer, degree):
     manifold = optimizer.manifold_for(w_q, param_geometry(graph)["W_q"])
     has_damping_rule = transform.eps(Mono.of(gradient=1), ONE, ONE) is not None
     assert derived == (degree if has_damping_rule and (manifold is None or manifold.step == "raw") else None)
-    assert ("W_q" in _report(graph, optimizer).damped) is bool(degree)
+    # an eps sits at its run's smallest gradient (`solve.size_eps`): only an undamped step growing with it falls short
+    assert ("W_q" in _report(graph, optimizer).damped) is (derived is None and bool(degree))
+
+
+def test_a_growing_damped_step_is_continuous_at_its_eps():
+    """A step growing with the gradient (Kronecker powers 1/8: degree 1/2) whose eps sits below its sizing gradient
+    (`onset._step_order`): at the eps its damped and undamped orders meet; below it the step falls at the below-damping
+    degree from there, not from the sizing gradient."""
+    optimizer = Chain(Kronecker(0.125, 0.125))
+    graph = attention_graph(scale_heads=False)
+    p, geometry = graph.params["W_q"], param_geometry(graph)["W_q"]
+    degree, damped = optimizer.noise_powers(p, geometry)[0], optimizer.below_damping_degree(p, geometry)
+    assert 0 < degree != damped
+    mu, training, eps_at = Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=Fraction(-3, 2))
+
+    def step(g, at):
+        return _step_order(optimizer, p, geometry, mu, g, training, at)
+    assert step(eps_at, eps_at) == step(eps_at, None)
+    g = Mono.of(width=-2)
+    assert step(g, eps_at) == step(eps_at, None) + (g - eps_at) * damped
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, LION, ADAFACTOR, ADAM_MINI, MUON, SHAMPOO, SOAP, Chain(UnitRMS()),
@@ -214,28 +244,24 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
     assert [s.deficit for s in r.steps["W_h1"]] == [ONE, ONE, ONE]
 
 
-def test_untied_qk_norm_gains_are_damped_at_the_first_step():
-    """Their init gradient sums independent heads (measured r^-0.49)."""
-    r = _report(deep_transformer(), ADAM)
-    assert r.damped == {"q_norm": [1], "k_norm": [1]}
-    assert r.steps["k_norm"][0].deficit == HALF
-
-
-def test_tied_qk_norm_damping_pins_the_init_reading_defect():
-    """Known wrong (todo item 5, findings 2026-10-25): a Stein term through ln_f gives the tied gains an r^0 init
-    gradient, so they are not damped asymptotically; the INIT reading still sums independent heads. Pinned so that the
-    fix shows up here."""
-    r = _report(deep_transformer(tied=True), ADAM)
-    assert r.damped == {"q_norm": [1], "k_norm": [1]}
-    assert r.steps["k_norm"][0].deficit == HALF
+@pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
+def test_qk_norm_gains_take_the_full_first_step(tied):
+    """Their init gradient sums independent heads (measured r^-0.49 untied; tied, a Stein term through ln_f gives r^0
+    that the INIT reading misses: todo item 5, findings 2026-10-25): eps sized at it (`solve.size_eps`) damps
+    neither."""
+    r = _report(deep_transformer(tied=tied), ADAM)
+    assert r.damped == {}
+    for gain in ("q_norm", "k_norm"):
+        assert r.retained[gain] == r.derivation.params[gain].eps_gradient
+        assert r.retained[gain].le(r.training[gain]) and r.retained[gain] != r.training[gain]
 
 
 def test_a_gradient_built_only_by_damped_changes_stays_damped():
-    """Self-built gradients remain damped."""
+    """Self-built gradients remain damped (SGD: its lr is sized by the training gradient)."""
     graph = attention_graph(scale_heads=False)
     for name, p in graph.params.items():
         p.trainable = name in ("W_q", "W_k")
-    r = _report(graph, ADAM)
+    r = _report(graph, SGD)
     assert r.damped == {"W_q": [1, 2, 3], "W_k": [1, 2, 3]}
     assert r.update("W_q", 2).status == "exact"
     assert {change.status for change in r.change[1].values() if change is not None} == {"exact"}
@@ -389,22 +415,13 @@ def test_undamped_steps_reproduce_the_derivation():
     assert {t: None if v is None else v.value for t, v in r.change[1].items()} == {t: v for t, v in d.delta.items()}
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON, MUON_HIDDEN_ADAM_EDGES], ids=lambda o: o.name)
-def test_a_reading_at_no_one_time_that_does_not_settle_is_refused_with_its_reason(optimizer):
-    """The init-scale reading damping sizes its steps at does not settle here: refused, saying why."""
-    d = derive_for(readout_into_stack(final_norm=True), optimizer)
-    assert d.settled
-    with pytest.raises(DerivationError, match="a state at no one time.*residual stream gradients change by"):
-        damping(d, optimizer)
-
-
 WHY = "a reduced scale of 33 monomials (more than 32)"
 
 
 def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_bounds(monkeypatch):
     """Step 2's damped evaluation succeeds only through a capped share: its reason is an issue of the report and every
     change read off it is an upper bound, never exact. Step 3's built gradient, bounded by those, does not lead W_q's
-    retained one (it is at most that), so its update stays exact."""
+    retained one (it is at most that), so its update stays exact (SGD: damped by its gradient, not by an eps)."""
     real, calls = step_damping.evaluate_with_shares, []
 
     def capped(*args):
@@ -421,7 +438,7 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
     graph = attention_graph(scale_heads=False)
     for name, p in graph.params.items():
         p.trainable = name in ("W_q", "W_k")
-    r = _report(graph, ADAM)
+    r = _report(graph, SGD)
     assert [i for i in r.derivation.issues if i.startswith("step damping")] == [
         f"step damping at step 2: built share of W_k: its evaluation is past a tractability bound ({WHY}): "
         f"{WHOLE_CHANGE_READ}"]

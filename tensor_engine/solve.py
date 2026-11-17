@@ -79,19 +79,21 @@ from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
 from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
-                          EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
-                          GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
-                          LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE, RETRACTED_UPDATE_OPERATOR,
-                          SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank, GradientScale,
+                          EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
+                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
+                          PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
+                          GradientScale,
                           NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
                           attained_divisors, beside, entry_name, held, joint_rule, name_fields, nested_share,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
-                        free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes,
+from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
+                        free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label,
+                        same_on_axes,
                         swept, sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .grades import rescaled
@@ -110,8 +112,8 @@ from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
-from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, across_overlaps,
-                         along_ray, averages, gradient_premises, backward_regimes, backward_regimes_at,
+from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
+                         across_overlaps, along_ray, averages, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_at_init,
                          coherent_averages, coherent_copies_stated, coherent_copy_sums, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, derive_propagation,
@@ -284,18 +286,12 @@ class ParamResult:
     grad: Mono | None    # entry scale of the gradient w.r.t. the effective parameter, its uses' largest (`_param_uses`; None: none, `onset.untrained`)
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
-    # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
-    # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
-    grad_init: Mono | None = None
-    # the gradient its damping eps is sized at where not its own: the smallest row slice's (`parts.row_block_steps`)
+    # the gradient a step linear in it is sized by, its run's peak (`onset.peak_gradients`, under
+    # `GradientScale.TRAINING`); None: sized by ``grad`` (`Optimizer.step_gradient`)
+    grad_peak: Scale | None = None
+    # the gradient its damping eps is sized at (None: its own): its run's smallest reading (`size_eps`), else the
+    # smallest row slice's (`parts.row_block_steps`)
     eps_gradient: Mono | Envelope | None = None
-
-    @property
-    def grad_peak(self) -> Mono:
-        """The largest gradient entry scale of the run, training scale or init scale. A gradient that divides by an
-        activation (a normaliser) is *larger* at init, where the activation has not yet grown to its trained scale, so the
-        training scale is not always the larger one; an update that grows with the gradient is bounded by this one."""
-        return self.grad if self.grad_init is None else self.grad.max(self.grad_init)
 
 
 @dataclass(frozen=True)
@@ -429,6 +425,7 @@ class Derivation(DesiderataReport):
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
     # `onset.orders` results by what they read (held, so the identities in the keys stay theirs), shared by its copies
     orders_memo: dict = field(default_factory=dict, repr=False, compare=False)
+    eps_sized: object | None = field(default=None, repr=False, compare=False)    # the optimizer `size_eps` sized for
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
@@ -2953,53 +2950,266 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
 WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.EQUAL)
 
 
-def damped_params(d: Derivation, optimizer) -> list[str]:
-    """The trained parameters whose step has an eps."""
+def eps_params(d: Derivation, optimizer) -> list[str]:
+    """The trained parameters whose step has an eps (`Optimizer.has_eps`)."""
     return [name for name, r in d.params.items() if r.mu is not None and r.grad is not None
-            and optimizer.below_damping_degree(r.param, r.geometry) is not None]
+            and optimizer.has_eps(r.param, r.geometry)]
 
 
-def eps_damped(d: Derivation, optimizer, damped: list[str], other: Derivation | DerivationError | None,
-               scale: GradientScale) -> list[str]:
-    """The ``damped`` parameters (a step with an eps) whose gradient at the run's other gradient scale (``other``,
-    read at ``scale``) is below the gradient their eps is sized at on some ray, or exactly zero (`EPS_DAMPED_ONSET`);
-    all of them where that reading is refused or does not settle. A fused parameter's every row slice is read
-    (`parts.slice_gradients`) where its eps is not a declared whole-matrix one (`WHOLE_MATRIX_EPS`), else its whole
-    gradient. Every parameter a reading decides, onset or not, rests on that reading's backward regimes (stated on
-    ``d``)."""
-    if not damped or isinstance(other, DerivationError) or other.unsettled:
-        return damped
-    try:
-        sliced, sliced_regimes = parts.slice_gradients(d, scale)
+def _column_blocks_unread(d: Derivation, other: Derivation, name: str) -> bool:
+    """Whether ``name`` reads, along one of its fan-in dims, the joined axis of a feature concat
+    (`INPUT_PROPORTIONAL_UPDATE`) whose parts' scales differ on some ray at either gradient scale (``other``: the other
+    one): its gradient's column blocks then differ, and none is read."""
+    fan_in = {dim.name for dim in d.graph.params[name].in_dims}
+    return any(dim.name in fan_in and _joins_unequal_parts(d, other, t, axis)
+               for op in d.graph.ops if op.param is not None and op.param.name == name
+               for t in op.inputs for axis, dim in enumerate(t.dims))
+
+
+def _joins_unequal_parts(d: Derivation, other: Derivation, t, axis: int) -> bool:
+    """Whether ``t``'s ``axis`` is a feature concat's joined axis with parts of differing scales
+    (`_column_blocks_unread`), followed back through each op that links it to one input's axis alone
+    (`Primitive.axis_links`: an elementwise map, a norm, a regroup), which keeps every coordinate in its part's block."""
+    while (op := t.producer) is not None:
+        if _unequal_concat(d, other, op):
+            joined = {dim.name for dim in op.output.dims} - set.intersection(
+                *({dim.name for dim in part.dims} for part in op.inputs))
+            return t.dims[axis].name in joined
+        try:
+            links = primitives.of(op).axis_links(op)
+        except (NotImplementedError, DerivationError):  # links undeclared or underived: any upstream such concat counts
+            return _unequal_concat_upstream(d, other, op)
+        linked = [slot[1:] for group in links if ("out", axis) in group for slot in group if slot[0] == "in"]
+        if len(linked) != 1:
+            return False
+        (index, axis), = linked
+        t = op.inputs[index]
+    return False
+
+
+def _unequal_concat(d: Derivation, other: Derivation, op) -> bool:
+    """Whether ``op`` is a feature concat (`INPUT_PROPORTIONAL_UPDATE`) whose parts' scales differ at either gradient
+    scale."""
+    return (INPUT_PROPORTIONAL_UPDATE in primitives.of(op).stated(op, d.assumptions)
+            and any(len({at.forward[part.name] for part in op.inputs}) > 1 for at in (d, other)))
+
+
+def _unequal_concat_upstream(d: Derivation, other: Derivation, op) -> bool:
+    seen, todo = set(), [op]
+    while todo:
+        op = todo.pop()
+        if op.output.name in seen:
+            continue
+        seen.add(op.output.name)
+        if _unequal_concat(d, other, op):
+            return True
+        todo += [t.producer for t in op.inputs if t.producer is not None]
+    return False
+
+
+def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
+                 scale: GradientScale) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes] | None:
+    """Each of ``names``' eps size: the smallest gradient of every reading of its run, so it damps no step (both
+    gradient scales, ``other`` read at ``scale``; where eps is per entry, not `WHOLE_MATRIX_EPS`, each row slice's at
+    both scales and at each step of the split graph's recurrence, `parts.slice_steps`; each step of the undamped onset
+    recurrence, `onset.orders`, aligned and not); a falling step's, its sizing gradient. None for one that may still
+    damp a step: a reading exactly zero, a falling step's below its size, column blocks of a concat not read. With the
+    backward regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at
+    both scales (the split recurrence reads those two). None where a reading is refused or not settled."""
+    if isinstance(other, DerivationError) or other.unsettled:
+        return None
+    from .onset import orders     # cycle: onset imports solve
+    try:        # a refused reading is stated; any other error is a bug and raises
+        sliced, sliced_regimes = zip(*(parts.slice_gradients(d, s) for s in (d.assumptions.gradient_scale, scale)))
+        stepped = parts.slice_steps(d, optimizer)
+        run = orders(d, optimizer, damping=False)
     except DerivationError:
-        return damped
-    found, whole, by_slice = [], [], []
-    for name in damped:
+        return None
+    if not run.bracketed:      # a bracket refused or cut: its readings are not all read
+        return None
+    sizes, by_slice = {}, []
+    for name in names:
         r = d.params[name]
-        per_block = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
-        rows = per_block and sliced.get(name)
-        at = rows or [other.params[name].grad if name in other.params else None]
-        (by_slice if rows else whole).append(name)
-        if any(g is None or above_somewhere(r.eps_gradient or r.grad, g) for g in at):
-            found.append(name)
-    d.param_stated = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, whole).merged(d.param_stated)
-    if by_slice:
-        d.param_stated = sliced_regimes(by_slice).merged(d.param_stated)
-    return found
+        # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
+        readings = [r.grad, other.params[name].grad if name in other.params else None]
+        per_entry = optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS
+        # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);
+        # an exactly zero gradient at a gradient scale is not skipped
+        if per_entry and name in sliced[0]:
+            by_slice.append(name)
+            readings += [g for at in sliced for g in at.get(name, ()) if g is not None] + stepped.get(name, [])
+        readings += [step[name] for step in (*run.grad, *run.lower.grad) if step[name] is not None]
+        size = r.eps_gradient or r.grad
+        if any(g is None for g in readings) or (per_entry and _column_blocks_unread(d, other, name)):
+            sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
+        elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
+            sizes[name] = size if all(size.le(g) for g in readings) else None
+        else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
+            sizes[name] = mono_min(readings)
+    regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
+    for split in sliced_regimes if by_slice else ():
+        regimes = split(by_slice).merged(regimes)
+    return sizes, ReadRegimes(regimes)
+
+
+def _other_scale(d: Derivation) -> GradientScale:
+    return GradientScale.INIT if d.assumptions.gradient_scale == GradientScale.TRAINING else GradientScale.TRAINING
+
+
+def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError | None) -> list[str]:
+    """Sizes each of ``names``' eps (`ParamResult.eps_gradient`) at `eps_readings`', for ``optimizer``
+    (`Derivation.eps_sized`). Returns those it may still damp (`EPS_DAMPED_ONSET`): unsized, or below their size in the
+    damped recurrence those change."""
+    d.eps_sized = optimizer
+    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}))
+    if read is None:
+        return names
+    sizes, regimes = read
+    d.param_stated = regimes.merged(d.param_stated)     # every parameter a reading sizes rests on its regimes
+    for name, size in sizes.items():
+        if size is not None:
+            d.params[name].eps_gradient = size
+    found = [name for name, size in sizes.items() if size is None]
+    if not found:
+        return found
+    from .onset import orders     # cycle: onset imports solve
+    try:        # a step its eps still damps changes the others' gradients: read them in the damped recurrence
+        run = orders(d, optimizer)
+    except DerivationError:
+        return names
+    if not run.bracketed:
+        return names
+    return found + [name for name in names if name not in found and any(
+        step[name] is not None and not d.params[name].eps_gradient.le(step[name])
+        for step in (*run.grad, *run.lower.grad))]
+
+
+def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
+    """``d`` evaluated at its other gradient scale (unsettled kept), or why not."""
+    try:
+        return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=_other_scale(d)),
+                                 d.evaluated_factors, unsettled=True)
+    except DerivationError as error:
+        return error
+
+
+def _state_eps_damped(d: Derivation, names: list[str]) -> None:
+    for name in names:
+        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
+
+
+def _size_all_eps(d: Derivation, optimizer) -> None:
+    names = eps_params(d, optimizer)
+    _state_eps_damped(d, size_eps(d, optimizer, names, _at_other_scale(d) if names else None))
+
+
+def eps_sized_for(d: Derivation, optimizer) -> Derivation:
+    """``d`` with its eps sized for ``optimizer`` (`size_eps`): ``d`` where they are, else a copy sized from its
+    gradients (no size or damped onset of another optimizer kept)."""
+    if d.eps_sized == optimizer:
+        return d
+    out = copy.copy(d)
+    out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
+    out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
+                        for name, items in d.param_stated.items()}
+    _size_all_eps(out, optimizer)
+    return out
+
+
+def eps_mismatch(d: Derivation, optimizer) -> str | None:
+    """Why ``d``'s eps, sized for another optimizer (`Derivation.eps_sized`), are not ``optimizer``'s: they differ from
+    its sizing of the same gradients (`eps_sized_for`). None where none is sized: `parameterize` sizes them."""
+    if d.eps_sized is None or d.eps_sized == optimizer:
+        return None
+    fresh, names = eps_sized_for(d, optimizer), eps_params(d, optimizer)
+    differ = [name for name in sorted(names) if d.params[name].eps_gradient != fresh.params[name].eps_gradient]
+    held, found = ({name for name in names if EPS_DAMPED_ONSET in x.param_stated.get(name, ())} for x in (d, fresh))
+    if found == held and not differ:
+        return None
+    return (f"its eps are sized for {d.eps_sized.name}, not {optimizer.name}"
+            + (f": {', '.join(differ)} sized otherwise" if differ else "")
+            + (f"; eps-damped onsets {sorted(found)} vs {sorted(held)}" if found != held else ""))
 
 
 def peak_sized_step(name: str, r: ParamResult, degree: Fraction) -> NotMaximal | None:
-    """A step of gradient ``degree`` sized at the peak of ``r``'s two gradients is below its derived update while the
-    gradient sits at the smaller one: at init where the training one is the larger, in training where the init one is.
-    None where neither exceeds the other on any ray."""
-    when = [f"{at} by ({low} / {high})^{degree}" for at, low, high in
-            (("at init", r.grad_init, r.grad), ("in training", r.grad, r.grad_init)) if above_somewhere(high, low)]
-    if not when:
+    """A step of gradient ``degree`` sized at its run's peak (`ParamResult.grad_peak`) above its training-scale
+    gradient on some ray is below its derived update in training; None where the peak is not above it."""
+    if not above_somewhere(r.grad_peak, r.grad):
         return None
-    return NotMaximal(f"{name}'s step, linear in its gradient, is sized at the larger of its training-scale gradient "
-                      f"{r.grad} and init-scale one {r.grad_init} (`ParamResult.grad_peak`), so it is below its derived "
-                      f"update {' and '.join(when)} on the rays where that ratio is below 1", (name,),
-                      "a step not linear in the gradient (normalised), which one gradient scale sizes")
+    return NotMaximal(f"{name}'s step, linear in its gradient, is sized at its run's peak gradient {r.grad_peak} "
+                      f"(`onset.peak_gradients`), above its training-scale one {r.grad}: in training it is below its "
+                      f"derived update by ({r.grad} / {r.grad_peak})^{degree} on the rays where that ratio is below 1",
+                      (name,), "a step not linear in the gradient (normalised), which one gradient scale sizes")
+
+
+def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision, str]:
+    """``name``'s `PEAK_STEP_ONSET` record off onset's undamped recurrence ``run`` (`Orders.bracketed`: `peak_gradients`
+    refuses another): each step's shortfall (G_k / P)^e, exact at step 1, bounded by the smaller bracket
+    (`Orders.lower`, aligned) after, and the step it attains P from."""
+    # the smaller bracket: behind a normaliser the unaligned one may be the larger (its gradient falls as it grows)
+    pairs = ((run.lower.at("grad", name, k), run.at("grad", name, k))
+             for k in range(1, max(len(run.grad), len(run.lower.grad)) + 1))
+    lows = [low if up is None or low is None else low.min(up) for low, up in pairs]
+    short = [(k, low) for k, low in enumerate(lows, 1) if low is not None and low != peak]
+    if not short:
+        return Decision.DERIVED, f"{name}: no step's gradient below its peak {peak}"
+    steps = "; ".join(f"step {k} by {'exactly' if k == 1 else 'at most'} ({low} / {peak})^{degree}" for k, low in short)
+    aligned = run.first("update", name)
+    if lows[-1] == peak:
+        attained = f"attained from step {short[-1][0] + 1}"
+    elif aligned is None:
+        attained = "attained at no fixed step"
+    else:
+        attained = f"attained from step {aligned} on the training-built alignment only"
+    return Decision.BOUNDED, f"{name}: short {steps}; {attained}"
+
+
+def _peak_holds_damped(d: Derivation, optimizer) -> None:
+    """The peaks are read off the undamped recurrence; where an eps still damps a step the executed (damped) one
+    differs (`onset._damps_nothing`): unsettled where a step over-steps its peak there (no stable lr); another refusal
+    of it is stated (`onset.alignment_params`)."""
+    from .onset import Overstep, orders     # cycle: onset imports solve
+    try:
+        orders(d, optimizer)
+    except Overstep as error:
+        why = f"a peak-sized step over-steps in the damped recurrence: {error}"
+        d.unsettled += (why,)
+        d.issues.append(why)
+    except DerivationError:
+        pass
+
+
+def _peak_sized_steps(d: Derivation, optimizer) -> None:
+    """Sizes each gradient-linear step at its run's peak (`onset.peak_gradients`): a `NotMaximal` gap where the peak is
+    above the training-scale gradient, `SGD_PEAK` stated there and where the readings rest on a premise, and each
+    step's shortfall before it is attained (`_peak_onset`). Where the recurrence refuses, unsettled (no rule)."""
+    from .onset import orders, peak_gradients     # cycle: onset imports solve
+    graph = d.graph
+    try:
+        peaks = peak_gradients(d, optimizer)
+    except DerivationError as error:
+        why = f"the onset recurrence the steps are sized by was refused: {error}"
+        d.unsettled += (why,)
+        d.issues.append(why)
+        return
+    run = orders(d, optimizer, damping=False, peak=peaks)
+    d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT,
+                                         peaks).merged(d.param_stated)
+    # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
+    premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
+                                                                                            d.scales)
+    for name, peak in peaks.items():
+        r = d.params[name]
+        r.grad_peak = peak
+        degree = optimizer.noise_powers(r.param, r.geometry)[0]
+        if (gap := peak_sized_step(name, r, degree)) is not None:
+            d.issues.append(gap)
+        below = (SGD_PEAK,) if gap is not None or name in premised else ()
+        if name not in premised:        # the readings compared rest on their path's premises: none decided there
+            decide(d, PEAK_STEP_ONSET, *_peak_onset(run, name, peak, degree))
+        if not below:
+            decide(d, SGD_PEAK, Decision.DERIVED, f"{name}: its peak is its training-scale gradient on every ray")
+        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -3018,57 +3228,20 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
     if switched_off and not d.assumptions.grown_starts:
         d.stated += (_grown_starts_off(switched_off),)
-    # the run's other gradient scale, read once: by the steps that grow with the gradient and by the damped ones
+    # the run's other gradient scale, read once: by the damped steps and by those sized at the init-scale gradient
     training = d.assumptions.gradient_scale == GradientScale.TRAINING
     other_scale = GradientScale.INIT if training else GradientScale.TRAINING
     grows = steps_grow_with_gradient(graph, optimizer, geometry)
-    damped = damped_params(d, optimizer)
+    damped = eps_params(d, optimizer)
     other = None
-    if grows or damped:
+    if damped or grows and not training:
         try:
             other = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=other_scale),
                                       d.evaluated_factors, unsettled=True)
         except DerivationError as error:
             other = error
     if training and grows:
-        # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
-        # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
-        if isinstance(other, ScaleTooComplex):     # no gradient is read: ``d`` is unsettled below, no rule rendered
-            at_init, unsettled = None, (f"outgrew the scale cap ({other})",)
-        elif isinstance(other, DerivationError):
-            raise other
-        else:
-            at_init, unsettled = other, other.unsettled
-        if unsettled:     # its gradients size the steps: the rules rest on no fixed point
-            why = "the init-scale evaluation the steps are sized by did not settle: " + "; ".join(unsettled)
-            d.unsettled += (why,)
-            d.issues.append(why)
-        # its gradients are read below even so: ``d`` is unsettled, so no rule is rendered from them (`parameterize`)
-        peaked = [name for name, r in d.params.items()
-                  if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)]
-        if at_init is not None:
-            read = [name for name in peaked if name in at_init.params]
-            d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT,
-                                                 read).merged(d.param_stated)
-        # the readings of a gradient resting on a premise, or through an op not linear in its input, may be wrong
-        premised = set(gradient_premises(graph, d.assumptions, d.scales)) | nonlinear_gradients(graph, d.assumptions,
-                                                                                                d.scales)
-        for name, r in d.params.items():
-            if at_init is not None and name in at_init.params:
-                r.grad_init = at_init.params[name].grad
-                if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    if (gap := peak_sized_step(name, r, optimizer.noise_powers(r.param, r.geometry)[0])) is not None:
-                        d.issues.append(gap)
-                    # the two readings compared rest on their path's premises (a centred offset breaks a LayerNorm's)
-                    if above_somewhere(r.grad, r.grad_init) and name not in premised:    # the gap at init
-                        decide(d, TRAINING_GRADIENT_LR, Decision.BOUNDED, f"{name}: the NotMaximal gap at init")
-                    # a trained step below the update the derivation reads as attained
-                    below = (SGD_PEAK,) if above_somewhere(r.grad_init, r.grad) or name in premised else ()
-                    if not below:
-                        decide(d, SGD_PEAK, Decision.BOUNDED if gap else Decision.DERIVED,
-                               f"{name}: its init-scale gradient nowhere above its training-scale one"
-                               + (" (the NotMaximal gap at init)" if gap else ", equal on every ray"))
-                    d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
+        _peak_sized_steps(d, optimizer)
     elif grows:
         # the steps are sized at the init-scale gradient: where training grows it (or the reading is not settled) the
         # same lr over-steps by their ratio
@@ -3098,9 +3271,10 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
                 decide(d, INIT_SIZED_STEP, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
             else:
                 decide(d, INIT_SIZED_STEP, Decision.DERIVED, f"{name}: its two gradients agree on every ray")
-    for name in eps_damped(d, optimizer, damped, other, other_scale):
-        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (EPS_DAMPED_ONSET,)))
-    from .onset import alignment_params, onset
+    _state_eps_damped(d, size_eps(d, optimizer, damped, other))
+    if training and grows and not d.unsettled:
+        _peak_holds_damped(d, optimizer)
+    from .onset import alignment_params, gradient_rests, onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
@@ -3135,9 +3309,16 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + measurable.stated(op, facts, d.assumptions) + support_stated(op)))
+    for name, stated in by_param.items():      # an eps sized below the trained gradient: its share falls in training
+        r = d.params.get(name)
+        if r is not None and r.eps_gradient is not None and not r.grad.le(r.eps_gradient):
+            by_param[name] = stated + (EPS_BELOW_TRAINED_GRADIENT,)
     aligned, attainment = alignment_params(d, optimizer)
     for name in aligned & by_param.keys():      # attained from onset's fixed point on it only, or at no derived step
         by_param[name] = tuple(dict.fromkeys(by_param[name] + (attainment,)))
+    # the derivation's gradient orders (`ParamResult.grad`, `Derivation.grad`) are read beside its rules
+    gradients = gradient_rests(d, optimizer)
+    read_gradients = (gradients.stated,) if gradients.params or gradients.tensors else ()
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates, param_input_laws, require_input_laws
     laws = param_input_laws(d, updates)
@@ -3147,7 +3328,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
+    d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
@@ -3493,13 +3674,16 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
-    them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
-    `parameterize` refuses an optimizer whose step would change it). An unsettled result (`Derivation.unsettled`) is a
-    diagnostic: its raw ``params`` / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
+    them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`) and the eps sizes
+    (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
+    them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
+    / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
     d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
     # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
     d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values() for s in reading or ())))
     _decide_grown_operators(d, set())
+    if optimizer is not None:
+        _size_all_eps(d, optimizer)
     return d
 
 
@@ -4059,11 +4243,14 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
         why = (f"its {len(sampled)} sampled rules' {2 ** len(sampled)} joint points exceed the {MAX_SAMPLED_PROBES} "
                "evaluated")
         return verdicts | {label: _read_by_every_rule(verdicts[label], why) for label in sampled}
-    # its init-scale evaluations state no backward regimes: they decide which rules own a verdict, and produce no rule
-    at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-    # the init-scale gradient is read only where it sizes a step (`derive_uncertified`'s ``grad_init``)
-    peaked = set() if optimizer is None or d.assumptions.gradient_scale != GradientScale.TRAINING else {
-        name for name, r in d.params.items() if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
+    # its other-scale evaluations state no backward regimes: they decide which rules own a verdict, and produce no rule
+    # the run's peak is read only where it sizes a step (`derive_uncertified`'s `_peak_sized_steps`)
+    peaked = optimizer is not None and d.assumptions.gradient_scale == GradientScale.TRAINING and any(
+        r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry) for r in d.params.values())
+    # the eps sizes (`eps_readings`) read the other gradient scale too
+    damped = [] if optimizer is None else eps_params(d, optimizer)
+    at_other = replace(d.assumptions, gradient_scale=_other_scale(d))
+    from .onset import peak_gradients     # cycle: onset imports solve
 
     def read(moved: frozenset[str]) -> dict[str, tuple] | DerivationError:
         """Each rule's readings with the ``moved`` sampled rules at their per-axis products, the rest as returned."""
@@ -4081,12 +4268,25 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
                 scales[v.owner] = _returned_scales(s, *((product, s.mu) if v.kind == "sigma" else (s.sigma, product)))
         try:      # settled evaluations only: an unsettled one's last iterate is a diagnostic, not a reading
             e = _evaluated(d.graph, scales, d.assumptions, factors) if moved else d
-            init = _evaluated(d.graph, e.scales, at_init, e.evaluated_factors) if peaked else None
             row_steps = parts.row_block_steps(e, optimizer, slices) if moved and optimizer is not None else steps
+            for name, gradient in (row_steps.eps_gradients.items() if moved else ()):     # as `_derive_stepped`'s
+                e.params[name].eps_gradient = gradient
+            other = None
+            if damped:
+                try:
+                    other = _evaluated(d.graph, e.scales, at_other, e.evaluated_factors, unsettled=True)
+                except DerivationError as error:
+                    other = error
+            peaks = peak_gradients(e, optimizer) if peaked else {}
+            read_eps = (eps_readings(e, optimizer, eps_params(e, optimizer), other, at_other.gradient_scale)
+                        if damped else None)
+            sizes = {} if read_eps is None else read_eps[0]
         except DerivationError as error:
             return error
-        return {name: (r.sigma, r.mu, r.grad, init.params[name].grad if name in peaked else None,
-                       row_steps.shifts.get(name), row_steps.eps_gradients.get(name)) for name, r in e.params.items()}
+        # the eps each rule renders there: its size, else (unsized, `size_eps`) the gradient it was at
+        return {name: (r.sigma, r.mu, r.grad, peaks.get(name),
+                       row_steps.shifts.get(name), sizes.get(name) or r.eps_gradient or r.grad)
+                for name, r in e.params.items()}
 
     points = [frozenset(label for label, on in zip(sampled, corner) if on)
               for corner in itertools.product((False, True), repeat=len(sampled))]
@@ -6721,10 +6921,8 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
     """The streams `derive_for` does not read at their start's change because some step grows with the gradient."""
     return Stated("streams not read at their start's change",
                   f"stream {', '.join(streams)}: a step growing with the gradient is sized by the run's largest gradient "
-                  "(`ParamResult.grad_init`), which for a vanishing start is read through the stream at its init with "
-                  "the zero-init writes at their grown size (claims.LINEAR_ZERO_INIT_GROWN), a state at no one time: "
-                  "the init-time gradient with the writes at zero is not read, so its zero-init writes keep the init "
-                  "bound: not derived, non-maximal after the first step")
+                  "(`onset.peak_gradients`), not derived with a vanishing start read at its change, so its zero-init "
+                  "writes keep the init bound: not derived, non-maximal after the first step")
 
 
 def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:

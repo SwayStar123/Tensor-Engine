@@ -5,6 +5,7 @@ through that layer's own weight transpose, and what the engine does with its siz
 (`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
+import copy
 import json
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -317,14 +318,31 @@ def test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weigh
     """W^T g reaches A only as z's gradient, finitely many sums over the width: in the limit a deterministic scalar, so
     h's change (B's frozen columns times dz) carries no coordinate of W^T g and W acts on it as a CLT sum
     (`solve._backward_sweep`'s cut). The engine's change of W's output at the CLT init n^-1/2 is the TP limit's; read
-    as built (no cut), the init is n^-1 and that change disagrees with the limit."""
+    as built (no cut), the init is n^-1 and that change disagrees with the limit where W's first step is short: SGD's,
+    linear in its gradient. Adam's is not short where its eps sits at the run's smallest reading (`solve.size_eps`): the
+    built change then agrees too, and the disagreement shows with eps forced to the training gradient."""
     d = derive_for(fixed_bottleneck(), opt)
     assert parts(d)["W"].share is None and parts(d)["W"].change is not None
     assert d.params["W"].sigma == W * F(-1, 2)
-    assert _limit_rows(d, opt) == [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
+    cut = [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
+    assert _limit_rows(d, opt) == cut
     built = derive_for(fixed_bottleneck(), opt, Assumptions(propagation=Propagation()))
     assert built.params["W"].sigma == W * -1
-    assert _limit_rows(built, opt) == [("agree", F(-1), F(-1)), ("real", F(0), F(-1, 2))]
+    short = [("agree", F(-1), F(-1)), ("real", F(0), F(-1, 2))]
+    if opt.sized_by_peak(built.params["W"].param, built.params["W"].geometry):     # a step linear in its gradient
+        assert _limit_rows(built, opt) == short
+        return
+    assert _limit_rows(built, opt) == [("agree", F(-1), F(-1)), ("agree", F(0), F(0))]
+    assert _limit_rows(_eps_at_training(d), opt) == cut
+    assert _limit_rows(_eps_at_training(built), opt) == short
+
+
+def _eps_at_training(d):
+    """``d`` with each eps sized at its training-scale gradient, not the smallest reading of its run."""
+    out = copy.copy(d)
+    out.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
+    out.orders_memo = {}
+    return out
 
 
 def _limit_rows(d, opt):

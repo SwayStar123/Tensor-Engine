@@ -7,8 +7,8 @@ width). Fixed-size tensors use the same representation without a particle axis; 
 can remain random, as with a Gaussian readout.
 
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
-``WINDOW`` below each coordinate's own leading order, and recorded below it as the unknown floor (enough to see a change that is up to r^-1 smaller than its
-value). Smooth nonlinear maps normally expand to second order around their base point; callers that
+``WINDOW`` (a run's own: `LimitModel(window=...)`) below each coordinate's own leading order, and recorded below
+it as the unknown floor (enough to see a change that is up to r^-1 smaller than its value). Smooth nonlinear maps normally expand to second order around their base point; callers that
 need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
 size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
 moment whose LLN limit is exactly zero (a LoRA's A x, a readout's logits, per-head scores over growing heads)
@@ -28,6 +28,7 @@ is dropped structurally.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import functools
 import itertools
 import math
@@ -40,6 +41,7 @@ from fractions import Fraction
 import torch
 
 WINDOW = Fraction(1)
+_WINDOW = contextvars.ContextVar("window", default=WINDOW)
 ROUNDING = 1e-10     # a value at most this fraction of the terms it sums is an exact cancellation's rounding
 UNDETERMINED = "no decided order: none above its floor, below which orders were pruned (undetermined)"
 # Parts of different parity kept apart in one order (`Term.of`); beyond them the pair losing the least oddness (`_lost`)
@@ -275,6 +277,21 @@ class Floor:
         return replace(self, support=support) if bool(support.any()) else None
 
 
+def kept_window() -> Fraction:
+    """The orders kept below each coordinate's leading one: `WINDOW`, or the run's own (`kept`)."""
+    return _WINDOW.get()
+
+
+@contextlib.contextmanager
+def kept(window: Fraction):
+    """Keep ``window`` orders (`kept_window`) inside the block."""
+    token = _WINDOW.set(window)
+    try:
+        yield
+    finally:
+        _WINDOW.reset(token)
+
+
 def merged(*floors: Floor | None) -> Floor | None:
     """The union of unknown parts: the highest order, the merged parity (two parts' orders overlap below it), on the
     union of their supports."""
@@ -429,10 +446,11 @@ class Series:
             self.floor, self.terms = merged(self.floor, floor_of(self.terms)), {}
         return self
 
-    def prune(self, window: Fraction = WINDOW) -> "Series":
-        """Drop zero parts and, per coordinate, every order more than ``window`` below that coordinate's own leading
-        order, into the floor (an order stays only where some coordinate keeps it: disjoint rows can first appear at
-        different orders); an undetermined series keeps no term (`floored`)."""
+    def prune(self, window: Fraction | None = None) -> "Series":
+        """Drop zero parts and, per coordinate, every order more than ``window`` (None: `kept_window`) below that
+        coordinate's own leading order, into the floor (an order stays only where some coordinate keeps it: disjoint
+        rows can first appear at different orders); an undetermined series keeps no term (`floored`)."""
+        window = kept_window() if window is None else window
         self.terms = {e: self._live(t) for e, t in self.terms.items() if bool(t.coef.any())}
         self.floored(None)
         terms = self.terms
@@ -762,12 +780,13 @@ def _fast_zero_tangents():
 
 @_fast_zero_tangents()
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
-           window: Fraction = WINDOW, roles: list[str | None] | None = None, all_orders: bool = False,
+           window: Fraction | None = None, roles: list[str | None] | None = None, all_orders: bool = False,
            name: str | None = None, active: list[bool] | None = None) -> Series:
     """Expand a smooth map around its width-leading inputs; ``all_orders`` retains the full window (enumerated
     combinations through ENUMERATED_DEGREE, nested directional JVPs beyond); ``name`` labels the op in errors.
     ``active`` states semantic use separately from homogeneity: the result depends only on the Gaussian families of
-    the active inputs (all by default)."""
+    the active inputs (all by default); ``window``: None is `kept_window`."""
+    window = kept_window() if window is None else window
     if active is not None and len(active) != len(xs):
         raise ValueError(f"active has {len(active)} entries for {len(xs)} inputs")
     bases = base_points(xs, degrees)

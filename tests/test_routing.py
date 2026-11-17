@@ -155,18 +155,26 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     """Fixed fan-out is output-like; fan-out growing with fan-in is hidden-like, independent of parameter names."""
     fixed_derivation, fixed_adam = _derive(topk_moe(False), ADAM)
     _, fixed_sgd = _derive(topk_moe(False), SGD)
-    _, fixed_topk_adam = _derive(topk_moe(True), ADAM)
+    fixed_topk_derivation, fixed_topk_adam = _derive(topk_moe(True), ADAM)
     _, fixed_topk_sgd = _derive(topk_moe(True), SGD)
-    _, regime_iii_adam = _derive(topk_moe(True, growing_topk=True), ADAM)
+    regime_iii_derivation, regime_iii_adam = _derive(topk_moe(True, growing_topk=True), ADAM)
     _, regime_iii_sgd = _derive(topk_moe(True, growing_topk=True), SGD)
     one, minus_half, minus_one = Mono(), Mono.of(width=F_(-1, 2)), Mono.of(width=-1)
 
     assert fixed_adam["gate"].init_std == minus_one and fixed_adam["gate"].multiplier == one
-    assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == one
+    # eps sits at the gate's init-scale gradient (`solve.size_eps`), below its trained one
+    def init_grad(d):
+        return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
+                                 d.evaluated_factors).params["gate"].grad
+    for d, rules in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
+                     (regime_iii_derivation, regime_iii_adam)):
+        at_init = init_grad(d)
+        assert rules["gate"].eps == rules["gate"].multiplier + at_init and at_init.strictly_below(d.params["gate"].grad)
+    assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
-    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_half
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
     assert fixed_topk_sgd["gate"].lr == minus_half
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -179,17 +187,19 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     unit = parameterize(fixed_derivation, ADAM, UnitInit())["gate"]
     for quantity, field in (("init_std", "init_std"), ("multiplier", "multiplier"), ("adam_lr", "lr")):
         assert getattr(unit, field) == ref.MUP_MOE_ROUTER_FIXED[quantity]
-    assert unit.eps == unit.multiplier + fixed_adam["gate"].eps == minus_one
+    assert unit.eps == unit.multiplier + fixed_adam["gate"].eps == Mono.of(width=F_(-3, 2))
 
-    # MSSP Regime III grows M, K, N and N_e together. Under that assumption all five
-    # attributed router rules agree; the former two disagreements came from holding K fixed.
-    for adam, sgd, table in (
-        (fixed_adam, fixed_sgd, ref.MSSP_ROUTER_REGIME_I),
-        (regime_iii_adam, regime_iii_sgd, ref.MSSP_ROUTER_REGIME_III),
-    ):
+    # MSSP Regime III grows M, K, N and N_e together. Under that assumption the four attributed init / lr rules
+    # agree; the former two disagreements came from holding K fixed. Adam's eps is a recorded disagreement: the table's
+    # sits at the trained gradient, the engine's at the init one.
+    for name, d, adam, sgd in (("MSSP_ROUTER_REGIME_I", fixed_derivation, fixed_adam, fixed_sgd),
+                               ("MSSP_ROUTER_REGIME_III", regime_iii_derivation, regime_iii_adam, regime_iii_sgd)):
+        table = getattr(ref, name)
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier,
                   "adam_lr": adam["gate"].lr, "adam_eps": adam["gate"].eps, "sgd_lr": sgd["gate"].lr}
-        assert engine == table
+        for quantity, value in table.items():
+            assert (engine[quantity] != value) is ((name, "gate", quantity) in ref.KNOWN_DISAGREEMENTS), quantity
+        assert engine["adam_eps"] == table["adam_eps"] + init_grad(d) - d.params["gate"].grad
 
     # Complete-μE (weights renormalised over the active experts, `docs/papers/complete_mue.md`, its reference k >= 2)
     # disagrees when experts are fixed, but agrees on init/LR when they grow with width.

@@ -3,6 +3,135 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-16 — ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε
+
+A standalone init-scale derivation reads hourglass's W_b (Adam) and merge (HyperP) below their shipped ε, but it picks
+other inits (merge's σ outer^-3/4, split's inner^-1): another network. At the shipped scales the init reading is ε
+exactly (`test_eps_damped_onset.py`); KDA's f_up likewise (f_down re-initialised). Closed: ε reads the shipped run.
+Two sections beyond the 74 moved ε: `transformer / hyperp` (the Sphere wrapper's W_q / W_k ε sat silently at Θ(1),
+above their n^-1/2 init gradient; now n^-1/2) and `hourglass / hyperp`. `EPS_BELOW_TRAINED_GRADIENT` is stated on
+every ε sized below the trained gradient: its share falls as n^(e_min − e_trained) in training, so a base ε tuned
+there does not transfer (a stated departure from recipe 5).
+
+Shampoo's executed ε/Q slopes of −0.72..−0.90 (W_down, W_v, W_o) were the metric: L's largest eigenvalue is a step-1
+spike n^0.4..0.9 above tr(L)/rank(L), the flat-spectrum eigenvalue the rule reads (`FLAT_GRADIENT_SPECTRUM`, so a
+measured departure from it). Against tr(L)/rank(L) the transformers' matrices read −0.13..+0.27 (3 seeds); their
+embed / unembed / layer-0 projections lie past a rank crossing within the widths and are not predicted
+(`eps_onset_check.py`). Open: KDA's matrices read −0.47..+0.82 (W_in +0.69, f_up +0.82, W_beta −0.47).
+
+Muon's ε/Q on mlp2 drifts by step 10 (12 seeds): W_h1 +0.23 ± 0.05 (sem), W_out +0.21 ± 0.09, step 1 flat; the same at
+lr 1e-4, so not training. Narrow nets' fresh-batch gradients are more coherent across steps, and ‖M_k‖_F lies between
+the incoherent and aligned sums, a width-free factor ≈ 3.1 at k = 10 (β = 0.95); W_h1's per-octave slope flattens
+(0.33, 0.30, 0.13). A bounded finite-width crossover, not an exponent: recorded.
+
+## 2026-11-16 — mHC's first-step copy deficit was Adam's eps damping
+
+hyper_residual's recorded W_res change deficit along width (Adam -0.31, -0.30 at held-out seeds) was the training-sized
+eps damping the first step: with eps re-sized at the training gradient the case reproduces it (-0.31 / -0.30), with
+eps at the run's smallest reading (`solve.size_eps`) Adam's error is -0.11 / -0.10 and Muon's -0.06 either way, inside
+the allowance. The deviation and its 0.4 cap are removed.
+
+## 2026-11-16 — A gradient order resting on the training-built alignment is read beyond the rules
+
+The entry below dropped "attainment step undetermined" where only a parameter's gradient rests on the alignment,
+on the claim that no rule reads that order. A break-it review refuted it: `compounding.exponents` reads it into v's
+flush onset (W_q / W_k under Adam: executed stored gradients at n^-1.5 to n^-1.65 for steps 1-4 against the n^-1 the
+flush reads), and the range rows and validation checks read the derivation's gradient orders. Every reader now states
+it (`onset.gradient_rests`); the golden's stated lists are back to 125, while a rule carries it only where it reads
+such an order (its update, op change, or a coupled L2 decay). The range table also missed W_r's step-2 peak behind a
+zero-init readout (n^1/2): its gradient rows now cover the run's largest and smallest readings.
+
+## 2026-11-16 — SGD's lr sized at the onset recurrence's peak: the "at init" gaps are onsets, measured short
+
+SGD's lr is now sized at its run's peak P (`onset.peak_gradients`: raised from the training gradient to every step's
+gradient that over-steps in either bracket of the recurrence), not at the init-scale reading at the steady grown parts
+(a state at no one time). The derivation golden's 86 "at init" `NotMaximal` gaps become onset records; the 5 "in
+training" ones (`readout_stack_final_norm`) stay, mid.up's among them: behind the final norm the unaligned bracket's
+step-2 gradient is above the aligned one (the bracket order inverts where a normaliser's gradient falls as its input
+grows, P59 Q1), so the stable peak keeps it; no rule changes. "attainment step undetermined" goes from 125 lists to 33
+(SGD's, and the readout stacks'): a scale-invariant step's update is mu at every step, its gradient alone read by no
+rule. Executed (`experiments/sgd_onset_check.py`, transformer, plain SGD, widths 1-8x, 3 seeds, 4 steps): no
+parameter over-steps; W_q / W_k's step 1 is at its exact onset (-1.51 to -1.65 against -1.5; the steady -1.0 rejected)
+and steps 2-4 stay at the unaligned bracket (-1.53 to -1.69) at lr 0.05: the alignment is not built within 4 steps
+there, so the attainment step stays undetermined. Under Adam (lr 0.003) W_q / W_k move at mu from step 1 (-1.001 to
+-1.046 against -1.0, steps 1-4), as dropping the statement on their gradient-only rests claims. Pre-existing, outside
+the change: ln_f's step is n^-1/2 below its
+derived order at every step (-0.50 to -0.53 against 0; the null parameters sit at -0.0 to -0.3).
+
+## 2026-11-16 — Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins
+
+A break-it review found two errors in the gate channel law. A stream start is its input only at its first layer, but
+the base `channel_law` default passed every value-preserving input's law: a gate reading layer 1 of a stream with a
+rank-2 write was 3% (10 bands) off with nothing stated. Only rules whose output is their input at every instance
+(reshape, stop_gradient, identity acts, a zero-init bias) now pass it. The per-factor Gauss rule capped at 1024 atoms
+kept 2-4 nodes per factor at 5-6 fan-ins, 3-27% off Monte Carlo; 32 nodes on the convolved density of log S meet it
+within sampling. Also stated now: `independent scan inputs` (q, k, v and gates independent per position, keys
+isotropic) unless the graph decides it (`mixer(True)` keys from in = 2: +2.9%, 2 bands). The growth guard is the
+coupled step's spectral radius, and the gate's act input moments come from the prediction pass (`ctx.moments`).
+
+## 2026-11-15 — A norm on a gate's chain passes its channel law as a sphere projection
+
+Over a growing statistic whose maps since a dense source of dim n0 widen, ||M x||^2 / n -> std^2 ||x||^2 (LLN), so
+a normed chain's channels read the source's direction: z_c = s_c sqrt(n0) u_1, u uniform on the sphere, s_c^2 the
+same chi^2 product (`Norm.channel_law`, `channel_law.sphere_moment`). The width-limit pieces (the statistic's
+fluctuation, O(n0 / n); LayerNorm centring and eps, O(1 / n); two gates sharing a widening map) are stated
+(`norm statistic limit`). This derives `mixer(True)`, `mixer(False)` and `DeltaRule.conformance_graph`. Executed
+(64 runs, ratio 8): a KDA chain behind a norm at pre-activation RMS 4, derived +0.02% / -0.02%, pooled +1.6% / +2.0%
+(erasing / not); a per-head decay behind a norm, derived +0.1% / +0.03%, pooled -0.07% / -0.26% (the sphere's light
+tails offset the chi^2_n0 spread). `mixer(True)` at its own init has pre-activation RMS ~1: derived and pooled agree
+to 0.05% and both sit within the 1.8% band of the measured (-0.9%), so it does not separate them. Not derived: a
+one-hot embedding (per channel the gate takes V table values, an empirical law of V draws with a nonzero mean, and
+tokens repeat across positions) and a bias table, so the traced LMs stay `pooled gate energy`.
+
+## 2026-11-15 — Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall
+
+P54 Thm 10 holds on the shipped scan: centred i.i.d. keys of rank r hold E||R_T||^2 → r/h at every dk (rank 4, θ = 1,
+T = 64, 3 seeds of 500: 3.86–4.10, se 0.10, at dk = 16, 64, 256 against 4.00, slope along dk −0.01; full-rank keys
+0.46). `test_i_*`: Haar keys exact by (26), Gaussian maps of a fixed-size input inside (25), full-rank control rejected. It does not explain the shortfalls:
+- the fixed-memory control (−0.33 to −0.42 per tensor at seq ~ n, W_out −1.10, reproduced) does not erase;
+- KDA's dk is fixed (8), so its erasure horizon is Θ(1) under either reading;
+- the erasing growing-memory graph's keys (in = 256 → d → norm → dk) have rank min(in, dk) = dk at the measured
+  sizes; at T = dk their horizon's slope is 0.93 vs 0.99 for isotropic keys (anisotropy near dk = in), against the
+  value change's 0.61 miss (W_v over control). Only with in = 16 does the cap bind (0.26).
+The engine reads dk, which over-estimates the horizon only where it refuses (an erasing growing memory), so no
+coefficient is wrong; stated in `effective memory`. Both misses remain open.
+
+## 2026-11-15 — ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit
+
+Every step with an ε (normalised sphere steps included) has it sized at the smallest gradient of its run: both
+gradient scales, where ε is per entry its row slices' at both scales and at each step of the split graph's recurrence,
+and each step of the undamped onset recurrence, aligned and not (`solve.size_eps`). The init scale is a state at no
+one time (KDA's f_up: n^-3/2 read at the trained derivation's scales, as at step 1 and the unaligned fixed point; a
+standalone init-scale derivation reads n^-5/4 at other inits, the hourglass alike: closed 2026-11-16); an extra reading only lowers ε. With every ε at or below each reading, the damped recurrence is the
+undamped one, so no step is damped. ε is a function of the gradient's entry scale for every damped transform, so Adam,
+Muon, Shampoo, SOAP and Adafactor move together. KDA's f_down / f_up ε fall n^-1/2 below the trained gradient and
+every limit row agrees over three steps; ε re-sized at the trained gradient brings the decay path's rows back, each
+short by that gap (`tests/test_delta_mixers_gate.py`). The tied qk-norm gains' first step is full, as the limit has it
+(`test_tp_limit.py`; the untied gains are not compared there). `eps-damped onset` stays where ε may still damp: a
+reading refused, unsettled or exactly zero; a falling step (degree < 0, Shampoo2), which keeps ε at its sizing
+gradient where it caps it (`FALLING_STEP`); a weight reading a feature concat whose parts' scales differ (its column
+blocks are not read, `tests/test_eps_sizes_breakit.py`); or a step lowered by one still damped. Where ε sits below the
+trained gradient, premises reading ε against it (roundoff, cancellation) and the batch law's ε factor are stated.
+MSSP's router ε (faithfulness at the trained gradient) and Complete(d)P's width-free QK-norm ε (their init gradient
+sums over heads as a CLT sum, n^-1/2 below) are recorded disagreements. `parameterize` sizes the ε of a derivation made
+without an optimizer for its own. The damping-regime predictions P2.1 / P2.4 are not re-measured at registered sizes
+under this sizing. With ε at their r^-1/2 init gradient the tied qk-norm gains' steps are undamped, and the TP limit
+needs orders kept 3/2 below each lead to decide step 4 (`LimitModel(window=...)`).
+
+## 2026-11-15 — A gate's channel law moves the delta rule's init energy, also for a per-head decay
+
+A gate made by weights fixed across positions has persistent, unequal channel laws. Through a chain of Gaussian maps
+from an isotropic dense input a channel's variance over positions is the pooled one times prod_j chi^2_n_j / n_j over
+the maps' fan-ins (exact at every width), concentrating only where every fan-in grows. `DeltaRule.predict` now averages
+the per-channel energies over that law (Gauss-Laguerre per factor; `channel_law`, `gate_laws`). Executed scan, T = 16,
+pre-activation RMS 4, 64 runs (`tests/test_delta_rule_gate_laws.py`), mean square derived / pooled vs measured: KDA's
+rank-4 bottleneck +0.2% / +3.3% (erasing), +0.2% / +4.0% (not); a per-head decay of fan-in 8 +0.2% / +1.3%, +0.2% /
++1.5%; a per-channel decay of fan-in 128 0.0% / +0.1%. The pooled reading was high (the channels' scale mixture lowers
+E[alpha^2] by more than Jensen raises the geometric sum), and the old "exact for a scalar decay" was false for a per-head
+decay of fixed fan-in. Stated now: `pooled gate energy` where no law is derived (a norm, a bias or an embedding on the
+chain: every repo KDA / GDN graph, so their constants are unchanged), and with erasure also for an undrived write
+strength; `isotropic gate source` where one is; `erasure channel coupling` (the head's cross-channel term read at the
+law's mean) for an erasing per-channel decay.
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's

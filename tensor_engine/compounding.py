@@ -18,6 +18,7 @@ from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .formats import Format
 from .grades import Formed, Grade
+from .onset import gradient_rests
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .sde import B, D, TrainingScale, Undetermined, parameter_schedules, sparse_batch_law
 from .solve import Derivation
@@ -311,16 +312,19 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
               training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> dict[str, GroupExponents]:
     """Per trainable parameter, from `parameterize`. One step's stored gradient is the effective gradient times the
     gauge's multiplier, times the minibatch mean's root second moment when ``training`` is given (without it no
-    exponent carries batch or tokens but ``accumulate``)."""
+    exponent carries batch or tokens but ``accumulate``). Each rests on its rule's premises and, where the gradient
+    order it reads rests on the training-built alignment, on that too (`onset.gradient_rests`)."""
     rules = parameterize(d, optimizer, gauge, training)
     schedules = {} if training is None else parameter_schedules(d, optimizer, training)
+    rests = gradient_rests(d, optimizer)
     out = {}
     for name, rule in rules.items():
         if rule.lr is None:
             continue
         r = d.params[name]
         gradient = _sum(r.grad, _exponent(rule.multiplier, f"{name}: multiplier"))
-        assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes]
+        aligned = (rests.stated,) if name in rests.params else ()
+        assumes = [GAUSSIAN_WEIGHTS, STRUCTURED_STEP, *rule.assumes, *aligned]
         gain = schedules[name].gain if name in schedules else Mono()
         if training is not None:
             scale = training[name] if isinstance(training, Mapping) else training

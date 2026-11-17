@@ -74,7 +74,10 @@ EFFECTIVE_MEMORY = Stated(
     "(P54, tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
     "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
     "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), "
-    "gamma = rho^2 (1 - h / r). Reading these energies as positions of memory is a modelling convention. Not covered: "
+    "gamma = rho^2 (1 - h / r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size "
+    "input) hold r / h whatever dk (P54 Thm 10, test_i_*): reading dk then over-estimates the horizon, which can only "
+    "refuse an erasing memory that is in fact fixed (the key's rank is not derived from the graph). Reading these "
+    "energies as positions of memory is a modelling convention. Not covered: "
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
     "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
     "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",
@@ -110,14 +113,29 @@ TRAINED_MEMORY = Stated(
     "sqrt(H2 + H1^2 / d) with one of order d^-1/2. Input geometry alone does not fix it, and the diffuse "
     "averaged-loss classification is open")
 
-CHANNEL_DECAY_ENERGY = Stated(
-    "per-channel decay energy",
-    "a per-channel decay's init state energy (`DeltaRule.predict`, the init RMS constant) is read at the channels' "
-    "pooled E[alpha^2], exact for channels of one law drawn afresh at each position; with unequal or persistent "
-    "channel laws (Kimi Delta Attention's) the energy is not computed (P54: no rank law) and the constant can be low: "
-    "without erasure the pooled geometric law sum_t E[alpha^2]^t underestimates the channels' mean energy by "
-    "convexity (Jensen); with erasure no direction is proved (one point measured above it, "
-    "tests/test_delta_rule_memory_laws.py::test_f_channel_decay_breaks_the_isotropic_rank_law)")
+POOLED_GATE_ENERGY = Stated(
+    "pooled gate energy",
+    "the init state energy (`DeltaRule.predict`, the init RMS constant) reads a gate whose per-channel law is not "
+    "derived (`gate_laws`: the decay, and with erasure the write strength) at its pooled moments, exact for channels of "
+    "one law drawn afresh at each position. A gate made by a weight fixed across positions has persistent, unequal "
+    "channel laws wherever its producer's input covariance has a fixed effective rank (a fixed-size input, a "
+    "fixed-rank bottleneck: P54's rank law): the energy is a mean over channels of geometric sums sum_t g_c^t, above "
+    "the pooled one by convexity (Jensen), and the pooled Gaussian reading of the channels' scale mixture moves g "
+    "itself, so the constant can be off either way")
+
+INDEPENDENT_INPUTS = Stated(
+    "independent scan inputs",
+    "`DeltaRule.predict` reads q, k, v, the write strength and the decay independent at each position and the keys' "
+    "channels exchangeable (E[k k^T] isotropic); stated unless every slot reads its own dense source or one shared "
+    "only through maps of growing fan-in (`independent_inputs`). A fixed-size source or bottleneck leaves the keys "
+    "anisotropic of rank <= its size and the slots correlated at each position (`mixer(True)` keys from in = 2: "
+    "+2.9% energy, tests/test_channel_law_breakit.py)")
+
+CHANNEL_COUPLING = Stated(
+    "erasure channel coupling",
+    "with erasure a per-channel decay's channels couple through E[beta^2 (k^T M k) k k^T] (M = Diag(E[alpha_c^2] "
+    "sigma_c)), which `DeltaRule.predict` reads at the channel law's mean: exact for one law or a scalar decay, else "
+    "the head's dk channels' fluctuation about the law is dropped")
 
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
@@ -274,6 +292,93 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
+def _shared(op, slot: str, law) -> frozenset:
+    """The parameters of ``slot``'s chain upstream of another slot."""
+    from ..solve import upstream_params
+    return law.params & upstream_params([t for name, t in zip(op.attrs["slots"], op.inputs) if name != slot])
+
+
+def gate_laws(op) -> dict:
+    """The gates whose per-channel law the init energy reads (the decay; with erasure the write strength, whose energy
+    is then nonlinear in it), each its `channel_law`; None where not derived or not independent of the other inputs'
+    laws: its chain shares a parameter with another slot other than a widening map before its last (whose O(1 / n)
+    correlation `NORM_LIMIT` drops)."""
+    from ..channel_law import channel_law
+    slots = dict(zip(op.attrs["slots"], op.inputs))
+    out = {}
+    for slot in ("decay", "beta") if op.attrs["erase"] else ("decay",):
+        if slot in slots:
+            law = channel_law(slots[slot])
+            shared = law and _shared(op, slot, law)
+            out[slot] = None if law is None or law.directional or shared - law.grown or law.last in shared else law
+    return out
+
+
+def independent_inputs(op) -> bool:
+    """Whether the graph decides `INDEPENDENT_INPUTS`: every slot's `channel_law` chain derives (a direction per group
+    allowed), the keys' through maps of growing fan-in only, and slots sharing a dense source each through such maps."""
+    from ..channel_law import channel_law, growing
+    laws = dict(zip(op.attrs["slots"], (channel_law(t) for t in op.inputs)))
+    if None in laws.values():
+        return False
+
+    def wide(law):
+        return all(growing(dims) for dims in law.fan_ins)
+    origins = [law.origin for law in laws.values()]
+    shared = [law for law in laws.values() if origins.count(law.origin) > 1]
+    return wide(laws["k"]) and all(law.fan_ins and wide(law) for law in shared)
+
+
+def _atoms(law, moments, ctx):
+    """A gate's channel atoms (probability, mean, mean square): its law's (`channel_law.ChannelLaw.scales`), the
+    act's moments at each scale (Gaussian, or the sphere projection after a norm) around its input's pooled RMS (the
+    pass's `ctx.moments`), times the executed output's ratio to the pooled act (an op scale); one pooled atom without a
+    law."""
+    import numpy as np
+    from ..activations import ACTIVATIONS
+    from ..channel_law import sphere_moment
+    from ..constants import act_moment, act_rms
+    from ..init_law import InitLaw
+    from .act import executed
+    rms, rho = moments
+    if law is None or not (law.fan_ins or law.sphere):
+        return np.ones(1), np.array([math.sqrt(rho) * rms]), np.array([rms ** 2])
+    if ctx.init_law != InitLaw.GAUSSIAN:
+        raise DerivationError(f"a delta-rule gate's per-channel law is derived for Gaussian maps, not the "
+                              f"{ctx.init_law.value} init law (`ISOTROPIC_SOURCE`)")
+    ratio, weight = law.scales(ctx.numel)
+    if law.act is None:
+        return weight, np.zeros_like(ratio), rms ** 2 * ratio
+    pre = law.act.inputs[0]
+    if ctx.moments is None or pre not in ctx.moments:
+        raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
+                              "which only a prediction pass holds (`GraphModel.predicted_rms`)")
+    fn, pooled = executed(law.act), ctx.moments[pre][0]
+    if rms == 0:
+        return weight, np.zeros_like(ratio), np.zeros_like(ratio)
+    factor = rms / act_rms(fn, pooled)
+    scales = pooled * np.sqrt(ratio)
+    if law.sphere is not None:
+        f, n = ACTIVATIONS[fn].numpy, ctx.numel(law.sphere)
+        return weight, factor * sphere_moment(f, scales, n, 1), factor ** 2 * sphere_moment(f, scales, n, 2)
+    return (weight, factor * np.array([act_moment(fn, 1, x) for x in scales]),
+            factor ** 2 * np.array([act_rms(fn, x) ** 2 for x in scales]))
+
+
+def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
+    """Whether the energy recursion's step has spectral radius > 1 at some write-strength atom: per decay atom
+    sa (lam + coupling) (a scalar decay's channels move together); under the mean-field coupling
+    Diag(lam sa) + coupling 1 (wa sa)^T, whose radius exceeds 1 iff max lam sa > 1, or = 1 with a coupling, or (below
+    1) the secular sum coupling sum_a wa sa / (1 - lam sa) > 1."""
+    import numpy as np
+    if not mean_field:
+        return bool(sa.max() * (lam + coupling).max() > 1)
+    d = np.outer(lam, sa)
+    top = d.max(axis=1)
+    secular = coupling * ((wa * sa) / np.where(top[:, None] < 1, 1 - d, 1.0)).sum(axis=1)  # rows below 1 only
+    return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
+
+
 def _upstream(tensor: Tensor, fact):
     """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
     from . import of
@@ -347,11 +452,19 @@ class DeltaRule(Primitive):
     sums = Sums.DECLARED
 
     def own_stated(self, op, assumptions=None):
+        from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
         decay = "decay" in op.attrs["slots"]
-        channels = decay and semantics.condition(CHANNEL_DECAY, op)
+        laws = gate_laws(op)
+        pooled = None in laws.values()
+        chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
+        limit = chained and any(law.sphere or _shared(op, slot, law) for slot, law in laws.items())
+        coupled = (chained and op.attrs["erase"] and decay and semantics.condition(CHANNEL_DECAY, op)
+                   and bool(laws["decay"].fan_ins))
         return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
                 + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
-                + ((CHANNEL_DECAY_ENERGY,) if channels else ()))
+                + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
+                + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
+                + ((CHANNEL_COUPLING,) if coupled else ()))
 
     def sum_rule(self, op, d):
         """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
@@ -653,16 +766,20 @@ class DeltaRule(Primitive):
 
     def predict(self, op, xs, ctx):
         """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
-        channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
-        lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
-        E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
-        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. For fixed gates g is P54's gamma =
-        rho^2 (1 - h / r) at r = dk. One E[alpha^2] is read for every channel: exact for a scalar decay (P54's
-        D = rho I); a per-channel decay's energy is the pooled law's (`CHANNEL_DECAY_ENERGY`).
-        The sigma recursion is verified in Lean for random gates and a fixed key
-        norm (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions, inputs
-        independent across positions, centred values, one E[A^2] per channel); the iterated mean and the aggregation
-        are not. g > 1 (a state growing with T) is refused."""
+        channels exchangeable and sign-symmetric (independence and exchangeability: `INDEPENDENT_INPUTS`), ||k|| = K
+        fixed; source correlations across positions are read as 0 (a lower rho). Per channel c of a gate law atom
+        (`gate_laws`, `channel_law`; else one pooled atom, `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal:
+        sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1) + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2];
+        erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
+        kap = E[beta^2] K^4 / (dk (dk + 2)) (else lam = 1, kap = 0), so one law gives g psi, psi = lam + dk kap, P54's
+        gamma = rho^2 (1 - h / r) at r = dk for fixed gates. The sum over a head's channels is read at the law's mean
+        (`CHANNEL_COUPLING`: exact for one law or a per-head decay). E[S_u | S_t] = (E[alpha_c] phi)^(u - t) S_t per
+        channel, phi = 1 - E[beta] K^2 / dk (else 1); a pooled gate's mean is rho^1/2 rms. The energies average over
+        the atoms. The one-law sigma recursion is verified in Lean for random gates and a fixed key norm
+        (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions, inputs independent
+        across positions, centred values, one E[A^2] per channel); the iterated mean, the channel laws and the
+        aggregation are not. g psi > 1 (a state growing with T) is refused."""
+        import numpy as np
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
@@ -675,25 +792,34 @@ class DeltaRule(Primitive):
             if rho < 0 or (rho == 0 and rms > 0):
                 raise DerivationError(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
                                       "nonnegative gate i.i.d. across positions, which the init moments read")
-        mean_beta = math.sqrt(rho_beta) * beta
-        psi, phi = ((1 - 2 * mean_beta * k ** 2 + beta ** 2 * dk * k ** 4, 1 - mean_beta * k ** 2)
-                    if op.attrs["erase"] else (1.0, 1.0))
-        growth = alpha ** 2 * psi
-        if growth > 1:
-            raise DerivationError(f"{op.output.name}: E[alpha^2] psi = {growth:g} > 1, a state growing "
-                                  "geometrically with the sequence (no contraction), which the scan's rules do "
-                                  "not read")
-        sigma, total = [], 0.0
+        laws = gate_laws(op)
+        wb, mb, sb = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
+        wa, ma, sa = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
+        key = dk * k ** 2                                           # K^2
+        kap = sb * key ** 2 / (dk * (dk + 2)) if op.attrs["erase"] else np.zeros_like(sb)
+        lam = 1 - 2 * mb * key / dk + 2 * kap if op.attrs["erase"] else np.ones_like(sb)
+        phi = 1 - mb * key / dk if op.attrs["erase"] else np.ones_like(sb)
+        mean_field = "decay" in s and semantics.condition(CHANNEL_DECAY, op)
+        if _grows(lam, dk * kap, sa, wa, mean_field):
+            raise DerivationError(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
+                                  "for one law), a state growing geometrically with the sequence (no "
+                                  "contraction), which the scan's rules do not read")
+        inject = (sb / beta ** 2 if beta > 0 else np.ones_like(sb))[:, None]
+        carry = phi[:, None] * ma[None, :]
+        weight = wb[:, None] * wa[None, :]
+        sigma, total = [], np.zeros_like(weight)
         for _ in range(T):
-            total = growth * total + 1
+            coupled = (total * sa) @ wa if mean_field else None
+            total = (lam[:, None] * sa * total + dk * kap[:, None] * (coupled[:, None] if mean_field else sa * total)
+                     + inject)
             sigma.append(total)
-        carry = math.sqrt(rho_alpha) * alpha * phi
-        across, tail = 0.0, 0.0         # tail: sum_{u > t} carry^(u - t)
+        across, tail = np.zeros_like(weight), np.zeros_like(weight)      # tail: sum_{u > t} carry^(u - t)
         for t in reversed(range(T)):
             across += 2 * sigma[t] * tail
             tail = carry * (1 + tail)
-        power = sum(sigma) / T
-        return q * k * v * beta * math.sqrt(dk * power), rho_q * across / (T * (T - 1) * power)
+        power = float((weight * sum(sigma)).sum()) / T
+        return (q * k * v * beta * math.sqrt(dk * power),
+                rho_q * float((weight * across).sum()) / (T * (T - 1) * power))
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

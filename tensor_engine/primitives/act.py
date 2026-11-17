@@ -268,6 +268,10 @@ class Act(Primitive):
     def held_coordinates(self, op, held):
         return held                         # each entry where it was
 
+    def channel_law(self, op, inner):
+        law = inner()
+        return law if law is None or ACTIVATIONS[op.attrs["fn"]].preserves_values else law.mapped(op)
+
     def overlap_carry(self, op, i):
         return Carry(Role.SAME) if ACTIVATIONS[op.attrs["fn"]].preserves_values else None
 

@@ -343,7 +343,7 @@ def _readout_chain(cut=None, out_width=0, zero_init=True):
 def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
     """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
     a zero-init R reads no random backward. Each scale states its own reading, and the other's on V: Adam's eps onset
-    reading (`solve.eps_damped`) decides V's damped step at the other scale. V's gradient, summing those vectors,
+    reading (`solve.eps_readings`) decides V's damped step at the other scale. V's gradient, summing those vectors,
     states their sums' noncancellation at both."""
     from tensor_engine import ADAM, derive_for
 
@@ -636,7 +636,7 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
     """Random taps read their transposed convolution under tap independence, grown taps aligned with g: V's gradient
     passes the one the taps have, S's own gradient neither; both are about the sum over the taps, so a fixed kernel
     (every real one) states neither. At the init gradient scale, so the random readout R's grown part does not act;
-    Adam's eps onset reading at the training scale (`solve.eps_damped`) states its alignment on V too."""
+    Adam's eps onset reading at the training scale (`solve.eps_readings`) states its alignment on V too."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
@@ -1138,7 +1138,7 @@ def _routed_experts(cut=None):
 def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut, expected):
     """claims.SPARSE_ALIGNED_SUM's regime: the routed router's and the broadcast experts' grown blocks summed over the
     active ones (A, B), not the batched experts' input (expert: C sums no members) or the readouts; at the init
-    gradient scale only Adam's eps onset reading at the training scale (`solve.eps_damped`) reads the grown parts, so
+    gradient scale only Adam's eps onset reading at the training scale (`solve.eps_readings`) reads the grown parts, so
     the same parameters rest on it."""
     from tensor_engine.assumptions import ALIGNED_MEMBERS
     assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS) == expected

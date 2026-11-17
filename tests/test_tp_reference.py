@@ -1,5 +1,6 @@
 """`limit_reference`: the caller's derivation against the Tensor Programs limit, its rows those of `tp.compare`, what is
 out of its reach, and a planted fault it must catch."""
+import copy
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -27,8 +28,9 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, InvalidState, Violation, evaluate
 from tensor_engine.tp.compare import (STEP_QUANTITIES, ParticleNoise, Row, _first_steps, _nondegeneracy,
                                       _past_crossovers, compare, rank_regime_mismatches, scalar_exp, verdicts)
-from tensor_engine.errors import CertificateValidationError, LimitRefusal
+from tensor_engine.errors import CertificateValidationError, DerivationError, LimitRefusal
 from tensor_engine.tp.reference import DERIVABLE, UNSUPPORTED, has_limit_rule, limit_data
+from tests.cached import copied
 from tests.tp_checks import assert_decided
 from tests.tp_models import diluted_tied_head, mlp_zero_readout
 
@@ -241,7 +243,6 @@ def test_optimizer_without_a_limit_rule_lists_every_parameter():
 
 
 def test_live_unstepped_parameter_needs_no_transform_limit():
-    import copy
     import torch
     from tensor_engine.calculus import Assignment
     from tensor_engine.tp.finite import finite_trace
@@ -481,18 +482,9 @@ def test_the_fixed_point_is_the_first_step_every_order_holds():
     assert fixed([None, zero, zero], [zero, zero, zero]) == 2
 
 
-def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real():
-    """fuzz 34's minimal recipe (`experiments.onset_attainment`): a depth read whose query update the limit keeps
-    r^-1/2 below the engine's at every step from onset's fixed point. That order rests on the training-scale alignment
-    (`Orders.trained_alignment`): stated on its parameter and on the orders, cited on exactly the real rows from the
-    fixed point that rest on it, which stay real."""
-    optimizer, parts = RECIPES["fuzz 34"]
-    recipe = Recipe.from_json("".join(parts))
-    graph, kwargs = build_recipe(recipe), measure_kwargs(recipe)
-    d = derive_for(graph, optimizer)
-    ahead = orders(d, optimizer)
-    assert TRAINED_ALIGNMENT in ahead.stated and ahead.rests_on_alignment("update", "read_out30")
-    assert TRAINED_ALIGNMENT in d.param_stated["read_out30"]
+def _cited_from_the_fixed_point(d, ahead, kwargs) -> set:
+    """Runs ``d``'s limit; asserts each row from onset's fixed point cites `TRAINED_ALIGNMENT` exactly where it is TP
+    smaller and its order rests on the alignment; returns the cited rows."""
     result = run(d, kwargs["base"], base_depth=kwargs["base_depth"], steps=3, robust=0, virtual=32, sample=128)
     fixed = ahead.fixed_point()
     cited = set()
@@ -504,7 +496,32 @@ def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real
                 quantity, r.name)
             assert (TRAINED_ALIGNMENT.name in r.note) == rests, r
             cited |= {(r.quantity, r.name, r.step)} if rests else set()
-    assert {("update", "read_out30", k) for k in range(fixed, 4)} <= cited
+    return cited
+
+
+def test_rows_at_the_fixed_point_on_the_training_alignment_cite_it_and_stay_real():
+    """fuzz 34's minimal recipe (`experiments.onset_attainment`): a depth read whose query gradient rests on the
+    training-scale alignment (`Orders.trained_alignment`). Its eps sits at the smallest reading of both brackets
+    (`solve.size_eps`), so its update does not: the alignment is stated on the orders, not on the parameter (Adam's
+    step reads no other gradient), and no row cites it. With eps forced to the training-scale gradient (negative
+    control) the unaligned bracket's step is damped: the update rests on the alignment, the limit keeps it r^-1/2
+    below the engine's from onset's fixed point, and exactly the real rows from there resting on it cite it."""
+    optimizer, parts = RECIPES["fuzz 34"]
+    recipe = Recipe.from_json("".join(parts))
+    graph, kwargs = build_recipe(recipe), measure_kwargs(recipe)
+    d = derive_for(graph, optimizer)
+    ahead = orders(d, optimizer)
+    assert TRAINED_ALIGNMENT in ahead.stated and ahead.rests_on_alignment("grad", "read_out30")
+    assert not ahead.rests_on_alignment("update", "read_out30")
+    assert TRAINED_ALIGNMENT not in d.param_stated["read_out30"]
+    assert not _cited_from_the_fixed_point(d, ahead, kwargs)
+    forced = copy.copy(d)
+    forced.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
+    forced.orders_memo = {}
+    ahead = orders(forced, optimizer)
+    assert ahead.rests_on_alignment("update", "read_out30")
+    cited = _cited_from_the_fixed_point(forced, ahead, kwargs)
+    assert {("update", "read_out30", k) for k in range(ahead.fixed_point(), 4)} <= cited
 
 
 def test_no_order_of_an_mlp_rests_on_the_training_alignment():
@@ -518,23 +535,44 @@ def test_no_order_of_an_mlp_rests_on_the_training_alignment():
         assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
 
 
+def test_a_gradient_alone_on_the_alignment_is_stated_only_where_a_rule_reads_it():
+    """Adam's step is scale-invariant and its eps sits at the smallest reading of both brackets, so the transformer's
+    W_q / W_k, whose gradients alone rest on the training-built alignment (not their updates), state nothing; a
+    gradient-coupled L2 decay, sized against that gradient, states it on exactly them (negative control)."""
+    from tensor_engine.calculus import Chain, Elementwise
+    from tests.derivation_grid import GRAPHS as GRID
+
+    coupled = Chain(Elementwise(), gradient_coupled_l2=True)
+    for optimizer, stated in ((ADAM, False), (coupled, True)):
+        d = derive_for(GRID["transformer"](), optimizer)
+        rests = orders(d, optimizer).trained_alignment
+        alone = rests["grad"] - rests.get("update", frozenset())
+        assert alone == {"W_q0", "W_k0", "W_q1", "W_k1"} and not rests.get("delta")
+        assert {n for n, s in d.param_stated.items() if TRAINED_ALIGNMENT in s} == (alone if stated else set())
+
+
 @pytest.mark.parametrize("refusal", [InvalidState, NoLimit])
 def test_a_refused_unaligned_recurrence_leaves_every_fixed_point_order_on_the_alignment(monkeypatch, refusal):
     """Where only the init-scale recurrence (``aligned`` false) refuses a state, no fixed-point order is shown free of
     the training-built alignment: every nonzero one rests on it (stated with the refusal's message), and the orders
-    themselves are the aligned recurrence's."""
+    themselves are the aligned recurrence's (Adam). SGD's steps are sized at the peak over both brackets
+    (`onset.peak_gradients`): without the lower one no peak is derived, so the derivation is unsettled with that
+    refusal and its orders are refused, not read off the aligned bracket alone."""
     import tensor_engine.onset as onset_module
 
-    d = derive_for(mlp(), SGD)
-    clean = orders(d, SGD)
+    clean = orders(derive_for(mlp(), ADAM), ADAM)
     recurrence = onset_module._recurrence
 
-    def refusing(derivation, optimizer, damping, reading, aligned):
+    def refusing(derivation, optimizer, damping, reading, peak, aligned):
         if not aligned:
             raise refusal("refused")
-        return recurrence(derivation, optimizer, damping, reading, aligned)
+        return recurrence(derivation, optimizer, damping, reading, peak, aligned)
     monkeypatch.setattr(onset_module, "_recurrence", refusing)
-    ahead = orders(derive_for(mlp(), SGD), SGD)
+    d = derive_for(mlp(), SGD)
+    assert not d.settled and any("the onset recurrence the steps are sized by was refused" in u for u in d.unsettled)
+    with pytest.raises(DerivationError, match="peak_gradients: a recurrence is refused"):
+        orders(d, SGD)
+    ahead = orders(derive_for(mlp(), ADAM), ADAM)
     assert ahead.update == clean.update and TRAINED_ALIGNMENT.refused_by(refusal("refused")) in ahead.stated
     assert all(ahead.rests_on_alignment("update", p) for p in clean.update[-1])
     zero = [n for n, v in ahead.delta[-1].items() if v is None]       # an exactly-zero order rests on nothing
@@ -559,8 +597,9 @@ def test_orders_are_memoised_on_what_they_read():
     or another damping, reads anew."""
     d = derive_for(mlp(), SGD)
     ahead = orders(d, SGD)
-    assert len(d.orders_memo) == 1 and orders(d, SGD) is ahead
-    assert orders(d, SGD, damping=False) is not ahead
+    assert orders(d, SGD) is ahead and orders(d, SGD, damping=False) is ahead     # SGD damps nothing: one recurrence
+    assert {id(out) for _, out in d.orders_memo.values()} == {id(ahead)}
+    assert orders(d, SGD, peak={}) is not ahead                 # sized otherwise: read anew
     moved = replace(d, scales={**d.scales})
     assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update
 
@@ -581,24 +620,26 @@ def _keys_joined_from_a_zero_part() -> Graph:
     return g
 
 
-# SGD's steps sized by the init-scale peak (`ParamResult.grad_init`), the stream forced to its start's change: that
-# reading's stream gradient does not settle, so the derivation is unsettled and the recurrence refuses on the same reading
-_FORCED_START = (lambda: derive_for(readout_into_stack(), SGD, Assumptions(grown_starts=("mid",))), SGD)
+def test_a_forced_start_sized_at_the_recurrences_peak_settles():
+    """SGD with the stream forced to its start's change: sized at the init-scale reading (every parameter at its grown
+    part, a state at no one time) its stream gradient did not settle, so the derivation was unsettled and the
+    recurrence refused that state; sized at the recurrence's peak (`onset.peak_gradients`) it settles, every step
+    derived."""
+    d = derive_for(readout_into_stack(), SGD, Assumptions(grown_starts=("mid",)))
+    assert d.settled and not d.issues
+    out = orders(d, SGD)
+    assert out.converged and out.lower is not None
+    assert all(r.grad_peak is not None for r in d.params.values() if r.mu is not None)
 
 
-@pytest.mark.parametrize("case, settled, refusal, match", [
-    (_FORCED_START, False, InvalidState, "invalid training state"),
-    ((lambda: derive_for(_keys_joined_from_a_zero_part(), ADAM), ADAM), True, NoLimit, "forward vanishes")])
-def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined(case, settled, refusal, match):
-    """Where onset's recurrence refuses a state (one passed through from an unsettled derivation's init-scale reading;
-    a forward with no limit as a zero-init part vanishes, on a settled one), no order is shown attained at a fixed
-    step: every trained parameter states that refusal, with its message, not the training-built alignment. No settled
-    zoo derivation whose recurrence raises `InvalidState` is known."""
-    derived, optimizer = case
-    d = derived()
-    assert d.settled == settled
-    with pytest.raises(refusal, match=match) as refused:
-        orders(d, optimizer)
+def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined():
+    """Where onset's recurrence refuses a state (a forward with no limit as a zero-init part vanishes), no order is
+    shown attained at a fixed step: every trained parameter states that refusal, with its message, not the
+    training-built alignment. No settled zoo derivation whose recurrence raises `InvalidState` is known."""
+    d = derive_for(_keys_joined_from_a_zero_part(), ADAM)
+    assert d.settled
+    with pytest.raises(NoLimit, match="forward vanishes") as refused:
+        orders(d, ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     stated = REFUSED_RECURRENCE.refused_by(refused.value)
     assert str(refused.value) in stated.statement
@@ -630,12 +671,12 @@ def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compar
     d = derive_for(mlp(2), ADAM)
     real = onset._recurrence
 
-    def recurrence(derivation, optimizer, damping, reading, aligned):
+    def recurrence(derivation, optimizer, damping, reading, peak, aligned):
         if not aligned:
             raise refusal
-        return real(derivation, optimizer, damping, reading, aligned)
+        return real(derivation, optimizer, damping, reading, peak, aligned)
     monkeypatch.setattr(onset, "_recurrence", recurrence)
-    out = onset._orders(d, ADAM, True, None)
+    out = onset._orders(d, ADAM, True, None, {})
     assert out.trained_alignment and TRAINED_ALIGNMENT.refused_by(refusal) in out.stated
     assert str(refusal) in out.stated[-1].statement and TRAINED_ALIGNMENT not in out.stated
     assert out.trained_alignment["update"] == {n for n, v in out.update[-1].items() if v is not None}
@@ -745,19 +786,31 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
 def test_a_broadcast_gains_floor_is_its_tape_sum_and_nothing_else():
     """The q-norm gain's stated broadcast mean is tested where the tape sums the gain's gradient over the heads: a
     tensor-kind node ``q_norm__layer`` (`LimitModel._param_key`; ``.map`` appended through a parameter map). That floor
-    makes its TP-smaller update open; the norm's output tensor of the same name, another gain's sum or another step
-    leaves it real."""
-    d = derive_for(GRAPHS["transformer"][0](), ADAM)
+    makes its update, TP-smaller at the mean-zero reading's order (SGD: linear in the gradient), open; the norm's output
+    tensor of the same name, another gain's sum or another step leaves it real. Under Adam the mean-zero gradient is
+    above its eps (sized at the smallest reading, `solve.size_eps`): the update keeps its order, so that floor
+    explains no smaller update and the row stays real."""
+    def read(optimizer):
+        d = derive_for(GRAPHS["transformer"][0](), optimizer)
+        (part,) = [p for p in common_parts(d) if p.stated == f"{BROADCAST_MEAN_PREFIX}q_norm"]
+        steady, zero_mean = (scalar_exp(o.at("update", "q_norm", 2))
+                             for o in (orders(d, optimizer), orders(d, optimizer, reading=part.without)))
 
-    def judged(floors):
-        row = Row("update", "q_norm", 2, Fraction(0), Fraction(-1, 2), 1.0, "TP smaller", kind="real")
-        return _nondegeneracy([row], d, ADAM, True, floors, {})[0]
-    hit = judged({("tensor", "q_norm__0", 1): 0.81})
+        def judged(floors, tp):
+            row = Row("update", "q_norm", 2, steady, tp, 1.0, "TP smaller", kind="real")
+            return _nondegeneracy([row], d, optimizer, True, floors, {})[0]
+        return steady, zero_mean, judged
+    engine, tp, judged = read(SGD)
+    assert tp < engine
+    hit = judged({("tensor", "q_norm__0", 1): 0.81}, tp)
     assert hit.kind == "nondegeneracy" and f"rests on '{BROADCAST_MEAN_PREFIX}" in hit.note
-    assert judged({("tensor", "q_norm__0.map", 1): 0.81}).kind == "nondegeneracy"     # read through a parameter map
-    assert judged({("tensor", "q_norm@0", 1): 0.81}).kind == "real"
-    assert judged({("tensor", "k_norm__0", 1): 0.81}).kind == "real"
-    assert judged({("tensor", "q_norm__0", 2): 0.81}).kind == "real"
+    assert judged({("tensor", "q_norm__0.map", 1): 0.81}, tp).kind == "nondegeneracy"     # through a parameter map
+    assert judged({("tensor", "q_norm@0", 1): 0.81}, tp).kind == "real"
+    assert judged({("tensor", "k_norm__0", 1): 0.81}, tp).kind == "real"
+    assert judged({("tensor", "q_norm__0", 2): 0.81}, tp).kind == "real"
+    adam, adam_zero_mean, judged = read(ADAM)
+    assert adam_zero_mean == adam == engine
+    assert judged({("tensor", "q_norm__0", 1): 0.81}, tp).kind == "real"
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
@@ -793,26 +846,55 @@ def test_a_planted_lr_fault_at_the_mean_zero_order_stays_real_where_the_limit_re
         assert rows[step].kind == "real", rows[step]
 
 
-def _parallel_block_rows(rules=None):
+def _parallel_block(eps_at_training: bool):
+    """parallel_block's Adam derivation; ``eps_at_training``: each eps forced to its training-scale gradient, not the
+    smallest reading of its run (`solve.size_eps`), so a step whose gradient falls below that is damped."""
+    d = derive_for(parallel_block(), ADAM)
+    if eps_at_training:
+        d = copy.copy(d)
+        d.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
+        d.orders_memo = {}
+    return d
+
+
+def _parallel_block_rows(d, rules=None):
     from experiments.tp_reference import generic_bases
-    graph = parallel_block()
-    base, _ = generic_bases(graph)
-    d = derive_for(graph, ADAM)
-    return d, reference_rows(d, base, rules=rules, steps=3, robust=0, virtual=32, sample=128)
+    base, _ = generic_bases(d.graph)
+    return reference_rows(d, base, rules=rules, steps=3, robust=0, virtual=32, sample=128)
+
+
+@copied
+def _clean_parallel_block_rows(eps_at_training: bool):
+    return _parallel_block_rows(_parallel_block(eps_at_training))
 
 
 @pytest.mark.slow
 def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shares():
-    """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent, so
-    the part of the embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k)
-    falls with it. `onset.orders` re-derives the built shares under the reading; with the derivation's steady shares
-    those rows stayed real (docs/research/tp_reference_report.md, pass 2)."""
-    _, rows = _parallel_block_rows()
+    """parallel_block's W_k is shared by the heads (k_rep): with the copy sum's mean zero its gradient is incoherent.
+    With each eps at its run's smallest reading, Adam's steps are scale-invariant at every gradient the reading gives:
+    it lowers W_k's and k's gradient alone, exactly the rows it gives nondegeneracy, and no row is real. With eps
+    forced to the training gradient (negative control) the incoherent gradient's step is damped: the part of the
+    embedding's change built through W_k^T shrinks, k barely changes and W_q's gradient (through k) falls with it;
+    `onset.orders` re-derives the built shares under the reading (with the derivation's steady shares those rows
+    stayed real, docs/research/tp_reference_report.md, pass 2), and onset's over-read step 1 (F8) and the state it
+    builds stay real: no derived bound covers a transient row."""
+    d, rows = _parallel_block(False), _clean_parallel_block_rows(False)
+    (part,) = [p for p in common_parts(d) if p.stated == f"{COPY_COMMON_PREFIX}k_rep"]
+    own, zero_mean = orders(d, ADAM), orders(d, ADAM, reading=part.without)
+
+    def lowered(r):
+        quantity, shift = STEP_QUANTITIES[r.quantity]
+        k = r.step - shift
+        return k >= 1 and scalar_exp(zero_mean.at(quantity, r.name, k)) != scalar_exp(own.at(quantity, r.name, k))
+    found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
+    assert set(found) == {(r.quantity, r.name, r.step) for r in rows if r.quantity in STEP_QUANTITIES and lowered(r)}
+    assert found and all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in r.note for r in found.values())
+    assert not [r for r in rows if r.kind == "real"]
+    rows = _clean_parallel_block_rows(True)
     downstream = {("grad", "W_q", 2), ("update", "W_q", 3), ("delta", "k_rope", 3), ("delta", "probs", 3)}
     found = {(r.quantity, r.name, r.step): r for r in rows if r.kind == "nondegeneracy"}
     assert downstream <= set(found)
     assert all(f"open: rests on '{COPY_COMMON_PREFIX}k_rep'" in found[key].note for key in downstream)
-    # onset's over-read step 1 (F8) and the state it builds stay real: no derived bound covers a transient row
     assert {(r.quantity, r.step) for r in rows if r.kind == "real"} == {("delta", 1), ("grad", 1), ("update", 2)}
 
 
@@ -820,13 +902,13 @@ def test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shar
 def test_planted_lr_faults_stay_real_downstream_of_a_stated_mean_and_off_it():
     """lr lowered by r^-1/2 on W_q (downstream of k_rep's stated mean) and on W_up (downstream of no stated part): each
     one's update rows are real at every step, though the limit tested the k_rep sums there (the mean-zero reading does
-    not give the planted order); W_q's step-3 update is nondegeneracy without the fault."""
-    d, clean = _parallel_block_rows()
+    not give the planted order). With eps forced to the training gradient, where W_q's step-3 update is nondegeneracy
+    without the fault (`test_rows_downstream_of_a_copy_sum_read_its_mean_zero_through_the_built_shares`)."""
+    d, clean = _parallel_block(True), _clean_parallel_block_rows(True)
     rules = parameterize(d, ADAM)
     planted = {**rules, **{name: replace(rules[name], lr=rules[name].lr + Mono.of(width=Fraction(-1, 2)))
                            for name in ("W_q", "W_up")}}
-    _, rows = _parallel_block_rows(planted)
-    kinds = {(r.quantity, r.name, r.step): r.kind for r in rows}
+    kinds = {(r.quantity, r.name, r.step): r.kind for r in _parallel_block_rows(d, planted)}
     assert {(r.quantity, r.name, r.step): r.kind for r in clean}[("update", "W_q", 3)] == "nondegeneracy"
     assert [kinds[("update", name, step)] for name in ("W_q", "W_up") for step in (1, 2, 3)] == ["real"] * 6
 
