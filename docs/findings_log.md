@@ -28,6 +28,11 @@ unsettled DeepSeek V4's first LP evaluation, and the derivation reached another 
 iteration (indexer init n^-1, its scores n^-1/2) although the original rules pass the check. No rule moved; DeepSeek
 V4's onset states are refused (`recurrence refused`, was `attainment step undetermined`).
 
+**Break-it.** A stack with W_a, W_b tied across depth and an untied ones gain derived alpha = 1/2 settled: the
+untied gain made `roles.depth_tied_streams` read it untied, so both the forward sum and the feedback were read
+independent, while the executed gradient grows as the fully tied stack's (1.74, 2.82, 4.97, 9.18). A parameter the
+same in every block at init no longer unties a block; the stack is refused like the fully tied one.
+
 **Wording.** A held crossed-fan init's issue calls the fan bound its uses' fan bound, not a stable init, and names the
 gradient scale an unsettled coupled evaluation rests on (K3: training scale; the init-scale reading settles).
 

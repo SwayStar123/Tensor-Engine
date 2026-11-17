@@ -50,4 +50,6 @@ MOE_ISSUES = {
        for model in ("kimi_k3", "kimi_k3_residual")},
     **{f"{model}/muon": [(HELD_INIT_ISSUE, f"{moe}.router.weight") for moe in _KIMI_MOE]
        for model in ("kimi_k3", "kimi_k3_residual")},
+    "deepseek_v4/muon": [(HELD_INIT_ISSUE, f"blocks.0.moe{i}.body.router.weight") for i in (1, 2)],
+    "deepseek_v41/muon": [(HELD_INIT_ISSUE, f"{stage}.0.moe.body.router.weight") for stage in ("dec", "enc")],
 }

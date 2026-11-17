@@ -87,7 +87,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Adam 360-480 s, its splits ≤ 91 s): unprofiled. (b) Depth feedback (findings 2026-11-17): `solve.state` reads no
     copy symmetry, so on an mHC stream its per-block feedback is 1 and the depth check refuses onset's states (DeepSeek
     V4: "recurrence refused"); executed, the stream gradient stays flat to L = 64. A held init's issue names only the
-    gradient scale its failure rests on, not the op whose reading sets it.
+    gradient scale its failure rests on, not the op whose reading sets it. Not summed over depth (break-it, scale level
+    only, `derive` refuses each by its forward rows): a nested stream started on the outer stream (its start is a stream
+    op, so no feedback read), and a block's read of another stream (crossed streams: one direction flagged, one not).
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists) and the delta-rule rank hypothesis into O5; an exact moment recursion
     for the whole TP calculator into O0.

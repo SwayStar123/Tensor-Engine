@@ -48,6 +48,18 @@ def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
         g.tie_depth("nope")
 
 
+def test_a_weight_the_same_in_every_block_at_init_does_not_untie_a_block():
+    """Shared random weights beside an untied gain (ones in every block) still give every layer the same Jacobian: tied,
+    so alpha = 1/2 has no parameterization, as without the gain (executed, the stream gradient grows alike: 9.18 at
+    L = 256 either way, findings 2026-11-17)."""
+    for gain in (False, True):
+        g = M.prenorm_mlp_stack(branch_scale=Mono.of(depth="-1/2"), gain=gain)
+        g.tie_depth("W_a", "W_b")
+        assert roles.depth_tied_streams(g) == ["stream"]
+        with pytest.raises(DerivationError, match="imposed scale cannot be honoured"):
+            derive_for(g, ADAM)
+
+
 @pytest.mark.parametrize("opt", [ADAM, SGD])
 def test_depth_tied_is_derived_from_the_tie_per_stream(opt):
     for tied, expected in ((False, ()), (True, ("res_attn", "res_mlp"))):
