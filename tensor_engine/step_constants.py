@@ -66,8 +66,8 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
 from .equivalents import (HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT, Profile, Separable, SingularLaw,
-                          UseBasis, balanced, divergence, divergence_traces, factored, frame_action, frame_rows, frame_signs,
-                          normalised_action, row_normalised, singular_law)
+                          UseBasis, balanced, divergence, divergence_traces, factored, inverse_power_limit, zeroed_rows, frame_action, frame_rows, frame_signs,
+                          normalised_action, root_sum, row_normalised, singular_law)
 from .errors import DerivationError
 
 if TYPE_CHECKING:
@@ -507,14 +507,23 @@ def shared_factor(coh: Coherence | None, share: float) -> float:
 @dataclass(frozen=True)
 class StepResponse:
     """A transform's first step on a gradient law, per unit lr: ``gain`` = E <G, T(G)> (the first-order loss decrease)
-    and ``fro`` = ||T(G)||_F."""
+    and ``fro`` = ||T(G)||_F (None: not derived, read through `size`)."""
     gain: float
-    fro: float
+    fro: float | None
     # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
     template: object = field(default=None, compare=False, repr=False)   # its S_D M (`use_kernels.Coherence.template`)
     sm: object = field(default=None, compare=False, repr=False)         # its S_D M
+
+    @property
+    def size(self) -> float:
+        if self.fro is None:
+            raise DerivationError("first-step size ||T(G)||_F: not derived for this transform and law")
+        return self.fro
+
+    def scaled(self, factor: float) -> "StepResponse":
+        return StepResponse(factor * self.gain, None if self.fro is None else factor * self.fro)
 
 
 @dataclass(frozen=True)
@@ -794,7 +803,15 @@ def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
 def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     """The first step of a transform that maps each singular value s_j of the gradient to s_j^power (the same singular
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the nonzero singular values of
-    `gradient_spectrum`; the singular directions the gradient does not have stay zero."""
+    `gradient_spectrum`; the singular directions the gradient does not have stay zero. A negative power reaching the
+    hard edge's limit (`equivalents.inverse_power_limit`: the size's expectation infinite, or the equivalent's integral
+    divergent) is refused."""
+    if power < 0:
+        limit = inverse_power_limit(separable(law)[0])
+        if 2 * -power >= limit:
+            raise DerivationError(f"a spectral step s -> s^{power:g}: its size reads Sum s^{2 * power:g}, at or beyond the "
+                                  f"hard edge's limit (exponent {limit:.3g}), where its expectation is infinite or its "
+                                  "deterministic equivalent diverges: not derived")
     spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
     t = spectrum.values
 
@@ -806,6 +823,39 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
                                     False)
     return StepResponse(frob ** (1 + power) * float(spectrum.weights @ t ** (1 + power)),
                         frob ** power * math.sqrt(float(spectrum.weights @ t ** (2 * power))), shared, *template)
+
+
+SIGN_FIXED_RANK = Stated(
+    "sign fixed rank",
+    "Newton-Schulz of Sign(G) on d isotropic uses reads its gain at the fixed-rank limit m, n -> infinity (P121 (75): "
+    "only Sign(G)'s degree-one spherical harmonic, at singular value lambda_1 = Gamma(d/2) / (sqrt(pi) Gamma((d + 1) / "
+    "2)), meets G): relative error measured about (nu / lambda_1)^2, nu = 1 / sqrt(rows) + 1 / sqrt(cols) the sign "
+    "matrix's noise floor (2-10% at d = 2-16, rows = cols = 128-512; within 2% at 2048, d <= 4), not proved; refused "
+    "where lambda_1 < 2 nu (K proportional to the widths).")
+
+
+def sign_orthogonal_gain(law: GradientLaw, singular_map: Callable) -> float:
+    """E <G, P(Sign G)> for P the orthogonaliser's singular-value map on d = K isotropic uses (`SIGN_FIXED_RANK`):
+    sqrt(E ||G||_F^2) (E chi_d)^2 / sqrt(d) p(lambda_1), times (mean sqrt r)(mean sqrt c) for positive row and column
+    profiles (they cancel from the signs). Refused for correlated (anisotropic) uses, inactive rows or columns, a
+    lookup and a population mean."""
+    _no_mean(law, "Newton-Schulz of Sign(M)")
+    sep = separable(law)[0]
+    d = law.uses
+    if (law.x is None or sep.uses.values.size != 1 or sep.rows.positive < sep.rows.size
+            or sep.cols.positive < sep.cols.size):
+        raise DerivationError("first-step gain of Newton-Schulz of Sign(M) on several uses: derived for isotropic uses "
+                              "on active rows and columns only")
+    lambda_1 = math.exp(math.lgamma(d / 2) - math.lgamma((d + 1) / 2)) / math.sqrt(math.pi)
+    noise = 1 / math.sqrt(sep.rows.size) + 1 / math.sqrt(sep.cols.size)
+    if lambda_1 < 2 * noise:
+        raise DerivationError(f"first-step gain of Newton-Schulz of Sign(M) on {d:g} uses: Sign(G)'s degree-one modes "
+                              f"(singular value {lambda_1:.3g}) do not clear its noise floor {noise:.3g}: not derived")
+    _state(law, SIGN_FIXED_RANK)
+    chi = math.sqrt(2) * math.exp(math.lgamma((d + 1) / 2) - math.lgamma(d / 2))
+    profiles = (root_sum(sep.rows) / sep.rows.size / math.sqrt(sep.rows.total / sep.rows.size)
+                * root_sum(sep.cols) / sep.cols.size / math.sqrt(sep.cols.total / sep.cols.size))
+    return math.sqrt(law.grad_f2()) * chi ** 2 / math.sqrt(d) * singular_map(lambda_1) * profiles
 
 
 def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
@@ -861,6 +911,32 @@ def balanced_step(law: GradientLaw, iterations: int, rows_last: bool) -> StepRes
     return StepResponse(_scale(law, sep) * gain, size)
 
 
+SINKHORN_THRESHOLD = Stated(
+    "sinkhorn threshold",
+    "Sinkhorn's rows below tau x the mean row norm, zeroed before balancing, are read as kept: their expected fraction "
+    "is at most p (certified, `equivalents.zeroed_rows`), which moves the size by at most p / (1 + sqrt(1 - p)) and the "
+    "gain by at most tau x the mean row norm x sqrt(cols) x rows x p (`sinkhorn_threshold`); refused where either "
+    "exceeds the mean field's resolution 1 / rows + 1 / cols.")
+
+
+def sinkhorn_threshold(law: GradientLaw, response: StepResponse, tau: float, rows_last: bool) -> None:
+    """Bound Sinkhorn's ``tau`` threshold's effect on ``response`` (`SINKHORN_THRESHOLD`): stated where it is within the
+    mean field's resolution, refused beyond."""
+    if tau == 0:
+        return
+    sep = separable(law)[0]
+    side = sep if rows_last else sep.transposed()
+    p, mean = zeroed_rows(side, tau)
+    rows, cols = side.rows.positive, side.cols.positive
+    size = p / (1 + math.sqrt(1 - p))
+    gain = tau * _scale(law, sep) * mean * math.sqrt(side.cols.size) * rows * p / response.gain if response.gain else 0.0
+    resolution = 1 / rows + 1 / cols
+    if max(size, gain) > resolution:
+        raise DerivationError(f"Sinkhorn's tau = {tau:g} zeroes up to {p:.3g} of the rows, moving the first step by up "
+                              f"to {max(size, gain):.3g}, beyond the mean field's resolution {resolution:.3g}: not derived")
+    _state(law, SINKHORN_THRESHOLD)
+
+
 # the mean-field action ratios' row and column factors (`equivalents.normalised_action`): row blocks, column blocks,
 # factored
 ACTIONS = {"rows": ((0, 1), (2, 0)), "columns": ((1, 0), (1, 1)), "factored": ((0, 1), (1, 1))}
@@ -896,8 +972,8 @@ def frame_step(law: GradientLaw, singular_map: Callable, block: str) -> tuple[fl
 def frame_action_ratio(law: GradientLaw, singular_map: Callable) -> float:
     """`Transform.action_ratio` of a spectral step Q = U f(t) V^T with its rows each at unit RMS, D Q: U's rows Haar and
     independent of (S, V, X) (`HAAR_FRAMES`), so E ||D Q x||^2 = n m Sum_k e_k f_k^2 E ||X^T v_k||^2 with e_k = E[g_k^2 /
-    Sum g^2 f^2] and the inputs' energy along singular direction k from the uses' equivalent (`equivalents.divergence`'s
-    densities, `input_energy`)."""
+    Sum g^2 f^2] and the inputs' energy along singular direction k from the uses' equivalent
+    (`equivalents.use_densities`, `equivalents.frame_action`)."""
     if law.x is None:
         return 1.0
     _no_mean(law, "an action ratio")
@@ -981,13 +1057,13 @@ class ParamStep:
     def gain(self) -> float:
         """E <G, step> per unit base lr: the first-order loss decrease. On a normalised sphere the step is lr ||W||_F
         T(G) / ||T(G)||_F (its retraction only acts at second order)."""
-        scale = self.law.radius / self.response.fro if self.sphere else 1.0
+        scale = self.law.radius / self.response.size if self.sphere else 1.0
         return self.lr * self.response.gain * scale
 
     @property
     def step_fro(self) -> float:
         """||step||_F per unit base lr."""
-        return self.lr * (self.law.radius if self.sphere else self.response.fro)
+        return self.lr * (self.law.radius if self.sphere else self.response.size)
 
     @property
     def input_energy(self) -> float:
@@ -1116,7 +1192,7 @@ class StepConstants:
         ``gain``): m_g = gain_ref / gain_g, so a group with twice the gain gets half the lr."""
         if self.theory is not None:
             return self.theory.group_constants(groups, reference)
-        gains = {g: self.function_space(set(names))["gain"] for g, names in groups.items()}
+        gains = {g: self.gain(set(names)) for g, names in groups.items()}
         return {g: gains[reference] / gains[g] for g in gains}
 
 

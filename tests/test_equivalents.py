@@ -98,7 +98,10 @@ def _ratio_within(value, mean, se, rate):
 
 
 def _spectral_rate(law):
-    return 1.0 / min(law.rows, law.cols, law.uses)
+    """`SPECTRAL_EQUIVALENT`'s stated rate: 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff."""
+    uses = separable(law)[0].uses
+    keff = 1.0 if uses is None else uses.total ** 2 / float(uses.counts @ uses.values ** 2)
+    return 1.0 / min(law.rows, law.cols, law.uses) + (2.0 / law.rows + 2.0 / law.cols) / keff
 
 
 def _field_rate(law):

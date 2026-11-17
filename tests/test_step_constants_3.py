@@ -3,7 +3,7 @@ import pytest
 from tests.step_constants_cases import (
     test_an_equivalent_is_stated_where_a_transform_reads_one,
     test_an_equivalent_is_stated_exactly_where_a_transform_reads_one,
-    test_newton_schulz_of_sign_on_several_uses_is_refused,
+    test_newton_schulz_of_sign_on_several_uses_derives_only_its_fixed_rank_gain,
     test_the_rank_cap_range_reads_the_claims_constants,
     test_the_rank_cap_range_counts_the_executed_normalisation_and_steps,
     test_a_spectral_probe_corrects_muons_gain_for_many_uses,

@@ -1498,14 +1498,17 @@ def _equivalent_cases():
     from tensor_engine.calculus import Elementwise, Identity, Kronecker, Orthogonal, Rotated
     from tensor_engine.equivalents import HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT
     from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal
+    from tensor_engine.step_constants import SINKHORN_THRESHOLD
     spectral, field, frames = {SPECTRAL_EQUIVALENT}, {NORMALISED_MEAN_FIELD}, {HAAR_FRAMES, SPECTRAL_EQUIVALENT}
+    sinkhorn = {SINKHORN_THRESHOLD}
     return [
         # (transform, method, uses, the equivalents' assumptions it states)
         (Kronecker(0.25, 0.25), "first_step", 8, spectral),
         (Rotated(), "first_step", 8, spectral),
         (Orthogonal(), "first_step", 8, spectral),
-        (Balanced(), "first_step", 8, field),
-        (Balanced(iterations=1), "first_step", 1, set()),             # one row normalisation: exact
+        (Balanced(), "first_step", 8, field | sinkhorn),
+        (Balanced(iterations=1), "first_step", 1, sinkhorn),          # one row normalisation: exact but for tau
+        (Balanced(tau=0.0), "first_step", 8, field),
         (Elementwise(power=2, moment="factored"), "first_step", 8, field),
         (Elementwise(moment="rows"), "first_step", 8, set()),         # exact over the Gaussian law
         (Elementwise(moment="rows"), "action_ratio", 8, field),
@@ -1517,7 +1520,7 @@ def _equivalent_cases():
         (Elementwise(), "action_ratio", 8, set()),
         (Identity(), "first_step", 8, set()),                         # SGD
         (Identity(), "action_ratio", 8, set()),
-        (Balanced(), "first_step", 1, set()),                         # rank one: the sign outer product
+        (Balanced(), "first_step", 1, sinkhorn),                      # rank one: the sign outer product
         (SignOrthogonal(), "first_step", 1, set()),                   # Sign(G) of one use: closed form
         (PostSecondMoment(Orthogonal(), "rows"), "first_step", 1, set()),     # one use: the row block's closed form
     ]
@@ -1534,14 +1537,24 @@ def test_an_equivalent_is_stated_exactly_where_a_transform_reads_one(transform, 
     assert set(sc.stated) == stated
 
 
-@pytest.mark.parametrize("method", ["first_step", "action_ratio"])
-def test_newton_schulz_of_sign_on_several_uses_is_refused(method):
-    """Sign(G)'s spectrum and its overlap with G on several uses have no deterministic equivalent derived: refused, as
-    an entry moment over it (AdaMuon) is."""
+def test_newton_schulz_of_sign_on_several_uses_derives_only_its_fixed_rank_gain():
+    """Sign(G) on a few isotropic uses: the gain at its fixed-rank limit (P121 (75), `SIGN_FIXED_RANK`), the size and
+    action ratio not derived; K proportional to the widths (degree-one modes below the noise floor) refused, as an
+    entry moment over it (AdaMuon) is."""
     from tensor_engine.calculus import SecondMoment
+    from tensor_engine.step_constants import StepContext, SIGN_FIXED_RANK, ns_iterate
     from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
+    sc = StepContext(None, 1, 1, tracked=frozenset())
+    law = dataclasses.replace(_law(2, 512, 512), context=sc)
+    step = SignOrthogonal().first_step(law, DEFAULT_BETAS)
+    assert step.gain == pytest.approx(math.sqrt(law.grad_f2()) * math.pi / (2 * math.sqrt(2)) * ns_iterate(5, 2 / math.pi))
+    assert set(sc.stated) == {SIGN_FIXED_RANK}
+    with pytest.raises(DerivationError, match="size"):
+        step.size
     with pytest.raises(DerivationError, match="not derived"):
-        getattr(SignOrthogonal(), method)(_law(), DEFAULT_BETAS)
+        SignOrthogonal().action_ratio(law, DEFAULT_BETAS)
+    with pytest.raises(DerivationError, match="noise floor"):
+        SignOrthogonal().first_step(_law(), DEFAULT_BETAS)
     with pytest.raises(DerivationError, match="not spectral"):
         PostSecondMoment(SignOrthogonal(), SecondMoment.ENTRY, beta=None).first_step(_law(), DEFAULT_BETAS)
 

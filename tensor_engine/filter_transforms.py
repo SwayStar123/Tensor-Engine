@@ -171,11 +171,10 @@ class AdEMAMix(Wrapper):
     def first_step(self, law, betas):
         """The bias-corrected fast numerator is g at t = 1 and the uncorrected slow one (1 - beta3_1) g: the inner's
         first step times 1 + alpha_1 (1 - beta3_1)."""
-        from .step_constants import StepResponse
         alpha, beta3 = self.mixture(1, betas[0])
         inner = self.inner.first_step(law, betas)
         factor = 1 + alpha * (1 - beta3)
-        return StepResponse(factor * inner.gain, factor * inner.fro)
+        return inner.scaled(factor)
 
     def momentum_filter(self, betas):
         alpha, b3 = self.mixture(self.warmup, betas[0])     # stationary: past the warmup

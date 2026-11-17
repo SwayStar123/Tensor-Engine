@@ -117,15 +117,14 @@ class Relative(Wrapper):
         RMS(W_1) concentrates at); normalised, over RMS(Q) = ||Q||_F / sqrt(numel) read on the inner's expected size
         (exact where it is fixed, as the sign step's sqrt(nonzero); else the ratio of expectations, as
         `UnitRMS(by="actual")`). A vector's law carries no init scale, and a zero weight has none to step relative to."""
-        from .step_constants import StepResponse
         if law.stored_std <= 0:
             raise DerivationError(f"first-step coefficients of transform {self.name}: no init scale in the "
                                   f"gradient law ({'a zero init' if law.matrix else 'a vector parameter'})")
         inner = self.inner.first_step(law, betas)
         factor = law.stored_std * min(max(1.0, self.floor), self.ceiling)
         if self.normalised:
-            factor *= math.sqrt(law.numel) / inner.fro if inner.fro > 0 else 0.0
-        return StepResponse(factor * inner.gain, factor * inner.fro)
+            factor *= math.sqrt(law.numel) / inner.size if inner.size > 0 else 0.0
+        return inner.scaled(factor)
 
     def unit_ball(self):
         """None: s Q / RMS(Q) is the LMO of a ball whose radius is the weight's own scale s (LARS: a Frobenius ball),

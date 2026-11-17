@@ -943,6 +943,10 @@ class Wrapper(Transform):
         return self.inner.filtered(g, state.setdefault("inner", {}), betas)
 
 
+GRAFTED_RATIO = Stated(
+    "grafted ratio of expectations",
+    "a grafted step's first-step gain E[||Q1|| <G, Q2> / ||Q2||] is read as E||Q1|| E<G, Q2> / E||Q2|| (the sizes "
+    "concentrate over several uses; their correlation with the gain is dropped).")
 SHARED_DAMPING = Stated(
     "shared damping tracks the smallest quantity",
     "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
@@ -2512,7 +2516,7 @@ class Kronecker(Transform):
         """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
         Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
         vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
-        (`step_constants.spectral_response`). Taken at eps = 0, an upper bound: the damping added to L and R only lowers
+        (`step_constants.spectral_response`; refused where the eps = 0 size is infinite). Taken at eps = 0, an upper bound: the damping added to L and R only lowers
         the gain and size. `eps`'s exponents keep eps / s_j^2 = Theta(1) where the init gradient is not below the training
         one; below it by a deficit (`damping`), the bound is loose by deficit^(2 (e_left + e_right)) ((eps / s_j^2)^(e_left +
         e_right)). Unexecuted blocks have no such first step."""
@@ -2974,10 +2978,13 @@ class Grafted(Transform):
 
     def first_step(self, law, betas):
         """The direction of Q2 with the Frobenius norm of Q1: T(G) = ||Q1(G)||_F Q2(G) / ||Q2(G)||_F, so the step's size is
-        Q1's and the gain is Q1's size times Q2's gain per unit step (a ratio of the two steps' expectations)."""
+        Q1's and the gain is Q1's size times Q2's gain per unit step, read as a ratio of the two steps' expectations
+        (`GRAFTED_RATIO`, stated on several uses, where the sizes are random)."""
         from .step_constants import StepResponse
         norm, direction = self.norm.first_step(law, betas), self.direction.first_step(law, betas)
-        return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)
+        if law.uses > 1 and law.context is not None:
+            law.context.state(GRAFTED_RATIO)
+        return StepResponse(norm.size * direction.gain / direction.size if direction.size > 0 else 0.0, norm.size)
 
 
 # ----- executed transform registry -------------------------------------------------------------------------

@@ -12,14 +12,15 @@ profiles. A lookup has G = gamma R^1/2 Z C^1/2 (``uses`` None). What is computed
 * `SingularLaw`: the limiting law of G's squared singular values at the finite profiles (the double-scattering
   deterministic equivalent: G G^T = R^1/2 Z1 B Z1^T R^1/2 is a weighted sample covariance given B = Sigma^1/2 Z2^T C Z2
   Sigma^1/2, itself one; Silverstein's equation twice, `_solve`), as a quadrature whose mass is G's rank and whose first
-  moment is E ||G||_F^2. Spectral steps (Muon, polar, Shampoo) are sums over it. Error: O(1 / min(m, n, K)) relative for
-  a smooth function of the normalised singular values (`SPECTRAL_EQUIVALENT`).
+  moment is E ||G||_F^2. Spectral steps (Muon, polar, Shampoo) are sums over it; their errors per observable are
+  `SPECTRAL_EQUIVALENT`'s. The Stein divergence of a spectral map (`divergence`) is read on it too.
 * `gaussian_root`, `tilted`: E sqrt(Sum w g^2) and the tilted Gaussian moments E[g_k^2 ... / Q^p], 1-D integrals.
 * Row and column normalisations: ||G_i|| = gamma sqrt(r_i) sqrt(Sum sigma g^2) sqrt(Sum c h^2) with the two factors
   independent (given Delta_i, the n entries of G_i are independent N(0, c_j Delta_i S Delta_i^T)): exact.
 * `normalised`: factored (Adafactor) and alternating (Sinkhorn) normalisations D1 G D2, whose row and column factors
   are read at the law of large numbers over the other side (each row's energy given its latent vector a is a sum of n
-  independent terms): mean field, O(1/m + 1/n) relative (`NORMALISED_MEAN_FIELD`).
+  independent terms): mean field (`NORMALISED_MEAN_FIELD`); Sinkhorn's threshold through a certified bound on the
+  rows it zeroes (`zeroed_rows`).
 * `frame_*`: steps that act on a spectral step's rows or entries (post-step second moments), through the rows of G's
   singular frames; exact for flat row and column profiles (the frames are Haar and independent of the singular values),
   read the same way otherwise (`HAAR_FRAMES`).
@@ -42,22 +43,32 @@ SPECTRAL_EQUIVALENT = Stated(
     "a spectral first step (Muon, polar, Shampoo, SOAP's two-sided step, the rank cap) is read on the deterministic "
     "equivalent of the gradient's singular-value law at its finite shape (`equivalents.SingularLaw`: the "
     "double-scattering fixed point over the row, use and column profiles of its Gaussian law) instead of the expected "
-    "law of a draw: relative error O(1 / min(rows, cols, K_eff)) for a smooth map of the normalised singular values "
-    "(not proved here; the quadrature's own error is checked against the exact mass and first moment); a single "
-    "outlier (a part all uses share) is read as its equivalent's bump.")
+    "law of a draw. Not a theorem (P121: Wick proves O(1/K) only for fixed-degree polynomials); per observable, "
+    "measured: gain and size of Muon and the polar factor within 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff "
+    "(K_eff = (tr Sigma)^2 / tr Sigma^2: a component all uses share, K_eff -> 1, carries the chi-square fluctuation "
+    "of its weight; +8.5% at 32 x 32 with one shared component); a negative power converges slowly near a square "
+    "hard edge (-10% at 32^3, s^-0.2; -19% at 32 x 32 x 64, s^-0.4) and is refused at it "
+    "(`inverse_power_limit`); the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
+    "error is certified against the exact mass and first moment; a shared component is read as its equivalent's bump, "
+    "whose mass above the normalised singular value 1 (its normalisation by the expected norm instead of the "
+    "realised one) is read at 1.")
 NORMALISED_MEAN_FIELD = Stated(
     "normalised mean field",
     "a factored (Adafactor) or alternating (Sinkhorn) normalisation of a several-use gradient reads each row's "
     "(column's) normalising energy at its law of large numbers over the columns (rows) given that row's latent use "
-    "vector (`equivalents.normalised`): relative error O(1 / rows + 1 / cols); Gaussian signals and inputs; a row below "
-    "Sinkhorn's relative threshold tau is read as having probability zero.")
+    "vector (`equivalents.normalised`): a bias claim, not a pointwise one (a row's norm fluctuates by sqrt(2 / cols)); "
+    "measured on flat laws within 1 / rows + 1 / cols, the gain over-stated by 3-4% (one-sided); off for probe "
+    "spectra and skewed lookups (the factored size, read as sqrt(rows cols), 7-58% off; its action ratio up to +271% "
+    "with a spike; a skewed lookup's size -58% to +27%); Gaussian signals and inputs.")
 HAAR_FRAMES = Stated(
     "haar singular frames",
     "a step acting on a spectral step's rows or entries (a post-step second moment) reads the rows of the gradient's "
     "left and right singular frames as uniformly rotated, independent of its singular values, scaled by the row "
-    "(column) profile: exact for flat profiles (the Gaussian law is then bi-orthogonally invariant), approximate for a "
-    "probe's spectra; the singular values on their deterministic equivalent (`SPECTRAL_EQUIVALENT`).")
-
+    "(column) profile: exact for flat profiles (the Gaussian law is then bi-orthogonally invariant); for a probe's "
+    "spectra it under-states the step, measured one-sided (gain -5% to -17%, -47% with a spike; sign agreement -5% to "
+    "-35%); the singular values on their deterministic equivalent (`SPECTRAL_EQUIVALENT`), whose quadrature weights "
+    "enter the sign agreement's Gaussian integral as fractional multiplicities (exact as the rank grows; "
+    "`frame_signs`).")
 
 TIES = 1e-12        # profile values are resolved to this fraction of the largest (their decomposition's rounding)
 
@@ -139,6 +150,11 @@ class UseBasis:
         parts = []
         for (eg, es), multiplicity in (((gamma[0], s[0]), batch - 1),
                                        ((gamma[0] + batch * gamma[1], s[0] + batch * s[1]), 1)):
+            for name, block in (("signals'", eg), ("inputs'", es)):
+                w = np.linalg.eigvalsh((block + block.T) / 2)
+                if w.min() < -1e-9 * max(w.max(), 0.0):
+                    raise DerivationError(f"the uses' {name} covariance is not positive semidefinite (eigenvalue "
+                                          f"{w.min():.3g} of {w.max():.3g}): not a Gaussian law")
             if multiplicity:
                 root = _psd_root(es)
                 _, sv, qt = np.linalg.svd(_psd_root(eg) @ root)
@@ -255,11 +271,19 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
     scale = rank / mass
     first = float(w @ x) * scale
     out = SingularLaw(x / first, w * scale, dx * scale, error, law)
-    excess = 1.0 - float(out.weights @ out.values ** 2)
-    if excess > 1.0 / law.size:
-        raise DerivationError(f"singular-value equivalent: {excess:.3g} of E ||G||_F^2 lies above the normalised "
-                              "singular value 1, beyond its stated finite-size error")
     return out
+
+
+def inverse_power_limit(law: Separable) -> float:
+    """The exponent a below which Sum s^-a over G's nonzero singular values is read on the equivalent: a < min(e - d + 1,
+    f - d + 1) for the expectation to be finite (d the smallest active dimension of rows, cols and uses, e and f the
+    others; P121 (22), profiles strictly positive), and a below the equivalent's own hard edge, a < 1 where d equals one
+    other dimension (density ~ x^-1/2 in the squared value) and a < 2/3 where it equals both (x^-2/3), where the limiting
+    integral diverges while the finite expectation need not."""
+    dims = sorted([law.rows.positive, law.cols.positive] + ([] if law.uses is None else [law.uses.positive]))
+    d, others = dims[0], dims[1:]
+    finite = min(e - d + 1 for e in others)
+    return min(finite, {0: math.inf, 1: 1.0, 2: 2.0 / 3.0}[sum(e == d for e in others)])
 
 
 def _edge(law: Separable, outside: float, inside: float) -> float:
@@ -299,39 +323,63 @@ def _solve(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
 
 
 def _solve_chunk(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(kappa, delta, delta2) at z = x (1 + i eta), continued from eta = 1 to `_LEVELS`' last by Newton's method.
+    """(kappa, delta, delta2) at z = x (1 + i eta), continued from eta = 1 to `_LEVELS`' last by Newton's method; a point
+    whose step does not converge or leaves the Stieltjes branch (Im delta < 0 or Im delta2 < 0) is continued again from
+    the last level it held, over halved steps in log eta (`_continue`).
 
     G G^T = Sum_k b_k y_k y_k^T, y_k ~ N(0, R), b the eigenvalues of B (the column-and-use side): its resolvent is
     (kappa R - z)^-1 with delta = tr R (kappa R - z)^-1 and kappa = tr B (I + delta B)^-1 (Silverstein). A lookup has B =
     C: kappa = Sum c / (1 + c delta). Otherwise B = Sigma^1/2 Z2^T C Z2 Sigma^1/2 and kappa = (K - m2 / delta) / delta with
     m2 = tr (B - w)^-1 at w = -1 / delta, B's own equivalent: m2 = Sum_k 1 / (kappa2 sigma_k - w), kappa2 = Sum_j c_j /
     (1 + c_j delta2), delta2 = Sum_k sigma_k / (kappa2 sigma_k - w). Unknowns (delta, delta2)."""
-    r, c, s = law.rows, law.cols, law.uses
-    z = x * (1 + 1j * _LEVELS[0])
-    delta = -1.0 / z
+    delta = -1.0 / (x * (1 + 1j * _LEVELS[0]))
     delta2 = delta.copy()
+    eta = _LEVELS[0]
     for level in _LEVELS:
-        z = x * (1 + 1j * level)
-        tolerance = 1e-13 if level == _LEVELS[-1] else 1e-6        # the path's levels only seed the next one
-        for _ in range(40):
-            f, j = _residual(r, c, s, z, delta, delta2)
-            if s is None:
-                step1, step2 = f[0] / j[0][0], np.zeros_like(delta)
-            else:
-                det = j[0][0] * j[1][1] - j[0][1] * j[1][0]
-                step1 = (f[0] * j[1][1] - f[1] * j[0][1]) / det
-                step2 = (j[0][0] * f[1] - j[1][0] * f[0]) / det
-            delta, delta2 = delta - step1, delta2 - step2
-            if np.all(np.abs(step1) <= tolerance * np.abs(delta)) and np.all(np.abs(step2) <= tolerance * np.abs(delta2)):
-                break
+        delta, delta2 = _continue(law, x, eta, level, delta, delta2, 0)
+        eta = level
+    return _kappa(law.cols, law.uses, delta, delta2)[0], delta, delta2
+
+
+_SUBDIVISIONS = 30          # the most halvings of a continuation step in log eta
+
+
+def _continue(law: Separable, x, start: float, level: float, delta, delta2, depth: int):
+    """Newton at eta = ``level`` from the solution at ``start``; the points it fails at are continued over sqrt(start
+    level) first. At the last level the forward error (the last Newton step) is certified at `SOLVE_ACCURACY`."""
+    last = level == _LEVELS[-1]
+    d, d2, ok = _newton(law, x * (1 + 1j * level), delta.copy(), delta2.copy(), 1e-13 if last else 1e-6,
+                        SOLVE_ACCURACY if last else 1e-6)
+    if ok.all():
+        return d, d2
+    if depth == _SUBDIVISIONS or level == start:
+        raise DerivationError("singular-value equivalent: the fixed point did not converge on the Stieltjes branch")
+    middle = math.sqrt(start * level)
+    m1, m2 = _continue(law, x[~ok], start, middle, delta[~ok], delta2[~ok], depth + 1)
+    d[~ok], d2[~ok] = _continue(law, x[~ok], middle, level, m1, m2, depth + 1)
+    return d, d2
+
+
+def _newton(law: Separable, z, delta, delta2, tolerance: float, accuracy: float):
+    """Newton's method on (delta, delta2) at z; ``ok``: the last step within ``accuracy`` of both unknowns and both on
+    the Stieltjes branch."""
+    r, c, s = law.rows, law.cols, law.uses
+    for _ in range(40):
+        f, j = _residual(r, c, s, z, delta, delta2)
+        if s is None:
+            step1, step2 = f[0] / j[0][0], np.zeros_like(delta)
         else:
-            # Newton's last step is the forward error to first order: certified at `SOLVE_ACCURACY` on both unknowns
-            if level == _LEVELS[-1] and not (np.all(np.abs(step1) <= SOLVE_ACCURACY * np.abs(delta))
-                                             and np.all(np.abs(step2) <= SOLVE_ACCURACY * np.abs(delta2))):
-                raise DerivationError("singular-value equivalent: the fixed point did not converge")
-    if np.any(delta.imag < -1e-12 * np.abs(delta)):
-        raise DerivationError("singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)")
-    return _kappa(c, s, delta, delta2)[0], delta, delta2
+            det = j[0][0] * j[1][1] - j[0][1] * j[1][0]
+            step1 = (f[0] * j[1][1] - f[1] * j[0][1]) / det
+            step2 = (j[0][0] * f[1] - j[1][0] * f[0]) / det
+        delta, delta2 = delta - step1, delta2 - step2
+        if np.all(np.abs(step1) <= tolerance * np.abs(delta)) and np.all(np.abs(step2) <= tolerance * np.abs(delta2)):
+            break
+    with np.errstate(invalid="ignore"):
+        ok = (np.abs(step1) <= accuracy * np.abs(delta)) & (delta.imag >= -1e-12 * np.abs(delta))
+        if s is not None:
+            ok &= (np.abs(step2) <= accuracy * np.abs(delta2)) & (delta2.imag >= -1e-12 * np.abs(delta2))
+    return delta, delta2, ok
 
 
 def _kappa(c: Profile, s: Profile | None, delta, delta2):
@@ -370,13 +418,21 @@ def _residual(r: Profile, c: Profile, s: Profile | None, z, delta, delta2):
 
 # ----- Gaussian integrals ----------------------------------------------------------------------------------------------
 
+# the relative error the Gaussian integrals are certified to (quad_vec's error estimate against the norm of its value)
+INTEGRAL_TOLERANCE = 1e-9
+
+
 def _integral(f, power: float) -> np.ndarray:
-    """(1 / Gamma(p)) int_0^inf t^(p - 1) f(t) dt for a vector-valued f decaying at infinity, over t = e^y."""
+    """(1 / Gamma(p)) int_0^inf t^(p - 1) f(t) dt for a vector-valued f decaying at infinity, over t = e^y; the
+    quadrature's error estimate beyond `INTEGRAL_TOLERANCE` is refused."""
     def g(y):
         t = math.exp(y)
         return t ** power * f(t)
-    value, err = quad_vec(g, -60.0, 60.0, epsrel=1e-11, epsabs=0.0)
-    return np.asarray(value) / math.gamma(power)
+    value, error = quad_vec(g, -60.0, 60.0, epsrel=1e-11, epsabs=0.0)
+    value = np.asarray(value)
+    if not error <= INTEGRAL_TOLERANCE * np.linalg.norm(value):
+        raise DerivationError(f"Gaussian integral: quadrature error {error:.3g} against {np.linalg.norm(value):.3g}")
+    return value / math.gamma(power)
 
 
 def _log_laplace(w: Profile, t: float) -> float:
@@ -485,6 +541,42 @@ def balanced(law: Separable, iterations: int) -> tuple[float, float]:
     # a lookup's row energy is its exact sum, the dense one's n+ times its law-of-large-numbers mean
     scale = root_sum(law.rows) * (math.sqrt(law.cols.size) if lookup else math.sqrt(law.cols.size / n) * root_sum(law.cols))
     return scale * float(s.counts @ (s.values * rows * cols)), size
+
+
+_POWER_CAP = 4.0       # the largest inverse moment `zeroed_rows` reads (t^q over t = e^60 stays finite)
+
+
+def zeroed_rows(law: Separable, tau: float) -> tuple[float, float]:
+    """(p, mean): a certified upper bound p on the expected fraction of active rows with ||G_i|| <= tau x the mean row norm
+    (Sinkhorn's threshold, the mean over all rows read at its expectation gamma ``mean``), ||G_i||^2 = gamma^2 r_i A B with
+    A = Sum sigma g^2 and B = Sum c h^2 independent (module docstring; a lookup has A = 1): P(A B <= x) is at most
+    x^q E A^-q E B^-q (Markov, any q below half of each factor's positive count) and, for either factor's largest class
+    (w, c), the small-ball bound P(w chi2_c <= y) <= (y / w)^(c/2) / (2^(c/2) Gamma(c/2 + 1)) against the other factor's
+    E[.^-c/2]."""
+    factors = [Profile(p.values[p.values > 0], p.counts[p.values > 0])
+               for p in ([law.cols] if law.uses is None else [law.uses, law.cols])]
+    mean = root_sum(law.rows) / law.rows.size * math.prod(gaussian_root(f) for f in factors)
+
+    def inverse(f: Profile, q: float) -> float:
+        return tilted(f, q)[0] if q > 0 else 1.0
+    limit = min(f.size for f in factors) / 2
+    powers = [q for q in np.linspace(0.05, min(limit, _POWER_CAP), 16) if q < limit]
+    moments = [(q, math.prod(inverse(f, q) for f in factors)) for q in powers]
+    balls = []
+    for i, f in enumerate(factors):
+        top = int(np.argmax(f.values))
+        w, c = float(f.values[top]), float(f.counts[top])
+        others = [g for j, g in enumerate(factors) if j != i]
+        if c / 2 <= _POWER_CAP and all(c / 2 < g.size / 2 for g in others):
+            balls.append((w, c, math.prod(inverse(g, c / 2) for g in others)))
+    keep = law.rows.values > 0
+    total = 0.0
+    for r, count in zip(law.rows.values[keep], law.rows.counts[keep]):
+        x = (tau * mean) ** 2 / r
+        bounds = [x ** q * m for q, m in moments]
+        bounds += [(x / w) ** (c / 2) / (2 ** (c / 2) * math.gamma(c / 2 + 1)) * m for w, c, m in balls]
+        total += count * min([1.0] + bounds)
+    return total / law.rows.positive, mean
 
 
 def normalised_action(law: Separable, row: tuple[int, int], col: tuple[int, int]) -> float:
@@ -611,7 +703,9 @@ def frame_rows(spectrum: SingularLaw, f, rows: Profile, cols: float) -> float:
 def frame_signs(spectrum: SingularLaw, f) -> float:
     """<G, sign Q> / ||G||_1 for a spectral step Q = U f(t) V^T on Haar frames (`HAAR_FRAMES`): with the frames' rows g / ||g||
     and h / ||h||, G_ij and Q_ij are Sum_k g_k h_k t_k and Sum_k g_k h_k f_k over their norms, linear in h given g, so
-    E[G_ij sign Q_ij | g] = sqrt(2/pi) Sum g^2 t f / sqrt(Sum g^2 f^2) and E[|G_ij| | g] = sqrt(2/pi) sqrt(Sum g^2 t^2)."""
+    E[G_ij sign Q_ij | g] = sqrt(2/pi) Sum g^2 t f / sqrt(Sum g^2 f^2) and E[|G_ij| | g] = sqrt(2/pi) sqrt(Sum g^2 t^2).
+    The sums over g run over the singular law's quadrature, its weights taken as Gaussian multiplicities (fractional:
+    exact as the rank grows, an approximation at small rank)."""
     t = spectrum.values
     p = f(t)
     return _frame_moment(spectrum.weights, t * p, p * p) / gaussian_root(Profile(spectrum.values ** 2, spectrum.weights))

@@ -187,14 +187,13 @@ class UnitRMS(Wrapper):
         """Q'(G) = gamma Q(G) / rho: gain and step size are the inner transform's times gamma / rho (claim `unit_rms_rescale`), rho
         the full-rank RMS at the matrix's shape (``by="shape"``) or the step's own RMS ||Q(G)||_F / sqrt(numel) (``"actual"``,
         which pins the step's RMS to gamma)."""
-        from .step_constants import StepResponse
         inner = self.inner.first_step(law, betas)
         if self.by == "shape":
             rho = self._shape_rms(law.rows, law.cols)
         else:
-            rho = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
+            rho = inner.size / math.sqrt(law.numel) if law.numel > 0 else 0.0
         factor = self.gamma / rho if rho > 0 else 0.0
-        return StepResponse(factor * inner.gain, factor * inner.fro)
+        return inner.scaled(factor)
 
     def unit_ball(self):
         """None: its radius gamma / rho is a shape function no rows^a cols^b holds (Muon's sqrt(max(rows, cols))), or,
@@ -264,11 +263,10 @@ class Clipped(Wrapper):
 
     def first_step(self, law, betas):
         """The inner first step times min(1, d / RMS), RMS = ||Q(G)||_F / sqrt(numel) read on the inner response."""
-        from .step_constants import StepResponse
         inner = self.inner.first_step(law, betas)
-        rms = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
+        rms = inner.size / math.sqrt(law.numel) if law.numel > 0 else 0.0
         factor = min(1.0, self.d / rms) if rms > 0 else 1.0
-        return StepResponse(factor * inner.gain, factor * inner.fro)
+        return inner.scaled(factor)
 
     def full_rank_rms(self, rows, cols):
         rho = self.inner.full_rank_rms(rows, cols)
@@ -389,13 +387,18 @@ class Balanced(Transform):
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
-        `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`).
-        Several uses, or too few normalisations for the sign outer product: the alternating row / column
-        normalisations in the mean field (`step_constants.balanced_step`; ``tau`` taken negligible)."""
+        `balanced_rank_one_sign`), the first step of a sign step (`Elementwise.first_step`). Several uses, or too few
+        normalisations for the sign outer product: the alternating row / column normalisations in the mean field
+        (`step_constants.balanced_step`). ``tau``'s zeroed rows are bounded, and refused beyond the mean field's
+        resolution (`step_constants.sinkhorn_threshold`)."""
+        from .step_constants import balanced_step, sinkhorn_threshold
+
         if law.uses > 1 or not _rank_one_is_sign(self.iterations):
-            from .step_constants import balanced_step
-            return balanced_step(law, self.iterations, rows_last=self.side == "in")
-        return Elementwise().first_step(law, betas)
+            response = balanced_step(law, self.iterations, rows_last=self.side == "in")
+        else:
+            response = Elementwise().first_step(law, betas)
+        sinkhorn_threshold(law, response, self.tau, self.side == "in")
+        return response
 
     def transposed(self):
         return dataclasses.replace(self, side={"in": "out", "out": "in"}[self.side])
@@ -531,16 +534,18 @@ class SignOrthogonal(Orthogonal):
     def first_step(self, law, betas):
         """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =
         sqrt(nonzero), so the step is p(1) Sign(G) / sqrt(nonzero) (`SIGN_RANK_ONE_STEP`; p the orthogonaliser's
-        singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several uses: Sign(G)'s
-        spectrum and its overlap with G have no deterministic equivalent derived (todo O17(b)): refused."""
-        from .step_constants import StepResponse
+        singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several isotropic uses:
+        the gain's fixed-rank limit (`step_constants.sign_orthogonal_gain`), the size not derived (its limit is reached
+        only at very large widths; P121 (73))."""
+        from .step_constants import StepResponse, sign_orthogonal_gain
         if not law.matrix:
             raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
+        p = self.orthogonaliser.rules.singular_value_map
         if law.uses > 1:
-            raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on several uses: not derived")
+            return StepResponse(sign_orthogonal_gain(law, lambda t: float(p(t))), None)
         nonzero = law.nonzero()
-        p = float(self.orthogonaliser.rules.singular_value_map(1.0)) if nonzero > 0 else 0.0
-        return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
+        one = float(p(1.0)) if nonzero > 0 else 0.0
+        return StepResponse(one * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, one)
 
     def action_ratio(self, law, betas):
         """Sign(M) leaves G's row space, so Muon's rule does not carry over (`SIGN_SHARED_INPUT`): not derived beyond
