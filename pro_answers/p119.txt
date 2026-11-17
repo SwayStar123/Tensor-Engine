@@ -1,0 +1,1604 @@
+# What can be closed, and what cannot
+
+**The universal target is false as stated.** The assumptions do not imply a positive expected gain, a bounded \(\kappa_h\), or a useful certificate from \(R=32\) replicas. They also do not specify enough of the GDN/KDA implementation or the finite-width hidden tape to determine the reported readout correction of approximately \(+6\).
+
+There are nevertheless several substantial results:
+
+1. **The input-coordinate integral for a projection can be eliminated exactly**, leaving a one-dimensional determinant integral, including damped Adam and sign descent. Both truncation and discretization admit explicit error bounds.
+2. **The enormous \(\Pi\) tensor is unnecessary.** One adjoint covariance propagation supplies the gradient variance; one forward covariance propagation supplies the class-contracted tangent needed for curvature.
+3. **Forward head-law smoothness can be certified even with hard clamps**, by differentiating Gaussian densities rather than the clamped function.
+4. **Arbitrary finite-depth unbiased closure is possible under additional, checkable regularity hypotheses.** I give an antithetic construction with explicit variance and cost constants. These hypotheses are stronger than population smoothness alone.
+5. **The \(1/V\) plug-in expansion can be proved for sign descent**, including control of an empirical variance approaching zero. A population variance lower bound alone is insufficient.
+6. **The readout-side finite-width term has a computable symbolic expansion**, but its numerical value requires information absent from the prompt.
+
+I will use **Proved** for statements established below under their displayed hypotheses. Arithmetic estimates and the measurements supplied in the question are marked **Numerical**. The network-specific backward isotropy statement needed to connect the abstract constructions to every listed architecture remains an explicit hypothesis.
+
+---
+
+# 1. Three prerequisites for a bounded \(\kappa\)
+
+## 1.1 A positive gain is an additional assumption
+
+Write
+\[
+A_h=\mathbb E a_h,\qquad B_h=\mathbb E b_h.
+\]
+
+**Proved — zero-gain counterexample.** Suppose the held-out label is uniform and independent of the held-out input, training data, initialization, and update. At the frozen-residual width limit,
+\[
+\mathbb E[r_{0,a}\mid\text{everything except }c_a]=0.
+\]
+The held-out tangent does not depend on \(c_a\). Consequently,
+\[
+\boxed{A_h=0.}
+\]
+Meanwhile,
+\[
+B_h=\mathbb E[\dot f^\top H_0\dot f]
+\]
+can be strictly positive.
+
+Thus the setting permits an undefined or infinite \(\kappa_h\).
+
+This does **not** establish that your intended demo has zero gain. It establishes that the train–held-out label/input relationship, and exactly which randomness is included in \(\mathbb E\), must be specified.
+
+Even positive gain need not be uniformly bounded away from zero. For example, in a binary constant-feature classification problem, suppose the first update produces
+\[
+\dot f=(c,-c)
+\]
+or its negative according to the training label. If independent training and held-out labels have class-one probability \(p\), then
+\[
+A=c(2p-1)^2,\qquad B=c^2,
+\]
+and hence
+\[
+\kappa=\frac{c}{(2p-1)^2}\longrightarrow\infty
+\quad\text{as }p\to\tfrac12.
+\]
+
+A bounded-ratio theorem therefore requires a condition such as
+\[
+\boxed{A_h\ge a_{*,h}>0.}
+\]
+
+## 1.2 Frozen-residual Gaussian elimination and finite-width corrections are different calculations
+
+**Proved.** Conditional on the hidden tape and residuals independent of \(R\), the gradient is Gaussian-linear in \(R\), and the stated Stein elimination applies.
+
+At finite width, however,
+\[
+r_i(R)=\operatorname{softmax}(Rh_i)-e_{c_i}
+\]
+depends on \(R\), so
+\[
+G_p(R)=\sum_iw_i r_i(R)^\top RD_{ip}
+\]
+is generally not Gaussian.
+
+Thus the finite-\(n\) exactness in known result 1 must be read as exactness for the **frozen-residual calculation**. The distinction is precisely what the requested readout correction must repair.
+
+## 1.3 Neither a covariance margin nor a gradient-variance margin is automatic
+
+Repeated token or context rows can make the stream covariance singular. The assumption
+\[
+C\succeq c_0I
+\]
+is consequently a certificate to establish, not a consequence of the architecture.
+
+Likewise, structural cancellations can give \(\Gamma=0\). Examples include:
+
+- a query or key derivative in a one-key attention row;
+- the decay derivative at the first step of a zero-state delta scan;
+- identical-feature cancellations in the weighted residual sum.
+
+A support quotient can sometimes remove a structural covariance null space. Adding a ridge changes the model and cannot silently serve as an exact certificate.
+
+---
+
+# 2. The projection-coordinate law
+
+## 2.1 An exact identity before taking the limit
+
+Let
+\[
+z_a=N(x_a^L),\qquad
+K_{a,s}=\frac{\partial z_a}{\partial y_s}\in\mathbb R^{n\times n},
+\]
+where \(y_s\) is the width-\(n\) block output before multiplication by the residual coefficient \(\alpha\).
+
+For projection type \(b\), define the local head Jacobian
+\[
+J^{b,j}_{s,u}
+=\frac{\partial o_s}{\partial a^b_{u,j}}
+\in\mathbb R^{d_v}.
+\]
+It includes convolution, activation, normalization, scan, and output gating after the projection preactivation.
+
+For the raw projection coordinate \(p=(h,j,\beta)\), set
+\[
+x_u=N(x_u^\ell)_\beta.
+\]
+
+**Proved — finite-width chain rule.**
+\[
+D_{a,p}
+=\alpha\sum_{s,u}K_{a,s}W_{o,h}J^{b,j}_{s,u}x_u,
+\]
+so
+\[
+\begin{aligned}
+n^2S^{pp}_{ai}
+={}&\alpha^2\sum_{u,u',s,s'}x_ux_{u'}
+(J^{b,j}_{s,u})^\top\\
+&\qquad\cdot W_{o,h}^\top K_{a,s}^\top K_{i,s'}W_{o,h}
+J^{b,j}_{s',u'}.
+\end{aligned}
+\tag{2.1}
+\]
+
+This identity is the appropriate starting point for a formalization.
+
+## 2.2 What the width-limit theorem must establish
+
+The additional backward contraction is
+\[
+\boxed{
+W_{o,h}^\top K_{a,s}^\top K_{i,s'}W_{o,h}
+\;\longrightarrow\;
+\sigma_o^2\Pi_{(a,s),(i,s')}I_{d_v}.
+}
+\tag{2.2}
+\]
+
+This is a leave-one-head isotropy statement. Forward head independence alone does not prove it.
+
+Assume (2.2), and assume that, conditional on the data/token pattern,
+\[
+x\Rightarrow N(0,C)
+\]
+independently of the selected head.
+
+**Proved under these hypotheses.**
+\[
+\boxed{
+n^2S^{pp}_{ai}\Rightarrow x^\top B^{b,j}_{ai}x,\qquad
+n^2\Gamma_{pp}\Rightarrow x^\top A^{b,j}x,
+}
+\tag{2.3}
+\]
+where
+\[
+B^{b,j}_{ai}[u,u']
+=
+\alpha^2\sigma_o^2
+\sum_{s,s'}
+\Pi_{(a,s),(i,s')}
+\langle J^{b,j}_{s,u},J^{b,j}_{s',u'}\rangle,
+\tag{2.4}
+\]
+and
+\[
+A^{b,j}
+=\sum_{i,j'}w_iw_{j'}(r_i^\top r_{j'})B^{b,j}_{ij'}
+\succeq0.
+\tag{2.5}
+\]
+
+Symmetrize \(B\); only its symmetric part contributes.
+
+Two corrections to the proposed law matter:
+
+- Under the stated raw-weight convention, the nontrivial quantities are **\(n^2S\) and \(n^2\Gamma\)**. The unscaled quantities generally converge to zero.
+- Conditional Gaussianity need not imply one unconditional Gaussian law: averaging over token patterns can produce a mixture.
+
+The many-head Gaussian-stream interpretation is consistent with the established distinction between single-head and many-head attention limits, but that literature does not substitute for proving the particular backward contraction (2.2) for your complete graph. [proceedings.mlr.press](https://proceedings.mlr.press/v119/hron20a.html?utm_source=chatgpt.com)
+
+For damping, the corresponding scaling is
+\[
+e_n=e/n,\qquad
+L_{e_n}(\Gamma_n)\sim nL_e(n^2\Gamma_n).
+\]
+
+## 2.3 Explicit attention Jacobians
+
+Write
+\[
+o_s=\sum_{u\le s}p_{su}v_u,\qquad d=d_h.
+\]
+
+**Proved by differentiating softmax.**
+\[
+J^{q,j}_{s,u}
+=
+\mathbf1_{u=s}\frac1d
+\sum_{v\le s}p_{sv}k_{v,j}(v_v-o_s),
+\tag{2.6}
+\]
+\[
+J^{k,j}_{s,u}
+=
+\mathbf1_{u\le s}\frac{q_{s,j}}d\,p_{su}(v_u-o_s),
+\tag{2.7}
+\]
+\[
+J^{v,j}_{s,u}
+=
+\mathbf1_{u\le s}p_{su}e_j.
+\tag{2.8}
+\]
+
+Substitution into (2.4)–(2.5) supplies \(A,B\) for \(W_q,W_k,W_v\). These formulas also expose the one-key structural zeros.
+
+### \(W_o\) has a different law
+
+For \(p=(\beta,h,c)\),
+\[
+D_{a,p}=\alpha\sum_sK_{a,s}e_\beta\,o_{s,c}.
+\]
+Under the corresponding diagonal self-averaging hypothesis,
+\[
+\boxed{
+n^2S^{pp}_{ai}\longrightarrow
+\alpha^2\sum_{s,s'}\Pi_{(a,s),(i,s')}o_{s,c}o_{s',c}.
+}
+\tag{2.9}
+\]
+
+There is no additional independent Gaussian input coordinate to integrate.
+
+## 2.4 GDN derivatives give all the listed projection groups
+
+Put
+\[
+H_t=I-\beta_tk_tk_t^\top.
+\]
+
+**Proved — exact directional recurrence.**
+\[
+\begin{aligned}
+\dot S_t={}&
+\alpha_t\dot S_{t-1}H_t
++\dot\alpha_tS_{t-1}H_t\\
+&+\dot\beta_t(v_t-\alpha_tS_{t-1}k_t)k_t^\top\\
+&+\beta_t\dot v_tk_t^\top\\
+&+\beta_t\left[
+(v_t-\alpha_tS_{t-1}k_t)\dot k_t^\top
+-\alpha_tS_{t-1}\dot k_tk_t^\top
+\right],\\
+\dot o_t={}&\dot S_tq_t+S_t\dot q_t.
+\end{aligned}
+\tag{2.10}
+\]
+
+Elementary perturbations of the preactivations generate each \(J^{b,j}_{s,u}\).
+
+The remaining primitive derivatives are
+\[
+\dot\beta_t=\beta_t(1-\beta_t)\dot a_t^\beta,
+\qquad
+\dot\alpha_t=a'(a_t^{\rm decay})\dot a_t^{\rm decay}.
+\]
+
+For clamped normalization \(q=z/\max(\|z\|,\delta)\),
+\[
+Dq(z)=
+\begin{cases}
+I/\delta,&\|z\|<\delta,\\[1mm]
+I/\|z\|-zz^\top/\|z\|^3,&\|z\|>\delta.
+\end{cases}
+\tag{2.11}
+\]
+The boundary requires a separate convention if it has positive probability.
+
+For head RMS, with \(s=\sqrt{\varepsilon+\|o\|^2/d_v}\),
+\[
+DN_\varepsilon(o)=I/s-oo^\top/(d_vs^3).
+\tag{2.12}
+\]
+For output gate \(\gamma(g)\odot N(o)\),
+\[
+\dot{\tilde o}
+=
+\operatorname{diag}(\gamma(g))DN(o)\dot o
++\operatorname{diag}(\gamma'(g)\odot N(o))\dot g.
+\tag{2.13}
+\]
+
+Equations (2.10)–(2.13), followed by (2.4), are explicit constructions for GDN \(q,k,v,\beta,\mathrm{decay}\), and output-gate projections.
+
+For a convolution coefficient
+\[
+\tilde q_{t,j}=\sum_r c_{j,r}z_{t-r,j},
+\qquad
+\frac{\partial\tilde q_{t,j}}{\partial c_{j,r}}=z_{t-r,j}.
+\]
+Its tangent is a function of the head itself; it is not another independent input-coordinate integral.
+
+**KDA limitation.** “Per-channel decay” does not specify a recurrence. Left multiplication, right multiplication, and elementwise state decay have different Jacobians. The exact KDA transition must be supplied; its derivative then follows from the same chain-rule construction.
+
+---
+
+# 3. Exact one-dimensional elimination, with a complete quadrature certificate
+
+Let
+\[
+I(A,B,C)=\mathbb E_x[x^\top Bx\,L_e(x^\top Ax)],
+\qquad x\sim N(0,C),\quad A\succeq0.
+\]
+
+Define
+\[
+\mu(z)=\int_0^\infty e^{-w}\frac{w^2}{w^2+z^2}\,dw,
+\qquad \mu(0)=1,
+\qquad c_*=\frac{2\sqrt2}{\pi}.
+\]
+
+## 3.1 The determinant representation
+
+**Proved.** For \(v>0\),
+\[
+L_e(v)=c_*\int_0^\infty\mu(\sqrt2es)e^{-vs^2}\,ds.
+\tag{3.1}
+\]
+
+For \(e>0\), use
+\[
+\psi'_e(y)=\int_0^\infty et\,e^{-et}e^{-t|y|}\,dt
+\]
+and the Fourier transform \(2t/(t^2+\omega^2)\) of \(e^{-t|y|}\). Gaussian integration, then \(\omega=\sqrt2s\) and \(w=et\), gives (3.1). The nonnegative integrands justify Tonelli. At \(e=0\), direct integration gives
+\[
+L_0(v)=\sqrt{2/\pi}\,v^{-1/2}.
+\]
+
+Set
+\[
+M=C^{1/2}AC^{1/2},\qquad N=C^{1/2}BC^{1/2}.
+\]
+
+Completing the Gaussian square proves
+\[
+\boxed{
+I=
+c_*\int_0^\infty
+\mu(\sqrt2es)\det(I+2s^2M)^{-1/2}
+\operatorname{tr}\!\left[N(I+2s^2M)^{-1}\right]ds,
+}
+\tag{3.2}
+\]
+whenever the original expectation is integrable.
+
+An eigendecomposition costs \(O(m^3)\). Subsequent quadrature nodes cost \(O(\operatorname{rank}M)\); only diagonal entries of \(N\) in that eigenbasis contribute. Numerators sharing \(A\) reuse the decomposition.
+
+## 3.2 Truncation and discretization
+
+Suppose \(M\) has rank \(r\ge1\), positive eigenvalues at least \(\lambda_*>0\), and range/null projections \(P_+,P_0\). Assume
+\[
+P_0NP_0=0,
+\qquad \nu=\|P_+NP_+\|_*.
+\]
+
+**Proved — tail bound.**
+\[
+\boxed{
+E_{\rm tail}(U)
+\le
+\frac{c_*\nu}{(r+1)(2\lambda_*)^{r/2+1}}U^{-r-1}.
+}
+\tag{3.3}
+\]
+Indeed, the determinant contributes at most
+\((2\lambda_*s^2)^{-r/2}\), and the active resolvent contributes at most \((2\lambda_*s^2)^{-1}\).
+
+Also,
+\[
+0\le\mu(z)\le1,\qquad |\mu'(z)|\le\pi/2.
+\]
+The derivative bound follows from
+\[
+-\mu'(z)
+=2\int_0^\infty\frac{u^2e^{-zu}}{(1+u^2)^2}\,du
+\le\pi/2.
+\]
+
+**Proved — midpoint error.** With \(N_{\rm pan}\) equal panels on \([0,U]\),
+\[
+\boxed{
+E_{\rm disc}\le
+\frac{c_*U^2\nu}{4N_{\rm pan}}
+\left[
+\frac{\pi e}{\sqrt2}
++2U(\operatorname{tr}M+2\|M\|_{\rm op})
+\right].
+}
+\tag{3.4}
+\]
+This uses the Lipschitz midpoint bound \(LU^2/(4N_{\rm pan})\), obtained by integrating the distance to each panel midpoint.
+
+The auxiliary \(\mu\) integral is also certifiable:
+
+- truncating at \(W\) costs at most \(e^{-W}\);
+- for \(z>0\), \(N_w\) midpoint panels cost at most
+  \[
+  \frac{W^2}{4N_w}\left(1+\frac{3\sqrt3}{8z}\right);
+  \]
+- near zero, use
+  \[
+  |\mu(z)-1|\le\pi z/2.
+  \]
+
+Interval enclosures must additionally cover eigenvalues, matrix operations, and rounding.
+
+## 3.3 A real sign singularity—and how to remove it correctly
+
+The matrix
+\[
+\mathbb E[xx^\top L_0(x^\top Ax)]
+\]
+can diverge. If \(M\) has rank one, its null-space block contains \(\mathbb E|Z|^{-1}\).
+
+The physically required class contraction can nevertheless be finite.
+
+Define the range-projected integral
+\[
+\boxed{
+M_A^+=
+c_*C^{1/2}
+\int_0^\infty
+\mu(\sqrt2es)\det(I+2s^2M)^{-1/2}
+P_+(I+2s^2M)^{-1}P_+\,ds\,C^{1/2}.
+}
+\tag{3.5}
+\]
+
+It converges for every positive rank, including rank one. The next section proves why it preserves the required class-contracted tangent.
+
+This means that computing every \(\tau_{ai}\) separately can be a mathematically invalid intermediate operation. **Contract the training residuals first.**
+
+---
+
+# 4. Curvature without materializing \(\Pi\)
+
+## 4.1 One adjoint seed and one forward source
+
+Define the positive linear covariance transport
+\[
+[\mathcal T_\ell(Q)]_{ai}
+=\sum_{s,s'}\Pi_{(a,s),(i,s')}Q_{ss'}.
+\tag{4.1}
+\]
+It propagates an isotropic tangent covariance injected at the selected block to the final normalized stream.
+
+Let \(U\) have training rows
+\[
+U_{ic}=w_i r_{i,c}
+\]
+and zero held-out rows. Compute
+\[
+\boxed{P_\ell=\mathcal T_\ell^*(UU^\top).}
+\tag{4.2}
+\]
+
+For one projection channel, define matrices
+\[
+(J_c)_{s,u}=J^{b,j}_{s,u,c}.
+\]
+Then
+\[
+\boxed{
+A_j=\alpha^2\sigma_o^2\sum_cJ_c^\top P_\ell J_c.
+}
+\tag{4.3}
+\]
+
+After the Gaussian-coordinate integral,
+\[
+Q_j=\alpha^2\sigma_o^2\sum_cJ_cM_{A_j}^+J_c^\top.
+\tag{4.4}
+\]
+Average these sources over heads and sum over channels, including the parameter-count and learning-rate factors. Then
+\[
+\boxed{\tau U=\mathcal T_\ell(Q_{\rm group})U.}
+\tag{4.5}
+\]
+
+**Proved.** Equations (4.2)–(4.5) follow by adjointness and substitution of (2.4). They require neither storage nor enumeration of \(\Pi\).
+
+For \(W_o\), the source is
+\[
+Q_c=\alpha^2o_co_c^\top
+L_e(\alpha^2o_c^\top P_\ell o_c).
+\tag{4.6}
+\]
+For a direct per-head parameter with head tangent \(T\in\mathbb R^{M\times d_v}\),
+\[
+Q=\alpha^2\sigma_o^2TT^\top
+L_e\!\left(\alpha^2\sigma_o^2\operatorname{tr}(P_\ell TT^\top)\right).
+\tag{4.7}
+\]
+
+### Proof that the null-space removal is exact
+
+Let
+\[
+Q_0=\alpha^2\sigma_o^2
+\sum_cJ_cC^{1/2}P_0C^{1/2}J_c^\top\succeq0.
+\]
+Then
+\[
+\operatorname{tr}(P_\ell Q_0)=\operatorname{tr}(P_0MP_0)=0.
+\]
+By adjointness,
+\[
+\operatorname{tr}\!\left(UU^\top\mathcal T_\ell(Q_0)\right)=0.
+\]
+Since \(\mathcal T_\ell(Q_0)\succeq0\), this implies
+\[
+\boxed{\mathcal T_\ell(Q_0)U=0.}
+\]
+Mixed active/null Gaussian terms have expectation zero. Thus discarding the null block preserves the required gain and curvature contractions.
+
+## 4.2 The transport is not the ordinary derivative of \(\Phi\)
+
+For example, ordinary differentiation of
+\[
+C_{ij}\mapsto
+\frac{C_{ij}}{\sqrt{C_{ii}+\varepsilon}\sqrt{C_{jj}+\varepsilon}}
+\]
+changes the marginal variances.
+
+The isotropic tangent transport through RMSNorm is instead
+\[
+Q_{ij}\mapsto
+\frac{Q_{ij}}{\sqrt{C_{ii}+\varepsilon}\sqrt{C_{jj}+\varepsilon}}.
+\tag{4.8}
+\]
+
+The correct derivative is that of a **two-copy cross-covariance map with marginal covariances fixed**.
+
+Under the backward isotropy hypotheses, one layer has transport
+\[
+\boxed{
+\mathcal L_\ell(Q)
+=
+Q+\frac{\alpha^2\sigma_o^2}{d_v}
+\mathbb E_{\rm head}
+\sum_{b,j,c}\sigma_b^2
+J^{b,j,c}(D_\ell QD_\ell)(J^{b,j,c})^\top,
+}
+\tag{4.9}
+\]
+where
+\[
+(D_\ell)_{tt}=(C^\ell_{tt}+\varepsilon)^{-1/2}.
+\]
+The adjoint reverses these products. Final RMSNorm supplies a final diagonal congruence.
+
+The expectations in (4.9) are still population head expectations. Eliminating \(\Pi\) does not eliminate nesting.
+
+## 4.3 No vocabulary-sized arrays are needed
+
+For frozen residuals,
+\[
+r_i^\top H_0r_j
+=\frac1K\left(\delta_{c_i,c_j}-\frac1K\right).
+\]
+For each held-out row define
+\[
+z_{a,c}=\sum_{i:c_i=c}w_i\tau_{ai}.
+\]
+Then
+\[
+\boxed{
+b=\frac1K\sum_a\omega_a
+\left[
+\sum_cz_{a,c}^2
+-\frac1K\left(\sum_cz_{a,c}\right)^2
+\right].
+}
+\tag{4.10}
+\]
+Only observed training classes are stored, at most \(N_T\).
+
+## 4.4 Memory and arithmetic costs
+
+**Numerical — exact array-size arithmetic, float64.**
+
+| Quantity | \(T=256,\ N_T=N_H=512\) | \(T=32,\ B=4,\ N_T=N_H=128\) |
+|---|---:|---:|
+| Full \(\Pi\), per layer | 128 GiB | 128 MiB |
+| Joint covariance, \(M=N_T+N_H\) | 8 MiB | 0.5 MiB |
+| Held-out–training \(\tau\) block | 2 MiB | 0.125 MiB |
+| \(L+1\) covariances plus \(L\) adjoints | 200 MiB at \(L=12\) | 4.5 MiB at \(L=4\) |
+
+These figures exclude integration state, sources, Jacobian workspaces, and eigensolvers.
+
+For a straightforward attention implementation, its algebra reduces a transport application to \(d_v+2\) products \(PXP^\top\), plus \(O(M^2d_h^2)\) work. With \(b\) sequences in the joint training/held-out batch, each such product costs at most \(4b^2T^3\) scalar FLOPs.
+
+At \(d_h=d_v=8\),
+\[
+\boxed{
+\text{attention transport per head}
+\le40b^2T^3+O(M^2d_h^2).
+}
+\]
+
+The dominant counts are:
+
+- joint demo batch \(b=4,T=256\): \(10{,}737{,}418{,}240\) FLOPs;
+- joint tiny batch \(b=8,T=32\): \(83{,}886{,}080\) FLOPs.
+
+These are upper counts for a specific dense algorithm, not lower bounds. Source construction and determinant integration add work.
+
+For generic GDN, streaming scalar Jacobian matrices gives the safe bound
+\[
+4r_{\rm proj}d_vb^2T^3
+\]
+for a transport, excluding Jacobian generation. With scalar decay and a channelwise output gate,
+\[
+r_{\rm proj}=2d_k+2d_v+2=34
+\]
+when \(d_k=d_v=8\). This gives dominant counts about \(2.92\times10^{11}\) and \(2.28\times10^9\), respectively. A dedicated two-time state-covariance recurrence may improve these counts.
+
+The ordinary scan cost \(O(Td_kd_v)\) does **not** imply the same cost for propagation of an arbitrary dense temporal covariance.
+
+---
+
+# 5. Exact reductions for the outer head law
+
+## 5.1 Attention pair moments reduce to at most \(2T+1\) dimensions
+
+Fix query rows \(t,s\), with key sets \(I,J\). Let
+\[
+W=
+\begin{pmatrix}
+\|q_t\|^2&q_t^\top q_s\\
+q_t^\top q_s&\|q_s\|^2
+\end{pmatrix}.
+\]
+
+**Proved.** \(W\) has the \(2\times2\) Wishart law induced by \(d_h\) independent Gaussian query-channel pairs. It has three scalar coordinates. For the same query, only a scaled \(\chi^2_{d_h}\) variable remains.
+
+Conditional on \(W\), the scores are Gaussian with covariance
+\[
+\frac{\sigma_k^2}{d_h^2}
+\begin{pmatrix}
+W_{11}C_{II}&W_{12}C_{IJ}\\
+W_{21}C_{JI}&W_{22}C_{JJ}
+\end{pmatrix}.
+\tag{5.1}
+\]
+
+Subtract one reference score in each softmax row. The inner Gaussian rank is at most
+\[
+(|I|-1)+(|J|-1).
+\]
+Therefore a pair moment has an exact representation of dimension at most
+\[
+\boxed{3+(|I|-1)+(|J|-1)\le2T+1.}
+\tag{5.2}
+\]
+At \(T=256\), this is at most \(513\).
+
+The values integrate exactly:
+\[
+\boxed{
+\mathbb E[o_{t,c}o_{s,c'}]
+=\delta_{cc'}\sigma_v^2
+\mathbb E[p_t^\top C_{IJ}p_s].
+}
+\tag{5.3}
+\]
+Higher value factors use conditional Gaussian Wick contractions.
+
+The denominator identity
+\[
+\frac1{AB}=\int_0^\infty\int_0^\infty e^{-uA-vB}\,du\,dv
+\]
+gives useful alternative representations. For independent keys, the resulting expectation factorizes over keys. It does not remove a generic correlated-lognormal integral for dense \(C\).
+
+**Scope limitation.** Pair moments close the forward attention covariance. They do not close general Adam/sign quantities such as
+\[
+\mathbb E_{\rm head}[B\,L_e(A)],
+\]
+because \(A\) depends jointly on all training rows.
+
+### Why the requested dimension lower bound is not well-posed
+
+**Proved.** Without restricting admissible representations, every finite-dimensional Gaussian expectation has a one-dimensional measurable representation: split the binary digits of one uniform random variable into independent uniforms, then apply Gaussian inverse CDFs.
+
+That construction is useless for smooth quadrature, but it rules out an unrestricted “no \(o(T)\)-dimensional exact representation” theorem. Such a theorem needs a specified smoothness or computational model.
+
+## 5.2 An exact conditional GDN–RMS reduction
+
+Assume \(v\) remains Gaussian-linear and independent of the other head primitives. Conditional on those primitives, unrolling the scan gives
+\[
+o_t=\sum_rh_{tr}v_r,
+\]
+where
+\[
+h_{tr}
+=\beta_r k_r^\top
+\left[\prod_{j=r+1}^{t}\alpha_j(I-\beta_jk_jk_j^\top)\right]q_t.
+\tag{5.4}
+\]
+
+For one value channel, let the conditional covariance of \((o_t,o_s)\) be
+\[
+\begin{pmatrix}A&C_*\\C_*&B\end{pmatrix}.
+\]
+Define
+\[
+\Delta(u,v)=
+\left(1+\frac{2Au}{d_v}\right)
+\left(1+\frac{2Bv}{d_v}\right)
+-\frac{4C_*^2uv}{d_v^2}.
+\]
+
+**Proved.**
+\[
+\boxed{
+\mathbb E\!\left[
+\frac{N_\varepsilon(o_t)^\top N_\varepsilon(o_s)}{d_v}
+\middle|h
+\right]
+=
+\frac{C_*}{\pi}
+\int_0^\infty\!\!\int_0^\infty
+(uv)^{-1/2}e^{-\varepsilon(u+v)}
+\Delta(u,v)^{-d_v/2-1}\,du\,dv.
+}
+\tag{5.5}
+\]
+
+Use the Laplace representation of both inverse square roots and the Gaussian determinant identity. The tilted cross covariance is \(C_*/\Delta\).
+
+This eliminates the value channels and head RMS. It leaves the correlated history of \(q,k,\alpha,\beta\). If \(v\) passes through SiLU, the conditional Gaussian reduction is unavailable.
+
+A small scan state does not imply a small closed moment system under arbitrarily correlated temporal inputs. Even a scalar recurrence can require expectations of products of gates across the entire history.
+
+## 5.3 Deterministic certified integration is possible, but expensive
+
+For \(Z\sim N(0,I_D)\), truncate to \([-R,R]^D\). If \(|f|\le F\), and \(f\) is \(L_R\)-Lipschitz on that cube, use a grid of side \(h\), weighted by exact Gaussian cell probabilities.
+
+**Proved.**
+\[
+\boxed{
+|\mathbb Ef-Q_{R,h}|
+\le2DF e^{-R^2/2}
++\frac12L_R\sqrt D\,h.
+}
+\tag{5.6}
+\]
+For unbounded \(f\) with \(\|f\|_2\le G\), replace the tail by
+\[
+G\sqrt{2D}\,e^{-R^2/4}.
+\]
+
+A sufficient bounded-integrand cell count for error \(\delta\) is
+\[
+\boxed{
+\left\lceil
+\frac{2RL_R\sqrt D}{\delta}
+\right\rceil^D,
+\qquad
+R=\sqrt{2\log(4DF/\delta)}.
+}
+\tag{5.7}
+\]
+
+Backward integrands can jump at clamp surfaces. Their certificates must enclose cells intersecting those surfaces; a uniform Lipschitz argument does not apply across them.
+
+This supplies a deterministic construction with no random particle averages inside nonlinear maps. It supplies no practical generic cost guarantee: even two cells in each of \(513\) coordinates gives more than \(10^{154}\) cells.
+
+---
+
+# 6. Explicit smoothness and an arbitrary-depth unbiased construction
+
+## 6.1 Gaussian smoothing avoids differentiating the clamp
+
+Let
+\[
+F(\Sigma)=\mathbb E_\Sigma f(X),\qquad \Sigma\succ0.
+\]
+For bounded or polynomially bounded measurable \(f\), define
+\[
+a_k=\frac{\sqrt{(2k)!}}{2^k}.
+\]
+
+**Proved.**
+\[
+\boxed{
+|D^kF(\Sigma)[H_1,\ldots,H_k]|
+\le
+a_k\|f(X)\|_2
+\prod_i\|\Sigma^{-1/2}H_i\Sigma^{-1/2}\|_F.
+}
+\tag{6.1}
+\]
+
+The Gaussian density derivative is a contraction with the order-\(2k\) Hermite tensor. Its \(L^2\) norm is at most
+\[
+\sqrt{(2k)!}\prod_i
+\|\Sigma^{-1/2}H_i\Sigma^{-1/2}\|_F.
+\]
+Cauchy–Schwarz proves (6.1). Local Gaussian domination justifies differentiation.
+
+In particular,
+\[
+a_1=1/\sqrt2,\quad
+a_2=\sqrt{3/2},\quad
+a_3=3\sqrt5/2.
+\]
+
+No samplewise differentiability of \(f\) is required.
+
+## 6.2 Forward-map \(D^2\) and \(D^3\) bounds
+
+Let
+\[
+R(C)_{ij}
+=\frac{C_{ij}}{\sqrt{C_{ii}+\varepsilon}\sqrt{C_{jj}+\varepsilon}},
+\qquad C\succeq c_0I.
+\]
+
+**Proved.**
+\[
+\left\|
+R^{-1/2}D^jR[H_1,\ldots,H_j]R^{-1/2}
+\right\|_F
+\le
+\frac{2j!}{c_0^j}\prod_i\|H_i\|_F.
+\tag{6.2}
+\]
+
+One proof differentiates the two diagonal factors in \(R=D^{-1/2}CD^{-1/2}\). Their order-\(j\) coefficients are \((1/2)_j\). After whitening, the two families of product-rule terms each sum to \(j!c_0^{-j}\), using
+\[
+\sum_{s=0}^j{j\choose s}(1/2)_s(1/2)_{j-s}=j!.
+\]
+
+Suppose the head uses \(r\) independent Gaussian coordinate processes with covariance \(R(C)\), and a scalar integrand has uniform \(L^2\) bound \(G\).
+
+Combining (6.1)–(6.2) with the chain rule gives
+\[
+\boxed{
+\|D^2\mathbb Ef\|
+\le
+\frac{G}{c_0^2}
+\left(4a_2r+4a_1\sqrt r\right),
+}
+\tag{6.3}
+\]
+\[
+\boxed{
+\|D^3\mathbb Ef\|
+\le
+\frac{G}{c_0^3}
+\left(8a_3r^{3/2}+24a_2r+12a_1\sqrt r\right).
+}
+\tag{6.4}
+\]
+
+For an \(M\times M\) output in Frobenius norm, multiply by \(M\). For
+\[
+\Phi(C)=C+\alpha^2\sigma_o^2F(C),
+\]
+multiply by \(\alpha^2\sigma_o^2\). Equation (6.4) is a Lipschitz constant for \(D^2\Phi\) on the convex domain.
+
+### Explicit forward integrand constants
+
+For attention, include the values in the Gaussian source:
+\[
+r=2d_k+d_v,\qquad
+\boxed{G=\sigma_v^2\sqrt{1+2/d_v}.}
+\tag{6.5}
+\]
+Conditional on \(q,k\), each value-channel output pair is Gaussian with variances at most \(\sigma_v^2\). Wick’s formula proves the bound.
+
+For GDN, assume
+\[
+0\le\alpha_t,\beta_t\le1,\qquad \|q_t\|,\|k_t\|\le1.
+\]
+Then
+\[
+\|S_t\|_F\le\sum_{r\le t}\|v_r\|.
+\]
+After head RMS, the norm is at most \(\sqrt{d_v}\). Therefore:
+
+- bounded output gate \(|g|\le g_*\): \(G=g_*^2\);
+- SiLU of a Gaussian gate with variance at most \(\sigma_g^2\):
+  \[
+  G\le\sigma_g^2\sqrt{3d_v}.
+  \]
+
+These are actual forward smoothness certificates.
+
+### Backward constants require the missing gate specifications
+
+For the raw scan, write \(W=\sum_{r\le T}\|v_r\|\). Differentiating (2.10) and using transition contraction gives
+\[
+\begin{aligned}
+\|\delta o_t\|\le{}&
+W\sqrt T\|\delta\alpha\|_2
++W\sqrt T\|\delta\beta\|_2\\
+&+2W\sqrt T\|\delta k\|_F
++\sqrt T\|\delta v\|_F
++W\|\delta q_t\|.
+\end{aligned}
+\tag{6.6}
+\]
+Hence the primitive Jacobian norm is at most
+\[
+\sqrt{(1+6T)W^2+T}.
+\]
+For Gaussian-linear values,
+\[
+\mathbb EW^4\le T^4\sigma_v^4d_v(d_v+2).
+\tag{6.7}
+\]
+
+Compose this with clamp bound \(1/\delta\), SiLU bound \(2\), convolution operator norms, sigmoid bound \(1/4\), head-RMS bound \(\varepsilon_{\rm head}^{-1/2}\), and the actual decay/output-gate derivative bounds.
+
+There cannot be a backward constant depending only on the parameters named in target 3(c). For example,
+\[
+\alpha_m(z)=\operatorname{sigmoid}(mz)
+\]
+always lies in \([0,1]\), but
+\[
+\boxed{
+\mathbb E[\alpha_m'(Z)^2]\sim \frac{m}{6\sqrt{2\pi}}.
+}
+\tag{6.8}
+\]
+Substitute \(u=mz\) and use
+\(\int_{\mathbb R}\sigma'(u)^2du=1/6\).
+Thus the decay parameterization must enter the certificate.
+
+## 6.3 Population smoothness alone is insufficient for antithetic MLMC
+
+The sample map
+\[
+C\mapsto f(C^{1/2}Z)
+\]
+can be nonsmooth even when its expectation is smooth. Therefore (6.3)–(6.4) alone do not prove the required strong antithetic rate.
+
+A constructive repair moves covariance dependence into a likelihood ratio.
+
+Suppose a certified neighborhood satisfies
+\[
+aI\preceq\Sigma(C)\preceq bI.
+\]
+Choose a fixed proposal \(q=N(0,\gamma I)\), \(\gamma>b\), and write
+\[
+\mathbb E_{\Sigma(C)}f(X)
+=\mathbb E_q[f(X)w_C(X)].
+\]
+With \(D=\dim X\),
+\[
+\boxed{
+w_C(X)\le
+(\gamma/a)^{D/2}
+\exp\!\left[-\tfrac12(1/b-1/\gamma)\|X\|^2\right].
+}
+\tag{6.9}
+\]
+
+Now a hard clamp inside \(f(X)\) does not affect differentiability with respect to \(C\).
+
+Here is an explicit way to obtain sample-map constants. Suppose
+\[
+\|f(x)\|\le F_0(1+\|x\|)^s,\quad
+\|D\Sigma\|\le k_1,\quad
+\|D^2\Sigma\|\le k_2.
+\]
+Define
+\[
+\ell_1(u)=\frac{k_1}{2}\left(\frac{u^2}{a^2}+\frac D a\right),
+\]
+\[
+\ell_2(u)=
+\frac{k_2}{2}\left(\frac{u^2}{a^2}+\frac D a\right)
++k_1^2\left(\frac{u^2}{a^3}+\frac D{2a^2}\right).
+\]
+The uniform bounds \(M_0,M_1,M_2\) are supplied by the one-variable suprema
+\[
+F_0(\gamma/a)^{D/2}
+\sup_{u\ge0}(1+u)^se^{-\kappa_{\rm imp}u^2}
+\{1,\ell_1(u),\ell_1(u)^2+\ell_2(u)\},
+\tag{6.10}
+\]
+where \(\kappa_{\rm imp}=(1/b-1/\gamma)/2\).
+
+These suprema are finite and explicitly bounded by expanding the polynomial and using
+\[
+\sup_{u\ge0}u^qe^{-\kappa u^2}
+=\left(\frac{q}{2e\kappa}\right)^{q/2}.
+\]
+
+A smooth bounded extension outside a certified neighborhood keeps empirical approximants in a valid domain while preserving the population path. Such an extension must be part of the estimator; it cannot be an undocumented numerical clamp.
+
+Direct dependence on other state variables—including the final Adam functional—must separately satisfy the same derivative bounds. Gradient atoms and unverified rank changes remain genuine obstructions.
+
+## 6.4 A complete antithetic theorem for a finite computation graph
+
+Consider a sequence of population expectation nodes
+\[
+x_{j+1}=\mathbb E[f_j(x_j,Z_j)],\qquad j=0,\ldots,J-1,
+\]
+with independent random arrays between nodes. Assume uniformly
+\[
+\|f_j\|\le M_0,\qquad
+\|Df_j\|\le M_1,\qquad
+\|D^2f_j\|\le M_2.
+\]
+Let the final scalar functional satisfy
+\[
+\|Dg\|\le g_1,\qquad \|D^2g\|\le g_2.
+\]
+
+At level \(k\), use \(2^k\) samples at each node. Couple two coarse paths using the two halves of each fine sample array.
+
+Define
+\[
+a_0=b_0=0,
+\]
+\[
+a_{j+1}=M_1a_j+2\,3^{1/4}M_0,
+\tag{6.11}
+\]
+\[
+b_{j+1}=M_1b_j+\frac{M_1a_j}{\sqrt2}
++\frac{M_2a_j^2}{2}.
+\tag{6.12}
+\]
+
+**Proved.** If a coarse path uses \(n\) samples,
+\[
+\|x_j^{(n)}-x_j\|_{L^4}\le a_jn^{-1/2},
+\]
+and the fine path minus the average coarse path satisfies
+\[
+\left\|x_j^{(2n)}
+-\tfrac12(x_j^{(n,A)}+x_j^{(n,B)})\right\|_{L^2}
+\le b_jn^{-1}.
+\]
+
+For the first assertion, condition on the previous state and use
+\[
+\mathbb E\left\|\frac1n\sum_{i=1}^nY_i\right\|^4
+\le \frac{3\mathbb E\|Y_1\|^4}{n^2}
+\]
+for centered independent Hilbert-space variables, together with \(\|Y_i\|\le2M_0\).
+
+For the second, expand each coarse random map around the midpoint of its input states. The first-order uncancelled term is
+\[
+\tfrac14(Df_A-Df_B)(x_A-x_B).
+\]
+Conditioning on the previous states bounds its \(L^2\) norm by
+\(M_1a_j/(\sqrt2n)\); the quadratic remainder is bounded by \(M_2a_j^2/(2n)\). This gives (6.12).
+
+Therefore the final antithetic difference satisfies
+\[
+\boxed{
+\mathbb E|\Delta_k|^2\le C_\Delta2^{-2k},
+}
+\tag{6.13}
+\]
+where one may take
+\[
+C_\Delta=
+\max\left\{
+\mathbb E|\Delta_0|^2,\;
+4\left(g_1b_J+\frac{g_2a_J^2}{2}\right)^2
+\right\}.
+\]
+
+Assume cost at level \(k\) is at most \(C_{\rm cost}2^k\). Draw
+\[
+p_k=(1-2^{-s})2^{-sk},\qquad 1<s<2,
+\]
+and return \(Z=\Delta_k/p_k\).
+
+Telescoping and (6.13) prove
+\[
+\boxed{\mathbb EZ=g(x_J),}
+\]
+\[
+\boxed{
+\mathbb E[\mathrm{cost}]
+\le C_{\rm cost}\frac{1-2^{-s}}{1-2^{1-s}},
+\quad
+\mathbb EZ^2
+\le\frac{C_\Delta}{(1-2^{-s})(1-2^{s-2})}.
+}
+\tag{6.14}
+\]
+
+This is the randomized multilevel mechanism; arbitrary-depth nested variants are also established in the literature under appropriate assumptions. The explicit graph-level constants above are what connect it to this application. [web.stanford.edu](https://web.stanford.edu/~glynn/papers/2015/RheeG15.pdf?utm_source=chatgpt.com)
+
+At \(s=3/2\), the factors are approximately
+\[
+2.20711\,C_{\rm cost},
+\qquad
+5.28151\,C_\Delta.
+\]
+
+### What this establishes for hybrids
+
+It supplies an unbiased finite-variance, finite-expected-cost construction through **any fixed finite number of attention and GDN/KDA nodes**, provided the full augmented computation—including transports and optimizer response—has the certified sample-map bounds.
+
+It does not establish those bounds automatically for every sign-descent atom or every unspecified gate.
+
+The generic importance construction can also be unusably expensive. Even for
+\(\Sigma=bI_D\) and \(q=N(0,2bI_D)\),
+\[
+\mathbb E_qw^2=(2/\sqrt3)^D.
+\]
+At \(D=16384\), this is approximately \(10^{1023.5}\). This is a limitation of that proposal, not a lower bound on all possible algorithms.
+
+---
+
+# 7. Fixed-dimensional parameters, plug-in bias, and atoms
+
+## 7.1 Exact conditional gain
+
+Let \((J,G)\) be centered jointly Gaussian conditional on the hidden tape, with
+\[
+\Gamma=\operatorname{Var}G,\qquad c=\operatorname{Cov}(J,G).
+\]
+
+**Proved.**
+\[
+\boxed{\mathbb E[J\psi_e(G)\mid\mathcal H]=cL_e(\Gamma).}
+\tag{7.1}
+\]
+For \(\Gamma>0\), use Gaussian regression \(J=cG/\Gamma+\xi\). For \(\Gamma=0\), \(G=0\) almost surely, so the response is zero when \(\psi(0)=0\).
+
+At \(e=0\), define this zero response directly. Do not numerically evaluate \(0\cdot L_0(0)\).
+
+## 7.2 A quantitative \(1/V\) theorem, including sign
+
+Set \(c_0'=\sqrt{2/\pi}\). For all \(j\ge0\), \(e\ge0\), and \(v>0\),
+\[
+\boxed{
+|L_e^{(j)}(v)|
+\le c_0'(1/2)_jv^{-j-1/2}.
+}
+\tag{7.2}
+\]
+This follows from a positive Stieltjes representation of
+\(1/(e+a\sqrt v)\), whose density is bounded by its \(e=0\) density.
+
+Let iid head summaries satisfy
+\[
+X,W\ge0,\qquad Y^2\le XW,
+\]
+\[
+\mu=\mathbb EX\ge\gamma_0>0,\qquad \nu=\mathbb EY,
+\]
+and assume
+\[
+\mathbb EX^4,\ \mathbb EY^4,\ \mathbb EW<\infty.
+\]
+Define
+\[
+F_V=\bar YL_e(\bar X),
+\]
+with value zero at \(\bar X=0\).
+
+**Proved.**
+\[
+\boxed{
+\mathbb EF_V
+=\nu L_e(\mu)
++\frac{
+L_e'(\mu)\operatorname{Cov}(X,Y)
++\frac{\nu}{2}L_e''(\mu)\operatorname{Var}X
+}{V}
++R_V.
+}
+\tag{7.3}
+\]
+
+Here is an explicit remainder. Let
+\[
+q_X=\frac{\mathbb E(X-\mu)^4+3(V-1)\operatorname{Var}(X)^2}{V^3},
+\]
+define \(q_Y\) analogously, let \(\sigma_Y^2=\operatorname{Var}Y\), and put
+\[
+p_V=\exp\!\left[-\frac{V\mu^2}{8\mathbb EX^2}\right],
+\qquad d_j(v)=c_0'(1/2)_jv^{-j-1/2}.
+\]
+Then
+\[
+\begin{aligned}
+|R_V|\le{}&
+\frac{d_2(\mu)}2\frac{\sigma_Y}{\sqrt V}\sqrt{q_X}\\
+&+\frac{d_3(\mu/2)}6
+\bigl(|\nu|+q_Y^{1/4}\bigr)q_X^{3/4}\\
+&+c_0'\sqrt{\mathbb EW}\sqrt{p_V}
++\frac{15c_0'}8|\nu|\mu^{-1/2}p_V\\
+&+\frac{3c_0'}2\mu^{-1/2}
+\frac{\sigma_Y}{\sqrt V}\sqrt{p_V}.
+\end{aligned}
+\tag{7.4}
+\]
+
+The proof separates \(\bar X\ge\mu/2\) from its complement. On the first event, Taylor expansion and Hölder give the first two terms. On the complement, Chernoff gives probability at most \(p_V\), while
+\[
+\bar Y^2\le\bar X\bar W
+\quad\Longrightarrow\quad
+|F_V|\le c_0'\sqrt{\bar W}.
+\]
+This controls the potentially singular denominator.
+
+For sign descent,
+\[
+\boxed{
+\mathbb EF_V
+=c_0'\frac{\nu}{\sqrt\mu}
++\frac{c_0'}V
+\left[
+\frac{3\nu\operatorname{Var}X}{8\mu^{5/2}}
+-\frac{\operatorname{Cov}(X,Y)}{2\mu^{3/2}}
+\right]
++R_V.
+}
+\tag{7.5}
+\]
+
+Thus there is no \(V^{-1/2}\) term under these assumptions.
+
+With sufficiently many moments, the same argument gives integer-power asymptotic expansions to any fixed order. This does not assert convergence of the infinite series.
+
+### Counterexample when only \(\mu\ge\gamma_0\) is assumed
+
+Let
+\[
+\Pr(X>x)=x^{-3/2},\quad x\ge1,\qquad Y=X.
+\]
+Then \(\mu=3\), every empirical denominator is at least one, but
+\[
+\boxed{
+\mathbb E\sqrt{\bar X_V}
+=\sqrt3-\frac1{3\sqrt V}+o(V^{-1/2}).
+}
+\tag{7.6}
+\]
+
+To verify the coefficient, use
+\[
+\mathbb Ee^{-sX}=1-3s+2\sqrt\pi\,s^{3/2}+o(s^{3/2})
+\]
+in the Laplace representation of the square root. The coefficient is
+\(-\int_0^\infty e^{-3t}dt=-1/3\).
+
+This refutes the variance-margin-only claim. It does not refute (7.3) for Gaussian-network observables with the required moments.
+
+## 7.3 Fixed-dimensional curvature need not concentrate
+
+For one shared parameter, let \(J\in\mathbb R^K\), with
+\[
+\operatorname{Cov}J=\Sigma,\qquad
+\operatorname{Cov}(J,G)=c.
+\]
+For \(\dot f=-\eta J\psi_e(G)\), Gaussian regression proves
+\[
+\boxed{
+b=\eta^2\left[
+\frac{c^\top H_0c}{\Gamma^2}\mathbb E[G^2\psi_e(G)^2]
++
+\operatorname{tr}\!\left(
+H_0\left(\Sigma-\frac{cc^\top}{\Gamma}\right)
+\right)\mathbb E[\psi_e(G)^2]
+\right].
+}
+\tag{7.7}
+\]
+
+For sign descent,
+\[
+\boxed{b=\eta^2\operatorname{tr}(H_0\Sigma),}
+\tag{7.8}
+\]
+whereas the squared mean tangent is only
+\[
+\eta^2\frac2\pi\frac{c^\top H_0c}{\Gamma}.
+\]
+The covariance term can survive the width limit.
+
+For SGD,
+\[
+b=\eta^2\left[
+\Gamma\operatorname{tr}(H_0\Sigma)+2c^\top H_0c
+\right].
+\]
+
+Consequently, a fixed-dimensional shared parameter cannot inherit the many-coordinate concentration result without a separate proof.
+
+For the squared-mean sign functional,
+\[
+Q_V=\frac{2}{\pi}\frac{\bar Y^2}{\bar X},
+\]
+the leading bias is
+\[
+\boxed{
+\mathbb EQ_V
+=\frac{2}{\pi}\frac{\nu^2}{\mu}
++\frac{2}{\pi\mu V}
+\operatorname{Var}\!\left(Y-\frac\nu\mu X\right)
++O(V^{-3/2}).
+}
+\tag{7.9}
+\]
+The coefficient is nonnegative. Explicit remainders follow by the same good/bad-event argument, using sixth moments of \(X\), fourth moments of \(Y\), and a second moment of \(W\). For the actual finite-parameter curvature, apply the expansion to (7.7), not to (7.9).
+
+## 7.4 Leading-gradient atoms require a separate sign limit
+
+For frozen residuals,
+\[
+\boxed{
+\Gamma=0
+\iff
+\sum_iw_i r_i u_i^\top=0.
+}
+\tag{7.10}
+\]
+This follows because \(\Gamma\) is the squared Frobenius norm of that readout coefficient, divided by \(n^2\).
+
+If a finite-width gradient has
+\[
+G_n=0+n^{-1/2}G_1+\cdots
+\]
+on such an event, then \(\operatorname{sign}(G_n)\) is determined by \(G_1\). It need not converge to the convention \(\operatorname{sign}(0)=0\).
+
+This is a principled refusal condition for an engine that has only the leading tape.
+
+---
+
+# 8. The readout-side finite-width correction
+
+## 8.1 A symbolic construction
+
+Let \(t=n^{-1/2}\), isolate the normalized Gaussian readout tape, and write
+\[
+f_i=t z_i.
+\]
+Let \(J_{ip}\) denote the normalized Gaussian-linear first derivative. Expand
+\[
+g_p(t)=g_{0p}+tg_{1p}+t^2g_{2p}+o(t^2),
+\]
+where
+\[
+g_{0p}=\sum_iw_i r_{0i}^\top J_{ip},
+\]
+\[
+g_{1p}=\sum_iw_i(H_0z_i)^\top J_{ip},
+\qquad
+g_{2p}=\sum_iw_i p_2(z_i)^\top J_{ip}.
+\]
+
+For the coefficient convention
+\[
+\operatorname{softmax}(tz)=p_0+tp_1+t^2p_2+o(t^2),
+\]
+put
+\[
+P=I-11^\top/K,\quad z_c=Pz,\quad m_2=\|z_c\|^2/K,
+\]
+\[
+p_0=1/K,\quad p_1=z_c/K,\quad
+p_2=(z_c\odot z_c-m_2\,1)/(2K).
+\]
+Then
+\[
+H_1=\operatorname{diag}(p_1)-p_0p_1^\top-p_1p_0^\top,
+\]
+\[
+H_2=\operatorname{diag}(p_2)-p_0p_2^\top-p_2p_0^\top-p_1p_1^\top.
+\]
+
+Define
+\[
+u_{0p}=-\eta_p\psi(g_{0p}),
+\]
+\[
+u_{1p}=-\eta_p\psi'(g_{0p})g_{1p},
+\]
+\[
+u_{2p}=-\eta_p\left[
+\psi'(g_{0p})g_{2p}
++\tfrac12\psi''(g_{0p})g_{1p}^2
+\right],
+\qquad
+v_{ja}=\sum_pJ_{ap}u_{jp}.
+\]
+
+**Proved whenever the expectation expansion is justified.**
+\[
+\boxed{
+a_{\rm ro}
+=-\mathbb E[
+r_0^\top v_2+(H_0z)^\top v_1+p_2(z)^\top v_0],
+}
+\tag{8.1}
+\]
+\[
+\boxed{
+b_{\rm ro}
+=\mathbb E[
+v_1^\top H_0v_1
++2v_0^\top H_0v_2
++2v_0^\top H_1v_1
++v_0^\top H_2v_0].
+}
+\tag{8.2}
+\]
+
+For odd \(\psi\), Gaussian sign reversal makes the expected gain and Gauss–Newton curvature even functions of \(t\). Therefore their \(t\) Taylor coefficients vanish.
+
+Evenness does not rule out a nonanalytic \(|t|\) term. Sign atoms must be treated separately.
+
+For SGD, (8.1) consists of fourth-degree Gaussian contractions and (8.2) of sixth-degree contractions: three and fifteen Wick pairings per monomial. For damped Adam, conditioning on one or two leading gradient coordinates reduces the remaining integrations to one or two dimensions, given the full joint tape.
+
+For sign,
+\[
+\psi'=2\delta_0,\qquad \psi''=2\delta_0',
+\]
+so the corresponding density boundary terms must be included. Using the pointwise derivative zero would discard the correction.
+
+## 8.2 Why the supplied information cannot determine \(+6\)
+
+The correction depends on feature–derivative cross-Grams
+\[
+\langle h_a,D_{ip}\rangle,
+\]
+in addition to forward and derivative Grams.
+
+Here is an explicit nonidentifiability example. Let \(z_T,z_H\) be independent standard Gaussians and \(J_T=J_H=J\). For a binary scalar-logit SGD step,
+\[
+b(t)=\eta^2\mathbb E[
+J^4(\sigma(tz_T)-y)^2\sigma'(tz_H)].
+\]
+Direct expansion gives
+\[
+b_0=3\eta^2/16,\qquad
+b_{\rm ro}=\frac{\eta^2}{64}
+\mathbb E[J^4(z_T^2-z_H^2)].
+\]
+
+Taking \(J=z_T\) gives \(+12\eta^2/64\); taking \(J=z_H\) gives \(-12\eta^2/64\).
+
+The forward Gram and derivative Gram are identical in these two cases. Only feature–derivative cross-Grams differ.
+
+Therefore the reported approximately \(+6\) is **not identifiable from the supplied statistics**, even before accounting for unspecified initialization scales and data patterns.
+
+## 8.3 Network curvature is a separate observable
+
+Your definition is
+\[
+b=\mathbb E[\dot f^\top H(f)\dot f].
+\]
+The full loss second derivative is
+\[
+\boxed{
+b_{\rm full}
+=b+\mathbb E[r(f)^\top\ddot f].
+}
+\tag{8.3}
+\]
+
+The second term cannot simultaneously be a component of the finite-width correction to \(b\) as defined. It requires the second-derivative hidden tape and its width scaling.
+
+## 8.4 General finite-width correction, including input-Gram fluctuations
+
+Suppose the complete hidden statistic \(Q_n\) has
+\[
+\mathbb EQ_n=Q_0+m/n+o(n^{-1}),
+\qquad
+n\,\operatorname{Cov}(Q_n)\to\Omega,
+\]
+with sufficient remainder control. For frozen-residual functionals \(A(Q),B(Q),
+\)
+\[
+a_1=DA(Q_0)[m]+\tfrac12D^2A(Q_0):\Omega+a_{\rm ro},
+\]
+\[
+b_1=DB(Q_0)[m]+\tfrac12D^2B(Q_0):\Omega+b_{\rm ro}.
+\tag{8.4}
+\]
+
+For Gaussian input coordinates, the input-Gram covariance is exactly
+\[
+n\,\operatorname{Cov}(\widehat C_{ij},\widehat C_{kl})
+=C_{ik}C_{jl}+C_{il}C_{jk}.
+\tag{8.5}
+\]
+Its contribution therefore follows by contraction with the Hessian in (8.4).
+
+Head, output-projection, input-Gram, and cross fluctuations must be included in the **joint** \(\Omega\). They cannot generally be added as independent variances.
+
+Finally, when \(a_0\ne0\),
+\[
+\boxed{
+\kappa_n=\frac{b_0}{a_0}
++\frac1n\left(
+\frac{b_1}{a_0}-\frac{b_0a_1}{a_0^2}
+\right)+o(n^{-1}).
+}
+\tag{8.6}
+\]
+
+This is the general computable correction. The numerical values of its terms require the complete model and tape.
+
+---
+
+# 9. The engine rule
+
+The following separates algebraic elimination from population-law certification.
+
+| Group | Exact reduction available | Remaining requirement |
+|---|---|---|
+| Attention \(W_q,W_k,W_v\) | Jacobians (2.6)–(2.8), quadratic law under (2.2), determinant integral | Joint head expectation and certified covariance transports |
+| Attention \(W_o\) | Direct head source (4.6); no input-coordinate Gaussian integral | Head expectation and downstream transports |
+| GDN \(q,k,v,\beta,\mathrm{decay}\) projections | Differentiated scan plus quadratic law | Exact primitive definitions, backward isotropy, joint head certification |
+| KDA projections | Same construction after specifying the transition | Decay placement and parameterization must be supplied |
+| Per-head convolution parameters | Direct head tangent source (4.7) | Head integration and correct parameter-count scaling |
+| Per-head output-gate projection | Chain rule (2.13), then projection construction | Gate law and derivative/moment bounds |
+| Parameters shared across all heads | Conditional Gaussian gain; full curvature (7.7) | Retain covariance unless concentration is proved |
+| MLP/SwiGLU | Scalar-neuron Gaussian integrals and analogous transports | Earlier attention/GDN population covariances remain part of the calculation |
+| Embeddings | Token-sharing masks and conditional readout elimination | Shared-coordinate tangent law and token-pattern dependencies |
+| Readout | Your established frozen-residual/class contractions | Realised-residual correction uses the augmented joint tape |
+
+### By optimizer
+
+**SGD**
+
+- Set \(L=1\); the projection-coordinate integral is simply \(C\).
+- A head expectation of a known integrand is unbiased by ordinary sampling.
+- Quadratic products of population means use distinct-sample statistics.
+- Nonlinear dependence on earlier estimated covariances still requires deterministic certification or a valid multilevel construction.
+
+**Damped Adam**
+
+- Use the determinant integral and its complete quadrature certificate.
+- Use the conditional Stein formula only with frozen residuals.
+- Check regularity of the complete nested functional; positive damping does not by itself make every variance derivative regular at zero.
+- For shared finite-dimensional groups, use the full Gaussian curvature formula.
+
+**Sign descent**
+
+- Contract labels before separating potentially divergent quantities.
+- Use the range-projected determinant integral.
+- Establish moment and lower-tail control for plug-in expansions.
+- Resolve leading-gradient atoms from the finite-width gradient hierarchy.
+- Refuse any calculation that silently replaces such an atom by a zero update.
+
+Under the raw weight convention in the question, dense hidden projections and \(W_o\) use \(e_n=e/n\) and sign/damped learning-rate scaling \(\eta_n=\bar\eta/n\); SGD uses \(\eta_n=\bar\eta\). Per-head finite parameters have different count factors. These statements must be translated if the stored parameter is \(W\sqrt n\) or another reparameterization.
+
+## What a valid \(R=32\) certificate would look like
+
+Suppose unbiased replica estimators have certified variance bounds \(\sigma_a^2,\sigma_b^2\). For failure probabilities \(\delta_a+\delta_b=\delta\), use
+\[
+a_L=\widehat a-\sqrt{\frac{\sigma_a^2}{32\delta_a}},
+\qquad
+a_U=\widehat a+\sqrt{\frac{\sigma_a^2}{32\delta_a}},
+\]
+and analogous bounds \(b_L,b_U\).
+
+If \(a_L>0\), then with probability at least \(1-\delta\),
+\[
+\boxed{
+\kappa\in
+\left[
+\frac{\max(0,b_L)}{a_U},
+\frac{b_U}{a_L}
+\right].
+}
+\tag{9.1}
+\]
+
+If \(a_L\le0\), the engine has not certified a finite positive-denominator ratio. A sample standard error or agreement between two particle counts cannot replace the missing variance and bias certificates.
+
+For the depth-12, \(3{:}1\) hybrid, the matrix-free construction removes the prohibitive backward storage. Its total time is the sum of the attention and delta-rule integration costs, source eigensolves, quadrature, and covariance transports across the graph. The dimensions alone do not determine those costs: they also depend on certified tolerances, covariance margins, optimizer singularities, and the actual gain.
+
+**The concrete theoretical advance is therefore a small-memory, exactly reduced computation with conditional arbitrary-depth unbiased closure. The remaining unsupported claim is that its full constants—and a positive gain denominator—are favorable enough for the specified demo at 32 replicas. The prompt does not contain the information needed to establish that claim or the numerical readout correction.**

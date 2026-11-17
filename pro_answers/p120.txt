@@ -1,0 +1,2627 @@
+The Laplace reductions are correct. The main repairs are in certification and in the interpretation of the asymptotic regimes:
+
+- **The inner trapezoid error really can be propagated relatively.** A direct tensor-strip argument gives a particularly clean proof.
+- **Both truncations can also be certified relatively.** For the inner truncation, this follows from a bound on the logarithmic derivative of the moment integrand. For pure constant-key moments, there is a substantially sharper bound whose truncation radius does not grow linearly with \(\sigma\).
+- **The finite Gaussian quadrature is not a probability measure.** Thus the proposed \(G_0=1-H\) implementation needs a normalization correction.
+- **There is no single large-\(n\) expansion covering the bulk, critical, and glassy regimes.** High-order expected moments have additional transitions below freezing. I give finite-size error bounds that distinguish these regimes.
+- At fixed \(n\), the constant-key limit is
+  \[
+  \boxed{\mathbb E c^e\longrightarrow 2^{-n}(C+B)^{-e}},
+  \]
+  not just \(2^{-n}\).
+
+All mathematical results below are **proved** under their stated hypotheses. There are no numerical or heuristic claims. The asymptotic equivalences are accompanied by explicit finite-parameter bounds.
+
+---
+
+# 1. Exact reductions
+
+## 1.1 Conventions
+
+Write
+\[
+D=C+B,\qquad L=\sum_{i=1}^s\ell_i,\qquad m=L+e.
+\]
+
+Unless explicitly extended, assume:
+
+- \(n\ge1\), \(0\le s\le n\);
+- \(\ell_i\) are positive integers;
+- \(e\) is a nonnegative integer;
+- \(e>0\) implies \(C\ge1\);
+- \(B,\sigma\ge0\).
+
+An empty product equals \(1\). Degree zero has \(M=1\). All formulas below work for every positive integer \(m\), although your application only needs \(m\le4\).
+
+For visibility mixtures, extend the definition to \(n=0\): if \(D>0\), then
+\[
+M(0,C,B,\sigma;\varnothing,e)=D^{-e}.
+\]
+A composition with \(n=C=B=0\) has an undefined denominator. Such compositions must be excluded, or an empty-row convention must be specified separately.
+
+---
+
+## 1.2 Gamma–Laplace reduction — proved
+
+For \(m\ge1\), define
+\[
+F_a(t)=\mathbb E\exp(a\sigma Z-te^{\sigma Z}),
+\qquad Z\sim N(0,1).
+\]
+
+Then
+\[
+\boxed{
+M=
+\frac1{\Gamma(m)}
+\int_0^\infty
+t^{m-1}e^{-Dt}
+\prod_{i=1}^sF_{\ell_i}(t)\,
+F_0(t)^{n-s}\,dt.
+}
+\tag{1}
+\]
+
+This includes \(n=s\), \(C=B=0\), \(e=0\), \(m=1\), and \(\sigma=0\).
+
+### Proof
+
+For every \(z>0\),
+\[
+\int_0^\infty t^{m-1}e^{-tz}\,dt
+=z^{-m}\Gamma(m).
+\]
+For integer \(m\), substitution \(r=tz\), followed by integration by parts, proves this by induction from \(\int_0^\infty e^{-r}dr=1\).
+
+Multiply by \(\exp(\sum_i\ell_i s_i)\), apply Tonelli to the nonnegative integrand, and factor the expectation using independence. The result is finite because
+\[
+0\le\prod_iq_i^{\ell_i}c^e\le1.
+\]
+The last inequality uses \(C\ge1\) when \(e>0\). ∎
+
+With
+\[
+G_a(u)=e^{au}F_a(e^u)
+=\mathbb E\,g_a(u+\sigma Z),
+\qquad
+g_a(x)=e^{ax-e^x},
+\]
+the logarithmic substitution gives
+\[
+\boxed{
+M=
+\frac1{\Gamma(m)}
+\int_{\mathbb R}
+e^{eu-De^u}
+\prod_{i=1}^sG_{\ell_i}(u)\,
+G_0(u)^{n-s}\,du.
+}
+\tag{2}
+\]
+
+The exponent \(eu\) in your formula is correct.
+
+### Useful Gaussian tilting identity
+
+Completing the square gives
+\[
+\boxed{
+F_a(t)=e^{a^2\sigma^2/2}F_0(te^{a\sigma^2}).
+}
+\tag{3}
+\]
+
+Thus every \(F_a\) is determined by \(F_0\). At large \(\sigma\), direct evaluation of \(G_a\) is often numerically preferable because (3) can multiply an enormous factor by a tiny factor.
+
+### Log-concavity
+
+Your real-variable log-concavity observation is also correct. Here is a direct proof.
+
+For \(\sigma>0\), write
+\[
+G_a(u)=\frac1{\sigma\sqrt{2\pi}}
+\int_{\mathbb R}
+\exp\!\left(ay-e^y-\frac{(y-u)^2}{2\sigma^2}\right)dy.
+\]
+Under the probability density proportional to this integrand,
+\[
+(\log G_a)''(u)
+=-\sigma^{-2}+\sigma^{-4}\operatorname{Var}(Y).
+\]
+Its negative log-density \(V\) satisfies \(V''\ge\sigma^{-2}\). Integration by parts gives
+\[
+\operatorname{Cov}(Y,V'(Y))=1.
+\]
+For independent copies \(Y,\widetilde Y\),
+\[
+\operatorname{Cov}(Y,V'(Y))
+=\frac12\mathbb E[(Y-\widetilde Y)(V'(Y)-V'(\widetilde Y))]
+\ge\sigma^{-2}\operatorname{Var}(Y).
+\]
+Hence \(\operatorname{Var}(Y)\le\sigma^2\), proving log-concavity.
+
+The fact that \(g_a\) is entire does **not** make its Gaussian integral convergent for every complex \(u\): at \(\operatorname{Im}u=\pi\), the integrand has a factor \(e^{+e^{\operatorname{Re}u+\sigma Z}}\). The strip estimates below avoid this issue.
+
+---
+
+## 1.3 Classes 2 and 4 — proved
+
+For a homogeneous row without constants or sink, let
+\[
+Q_n(\sigma)=\mathbb E\sum_{i=1}^np_i^2.
+\]
+Then
+\[
+\boxed{Q_n=nM(n,0,0,\sigma;(2),0).}
+\tag{4}
+\]
+
+Useful exact bounds are
+\[
+\boxed{\frac1n\le Q_n\le1.}
+\tag{5}
+\]
+They follow pointwise from Cauchy–Schwarz and \(\sum p_i=1\).
+
+There is also the complementary one-dimensional representation
+\[
+\boxed{
+Q_n
+=
+1-n(n-1)\int_0^\infty
+tF_1(t)^2F_0(t)^{n-2}\,dt,
+}
+\tag{6}
+\]
+with the second term omitted for \(n=1\). This is simply
+\[
+1=\mathbb E\Big(\sum_i p_i\Big)^2
+=Q_n+n(n-1)M((1,1),0).
+\]
+
+For an independent target \(y\),
+\[
+\boxed{
+\frac1V\mathbb E\|p-\mathbf e_y\|^2
+=\frac{Q_V+1-2/V}{V}.
+}
+\tag{7}
+\]
+Uniformity of the target is unnecessary for this **average over coordinates**: exchangeability gives \(\mathbb E p_y=1/V\) for every independent target distribution. Individual coordinate mean squares can differ for a nonuniform target distribution.
+
+---
+
+## 1.4 Class 3 — proved
+
+For \(B=0\), suppress the common row parameters in \(M\). The required energy is
+\[
+\boxed{
+\begin{aligned}
+E_{\rm grad}={}&
+nM((2),0)+CM(\varnothing,2)\\
+&-2nM((3),0)-2CM(\varnothing,3)\\
+&+nM((4),0)+n(n-1)M((2,2),0)\\
+&+2nC\,M((2),2)+C^2M(\varnothing,4).
+\end{aligned}
+}
+\tag{8}
+\]
+
+A term with zero coefficient is omitted; it need not refer to an otherwise invalid moment.
+
+### Proof
+
+Expand
+\[
+S_2=\sum_iq_i^2+Cc^2,\qquad
+S_3=\sum_iq_i^3+Cc^3,
+\]
+and then \(S_2-2S_3+S_2^2\), separating equal and unequal Gaussian indices. ∎
+
+For numerical evaluation, a positive degree-four identity is better:
+\[
+\boxed{
+S_2-2S_3+S_2^2
+=
+2\sum_{i\ne j}p_i^2p_j^2
++
+\sum_{\substack{i,j,k\\\text{all distinct}}}p_i^2p_jp_k.
+}
+\tag{9}
+\]
+The last sum is ordered in \(j,k\).
+
+To prove it, insert \(\sum p_i=1\) into \(S_2\) and \(S_3\), expand, and cancel the \(p_i^4\) and \(p_i^3p_j\) terms. This permits direct relative certification of the energy without cancellation between degree-two, degree-three, and degree-four estimates.
+
+---
+
+## 1.5 Class 5: correlated rows — proved
+
+Let
+\[
+K_a(t,t')
+=
+\mathbb E\exp\{a(X+X')-te^X-t'e^{X'}\},
+\]
+where \((X,X')\) has the covariance specified in the question. Then
+\[
+\boxed{
+H_n(\rho):=\mathbb E\sum_i p_ip_i'
+=
+n\int_0^\infty\int_0^\infty
+K_1(t,t')K_0(t,t')^{n-1}\,dt\,dt'.
+}
+\tag{10}
+\]
+
+Consequently,
+\[
+\boxed{
+H_n(\rho)
+=
+n\int_{\mathbb R^2}
+e^{u+v}K_1(e^u,e^v)K_0(e^u,e^v)^{n-1}\,du\,dv.
+}
+\tag{11}
+\]
+
+The factor \(e^{u+v}\) is necessary unless absorbed into the definition of the kernels.
+
+Define
+\[
+\mathcal G_a(u,v)
+=
+\mathbb E[g_a(u+X)g_a(v+X')].
+\]
+Then the particularly convenient form is
+\[
+\boxed{
+H_n(\rho)=n\iint_{\mathbb R^2}
+\mathcal G_1(u,v)\mathcal G_0(u,v)^{n-1}\,du\,dv.
+}
+\tag{12}
+\]
+
+### Conditional reduction
+
+Writing \(X'=\rho X+\eta\), with
+\(\eta\sim N(0,\sigma^2(1-\rho^2))\) independent of \(X\), gives
+\[
+\boxed{
+K_a(t,t')
+=
+\mathbb E_X\!\left[
+e^{a(1+\rho)X-te^X}
+F_a^{\,\sigma\sqrt{1-\rho^2}}(t'e^{\rho X})
+\right].
+}
+\tag{13}
+\]
+The superscript denotes the standard deviation used in \(F_a\).
+
+There is also a two-dimensional tilting identity:
+\[
+\boxed{
+K_a(t,t')
+=
+e^{a^2\sigma^2(1+\rho)}
+K_0\!\left(
+te^{a\sigma^2(1+\rho)},
+t'e^{a\sigma^2(1+\rho)}
+\right).
+}
+\tag{14}
+\]
+
+All these formulas remain valid at \(\rho=\pm1\), interpreted using the degenerate Gaussian law.
+
+### Proof
+
+Apply \(1/(ZZ')=\iint e^{-tZ-t'Z'}dt\,dt'\), Tonelli, and independence across keys. Equation (13) is conditioning; (14) follows by completing the square, or directly from the Gaussian exponential-tilting identity. ∎
+
+The special reductions are
+\[
+\boxed{
+H_n(0)=\frac1n,\qquad
+H_n(1)=Q_n,\qquad
+H_n(-1)
+=
+n\,\mathbb E\frac1{(\sum_i e^{X_i})(\sum_i e^{-X_i})}.
+}
+\tag{15}
+\]
+At \(\rho=1\), \(K_a(t,t')=F_{2a}(t+t')\); at \(\rho=-1\), \(K_1=K_0\).
+
+---
+
+## 1.6 Class 6: random visibility — proved
+
+Your reduction is correct for **uniform subset selection independent of the scores**.
+
+Assume the groups are disjoint and their selections are independent. Let the always-visible group contain \(N_0\) Gaussian and \(C_0\) constant keys. Random group \(g\) contains \(N_g\) Gaussian and \(C_g\) constant keys and selects \(k_g\) keys.
+
+Among the specific distinct keys in the requested monomial, suppose group \(g\) contains \(r_g\) Gaussian and \(t_g\) constant keys. Define
+\[
+\boxed{
+W_g(u)=
+\frac{
+\binom{N_g-r_g}{u}
+\binom{C_g-t_g}{k_g-r_g-t_g-u}
+}{
+\binom{N_g+C_g}{k_g}
+}.
+}
+\tag{16}
+\]
+Out-of-range binomial coefficients are zero.
+
+For \(\mathbf u=(u_g)\), put
+\[
+n(\mathbf u)=N_0+\sum_g(r_g+u_g),
+\qquad
+C(\mathbf u)=C_0+\sum_g(k_g-r_g-u_g).
+\]
+Let \(\ell\) contain the exponents of the tested Gaussian keys, and let \(e\) be the sum of the tested constant-key exponents. Then
+\[
+\boxed{
+\mathbb E\prod_b\bar p_{a_b}^{|b|}
+=
+\sum_{\mathbf u}
+\left(\prod_gW_g(u_g)\right)
+M(n(\mathbf u),C(\mathbf u),B,\sigma;\ell,e).
+}
+\tag{17}
+\]
+
+The weight already includes the probability that all tested keys are selected:
+\[
+\boxed{
+\sum_uW_g(u)
+=
+\frac{(k_g)_{\underline{r_g+t_g}}}
+{(N_g+C_g)_{\underline{r_g+t_g}}}.
+}
+\tag{18}
+\]
+
+### Proof
+
+The numerator of (16) counts the subsets containing every tested key and containing \(u\) additional Gaussian keys. Conditional on selection, the selected Gaussian scores retain their independent original laws. Counting and conditioning prove (17); summing the count proves (18). ∎
+
+If score variances differ across groups, the same counting formula holds, but the conditional moment uses a heterogeneous Laplace product. Actual selection of the largest realized scores does not satisfy this theorem.
+
+---
+
+# 2. Certified quadrature
+
+The following gives both the requested mixed certificate and a stronger, entirely relative quadrature certificate.
+
+## 2.1 The strip trapezoid lemma — proved
+
+Let \(f\) be holomorphic on \(|\operatorname{Im}z|<b\), with uniform decay on closed smaller strips, and
+\[
+\sup_{|y|<b}\int_{\mathbb R}|f(x+iy)|\,dx\le A.
+\]
+Then
+\[
+\boxed{
+\left|
+k\sum_{j\in\mathbb Z}f(jk)-\int_{\mathbb R}f(x)\,dx
+\right|
+\le\frac{2A}{e^{2\pi b/k}-1}.
+}
+\tag{19}
+\]
+This is the real-line strip theorem used in Trefethen–Weideman. [Society for Industrial and Applied Mathematics](https://people.maths.ox.ac.uk/trefethen/publication/PDF/2014_149.pdf?utm_source=chatgpt.com)
+
+### Proof
+
+Integrate \(f(z)\cot(\pi z/k)/(2i)\) around rectangles with vertical sides at \(\pm(N+\tfrac12)k\). The residues give the sampled sum. The vertical contributions vanish.
+
+On the upper horizontal side,
+\[
+|\cot(\pi z/k)+i|
+\le\frac2{e^{2\pi b'/k}-1},
+\]
+and on the lower side,
+\[
+|\cot(\pi z/k)-i|
+\le\frac2{e^{2\pi b'/k}-1}.
+\]
+Subtract the real-line integral, bound both horizontal integrals, and let \(b'\uparrow b\).
+
+Absolute convergence of the sampled series follows from the subharmonic mean-value inequality on disjoint disks centered at \(jk\): their total area integral is bounded by the horizontal \(L^1\) bound. ∎
+
+### Tensor version
+
+For a function of \(d\) variables, suppose shifting the coordinates in a nonempty subset \(S\) by imaginary parts \(\pm b\) gives an \(L^1\) bound \(A_S\). Iterating the preceding contour formula gives
+\[
+\boxed{
+|\text{tensor trapezoid}-\text{integral}|
+\le
+\sum_{\varnothing\ne S\subseteq[d]}
+A_S
+\left(\frac2{e^{2\pi b/k}-1}\right)^{|S|}.
+}
+\tag{20}
+\]
+This follows by expanding the product of the one-coordinate integration-plus-error operators. The Gaussian integrands below have the required uniform decay.
+
+---
+
+## 2.2 Inner discretization: the relative argument is valid — proved
+
+For class 1, define
+\[
+f(z_1,\ldots,z_n)
+=
+\frac{\exp(\sigma\sum_{i\le s}\ell_i z_i)}
+{(D+\sum_{i=1}^ne^{\sigma z_i})^m}.
+\]
+
+Choose
+\[
+0<\theta<\frac\pi2,\qquad \sigma b\le\theta,
+\qquad c_\theta=\cos\theta,
+\]
+and
+\[
+\delta=
+\frac{2e^{b^2/2}}{e^{2\pi b/k}-1}.
+\]
+
+Let \(I_\infty\) be the moment under the unnormalized infinite Gaussian lattice measure
+\[
+\prod_{i=1}^n k\phi(j_i k).
+\]
+Then
+\[
+\boxed{
+|I_\infty-M|\le\alpha M,
+\qquad
+\alpha=c_\theta^{-m}\bigl[(1+\delta)^n-1\bigr].
+}
+\tag{21}
+\]
+
+### Proof
+
+Under a complex shift of a subset \(S\) of the normal coordinates,
+\[
+\operatorname{Re}\left(D+\sum_i e^{\sigma(z_i+iy_i)}\right)
+\ge c_\theta\left(D+\sum_i e^{\sigma z_i}\right).
+\]
+The numerator’s modulus is unchanged. Each shifted Gaussian density contributes \(e^{b^2/2}\). Therefore
+\[
+A_S\le c_\theta^{-m}e^{|S|b^2/2}M.
+\]
+Apply (20) and sum over subsets. ∎
+
+This is also a proof of your factor-by-factor argument. Indeed,
+\[
+|Q_kF_a(t)-F_a(t)|\le\delta F_a(c_\theta t).
+\]
+Expanding the product of \(n\) factors produces one term for every nonempty subset of modified keys. For each subset, the modified denominator satisfies
+\[
+Z_{\rm modified}\ge c_\theta Z.
+\]
+Its integrated contribution is at most \(c_\theta^{-m}M\).
+
+Your bound follows from
+\[
+(1+\delta)^n-1\le n\delta(1+\delta)^{n-1}.
+\]
+The subset formula (21) is cleaner and slightly sharper.
+
+---
+
+## 2.3 Inner truncation: absolute certificate — proved
+
+Let
+\[
+T=Jk,\qquad
+A_\infty=k\sum_{j\in\mathbb Z}\phi(jk),\qquad
+A_J=k\sum_{|j|\le J}\phi(jk).
+\]
+Then
+\[
+A_\infty\le1+\delta,
+\qquad
+A_\infty-A_J\le\operatorname{erfc}(T/\sqrt2).
+\]
+
+If \(I_J\) denotes the moment using the finite lattice in every coordinate, positivity gives
+\[
+\boxed{
+0\le I_\infty-I_J
+\le
+\eta:=
+n(1+\delta)^{n-1}\operatorname{erfc}(T/\sqrt2).
+}
+\tag{22}
+\]
+Also
+\[
+\boxed{I_J\le(1+\alpha)M.}
+\tag{23}
+\]
+
+### Proof
+
+The omitted product-measure mass is
+\[
+A_\infty^n-A_J^n
+\le nA_\infty^{n-1}(A_\infty-A_J).
+\]
+The moment integrand is at most one. The Gaussian lattice tail is bounded by its tail integral because \(\phi\) decreases on \([0,\infty)\). ∎
+
+Your radius \(Z_{\max}-k\) is a conservative version of this bound. With \(T=Jk\) and nodes \(|j|\le J\), \(T\) itself is valid.
+
+---
+
+## 2.4 Inner truncation: relative certificate — proved
+
+The stronger fact is
+\[
+\partial_{z_j}\log f=\sigma(\ell_j-mq_j),
+\qquad \ell_j=0\quad(j>s).
+\]
+Hence
+\[
+|\partial_{z_j}\log f|\le L_*:=m\sigma.
+\]
+
+If \(\delta<1\) and \(T\ge L_*\), then
+\[
+\boxed{
+0\le I_\infty-I_J\le\gamma I_\infty,
+\qquad
+\gamma=
+\frac{n}{1-\delta}
+\operatorname{erfc}\!\left(\frac{T-L_*}{\sqrt2}\right).
+}
+\tag{24}
+\]
+
+### Proof
+
+Normalize the infinite lattice measure tilted by \(f\), then condition on all coordinates except \(z_j\). The conditional masses are proportional to
+\[
+\phi(z_j)f(z_j).
+\]
+
+Relative to the lattice normal with mean \(L_*\), the likelihood ratio is proportional to
+\[
+f(z_j)e^{-L_*z_j},
+\]
+which is decreasing. Thus the conditional distribution is stochastically dominated by that translated lattice normal. Comparison with mean \(-L_*\) bounds the other tail.
+
+For completeness, decreasing likelihood ratio \(r\) implies stochastic domination because, for increasing \(h\),
+\[
+\operatorname{Cov}(r,h)
+=\frac12\mathbb E[(r(X)-r(Y))(h(X)-h(Y))]\le0.
+\]
+
+Every translated Gaussian lattice has total mass at least \(1-\delta\), uniformly in its translation, by (19). Its two tails outside \([-T,T]\) are at most
+\[
+\frac{\operatorname{erfc}((T-L_*)/\sqrt2)}{1-\delta}.
+\]
+Union-bound the \(n\) coordinates. ∎
+
+Therefore
+\[
+\boxed{
+|I_J-M|
+\le[\alpha+\gamma(1+\alpha)]M.
+}
+\tag{25}
+\]
+
+### Sharper bound specifically for rare constant moments
+
+If \(s=0\), so \(m=e\) and \(D\ge1\), one can replace (24) by
+\[
+\boxed{
+\gamma_c=
+\frac{n\bigl[(1+1/D)^m+\tfrac12\bigr]}{1-\delta}
+\operatorname{erfc}(T/\sqrt2).
+}
+\tag{26}
+\]
+
+This removes the \(m\sigma\) shift.
+
+To prove it, condition on the other coordinates. The tilt is
+\[
+f(z)=K(a+e^{\sigma z})^{-m},\qquad a\ge D.
+\]
+It is decreasing, so its right tail is bounded by the centered lattice-normal right tail. For the left tail,
+\[
+\frac{f(-\infty)}{f(0)}
+=\left(1+\frac1a\right)^m
+\le(1+1/D)^m,
+\]
+and at least half the centered lattice mass lies in \(z\le0\). Combining the two tails proves (26).
+
+For \(D=1,m=4\), the bracket is \(16.5\), independent of \(\sigma\).
+
+---
+
+## 2.5 Outer discretization and truncation are relative — proved
+
+The finite-inner outer integrand is a positive mixture of
+\[
+\frac{a(\omega)}{\Gamma(m)}e^{mu-e^uZ(\omega)}.
+\]
+
+Choose \(0<\beta<\pi/2\). Then
+\[
+\boxed{
+D_{\rm out}
+=
+\frac{2(\cos\beta)^{-m}}{e^{2\pi\beta/h}-1}
+}
+\tag{27}
+\]
+satisfies
+\[
+|Q_\infty-I_J|\le D_{\rm out}I_J.
+\]
+
+Indeed,
+\[
+|w(u+iv)|\le(\cos v)^{-m}w(u+\log\cos v),
+\]
+so its horizontal \(L^1\) norm is bounded relatively by \((\cos\beta)^{-m}I_J\).
+
+For truncation, let
+\[
+z_{\min}=ne^{-\sigma T}+D,\qquad
+z_{\max}=ne^{\sigma T}+D.
+\]
+Keep outer nodes from \(u_-\) through \(u_+\), with both endpoints on the \(h\)-grid. Set
+\[
+x_-=z_{\max}e^{u_-},\qquad
+x_+=z_{\min}e^{u_+}.
+\]
+If \(x_+\ge m\), the omitted outer sum is at most \(T_{\rm out}I_J\), where
+\[
+\boxed{
+T_{\rm out}
+=
+\frac{x_-^m}{m!}
++\frac{\Gamma(m,x_+)}{\Gamma(m)}
+\le
+\frac{x_-^m}{m!}+2^me^{-x_+/2}.
+}
+\tag{28}
+\]
+
+### Proof
+
+For each configuration, factor out its exact moment \(a(\omega)/Z(\omega)^m\). The remaining kernel is
+\[
+\frac{(Ze^u)^me^{-Ze^u}}{\Gamma(m)}.
+\]
+
+For the left tail, discard \(e^{-Ze^u}\) and sum a geometric series:
+\[
+\frac{h(Ze^{u_-})^m}{\Gamma(m)(e^{mh}-1)}
+\le\frac{x_-^m}{m!}.
+\]
+For the right tail, the kernel decreases once \(Ze^u\ge m\), so the right Riemann sum is at most
+\[
+\Gamma(m,Ze^{u_+})/\Gamma(m).
+\]
+Finally, a Gamma\((m,1)\) variable has exponential moment \(2^m\) at \(1/2\), proving the last bound. ∎
+
+---
+
+## 2.6 Final error inequality — proved
+
+Let \(Q\) be the exact finite quadrature and let
+\[
+|\widehat Q-Q|\le r_{\rm fp}
+\]
+be a certified arithmetic error.
+
+The requested mixed certificate is
+\[
+\boxed{
+|\widehat Q-M|
+\le
+\underbrace{\left[
+\alpha+(D_{\rm out}+T_{\rm out})(1+\alpha)
+\right]}_{\varepsilon_{\rm rel}}
+M
++
+\underbrace{\eta+r_{\rm fp}}_{\varepsilon_{\rm abs}}.
+}
+\tag{29}
+\]
+
+The stronger certificate is
+\[
+\boxed{
+|\widehat Q-M|
+\le
+\underbrace{\left[
+\alpha+(\gamma+D_{\rm out}+T_{\rm out})(1+\alpha)
+\right]}_{\varepsilon_{\rm rel}}
+M+r_{\rm fp}.
+}
+\tag{30}
+\]
+Use \(\gamma_c\) for pure constant moments.
+
+If finite-grid evaluation produces an interval \([q_-,q_+]\), and the mathematical quadrature error is bounded by \(rM+a\), \(r<1\), then
+\[
+\boxed{
+M\in
+\left[
+\max\!\left(0,\frac{q_--a}{1+r}\right),
+\min\!\left(1,\frac{q_++a}{1-r}\right)
+\right].
+}
+\tag{31}
+\]
+
+---
+
+## 2.7 Explicit parameter choices
+
+Here is one fully specified recipe. It is conservative, but has no hidden smallness condition.
+
+Take desired relative tolerance \(0<r\le1\), and set
+\[
+\theta=\beta=\frac\pi4,\qquad c=2^{-1/2},\qquad
+\delta_*=\frac{c^m r}{16n}.
+\]
+
+For \(\sigma>0\), choose
+\[
+\boxed{
+b=\min(1,\theta/\sigma),\qquad
+k=\frac{2\pi b}{\log(1+2e^{b^2/2}/\delta_*)}.
+}
+\tag{32}
+\]
+Then \(\delta=\delta_*\) and \(\alpha\le r/8\).
+
+Choose
+\[
+\boxed{
+T_0=m\sigma+
+\sqrt{2\log\!\left(\frac{8n}{(1-\delta_*)r}\right)},
+\qquad
+J=\lceil T_0/k\rceil,\quad T=Jk.
+}
+\tag{33}
+\]
+Then \(\gamma\le r/8\).
+
+For a pure constant moment, use instead
+\[
+\boxed{
+T_0=
+\sqrt{2\log\!\left(
+\frac{8n[(1+1/D)^m+1/2]}{(1-\delta_*)r}
+\right)}.
+}
+\tag{34}
+\]
+
+Choose
+\[
+\boxed{
+h=\frac{2\pi\beta}{\log(1+16c^{-m}/r)},
+}
+\tag{35}
+\]
+and
+\[
+\boxed{
+x_-=(rm!/16)^{1/m},\qquad
+x_+=\max\!\left(m,\,2\log(16\cdot2^m/r)\right).
+}
+\tag{36}
+\]
+Finally,
+\[
+\boxed{
+u_-=h\left\lfloor\frac{\log x_- -\log z_{\max}}h\right\rfloor,
+\qquad
+u_+=h\left\lceil\frac{\log x_+ -\log z_{\min}}h\right\rceil.
+}
+\tag{37}
+\]
+
+These choices give \(D_{\rm out},T_{\rm out}\le r/8\), hence
+\[
+\boxed{
+|Q-M|\le R_0M,\qquad
+R_0=\frac r2+\frac{3r^2}{64}\le\frac{35r}{64}.
+}
+\tag{38}
+\]
+
+The elementary inequalities used are
+\[
+e^x-1\le2x\quad(0\le x\le1/2),
+\qquad
+\operatorname{erfc}(t/\sqrt2)\le e^{-t^2/2}\quad(t\ge0).
+\]
+The latter follows by differentiating the difference; its derivative changes sign once, and the difference starts and ends at zero.
+
+### Arithmetic precision
+
+Refine interval evaluation until \(q_->0\) and
+\[
+r_{\rm fp}\le \frac{r q_-}{4(1+R_0)}.
+\]
+Because \(q_-\le Q\le(1+R_0)M\), this adds at most \(rM/4\), giving total relative error at most \(51r/64<r\).
+
+This is an arithmetic certificate, not an assumption that ordinary floating-point positivity controls rounding.
+
+### Node count
+
+Let \(K=2J+1\) and let \(H\) be the number of outer nodes. Explicitly,
+\[
+\boxed{
+K\le 2T_0/k+3,
+}
+\]
+\[
+\boxed{
+H\le
+3+\frac{\log(z_{\max}/z_{\min})+\log(x_+/x_-)}h
+\le
+3+\frac{2\sigma(T_0+k)+\log(x_+/x_-)}h.
+}
+\tag{39}
+\]
+
+All five kernels \(G_0,\ldots,G_4\) therefore require at most \(5KH\) scalar kernel evaluations. There is no loop over \(n\): its computational role is an integer power and the logarithmic dependence in the grid choices.
+
+The generic relative recipe can be expensive at large \(\sigma\). Equation (34) is particularly useful for your rare \(\mathbb E c^4\) entries.
+
+---
+
+## 2.8 The \(G_0^N\) normalization correction
+
+With finite weights \(w_j=k\phi(jk)\),
+\[
+\widetilde G_0(u)=\sum_{|j|\le J}w_j e^{-e^{u+\sigma jk}},
+\]
+and
+\[
+H_J(u)=\sum_{|j|\le J}w_j(1-e^{-e^{u+\sigma jk}}).
+\]
+The identity is
+\[
+\boxed{\widetilde G_0=A_J-H_J,}
+\tag{40}
+\]
+not \(1-H_J\).
+
+Thus the stable expression is
+\[
+\boxed{
+\widetilde G_0^N
+=
+A_J^N
+\exp\!\left[N\log1p(-H_J/A_J)\right].
+}
+\tag{41}
+\]
+
+Alternatively, normalize the weights and explicitly retain \(A_J^n\) for the complete product measure.
+
+A direct counterexample to the unnormalized \(1-H_J\) formula is \(t\downarrow0\): \(H_J(t)\to0\), while \(\widetilde G_0(t)\to A_J\), which generally differs from \(1\).
+
+When \(H_J/A_J\) is close to one, evaluate \(\widetilde G_0\) directly by a positive log-sum-exp calculation. If an interval for \(\log\widetilde G_0\) has width \(w\), raising to the \(N\)-th power amplifies that width to \(Nw\). This amplification must be retained for \(N\) up to \(10^6\).
+
+---
+
+# 3. Certification and cost for correlated rows
+
+## 3.1 Uniform certification, including \(\rho=\pm1\)
+
+Use independent standard normals
+\[
+x_i=\sigma z_i,\qquad
+x_i'=\sigma(\rho z_i+\sqrt{1-\rho^2}y_i).
+\]
+Let
+\[
+d=
+\begin{cases}
+2n,&|\rho|<1,\\
+n,&|\rho|=1,
+\end{cases}
+\qquad
+R_\rho=\max(1,|\rho|+\sqrt{1-\rho^2})\le\sqrt2.
+\]
+
+Choose \(b\sigma R_\rho\le\theta\). The tensor-strip proof gives
+\[
+\boxed{
+\alpha=(\cos\theta)^{-2}[(1+\delta)^d-1].
+}
+\tag{42}
+\]
+
+For the overlap integrand \(\sum_i p_ip_i'\),
+\[
+|\partial_{z_j}\log(\text{integrand})|\le2\sigma,
+\qquad
+|\partial_{y_j}\log(\text{integrand})|\le2\sigma.
+\]
+For an individual summand this follows by differentiation; for the positive sum, the logarithmic derivative is a convex combination of those derivatives.
+
+Thus the same relative truncation theorem holds with \(n\) replaced by \(d\) and \(L_*=2\sigma\). The absolute version is
+\[
+\eta=d(1+\delta)^{d-1}\operatorname{erfc}(T/\sqrt2).
+\]
+
+There is no extra factor \(n\) in this absolute bound: the directly certified integrand is
+\[
+0\le\sum_i p_ip_i'\le1.
+\]
+
+For the two outer coordinates, let
+\[
+d_1=\frac{2}{\cos\beta\,(e^{2\pi\beta/h}-1)}.
+\]
+Then
+\[
+\boxed{D_{\rm out}=(1+d_1)^2-1.}
+\tag{43}
+\]
+
+With
+\[
+z_{\min}=ne^{-\sigma R_\rho T},\qquad
+z_{\max}=ne^{\sigma R_\rho T},
+\]
+the rectangular tail satisfies
+\[
+\boxed{
+T_{\rm out}
+=
+2(1+d_1)
+\left[z_{\max}e^{u_-}+e^{-z_{\min}e^{u_+}}\right],
+\quad z_{\min}e^{u_+}\ge1.
+}
+\tag{44}
+\]
+
+### Proof of the outer formulas
+
+Shifting one outer coordinate costs \((\cos\beta)^{-1}\); shifting both costs its square. Apply the tensor strip formula.
+
+For truncation, fix a configuration. The two Gamma\((1,1)\) kernels factor. Union-bound the two coordinate tails; the full trapezoid in the other coordinate is at most \(1+d_1\). ∎
+
+Equations (29)–(31) apply verbatim with these constants.
+
+### Explicit recipe
+
+Use the recipe above with \(m\) replaced by \(2\), \(n\) by \(d\),
+\[
+b=\min(1,\theta/(\sigma R_\rho)),\qquad L_*=2\sigma.
+\]
+For the outer rule, choose
+\[
+d_1=\sqrt{1+r/8}-1,
+\]
+\[
+h=\frac{2\pi\beta}{\log(1+2/(\cos\beta\,d_1))},
+\]
+\[
+x_-=\frac{r}{32(1+d_1)},\qquad
+x_+=\max\!\left(1,\log\frac{32(1+d_1)}r\right),
+\]
+and round the endpoints as in (37). Again every mathematical error component is at most \(r/8\).
+
+---
+
+## 3.2 Your matrix contraction is cubic, not quadratic
+
+With \(N_u,N_v\) outer nodes and \(N_z,N_y\) inner nodes, precomputing the conditional \(y\)-integral and contracting over \(z\) uses
+\[
+\boxed{N_vN_zN_y+N_uN_vN_z}
+\tag{45}
+\]
+multiply-add terms per kernel, up to fixed factors.
+
+If all counts equal \(N\), this is \(2N^3\), rather than \(N^4\). A dense matrix product does not make it quadratic.
+
+---
+
+## 3.3 A certified convolution alternative
+
+For \(|\rho|<1\), discretize the **bivariate score density** on a square grid of spacing \(a\), and use that same spacing for the outer \(u,v\) grid. Then
+\[
+\boxed{
+\mathcal G_r(ia,ja)
+=
+\sum_{k,l}W_{kl}\,
+g_r((i+k)a)g_r((j+l)a)
+}
+\tag{46}
+\]
+is a finite two-dimensional convolution after truncation.
+
+For certification, set
+\[
+b_s=\min(\theta,\sigma\sqrt{1-|\rho|}),
+\]
+\[
+\delta_s=
+\frac{
+2\exp[b_s^2/(2\sigma^2(1-|\rho|))]
+}{
+e^{2\pi b_s/a}-1
+}.
+\]
+Then
+\[
+\boxed{
+\alpha=(\cos\theta)^{-2}[(1+\delta_s)^{2n}-1].
+}
+\tag{47}
+\]
+For the score box \(|x|,|x'|\le Ja\),
+\[
+\boxed{
+\eta_s=
+2n(1+\delta_s)^{2n-1}
+\operatorname{erfc}\!\left(\frac{Ja}{\sigma\sqrt2}\right).
+}
+\tag{48}
+\]
+
+### Proof
+
+The covariance matrix has least eigenvalue \(\sigma^2(1-|\rho|)\). A complex shift of \(r\) scalar score coordinates increases the Gaussian-density modulus by at most
+\[
+\exp\!\left(\frac{r b_s^2}{2\sigma^2(1-|\rho|)}\right).
+\]
+This proves (47).
+
+A conditional score density has variance \(\sigma^2(1-\rho^2)\), and its lattice mass is at most \(1+\delta_s\), uniformly in its mean. Therefore one pair’s omitted square-grid mass is at most
+\[
+2(1+\delta_s)\operatorname{erfc}(Ja/(\sigma\sqrt2)).
+\]
+Union-bound over pairs, using full pair mass at most \((1+\delta_s)^2\). ∎
+
+Choose \(a\) no larger than both the inner and outer allowed spacings. Use the mixed certificate (29), with (48).
+
+If the outer grid has \(H\) nodes per axis, a zero-padding length \(P\), a power of two with \(P\ge H+4J\), suffices. Standard radix-two FFTs evaluate both kernel convolutions using at most
+\[
+100P^2(1+\log_2P)
+\]
+scalar arithmetic operations, excluding elementary-function evaluations and arithmetic-precision costs. This follows by counting at most six two-dimensional FFTs and two pointwise products.
+
+Thus a certified **nearly quadratic** method exists. Near \(|\rho|=1\), its score grid becomes thin and expensive; the independent-normal formulation remains uniformly controlled.
+
+---
+
+# 4. Exact identities and special cases
+
+## 4.1 Zero variance
+
+For every allowed moment,
+\[
+\boxed{
+M(n,C,B,0;\ell,e)=(n+C+B)^{-m}.
+}
+\tag{49}
+\]
+For correlated rows, \(H_n(\rho)=1/n\).
+
+---
+
+## 4.2 One Gaussian key
+
+If \(D=0\), its weight is exactly one.
+
+If \(D>0\), let
+\[
+Q=\frac1{1+\exp[-(\sigma Z-\log D)]}.
+\]
+Then
+\[
+\boxed{
+q_1=Q,\qquad c=D^{-1}(1-Q),\qquad
+M=D^{-e}\mathbb E[Q^L(1-Q)^e].
+}
+\tag{50}
+\]
+When \(D=1\), \(Q\) and \(1-Q\) have the same distribution, so
+\[
+\mathbb E Q=\frac12,\qquad
+\mathbb E[Q^L(1-Q)^e]=\mathbb E[Q^e(1-Q)^L].
+\]
+
+These are exact logistic-normal reductions; generic values are still non-elementary Gaussian integrals.
+
+---
+
+## 4.3 Two Gaussian keys, no constants or sink
+
+Set
+\[
+U=\frac{\sigma Z}{\sqrt2},\qquad
+J=\frac14\mathbb E\operatorname{sech}^2U,\qquad
+K=\frac1{16}\mathbb E\operatorname{sech}^4U.
+\]
+
+The degree-at-most-four table is
+\[
+\begin{array}{c|c}
+\text{Moment}&\text{Value}\\ \hline
+\mathbb E q_1&1/2\\
+\mathbb E q_1^2&1/2-J\\
+\mathbb E q_1q_2&J\\
+\mathbb E q_1^3&1/2-3J/2\\
+\mathbb E q_1^2q_2&J/2\\
+\mathbb E q_1^4&1/2-2J+K\\
+\mathbb E q_1^3q_2&J/2-K\\
+\mathbb E q_1^2q_2^2&K.
+\end{array}
+\tag{51}
+\]
+These follow from \(q_2=1-q_1\), symmetry, and
+\(q_1q_2=\tfrac14\operatorname{sech}^2U\).
+
+For one Gaussian and one zero-score constant key, the same table applies with \(U=\sigma Z/2\).
+
+In particular,
+\[
+\boxed{H_2(1)+H_2(-1)=1.}
+\tag{52}
+\]
+
+---
+
+## 4.4 Normalization identities
+
+Since
+\[
+\sum_{i=1}^nq_i+Dc=1,
+\]
+multiplication by a monomial gives
+\[
+\boxed{
+M(\ell,e)
+=
+\sum_{i=1}^sM(\operatorname{sort}(\ell+\mathbf e_i),e)
++(n-s)M(\ell\cup(1),e)
++D\,M(\ell,e+1).
+}
+\tag{53}
+\]
+Use this within your degree-four table when the left degree is at most three.
+
+If \(C=0,B>0\), the last term uses an extended \(c\)-moment. Those moments are mathematically finite even though they are not among the requested outputs: \(c^r\le e^{-rs_1}\).
+
+Differentiating in sink amplitude yields
+\[
+\boxed{
+(-1)^r\partial_B^rM(\ell,e)
+=(m)_rM(\ell,e+r).
+}
+\tag{54}
+\]
+At \(B=0\), take right derivatives. Gaussian exponential moments justify differentiation under the integral.
+
+---
+
+## 4.5 Variance identities
+
+Let \(v=\sigma^2\), extend \(\ell\) by zeros to \(\lambda\in\mathbb N^n\), and put
+\[
+f_\lambda(x)=\frac{e^{\sum_i\lambda_ix_i}}{(D+\sum_i e^{x_i})^m}.
+\]
+Then
+\[
+\boxed{
+\frac{dM}{dv}
+=
+\frac12\mathbb E\!\left[
+f_\lambda
+\left(
+\sum_i\lambda_i^2
+-2m\sum_i\lambda_iq_i
++m(m+1)\sum_iq_i^2
+-m\sum_iq_i
+\right)
+\right].
+}
+\tag{55}
+\]
+
+### Proof
+
+Differentiate \(f_\lambda\):
+\[
+\partial_i\log f_\lambda=\lambda_i-mq_i.
+\]
+Summing its second derivatives gives the bracket in (55). Gaussian convolution satisfies \(\partial_vP_v=\tfrac12P_v\Delta\). Bounded softmax derivatives justify differentiation, including the right derivative at \(v=0\). ∎
+
+For a homogeneous no-sink row,
+\[
+\boxed{
+\frac{d}{dv}\mathbb E\log Z
+=\frac12(1-Q_n),
+}
+\tag{56}
+\]
+and
+\[
+\boxed{
+\frac{dQ_n}{dv}
+=
+\mathbb E[S_2-4S_3+3S_2^2].
+}
+\tag{57}
+\]
+
+---
+
+## 4.6 Correlation monotonicity
+
+For \(-1<\rho<1\),
+\[
+\boxed{
+H_n'(\rho)
+=
+n\sigma^2\mathbb E\!\left[
+p_1p_1'
+\left((1-p_1)(1-p_1')
++\sum_{j\ne1}p_jp_j'\right)
+\right]\ge0.
+}
+\tag{58}
+\]
+Gaussian covariance differentiation gives
+\(H_n'=n\sigma^2\mathbb E\sum_j(\partial_jp_1)(\partial_jp_1')\), which expands to (58). Bounded derivatives justify the calculation and endpoint continuity.
+
+For \(n\ge2,\sigma>0\), the derivative is strictly positive. Thus
+\[
+H_n(-1)<1/n<H_n(1).
+\]
+
+---
+
+# 5. Small-\(\sigma\) expansion for every row moment
+
+This supplies the first two coefficients for all 26 entries with one formula.
+
+Let
+\[
+T=n+D,\qquad a=T^{-1},\qquad S_2^\ell=\sum_i\ell_i^2.
+\]
+Define
+\[
+A=S_2^\ell-2mLa+m(m+1)na^2-mna,
+\]
+\[
+K_*=2La+2(m+1)a-2(m+1)na^2-1+na,
+\]
+\[
+F_*=1-(n+2)a+2na^2,
+\qquad
+G_*=4-(2n+8)a+6na^2,
+\]
+and
+\[
+\boxed{
+\begin{aligned}
+J_*={}&A^2
++2ma\{-2S_2^\ell+(2ma+K_*)L-nmaK_*\}\\
+&-m(2L+n)aF_*
++m(m+1)na^2G_*.
+\end{aligned}
+}
+\tag{59}
+\]
+
+Then, for every \(\sigma\ge0\),
+\[
+\boxed{
+M=T^{-m}\left[1+\frac A2\sigma^2+\frac{J_*}{8}\sigma^4\right]+R,
+}
+\tag{60}
+\]
+where
+\[
+\boxed{
+|R|
+\le
+T^{-m}
+\frac{\sigma^6}{48}
+\left[\prod_{j=0}^{5}(L+m+2j)\right]
+\exp\!\left(\frac{S_2^\ell+m^2}{2}\sigma^2\right).
+}
+\tag{61}
+\]
+
+This is a relative-to-\(T^{-m}\) error bound, independent of \(n,C,B\).
+
+### Proof of the coefficients
+
+Write
+\[
+r=\sum_iq_i,\qquad u=\sum_i\lambda_iq_i,\qquad w=\sum_iq_i^2.
+\]
+Then
+\[
+\frac{\Delta f}{f}
+=S_2^\ell-2mu+m(m+1)w-mr.
+\]
+At \(x=0\), all Gaussian weights equal \(a\), giving \(A\).
+
+If the right side is denoted \(\mathcal A\), direct differentiation gives
+\[
+\partial_i\mathcal A(0)=ma(-2\lambda_i+K_*).
+\]
+Also
+\[
+\Delta q_i^k
+=q_i^k[k^2-kr-2k^2q_i+k(k+1)w],
+\]
+so
+\[
+\Delta u(0)=LaF_*,
+\quad
+\Delta r(0)=naF_*,
+\quad
+\Delta w(0)=na^2G_*.
+\]
+Now use
+\[
+\frac{\Delta^2f}{f}
+=\mathcal A^2+2\nabla\log f\cdot\nabla\mathcal A+\Delta\mathcal A
+\]
+to obtain \(J_*\).
+
+### Proof of the remainder
+
+For every derivative order \(r\),
+\[
+\boxed{
+\sum_{i_1,\ldots,i_r}
+|\partial_{i_1}\cdots\partial_{i_r}f(x)|
+\le
+f(x)\prod_{j=0}^{r-1}(L+m+2j).
+}
+\tag{62}
+\]
+Indeed, every derivative expands into signed terms \(cfq^\alpha\). If \(|\alpha|=d\), then
+\[
+\partial_j(fq^\alpha)
+=fq^\alpha[\lambda_j+\alpha_j-(m+d)q_j].
+\]
+After absolute values and summation over \(j\), the multiplier is at most \(L+m+2d\). Induction proves (62).
+
+Furthermore,
+\[
+\Delta f\le(S_2^\ell+m^2)f,
+\]
+because \(w\le r\le1\) and \(u\ge0\). Hence
+\[
+P_vf(0)\le f(0)e^{(S_2^\ell+m^2)v/2}.
+\]
+Apply the integral Taylor remainder to
+\[
+\frac{d^3}{dv^3}P_vf(0)=\frac18P_v\Delta^3f(0)
+\]
+and use (62). This gives (61). ∎
+
+### Example
+
+For a homogeneous no-sink row,
+\[
+\boxed{
+Q_n=
+\frac1n\left[
+1+\left(1-\frac1n\right)\sigma^2
++\left(\frac12-\frac7{2n}+\frac3{n^2}\right)\sigma^4
+\right]+R.
+}
+\tag{63}
+\]
+An explicit remainder follows from (61) with \(L=m=2,S_2^\ell=4\), multiplied by \(n\).
+
+The same argument gives any finite Taylor order:
+\[
+M=\sum_{j=0}^r\frac{v^j}{2^jj!}\Delta^jf(0)+R_r,
+\]
+\[
+\boxed{
+|R_r|
+\le
+f(0)\,
+\frac{v^{r+1}}{2^{r+1}(r+1)!}
+\prod_{j=0}^{2r+1}(L+m+2j)\,
+e^{(S_2^\ell+m^2)v/2}.
+}
+\tag{64}
+\]
+This is a finite Taylor theorem; it does not assert convergence of the infinite Taylor series.
+
+---
+
+# 6. Large \(n\) at fixed \(\sigma\)
+
+## 6.1 General moment expansion with a computable remainder
+
+Put
+\[
+v=\sigma^2,\qquad a=e^v,\qquad \mu=e^{v/2},
+\]
+and
+\[
+P_0=n^{-m}\exp\!\left(\frac v2\left[\sum_i\ell_i^2-m\right]\right).
+\]
+
+Let \(Y=e^{\sigma Z-v/2}\), so \(\mathbb EY=1\), and use independent copies. For selected coordinates define \(Y_i^*=a^{\ell_i}Y_i\). Set
+\[
+H=\frac D\mu+\sum_{i=1}^s(Y_i^*-1),
+\qquad
+T_N=\sum_{j=1}^{N}(Y_j-1),
+\qquad N=n-s,
+\]
+\[
+U=\frac{H+T_N}{n}.
+\]
+
+Gaussian exponential tilting gives the exact identity
+\[
+\boxed{M=P_0\,\mathbb E(1+U)^{-m}.}
+\tag{65}
+\]
+
+Define
+\[
+P_5=\sum_{r=0}^5(-1)^r\binom{m+r-1}{r}\mathbb EU^r.
+\]
+Then
+\[
+\boxed{
+\left|\frac M{P_0}-P_5\right|
+\le
+\binom{m+5}{6}2^{m+6}\mathbb EU^6
++
+\left[P_0^{-1}+\binom{m+5}{5}\right]e^{-n/(8a)}.
+}
+\tag{66}
+\]
+
+Every term is an explicit finite sum. For example,
+\[
+\kappa_r:=\mathbb E(Y-1)^r
+=\sum_{j=0}^r(-1)^{r-j}\binom rj a^{j(j-1)/2},
+\]
+and
+\[
+\begin{aligned}
+\mathbb ET_N^2&=N\kappa_2,\\
+\mathbb ET_N^3&=N\kappa_3,\\
+\mathbb ET_N^4&=N\kappa_4+3N(N-1)\kappa_2^2,\\
+\mathbb ET_N^5&=N\kappa_5+10N(N-1)\kappa_2\kappa_3,\\
+\mathbb ET_N^6&=N\kappa_6
++15N(N-1)\kappa_4\kappa_2\\
+&\quad+10N(N-1)\kappa_3^2
++15N(N-1)(N-2)\kappa_2^3.
+\end{aligned}
+\tag{67}
+\]
+Use
+\[
+\mathbb E(Y_i^*)^j=a^{j\ell_i+j(j-1)/2}
+\]
+and the multinomial formula for \(H\), followed by
+\[
+\mathbb EU^r
+=n^{-r}\sum_{j=0}^r\binom rj\mathbb EH^j\,\mathbb ET_N^{r-j}.
+\]
+
+### Proof of the error bound
+
+For nonnegative \(Y\) with mean \(1\) and second moment \(a\),
+\[
+\mathbb Ee^{-tY}\le1-t+\frac{at^2}{2}.
+\]
+Markov’s inequality with \(t=1/(2a)\) gives
+\[
+\Pr\!\left(\sum_{j=1}^nY_j<n/2\right)\le e^{-n/(8a)}.
+\tag{68}
+\]
+
+On \(U\ge-1/2\), the sixth-order Taylor remainder is at most
+\[
+\binom{m+5}{6}2^{m+6}|U|^6.
+\]
+On \(U<-1/2\), \(|U|\le1\), so the Taylor polynomial is bounded by
+\(\binom{m+5}{5}\). The tilted bad-event probability is bounded by (68), since the selected variables were only increased. Undoing the tilt, the true moment contribution is at most the original bad-event probability, because its integrand is at most one. This proves (66). ∎
+
+### First two coefficients
+
+Let
+\[
+h_1=\frac D\mu+\sum_i(a^{\ell_i}-1),
+\qquad
+h_2=h_1^2+(a-1)\sum_i a^{2\ell_i}.
+\]
+The first coefficients are
+\[
+\boxed{
+A_1=-mh_1+\binom{m+1}{2}(a-1),
+}
+\tag{69}
+\]
+\[
+\boxed{
+\begin{aligned}
+A_2={}&
+\binom{m+1}{2}[h_2-s(a-1)]\\
+&-\binom{m+2}{3}[a^3-3a+2+3h_1(a-1)]\\
+&+3\binom{m+3}{4}(a-1)^2.
+\end{aligned}
+}
+\tag{70}
+\]
+
+An explicit bound for truncating after \(A_2/n^2\) is the right side of (66), plus
+\[
+\left|P_5-1-A_1/n-A_2/n^2\right|.
+\]
+This completely specifies the range of validity for any requested tolerance.
+
+---
+
+## 6.2 The requested participation-ratio expansion
+
+For \(Q_n=\mathbb E\sum p_i^2\),
+\[
+\boxed{
+Q_n=\frac an\left[
+1+\frac{3a-2a^2-1}{n}
++\frac{3a^5-16a^3+21a^2-9a+1}{n^2}
++R_n
+\right],
+\quad a=e^{\sigma^2}.
+}
+\tag{71}
+\]
+
+A coarse closed bound, valid for every \(n\ge1\), is
+\[
+\boxed{
+|R_n|
+\le
+\frac{155000000\,a^{27}}{n^3}
++\frac na e^{-n/(8a)}
++21a^2e^{-n/(16a)}.
+}
+\tag{72}
+\]
+
+For practical use, (66) is much sharper.
+
+Here are explicit bounds establishing the numerical constant in (72). With
+\(A_j=\mathbb E[Y^2(Y-1)^j]\),
+\[
+|A_j|\le2^j a^{(j+2)(j+1)/2},
+\qquad
+|\kappa_j|\le2^j a^{j(j-1)/2}.
+\]
+The discarded polynomial contributions are bounded by
+\[
+(88a^{10}+1195a^{15}+4404a^{21})/n^3
+\]
+before division by \(a\). The sixth-order Taylor term is bounded using
+\[
+\mathbb E[Y_1^2U^6]\le86016a^{28}/n^3
+\]
+and its Taylor coefficient \(1792\). Their normalized sum is less than
+\(155000000a^{27}/n^3\). The two bad-event terms follow from (68), the bound \(Q_n\le1\), and Cauchy–Schwarz with \(\mathbb EY^4=a^6\).
+
+This is a fixed-\(\sigma\) expansion. It is not uniform in \(\sigma\): even its leading term \(e^{\sigma^2}/n\) can exceed the exact upper bound \(1\).
+
+---
+
+# 7. Fixed \(n\), large \(\sigma\)
+
+Suppose \(D>0\), \(\sigma>0\), and define
+\[
+K_D=
+\frac{n(n-1)}{2\sqrt\pi}
++\frac{n(D+D^{-1})}{\sqrt{2\pi}}.
+\]
+
+Then
+\[
+\boxed{
+|M-M_\infty|\le\frac{mD^{-e}K_D}{\sigma},
+}
+\tag{73}
+\]
+where
+\[
+\boxed{
+M_\infty=
+\begin{cases}
+2^{-n}D^{-e},&s=0,\ e\ge1,\\
+(1-2^{-n})/n,&s=1,\ e=0,\\
+0,&s\ge2\text{ or }(s\ge1,e\ge1).
+\end{cases}
+}
+\tag{74}
+\]
+
+If \(D=0\), necessarily \(e=0\), and
+\[
+\boxed{
+M_\infty=
+\begin{cases}
+1/n,&s=1,\\
+0,&s\ge2,
+\end{cases}
+\qquad
+|M-M_\infty|
+\le\frac{mn(n-1)}{2\sqrt\pi\,\sigma}.
+}
+\tag{75}
+\]
+
+### Proof
+
+Collapse the fixed denominator mass into one coordinate:
+\[
+w_0=D/Z,\qquad w_i=e^{\sigma Z_i}/Z,\qquad c=w_0/D.
+\]
+Let \(J=\arg\max(0,Z_1,\ldots,Z_n)\).
+
+For a Gaussian winner \(i\),
+\[
+1-w_i
+\le\sum_{j\ne i}e^{-\sigma(Z_i-Z_j)}+De^{-\sigma Z_i}.
+\]
+On the all-negative event,
+\[
+1-w_0\le D^{-1}\sum_i e^{\sigma Z_i}.
+\]
+The densities of \(Z_i-Z_j\) and \(Z_i\) are bounded by \(1/(2\sqrt\pi)\) and \(1/\sqrt{2\pi}\). Integrating the exponential tails and dropping winner restrictions gives
+\[
+\mathbb E(1-w_J)\le K_D/\sigma.
+\]
+A degree-\(m\) monomial differs from its value at the vertex \(e_J\) by at most \(mD^{-e}(1-w_J)\).
+
+The vertex probabilities are \(2^{-n}\) for coordinate zero and \((1-2^{-n})/n\) for each Gaussian coordinate. This proves (73)–(74). Removing coordinate zero proves (75). ∎
+
+---
+
+# 8. The random-energy scaling: finite-size bounds and phase limits
+
+For the phase limits in this section, \(C,B,s,\ell,e\) are fixed while \(n\to\infty\). The finite-size inequalities themselves allow arbitrary finite \(C,B\).
+
+The classical REM describes the Gaussian freezing transition and its Poisson limit. The quantitative bounds below are stated directly in your normalization. [PR 40 (2004) 439–480](https://www.numdam.org/item/10.1016/j.anihpb.2003.09.002.pdf?utm_source=chatgpt.com)
+
+## 8.1 A finite-size deterministic-background theorem
+
+Let \(N=n-s\ge1\), and define
+\[
+T(A)=
+\mathbb E_{\rm selected}
+\frac{\prod_{i=1}^sX_i^{\ell_i}}
+{(D+A+\sum_iX_i)^m},
+\qquad X_i=e^{\sigma Z_i}.
+\]
+For \(0<\delta<1\), let
+\[
+p_+=\Pr\!\left(\sum_{j=1}^NX_j>(1+\delta)A\right),
+\quad
+p_-=\Pr\!\left(\sum_{j=1}^NX_j<(1-\delta)A\right).
+\]
+Then
+\[
+\boxed{
+(1-p_+)_+(1+\delta)^{-m}T(A)
+\le M
+\le(1-\delta)^{-m}T(A)+p_-.
+}
+\tag{76}
+\]
+
+### Proof
+
+On the upper-background event’s complement, the true denominator is at most \((1+\delta)\) times the proxy denominator. On the lower-background event’s complement, it is at least \((1-\delta)\) times the proxy denominator. Selected and background scores are independent. The integrand on the remaining bad event is at most one. ∎
+
+### Explicit probabilities
+
+For any cutoff \(U>0\), define
+\[
+\mu_U=e^{\sigma^2/2}
+\Phi\!\left(\frac{\log U-\sigma^2}{\sigma}\right),
+\]
+\[
+\nu_U=e^{2\sigma^2}
+\Phi\!\left(\frac{\log U-2\sigma^2}{\sigma}\right).
+\]
+These are \(\mathbb E[X1_{X\le U}]\) and \(\mathbb E[X^21_{X\le U}]\).
+
+If \(d_-=N\mu_U-(1-\delta)A>0\), then
+\[
+\boxed{
+p_-\le\exp\!\left[-\frac{d_-^2}{2NU\mu_U}\right].
+}
+\tag{77}
+\]
+If \(d_+=(1+\delta)A-N\mu_U>0\), then
+\[
+\boxed{
+p_+\le
+N\overline\Phi(\log U/\sigma)+\frac{N\nu_U}{d_+^2}.
+}
+\tag{78}
+\]
+Different cutoffs may be used.
+
+Equation (77) follows from the exponential-moment argument for bounded variables \(X1_{X\le U}\), whose second moment is at most \(U\mu_U\). Equation (78) follows from a union bound and Chebyshev.
+
+When \(A=Ne^{\sigma^2/2}\), another useful bound is
+\[
+\boxed{
+p_+\le\frac1\delta
+\left[
+\sqrt{\frac{e^{\sigma^2}\Phi((\log U-2\sigma^2)/\sigma)}N}
++
+2\overline\Phi((\log U-\sigma^2)/\sigma)
+\right].
+}
+\tag{79}
+\]
+Split the sum into truncated variables and positive tails, bound the centered truncated part by its standard deviation, and use Markov’s inequality.
+
+---
+
+## 8.2 Explicit high-temperature background bounds
+
+Let
+\[
+\sigma=\beta\sqrt{2\log n},\qquad 0<\beta<1,
+\qquad n\ge2,\quad n\ge2s.
+\]
+Set
+\[
+A=(n-s)n^{\beta^2},
+\qquad d=\frac{(1-\beta)^2}{8},
+\qquad\delta=n^{-d},
+\]
+\[
+\eta=
+\begin{cases}
+1/2-\beta^2,&\beta\le1/2,\\
+(1-\beta)^2,&\beta\ge1/2,
+\end{cases}
+\]
+\[
+\xi=\eta-d,\qquad
+\gamma=\frac{(1-\beta)(3+\beta)}4.
+\]
+Then \(\xi,\gamma>0\), and
+\[
+\boxed{
+p_+\le(\sqrt2+1)n^{-\xi},
+\qquad
+p_-\le e^{-n^\gamma/16}.
+}
+\tag{80}
+\]
+
+### Proof
+
+In (79), choose \(U=n^{2\beta}\) and use
+\[
+\overline\Phi(x)\le\tfrac12e^{-x^2/2}\quad(x\ge0).
+\]
+This gives the displayed upper bound after division by \(\delta\).
+
+For the lower bound choose \(U=n^{\beta^2+\beta}\). The omitted mean fraction is at most
+\[
+\tfrac12n^{-(1-\beta)^2/4}\le\delta/2.
+\]
+Therefore \(d_-\ge\delta A/2\), and (77) gives
+\[
+p_-\le\exp[-\delta^2A/(8U)]
+\le e^{-n^\gamma/16}.
+\]
+∎
+
+---
+
+## 8.3 Explicit critical background bounds
+
+At
+\[
+\sigma=a_n:=\sqrt{2\log n},
+\]
+the correct typical background is
+\[
+A=(n-s)n/2,
+\]
+rather than \((n-s)n\).
+
+If \(n-s\ge n/2\) and \(a_n\ge64\), choose \(\delta=a_n^{-1/5}\). Then
+\[
+\boxed{
+p_+\le\frac9{\sqrt{2\pi}}a_n^{-3/5},
+\qquad
+p_-\le e^{-a_n^{18/5}/32}.
+}
+\tag{81}
+\]
+
+These constants are deliberately conservative; (77)–(79) remain available at smaller \(n\).
+
+### Proof
+
+For the upper bound use \(U=n^2\):
+\[
+\mu_U=n/2,\qquad \nu_U=n^4\overline\Phi(a_n),
+\]
+and
+\[
+\overline\Phi(a_n)\le\frac1{na_n\sqrt{2\pi}}.
+\]
+Equation (78) gives
+\[
+p_+\le\frac{1+8\delta^{-2}}{a_n\sqrt{2\pi}}.
+\]
+
+For the lower bound use \(U=n^2/a_n^4\). Then
+\[
+\mu_U
+\ge n/2-\frac{4n\log a_n}{a_n\sqrt{2\pi}}.
+\]
+For \(a_n\ge64\),
+\[
+a_n^{-1/5}\ge\frac{16\log a_n}{a_n\sqrt{2\pi}},
+\]
+so \(d_-\ge\delta A/2\). Substitution into (77) proves the lower bound. ∎
+
+A useful explicit lower bound on the proxy is
+\[
+\boxed{
+T(A)\ge
+\phi(1)^s\frac{e^{-\sigma L}}{(D+s+A)^m}.
+}
+\tag{82}
+\]
+Restrict each selected standard normal to \([-1,0]\). This makes the additive errors in (80)–(81) explicitly comparable to rare moments.
+
+---
+
+## 8.4 A master formula for all bulk and critical mixed moments
+
+The following turns the proxy into explicit asymptotic constants with an explicit error.
+
+Choose \(R>1\), put
+\[
+\lambda=\frac{\log R}{\sigma^2}>0,\qquad
+a=\frac{A+D}{R},
+\]
+and split the selected exponents into
+\[
+H=\{i:\ell_i>\lambda\},\quad
+E=\{i:\ell_i=\lambda\},\quad
+J=\{i:\ell_i<\lambda\}.
+\]
+Let \(h=|H|\), \(z=|E|\), and
+\[
+\alpha_i=\ell_i-\lambda\quad(i\in H),
+\qquad
+b_*=m-\sum_{i\in H}\alpha_i>0.
+\]
+
+Define
+\[
+k_R=\frac{\exp[-(\log R)^2/(2\sigma^2)]}{\sigma\sqrt{2\pi}},
+\]
+and
+\[
+\boxed{
+C_*=
+R^{-e}
+\prod_{i\in J\cup E}\frac{e^{\ell_i^2\sigma^2/2}}{R^{\ell_i}}\,
+k_R^h\,
+a^{-b_*}
+\frac{\Gamma(b_*)\prod_{i\in H}\Gamma(\alpha_i)}{\Gamma(m)}.
+}
+\tag{83}
+\]
+
+Define the explicit function
+\[
+\Lambda(d,\sigma)
+=
+\overline\Phi(d/\sigma)
++
+e^{-d+\sigma^2/2}\Phi(d/\sigma-\sigma).
+\]
+It equals \(\mathbb E\min(1,e^{\sigma Z-d})\).
+
+Set
+\[
+E_{\rm low}
+=
+m\sum_{i\in J}
+\Lambda((\lambda-\ell_i)\sigma^2+\log a,\sigma),
+\]
+\[
+E_{\rm high}
+=
+\frac1{2\sigma^2}
+\sum_{i\in H}
+\left[
+(\log a+\psi(\alpha_i)-\psi(b_*))^2
++\psi_1(\alpha_i)+\psi_1(b_*)
+\right].
+\]
+Here \(\psi\) and \(\psi_1\) are the di- and trigamma functions.
+
+If \(z=0\), then
+\[
+\boxed{
+\left|\frac{T(A)}{C_*}-1\right|
+\le E_{\rm low}+E_{\rm high}.
+}
+\tag{84}
+\]
+
+If \(z>0\), choose any \(d_0>0\). Then
+\[
+\boxed{
+\left|\frac{T(A)}{C_*}-2^{-z}\right|
+\le
+E_{\rm low}+E_{\rm high}
++\frac{z d_0}{\sigma\sqrt{2\pi}}
++\frac{mz e^{-d_0}}a
++(ae^{-d_0})^{b_*}.
+}
+\tag{85}
+\]
+One explicit choice is
+\[
+d_0=|\log a|+\frac{2\log(1+\sigma)}{\min(1,b_*)}.
+\]
+The final two terms are then at most \((mz+1)/(1+\sigma)^2\).
+
+### Proof
+
+Put \(X_i=Ry_i\). For \(i\in H\), the weighted lognormal density becomes
+\[
+k_R y_i^{\alpha_i-1}
+e^{-(\log y_i)^2/(2\sigma^2)}\,dy_i.
+\]
+For \(i\in J\cup E\), exponential tilting extracts
+\(e^{\ell_i^2\sigma^2/2}/R^{\ell_i}\), leaving
+\[
+y_i=e^{\sigma Z_i-(\lambda-\ell_i)\sigma^2}.
+\]
+
+The unsmoothed high-coordinate integral is
+\[
+\int_{(0,\infty)^h}
+\frac{\prod_i y_i^{\alpha_i-1}}{(a+\sum_i y_i)^m}\,dy
+=
+a^{-b_*}\frac{\Gamma(b_*)\prod_i\Gamma(\alpha_i)}{\Gamma(m)}.
+\]
+This follows by inserting the Gamma integral and evaluating each positive one-dimensional integral.
+
+Under the corresponding normalized density,
+\[
+\mathbb E\log y_i=\log a+\psi(\alpha_i)-\psi(b_*),
+\]
+\[
+\operatorname{Var}(\log y_i)=\psi_1(\alpha_i)+\psi_1(b_*).
+\]
+Differentiate the preceding Gamma identity to obtain these formulas. Using \(1-e^{-x}\le x\) bounds removal of the Gaussian tapers by \(E_{\rm high}\).
+
+Adding the low-coordinate total changes the denominator factor by at most
+\[
+m\sum_{i\in J}\min(1,y_i/a),
+\]
+giving \(E_{\rm low}\).
+
+For equality coordinates, restrict first to all \(Z_i\le-d_0/\sigma\). Their total is at most \(ze^{-d_0}\), and the probability differs from \(2^{-z}\) by at most \(zd_0/(\sigma\sqrt{2\pi})\). Conversely, if any \(Z_i\ge d_0/\sigma\), the integrated denominator contribution is at most \((ae^{-d_0})^{b_*}\). These two bounds give (85). ∎
+
+Combining (76) with (84) or (85) is a fully explicit finite-\(n\) enclosure for every mixed moment in these regimes.
+
+---
+
+## 8.5 Consequences below freezing
+
+Let \(\sigma=\beta\sqrt{2\log n}\), \(0<\beta<1\), and choose
+\[
+R=n^{1+\beta^2},\qquad
+\lambda=\frac{1+\beta^2}{2\beta^2}.
+\]
+
+Equations (80), (83)–(85) certify every mixed-moment leading term. For a single exponent \(q>1\), write
+\[
+Q_{n,q}=\mathbb E\sum_i p_i^q.
+\]
+Then
+\[
+\boxed{
+Q_{n,q}\sim
+\begin{cases}
+n^{1-q+\beta^2(q^2-q)},&q<\lambda,\\[1mm]
+\frac12n^{1-q+\beta^2(q^2-q)},&q=\lambda,\\[1mm]
+\dfrac{
+\mathrm B(q-\lambda,\lambda)
+}{
+\sigma\sqrt{2\pi}
+}
+n^{-(1-\beta^2)^2/(4\beta^2)},&q>\lambda.
+\end{cases}
+}
+\tag{86}
+\]
+
+The threshold is
+\[
+\boxed{\beta^2=\frac1{2q-1}.}
+\tag{87}
+\]
+For \(q=2,3,4\), these are \(1/3,1/5,1/7\).
+
+Thus even below freezing, \(\mathbb E q^4\) ceases to follow its ordinary lognormal bulk formula at \(\beta^2=1/7\).
+
+For pure constant moments,
+\[
+\boxed{
+\mathbb E c^e\sim n^{-e(1+\beta^2)}.
+}
+\tag{88}
+\]
+For general mixed moments, use (83): high exponents contribute the Gamma factors, low exponents contribute tilted Gaussian moments, and equality exponents contribute factors \(1/2\). Equations (84)–(85), followed by (76), are the explicit error terms.
+
+---
+
+## 8.6 Consequences at exact criticality
+
+Let \(\sigma=\sqrt{2\log n}\), and let
+\[
+h=\#\{i:\ell_i>1\}.
+\]
+Then
+\[
+\boxed{
+M\sim
+\frac{
+2^{e+h}\Gamma(e+s)
+\prod_{\ell_i>1}\Gamma(\ell_i-1)
+}{
+\Gamma(m)(2\pi)^{h/2}
+}
+n^{-s-2e}\sigma^{-h}.
+}
+\tag{89}
+\]
+
+This includes
+\[
+\boxed{\mathbb E c^e\sim2^e n^{-2e},}
+\tag{90}
+\]
+and, for \(q>1\),
+\[
+\boxed{
+Q_{n,q}\sim\frac{2}{(q-1)\sigma\sqrt{2\pi}}.
+}
+\tag{91}
+\]
+In particular,
+\[
+\boxed{Q_n\sim\frac1{\sqrt{\pi\log n}}.}
+\tag{92}
+\]
+
+### Proof
+
+Use \(R=n^2\), \(\lambda=1\), and
+\[
+a=\frac{(n-s)n/2+D}{n^2}\longrightarrow\frac12
+\]
+in (83). Exponents greater than one are high; exponents equal to one are equality coordinates. Their half-Gaussian factors cancel the corresponding powers of two. Equations (81), (82), and (85) show that all errors vanish relative to the displayed term. ∎
+
+### Why “\(\sigma\sim\sqrt{2\log n}\)” is not enough for (92)
+
+The critical leading term requires a specification of the approach to criticality.
+
+For example,
+\[
+\beta_n=1-(\log n)^{-1/4},
+\qquad
+\sigma_n=\beta_n\sqrt{2\log n}
+\]
+still has \(\sigma_n/\sqrt{2\log n}\to1\), but (76), (80), and (84) imply
+\[
+\boxed{
+\frac{\log Q_n(\sigma_n)}{\sqrt{\log n}}\longrightarrow-1.
+}
+\tag{93}
+\]
+At exact criticality the same ratio tends to zero by (92). The finite-parameter certificates remain valid in either case; a single critical leading coefficient does not cover both.
+
+---
+
+# 9. Glassy phase, including mixed constant moments and explicit finite-size error
+
+This section gives a quantitative version of the Poisson limit.
+
+## 9.1 Exact extreme-value normalization
+
+For \(n\ge1\), let \(b_n>0\) be the unique solution of
+\[
+\boxed{\frac{n\phi(b_n)}{b_n}=1.}
+\tag{94}
+\]
+Equivalently,
+\[
+b_n=\sqrt{W(n^2/(2\pi))},
+\]
+with the positive Lambert \(W\) branch.
+
+Assume \(\sigma>b_n\), and put
+\[
+\alpha=\frac{b_n}{\sigma}\in(0,1),
+\qquad
+d_n=e^{\sigma b_n}.
+\]
+The expected counting measure of
+\[
+Y_i=e^{\sigma Z_i}/d_n
+\]
+has the exact density
+\[
+\boxed{
+\mu_n(dx)=
+\alpha x^{-1-\alpha}
+\exp\!\left[-\frac{(\log x)^2}{2\sigma^2}\right]dx.
+}
+\tag{95}
+\]
+
+This follows by change of variables and (94).
+
+The reference Poisson process has intensity
+\[
+\mu_\infty(dx)=\alpha x^{-1-\alpha}dx.
+\]
+Its total mass \(S\) is finite and positive almost surely: the expected mass below one is \(\alpha/(1-\alpha)\), and the number of atoms above one is finite almost surely.
+
+---
+
+## 9.2 Exact limiting moment
+
+Define
+\[
+\boxed{
+P_{\alpha,\ell,e}
+=
+\frac{
+\alpha^{s-1}\Gamma(s+e/\alpha)
+\prod_{i=1}^s\Gamma(\ell_i-\alpha)
+}{
+\Gamma(m)\Gamma(1-\alpha)^{s+e/\alpha}
+}.
+}
+\tag{96}
+\]
+This also applies to \(s=0,e>0\), with the empty product equal to one.
+
+It is the exact Poisson-process expectation
+\[
+P_{\alpha,\ell,e}
+=
+\mathbb E
+\frac{\sum_{\rm distinct}\prod_{i=1}^sY_i^{\ell_i}}{S^m}.
+\]
+
+### Proof
+
+The Poisson exponential formula gives
+\[
+\mathbb Ee^{-tS}
+=
+\exp[-\Gamma(1-\alpha)t^\alpha].
+\]
+Indeed,
+\[
+\int_0^\infty(1-e^{-tx})\alpha x^{-1-\alpha}dx
+=\Gamma(1-\alpha)t^\alpha
+\]
+by integration by parts.
+
+The factorial-moment formula gives
+\[
+\mathbb E\!\left[
+e^{-tS}\sum_{\rm distinct}\prod_iY_i^{\ell_i}
+\right]
+=
+e^{-\Gamma(1-\alpha)t^\alpha}
+\prod_i\left[\alpha\Gamma(\ell_i-\alpha)t^{\alpha-\ell_i}\right].
+\]
+For a finite intensity measure, this follows by conditioning on the Poisson count and summing its factorial moments. Truncation of the intensity to finite intervals then proves the displayed formula.
+
+Insert the Gamma integral for \(S^{-m}\), and substitute
+\(r=\Gamma(1-\alpha)t^\alpha\). The result is (96). ∎
+
+---
+
+## 9.3 Explicit finite-\(n\) error
+
+Choose any \(0<\xi<1\) and
+\[
+d_n^{-1}\le r<1.
+\]
+Define
+\[
+v_\xi=
+\frac{\xi^{-2\alpha}}n
++
+\frac{\xi^{-\alpha}}{2\sigma^2}
+\left[
+\left(\log\xi+\frac1\alpha\right)^2+\frac1{\alpha^2}
+\right].
+\tag{97}
+\]
+
+For \(e=0\), define
+\[
+T_{n,0}(r)=\exp[2-2r^{-\alpha/2}],
+\qquad
+T_{\infty,0}(r)=e^{-r^{-\alpha}}.
+\]
+
+For \(e>0\), set \(a_*=\alpha/2\) and define
+\[
+\boxed{
+\begin{aligned}
+T_{n,e}(r)={}&
+e^{2}\left[
+r^{-e}e^{-2r^{-a_*}}
++\frac{e}{a_*}2^{-e/a_*}
+\Gamma(e/a_*,2r^{-a_*})
+\right]\\
+&+
+e\sigma\,2^{-n}d_n^e
+\exp\!\left(\frac{e^2\sigma^2}{2n}\right)
+\sqrt{\frac{2\pi}{n}},
+\end{aligned}
+}
+\tag{98}
+\]
+where the first \(e^2\) means \(\exp(2)\), and
+\[
+\boxed{
+T_{\infty,e}(r)
+=
+r^{-e}e^{-r^{-\alpha}}
++\frac e\alpha\Gamma(e/\alpha,r^{-\alpha}).
+}
+\tag{99}
+\]
+
+Finally set
+\[
+\boxed{
+\begin{aligned}
+\Delta={}&
+r^{-e}\min(1,v_\xi)\\
+&+\frac{2(L+m)\alpha}{1-\alpha}
+\,\xi^{1-\alpha}r^{-e-1}\\
+&+\frac{mD}{d_n}r^{-e-1}
++T_{n,e}(r)+T_{\infty,e}(r).
+\end{aligned}
+}
+\tag{100}
+\]
+
+Then
+\[
+\boxed{
+\left|
+(n)_{\underline s}\,d_n^e
+M(n,C,B,\sigma;\ell,e)
+-P_{\alpha,\ell,e}
+\right|
+\le\Delta.
+}
+\tag{101}
+\]
+
+This is an explicit finite-size error bound for every row-moment class.
+
+### Proof
+
+Let
+\[
+H(\mathcal P,a)
+=
+\frac{\sum_{\rm distinct}\prod_i x_i^{\ell_i}}{(S+a)^m}.
+\]
+The finite row corresponds exactly to \(a=D/d_n\), and exchangeability gives
+\[
+\mathbb EH(\mathcal P_n,D/d_n)
+=(n)_{\underline s}d_n^eM.
+\]
+
+**Large atoms.** Restrict to \(x\ge\xi\). A binomial process and its Poissonized version have total-variation distance at most
+\[
+\mu_n([\xi,\infty))^2/n\le\xi^{-2\alpha}/n.
+\]
+One proof couples each Bernoulli variable to a Poisson variable with the same mean; their distance is at most the square of that mean.
+
+The intensity discrepancy is at most
+\[
+\int_\xi^\infty(\mu_\infty-\mu_n)
+\le\frac1{2\sigma^2}
+\int_\xi^\infty\alpha x^{-1-\alpha}(\log x)^2dx,
+\]
+which evaluates to the second term of (97).
+
+**Small atoms.** Each process has expected mass below \(\xi\) at most
+\[
+\frac{\alpha}{1-\alpha}\xi^{1-\alpha}.
+\]
+
+**Clipping.** Replace the denominator \(S+a\) by \(\max(S+a,r)\). The clipped functional lies in \([0,r^{-e}]\). Adding total mass \(\delta\) changes it by at most
+\[
+(L+m)\delta r^{-e-1},
+\]
+because the numerator is bounded by \(S^L\) and its directional derivative by \(LS^{L-1}\delta\). Adding sink mass \(a\) changes it by at most \(ma r^{-e-1}\).
+
+These observations give the first three terms of (100).
+
+**Clipping tails.** Since \(S\ge\max_iY_i\), for the finite process
+\[
+\Pr(S\le x)\le\exp[-2(x^{-\alpha/2}-1)],
+\qquad d_n^{-1}\le x\le1.
+\]
+Indeed, on that interval the density in (95) is at least
+\(\alpha x^{-1-\alpha/2}\).
+
+For \(x<d_n^{-1}\),
+\[
+\Pr(S\le x)
+\le
+2^{-n}\exp\!\left[
+-\frac n2\left(b_n+\frac{\log x}{\sigma}\right)^2
+\right].
+\]
+This uses \(\Phi(-u)\le\tfrac12e^{-u^2/2}\).
+
+For the Poisson process,
+\[
+\Pr(S\le x)\le e^{-x^{-\alpha}}.
+\]
+
+For \(e>0\),
+\[
+\mathbb E[S^{-e}1_{\{S<r\}}]
+=
+r^{-e}\Pr(S<r)
++
+e\int_0^r x^{-e-1}\Pr(S<x)\,dx.
+\]
+Insert the preceding bounds. The middle integrals are incomplete Gamma integrals; the deep finite-process integral is bounded by completing the square. They give (98)–(99). For \(e=0\), only the probabilities are needed. ∎
+
+### Explicit choices that prove convergence
+
+For example, take
+\[
+\boxed{
+\xi=(1+\sigma)^{-1/\alpha},
+\qquad
+r=\max\!\left(
+d_n^{-1},[\log(e+\sigma)]^{-4/\alpha}
+\right).
+}
+\tag{102}
+\]
+Every quantity in (100) is then an explicit function of the original parameters.
+
+If \(\sigma/\sqrt{2\log n}\to\beta>1\), then \(\alpha\to1/\beta\), and every term in (100) tends to zero. This proves the glassy limits with a finite-size certificate.
+
+---
+
+## 9.4 Freezing and examples
+
+For \(\ell=(2),e=0\), (96) gives
+\[
+P_{\alpha,(2),0}=1-\alpha.
+\]
+Therefore
+\[
+\boxed{
+Q_n\longrightarrow1-\frac1\beta,
+\qquad
+\sigma/\sqrt{2\log n}\longrightarrow\beta>1.
+}
+\tag{103}
+\]
+
+The finite-\(n\) version is
+\[
+\boxed{
+|Q_n-(1-b_n/\sigma)|\le\Delta_{(2),0}.
+}
+\tag{104}
+\]
+For \(n\ge2\), \(b_n<\sqrt{2\log n}\), so
+\[
+\boxed{
+\left|Q_n-\left(1-\frac{\sqrt{2\log n}}\sigma\right)\right|
+\le
+\Delta_{(2),0}
++\frac{\sqrt{2\log n}-b_n}{\sigma}.
+}
+\tag{105}
+\]
+The centering correction is explicit:
+\[
+\sqrt{2\log n}-b_n
+=
+\frac{2\log(b_n\sqrt{2\pi})}{\sqrt{2\log n}+b_n}.
+\]
+
+Other examples are
+\[
+\boxed{
+n\,\mathbb E q_1^4
+\longrightarrow
+\frac{(1-\alpha)(2-\alpha)(3-\alpha)}6,
+}
+\tag{106}
+\]
+\[
+\boxed{
+n(n-1)\mathbb E q_1^2q_2^2
+\longrightarrow
+\frac{\alpha(1-\alpha)^2}{6},
+}
+\tag{107}
+\]
+and
+\[
+\boxed{
+d_n^e\,\mathbb E c^e
+\longrightarrow
+\frac{\Gamma(e/\alpha)}
+{\alpha\Gamma(e)\Gamma(1-\alpha)^{e/\alpha}}.
+}
+\tag{108}
+\]
+For each expression, (101) supplies the explicit finite-size error.
+
+The fixed-\(n\), large-\(\sigma\) limit and this growing-\(n\) glassy limit are different limits. In particular, the \(2^{-n}D^{-e}\) contribution in (74) does not describe (108).
+
+---
+
+# 10. Lean-friendly theorem statements
+
+These are mathematical specifications in Mathlib style, not claims that the complete development has already been compiled.
+
+Mathlib’s `gaussianReal μ v` is parameterized by **variance** \(v:\mathbb R_{\ge0}\), and variance zero is a Dirac measure. Thus \(\sigma=0\) should be represented directly, rather than through a Gaussian density formula containing \(1/\sigma\). [leanprover-community.github.io](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Probability/Distributions/Gaussian/Real.html?utm_source=chatgpt.com)
+
+## 10.1 Gamma identity
+
+A suitable statement is:
+
+```lean
+lemma integral_pow_mul_exp_neg_mul
+    (m : ℕ) (hm : 1 ≤ m)
+    (z : ℝ) (hz : 0 < z) :
+    (∫ t : ℝ in Set.Ioi 0,
+        t ^ (m - 1) * Real.exp (-z * t))
+      = (Nat.factorial (m - 1) : ℝ) / z ^ m
+```
+
+The proof uses positive scaling and induction by integration by parts. An explicit domination useful for the improper-integral steps is
+\[
+t^k e^{-t}\le2^k k!e^{-t/2},\qquad t\ge0,
+\]
+which follows from \(e^{t/2}\ge(t/2)^k/k!\).
+
+---
+
+## 10.2 Tonelli statement
+
+Let \(\mu\) be an \(s\)-finite measure, \(A,Z\) measurable, \(A\ge0\) and \(Z>0\) almost everywhere, and \(m\ge1\).
+
+First state the nonnegative version using `lintegral` and `ENNReal.ofReal`:
+\[
+\int_\Omega^-\frac{A(\omega)}{Z(\omega)^m}\,d\mu
+=
+\frac1{\Gamma(m)}
+\int_{(0,\infty)}^-
+t^{m-1}
+\int_\Omega^-A(\omega)e^{-tZ(\omega)}\,d\mu\,dt.
+\]
+
+No finiteness assumption is needed for this extended-nonnegative equality. Once
+\[
+\int A/Z^m\,d\mu<\infty
+\]
+is proved, translate it into a `MeasureTheory.integral` equality.
+
+In this problem \(\mu\) is a probability measure and \(A/Z^m\le1\), so the relevant finiteness is immediate.
+
+---
+
+## 10.3 Independent product factorization
+
+For a finite index type, independent measurable \(X_i\), and nonnegative measurable \(h_i\),
+\[
+\boxed{
+\int^-\prod_i h_i(X_i)\,d\mu
+=
+\prod_i\int^-h_i(X_i)\,d\mu.
+}
+\]
+This is the natural `iIndepFun` statement. For real-valued integrals, establish integrability of each factor, then use product factorization. Mathlib already provides the relevant nonnegative and real integral product lemmas in its independence integration module. [leanprover-community.github.io](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Probability/Independence/Integration.html?utm_source=chatgpt.com)
+
+For the Gaussian specialization,
+\[
+h_i(x)=e^{a_ix-te^x},
+\qquad
+h_i(x)\le e^{a_ix},
+\]
+so Gaussian exponential integrability supplies the hypothesis.
+
+---
+
+## 10.4 Trapezoid statement
+
+A clean formalization target is:
+
+- \(b,h>0\);
+- \(f:\mathbb C\to\mathbb C\) holomorphic on \(|\operatorname{Im}z|<b\);
+- uniform decay on every closed smaller strip;
+- for every \(|y|<b\),
+  \[
+  \int_{\mathbb R}\|f(x+iy)\|\,dx\le A.
+  \]
+
+Then
+\[
+\texttt{Summable}\bigl(j:\mathbb Z\mapsto f(jh)\bigr)
+\]
+and
+\[
+\left\|
+h\sum_{j\in\mathbb Z}f(jh)
+-\int_{\mathbb R}f(x)\,dx
+\right\|
+\le\frac{2A}{e^{2\pi b/h}-1}.
+\]
+
+The contour proof in §2.1 separates naturally into:
+
+1. absolute summability from the subharmonic mean-value bound;
+2. the finite-rectangle residue identity;
+3. vanishing vertical sides;
+4. horizontal cotangent bounds;
+5. passage \(b'\uparrow b\).
+
+For this application, the analytic-strip bounds should be proved once for the **whole positive moment integrand**, giving (21) and (42). That avoids formalizing a long sequence of factorwise propagated errors.
+
+The final implementation-facing theorem can then be exactly (30): a finite quadrature value, explicit \(\alpha,\gamma,D_{\rm out},T_{\rm out}\), and a separately certified arithmetic interval. It applies to rare entries as directly as to ordinary ones, including \(\mathbb E c^4\), without a Monte Carlo premise or an unspecified asymptotic threshold.
