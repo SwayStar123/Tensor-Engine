@@ -314,22 +314,23 @@ ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read 
 
 
 def weight_moments(visible, score_rms, sink: float | None = None,
-                   constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (bool, or a
-    `keymask.KeyDraw`; a sink slot of logit ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2, and
-    the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below it, and 0 on a keyless row, with one)."""
+                   constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """(M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (bool, or a
+    `keymask.KeyDraw`; a sink slot of logit ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for
+    t != u; M_tt = E Sum_k p_tk^2), and the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below
+    it, and 0 on a keyless row, with one)."""
     return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
 
 
-def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray]:
     overlap = law.pairs("a", "a", [], "tu")
     # without a sink a row's mass is exactly 1: softmax rows sum to 1 and `visible_rows` raises on a keyless row
     mass = np.ones_like(overlap) if law.sink is None else law.pairs("a", "b", [], "tu")
-    return np.diag(overlap).copy(), overlap, mass
+    return overlap, mass
 
 
 @lru_cache(maxsize=None)
-def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray]:
     """`weight_moments` under ``mask`` (a `keymask.Visibility`) at an extent."""
     return weight_moments(visible_rows(mask, queries, keys), score_rms, mask.sink)
 
@@ -386,9 +387,9 @@ def attend_overlap(law: RowLaw) -> float:
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     """(RMS, correlation) of the outputs for values with a common part of share ``value_rho``: row t's output is its own
     weights' noise plus the common part times its row mass (below 1 with a sink), so cov_tu = (1 - rho) M_tu + rho R_tu
-    (`weight_moments`). The correlation is as consumers read it, a uniform off-diagonal covariance rho rms^2:
+    (`weight_moments`). The correlation is as `mix` and `pool` read it, a uniform off-diagonal covariance rho rms^2:
     Sum_{t != u} cov_tu / ((T - 1) Sum_t cov_tt) (1 for one row)."""
-    _, overlap, mass = attend_moments(queries, keys, score_rms, mask)
+    overlap, mass = attend_moments(queries, keys, score_rms, mask)
     cov = (1 - value_rho) * overlap + value_rho * mass
     total = float(np.trace(cov))
     if total <= 0:

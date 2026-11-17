@@ -130,10 +130,10 @@ def test_a_part_shared_by_every_key_cancels(mask):
     centred = dataclasses.replace(build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant),
                                   classes=classes)
     energy = (p.detach() ** 2).sum(-1).mean(0).numpy()
-    np.testing.assert_allclose(weight_moments(visible, row_rms)[0], energy, rtol=0.01)
+    np.testing.assert_allclose(np.diag(weight_moments(visible, row_rms)[0]), energy, rtol=0.01)
     _assert_close(centred.query(lam), dq)
     uncentred = build_score_rows(visible, sigma, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-    assert not np.allclose(weight_moments(visible, sigma)[0], energy, rtol=0.05)
+    assert not np.allclose(np.diag(weight_moments(visible, sigma)[0]), energy, rtol=0.05)
     with pytest.raises(AssertionError, match=r"^(off-)?diagonal part [0-9.]+ off"):
         _assert_close(uncentred.query(lam), dq)
 
@@ -163,8 +163,8 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         between = torch.einsum("nsc,nqc->sq", torch.einsum("nts,ntc->nsc", p, g), torch.einsum("nts,ntc->nsc", p2, g2))
         _assert_close(attend_between_sequence_covariance(law, lam / 2),
                       between.numpy() / (2 * SAMPLES))
-        energy, overlap, _ = weight_moments(visible, score_rms, constant=constant)
-        np.testing.assert_allclose(energy, (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
+        overlap, _ = weight_moments(visible, score_rms, constant=constant)
+        np.testing.assert_allclose(np.diag(overlap), (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
         mean = p.mean(0).numpy()
         np.testing.assert_allclose(overlap[~np.eye(queries, dtype=bool)], (mean @ mean.T)[~np.eye(queries, dtype=bool)],
                                    rtol=0.01)
@@ -177,8 +177,8 @@ def test_a_sink_is_a_dropped_constant_slot():
     score_rms = np.full(4, 1.5)
     with torch.no_grad():
         p = _weights(visible, np.zeros(4, dtype=bool), score_rms, torch.Generator().manual_seed(2), sink=0.7)[1]
-    energy, overlap, _ = weight_moments(visible, score_rms, sink=0.7)
-    np.testing.assert_allclose(energy, (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
+    overlap, _ = weight_moments(visible, score_rms, sink=0.7)
+    np.testing.assert_allclose(np.diag(overlap), (p ** 2).sum(-1).mean(0).numpy(), rtol=0.01)
     mean = p.mean(0).numpy()
     off = ~np.eye(4, dtype=bool)
     np.testing.assert_allclose(overlap[off], (mean @ mean.T)[off], rtol=0.01)
@@ -285,7 +285,8 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
         return
     (rms,) = model.predicted_rms(8)["attn"]
     assert np.isfinite(rms) and rms > 0
-    energy, _, mass = attend_moments(8, 4, 1.0, Visibility("blocks", block=2, sink=0.0))
+    overlap, mass = attend_moments(8, 4, 1.0, Visibility("blocks", block=2, sink=0.0))
+    energy = np.diag(overlap)
     assert (energy[:2] == 0).all() and (energy[2:] > 0).all()
     assert (np.diag(mass)[:2] == 0).all() and (np.diag(mass)[2:] < 1).all()       # the sink keeps part of each row
 
@@ -304,7 +305,8 @@ def _drawn(mask, queries, keys, gen):
 
 def _attend_statistics(mask, queries, keys, value_rho, seed):
     """(measured (RMS, covariance ratio), its standard error over 50 batches) of Sum_k p_tk v_k: the shipped softmax
-    (sink softmax with a sink) of unit Gaussian scores on each sample's drawn keys, values with a common part of share
+    (sink softmax with a sink) of unit Gaussian scores on each sample's keys (a top-k subset drawn uniformly, as its
+    selector is independent of the scores at init: `keymask.KeyDraw`), values with a common part of share
     ``value_rho``. The covariance ratio Sum_{t != u} cov_tu / ((T - 1) Sum_t cov_tt) is the correlation as consumers
     read it (a uniform off-diagonal covariance rho rms^2)."""
     gen = torch.Generator().manual_seed(seed)
@@ -339,7 +341,7 @@ ATTEND_MASKS = {
 
 @pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.3, 0.5, 0.8, 1.0])
 @pytest.mark.parametrize("name", ATTEND_MASKS)
-def test_attend_output_matches_the_shipped_attention(name, value_rho):
+def test_attend_output_matches_the_measured_attention(name, value_rho):
     """Row t's output is its weights' noise plus the common part times its row mass m_t (below 1, 0 on a keyless row,
     with a sink): power (1 - rho) E Sum p^2 + rho E m_t^2, cross terms (1 - rho) E[p_t . p_u] + rho E[m_t m_u]
     (`weight_moments`). `attend_out`'s RMS and correlation against the measurement, rows of unequal power included.
@@ -349,24 +351,22 @@ def test_attend_output_matches_the_shipped_attention(name, value_rho):
     measured, se = _attend_statistics(mask, queries, keys, value_rho, 4)
     predicted = np.array(attend_out(queries, keys, 1.0, 1.0, value_rho, mask))
     # plus float rounding where the statistic has no spread (rho = 1 without a sink: every output is the common value)
-    assert (np.abs(predicted - measured) < 4 * se + 1e-12).all(), (predicted, measured, se)
+    assert (np.abs(predicted - measured) < 4 * se + 1e-14).all(), (predicted, measured, se)
 
 
-@pytest.mark.parametrize("value_rho", [0.5, 1.0])
-def test_the_rows_mean_cosine_misreads_unequal_powers(value_rho):
-    """Negative control: the live rows' mean cosine (each pair over its own powers, the reading `attend_out` replaced)
-    of the same exact covariance is outside the measurement's 4 SE where the rows' powers differ, so the test above can
-    tell the readings apart."""
-    from tensor_engine.primitives.attend import attend_moments
-    mask, queries, keys = ATTEND_MASKS["blocks_sink"]
-    _, overlap, mass = attend_moments(queries, keys, 1.0, mask)
+@pytest.mark.parametrize("name, value_rho", [("causal", 0.0), ("window", 0.3), ("blocks_sink", 0.5),
+                                             ("blocks_sink", 1.0)])
+def test_the_rows_mean_cosine_misreads_unequal_powers(name, value_rho):
+    """Negative control: the live rows' mean cosine (`attend._mean_cosine`, each pair over its own powers, the reading
+    `attend_out` replaced) of the same exact covariance is outside the measurement's 4 SE where the rows' powers differ,
+    so the test above can tell the readings apart."""
+    from tensor_engine.primitives.attend import _mean_cosine, attend_moments
+    mask, queries, keys = ATTEND_MASKS[name]
+    overlap, mass = attend_moments(queries, keys, 1.0, mask)
     cov = (1 - value_rho) * overlap + value_rho * mass
-    power = np.diag(cov)
-    live = np.flatnonzero(power > 0)
-    assert np.ptp(power[live]) > 0
-    cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
-    cosine = (cos.sum() - np.trace(cos)) / (len(live) * (queries - 1))
+    assert np.ptp(np.diag(cov)[np.diag(cov) > 0]) > 0
     measured, se = _attend_statistics(mask, queries, keys, value_rho, 4)
+    cosine = _mean_cosine(cov, np.diag(cov), 1.0)
     assert abs(cosine - measured[1]) > 4 * se[1], (cosine, measured, se)
 
 
