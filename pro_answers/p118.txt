@@ -1,0 +1,2649 @@
+## What can be established
+
+There is a substantial exact reduction available: **push the Gaussian readout integration through Adam at the level of each parameter gradient**, rather than applying Adam to a gradient reconstructed from empirical particle moments. This gives:
+
+- an exact one-dimensional formula for gain;
+- an exact two-dimensional formula for curvature;
+- further determinant-integral reductions for Gaussian input coordinates;
+- exact integration of labels by equality partitions;
+- unbiased distinct-head estimators with an explicit variance formula.
+
+There is also a useful correction to one refusal rule: **an infinite fourth moment of a head kernel does not, by itself, prevent finite-variance estimation of its squared expectation.** A distinct-head curvature U-statistic only needs its second moment. This can rescue some dimension-eight normalization cases.
+
+However, the full requested guarantee—every listed group, a bounded \(\kappa_h\), \(R\approx32\), and a hard total budget of \(V\le64\)—is false under the stated assumptions. In particular:
+
+1. Independent uniform labels give exactly zero expected held-out gain.
+2. Exact Adam label integration generally involves equality partitions of all training rows, not just class multiplicities.
+3. Gaussian conditioning does not make unknown population covariances exact.
+4. The number \(105\) cannot be reconstructed from \(d_h,T,K,B\) alone.
+
+Below I give the constructions and proofs, identify the assumptions each needs, and state the resulting engine rules. The nonlinear-kernel viewpoint is consistent with Tensor Programs IVb; the explicit Gaussian eliminations below address evaluation of those kernels. [arxiv.org](https://arxiv.org/abs/2308.01814?utm_source=chatgpt.com)
+
+---
+
+# 1. Conventions and necessary distinctions
+
+Write
+
+\[
+\mathcal A_h=\mathbb E a_h,\qquad
+\mathcal B_h=\mathbb E b_h,\qquad
+\kappa_h=\frac{\mathcal B_h}{\mathcal A_h}.
+\]
+
+Let \(N\) be the number of training loss rows, \(N_H\) the number of held-out loss rows, and \(M\) the number of input positions needed by their joint tape. I use \(w_i\) for training loss weights and \(\omega_a\ge0\) for held-out weights.
+
+All exact Gaussian identities below initially concern the **frozen-residual model**
+
+\[
+r_i=\frac1K\mathbf1-e_{c_i},\qquad
+H_0=\frac1K I-\frac1{K^2}\mathbf1\mathbf1^\top.
+\]
+
+Passing from the executed finite-width step to this model needs justification, particularly for sign descent.
+
+### 1.1 Effective Adam damping must be specified
+
+**Proved.** Suppose a group’s raw gradient scale is \(s_{h,n}\to0\). Then
+
+\[
+\psi_{\epsilon_{A,h,n}}(s_{h,n}g)
+=
+\frac{g}{|g|+\epsilon_{A,h,n}/s_{h,n}}.
+\]
+
+Consequently the relevant damping parameter is
+
+\[
+e_h=\lim_{n\to\infty}\frac{\epsilon_{A,h,n}}{s_{h,n}}.
+\]
+
+If raw \(\epsilon_A>0\) stays fixed while \(s_{h,n}\to0\), the leading update is linear:
+
+\[
+\psi_{\epsilon_A}(s_{h,n}g)
+=
+\frac{s_{h,n}}{\epsilon_A}g+o(s_{h,n}).
+\]
+
+That is a rescaled SGD regime. A nonlinear damped-sign limit requires finite effective \(e_h\).
+
+The weight variances in the question do not, by themselves, specify these optimizer scalings. I therefore retain learning-rate factors explicitly instead of inventing their values.
+
+### 1.2 Fixed head dimension does not give exactly uniform attention
+
+**Proved.** With \(d_h\) fixed, increasing the number of heads does not remove the randomness within an individual head. Averaging over heads gives expectations of random attention statistics.
+
+Even a realized uniform softmax row need not have zero query/key derivatives. For example, take
+
+\[
+d_k=2,\quad q=(1,0),\quad
+k_1=(0,1),\quad k_2=(0,-1),\quad
+v_1=1,\quad v_2=-1.
+\]
+
+Both logits are zero, but
+
+\[
+\frac{\partial o}{\partial q}=(0,1/2)\ne0.
+\]
+
+Thus your statement that \(W_Q,W_K\) have \(A_0=B_0=0\) at uniform attention needs one of the following interpretations:
+
+- attention has been replaced by a fixed averaging operator;
+- another dimension or scaling limit makes those derivatives vanish;
+- the specific group has a separately proved cancellation.
+
+It is not a consequence of uniform softmax values alone.
+
+### 1.3 A small measured gain is not an exact zero
+
+**Proved distinction.** The reported GDN \(W_o\) estimate
+
+\[
+0.0105\pm0.045
+\]
+
+does not establish \(\mathcal A_{W_o}=0\). It establishes that this estimate does not separate the gain from zero. Statistical refusal is appropriate; a structural-zero declaration is not yet justified.
+
+---
+
+# 2. Exact Gaussian elimination through Adam
+
+This is the main general theorem.
+
+## 2.1 The full hidden derivative tape
+
+Fix width \(n\), one parameter group, and all hidden initialization variables, excluding the untied readout. Let \(p,q\) index scalar parameters in that group. Define
+
+\[
+D_{ap}
+=
+\frac{\partial N(x_a^L)}{\partial\theta_p}
+\in\mathbb R^n.
+\]
+
+Conditional on this tape, \(D_{ap}\) is deterministic. Set
+
+\[
+J_{a,c,p}=R_cD_{ap},
+\]
+
+and
+
+\[
+S_{ab}^{pq}
+=
+\frac1{n^2}\langle D_{ap},D_{bq}\rangle.
+\]
+
+Then
+
+\[
+\operatorname{Cov}_R(J_{a,c,p},J_{b,d,q})
+=
+\delta_{cd}S_{ab}^{pq}.
+\]
+
+Define the residual Gram matrix
+
+\[
+D^{\rm lab}_{ij}
+=
+r_i^\top r_j
+=
+\delta_{c_i,c_j}-\frac1K.
+\]
+
+The scalar training gradient is
+
+\[
+G_p=\sum_i w_i r_i^\top J_{i,p},
+\]
+
+and the logit tangent is
+
+\[
+T_a=-\sum_p\eta_p J_{a,p}\psi_\epsilon(G_p).
+\]
+
+Here \(\epsilon\) denotes the damping appropriate to the coordinates in this formula.
+
+### Theorem 1: gradient covariance — proved
+
+Conditional on the full hidden tape and labels,
+
+\[
+\boxed{
+\Gamma_{pq}
+=
+\operatorname{Cov}_R(G_p,G_q)
+=
+\sum_{i,j}
+w_iw_jD^{\rm lab}_{ij}S_{ij}^{pq}.
+}
+\tag{2.1}
+\]
+
+There is no class-sized array in this expression.
+
+**Proof.** Expand the two gradients and use the covariance of \(J\). The class sum is \(r_i^\top r_j\). ∎
+
+The important qualification is **full hidden derivative tape**. Conditioning only on a head’s forward \(q,k,v\) does not automatically make its remaining backward coefficients deterministic or Gaussian.
+
+---
+
+## 2.2 Gain: one-dimensional integration
+
+Define
+
+\[
+L_\epsilon(v)
+=
+\mathbb E\left[
+\frac{\epsilon}{(\epsilon+\sqrt v\,|Z|)^2}
+\right],
+\qquad Z\sim N(0,1),
+\]
+
+with \(L_\epsilon(0)=1/\epsilon\). Equivalently, for \(v>0\),
+
+\[
+L_\epsilon(v)
+=
+\frac{K(\epsilon/\sqrt v)}{\sqrt v}.
+\]
+
+### Theorem 2: exact Adam gain and mean tangent — proved
+
+\[
+\boxed{
+\mathbb E_R T_a
+=
+-\sum_iw_i r_i\,\tau_{ai},
+}
+\tag{2.2}
+\]
+
+where
+
+\[
+\boxed{
+\tau_{ai}
+=
+\sum_p\eta_p
+S_{ai}^{pp}L_\epsilon(\Gamma_{pp}).
+}
+\tag{2.3}
+\]
+
+Therefore
+
+\[
+\boxed{
+\mathbb E_R a_h
+=
+\sum_{a,i}\omega_aw_i
+D^{\rm lab}_{ai}\tau_{ai}.
+}
+\tag{2.4}
+\]
+
+For SGD, replace \(L_\epsilon\) by \(1\).
+
+For sign descent, when \(v>0\),
+
+\[
+L_0(v)=\sqrt{\frac2\pi}\frac1{\sqrt v}.
+\]
+
+A coordinate with identically zero frozen-residual gradient contributes zero under the convention \(\operatorname{sign}(0)=0\).
+
+**Proof.** If \(X,Y\) are jointly centered Gaussian, Gaussian regression gives
+
+\[
+\mathbb E[X\psi_\epsilon(Y)]
+=
+\frac{\operatorname{Cov}(X,Y)}{\operatorname{Var}Y}
+\mathbb E[Y\psi_\epsilon(Y)].
+\]
+
+Gaussian integration by parts gives the equivalent expression
+
+\[
+\mathbb E[X\psi_\epsilon(Y)]
+=
+\operatorname{Cov}(X,Y)
+\mathbb E[\psi_\epsilon'(Y)].
+\]
+
+Since
+
+\[
+\psi_\epsilon'(y)=\frac{\epsilon}{(|y|+\epsilon)^2},
+\]
+
+the multiplier is \(L_\epsilon(\operatorname{Var}Y)\). Also,
+
+\[
+\operatorname{Cov}(J_{a,c,p},G_p)
+=
+\sum_iw_i(r_i)_cS_{ai}^{pp}.
+\]
+
+Summing parameters proves the result. ∎
+
+### Explicit bounds — proved
+
+For \(v>0\),
+
+\[
+\boxed{
+\frac1{\epsilon+2\sqrt{2v/\pi}}
+\le L_\epsilon(v)
+\le
+\min\left\{
+\frac1\epsilon,\sqrt{\frac2{\pi v}}
+\right\}.
+}
+\tag{2.5}
+\]
+
+For the lower bound, use
+
+\[
+K(e)=\mathbb E\frac{Z^2}{|Z|+e}
+\ge
+\frac{(\mathbb EZ^2)^2}
+{\mathbb E[Z^2(|Z|+e)]}
+=
+\frac1{e+2\sqrt{2/\pi}}.
+\]
+
+The upper bounds follow by dropping either positive term in the denominator.
+
+This identity avoids applying \(\psi\) to an empirical head mean **when the covariance in (2.1) is known exactly**. It does not make an empirical estimate of that covariance unbiased inside \(L_\epsilon\).
+
+---
+
+## 2.3 Curvature: two-dimensional integration
+
+Gain only requires a first Gaussian moment. Curvature requires a pair calculation.
+
+For a parameter pair \(p,q\), put \(p_1=p,p_2=q\), and let
+
+\[
+U=(G_p,G_q)^\top,\qquad
+C=(\Gamma_{p_up_v})_{u,v=1}^2.
+\]
+
+Let \(C^+\) be the Moore–Penrose inverse. Define the \(2\times2\) matrix
+
+\[
+E^{pq}_{a,uv}
+=
+\frac1K
+\sum_{i,j}
+w_iw_jD^{\rm lab}_{ij}
+S_{ai}^{p\,p_u}S_{aj}^{q\,p_v}.
+\tag{2.6}
+\]
+
+Define two Gaussian integrals:
+
+\[
+M_0(C)
+=
+\mathbb E[\psi_\epsilon(U_1)\psi_\epsilon(U_2)],
+\]
+
+\[
+M_2(C)
+=
+\mathbb E[UU^\top\psi_\epsilon(U_1)\psi_\epsilon(U_2)].
+\]
+
+### Theorem 3: exact Adam curvature — proved
+
+The contribution of \(p,q\) to row \(a\) is
+
+\[
+\boxed{
+\begin{aligned}
+\mathcal C_a^{pq}
+={}&
+\left[
+\left(1-\frac1K\right)S_{aa}^{pq}
+-\operatorname{tr}(C^+E_a^{pq})
+\right]M_0(C)\\
+&+
+\operatorname{tr}\!\left(
+C^+E_a^{pq}C^+M_2(C)
+\right).
+\end{aligned}
+}
+\tag{2.7}
+\]
+
+Consequently,
+
+\[
+\boxed{
+\mathbb E_R b_h
+=
+\sum_a\omega_a
+\sum_{p,q}\eta_p\eta_q\mathcal C_a^{pq}.
+}
+\tag{2.8}
+\]
+
+This remains valid for singular \(C\); integrate over its support, of dimension at most two.
+
+**Proof.** Regress the two class-vector Jacobians on \(U\):
+
+\[
+J_{a,p}=T_pC^+U+\xi_p,\qquad
+J_{a,q}=T_qC^+U+\xi_q.
+\]
+
+The residuals are independent of \(U\). Their cross-covariance is
+
+\[
+S_{aa}^{pq}I_K-T_pC^+T_q^\top.
+\]
+
+Moreover,
+
+\[
+T_p^\top H_0T_q=E_a^{pq},
+\]
+
+because \(r_i^\top H_0r_j=D^{\rm lab}_{ij}/K\). Thus
+
+\[
+\begin{aligned}
+\mathbb E[J_{a,p}^\top H_0J_{a,q}\mid U]
+={}&
+\left(1-\frac1K\right)S_{aa}^{pq}
+-\operatorname{tr}(C^+E_a^{pq})\\
+&+U^\top C^+E_a^{pq}C^+U.
+\end{aligned}
+\]
+
+Multiply by the two update factors and integrate. ∎
+
+This is a complete class-free formula for every group whose hidden Jacobian tape is available. Its direct parameter-pair implementation is expensive; its value is that it specifies exactly what a reduced head-law implementation must reproduce.
+
+### SGD specialization — proved
+
+For \(\psi(y)=y\),
+
+\[
+M_0=C_{12},
+\]
+
+\[
+M_2
+=
+C_{12}C+
+C_{\cdot1}C_{\cdot2}^\top+
+C_{\cdot2}C_{\cdot1}^\top.
+\]
+
+Equation (2.7) simplifies to
+
+\[
+\boxed{
+\mathcal C_a^{pq}
+=
+\left(1-\frac1K\right)S_{aa}^{pq}C_{12}
++E^{pq}_{a,12}+E^{pq}_{a,21}.
+}
+\tag{2.9}
+\]
+
+This follows directly from Gaussian Wick contraction.
+
+### Sign specialization — proved closed form
+
+When \(C_{11},C_{22}>0\), let
+
+\[
+\rho=\frac{C_{12}}{\sqrt{C_{11}C_{22}}},
+\quad s=\sqrt{1-\rho^2},
+\quad \theta=\arcsin\rho.
+\]
+
+Then
+
+\[
+M_0=\frac2\pi\theta,
+\]
+
+\[
+(M_2)_{11}
+=
+C_{11}\frac2\pi(\theta+\rho s),
+\qquad
+(M_2)_{22}
+=
+C_{22}\frac2\pi(\theta+\rho s),
+\]
+
+\[
+(M_2)_{12}
+=
+\sqrt{C_{11}C_{22}}\frac2\pi(s+\rho\theta).
+\tag{2.10}
+\]
+
+The formulas extend continuously to \(\rho=\pm1\).
+
+For completeness, the sign correlation follows by the angular measure of two Gaussian half-planes. For the diagonal second moment, conditioning on one standard Gaussian and differentiating in \(\rho\) gives derivative \(4\sqrt{1-\rho^2}/\pi\), with value zero at \(\rho=0\). For the off-diagonal moment, differentiate \(\mathbb E|Z_1Z_2|\) in \(\rho\) by Gaussian integration by parts, obtaining \(2\arcsin\rho/\pi\), and use its value \(2/\pi\) at zero.
+
+---
+
+## 2.4 Certified evaluation of the two-dimensional integrals
+
+**Proved construction.** Write \(U=C^{1/2}Z\), \(Z\sim N(0,I_2)\), and integrate over \([-L,L]^2\) using interval arithmetic.
+
+For \(M_0\), the omitted tail is bounded by
+
+\[
+\boxed{4\overline\Phi(L).}
+\tag{2.11}
+\]
+
+For every entry of \(M_2\), it is bounded by
+
+\[
+\boxed{
+\|C\|_{\rm op}
+\left[4L\phi(L)+8\overline\Phi(L)\right].
+}
+\tag{2.12}
+\]
+
+Indeed \(|\psi|\le1\), and
+
+\[
+|U_iU_j|\le \|C\|_{\rm op}\|Z\|^2.
+\]
+
+Apply the union bound to the two Gaussian-coordinate tails and use
+
+\[
+\mathbb E[Z^2\mathbf1_{\{|Z|>L\}}]
+=
+2L\phi(L)+2\overline\Phi(L).
+\]
+
+The remaining compact integral admits interval subdivision. Rank-one covariances require only one-dimensional quadrature.
+
+---
+
+# 3. When curvature is a square of a head expectation
+
+The one-dimensional gain identity alone does not justify squaring a conditional mean tangent.
+
+### Theorem 4: the missing covariance term — proved
+
+\[
+\boxed{
+\mathbb E_R[T_a^\top H_0T_a]
+=
+(\mathbb E_RT_a)^\top H_0(\mathbb E_RT_a)
++
+\operatorname{tr}\!\left(
+H_0\operatorname{Cov}_R(T_a)
+\right).
+}
+\tag{3.1}
+\]
+
+The second term is nonnegative.
+
+Therefore the simpler formula
+
+\[
+\mathcal B_h
+=
+\frac1K\sum_a\omega_a
+\sum_{i,j}
+w_iw_jD^{\rm lab}_{ij}
+\tau_{ai}\tau_{aj}
+\tag{3.2}
+\]
+
+requires tangent self-averaging, in addition to convergence of the mean kernels.
+
+A sufficient condition is a representation
+
+\[
+T_{a,H}
+=
+\frac1H\sum_{\ell=1}^H Z_a(\Xi_\ell;\mu)
++o_{L^2}(1),
+\tag{3.3}
+\]
+
+where the \(\Xi_\ell\) are independent heads, \(\mu\) is the exact population tape, and \(\mathbb E\|Z_a\|^2<\infty\). The variance of the average is \(H^{-1}\operatorname{Cov}(Z_a)\), which proves the required concentration.
+
+This distinction determines whether independent-head products estimate the desired curvature. Any common data, label pattern, or other latent variable must be held fixed before taking independent head copies.
+
+---
+
+## 3.1 Executed residuals versus frozen residuals
+
+**Conditional theorem — proved.** Suppose the correctly rescaled gradient replacement error satisfies
+
+\[
+G_{p,n}-G^0_{p,n}\to0
+\]
+
+in the moment norm needed for the tangent contraction, and effective damping is bounded below by \(\epsilon_*>0\). Then
+
+\[
+|\psi_\epsilon(G_{p,n})-\psi_\epsilon(G^0_{p,n})|
+\le
+\frac{|G_{p,n}-G^0_{p,n}|}{\epsilon_*}.
+\]
+
+Together with uniform integrability of the derivative contractions, this justifies using the frozen-residual formulas.
+
+For sign descent, this argument fails. If the leading gradient vanishes on an event of positive probability, a subleading realized-residual term can determine a nonzero sign. Such groups need either a margin condition or the separate atom analysis already present in your engine.
+
+---
+
+# 4. A further exact reduction: integrate Gaussian input coordinates
+
+This can remove a substantial part of the remaining integral for projection groups.
+
+Suppose, after conditioning on a head and its appropriate backward tape,
+
+\[
+X\sim N(0,Q),
+\]
+
+and the conditional covariance and gradient variance are quadratic forms
+
+\[
+C(X)=X^\top BX,\qquad
+V(X)=X^\top AX,\quad A\succeq0.
+\]
+
+Then the gain contribution is
+
+\[
+\mathbb E_X[C(X)L_\epsilon(V(X))].
+\]
+
+The required structural condition is that \(Q,A,B\) are fixed under the conditioning. It is not valid if the conditioned head coefficients still depend nonlinearly on this same \(X\).
+
+## 4.1 Positive Laplace representation
+
+### Theorem 5 — proved
+
+For \(\epsilon>0\),
+
+\[
+L_\epsilon(v)
+=
+\int_0^\infty w_\epsilon(t)e^{-tv}\,dt,
+\]
+
+where
+
+\[
+\boxed{
+w_\epsilon(t)
+=
+\frac{\sqrt2}{\pi\sqrt t}
+\int_0^\infty
+e^{-u}\frac{u^2}{u^2+2\epsilon^2t}\,du.
+}
+\tag{4.1}
+\]
+
+For sign,
+
+\[
+w_0(t)=\frac{\sqrt2}{\pi\sqrt t}.
+\]
+
+Furthermore,
+
+\[
+\int_0^\infty w_\epsilon(t)\,dt=\frac1\epsilon,
+\]
+
+and
+
+\[
+\boxed{
+w_\epsilon(t)
+\le
+\frac{\sqrt2}{\pi}
+\min\{t^{-1/2},\epsilon^{-2}t^{-3/2}\}.
+}
+\tag{4.2}
+\]
+
+**Proof.** Start from
+
+\[
+\frac{\epsilon}{(\epsilon+|y|)^2}
+=
+\epsilon\int_0^\infty s e^{-\epsilon s}e^{-s|y|}\,ds.
+\]
+
+The Fourier transform of \(e^{-s|y|}\) is \(2s/(s^2+\omega^2)\). Gaussian averaging contributes \(e^{-v\omega^2/2}\). Substitute \(t=\omega^2/2\), then \(u=\epsilon s\). The bounds follow by bounding the fraction in (4.1) by \(1\) and by \(u^2/(2\epsilon^2t)\). ∎
+
+## 4.2 Determinant integral
+
+Put
+
+\[
+M=Q^{1/2}AQ^{1/2},\qquad
+N=Q^{1/2}\operatorname{sym}(B)Q^{1/2},
+\]
+
+\[
+P_t=(I+2tM)^{-1},\qquad
+D_t=\det(I+2tM)^{-1/2}.
+\]
+
+### Theorem 6 — proved
+
+\[
+\boxed{
+\mathbb E[(X^\top BX)L_\epsilon(X^\top AX)]
+=
+\int_0^\infty
+w_\epsilon(t)D_t\operatorname{tr}(NP_t)\,dt.
+}
+\tag{4.3}
+\]
+
+This is absolutely convergent for every \(\epsilon>0\), including singular \(Q,A\).
+
+**Proof.** With \(X=Q^{1/2}Z\), completing the square gives
+
+\[
+\mathbb E[e^{-tZ^\top MZ}]=D_t,
+\]
+
+\[
+\mathbb E[ZZ^\top e^{-tZ^\top MZ}]=D_tP_t.
+\]
+
+Insert the Laplace representation. Absolute integrability follows from
+
+\[
+L_\epsilon(V)\le1/\epsilon,
+\qquad
+\mathbb E|Z^\top NZ|\le\|N\|_*.
+\]
+∎
+
+After diagonalizing \(M\), each quadrature node costs \(O(r)\), where \(r\) is the retained Gaussian dimension; the initial decomposition costs \(O(r^3)\). The sign case is a one-dimensional integral. Damped Adam uses a one-dimensional integral with \(w_\epsilon\) treated as a certified scalar function, or the positive two-dimensional representation above.
+
+### Explicit quadrature error — proved
+
+Restricting \(t\) to \([\delta,T]\) incurs error at most
+
+\[
+\boxed{
+\frac{2\sqrt2}{\pi}\|N\|_*
+\left(
+\sqrt\delta+\frac1{\epsilon^2\sqrt T}
+\right).
+}
+\tag{4.4}
+\]
+
+Truncating the auxiliary \(u\)-integral at \(U\) adds at most
+
+\[
+\boxed{
+\frac{\|N\|_*}{\epsilon}(U+1)e^{-U}.
+}
+\tag{4.5}
+\]
+
+Both follow by integrating the positive bounds above. The substitution \(t=z^2\) removes the square-root endpoint singularity.
+
+### Sign integrability
+
+For sign, a sufficient condition is
+
+\[
+\mathbb E\frac{|X^\top BX|}{\sqrt{X^\top AX}}<\infty.
+\]
+
+A particularly useful condition in the actual covariance setting is
+
+\[
+C(X)^2\le V(X)W(X),
+\qquad W(X)=X^\top EX,\quad E\succeq0.
+\]
+
+Then
+
+\[
+|C(X)L_0(V(X))|
+\le
+\sqrt{\frac2\pi}\sqrt{W(X)},
+\]
+
+and therefore
+
+\[
+\mathbb E|C(X)L_0(V(X))|
+\le
+\sqrt{\frac2\pi}\sqrt{\operatorname{tr}(QE)}.
+\tag{4.6}
+\]
+
+This can justify a sign integral even when \(A\) has rank one.
+
+## 4.3 Product extension
+
+**Proved.** Polynomial numerators times several \(L_\epsilon\) factors are also integrable by introducing one Laplace variable per factor and applying Wick’s theorem under the tilted Gaussian.
+
+For example, with
+
+\[
+P_{t,s}=(I+2tM_A+2sM_C)^{-1},
+\]
+
+\[
+\begin{aligned}
+&\mathbb E[
+(X^\top BX)(X^\top DX)
+L_\epsilon(X^\top AX)L_\delta(X^\top CX)]\\
+&=
+\int_0^\infty\!\!\int_0^\infty
+w_\epsilon(t)w_\delta(s)\det(P_{t,s})^{1/2}\\
+&\quad\cdot
+\left[
+\operatorname{tr}(N_BP_{t,s})
+\operatorname{tr}(N_DP_{t,s})
++
+2\operatorname{tr}(N_BP_{t,s}N_DP_{t,s})
+\right]dt\,ds.
+\end{aligned}
+\tag{4.7}
+\]
+
+The proof is the ordinary fourth Gaussian moment under covariance \(P_{t,s}\).
+
+For projection-weight coordinates, the needed independent Gaussian \(X\) often comes from an input-coordinate limit. That independence must be established by the Tensor Program or a leave-one-coordinate-out argument. It does not automatically extend to convolution parameters or finite-dimensional within-head parameters.
+
+---
+
+# 5. Attention: explicit group integrands and valid reductions
+
+Let
+
+\[
+p_{tu}=\operatorname{softmax}_{u\le t}
+\left(\frac{q_t^\top k_u}{d_k}\right),
+\qquad
+o_t=\sum_{u\le t}p_{tu}v_u.
+\]
+
+## 5.1 Local Jacobians
+
+**Proved.**
+
+\[
+\boxed{
+J_t^q
+=
+\frac{\partial o_t}{\partial q_t}
+=
+\frac1{d_k}
+\sum_{u\le t}
+p_{tu}(v_u-o_t)k_u^\top,
+}
+\tag{5.1}
+\]
+
+\[
+\boxed{
+J_{tu}^k
+=
+\frac{p_{tu}}{d_k}(v_u-o_t)q_t^\top,
+\qquad
+J_{tu}^v=p_{tu}I_{d_v}.
+}
+\tag{5.2}
+\]
+
+For \(y=W_oo\),
+
+\[
+\delta y=\delta W_o\,o+W_o\,\delta o.
+\tag{5.3}
+\]
+
+These follow by differentiating softmax:
+
+\[
+\frac{\partial p_u}{\partial s_j}
+=
+p_u(\delta_{uj}-p_j).
+\]
+
+These Jacobians, propagated through the remaining network to \(D_{ap}\), give the exact \(S\)-tape required by Section 2 for every attention group.
+
+## 5.2 Local SGD contractions
+
+Let \(C_{uv}\) be the normalized input covariance. Before inserting later-network backward transport and parameter scales, the local vector-output contractions are
+
+\[
+\Theta^q_{ts}
+=
+C_{ts}\,
+\mathbb E\operatorname{tr}(J_t^qJ_s^{q\top}),
+\]
+
+\[
+\Theta^k_{ts}
+=
+\sum_{u\le t,v\le s}C_{uv}
+\mathbb E\operatorname{tr}(J_{tu}^kJ_{sv}^{k\top}),
+\]
+
+\[
+\boxed{
+\Theta^v_{ts}
+=
+d_v\sum_{u,v}C_{uv}\mathbb E[p_{tu}p_{sv}],
+}
+\tag{5.4}
+\]
+
+\[
+\boxed{
+\Theta^o_{ts}=\mathbb E[o_t^\top o_s].
+}
+\tag{5.5}
+\]
+
+If the value projection is independent Gaussian with
+
+\[
+\mathbb E[v_uv_v^\top]=\sigma_v^2C_{uv}I_{d_v},
+\]
+
+then value integration is exact:
+
+\[
+\Theta^o_{ts}
+=
+d_v\sigma_v^2\sum_{u,v}C_{uv}\mathbb E[p_{tu}p_{sv}].
+\tag{5.6}
+\]
+
+Writing \(\bar k_t=\sum_up_{tu}k_u\),
+
+\[
+\boxed{
+\Theta^q_{ts}
+=
+\frac{d_v\sigma_v^2C_{ts}}{d_k^2}
+\mathbb E
+\sum_{u,v}
+p_{tu}p_{sv}C_{uv}
+(k_u-\bar k_t)^\top(k_v-\bar k_s).
+}
+\tag{5.7}
+\]
+
+For the key group, define
+
+\[
+\widetilde C_{uv}^{t,s}
+=
+C_{uv}
+-\sum_bp_{sb}C_{ub}
+-\sum_ap_{ta}C_{av}
++\sum_{a,b}p_{ta}p_{sb}C_{ab}.
+\]
+
+Then
+
+\[
+\boxed{
+\Theta^k_{ts}
+=
+\frac{d_v\sigma_v^2}{d_k^2}
+\mathbb E\left[
+(q_t^\top q_s)
+\sum_{u,v}
+C_{uv}p_{tu}p_{sv}\widetilde C_{uv}^{t,s}
+\right].
+}
+\tag{5.8}
+\]
+
+**Proof.** Substitute the Jacobians and integrate the two value factors using their covariance. ∎
+
+These are local contractions. In a deep network, replace the Euclidean output contraction by the correct joint backward covariance tensor. A scalar forward-times-backward factorization must not be assumed without proof.
+
+For Adam, use the same derivative tape in (2.1)–(2.8). In particular, the denominator for \(W_q/W_k\) generally retains nonlinear dependence on values, so the SGD value integration does not automatically carry over.
+
+---
+
+## 5.3 Exact dimension reductions
+
+Let
+
+\[
+C=LL^\top,\qquad r=\operatorname{rank}C.
+\]
+
+The Gaussian projection fields can be generated as
+
+\[
+Q=\sigma_qLZ_q,\qquad K=\sigma_kLZ_k,
+\]
+
+with \(Z_q,Z_k\in\mathbb R^{r\times d_k}\). Thus the raw query/key dimension is
+
+\[
+\boxed{2rd_k.}
+\tag{5.9}
+\]
+
+For an invariant integrand, stack \(Z_q,Z_k\) into a \(2r\times d_k\) matrix. Put \(\rho=\min(2r,d_k)\). Quotienting by simultaneous orthogonal rotation leaves a Gram manifold of dimension
+
+\[
+\boxed{
+2r\rho-\frac{\rho(\rho-1)}2.
+}
+\tag{5.10}
+\]
+
+When \(2r\ge d_k\), this is
+
+\[
+2rd_k-\frac{d_k(d_k-1)}2.
+\]
+
+At \(d_k=8\), this rotation removes **28 continuous dimensions**. It does not turn a several-hundred-dimensional integral into a small-dimensional one.
+
+For forward covariance and local \(W_v/W_o\) SGD contractions, only \(Z_qZ_k^\top/d_k\) is needed. Its characteristic function is
+
+\[
+\boxed{
+\mathbb E e^{i\operatorname{tr}(U^\top Z_qZ_k^\top/d_k)}
+=
+\det\!\left(I_r+\frac{UU^\top}{d_k^2}\right)^{-d_k/2}.
+}
+\tag{5.11}
+\]
+
+This follows by conditioning on \(Z_q\), integrating \(Z_k\), then evaluating a Gaussian quadratic-form integral.
+
+Its support dimension is
+
+\[
+\begin{cases}
+r^2,&d_k\ge r,\\
+2rd_k-d_k^2,&d_k<r.
+\end{cases}
+\]
+
+This is an exact pushforward-law reduction. Its non-elementary density may be less convenient numerically than the original Gaussian representation.
+
+For Adam \(W_q/W_k\), values and additional backward-tape sources may remain. Therefore \(2Md_k\), the forward-covariance dimension after integrating values, is not a general Adam dimension bound.
+
+---
+
+## 5.4 Rotation averaging under Adam
+
+Coordinatewise Adam is not orthogonally equivariant, but attention admits an exact orbit average.
+
+### Theorem 7 — proved
+
+For \(O\) Haar-uniform on \(O(d)\), fixed \(x,y\in\mathbb R^d\), \(r=\|y\|\),
+
+\[
+\boxed{
+\mathbb E_O (Ox)^\top\psi_\epsilon(Oy)
+=
+c_{d,\epsilon}(r)x^\top y,
+}
+\tag{5.12}
+\]
+
+where
+
+\[
+c_{d,\epsilon}(r)
+=
+d\,\mathbb E
+\frac{U_1^2}{r|U_1|+\epsilon},
+\qquad U\sim\operatorname{Unif}(S^{d-1}).
+\]
+
+For \(d\ge2\),
+
+\[
+U_1^2\sim\operatorname{Beta}\!\left(\frac12,\frac{d-1}2\right),
+\]
+
+so this is a one-dimensional integral. For sign,
+
+\[
+\boxed{
+c_{d,0}(r)
+=
+\frac{d\,\Gamma(d/2)}
+{\sqrt\pi\,\Gamma((d+1)/2)}
+\frac1r.
+}
+\tag{5.13}
+\]
+
+**Proof.** Decompose \(x\) into components parallel and perpendicular to \(y\). Conditional on \(Oy\), the perpendicular component has mean zero. Sum the parallel contribution over exchangeable coordinates. ∎
+
+This applies to attention:
+
+- rotate queries and keys together for \(W_q/W_k\);
+- rotate values and compensate in \(W_o\) for \(W_v\);
+- apply the corresponding rotation to each \(W_o\) row’s head block.
+
+For a self-averaging tangent, orbit-average the head contribution before forming independent-head products. Same-head finite-width second moments require a two-contraction orbit calculation; squaring (5.12) does not supply it.
+
+Causal positions are not exchangeable. Only permutations preserving masks and the input covariance preserve the law.
+
+---
+
+## 5.5 Two-key softmax: an exact one-dimensional formula
+
+This gives a useful nontrivial closed form.
+
+Suppose
+
+\[
+D=\frac1d q^\top(k_1-k_2),
+\]
+
+where the two Gaussian vectors are independent and isotropic across head coordinates. Define
+
+\[
+a=
+\frac{\operatorname{Var}(q_j)
+\operatorname{Var}(k_{1j}-k_{2j})}{d^2}.
+\]
+
+### Theorem 8 — proved
+
+For \(p_1=\sigma(D)\), \(p_2=1-p_1\),
+
+\[
+\mathbb Ep_1=\frac12,
+\]
+
+and
+
+\[
+\boxed{
+\mathbb E[p_1p_2]
+=
+\int_0^\infty
+\frac{\omega}{\sinh(\pi\omega)}
+(1+a\omega^2)^{-d/2}\,d\omega.
+}
+\tag{5.14}
+\]
+
+Thus
+
+\[
+\mathbb Ep_1^2=\frac12-\mathbb E[p_1p_2].
+\]
+
+**Proof.** Independence across coordinates gives
+
+\[
+\phi_D(\omega)=(1+a\omega^2)^{-d/2}.
+\]
+
+The Fourier transform of \(\sigma'\) is
+
+\[
+\widehat{\sigma'}(\omega)=\frac{\pi\omega}{\sinh(\pi\omega)}.
+\]
+
+For example, this follows after \(t=e^x\) from
+
+\[
+\int_0^\infty\frac{t^{i\omega}}{(1+t)^2}\,dt
+=
+\Gamma(1+i\omega)\Gamma(1-i\omega).
+\]
+
+Fourier inversion gives (5.14). Symmetry gives the first moment. ∎
+
+For \(L>0\), the tail of (5.14) is at most
+
+\[
+\boxed{
+\frac{2e^{-\pi L}}{1-e^{-2\pi L}}
+\left(\frac L\pi+\frac1{\pi^2}\right).
+}
+\tag{5.15}
+\]
+
+For \(a>0\), \(\mathbb Ep_1^2>1/4\): uniform mean attention does not imply uniform attention covariance.
+
+---
+
+## 5.6 Small-logit expansions with an explicit remainder
+
+Let \(m\) be the number of keys,
+
+\[
+x=\left(I-\frac{\mathbf1\mathbf1^\top}{m}\right)s,
+\qquad
+\Gamma=\mathbb E[xx^\top],
+\]
+
+and suppose the score law is centrally symmetric.
+
+**Proved.**
+
+\[
+\boxed{
+\mathbb Ep_i
+=
+\frac1m+
+\frac{\Gamma_{ii}-\operatorname{tr}\Gamma/m}{2m}
++R_i,
+\quad
+|R_i|\le\frac{11}{4}\mathbb E\|x\|_\infty^4.
+}
+\tag{5.16}
+\]
+
+Also,
+
+\[
+\boxed{
+\mathbb E[p_ip_j]
+=
+\frac1{m^2}
++
+\frac{
+\Gamma_{ij}+(\Gamma_{ii}+\Gamma_{jj})/2
+-\operatorname{tr}\Gamma/m
+}{m^2}
++R_{ij},
+}
+\tag{5.17}
+\]
+
+with
+
+\[
+|R_{ij}|
+\le
+\frac{269}{12}\mathbb E\|x\|_\infty^4.
+\]
+
+**Proof.** Taylor-expand along \(t\mapsto tx\). Odd expected terms vanish by symmetry. For \(S=\|x\|_\infty\), the fourth directional derivative of \(p_i\) is at most \(66S^4\). This follows from
+
+\[
+p_i^{(4)}
+=
+p_i[a^4-6a^2\kappa_2-4a\kappa_3+3\kappa_2^2-\kappa_4],
+\]
+
+using \(|a|\le2S\), \(\kappa_2\le S^2\), \(|\kappa_3|\le2S^3\), and \(|\kappa_4|\le7S^4\). Divide by \(4!\). For \(p_ip_j\), the analogous bound is \(538S^4\). ∎
+
+For Gaussian query/key projections at fixed \(d\),
+
+\[
+\mathbb E[x_ix_jx_kx_l]
+=
+\left(1+\frac2d\right)
+(\Gamma_{ij}\Gamma_{kl}+
+\Gamma_{ik}\Gamma_{jl}+
+\Gamma_{il}\Gamma_{jk}),
+\]
+
+so
+
+\[
+\mathbb E\|x\|_\infty^4
+\le
+3\left(1+\frac2d\right)\sum_i\Gamma_{ii}^2.
+\]
+
+These are controlled approximations, not finite exact polynomial evaluations of general softmax integrals.
+
+---
+
+# 6. Delta rule: explicit construction for every group
+
+The following equations give a complete local derivative tape. Combining them with Section 2 produces the SGD and Adam head-law integrands.
+
+Write
+
+\[
+A_t=I-\beta_tk_tk_t^\top,
+\qquad
+e_t=v_t-\alpha_tS_{t-1}k_t.
+\]
+
+## 6.1 Tangent scan
+
+**Proved by differentiation.**
+
+\[
+\boxed{
+\begin{aligned}
+\delta S_t={}&
+\alpha_t\delta S_{t-1}A_t
++\delta\alpha_tS_{t-1}A_t
++\delta\beta_t e_tk_t^\top\\
+&+\beta_t\delta v_tk_t^\top
++\beta_te_t\delta k_t^\top
+-\alpha_t\beta_tS_{t-1}\delta k_tk_t^\top,
+\\
+\delta o_t={}&
+\delta S_tq_t+S_t\delta q_t.
+\end{aligned}
+}
+\tag{6.1}
+\]
+
+## 6.2 Reverse scan
+
+Let \(\bar o_t\) be a head-output cotangent, including the downstream network, and let \(G_t\) be the accumulated state cotangent.
+
+**Proved.**
+
+\[
+G_t
+=
+\bar o_tq_t^\top+
+\alpha_{t+1}G_{t+1}A_{t+1}^\top,
+\]
+
+with the terminal future term omitted. Then
+
+\[
+\boxed{
+g_{q_t}=S_t^\top\bar o_t,\qquad
+g_{v_t}=\beta_tG_tk_t,
+}
+\]
+
+\[
+\boxed{
+g_{\beta_t}=e_t^\top G_tk_t,\qquad
+g_{\alpha_t}=\langle G_t,S_{t-1}A_t\rangle_F,
+}
+\]
+
+\[
+\boxed{
+g_{k_t}
+=
+\beta_tG_t^\top e_t
+-\alpha_t\beta_tS_{t-1}^\top G_tk_t.
+}
+\tag{6.2}
+\]
+
+These follow by taking the Frobenius inner product of \(G_t\) with (6.1) and collecting each perturbation.
+
+### KDA
+
+The decay axis needs to be specified. A formulation covering either axis is
+
+\[
+\widetilde S_t=\mathcal D_{\alpha_t}(S_{t-1}),
+\qquad
+S_t=\widetilde S_tA_t+\beta_tv_tk_t^\top.
+\]
+
+Then replace \(e_t\) by \(v_t-\widetilde S_tk_t\), and
+
+\[
+g_{k_t}
+=
+\beta_tG_t^\top e_t
+-\beta_t\widetilde S_t^\top G_tk_t.
+\]
+
+The state cotangent is propagated by
+
+\[
+\bar S_{t-1}
+=
+\mathcal D_{\alpha_t}^*(G_tA_t^\top),
+\]
+
+and the gate cotangent by
+
+\[
+g_{\alpha_t}
+=
+[D_\alpha\mathcal D_\alpha(S_{t-1})]^*
+(G_tA_t^\top).
+\tag{6.3}
+\]
+
+For left diagonal decay, this gives
+
+\[
+g_{\alpha_t}
+=
+\operatorname{diag}\!\left[
+G_t(S_{t-1}A_t)^\top
+\right].
+\]
+
+For right diagonal decay, it gives
+
+\[
+g_{\alpha_t}
+=
+\operatorname{diag}\!\left[
+S_{t-1}^\top G_tA_t^\top
+\right].
+\]
+
+These are different models; their distinction affects both kernels and source counts.
+
+---
+
+## 6.3 Normalization, gates, convolution, and projections
+
+For per-head RMS normalization,
+
+\[
+s=\sqrt{\|o\|^2/d_v+\epsilon_N},
+\]
+
+\[
+\boxed{
+DN_{\epsilon_N}(o)
+=
+I/s-oo^\top/(d_vs^3).
+}
+\tag{6.4}
+\]
+
+If
+
+\[
+z=\gamma(g)\odot N_{\epsilon_N}(o),
+\]
+
+then
+
+\[
+\bar o
+=
+DN_{\epsilon_N}(o)^\top
+(\gamma(g)\odot\bar z),
+\]
+
+\[
+\bar g
+=
+\gamma'(g)\odot N_{\epsilon_N}(o)\odot\bar z.
+\tag{6.5}
+\]
+
+For \(y=W_oz\),
+
+\[
+g_{W_o}=\bar yz^\top,\qquad
+\bar z=W_o^\top\bar y.
+\tag{6.6}
+\]
+
+For clamped L2 normalization,
+
+\[
+\nu_\delta(a)=a/\max(\|a\|,\delta),
+\]
+
+\[
+D\nu_\delta(a)=
+\begin{cases}
+I/\delta,&\|a\|<\delta,\\[2mm]
+(I-uu^\top)/\|a\|,&\|a\|>\delta,\quad u=a/\|a\|.
+\end{cases}
+\tag{6.7}
+\]
+
+In particular, \(\|D\nu_\delta\|_{\rm op}\le1/\delta\).
+
+For a depthwise convolution
+
+\[
+z_t=\sum_{j=0}^{w-1}c_j\odot a_{t-j},
+\qquad u_t=\operatorname{silu}(z_t),
+\]
+
+\[
+\bar z_t=\operatorname{silu}'(z_t)\odot\bar u_t,
+\]
+
+\[
+g_{c_j}=\sum_t\bar z_t\odot a_{t-j},
+\qquad
+\bar a_s=\sum_jc_j\odot\bar z_{s+j}.
+\tag{6.8}
+\]
+
+For a projection \(a_t=Wx_t\),
+
+\[
+\boxed{g_W=\sum_t\bar a_tx_t^\top.}
+\tag{6.9}
+\]
+
+Finally, multiply the raw \(\beta\) cotangent by \(\beta(1-\beta)\), and the raw decay cotangent by the derivative of the specified decay map.
+
+Equations (6.1)–(6.9) cover the \(q,k,v\) projections, \(\beta\), decay, convolution, output gate, and \(W_o\). Under SGD, contract their held and training derivatives bilinearly. Under Adam, insert the summed scalar training gradient into Section 2’s Gaussian formula.
+
+At position zero, \(S_{-1}=0\), so the local decay derivative is exactly zero. This does not make the entire shared decay group zero at later positions.
+
+---
+
+## 6.4 Low rank and polynomial structure
+
+### Theorem 9 — proved
+
+For scalar GDN decay,
+
+\[
+S_t
+=
+\sum_{j=0}^t
+\beta_j
+\left(\prod_{s=j+1}^t\alpha_s\right)
+v_jk_j^\top A_{j+1}\cdots A_t.
+\tag{6.10}
+\]
+
+Hence
+
+\[
+\operatorname{rank}S_t\le\min(d_v,d_k,t+1).
+\]
+
+Writing \(S_t=V_tB_tK_t^\top\), one constructive recurrence is
+
+\[
+\boxed{
+B_t=
+\begin{pmatrix}
+\alpha_tB_{t-1}
+&
+-\alpha_t\beta_tB_{t-1}(K_{t-1}^\top k_t)\\
+0&\beta_t
+\end{pmatrix}.
+}
+\tag{6.11}
+\]
+
+**Proof.** Substitute the previous factorization into the recurrence and collect coefficients of the old keys and the new key. ∎
+
+This proves polynomial dependence on the **post-transform** variables. After substituting sigmoid, SiLU, L2 normalization, RMS normalization, and Adam, the integrand is not polynomial in its Gaussian sources.
+
+For KDA, the rank bound remains true, but a single \(B_t\) multiplying the original \(V_t\) need not exist: different value channels acquire different decay products.
+
+At \(T=256,d_k=d_v=8\), the dense state has only \(64\) entries. The growing \(T\)-term factorization is generally not a computational improvement.
+
+### Genuine closed-form special case
+
+**Proved.** If normalized vectors arise from independent isotropic Gaussians without SiLU or temporal correlation, their directions are independent uniform sphere vectors. Then
+
+\[
+\mathbb E[U_{i_1}\cdots U_{i_{2m}}]
+=
+\frac{
+\sum_{\rm pairings}\prod\delta_{i_ai_b}
+}{
+d(d+2)\cdots(d+2m-2)
+},
+\]
+
+and odd moments vanish.
+
+This follows by writing a Gaussian as \(RU\), using independence of radius and direction, and dividing Wick moments by \(\mathbb ER^{2m}\). Polynomial scan expectations then reduce to finite contractions and gate moments.
+
+The actual SiLU-convolution-normalization pipeline does not generally retain this spherical law.
+
+---
+
+## 6.5 Dimensions and moment bounds
+
+For rank-\(r\) projection fields, a simplified GDN forward tape with scalar \(\alpha,\beta\), and a \(d_v\)-channel output gate, has
+
+\[
+\boxed{
+r(2d_k+2d_v+2)
+}
+\tag{6.12}
+\]
+
+Gaussian projection sources.
+
+For a \(d_\alpha\)-channel decay gate, replace this by
+
+\[
+\boxed{
+r(2d_k+2d_v+1+d_\alpha).
+}
+\tag{6.13}
+\]
+
+Random convolution weights add their own sources; for independent depthwise convolutions of width \(w\) on \(q,k,v\), this adds \(w(2d_k+d_v)\). Backward-tape sources or representative input coordinates may add further dimensions unless eliminated analytically.
+
+Coordinatewise SiLU and channelwise decay generally break full orthogonal invariance. Channel permutations do not reduce continuous dimension.
+
+### Structural absolute bounds — proved
+
+Assume
+
+\[
+0\le\alpha_t,\beta_t\le1,\qquad
+\|q_t\|,\|k_t\|\le1.
+\]
+
+Then \(\|A_t\|_{\rm op}\le1\), so
+
+\[
+\|S_t\|_F\le\sum_{j\le t}\|v_j\|,
+\qquad
+\|o_t\|\le\sum_{j\le t}\|v_j\|.
+\tag{6.14}
+\]
+
+The same contraction argument gives
+
+\[
+\left\|\frac{\partial o_t}{\partial v_j}\right\|_{\rm op}\le1,
+\]
+
+\[
+\left\|\frac{\partial o_t}{\partial q_t}\right\|_{\rm op}
+\le\sum_{l\le t}\|v_l\|,
+\]
+
+\[
+\left\|\frac{\partial o_t}{\partial\beta_j}\right\|
+\le\sum_{l\le j}\|v_l\|,
+\quad
+\left\|\frac{\partial o_t}{\partial\alpha_j}\right\|
+\le\sum_{l<j}\|v_l\|,
+\]
+
+\[
+\left\|\frac{\partial o_t}{\partial k_j}\right\|_{\rm op}
+\le2\sum_{l\le j}\|v_l\|.
+\tag{6.15}
+\]
+
+Attach the clamp, RMS, convolution, gate, and downstream derivative factors from the explicit tape.
+
+For fixed positive clamps and RMS epsilon, finite depth and sequence length, Gaussian sources, and gates with polynomially bounded derivatives, these give finite absolute moments. They give no lower bound on gain or curvature.
+
+---
+
+# 7. Exact Adam label integration
+
+Assume the labels are i.i.d. from \(\pi\), independently of the hidden tape and inputs.
+
+Let \(\mathcal P\) be a partition of the \(N\) training indices, with blocks \(B_1,\ldots,B_b\), sizes \(n_j\). Define
+
+\[
+W(n_1,\ldots,n_b)
+=
+\sum_{\substack{c_1,\ldots,c_b\\\text{distinct}}}
+\prod_{j=1}^b\pi_{c_j}^{n_j},
+\tag{7.1}
+\]
+
+and
+
+\[
+D^\mathcal P_{ij}
+=
+\mathbf1\{i,j\text{ in the same block}\}-\frac1K.
+\]
+
+### Theorem 10: equality-pattern integration — proved
+
+For every integrable class-invariant readout-integrated quantity \(F\),
+
+\[
+\boxed{
+\mathbb E_{\rm labels}F(D^{\rm lab})
+=
+\sum_{\mathcal P\in\Pi_N}
+W(n(\mathcal P))F(D^\mathcal P).
+}
+\tag{7.2}
+\]
+
+This applies to the full curvature formula (2.7), without assuming tangent concentration.
+
+The proof is simply conditioning on the complete label equality pattern.
+
+## 7.1 Closed form for pattern probabilities
+
+Let
+
+\[
+p_m=\sum_{c=1}^K\pi_c^m.
+\]
+
+**Proved.**
+
+\[
+\boxed{
+W(n_1,\ldots,n_b)
+=
+\sum_{\mathcal Q\in\Pi_b}
+\prod_{C\in\mathcal Q}
+\left[
+(-1)^{|C|-1}(|C|-1)!
+\,p_{\sum_{j\in C}n_j}
+\right].
+}
+\tag{7.3}
+\]
+
+**Proof.** Apply inclusion–exclusion on the partition lattice to the requirement that block labels be distinct. The Möbius coefficient of a merged block of size \(r\) is \((-1)^{r-1}(r-1)!\). Summing the resulting assignments gives the power sums. ∎
+
+For uniform labels,
+
+\[
+W(n)=\frac{(K)_b}{K^N}.
+\]
+
+For Zipf labels \(\pi_c=c^{-s}/H_{K,s}\),
+
+\[
+p_m=\frac{H_{K,sm}}{H_{K,s}^m}.
+\]
+
+No \(K\)-sized random array is needed. The necessary power sums can be computed by streaming over classes.
+
+## 7.2 Gain and curvature formulas
+
+Suppose the self-averaging tangent representation holds, and compute \(\tau_{ai}(\mathcal P)\) with the residual Gram \(D^\mathcal P\).
+
+**Proved.**
+
+\[
+\boxed{
+\begin{aligned}
+\mathcal A_h
+={}&
+\sum_{\mathcal P}
+\sum_{a,i}
+\omega_aw_i\tau_{ai}(\mathcal P)\\
+&\cdot
+\left[
+W(n(\mathcal P)+e_{\operatorname{block}(i)})
+-\frac1K W(n(\mathcal P))
+\right].
+\end{aligned}
+}
+\tag{7.4}
+\]
+
+And
+
+\[
+\boxed{
+\mathcal B_h
+=
+\frac1K
+\sum_{\mathcal P}W(n(\mathcal P))
+\sum_{a,i,j}
+\omega_aw_iw_j
+D^\mathcal P_{ij}
+\tau_{ai}(\mathcal P)\tau_{aj}(\mathcal P).
+}
+\tag{7.5}
+\]
+
+For gain, conditioning on the assigned training-block label \(c_j\) gives
+
+\[
+\mathbb E_{y_a}[r_{y_a}^\top r_{c_j}]
+=
+\pi_{c_j}-1/K.
+\]
+
+Multiplying by \(\pi_{c_j}\) increments its exponent, proving (7.4). Curvature follows from the residual Gram contraction.
+
+The same formulas hold with unbiased head estimates and distinct-head products, provided both head copies use the **same label pattern**.
+
+## 7.3 Why class multiplicities are insufficient
+
+**Proved counterexample.** Take three training rows, unit loss weights, and derivative Gram
+
+\[
+S=
+\begin{pmatrix}
+1&1/2&0\\
+1/2&1&0\\
+0&0&1
+\end{pmatrix}.
+\]
+
+The patterns \(\{1,2\}\{3\}\) and \(\{1,3\}\{2\}\) both have block sizes \((2,1)\), but their gradient variances are
+
+\[
+4-\frac4K,\qquad 3-\frac4K.
+\]
+
+Adam distinguishes them through \(L_\epsilon\).
+
+Thus the exact sum generally has \(\operatorname{Bell}(N)\) terms. At \(N=512\), direct enumeration is infeasible. Equation (7.2) is an exact closed form, but it does not provide a practical full-sequence label algorithm.
+
+This is a cost of general position-dependent Adam integration, not a residual \(K/V\) bias.
+
+---
+
+# 8. Unbiased head estimation and its exact variance
+
+Assume the exact population tape is fixed and a correct head representation has been established. After applying the class Gram and held-row weights, write curvature as
+
+\[
+\mathcal B_h=\|\mu\|^2,\qquad
+\mu=\mathbb EZ(\Xi).
+\]
+
+For example, factor \(D^\mathcal P\succeq0\) and absorb its square root, \(w_i\), and \(\sqrt{\omega_a/K}\) into \(Z\). This uses at most the number of training-label blocks, not \(K\), as the class-contrast dimension.
+
+### Theorem 11: distinct-head estimator — proved
+
+For independent exact-law heads \(Z_1,\ldots,Z_V\),
+
+\[
+\boxed{
+U_V
+=
+\frac1{V(V-1)}
+\sum_{i\ne j}\langle Z_i,Z_j\rangle
+}
+\tag{8.1}
+\]
+
+is unbiased. If \(\Sigma=\operatorname{Cov}(Z)\), then
+
+\[
+\boxed{
+\operatorname{Var}(U_V)
+=
+\frac4V\mu^\top\Sigma\mu
++
+\frac{2}{V(V-1)}\operatorname{tr}(\Sigma^2).
+}
+\tag{8.2}
+\]
+
+**Only \(\mathbb E\|Z\|^2<\infty\) is required.**
+
+**Proof.** Write \(Z_i=\mu+\xi_i\). Then
+
+\[
+U_V-\|\mu\|^2
+=
+\frac2V\sum_i\mu^\top\xi_i
++
+\frac1{V(V-1)}
+\sum_{i\ne j}\xi_i^\top\xi_j.
+\]
+
+The two terms are orthogonal in \(L^2\). In the second term’s variance, only identical or reversed index pairs survive. No fourth power of one \(Z_i\) appears. ∎
+
+For \(R\) independent replicas, divide (8.2) by \(R\).
+
+If \(\|Z\|\le M_Z\), then
+
+\[
+\boxed{
+\operatorname{Var}(U_V)
+\le
+\frac{4\mathcal B_h(M_Z^2-\mathcal B_h)}V
++
+\frac{2(M_Z^2-\mathcal B_h)^2}{V(V-1)}.
+}
+\tag{8.3}
+\]
+
+The squared empirical mean has bias
+
+\[
+\boxed{
+\mathbb E\left\|\frac1V\sum_iZ_i\right\|^2
+-\|\mu\|^2
+=
+\frac1V\operatorname{tr}\Sigma.
+}
+\tag{8.4}
+\]
+
+For numerical stability with heavy tails, accumulate the off-diagonal products directly:
+
+\[
+P\leftarrow P+2\langle Z_i,S\rangle,\qquad
+S\leftarrow S+Z_i.
+\]
+
+Return \(P/[V(V-1)]\). This avoids subtracting large diagonal squares.
+
+---
+
+## 8.1 A dimension-eight rescue
+
+For \(z=\sigma G\), \(G\sim N(0,I_d)\), \(d\ge2\), write \(r=\|z\|\). Then
+
+\[
+D(z/\|z\|)=\frac{I-uu^\top}{r},
+\]
+
+and
+
+\[
+\boxed{
+\mathbb Er^{-s}
+=
+\sigma^{-s}2^{-s/2}
+\frac{\Gamma((d-s)/2)}{\Gamma(d/2)}
+}
+\tag{8.5}
+\]
+
+when \(d>s\); it diverges for \(d\le s\).
+
+This follows by integrating the chi density.
+
+Consider the isotropically contracted normalization self-kernel
+
+\[
+Z=\|D(z/\|z\|)\|_F^2=\frac{d-1}{r^2}.
+\]
+
+At \(d=8\), \(\mathbb EZ^4=\infty\), but \(\mathbb EZ^2<\infty\). More generally,
+
+\[
+\operatorname{CV}_Z^2=\frac2{d-4},\qquad d>4.
+\]
+
+Thus at \(d=8\),
+
+\[
+\boxed{
+\frac{\operatorname{Var}(U_V)}{(\mathbb EZ)^4}
+=
+\frac2V+\frac1{2V(V-1)}.
+}
+\tag{8.6}
+\]
+
+**Numerical evaluation of the proved formula.** With \(V=64,R=32\),
+
+\[
+\frac{\operatorname{Var}(\bar U)}{\mathcal B^2}
+=
+0.000980437748\ldots
+\]
+
+and the relative standard deviation is \(3.13\%\). Chebyshev gives
+
+\[
+\boxed{
+\Pr\left(
+|\bar U-\mathcal B|>0.14004\,\mathcal B
+\right)<0.05.
+}
+\tag{8.7}
+\]
+
+This is a concrete certified case at your requested budget.
+
+For a general angular factor \(Z=A(u)/r^2\),
+
+\[
+\operatorname{CV}_Z^2
+=
+\frac{d-2}{d-4}
+\frac{\mathbb EA^2}{(\mathbb EA)^2}-1.
+\]
+
+Angular cancellation can still make this arbitrarily large.
+
+**Engine consequence:** do not refuse a squared-head-mean curvature merely because the head kernel’s fourth moment diverges. Check its second moment and use distinct-head products. This does not rescue a target that genuinely contains a within-head \(\mathbb EZ^2\).
+
+---
+
+# 9. What remains biased, and how to debias it
+
+The preceding estimator is unbiased only when \(Z(\Xi)\) uses the exact population law. Substituting empirical normalizers or empirical covariance recursions changes the target.
+
+## 9.1 Fixed-cap impossibility
+
+### Theorem 12 — proved in the sampling-oracle model
+
+Any integrable estimator based on at most \(V\) Bernoulli\((p)\) samples, with arbitrary independent auxiliary randomness and adaptive stopping subject to that cap, has expectation polynomial in \(p\), of degree at most \(V\).
+
+**Proof.** Pad unused samples to \(V\), average auxiliary randomness, then sum over all binary strings:
+
+\[
+\mathbb ET
+=
+\sum_{x\in\{0,1\}^V}
+T(x)p^{\sum x_i}(1-p)^{V-\sum x_i}.
+\]
+∎
+
+Therefore no such estimator can be unbiased for \(p/(p+\epsilon)\) on an interval.
+
+This is a distribution-free particle obstruction. It does not prohibit analytic integration of a known Gaussian law.
+
+There is even an exact characterization of the best possible uniform bias in this oracle model:
+
+\[
+\boxed{
+\inf_{\widehat f:\,\le V\text{ draws}}
+\sup_p|\mathbb E_p\widehat f-f(p)|
+=
+\inf_{\deg q\le V}\|q-f\|_\infty.
+}
+\tag{9.1}
+\]
+
+Every degree-\(V\) polynomial has a Bernstein-basis representation and can be implemented as a statistic of the number of successes. This characterization imposes no variance bound; minimizing bias alone can produce enormous variance.
+
+---
+
+## 9.2 Unbiased randomized multilevel construction
+
+A rigorous escape is to allow an unbounded random sample count with finite expected work. This is the general randomization principle developed by Rhee and Glynn; the bounds below are for the particular antithetic mean construction. [web.stanford.edu](https://web.stanford.edu/~glynn/papers/2015/RheeG15.pdf?utm_source=chatgpt.com)
+
+### Theorem 13 — proved
+
+Suppose
+
+\[
+\mu=\mathbb EZ,\qquad
+s_4=\mathbb E\|Z-\mu\|^4<\infty,
+\]
+
+and \(F\) has an \(H_F\)-Lipschitz gradient.
+
+For level \(\ell\ge1\), let \(A_\ell,B_\ell\) be independent means of \(2^{\ell-1}\) draws, and define
+
+\[
+\Delta_\ell
+=
+F((A_\ell+B_\ell)/2)
+-\frac{F(A_\ell)+F(B_\ell)}2,
+\]
+
+with \(\Delta_0=F(Z)\). Then
+
+\[
+\boxed{
+\mathbb E\Delta_\ell^2
+\le
+\frac{3H_F^2s_4}{4}\,2^{-2\ell}.
+}
+\tag{9.2}
+\]
+
+Choose \(r\in(1,2)\), independently sample \(J\) with
+
+\[
+p_\ell=(1-2^{-r})2^{-r\ell},
+\]
+
+and return
+
+\[
+U=\Delta_J/p_J.
+\]
+
+Then
+
+\[
+\boxed{\mathbb EU=F(\mu),}
+\]
+
+\[
+\boxed{
+\mathbb EU^2
+\le
+\frac{
+D_0+\dfrac{3H_F^2s_4}{4(2^{2-r}-1)}
+}{
+1-2^{-r}
+},
+\quad D_0=\mathbb EF(Z)^2,
+}
+\tag{9.3}
+\]
+
+and
+
+\[
+\boxed{
+\mathbb E[\text{draw count}]
+=
+\frac{1-2^{-r}}{1-2^{1-r}}.
+}
+\tag{9.4}
+\]
+
+**Proof.** The midpoint remainder bound is
+
+\[
+|\Delta_\ell|
+\le\frac{H_F}{8}\|A_\ell-B_\ell\|^2.
+\]
+
+A centered-vector fourth-moment expansion gives, for half-size \(m\),
+
+\[
+\mathbb E\|A_\ell-B_\ell\|^4
+\le12s_4/m^2.
+\]
+
+This proves (9.2). Expectations telescope to \(F(\mu)\), and the displayed second-moment and cost bounds are geometric sums. ∎
+
+With base sample size \(m_0\), the level variance bound acquires \(m_0^{-2}\), and expected work is multiplied by \(m_0\).
+
+**Numerical evaluation:** at \(r=3/2,m_0=16\), expected work is about \(35.3\) draws per replicate. There is no hard upper bound on work.
+
+For damped Adam,
+
+\[
+\|\psi_\epsilon'\|_\infty\le1/\epsilon,
+\qquad
+\operatorname{Lip}(\psi_\epsilon')\le2/\epsilon^2.
+\]
+
+So this construction can apply to appropriate moment functionals, with constants deteriorating as damping decreases.
+
+It does **not** automatically apply to the full particle program. One must prove the required finite-mean representation and smoothness through the entire recursion. Clamp-derivative discontinuities, covariance degeneracies, and gradient atoms require separate treatment.
+
+After Gaussian elimination, even \(L_\epsilon(v)\) has a cusp at zero:
+
+\[
+L_\epsilon(v)
+=
+\epsilon^{-1}
+-2\epsilon^{-2}\sqrt{2v/\pi}
++O(v).
+\]
+
+Positive damping therefore does not automatically give bounded derivatives with respect to an estimated variance.
+
+If \(V\le64\) means a hard total draw cap, the randomization cannot be used unchanged. If it only means simultaneous memory, streaming can sometimes accommodate the unbounded levels.
+
+## 9.3 A certified finite-cap alternative
+
+Under the Lipschitz-gradient hypothesis,
+
+\[
+\boxed{
+|\mathbb EF(\bar Z_V)-F(\mu)|
+\le
+\frac{H_F}{2V}\mathbb E\|Z-\mu\|^2.
+}
+\tag{9.5}
+\]
+
+This is first-order Taylor expansion, centering, and the quadratic remainder bound.
+
+It is a valid bias certificate, but it need not be small.
+
+A practical finite-cap route is therefore to carry certified uncertainty in population covariances through the nonlinear recursion, instead of treating sampled covariances as exact. For a Lipschitz Gaussian integrand \(f\),
+
+\[
+\boxed{
+|\mathbb Ef(N(0,C))-\mathbb Ef(N(0,\widetilde C))|
+\le
+L_f\|C^{1/2}-\widetilde C^{1/2}\|_F.
+}
+\tag{9.6}
+\]
+
+This follows by coupling both Gaussians with the same standard normal. It provides one explicit building block for propagating covariance errors.
+
+---
+
+# 10. Certified sampling error and the ratio decision
+
+## 10.1 Label multiplicities give upper bounds, not signal margins
+
+**Proved.** Let \(m_{\max}\) be the largest training-class multiplicity. Then
+
+\[
+D^{\rm lab}\succeq0,\qquad
+\operatorname{tr}D^{\rm lab}=N(1-1/K),
+\]
+
+\[
+\boxed{\|D^{\rm lab}\|_{\rm op}\le m_{\max}.}
+\tag{10.1}
+\]
+
+More precisely,
+
+\[
+\boxed{
+\|\operatorname{diag}(w)D^{\rm lab}\operatorname{diag}(w)\|_{\rm op}
+\le
+\max_c\sum_{i:c_i=c}w_i^2.
+}
+\tag{10.2}
+\]
+
+Write \(D^{\rm lab}=ZZ^\top-\mathbf1\mathbf1^\top/K\), where \(Z\) is the class-indicator matrix. The weighted \(ZZ^\top\) has one nonzero eigenvalue per class, equal to the classwise squared-weight sum. This proves the bounds.
+
+These do not bound gain away from zero.
+
+## 10.2 Exact zero-gain counterexample
+
+### Theorem 14 — proved
+
+Under independent uniform training and held-out labels,
+
+\[
+\boxed{\mathcal A_h=0}
+\]
+
+for every group and every update depending only on training information, in the stated zero-logit limit.
+
+**Proof.** Condition on everything except the held label. Its residual has mean zero, so its contraction with the tangent has mean zero. Equivalently, in (7.4),
+
+\[
+W(n+e_j)=W(n)/K.
+\]
+∎
+
+Curvature can still be positive. Thus \(\kappa_h\) can be undefined even with perfect integration.
+
+Range bounds alone cannot give fixed-budget relative precision either. If \(Y=M\mathbf1_E\), with \(\Pr(E)=p\), then
+
+\[
+\frac{\operatorname{Var}Y}{(\mathbb EY)^2}
+=
+\frac{1-p}{p},
+\]
+
+which is unbounded as \(p\to0\).
+
+This disproves the requested universal \(R=32\) guarantee.
+
+---
+
+## 10.3 A valid ratio confidence set
+
+Suppose the average of \(R\) independent unbiased replica estimates is \((\widehat A,\widehat B)\), and a certified per-replica covariance upper bound is
+
+\[
+\Sigma_*=
+\begin{pmatrix}
+\sigma_A^2&\sigma_{AB}\\
+\sigma_{AB}&\sigma_B^2
+\end{pmatrix},
+\]
+
+in the sense of positive-semidefinite domination.
+
+### Theorem 15 — proved
+
+If \(\mathcal A\ne0\), a confidence set with coverage at least \(1-\delta\) is
+
+\[
+\boxed{
+\mathcal C=
+\left\{
+k:
+(\widehat B-k\widehat A)^2
+\le
+\frac{\sigma_B^2-2k\sigma_{AB}+k^2\sigma_A^2}
+{R\delta}
+\right\}.
+}
+\tag{10.3}
+\]
+
+**Proof.** At the true \(k=\mathcal B/\mathcal A\), the centered linear combination has variance bounded by the numerator divided by \(R\). Apply Chebyshev and invert the test. No union bound over candidate \(k\) is needed. ∎
+
+The quadratic coefficient controlling boundedness is
+
+\[
+\boxed{
+\widehat A^2-\frac{\sigma_A^2}{R\delta}.
+}
+\tag{10.4}
+\]
+
+Thus paired estimators can improve the interval through \(\sigma_{AB}\), but cannot eliminate the need to distinguish the denominator from zero.
+
+Known bias bounds \(\epsilon_A,\epsilon_B\) can be included by adding \(\epsilon_B+|k|\epsilon_A\) to the allowed residual discrepancy.
+
+An empirical covariance from 32 replicas is not automatically a certified covariance bound. A normal or Student interval is an approximation unless its distributional justification is supplied.
+
+For cross-architecture transfer, shared data, label patterns, and Gaussian seeds can reduce variance. They do not remove population bias or zero-gain degeneracy.
+
+---
+
+## 10.4 Certified head quadrature and truncation
+
+**Proved construction.** Suppose the remaining target is \(\mathbb EF(G)\), \(G\sim N(0,I_D)\), with known
+
+\[
+\mathbb EF(G)^2\le M_2.
+\]
+
+Outside \([-L,L]^D\),
+
+\[
+\Pr(\text{outside})\le2D e^{-L^2/2},
+\]
+
+so the tail contribution is at most
+
+\[
+\boxed{
+\tau_L=\sqrt{2DM_2}\,e^{-L^2/4}.
+}
+\tag{10.5}
+\]
+
+Partition the cube into boxes \(Q\), compute their Gaussian masses \(\gamma(Q)\), and enclose \(F(Q)\subseteq[\ell_Q,u_Q]\). Then
+
+\[
+\boxed{
+\sum_Q\gamma(Q)\ell_Q-\tau_L
+\le\mathbb EF(G)\le
+\sum_Q\gamma(Q)u_Q+\tau_L.
+}
+\tag{10.6}
+\]
+
+If \(F\) is \(L_F\)-Lipschitz on the cube, side length \(h\) gives midpoint error at most \(L_F\sqrt D\,h/2\). The box count scales as \((2L/h)^D\).
+
+A polynomial envelope \(|F(g)|\le C(1+\|g\|)^p\) gives an explicit \(M_2\) using
+
+\[
+\mathbb E\|G\|^{2p}
+=
+2^p\frac{\Gamma(D/2+p)}{\Gamma(D/2)}.
+\]
+
+Clamped derivative boundaries can be handled by interval subdivision rather than assuming global smoothness.
+
+This proves certified computability under the stated enclosure and moment hypotheses. It does not make dimension \(528\) affordable.
+
+---
+
+# 11. Finite-width correction: head and stream fluctuations
+
+## 11.1 Exact quadratic head correction
+
+### Theorem 16 — proved
+
+Let \(Z_h\) be independent head statistics,
+
+\[
+\mu=\mathbb EZ,\quad
+\Sigma_h=\operatorname{Cov}Z,\quad
+\bar Z_H=H^{-1}\sum_hZ_h,\quad H=n/d_h.
+\]
+
+For deterministic symmetric \(Q\),
+
+\[
+\boxed{
+\mathbb E[\bar Z_H^\top Q\bar Z_H]
+=
+\mu^\top Q\mu
++\frac{d_h}{n}\operatorname{tr}(Q\Sigma_h).
+}
+\tag{11.1}
+\]
+
+There is no remainder.
+
+**Proof.** Expand around \(\mu\) and use \(\operatorname{Cov}(\bar Z_H)=\Sigma_h/H\). ∎
+
+Thus the conjectured \(d_h\operatorname{Cov}_{\rm head}\) term is correct for a quadratic observable of an independent-head mean with fixed normalizers.
+
+## 11.2 Output projection adds a stream-Gram term
+
+Let \(Z_h\) be per-head covariance matrices, including the chosen output scale, and
+
+\[
+C_H=H^{-1}\sum_hZ_h,\qquad C=\mathbb EZ_h.
+\]
+
+Conditional on the heads, independent Gaussian output-projection rows give vectors \(Y_j\sim N(0,C_H)\). Set
+
+\[
+G_n=n^{-1}\sum_{j=1}^nY_jY_j^\top.
+\]
+
+### Theorem 17 — proved
+
+Exactly,
+
+\[
+\boxed{
+\begin{aligned}
+n\operatorname{Cov}((G_n)_{ab},(G_n)_{cd})
+={}&
+\mathbb E[
+(C_H)_{ac}(C_H)_{bd}
++(C_H)_{ad}(C_H)_{bc}]\\
+&+
+d_h\operatorname{Cov}((Z_1)_{ab},(Z_1)_{cd}).
+\end{aligned}
+}
+\tag{11.2}
+\]
+
+Hence the limiting covariance coefficient is
+
+\[
+\boxed{
+C_{ac}C_{bd}+C_{ad}C_{bc}
++d_h(\Sigma_h)_{ab,cd}.
+}
+\tag{11.3}
+\]
+
+**Proof.** Conditional Gaussian Wick contraction gives the first term divided by \(n\). The conditional mean is \(C_H\). Apply total covariance. ∎
+
+For a fixed residual stream with Gram \(Q^x\), the Gram of \(x+Y\) has additional conditional terms
+
+\[
+Q^x_{ac}C_{bd}+Q^x_{ad}C_{bc}
++Q^x_{bc}C_{ad}+Q^x_{bd}C_{ac}.
+\tag{11.4}
+\]
+
+Upstream Gram fluctuations and their dependence on the head law must then be propagated.
+
+## 11.3 Nonlinear normalizers
+
+### Theorem 18 — proved
+
+Suppose \(F\in C^3\),
+
+\[
+\sup\|D^3F\|_{\rm op}\le M_3,
+\qquad
+s_4=\mathbb E\|Z-\mu\|^4<\infty.
+\]
+
+Then
+
+\[
+\boxed{
+\left|
+\mathbb EF(\bar Z_H)-F(\mu)
+-\frac1{2H}D^2F(\mu):\Sigma_h
+\right|
+\le
+\frac{M_3\,3^{3/4}s_4^{3/4}}
+{6H^{3/2}}.
+}
+\tag{11.5}
+\]
+
+**Proof.** Taylor’s remainder is bounded by \(M_3\|\bar Z_H-\mu\|^3/6\). Independence gives
+
+\[
+\mathbb E\|\bar Z_H-\mu\|^4\le3s_4/H^2.
+\]
+
+Apply Hölder. ∎
+
+If heads are conditionally independent given an upstream statistic \(C_n\), with mean \(m(C_n)\), and
+
+\[
+n\mathbb E(C_n-C)\to\beta_C,\qquad
+n\operatorname{Cov}(C_n)\to\Sigma_C,
+\]
+
+then, under uniform remainder bounds, the \(1/n\) coefficient is
+
+\[
+\boxed{
+\nabla(F\circ m)(C)\cdot\beta_C
++\frac12D^2(F\circ m)(C):\Sigma_C
++\frac{d_h}{2}D^2F(m(C)):\Sigma_h(C).
+}
+\tag{11.6}
+\]
+
+A nonlinear conditional mean contributes bias as well as transported covariance. Shared normalizers and kernel statistics require their **joint** covariance, including cross terms.
+
+## 11.4 The reported coefficient \(105\)
+
+**Not determined by the supplied specification.**
+
+In the restricted quadratic, fixed-normalizer model, \(d_h=8\) and coefficient \(105\) would imply
+
+\[
+\boxed{
+\frac{\operatorname{tr}(Q\Sigma_h)}
+{\mu^\top Q\mu}
+=
+\frac{105}{8}
+=
+13.125.
+}
+\tag{11.7}
+\]
+
+That is a checkable prediction once the actual tape is provided.
+
+But the dimensions do not determine the upstream Gram, variances, residual scales, normalization constants, token coincidences, label law, or loss weights. Moreover, actual finite-width logits are of order \(n^{-1/2}\); expansions of \(H(f)\) and the realized training residual can contribute further \(1/n\) terms.
+
+Therefore I have derived the proposed head term and the additional stream term, but **have not numerically verified \(105\)**. Treating (11.7) as a verification would be incorrect.
+
+---
+
+# 12. Engine rules
+
+The following table separates exact algebra from assumptions needed for an estimator.
+
+| Group | SGD | Damped Adam | Refusal criterion |
+|---|---|---|---|
+| Attention \(W_v,W_o\) | Exact local value integration; remaining query/key head expectation | Exact Gaussian gradient elimination; Haar and Gaussian-coordinate reductions where their hypotheses hold | Missing population-tape certificate, failed moment bound, or gain interval containing zero |
+| Attention \(W_q,W_k\) | Explicit Jacobians and value-integrated local contractions; generally nonzero at fixed \(d_h\) | Same derivative tape with label-dependent variance inside \(L_\epsilon\); values may remain | Proven zero group, undefined optimizer scaling, missing closure, or uncertified gain |
+| GDN/KDA \(v\) projection | Explicit scan and chain-rule contraction | Exact readout elimination; projection-coordinate determinant reduction when conditional independence is proved | Missing closure or failed ratio certificate |
+| GDN/KDA \(q,k\) projections | Same; inspect actual normalization poles | Same, with positive damping and actual clamp retained | Unclamped moment failure for the estimator actually used; unresolved atoms in sign limit |
+| \(\beta\), decay | Explicit scan derivatives and gate chain rule | Gaussian gradient formula applies conditional on the full derivative tape | Missing gate specification, zero derivative where structural, or uncertified gain |
+| Convolution | Explicit shared-time convolution gradient | Gaussian readout elimination; no general Gaussian input-coordinate factorization | Missing convolution law or population-tape certificate |
+| Output gate | Explicit elementwise gate derivative | Gaussian gradient elimination | Missing gate law, failed moment bound, or uncertified gain |
+| GDN/KDA \(W_o\) | Explicit output-feature contraction | Same Gaussian/Haar reductions only where actual symmetries permit | Current uncertainty does not exclude zero; do not declare exact zero from the quoted measurement |
+
+For all rows:
+
+1. **Exact:** local derivative algebra, Gaussian readout contractions, class contractions, the equality-partition formula.
+2. **Unbiased:** Monte Carlo of a fixed exact head-law integrand; distinct-head polynomial contractions of its expectations.
+3. **Conditionally unbiased with finite expected work:** randomized multilevel correction after proving its smoothness and moment hypotheses.
+4. **Biased unless separately controlled:** empirical covariance or normalizer substitution inside subsequent nonlinear functions.
+5. **Report \(\kappa_h\) only when its certified confidence set is bounded.**
+
+The fourth-moment refusal rule should be revised: for squared-head-mean curvature, test the second moment needed by (8.2), rather than automatically requiring a fourth moment.
+
+---
+
+# 13. Cost at \(d_k=d_v=8,\ T=256,\ B=2,\ K=50304\)
+
+These are **arithmetic and storage counts**, not measured wall-clock benchmarks.
+
+There are \(N=512\) training positions. With an equally sized held-out tape, \(M=1024\).
+
+For full-rank joint covariance:
+
+\[
+D_{\rm attention,\ qk}=2Md_k=16{,}384,
+\]
+
+\[
+D_{\rm GDN,\ projection}=M(2d_k+2d_v+2)=34{,}816,
+\]
+
+before random convolution weights or extra backward sources.
+
+A particular scalar contraction may require a smaller tape, but Adam’s training gradient uses all training rows unless a further reduction is proved.
+
+## 13.1 Representative storage for \(V=64\), float32
+
+| Array | Training tape only | Joint train/held tape |
+|---|---:|---:|
+| Dense attention scores | 32 MiB | 64 MiB |
+| Attention \(q,k,v\) fields | 3 MiB | 6 MiB |
+| GDN projection-source fields in (6.12) | 4.25 MiB | 8.5 MiB |
+| Stored \(8\times8\) delta states | 8 MiB | 16 MiB |
+
+These exclude autodiff, all other layers, covariance tensors, parameter-group batching, independent product tapes, and quadrature work.
+
+For comparison, one joint \(M^2d_h^2\) float32 tensor is already \(256\) MiB. Materializing one per head for 64 heads would require \(16\) GiB. Such tensors need contraction, low-rank representations, or streaming.
+
+Thus the supplied 6–8 GiB per replica is not contradicted by the small raw-head arrays.
+
+## 13.2 Representative forward arithmetic
+
+For one training tape, causal attention has
+
+\[
+B\,T(T+1)/2=65{,}792
+\]
+
+query-key pairs. Score dots and value accumulation require approximately
+
+\[
+1{,}052{,}672
+\]
+
+multiply-accumulates per head, or
+
+\[
+67{,}371{,}008
+\]
+
+for 64 heads, excluding softmax and source generation.
+
+The rank-one delta scan has leading work about
+
+\[
+3BTd_kd_v=98{,}304
+\]
+
+multiply-accumulates per head, or
+
+\[
+6{,}291{,}456
+\]
+
+for 64 heads, excluding gates, convolution, normalization, and backward contractions.
+
+A dense covariance factorization costs \(O(M^3)\), and generating correlated fields costs \(O(VMr\,d_{\rm sources})\). These can dominate the scan.
+
+The determinant reduction costs \(O(r^3)\) per distinct quadratic-form setup, then \(O(r)\) per one-dimensional quadrature node. Exact equality-pattern enumeration has Bell-number cost in \(N\), which is already prohibitive at \(512\).
+
+Therefore no defensible end-to-end time estimate follows from \(d_h,T,B,K\) alone. A claim that the entire requested computation fits a particular number of seconds or GiB would require the actual tape representation and an implemented label algorithm.
+
+---
+
+# 14. The construction I would carry into the engine
+
+**Proved components:** compile the local Jacobians above; construct the correctly scaled limiting derivative-covariance tape; apply (2.3) for gain and either (2.7) or a proved self-averaging reduction for curvature; use determinant and Haar integration where their hypotheses hold; form curvature from distinct heads.
+
+**Certified finite-budget route:** retain explicit population-tape uncertainty and propagate it through the nonlinear moment maps. Add that bias allowance to the sampling certificate. At \(R=32,V\le64\), return a ratio only if the resulting gain interval excludes zero.
+
+**Unbiased route:** use exact-law head samples when the population tape is already exact. For unresolved nonlinear population moments, randomized multilevel debiasing is available only after proving the required regularity, and it has unbounded random work.
+
+**Unresolved general target:** the stated information does not supply a practical exact label-integration algorithm for \(N=512\), an exact finite-dimensional backward closure for every specified GDN/KDA variant, or an all-group signal-to-noise lower bound. Those gaps prevent an honest claim that the full release demo is now certified at 32 replicas.
+
+The strongest concrete improvements established here are the parameter-level Gaussian elimination through Adam, the Gaussian quadratic-form determinant reduction, and the second-moment distinct-head curvature construction. Those remove real sources of bias and unnecessary refusal. They still leave the engine responsible for certifying the population tape and separating each group’s expected gain from zero.
