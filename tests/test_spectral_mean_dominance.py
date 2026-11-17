@@ -23,7 +23,7 @@ from tensor_engine.orthogonalised_mean import Regime, bbp_threshold, expected_st
 from tensor_engine.sde import SPECTRAL_MEAN_DOMINATED_RESPONSE, _filter_constant
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import (ERROR_RATE, FORCE_SHARE, REGIME_TOLERANCE, ShippedModel, _decision,
-                                    _noise_bounds, _spectral_band, spectral_mean_dominance)
+                                    _family, _noise_bounds, _spectral_band, spectral_mean_dominance)
 from tests.derivation_grid import GRAPHS, MLP_BASE
 
 pytestmark = pytest.mark.torch_threads(1)
@@ -91,13 +91,17 @@ def test_the_stated_assumption_is_the_one_the_check_reads():
 
 
 def test_a_strong_full_rank_mean_confirms():
-    """Every singular value 10 times the filtered threshold under the shipped quintic: the theory puts all of them in
-    the dominant regime, and the check confirms every matrix, its crossover below the base B/D. The biases, read for
-    their regime only, have no singular-value map: reported unread, not blocking the decision."""
-    assert _predicted(np.full(8, 10.0), 16, 8, Orthogonaliser.NEWTON_SCHULZ)[0] >= FORCE_SHARE
-    found = spectral_mean_dominance(_model(MUON, lambda rank: np.full(rank, 10.0)), seeds=1, batches=BATCHES)
+    """Every singular value 10 times the filtered threshold under the exact polar factor: the theory puts all of them
+    in the dominant regime, and the check confirms every matrix, its crossover below the base B/D. The quintic's value
+    there sits near q(t), but |q'| over the band its singular values reach is not small (P125 (9.6)): the theory puts
+    none of its directions in the regime. The biases, read for their regime only, have no singular-value map: reported
+    unread, not blocking the decision."""
+    assert _predicted(np.full(8, 10.0), 16, 8, Orthogonaliser.EXACT_POLAR)[0] >= FORCE_SHARE
+    assert _predicted(np.full(8, 10.0), 16, 8, Orthogonaliser.NEWTON_SCHULZ)[0] == 0
+    found = spectral_mean_dominance(_model(POLAR, lambda rank: np.full(rank, 10.0)), seeds=1, batches=BATCHES)
     assert set(found.margins) == MATRICES and found.confirmed
-    assert all(r.regime is Regime.MEAN_DOMINANT and r.crossover < 1 for rs in found.regimes.values() for r in rs)
+    assert all(r.regime is Regime.MEAN_DOMINANT and r.searched and r.crossover < 1
+               for rs in found.regimes.values() for r in rs)
     assert set(found.assumed) == MATRICES and 0 < found.family <= ERROR_RATE
     assert found.unread and all("no singular-value map" in why for why in found.unread.values())
 
@@ -227,3 +231,12 @@ def test_the_decision_fires_either_side_of_the_boundary():
     half the threshold."""
     assert all(regime is Regime.MEAN_DOMINANT for _, regime in _decisions("iid", 0.0, trials=10))
     assert all(margin < 1 for margin, _ in _decisions("iid", 0.5, trials=10, strong=0.5))
+
+
+def test_the_crossover_is_searched_only_for_a_monotone_map():
+    """The bisection reads the dominant share as monotone along the family: true for the polar factor (its phi_k
+    increase with theta_k), not for the quintic, whose share is not searched (None, ``searched`` False)."""
+    point = filtered_state(Orthogonal().momentum_filter(DEFAULT_BETAS), 1.0, 1, np.full(8, 2.0), 16, 8)
+    share, crossover, searched, _ = _family(point, Orthogonaliser.NEWTON_SCHULZ)
+    assert crossover is None and not searched
+    assert _family(point, Orthogonaliser.EXACT_POLAR)[2]

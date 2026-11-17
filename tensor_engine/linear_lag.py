@@ -56,7 +56,7 @@ def numeric(filter_) -> bool:
     return isinstance(filter_, Filter) and all(isinstance(x, float) for x in filter_.taps + sum(filter_.tails, ()))
 
 
-def _realise(filter_: Filter) -> _Realisation:
+def realise(filter_: Filter) -> _Realisation:
     taps, tails = filter_.taps, filter_.tails
     if not numeric(filter_):
         raise TypeError(f"filter {filter_}: the recursion needs float coefficients")
@@ -103,7 +103,7 @@ def _step(real: _Realisation, gain: np.ndarray) -> tuple[np.ndarray, np.ndarray]
 def _run(filter_: Filter, y0: float, steps: int, log2_eta: np.ndarray, trace: bool = False, rms: bool = False) -> _Run:
     """The mean and variance of y_K per log2 eta; with ``trace`` also the filtered SNR's parts per step; ``rms``: the
     normaliser is the state's own RMS (module docstring)."""
-    real = _realise(filter_)
+    real = realise(filter_)
     eta = 2.0 ** np.asarray(log2_eta, dtype=float)
     n = len(real.noise)
     z = np.zeros((len(eta), n))
@@ -202,7 +202,7 @@ def gain(filter_: Filter, y0: float, steps: int) -> float:
 def stationary_snr(filter_: Filter, a: float) -> float:
     """R = E f^2 / (v sigma^2) at stationarity under y <- y - a u (no signal): the iterate's self-induced filtered SNR
     squared, from the realisation's discrete Lyapunov equation (P101 (8)-(10) for Nesterov)."""
-    real = _realise(filter_)
+    real = realise(filter_)
     move, noise = _step(real, np.array([a]))
     if max(abs(np.linalg.eigvals(move[0]))) >= 1:
         raise ValueError(f"gain {a}: the recursion is unstable")

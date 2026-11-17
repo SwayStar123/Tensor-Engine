@@ -3,6 +3,42 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — P125 fixes: Muon's run-long reading is spectral and certifies the optimum, not the cusp
+
+The P125 referee's audit of #308 (`cl-verify-p125`) is resolved. The quintic's regime needs the delta method's
+conditions: rank-one 32x32 at RMS 0.25 to 4 now reads crossover everywhere (was mean-dominant at 4 of 5). The
+crossover is searched only for a monotone map. `run_dominance` runs P125 (15.1) per singular direction with lag and a
+linear-noise floor. Its lr optimum is the least final loss among runs that do not pass W* (at a dominant mean, the
+cusp). A failed reading leaves the lr undetermined with the corners' interval.
+
+Local exponents per halving of B/D on P125 c5's family (executed: the referee's run):
+
+| offset | surrogate | executed | #308 scalar |
+|---|---|---|---|
+| 32x32 flat | 0.80, 0.59, 0.52, 0.51 | 0.86, 0.62, 0.50, 0.50 | 0.84, 0.67, 0.58, 0.54 |
+| 32x32 rank one | 1.17, 0.90, 0.83, 0.78 | 1.21, 0.87, 0.85, 0.78 | same |
+| 32x96 flat | 0.80, 0.63, 0.55, 0.53 | 0.82, 0.65, 0.55, 0.53 | same |
+| 32x32 k^-1, four blocks | 0.84, 0.76, 0.66, 0.61 | 0.81, 0.75, 0.81, 0.98 | same |
+
+The decaying spectrum's late rise is missed (cost limits the profile to four blocks); the rule reads only the flat
+spectrum it states.
+
+Against the shipped optimizer's final-loss optimum (fixed_batch, 32x32, seed 0, corners D/B x1-x4 / x4-x16):
+
+| setup | surrogate | executed |
+|---|---|---|
+| NS5 flat, A/sigma 4 | 0.936 / 0.764 | 0.926 / 0.802 |
+| polar flat, 4 | 0.994 / 0.803 | 0.982 / 0.827 |
+| NS5 rank one, 2 | 1.036 / 1.035 | 1.049 / 1.037 |
+
+The final-loss optimum drifts far more than the cusp does at the same setups. Over x16 at A/sigma 4 / 2, the optimum's
+exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (surrogate within 0.017). The cusp is within 0.035 of 1
+(sphere task, #312). So the cusp-based "passing" setup did not certify the tuned lr.
+
+Golden: the 912 failed rows split.
+- 424 entrywise rows are undetermined, with the interval (arrival cusp 0.921 to 0.990); none emits an exponent.
+- 488 Muon matrix rows are now unchecked: the grid declares no base shape, which the spectral surrogate needs.
+
 ## 2026-11-17 — Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion
 
 A normalised step at a dominant mean moves a fixed distance per step, so the force decays within the run.
