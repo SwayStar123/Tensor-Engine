@@ -67,8 +67,9 @@ from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
-from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged, par_generic,
-                     par_merge, par_mul, smooth as series_smooth, sum_origin)
+from .series import (MAX_PARTS, UNDETERMINED, Families, Origin, Saturated, Scalar, Series, Term, merged,
+                     par_generic, par_merge, par_mul, smooth as series_smooth, sum_origin)
+from .slices import Slices
 from .spaces import split
 from .tape import Exact, Layout, Node, Tape, Unknown, regroup
 from .updates import Hyper, take_unreached
@@ -465,31 +466,28 @@ class LimitModel:
         if torch.equal(value, again):
             return Node.leaf(Series.of(value, init.exp), axes, shape, key)
         self.layout.add_source(key, axes)
-        parts = []
-        for slice_key, mask in self._slices(key, axes, shape):
-            self.layout.add_source(slice_key, axes)
-            parts.append((value * mask, par_mul(source(key), source(slice_key)), Families()))
-        if not parts:
+        slices = self._slices(value, axes)
+        if slices is None:
             return Node.leaf(Series.of(value, init.exp, source(key)), axes, shape, key)
+        parts = []
+        for i, view in enumerate(slices.views()):
+            self.layout.add_source(f"{key}[{i}]", axes)
+            parts.append((view, par_mul(source(key), source(f"{key}[{i}]")), Families()))
         return Node.leaf(Series({Fraction(init.exp): Term.of(parts, bound=len(parts))}), axes, shape, key)
 
-    def _slices(self, key: str, axes: tuple, shape: tuple) -> list:
-        """The slices of a random init along its fixed axes that are parity sources of their own besides the whole
-        init (`Layout.along`), as (key, mask of its entries), if it has a growing axis: a moment over the growing axes
-        between different slices (a router's or a readout's rows, two tokens' embedding rows) is then exactly zero,
-        until a merge past `MAX_PARTS` parts leaves the merged keys mixed: those moments are sampled and null-tested.
-        Memory holds one masked copy of the init per slice (about 1.7 GB at 1024 slices), so a full vocabulary does
-        not fit. Assumes the init law is invariant under flipping one slice, as every engine law is (iid symmetric entries, or
-        orthogonal per matrix: a slice is rows or columns of it); a law with a nonzero mean is not."""
+    def _slices(self, value: torch.Tensor, axes: tuple) -> Slices | None:
+        """The slices of a random init along its fixed axes, each a parity source (`Layout.along`), if it has a growing
+        axis: moments between slices are exactly zero until a merge past `MAX_PARTS` mixes their keys. Assumes the init
+        law invariant under flipping one slice (iid symmetric entries, or rows / columns of an orthogonal matrix)."""
+        shape = value.shape
         fixed = [k for k, a in enumerate(axes) if not self.layout.grows(a)]
         count = math.prod(shape[k] for k in fixed)
         if len(fixed) == len(axes) or count == 1:
-            return []
+            return None
         index = torch.zeros((), dtype=torch.long)
         for k in fixed:
             index = index * shape[k] + torch.arange(shape[k]).reshape([shape[k] if j == k else 1 for j in range(len(shape))])
-        index = index.expand(shape)
-        return [(f"{key}[{i}]", (index == i).to(self.dtype)) for i in range(count)]
+        return Slices(value, index, count, tuple(axes[k] for k in fixed))
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
         """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape."""

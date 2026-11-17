@@ -56,6 +56,7 @@ DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many e
 from ..errors import LimitRefusal  # noqa: E402
 from ..provenance import Parity, odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
 from ..bitmask import Registry  # noqa: E402
+from .slices import SliceView, dense  # noqa: E402
 
 _FAMILIES = Registry()
 
@@ -164,11 +165,11 @@ def _merge_uniform(comps: list, bound: int) -> list:
         if len(group) < 2:
             break
         take = sorted(group, key=lambda i: comps[i][3])[:len(comps) - bound]
-        c, p, d = comps[take[0]][:3]
+        c, p, d = _sum([comps[i][0] for i in take]), *comps[take[0]][1:3]
         for i in take[1:]:
-            c, p, d = c + comps[i][0], par_merge(p, comps[i][1]), d | comps[i][2]
+            p, d = par_merge(p, comps[i][1]), d | comps[i][2]
         taken = set(take)
-        comps = [(c, p, d, float(c.detach().abs().max()))] + [cp for i, cp in enumerate(comps) if i not in taken]
+        comps = [(c, p, d, _peak(c))] + [cp for i, cp in enumerate(comps) if i not in taken]
     return comps
 
 
@@ -177,6 +178,42 @@ def _bits(mask: int):
         bit = mask & -mask
         yield bit
         mask ^= bit
+
+
+def _peak(c) -> float:
+    """The largest |entry| of a part's coefficient (`Term.of`'s merge weight)."""
+    if isinstance(c, SliceView):
+        return float(c.slices.peaks[list(c.ids)].max())
+    return float(c.detach().abs().max())
+
+
+def _owned(c):
+    """A term's coefficient as an array of its own: a view is materialised, and the shared init (a view of every slice) copied."""
+    d = dense(c)
+    return d.clone() if isinstance(c, SliceView) and d is c.slices.value else d
+
+
+def _sum(coefs: list):
+    """``coefs`` summed in order. A run of views of disjoint slices of one init adds as the view of their union: each
+    entry is one slice's, the rest add exact zeros (equal to the sequential sum up to the sign of a zero)."""
+    total, run, ids, seen = None, None, [], set()
+
+    def flush(total):
+        if run is None:
+            return total
+        view = SliceView(run, tuple(ids))
+        return view if total is None else total + view.dense()
+    for c in coefs:
+        if isinstance(c, SliceView) and c.slices is run and seen.isdisjoint(c.ids):
+            ids.extend(c.ids)
+            seen.update(c.ids)
+            continue
+        total, run, ids, seen = flush(total), None, [], set()
+        if isinstance(c, SliceView):
+            run, ids, seen = c.slices, list(c.ids), set(c.ids)
+        else:
+            total = c if total is None else dense(total) + c
+    return flush(total)
 
 
 @dataclass
@@ -206,13 +243,12 @@ class Term:
         """Build a term from coefficient, parity, and dependency parts, at most ``bound`` of them."""
         merged: dict = {}
         for c, p, dependencies in parts:
-            key = Parity.of(p), Families.of(dependencies)
-            merged[key] = (merged[key][0] + c, *key) if key in merged else (c, *key)
-        comps = list(merged.values())
+            merged.setdefault((Parity.of(p), Families.of(dependencies)), []).append(c)
+        comps = [(_sum(cs), *key) for key, cs in merged.items()]     # one sum per key: a run of views adds once
         if len(comps) > bound:      # an exactly zero part's parity would only spoil the part it merged into
             comps = [cp for cp in comps if bool(cp[0].any())] or comps[:1]
         if len(comps) > bound:      # merge the pair that loses the least provenance, then the weakest (`MAX_PARTS`)
-            comps = _merge_uniform([(c, p, d, float(c.detach().abs().max())) for c, p, d in comps], bound)
+            comps = _merge_uniform([(c, p, d, _peak(c)) for c, p, d in comps], bound)
             while len(comps) > bound:
                 shared: dict = {}
                 for cp in comps:
@@ -221,16 +257,16 @@ class Term:
                 i, j = min(itertools.combinations(range(len(comps)), 2), key=lambda ij: (
                     _lost(comps[ij[0]], comps[ij[1]], shared), comps[ij[0]][3] + comps[ij[1]][3]))
                 (c1, p1, d1, _), (c2, p2, d2, _) = comps[i], comps[j]
-                c = c1 + c2
-                comps = [(c, par_merge(p1, p2), d1 | d2, float(c.detach().abs().max()))] + [
+                c = _sum([c1, c2])
+                comps = [(c, par_merge(p1, p2), d1 | d2, _peak(c))] + [
                     cp for k, cp in enumerate(comps) if k not in (i, j)]
             comps = [cp[:3] for cp in comps]
         if len(comps) == 1:
-            return Term(comps[0][0], comps[0][1], component_dependencies=comps[0][2], origin=origin)
-        total, parity = comps[0][0], comps[0][1]
-        for c, p, _ in comps[1:]:
-            total, parity = total + c, par_merge(parity, p)
-        return Term(total, parity, tuple(comps), origin=origin)
+            return Term(_owned(comps[0][0]), comps[0][1], component_dependencies=comps[0][2], origin=origin)
+        parity = comps[0][1]
+        for _, p, _ in comps[1:]:
+            parity = par_merge(parity, p)
+        return Term(_owned(_sum([c for c, _, _ in comps])), parity, tuple(comps), origin=origin)
 
     def mapped(self, fn) -> "Term":
         """The term under a linear map of its coefficient (every component)."""
@@ -510,7 +546,7 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=None, fluctuations: bool = False,
-             collapse=None, nonzero=None, dropped=None) -> Series:
+             collapse=None, nonzero=None, dropped=None, sliced=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over width-growing dims, ``moment(parity)`` the (coefficient, power of r, CLT) of a pair's
@@ -525,11 +561,20 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
     coordinates sees it as a constant factor, so its parity there is even (``collapse``, default ``{}``; a growing
     output keeps its own axes' sources, `tape.Layout.collapsed`); this assumes the later integrand odd under its source
     for every value of the global (p33 Lemma 2, eq. (5)). Only odd pairs get a fluctuation: for others it is a relative
-    r^-1/2 correction to a nonzero LLN term (not represented). The floor sums as a term of its parity does."""
+    r^-1/2 correction to a nonzero LLN term (not represented). The floor sums as a term of its parity does.
+
+    ``sliced(ca, cb, square)``: fn(ca, cb) (fn(ca^2, cb^2) with ``square``) from a structure of a sliced operand
+    (`tape.Tape._sliced`), or None to evaluate it."""
     shift = Fraction(shift)
     collapse = collapse or (lambda parity: {})
     floor = product_floor(a, b, shift=shift)
     out = Series(floor=floor if moment is None else moment_floor(floor, moment, collapse))
+
+    def apply(ca, cb, square=False):
+        known = None if sliced is None else sliced(ca, cb, square)
+        if known is not None:
+            return known
+        return fn(ca * ca, cb * cb) if square else fn(ca, cb)
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if moment is None:
@@ -538,7 +583,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale,
                                  par_mul(ta.parity, tb.parity), origin, dependencies=ta.dependencies | tb.dependencies)
                 else:
-                    out.add_parts(ea + eb + shift, [(fn(ca, cb) * rescale, par_mul(pa, pb), da | db)
+                    out.add_parts(ea + eb + shift, [(apply(ca, cb) * rescale, par_mul(pa, pb), da | db)
                                                     for ca, pa, da in ta.parts() for cb, pb, db in tb.parts()], origin)
                 continue
             for ca, pa, da in ta.parts():
@@ -546,16 +591,16 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment=Non
                     parity = par_mul(pa, pb)
                     coef, power, clt = moment(parity)
                     if coef == 0:
-                        if bool((nonzero_at := fn(ca, cb) != 0).any()):
+                        if bool((nonzero_at := apply(ca, cb) != 0).any()):
                             out.floored(Floor(ea + eb + shift + power, Parity.of(collapse(parity)), nonzero_at))
                         continue
                     if not clt:
-                        out.add_term(ea + eb + shift + power, fn(ca, cb) * rescale * coef, parity,
+                        out.add_term(ea + eb + shift + power, apply(ca, cb) * rescale * coef, parity,
                                      derivation_origin((ea, a, ta), (eb, b, tb)), dependencies=da | db)
                         continue
-                    total = fn(ca, cb)
+                    total = apply(ca, cb)
                     if nonzero is not None:
-                        total = total * nonzero(total, fn(ca * ca, cb * cb))
+                        total = total * nonzero(total, apply(ca, cb, square=True))
                     if not bool(total.any()):
                         continue
                     if fluctuations:
