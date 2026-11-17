@@ -2192,15 +2192,10 @@ def bounded_radial_share(model: ShippedModel | UserModule, *, seeds: int = 3, fi
 
 
 bounded_radial_share.checks = CHECKS[bounded_radial_share.__name__]
-EXACT_NULL_WORK = 10 ** 6   # counting steps of an exact collision tail, beyond which the bound stands in
+NULL_DRAWS = 20000          # fixed-seed draws of the null beyond an exact tail's budget (`_p_value`)
+EXACT_NULL_WORK = 10 ** 6   # counting steps of an exact collision tail, beyond which it is drawn
 EXACT_NULL_STATES = 65536   # DP states and convolution terms of an exact sign-flip tail, likewise
 KEY_AXIS = 2                # of executed scores and weights, (batch, queries, keys, *dims) (`softmax.softmax`)
-
-
-def _inflated(bound: float) -> float:
-    """A float-evaluated bound raised by 1e-9 relative: exp's error is the exponent's (under 1e-12 up to 745) and the
-    arguments' rounding is far inside the Chernoff slack, floored at the smallest normal."""
-    return min(1.0, max(bound * (1 + 1e-9), float(np.finfo(float).tiny)))
 
 
 def _rounded_up(p: Fraction) -> float:
@@ -2248,29 +2243,38 @@ def _exact_collision_tail(ids: np.ndarray, size: int) -> Fraction:
     return Fraction(total - sum(counts[n].values()), total)
 
 
-def _collision_bound(ids: np.ndarray, size: int) -> float:
-    """Hoeffding's U-statistic Chernoff bound exp(-floor(n/2) KL(u || 1/size)) on the upper tail of the colliding
-    share u of the n(n-1)/2 pairs (their average over pairings is an average of floor(n/2) independent indicators)."""
-    n = ids.size
-    share = sum(math.comb(int(c), 2) for c in np.unique(ids, return_counts=True)[1]) / max(math.comb(n, 2), 1)
-    chance = 1 / size
-    if share <= chance:
-        return 1.0
-    rest = (1 - share) * math.log((1 - share) / (1 - chance)) if share < 1 else 0.0
-    return _inflated(math.exp(-(n // 2) * (share * math.log(share / chance) + rest)))
+def _collisions(ids: np.ndarray) -> np.ndarray:
+    """Per row of ``ids``, the pairs of its entries holding one id, sum_i n_i (n_i - 1) / 2."""
+    ids = np.sort(ids, axis=-1)
+    index = np.broadcast_to(np.arange(ids.shape[-1]), ids.shape)
+    starts = np.ones(ids.shape, dtype=bool)
+    starts[..., 1:] = ids[..., 1:] != ids[..., :-1]
+    return (index - np.maximum.accumulate(np.where(starts, index, 0), axis=-1)).sum(-1)
 
 
-def collision_p_value(ids, size: int) -> float:
+def _p_value(observed: float, draw: Callable, units: int, draws: int, slack: float = 0.0) -> float:
+    """(1 + #{null statistic >= observed}) / (1 + draws) over ``draws`` null statistics, ``draw(rng, n)`` giving n of
+    them over ``units`` entries each, in chunks (``slack``: float rounding allowed below ``observed``). Its level is
+    exact for any draw count and data-independent seed: under the null the observed statistic and the draws are
+    exchangeable, so P(p <= k / (1 + draws)) <= k / (1 + draws)."""
+    rng, beyond = np.random.default_rng(0), 0
+    chunk = max(1, 2 ** 22 // max(units, 1))
+    for start in range(0, draws, chunk):
+        beyond += int((draw(rng, min(chunk, draws - start)) >= observed - slack).sum())
+    return (1 + beyond) / (1 + draws)
+
+
+def collision_p_value(ids, size: int, draws: int = NULL_DRAWS) -> float:
     """The one-sided p-value of the collision count of ``ids`` (a skewed law raises it) against as many ids i.i.d.
-    uniform over ``size``: exact where the count is affordable (`_exact_collision_tail`), else a conservative bound
-    (`_collision_bound`, inflated by float error), never sampled; floored at the smallest normal."""
+    uniform over ``size``: exact where the count is affordable (`_exact_collision_tail`), else drawn (`_p_value`)."""
     ids = np.asarray(ids).ravel()
     if not math.isfinite(size) or size < 1 or size != int(size) or np.any((ids < 0) | (ids >= size) | (ids != np.floor(ids))):
         raise ValueError("ids must be integers in a nonempty vocabulary")
     try:
         return _rounded_up(_exact_collision_tail(ids, int(size)))
     except _TooLarge:
-        return _collision_bound(ids, int(size))
+        return _p_value(_collisions(ids), lambda rng, n: _collisions(rng.integers(0, int(size), (n, ids.size))),
+                        ids.size, draws)
 
 
 def _lookup_reads(d) -> dict:
@@ -2551,42 +2555,21 @@ def _exact_coherence_tail(grams: list[np.ndarray]) -> Fraction:
     return Fraction(sum(ways for value, ways in pooled.items() if value >= observed), sum(pooled.values()))
 
 
-def _coherence_bound(grams: list[np.ndarray]) -> float:
-    """Chernoff bound on the same tail with the Gaussian moment generating function, which dominates the Rademacher
-    one for PSD G (exp(t s'Gs) = E_g exp(sqrt(2t) g'Vs), G = VV', then E_s exp(a's) <= exp(|a|^2 / 2); a symmetric G
-    is bounded through its PSD part):
-    min_t exp(-t T) prod_i (1 - 2 t mu_i)^(-1/2) over G's eigenvalues mu_i, T the observed sum. Any t in range is
-    valid (up to the eigenvalues' float rounding), so the slope bisection needs no exactness."""
-    scale = max((np.abs(g).max(initial=0.0) for g in grams), default=0.0)
-    if scale == 0:
-        return 1.0
-    grams = [g / scale for g in grams]       # the tail is scale-invariant: no overflow
-    mu = np.concatenate([np.clip(np.linalg.eigvalsh((g + g.T) / 2), 0, None) for g in grams])
-    observed = float(sum(g.sum() for g in grams))
-    if observed <= mu.sum():
-        return 1.0
-    lo, hi = 0.0, 1 / (2 * mu.max())
-    for _ in range(200):        # the log bound is convex in t: bisect its slope sum mu / (1 - 2 t mu) - T
-        mid = (lo + hi) / 2
-        if (mu / (1 - 2 * mid * mu)).sum() > observed:
-            hi = mid
-        else:
-            lo = mid
-    return _inflated(math.exp(-lo * observed - np.log1p(-2 * lo * mu).sum() / 2))
-
-
-def coherence_p_value(grams: Sequence) -> float:
+def coherence_p_value(grams: Sequence, draws: int = NULL_DRAWS) -> float:
     """The one-sided p-value of the pooled coherence sum_b 1' G_b 1 / sum_b tr G_b of per-example Gram matrices
     ``grams`` (positively aligned units raise it) under independent sign flips of every unit, the randomisation null
     of independent sign-symmetric contributions: exact where the support is affordable (`_exact_coherence_tail`),
-    else a conservative bound (`_coherence_bound`), never sampled."""
+    else drawn (`_p_value`)."""
     grams = [np.asarray(g, dtype=np.float64) for g in grams]
     if any(g.ndim != 2 or g.shape[0] != g.shape[1] or not np.isfinite(g).all() for g in grams):
         raise ValueError("sign-flip null requires finite square Gram matrices")
     try:
         return _rounded_up(_exact_coherence_tail(grams))
     except _TooLarge:
-        return _coherence_bound(grams)
+        def draw(rng, n):
+            return sum(((signs := rng.choice((-1.0, 1.0), (n, len(g)))) @ g * signs).sum(-1) for g in grams)
+        return _p_value(sum(g.sum() for g in grams), draw, sum(len(g) for g in grams), draws,
+                        1e-12 * sum(np.abs(g).sum() for g in grams))
 
 
 def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
@@ -2628,7 +2611,8 @@ def use_sum_noncancellation(model: ShippedModel | UserModule, *, seeds: int = 3,
     level = ERROR_RATE / max(len(read), 1)
     margins, partial = {}, {}
     for name in read:
-        p = coherence_p_value(grams[name])
+        draws = max(NULL_DRAWS, math.ceil(20 / level))      # its smallest p well below the level
+        p = coherence_p_value(grams[name], draws)
         margins[name] = (max(level / p, 1.0),)
         if p > level:
             partial[name] = (f"alignment not shown on {len(grams[name])} examples of {len(pooled)} seeds with "

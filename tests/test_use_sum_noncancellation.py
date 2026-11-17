@@ -1,5 +1,6 @@
 """Exact sign-flip calibration, alignment and cancellation in both layouts, data pooling and explicit refusals."""
 import itertools
+import math
 from fractions import Fraction
 
 import numpy as np
@@ -13,8 +14,8 @@ from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _coherence_bound, _exact_coherence_tail,
-                                    _TooLarge, _unit_axes, _unit_cotangents, coherence_p_value,
+from tests.null_level import level_excess
+from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _exact_coherence_tail, _TooLarge, _unit_axes, _unit_cotangents, coherence_p_value,
                                     use_sum_noncancellation)
 
 MLP = {"in": 16, "hidden": 32, "out": 8}
@@ -63,15 +64,35 @@ def test_exact_sign_flip_tails_and_calibration_against_the_full_orbit(vectors):
     assert Fraction(sum(p <= alpha for p in wrong), len(orbit)) > alpha
 
 
-@pytest.mark.parametrize("vectors", VECTORS)
-def test_the_bound_covers_the_exact_tail_on_every_outcome(vectors):
+def _tails(vectors):
     grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
-    pairs = [(float(_exact_coherence_tail(transformed)), _coherence_bound(transformed))
-             for transformed, _ in _sign_orbit(grams)]
-    assert all(exact <= bound <= 1 for exact, bound in pairs)
-    if len(grams) and any(exact < 1 for exact, _ in pairs):
-        assert any(bound < 1 for _, bound in pairs), "the bound must not be vacuous"
-        assert any(bound / 2 < exact for exact, bound in pairs), "negative control: half the bound is invalid"
+    values = [value for _, value in _sign_orbit(grams)]
+    law = {v: Fraction(values.count(v), len(values)) for v in set(values)}
+    return [(sum(m for w, m in law.items() if w >= v), m) for v, m in law.items()]
+
+
+@pytest.mark.parametrize("vectors,draws", [([[[1], [0.5], [2], [-1]]], 9), ([[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]], 9),
+                                           ([[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]], 40)])
+def test_the_drawn_p_value_has_exact_level(vectors, draws):
+    assert level_excess(_tails(vectors), draws) <= 0
+
+
+def test_the_uncorrected_drawn_p_value_breaks_the_level():
+    assert level_excess(_tails([[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]]), 9, corrected=False) > 0
+
+
+def test_beyond_the_exact_budget_the_drawn_p_value_matches_the_exact_tail(monkeypatch):
+    vectors = [[[1, 2], [3, -1], [-2, 1], [1, 1]], [[1], [-2], [3], [2]]]
+    grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
+    orbit = list(_sign_orbit(grams))
+    values = [value for _, value in orbit]
+    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 1)
+    draws = 20000
+    for transformed, value in orbit[:: len(orbit) // 8]:
+        q = sum(other >= value for other in values) / len(values)
+        with pytest.raises(_TooLarge):
+            _exact_coherence_tail(transformed)
+        assert abs(coherence_p_value(transformed, draws) - q) <= 4 * math.sqrt(q * (1 - q) / draws) + 1 / draws
 
 
 def test_aligned_units_have_the_exact_extreme_tail_and_reject():
@@ -87,32 +108,18 @@ def test_dyadic_ties_survive_a_large_invariant_diagonal(off_diagonal):
     assert _exact_coherence_tail([g]) == Fraction(1, 2)
 
 
-def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
-    gram = np.ones((20, 20))
-    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 1)
-    with pytest.raises(_TooLarge):
-        _exact_coherence_tail([np.ones((2, 2))])
-    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 4)
-    assert _exact_coherence_tail([np.ones((2, 2))]) == Fraction(1, 2)
-    with pytest.raises(_TooLarge):
-        _exact_coherence_tail([np.ones((2, 2)), np.ones((2, 2))])
-    monkeypatch.undo()
+def test_the_exact_budget_is_charged_in_total():
     with pytest.raises(_TooLarge):      # tied energies: the convolution terms add up across examples
         _exact_coherence_tail([np.ones((2, 2))] * 4000)
-    monkeypatch.setattr(validate, "EXACT_NULL_STATES", 1)
-    assert coherence_p_value([gram]) == _coherence_bound([gram]) < ERROR_RATE
-    assert coherence_p_value([np.eye(20)]) == 1
-    assert coherence_p_value([gram] * 64) < 1e-100, "pooled examples keep the bound's power"
-    assert coherence_p_value([np.ones((2, 2))] * 3) == _coherence_bound([np.ones((2, 2))] * 3)
+    with pytest.raises(_TooLarge):
+        _exact_coherence_tail([np.ones((40, 40))])
 
 
-def test_the_bound_rejects_aligned_units_at_any_scale():
-    rng = np.random.default_rng(0)
-    aligned = [np.ones((40, 40)) * rng.uniform(0.5, 2) for _ in range(6)]
-    assert _coherence_bound(aligned) < ERROR_RATE / 100
-    for scale in (1e-310, 1e306):
-        assert _coherence_bound([g * scale for g in aligned]) == pytest.approx(_coherence_bound(aligned))
-    assert coherence_p_value([np.ones((2, 2))] * 1200) > 0, "a p-value of 0 does not bound its tail"
+def test_drawn_aligned_units_reject_at_any_scale():
+    aligned = [np.ones((40, 40)) * c for c in (0.5, 1.0, 2.0, 1.5, 0.75, 1.25)]
+    for scale in (1e-300, 1.0, 1e300):
+        assert coherence_p_value([g * scale for g in aligned], 999) == 1 / 1000
+    assert coherence_p_value([np.eye(40)] * 6, 999) > ERROR_RATE
 
 
 @pytest.mark.parametrize("gram", [np.ones(3), np.ones((2, 3)), np.array([[np.nan]]), np.array([[np.inf]])])
@@ -137,12 +144,10 @@ def _shipped(act: str, declared=True) -> ShippedModel:
                         data=DataLaw(targets=(1.0,) + (0.0,) * (MLP["out"] - 1)))
 
 
-def test_a_realistic_size_is_measured_by_the_bound_not_refused():
-    """12 examples of 16 units: far past `EXACT_NULL_STATES`, read through the conservative bound."""
+def test_a_realistic_size_is_measured_by_draws_not_refused():
+    """12 examples of 16 units: far past `EXACT_NULL_STATES`, drawn."""
     relu = use_sum_noncancellation(_shipped("relu"))
-    assert not relu.unmeasured and not relu.confirmed and set(relu.margins) == {"W_in", "W_out"}
-    assert relu.margins["W_out"][0] > 1e6, "the shared mean part aligns W_out's units through ReLU"
-    assert set(relu.partial) == {"W_in"}, "W_in's aligned part is below the bound's power (the exact tail confirmed it)"
+    assert relu.confirmed and not relu.unmeasured and set(relu.margins) == {"W_in", "W_out"}
     tanh = use_sum_noncancellation(_shipped("tanh"))
     assert not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
     assert all(margin == (1.0,) for margin in tanh.margins.values()), "odd output: nothing shown through tanh"
@@ -245,7 +250,7 @@ def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradien
 
 
 @pytest.mark.parametrize("layout", ["BTF", "TBF"])
-def test_a_module_at_a_realistic_size_reads_through_the_bound(layout):
+def test_a_module_at_a_realistic_size_reads_through_draws(layout):
     found = use_sum_noncancellation(_module("repeated", layout, batch=8))
     assert found.confirmed and not found.unmeasured
     assert not use_sum_noncancellation(_module("alternating", layout, batch=8)).confirmed

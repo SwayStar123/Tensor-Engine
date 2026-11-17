@@ -3,9 +3,9 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-17 — Exact validation nulls cannot cover realistic samples; the certified bound shows less
+## 2026-11-17 — Exact validation nulls cannot cover realistic samples
 
-The exact sign-flip support of `use_sum_noncancellation` (12 examples of 16 units) exceeds any explicit budget on every shipped model, so `coherence_p_value` is exact only within `EXACT_NULL_STATES` and otherwise a Gaussian-dominated Chernoff bound (`collision_p_value`: Hoeffding U-statistic bound). The bound is valid but looser than the old sampled p: use-sum reads "not shown" on 112 of 117 grid parameters (was 70), and the dense ReLU MLP's `W_in` no longer confirms. Open: a tighter certified tail (todo O17(e)).
+The exact sign-flip support of `use_sum_noncancellation` (12 examples of 16 units) exceeds any explicit budget on every shipped model: a cap that reports unmeasured there leaves 117 of 117 parameters unmeasured. `coherence_p_value` and `collision_p_value` are therefore exact within `EXACT_NULL_STATES` / `EXACT_NULL_WORK` and otherwise the drawn p-value (1 + K) / (1 + N), exact in level for any N. A certified Chernoff bound in its place was valid but lost power (112 of 117 not shown, dense ReLU MLP's `W_in` unconfirmed); the drawn p-value reads 70 not shown, 47 confirmed, 0 unmeasured.
 
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 

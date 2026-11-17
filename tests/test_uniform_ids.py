@@ -1,7 +1,9 @@
 """`validate.uniform_ids` checks `assumptions.UNIFORM_IDS` on declared data: its collision tails are exact against
-enumeration and bounded beyond the budget, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and ids
+enumeration and drawn with an exact level beyond the budget, a Zipf law refutes exactly the lookups reading it, on the shipped model and on a user's module, and ids
 not declared data are unmeasured."""
 import itertools
+import math
+from contextlib import nullcontext
 from collections import Counter
 from fractions import Fraction
 
@@ -15,9 +17,10 @@ from tensor_engine.assumptions import UNIFORM_IDS, DataLaw, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine import validate
-from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _collision_bound, _exact_collision_tail,
-                                    _TooLarge, collision_p_value, uniform_ids)
+from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _exact_collision_tail, _TooLarge,
+                                    collision_p_value, uniform_ids)
 from tests.derivation_grid import BASE
+from tests.null_level import level_excess
 
 VOCAB = 64
 
@@ -46,19 +49,12 @@ def test_exact_collision_tails_and_calibration_against_enumerated_uniform_ids(n,
     assert Fraction(sum(p <= alpha for p in wrong), len(outcomes)) > alpha
     public = [collision_p_value(ids, size) for ids in outcomes]
     assert all(q >= p and q == pytest.approx(float(p), rel=1e-12) for q, p in zip(public, p_values))
-    bounds = [_collision_bound(np.array(ids, dtype=int), size) for ids in outcomes]
-    assert all(p <= b <= 1 for p, b in zip(p_values, bounds))
-    if n > 1:
-        assert any(b < 1 for b in bounds), "the bound must not be vacuous"
-        assert any(b / 2 < p for p, b in zip(p_values, bounds)), "negative control: half the bound is invalid"
 
 
 def test_all_equal_ids_have_the_exact_extreme_tail_and_reject():
     ids = np.zeros(48, dtype=int)
     p = _exact_collision_tail(ids, VOCAB)
     assert p == Fraction(1, VOCAB ** 47) < Fraction(str(ERROR_RATE))
-    assert _collision_bound(ids, VOCAB) == pytest.approx(float(VOCAB) ** -24)
-    assert _collision_bound(ids, VOCAB) >= p
 
 
 def test_collision_count_pools_every_axis_and_is_invariant_to_id_labels():
@@ -70,18 +66,46 @@ def test_collision_count_pools_every_axis_and_is_invariant_to_id_labels():
     assert collision_p_value(rows, 8) < 1 == collision_p_value(rows[0], 8)
 
 
-def test_beyond_the_exact_budget_the_bound_stands_in_and_scales(monkeypatch):
-    ids = np.random.default_rng(1).choice(VOCAB, 48, p=_zipf_law(VOCAB))
-    exact = float(_exact_collision_tail(ids, VOCAB))
-    monkeypatch.setattr(validate, "EXACT_NULL_WORK", 1)
-    with pytest.raises(_TooLarge):
-        _exact_collision_tail(ids, VOCAB)
-    assert collision_p_value(ids, VOCAB) == _collision_bound(ids, VOCAB) >= exact
+def _tails(n, size):
+    outcomes = list(itertools.product(range(size), repeat=n))
+    counts = [sum(a == b for a, b in itertools.combinations(ids, 2)) for ids in outcomes]
+    law = Counter(counts)
+    tails = [(Fraction(sum(w for v, w in law.items() if v >= c), len(outcomes)), Fraction(law[c], len(outcomes)))
+             for c in law]
+    return tails
+
+
+@pytest.mark.parametrize("n,size,draws", [(4, 2, 9), (6, 3, 9), (6, 3, 40), (7, 2, 25)])
+def test_the_drawn_p_value_has_exact_level(n, size, draws):
+    assert level_excess(_tails(n, size), draws) <= 0
+
+
+def test_the_uncorrected_drawn_p_value_breaks_the_level():
+    assert level_excess(_tails(6, 3), 9, corrected=False) > 0
+
+
+@pytest.mark.parametrize("n,size", [(6, 3), (7, 2)])
+def test_beyond_the_exact_budget_the_drawn_p_value_matches_the_exact_tail(n, size, monkeypatch):
+    outcomes = list(itertools.product(range(size), repeat=n))
+    counts = [sum(a == b for a, b in itertools.combinations(ids, 2)) for ids in outcomes]
+    law = Counter(counts)
+    draws = 20000
+    monkeypatch.setattr(validate, "EXACT_NULL_WORK", 0)
+    for count in sorted(law)[:-1]:
+        ids = np.array(outcomes[counts.index(count)])
+        q = float(Fraction(sum(w for v, w in law.items() if v >= count), len(outcomes)))
+        with pytest.raises(_TooLarge) if count else nullcontext():
+            _exact_collision_tail(ids, size)
+        p = collision_p_value(ids, size, draws)
+        assert abs(p - q) <= 4 * math.sqrt(q * (1 - q) / draws) + 1 / draws
+
+
+def test_a_large_sample_is_drawn_not_refused(monkeypatch):
     big = 50_000
     law = np.arange(1, big + 1) ** -1.1
     skewed = np.random.default_rng(1).choice(big, 100_000, p=law / law.sum())
     uniform = np.random.default_rng(1).integers(0, big, 100_000)
-    assert collision_p_value(skewed, big) < ERROR_RATE / 100 and collision_p_value(uniform, big) > ERROR_RATE
+    assert collision_p_value(skewed, big, 999) == 1 / 1000 and collision_p_value(uniform, big, 999) > ERROR_RATE
 
 
 @pytest.mark.parametrize("ids,size", [([0], 0), ([-1], 3), ([3], 3), ([0.5], 3), ([np.nan], 3)])
