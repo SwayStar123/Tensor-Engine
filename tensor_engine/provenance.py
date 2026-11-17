@@ -397,6 +397,7 @@ class Sweep:
     out: InitProvenance
     fed: dict[tuple, list[Tensor]] = field(default_factory=dict)
     hist: set = field(default_factory=set)
+    data: bool = False      # the data-parity shadow: the data's flips alone, every parameter one fixed draw
 
 
 def zero_params(graph: Graph, init: dict) -> frozenset:
@@ -589,7 +590,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
                          mixed=mixed)
     deterministic = set(zeros)
     par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
-    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]))
+    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]), data=True)
     for t in graph.tensors.values():
         if t.producer is None:
             par[t.name], trans[t.name], lin[t.name] = Parity(), set(), lineage.source(t.name, t.dims)

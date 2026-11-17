@@ -17,10 +17,13 @@ SIZES, SEEDS, RATIOS, FEATURES, VOCAB = 0.1, 8, (1, 4, 16), 8, 8
 
 
 def _map(g, x, fn):
-    """``fn`` of input ``x``: an activation, "square" (x * x), "W_<act>": of a random linear map, or "A_<act>": an
-    attention average over the positions of it (its own query and key inputs)."""
+    """``fn`` of input ``x``: an activation, "square" (x * x), "W_<act>": of a random linear map, "B_<act>" / "Z_<act>":
+    of x plus a random / zero-init bias, or "A_<act>": an attention average over the positions of it (its own query
+    and key inputs)."""
     if fn.startswith("W_"):
         return _map(g, g.linear(x, x.dims, f"W{x.name}"), fn[2:])
+    if fn[:2] in ("B_", "Z_"):
+        return _map(g, g.bias(x, f"b{x.name}", zero_init=fn[0] == "Z"), fn[2:])
     if fn.startswith("A_"):
         q, k = (g.input(f"{name}_{x.name}", x.dims, encoding="dense") for name in ("q", "k"))
         scores = g.contract(q, k, over=x.dims, name=f"s_{x.name}")
@@ -64,6 +67,7 @@ def _check(kind: str, fn: str, encoding: str = "dense", origin: str = "data", qu
     rules = parameterize(d, ADAM)
     rms = []
     for r in RATIOS:
+        torch.manual_seed(0)        # one parameter draw at every size: a shared draw's mean is the same count's
         model = GraphModel(g, d, rules, Shape({"feats": FEATURES, "vocab": VOCAB, "ctx": 64, "block": 16}, {axis: r},
                                               {})).double()
         positions = 64 * r
@@ -88,6 +92,16 @@ def test_a_mean_over_positions_of_a_map_of_sign_symmetric_data_is_its_execution(
     """relu(x) and x * x share a nonzero mean every position reads (Theta(1)); tanh(x) is odd (count^-1/2)."""
     check = _check(kind, fn)
     assert check.engine == pytest.approx(-0.5 if fn == "tanh" else 0.0, abs=1e-9)
+    assert off([check], SIZES) == []
+
+
+@pytest.mark.parametrize("kind", ["attend", "pool", "delta_rule"])
+@pytest.mark.parametrize("fn", ["B_tanh", "Z_tanh"])
+def test_a_mean_over_positions_through_a_random_bias_keeps_its_shared_shift(kind, fn):
+    """A random bias is one draw every position shares: tanh(x + b) keeps that draw's nonzero mean (Theta(1)); a
+    zero-init bias leaves tanh(x) odd in the data (count^-1/2)."""
+    check = _check(kind, fn)
+    assert check.engine == pytest.approx(-0.5 if fn == "Z_tanh" else 0.0, abs=1e-9)
     assert off([check], SIZES) == []
 
 
@@ -202,3 +216,10 @@ def test_a_sum_with_a_mix_of_its_own_data_is_not_read_zero():
     g.loss(g.attend(g.softmax(g.contract(q2, k2, over=f, name="s2"), "p2", mask="none"), mixed, "out"))
     assert provenance.position_mean((mixed,), provenance.init_provenance(g))[0] == provenance.SHARED
     assert "out" in provenance.coherent_averages(g)
+
+
+def test_a_feature_dim_cannot_take_a_count_name():
+    """Count dims (`Primitive.count_dims`) are named from `graph.COUNT`, so no feature dim can collide with one."""
+    from tensor_engine.graph import AVERAGED
+    with pytest.raises(ValueError, match="counts'"):
+        Graph().dim(AVERAGED)

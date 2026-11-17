@@ -480,7 +480,7 @@
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
   primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
 - **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
-  included), pool, delta rule and a zero-query depth read derive the coherent exponent (`Assumptions.coherent_averages`,
+  included), pool, delta rule and a zero-query depth read derive the coherent exponent (now an averaged count of `Assumptions.init_coherent`,
   `COHERENT_AVERAGE` stated); their constants refuse (findings 2026-11-03).
 - **Depth-tied `hyper_residual` (2026-11-02).** Writes read as one vector (`Assumptions.depth_tied`) take the
   coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT, proved on the executed `Ops.hyperUpdate` recursion):
