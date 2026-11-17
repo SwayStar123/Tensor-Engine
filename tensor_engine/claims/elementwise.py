@@ -1040,8 +1040,9 @@ _RESIDUAL_SCALING = """
 RESIDUAL_FORWARD = Claim(
     name="residual_forward",
     bounds=Bounds.EXACT,
-    used_by=("rules.forward (residual) where each write is odd under a per-block sign-symmetric draw its stream is "
-             "invariant under (`Flag(\"uncorrelated_writes\")`, `measurable.uncorrelated_write`): mean zero given "
+    used_by=("rules.forward (residual) where every write of the stream is odd under a per-block sign-symmetric draw "
+             "of its own that its stream is invariant under (`Flag(\"uncorrelated_writes\")`, "
+             "`measurable.uncorrelated_write`): mean zero given "
              "the stream and every earlier block's writes, so orthogonal to the start and to the other writes; read "
              "at init (not grown); tensors in L^2. Elsewhere `residual_uncorrelated_writes` under the stated premises"),
     statement=("A stream x0 through L residual blocks as executed (`Ops.residualStack`: L applications of "
@@ -1052,7 +1053,8 @@ RESIDUAL_FORWARD = Claim(
                "independent branches satisfy it (`residual_forward_identity_of_indep`). It does not need "
                "independence, which matters: block l's branch is computed from the stream, which holds the earlier "
                "branches. A branch odd under a sign flip of block l's own draw that its stream is invariant under "
-               "(no earlier op of the block, nor any earlier block, reads it) has E[b_l | stream, earlier blocks] = 0, so both orthogonalities hold. Exponent: "
+               "has E[b_l | stream, earlier blocks] = 0; with every branch odd in its own draw both orthogonalities "
+               "hold. Exponent: "
                "max(stream, factor + depth/2 + branch), the branch moments at one scale N^branch (sum_l E[b_l^2] = "
                "Theta(L s^2), the template's one scale, as `residual_depth_bound`); the rule keeps the first term "
                "(E[out^2] >= E[x0^2], attained) and requires the second to be <= it (`residual_depth_bound`). For "
@@ -1070,7 +1072,7 @@ RESIDUAL_UNCORRELATED_WRITES = Claim(
     name="residual_uncorrelated_writes",
     bounds=Bounds.EXACT,
     used_by=("rules.forward (residual) where a write is not decided uncorrelated with its stream and the other "
-             "blocks' writes (a depth-tied or reused weight, a write identical in every block, one fed by a "
+             "blocks' writes (e.g. a depth-tied or reused weight, a write identical in every block, one fed by a "
              "per-layer buffer, one read at its grown size: `Flag(\"uncorrelated_writes\")` false): the writes read "
              "as orthogonal, which the stated premises carry"),
     statement=("`residual_forward`'s identity, read where its hypotheses (each branch orthogonal to the start and to "

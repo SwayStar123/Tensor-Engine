@@ -565,10 +565,11 @@ STREAM_WRITES_UNCORRELATED = Stated(
     "stream writes uncorrelated",
     "A residual's output is read at its stream's scale (the start plus the L writes, the writes' second moments "
     "adding), which needs each write uncorrelated with the stream it is added to and with the other blocks' writes. "
-    "Decided at a use read at init whose write is odd under a certified flip the stream is invariant under, a "
-    "per-block draw (`measurable.uncorrelated_write`), where the rule reads `residual_forward`; a write identical in "
-    "every block, built from a depth-tied or reused weight, or read at its grown size can add coherently or cancel.",
-    consequence=("residual_uncorrelated_writes",),
+    "Decided for a stream whose every write is read at init and odd under a certified flip of its own the stream is "
+    "invariant under, a per-block draw (`measurable.uncorrelated_write`), where the rule reads `residual_forward`; a "
+    "write identical in every block, built from a depth-tied or reused weight, or read at its grown size can add "
+    "coherently or cancel, and correlate with the stream's other writes.",
+    consequence=("residual_uncorrelated_writes", "residual_depth_bound"),
 )
 
 UNDRAWN_INIT_READING = Stated(

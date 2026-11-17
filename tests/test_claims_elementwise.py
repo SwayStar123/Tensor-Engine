@@ -1373,6 +1373,45 @@ def test_evaluate_reads_a_late_stream_start_as_the_final_stream():
     assert stated[0] == stated[1] and "orthogonal summands" in stated[0][1]
 
 
+def _two_updates(drawn: bool) -> Graph:
+    """A block with two updates: res1 writes W_a norm(s), res2 writes norm(h) (``drawn``: W_b norm(h))."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "A", depth=Mono.of(depth=1))
+    h = g.residual(s, g.linear(g.norm(s, "n1", gain=False), d, "W_a"), "res1", scale=Mono.of(depth=-1))
+    write = g.norm(h, "n2", gain=False)
+    h2 = g.residual(h, g.linear(write, d, "W_b") if drawn else write, "res2", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h2, "nf", gain=False), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("drawn", [False, True])
+def test_a_streams_writes_are_decided_uncorrelated_together(drawn):
+    """res1's write is odd in its own draw W_a, but res2's (norm(h), no draw of its own) is not, and it correlates
+    with res1's: executed, sum_{l,m} E[b_l c_m] / sum_l E[b_l^2] is far from 0. So neither is decided
+    (`measurable.uncorrelated_write` decides a stream whole); the control with W_b decides both and measures ~0."""
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.calculus import ADAM
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    from tensor_engine.validate import _inputs
+    g = _two_updates(drawn)
+    der = derive_for(g, ADAM)
+    assert set(der.assumptions.uncorrelated_writes) == ({"res1", "res2"} if drawn else set())
+    shape = Shape({"in": 8, "d": 256, "out": 4}, AxisRatios({}), {"A": 8})
+    cross = own = 0.0
+    for seed in range(16):
+        torch.manual_seed(seed)
+        m = GraphModel(g, der, parameterize(der, ADAM), shape).double()
+        m.tape = []
+        with torch.no_grad():
+            m(None, inputs={k: v.double() for k, v in _inputs(g, shape, 8, 4).items()})
+        writes = {name: [out - xs[0] for op, _, xs, out in m.tape if op.output.name == name] for name in ("res1", "res2")}
+        b, c = sum(writes["res1"]), sum(writes["res2"])
+        cross += (b * c).mean().item()
+        own += sum(w.pow(2).mean().item() for w in writes["res1"])
+    assert (abs(cross / own) < 0.1) if drawn else (cross / own > 0.25), cross / own
+
+
 def test_a_stream_nothing_updates_reads_its_start():
     """A stream with no residual on it has no block: its coefficient reading is its start's, citing no write claim
     beyond the vacuous `residual_forward`."""

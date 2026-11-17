@@ -49,6 +49,7 @@ class Facts:
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     grown: set[str] = field(default_factory=set)
     unproved: frozenset[str] = frozenset()  # the stream updates `roles.unproved_writes` names (stated over depth)
+    stream_updates: dict[str, tuple[Op, ...]] = field(default_factory=dict)  # update -> every update of its stream
 
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
@@ -119,9 +120,10 @@ def _analyse(graph: Graph, init: dict) -> Facts:
     flips = _certified_flips(graph, draws)
     local = {name: provenance.local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple] = {}
-    unproved = frozenset(unproved_writes(graph))
+    views = {"unproved": frozenset(unproved_writes(graph)),
+             "stream_updates": {u.output.name: tuple(block.updates) for block in streams.values() for u in block.updates}}
     for sweeps in range(SWEEP_BUDGET + 1):
-        facts = _sweep(graph, written, zero, zeros, values, flips, unproved)
+        facts = _sweep(graph, written, zero, zeros, values, flips, views)
         settled = {name: _layers(facts, block, local[name]) for name, block in streams.items()}
         if settled == written:
             return facts
@@ -157,9 +159,9 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
 
 
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset,
-           unproved: frozenset) -> Facts:
+           views: dict) -> Facts:
     from .primitives import of
-    facts = Facts(draws=_random_draws(values), flips=flips, unproved=unproved)
+    facts = Facts(draws=_random_draws(values), flips=flips, **views)
     atoms, parity, sliced = facts.atoms, facts.parity, facts.sliced
     for t in graph.tensors.values():
         if t.producer is None:
@@ -312,10 +314,15 @@ def orthogonal_sum(facts: Facts, op: Op) -> bool:
 
 
 def uncorrelated_write(facts: Facts, op: Op) -> bool:
+    """A stream update whose stream's every update is `_odd_write`: each write is then mean zero given the stream and
+    every earlier write, so uncorrelated with them (claims.RESIDUAL_FORWARD). One undecided write (not odd in a draw of
+    its own) can correlate with a decided one, so the stream is decided whole."""
+    return all(_odd_write(facts, u) for u in facts.stream_updates.get(op.output.name, (op,)))
+
+
+def _odd_write(facts: Facts, op: Op) -> bool:
     """A stream update read at init (not grown) whose write (input 1) is odd under a certified flip its stream (input
-    0) is invariant under: a per-block draw, so the write is mean zero given the stream and every earlier block's
-    writes, and uncorrelated with them (claims.RESIDUAL_FORWARD). Not one `roles.unproved_writes` names (a per-layer
-    buffer feeding it)."""
+    0) is invariant under, a per-block draw. Not one `roles.unproved_writes` names (a per-layer buffer feeding it)."""
     if op.output.name in facts.grown or op.output.name in facts.unproved:
         return False
     stream, write = (facts.parity[t.name] for t in op.inputs[:2])
