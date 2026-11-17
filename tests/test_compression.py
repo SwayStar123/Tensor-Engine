@@ -1110,9 +1110,11 @@ def test_stop_gradient_blocks_the_gradient_only():
 # ----- predictions (unit scaling) --------------------------------------------------------------------------------------
 
 def test_visibility_moments_read_each_rows_visible_keys():
-    S, M, _ = attend_moments(6, 6, 0.0, Visibility("causal"))
+    M, _ = attend_moments(6, 6, 0.0, Visibility("causal"))
+    S = M.diagonal()
     assert all(abs(S[t] - 1 / (t + 1)) < 1e-12 for t in range(6)) and M[1, 4] == 1 / 5     # rows 1, 4 share 2 of 2 x 5
-    S, M, _ = attend_moments(6, 6, 0.0, Visibility("window", count=2))
+    M, _ = attend_moments(6, 6, 0.0, Visibility("window", count=2))
+    S = M.diagonal()
     assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12 and M[0, 3] == 0      # 1 then 2 equal keys; disjoint windows
     joint = Visibility.join([Visibility("window", count=2), Visibility("blocks", block=2)])
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2

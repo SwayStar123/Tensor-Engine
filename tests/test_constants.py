@@ -37,12 +37,12 @@ def test_attention_prediction_caches_one_moment_table_per_row_composition():
     softmax_moments.row_moments.cache_clear()
     attend_moments.cache_clear()
     try:
-        energy, overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
+        overlap, mass = attend_moments(16, 16, 1.0, Visibility("causal"))
         assert softmax_moments.row_moments.cache_info().currsize == 16      # one per visible-key count
         attend_moments.cache_clear()
-        repeated_energy, repeated_overlap, _ = attend_moments(16, 16, 1.0, Visibility("causal"))
-        np.testing.assert_array_equal(repeated_energy, energy)
+        repeated_overlap, repeated_mass = attend_moments(16, 16, 1.0, Visibility("causal"))
         np.testing.assert_array_equal(repeated_overlap, overlap)
+        np.testing.assert_array_equal(repeated_mass, mass)
         assert softmax_moments.row_moments.cache_info().currsize == 16
     finally:
         softmax_moments.row_moments.cache_clear()

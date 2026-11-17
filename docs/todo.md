@@ -83,8 +83,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
     of 5), residual_forward's base scales, the norm eps moment's base value.
-  - **`attend_overlap`'s mean cosine.** The weights' overlap (`Stat.share` of dprobs) still reads the live rows' mean
-    cosine, which `attend_out` dropped for the covariance ratio (findings 2026-11-17): check which reading `share` needs.
+  - **Position covariance through `predict`.** `Moments` holds one ρ, so a structured position covariance (an upstream
+    causal attention's) is read as equicorrelated: with `attend_out` exact, layer 1's attend RMS is 7 % low and
+    `test_unit_scaling_constants_make_every_tensor_unit` fails (findings 2026-11-17). Same gap: `norm.predict` passes ρ
+    through (exact at equal powers); `first_step`'s attend output and `attend_overlap` still read the mean cosine.
+    The execution golden moves with `attend_out` (Windows regeneration).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign

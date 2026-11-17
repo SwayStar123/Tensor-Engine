@@ -3,14 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-17 — attend_out reads the covariance ratio: exact at every value share and mask
+## 2026-11-17 — attend_out reads the covariance ratio; a scalar position correlation is the next error
 
-The unequal-power reading (2026-11-17, below) was `attend_out`'s correlation: the live rows' mean cosine, each pair
-over its own powers, exact only when every live row's output power (1 − ρ) E Σp_t² + ρ E m_t² is the same. Causal,
-window, block, top-k and sink rows see different key counts, so they differ. Consumers read a uniform off-diagonal
-covariance ρ rms² (e.g. `pool.predict`), so the correlation is now Σ_{t≠u} cov_tu / ((T − 1) Σ_t cov_tt) from the exact
-row moments. Matches the shipped attention within 4 SE at ρ ∈ {0, 0.09, 0.3, 0.5, 0.8, 1} under six masks (block +
-sink, causal, none, window, top-k in causal, top-k + sink); the mean cosine fails at ρ = 0.5 and 1 (negative control).
+The unequal-power reading (below) was `attend_out`'s correlation: the live rows' mean cosine, exact only when every
+live row's power (1 − ρ) E Σp_t² + ρ E m_t² is equal. Masks, sinks and top-k make them unequal. `mix` and `pool` read
+a uniform off-diagonal covariance ρ rms², so the correlation is now Σ_{t≠u} cov_tu / ((T − 1) Σ_t cov_tt) from the
+exact row moments: within 4 SE at ρ ∈ {0, …, 1} under six masks; the cosine fails (causal ρ = 0, T = 8: 0.487 vs 0.455).
+In a 2-layer modern transformer (T = 64) layer 0's attention is now exact (ρ 0.2545 vs measured 0.2529; cosine 0.330),
+but layer 1's RMS is further off (0.387 vs 0.417; cosine 0.395) and unit scaling's `attn` lands at 1.14 (bound 1.12).
+Given the measured value position covariance, the row moments give 0.4182 / ρ 0.4313 against 0.4174 / 0.4315: the
+error is `Moments`' single ρ for a structured covariance (an upstream causal attention's), which the cosine offset.
+`norm.predict` passes ρ through, exact only at equal powers. Open: carry position covariance through `predict`.
 
 ## 2026-11-17 — Exact softmax moments expose attend_out's unequal-power reading at a half-shared value
 

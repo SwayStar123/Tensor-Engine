@@ -624,7 +624,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [attend_out reads the covariance ratio: exact at every value share and mask](findings_log.md#2026-11-17--attend_out-reads-the-covariance-ratio-exact-at-every-value-share-and-mask)
+- [attend_out reads the covariance ratio; a scalar position correlation is the next error](findings_log.md#2026-11-17--attend_out-reads-the-covariance-ratio-a-scalar-position-correlation-is-the-next-error)
 - [Exact softmax moments expose attend_out's unequal-power reading at a half-shared value](findings_log.md#2026-11-17--exact-softmax-moments-expose-attend_outs-unequal-power-reading-at-a-half-shared-value)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
 - [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
