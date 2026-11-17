@@ -2426,9 +2426,7 @@ def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
 
 
 def _shared(value):
-    """The `derive` call's one object equal to ``value`` (`_solve_memo`; ``value`` outside one): a desiderata case split's
-    thousands of solves repeat their variables, pins, names and row reasons, which their memo keys and certificates
-    then hold once."""
+    """The `derive` call's one object equal to ``value`` (`_solve_memo`): what a case split's solves repeat."""
     memo = _solve_memo.get()
     return value if memo is None else memo.setdefault(("shared", value), value)
 

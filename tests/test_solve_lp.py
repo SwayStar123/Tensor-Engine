@@ -188,8 +188,9 @@ def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
 
 def test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_parts():
     """`desiderata.enforce` inside a certifying `derive`: every completed node's certificate is checked and dropped
-    (`_certify_branches` certifies a returned search), and the nodes' memo keys hold one variables, order and pins
-    tuple between them (`_shared`): a split's memory does not grow with copies of what its nodes repeat."""
+    (`_certify_branches` certifies a returned search); the nodes' memo keys share one variables, order and pins tuple
+    (`_shared`) and their certificates the exact rows, reasons and names: a split's memory does not grow with copies
+    of what its nodes repeat."""
     from tensor_engine.desiderata import Desideratum, enforce
     rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0)])
     either = Desideratum("non_lazy", (Affine(Mono.of(width=F(1, 2)), ((B, F(-1)),)),
@@ -203,7 +204,10 @@ def test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_part
         solve._solve_memo.reset(memo_token)
     keys = [key[1] for key in memo if key[0] == "lexmax"]
     assert certificates == [] and len(keys) == 3       # the root and both pieces
-    assert all(key[i] is keys[0][i] for key in keys for i in (1, 2, 4))
+    assert all(key[i] is keys[0][i] for key in keys for i in (1, 2, 4))     # variables, order, pins
+    kept = [certificate for key, entry in memo.items() if key[0] == "lexmax" for certificate in entry[2]]
+    assert len(kept) == 3 and all(c.rows[0] is kept[0].rows[0] and c.whys[0] is kept[0].whys[0]
+                                  and c.names[0] is kept[0].names[0] for c in kept)
 
 
 def _lexmax_fresh(*args):
