@@ -18,10 +18,11 @@ sd 1e-5 to 8e-5), A/sigma 4 (condition passes) / 2 (fails):
 | NS on the sphere | -0.002 | -0.005 |
 | exact polar, flat / sphere | -0.001 / -0.001 | -0.002 / -0.003 |
 
-The sphere is the flat normalised step, as the premise says; every exactly normalised step drifts ~7x less than the
-surrogate, whose agreement with flat Muon rides on the quintic's varying output norm. So the condition is conservative
-for normalised steps (the failing setup keeps the law); why the RMS-normaliser recursion overstates it is open.
-(B/D)^0.1 reads -0.102 on the sphere; 32x96 and two more seed sets agree. Golden: of the 888 sphere
+The sphere is the flat normalised step, as the premise says; on this flat-spectrum quadratic every exactly normalised
+step drifts 5x to 35x less than the surrogate, whose agreement with flat Muon rides on the quintic's varying output
+norm. There the condition is conservative (the failing setup keeps the law); why the RMS-normaliser recursion
+overstates it is open. On the sphere (B/D)^0.1 reads -0.102; the passing setup (and 32x96) and the failing one stay
+between the prediction and 0 on three seed sets. Golden: of the 888 sphere
 rows (the 2026-11-17 entry's 952 was a miscount; its 1864 total holds) 412 now fail (exponents 0.921 to 0.995), 0
 pass, 476 stay unchecked (444 single-B/D scales with no declared angle, 32 MoE expert rows whose exposure axis has
 no range).

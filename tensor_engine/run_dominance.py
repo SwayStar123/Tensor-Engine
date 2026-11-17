@@ -48,11 +48,11 @@ SMALL_ANGLE_SPHERE = Stated(
     "sphere, curvature h; a minimiser off it leaves an O(1) radial gradient that takes the normalised step's size and "
     "is not modelled). The declared A / sigma is read as the tangent gradient's, so y_0 and the arrival exponent are "
     "the flat run's. Neglected, relative O(theta_0^2): the force's sin theta / theta, the fresh gradient's tangent "
-    "share cos(theta / 2) and a stale filtered gradient's cos phi (phi at most theta_0 within the filter's memory). "
+    "share cos(theta / 2), a stale filtered gradient's cos phi (phi at most theta_0 within the filter's memory) and the "
+    "retraction's arc atan(lr) / lr (lr <= theta_0). "
     "Valid where 1 - cos theta_0, the largest, is within the slope tolerance (adopted, not derived: their effect on the "
-    "exponent is not computed); past it (the large-angle run) refused, open on the maths track. Executed (findings "
-    "2026-11-17) the sphere drifts as the flat Frobenius-normalised step does, and both, like the exact polar factor, "
-    "far less than the run this reads: for an exactly normalised step the reading is conservative.")
+    "exponent is not computed); past it (the large-angle run) refused, open on the maths track. Executed: findings "
+    "2026-11-17.")
 
 
 def _unevaluated(why: str) -> ResponseCondition:

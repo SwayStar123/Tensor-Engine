@@ -2,17 +2,17 @@
 (`run_dominance.SMALL_ANGLE_SPHERE`) through `sde.schedule`, executed by the shipped `EngineOptimizer` on the sphere
 (`experiments.sphere_mean_dominant`).
 
-The engine derives Muon's B/D rule on the sphere and reads the condition as the flat run at the declared angle. Where
-it passes the executed cusp follows the engine's exponent (and the surrogate's offset within `AGREEMENT`), and the rule
-times (B/D)^0.1 leaves the slope tolerance; wrong rules break the loss law. Where it fails the executed law still
-holds: on the sphere the condition is conservative (findings 2026-11-17). It is not evaluated without a declared angle,
-past the small-angle validity or on any other manifold."""
+The engine derives Muon's B/D rule on the sphere and reads the condition as the flat run at the declared angle. The
+executed arrival cusp at D/B x16 drifts the surrogate's way, no further than it predicts, and inside the slope
+tolerance whether the condition passes or fails (there it is conservative, findings 2026-11-17); the rule times
+(B/D)^0.1 leaves the tolerance and wrong rules break the loss law. The condition is not evaluated without a declared
+angle, past the small-angle validity or on any other manifold."""
 import dataclasses
 import math
 
 import pytest
 
-from experiments.muon_mean_dominant import (AGREEMENT, ARMS, BASE, BETAS, FILTER, PATHS, RESOLUTION, RULE, THRESHOLD,
+from experiments.muon_mean_dominant import (ARMS, BASE, BETAS, FILTER, PATHS, RESOLUTION, RULE, THRESHOLD,
                                             breaks, location_error, null_locations, predicted_error, shifts)
 from experiments.sphere_mean_dominant import SETUPS
 from tensor_engine.calculus import Manifold, Stiefel
@@ -64,17 +64,23 @@ def test_the_sphere_is_read_only_at_a_declared_small_angle():
         assert refused.holds is None and other.description in refused.reading
 
 
+def _within_prediction(setup, seed_set):
+    """At D/B x16 on each path the executed cusp error lies between the surrogate's prediction and 0 (drifts its
+    way, no further) and inside the slope tolerance."""
+    for c in X16:
+        error = location_error(setup, "rule", c, seed_set)
+        assert predicted_error(setup, c) <= error < 0 and abs(error) <= SLOPE_TOLERANCE
+
+
 def test_executed_sphere_arrival_follows_the_engines_exponent():
-    """The executed arrival cusp on the sphere (`muon_mean_dominant.arrival` on the sphere setup) at D/B x16 on each
-    path follows the engine's exponent within the slope tolerance and the surrogate's offset within `AGREEMENT`; its
-    null (base vs base on independent seeds) is centred. Control: the rule times (B/D)^0.1 leaves the tolerance."""
+    """The executed arrival cusp on the sphere (`muon_mean_dominant.arrival`) where the condition passes: within the
+    prediction (`_within_prediction`); its null (base vs base on independent seeds) is centred. Control: the rule
+    times (B/D)^0.1 leaves the tolerance."""
     setup = SETUPS["passing 32x32"]
     null = null_locations(setup, 0)
     assert abs(null.mean()) <= THRESHOLD * null.std(ddof=1) / math.sqrt(len(null))
-    for c in X16:
-        error = location_error(setup, "rule", c, 0)
-        assert abs(error) <= SLOPE_TOLERANCE and abs(error - predicted_error(setup, c)) <= AGREEMENT
-        assert abs(location_error(setup, WRONG, c, 0)) > SLOPE_TOLERANCE
+    _within_prediction(setup, 0)
+    assert all(abs(location_error(setup, WRONG, c, 0)) > SLOPE_TOLERANCE for c in X16)
 
 
 @pytest.mark.slow
@@ -83,10 +89,8 @@ def test_sphere_arrival_on_independent_seed_sets_and_a_rectangular_shape(name, s
     """`test_executed_sphere_arrival_follows_the_engines_exponent` on two more seed sets and at 32x96."""
     setup = SETUPS[name]
     assert all(setup.condition(path).holds for path in PATHS)
-    for c in X16:
-        error = location_error(setup, "rule", c, seed_set)
-        assert abs(error) <= SLOPE_TOLERANCE and abs(error - predicted_error(setup, c)) <= AGREEMENT
-        assert abs(location_error(setup, WRONG, c, seed_set)) > SLOPE_TOLERANCE
+    _within_prediction(setup, seed_set)
+    assert all(abs(location_error(setup, WRONG, c, seed_set)) > SLOPE_TOLERANCE for c in X16)
 
 
 @pytest.mark.slow
@@ -99,12 +103,10 @@ def test_sphere_rule_keeps_the_law_and_wrong_rules_break_it():
 
 
 @pytest.mark.slow
-def test_where_the_sphere_condition_fails_the_law_still_holds():
-    """The condition is conservative on the sphere: where it fails, the executed cusp at D/B x16 drifts the
-    surrogate's way, never past its prediction less `AGREEMENT`, and stays inside the slope tolerance (a sphere that
-    drifted as far as predicted, or the other way, fails this). The detector's power is the wrong rule's arm."""
+@pytest.mark.parametrize("seed_set", (0, 1, 2))
+def test_where_the_sphere_condition_fails_the_law_still_holds(seed_set):
+    """The condition is conservative on the sphere: where it fails the executed cusp stays within the prediction
+    (`_within_prediction`), so inside the slope tolerance. The detector's power is the wrong rule's arm."""
     failing = SETUPS["failing 32x32"]
     assert not any(failing.condition(path).holds for path in PATHS)
-    for c in X16:
-        error = location_error(failing, "rule", c, 0)
-        assert predicted_error(failing, c) - AGREEMENT <= error < 0 and abs(error) <= SLOPE_TOLERANCE
+    _within_prediction(failing, seed_set)
