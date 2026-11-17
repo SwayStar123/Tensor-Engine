@@ -61,6 +61,7 @@ from . import constants
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
+from .exponents import ONE, Mono
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
@@ -168,6 +169,9 @@ class Stat:
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
     # normalisation reads it conditioned on the factors' latent (`latent`)
     gated: bool = False
+    # forward tensors only: its inner products across positions are a function of a fixed-size random draw (a random
+    # fixed-size tensor varying per use, or one read through it), so they keep a Theta(1) spread over inits at any width
+    random_gram: bool = False
     atom: PointMass | None = None        # its entries' atom, each on its own (a dropout mask, relu of a Gaussian)
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
@@ -413,20 +417,60 @@ def varies(x: Stat) -> bool:
                           or x.along.mean ** 2 < 1.0 - 8 * np.finfo(float).eps)
 
 
-def sum_flags(parts: Sequence[Stat]) -> dict:
-    """`Stat.gated`, `Stat.atom` and `Stat.row_atom` of a sum of independent tensors: gated where a nonzero part is;
-    each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without one: its
-    other atom's floor, else its mean square)."""
-    live = [x for x in parts if x.rms > 0]
+def sum_flags(parts: Sequence[Stat], scales: Sequence[Mono | None] | None = None, ctx=None) -> dict:
+    """`Stat.gated`, `Stat.random_gram`, `Stat.atom` and `Stat.row_atom` of a sum of independent tensors: gated where a
+    nonzero part is; a random Gram where a nonzero part's is unless its init scale (``scales``, None: not derived)
+    vanishes against another nonzero part's (`vanishes`); each kind of atom where a part has one (any part at it), its
+    floor the parts' floors (a part without one: its other atom's floor, else its mean square)."""
+    scales = [None] * len(parts) if scales is None else scales
+    live = [(x, scale) for x, scale in zip(parts, scales) if x.rms > 0]
+
+    def outweighed(scale):
+        return scale is not None and any(other is not None and vanishes(ctx, scale - other) for _, other in live)
 
     def summed(kind, other):
-        atoms = [getattr(x, kind) for x in live if getattr(x, kind) is not None]
+        atoms = [getattr(x, kind) for x, _ in live if getattr(x, kind) is not None]
         if not atoms:
             return None
-        floors = (getattr(x, kind) or getattr(x, other) or PointMass(0.0, x.rms ** 2) for x in live)
+        floors = (getattr(x, kind) or getattr(x, other) or PointMass(0.0, x.rms ** 2) for x, _ in live)
         return PointMass(union_mass(atoms), sum(a.floor for a in floors))
-    return {"gated": any(x.gated for x in live), "atom": summed("atom", "row_atom"),
-            "row_atom": summed("row_atom", "atom")}
+    return {"gated": any(x.gated for x, _ in live),
+            "random_gram": any(x.random_gram and not outweighed(scale) for x, scale in live),
+            "atom": summed("atom", "row_atom"), "row_atom": summed("row_atom", "atom")}
+
+
+def fixed_draw(op, rms: float) -> bool:
+    """Whether ``op``'s own parameter makes its nonzero output's cross-position inner products a function of a
+    fixed-size random draw (`Stat.random_gram`): a parameter drawn at init (not zero, constant, kept or pretrained)
+    that is itself of fixed size (a bias over fixed dims, the same draw along every growing output dim; a fixed-size
+    map on a growing carried axis, its Gram tr(W^T W S)) or whose outputs are (a fixed number of random features,
+    whatever the input). Conservative where such a draw leaves the Gram alike (over-gates, never under)."""
+    from .graph import total_size
+    from .primitives import differs_at_init
+    from .primitives.linear import drawn
+    p = op.param
+    return (p is not None and p.pretrained is None and differs_at_init(op) and drawn(p) and rms > 0
+            and (not total_size(p.shape).powers or not total_size(op.output.dims).powers))
+
+
+def vanishes(ctx, share: Mono | None) -> bool:
+    """Whether a relative init scale ``share`` (None: not derived) vanishes along every axis the model grows along (its
+    ratios' and the share's own)."""
+    axes = set(ctx.ratios) | share.axes if share is not None else set()
+    return bool(axes) and all(share.get(axis) < 0 for axis in axes)
+
+
+def vanishing(ctx, tensor) -> bool:
+    """Whether ``tensor``'s init scale under the model's rules vanishes (`vanishes`; not derived: False)."""
+    return ctx.forward_scale is not None and vanishes(ctx, ctx.forward_scale(tensor.name))
+
+
+def summand_scales(ctx, summands: Sequence[str], factor: Mono = ONE) -> list[Mono | None]:
+    """Each summand tensor's init scale (`GraphModel.init_growth`; ``factor``: the last summand's multiplier), None
+    where not derived."""
+    scales = [None if ctx.init_growth is None else ctx.init_growth(name) for name in summands]
+    scales[-1] = None if scales[-1] is None else scales[-1] + factor
+    return scales
 
 
 def union_mass(atoms: Sequence[PointMass]) -> float:
@@ -751,6 +795,7 @@ class StepRule:
     structured: bool = False
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
+    random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
@@ -1689,6 +1734,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                             positions=positions, score_classes=classes, along=along,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
+                            random_gram=(rule.random_gram if rule.random_gram is not None
+                                         else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, **atoms))
     return rule, stat
 

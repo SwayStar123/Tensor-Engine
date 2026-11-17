@@ -48,11 +48,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The demo arm (d) needs a per-group lr field in the runner.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
     (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
-  - attend's softmax weights are not `gated` under μP: executed, the attention output's row mean square at a fixed
-    sequence concentrates over inits (CV 0.43 → 0.15 → 0.06 at width ratio 1, 8, 64) both with heads growing (an
-    independent factor per head) and with head_dim growing (1/d scores vanish). A gate is needed only for Θ(1) score
-    fluctuations shared along a growing value dim (1/√d scores, head_dim growing): the closed form's context has no
-    width exponents to see it (open). κ itself comes from the TP limit, which runs attention exactly.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
     measured. `tp.kappa` gets it right (eps .3, width 256: a 0.573 vs 0.566 ± 0.047 Adam, 0.0238 vs 0.0223 ± 0.0018
     SGD), so κ ratios no longer read it; the step constants still over-state.
@@ -74,6 +69,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     plain embed→norm→MLP→norm→head (0.44): the stream sum's row law (`NORM_STATISTIC_AT_MEAN`); vocab 4 misses
     engine-wide (token collisions), vocab 2's mHC stack too (W_res1 2.0x).
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
+  - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
+    verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the
+    executed step, W_k matching (predates O2(b); probe on branch `cl-breakit-280-259`); a norm reading a fixed-size
+    draw's tensor (`Stat.random_gram`, a shared bias or a bottleneck) reads its statistic at the mean over inits (CV
+    0.53 → 0.55 at width 8 → 64; gains within budget); over-gates: a drawn k bias (softmax cancels it), a sigmoid → RMS-norm branch, Θ(1) deterministic logits (ALiBi, positional: RMS stands
+    for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
+    zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
+    at Θ(1) scores is refused earlier, with no gate branch.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G1 and G6 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G5a, G7–G10 (math refereed,
   P67–P76), G1 and G6 remainders, the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
