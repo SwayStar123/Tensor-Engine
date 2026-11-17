@@ -52,10 +52,8 @@ def _as(mat: str, tr: str, sig: str, phi: str, psi: str, K: str) -> str:
 
 NETSOR_MEASURABLE_MASTER_RATE = Claim(
     name="netsor_measurable_master_rate",
-    used_by=("reading init-time forward and backward passes with discontinuous nonlinearities (relu's derivative "
-             "𝟏{x > 0}, sign) and discontinuous tests (indicators) as O(1) per coordinate with a deterministic limit, "
-             "the premise of the engine's stability-at-init exponents beyond the pseudo-Lipschitz class of "
-             "`netsor_general_master_as`"),
+    used_by=("No rule reads it: research on discontinuous nonlinearities (relu's derivative 𝟏{x > 0}, sign) and "
+             "tests (indicators) beyond the pseudo-Lipschitz class of `netsor_general_master_as`"),
     statement=("NETSOR⊤ with Gaussian n x n matrices, each used any number of times in either orientation "
                "(transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= "
                "A(1 + ‖u‖)^p (P76 Theorem A, TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial "
@@ -65,8 +63,9 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
                "N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained "
                "same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein "
                "correction), q_* its residual variance. Hence a.s. convergence under any coupling of the widths (any "
-               "probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. C is not "
-               "explicit. Initial vectors 𝒱 and LinComb are not separate instructions: covered by encoding them "
+               "probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of "
+               "non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially "
+               "bounded. C is not explicit. Initial vectors 𝒱 and LinComb are not separate instructions: covered by encoding them "
                "as G-vars and nonlinearities. The identification of μ_K with TP3's Z is proved for pseudo-Lipschitz "
                "φ (`netsor_measurable_pl_limit`), on paper otherwise."),
     terms=(),
@@ -82,9 +81,9 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
 
 NETSOR_CONTROLLED_MASTER_RATE = Claim(
     name="netsor_controlled_master_rate",
-    used_by=("reading init-time forward passes through nonlinearities of subquadratic-exponential growth (e^{|x|}, "
-             "discontinuous ones included) and tests of that growth on the G-vars as O(1) per coordinate with a "
-             "deterministic limit, beyond the polynomially bounded class of `netsor_measurable_master_rate`"),
+    used_by=("No rule reads it: research on nonlinearities and tests of subquadratic-exponential growth "
+             "(e^{|x|}, discontinuous ones included) beyond the polynomially bounded class of "
+             "`netsor_measurable_master_rate`"),
     statement=("NETSOR with Gaussian n x n matrices, each used any number of times in one orientation only (a "
                "matrix used only transposed counts as its transpose); every nonlinearity φ_k Borel and controlled, "
                "|φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε <= 2: "
@@ -110,8 +109,9 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
 
 NETSOR_MEASURABLE_PL_LIMIT = Claim(
     name="netsor_measurable_pl_limit",
-    used_by=("ties `netsor_measurable_master_rate`'s limit μ_K to the PL theory's Z (`netsor_general_master_as`), "
-             "and through `netsor_zdot_identification` to TP3's Ẑ + Ż, for pseudo-Lipschitz programs"),
+    used_by=("No rule reads it: ties `netsor_measurable_master_rate`'s limit μ_K to the PL theory's Z "
+             "(`netsor_general_master_as`), and through `netsor_zdot_identification` to TP3's Ẑ + Ż, for "
+             "pseudo-Lipschitz programs"),
     statement=("For NETSOR⊤ with pseudo-Lipschitz φ_k (the program of `netsor_general_master_as`): for every "
                "pseudo-Lipschitz test ψ, E_μ_K ψ = E ψ(Z) with Z = `zG K θ*`(ξ), ξ ~ N(0, I) the PL theory's "
                "limit row, and μ_K is the law of Z (both rates hold for the same averages, so the limits agree)."),

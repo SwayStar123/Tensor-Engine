@@ -850,7 +850,7 @@ RESEARCH_AREA_REASONS = {
     "Programs": "Tensor Programs research semantics, not a shipped rule",
     "ProgramsAS": "almost-sure forms of the Tensor Programs limits, not a shipped rule",
     "ProgramsMeasurable": ("P76 Thms A/B, the master theorem for Borel polynomially bounded / controlled "
-                           "nonlinearities; no rule reads it (all four claims research), not a shipped rule"),
+                           "nonlinearities; no rule reads it (all five claims research), not a shipped rule"),
     "ProgramsModes": "TP3's mean, conditional-mean and distributional modes of the NETSOR⊤ limit, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
