@@ -741,12 +741,13 @@ def _law_batches(graph, base, batch: int, seq_len: int, data: DataLaw, cap: int,
         return None
     size, classes = alphabets(graph, base)
     tokens, labels = (law or (1 / n,) * n for law, n in ((data.tokens, size), (data.targets, classes)))
+    support = (sum(q > 0 for q in tokens) * (sum(q > 0 for q in labels) if targets else 1)) ** seq_len
+    if math.comb(support + batch - 1, batch) * support > cap:       # counted before any cell is built
+        return None
     ys = list(itertools.product(range(classes), repeat=seq_len)) if targets else [(int(np.argmax(labels)),) * seq_len]
     cells = [(math.prod(tokens[i] for i in x) * (math.prod(labels[j] for j in y) if targets else 1.0), x, y)
              for x in itertools.product(range(size), repeat=seq_len) for y in ys]
     cells = [c for c in cells if c[0] > 0]
-    if math.comb(len(cells) + batch - 1, batch) * len(cells) > cap:
-        return None
     held = (torch.tensor([x for _, x, _ in cells]), torch.tensor([y for _, _, y in cells]), {})
     weights = np.array([q for q, _, _ in cells])
     out = []

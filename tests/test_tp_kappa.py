@@ -296,8 +296,9 @@ def test_a_reach_at_or_past_rho_squared_three_sevenths_refuses_the_step_bound(re
 
 
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
-    """The control with h scaled by 6e-4: rho ~ 0.7 is inside the smooth region but past rho^2 = 3/7."""
-    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+    """The control with h scaled by 5e-4: rho ~ 0.75 is inside the smooth region but past rho^2 = 3/7 (rho near the
+    threshold moves with the particles, so the scale keeps it clear)."""
+    found = first_steps(_model(_constant_layer_norm(5e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, Undetermined), found
     assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
