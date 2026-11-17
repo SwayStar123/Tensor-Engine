@@ -136,15 +136,16 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   at $h$ or $h/2$;
   R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
   detected beyond R3.
-- *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$ and across $V$, $2V$).
+- *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$, across $V$, $2V$, and across models: each random source draws from its own stream keyed by its name at the replica's seed, `LimitModel.stream`). The held-out loss integrates its target exactly (`validate.expected_loss`; the data law draws targets independently of the inputs). Replicas are adjusted by controls of mean exactly 0 under the data law (the step batch's target skew, the two batches' token overlap and dispersions), each replica's coefficients fitted on the others (leave one out, so the adjusted mean stays unbiased); every estimate is a smooth function of the adjusted means, its influence and $O(1/R)$ bias from the delta method (`tp.kappa._delta`).
   Per stencil $\kappa_h=\bar b_h/\bar a_h$ with its delta-method influence $\psi_h$; reported at $2V$,
   $\kappa=(4\kappa_{h/2}-\kappa_h)/3$, $\psi=(4\psi_{h/2}-\psi_h)/3$ (`FirstStep.a`, `b`: the extrapolated means).
   Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
-  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), $|\kappa_V-\kappa_{2V}|$
-  (the $2V$ value's $1/V$ bias, exact for an $O(1/V)$ expansion, stated: `KAPPA_PARTICLE_BIAS`) with its paired
-  $t$-quantile SE (measured $\kappa_V=\kappa_\infty+c/V$ from $V\ge4$, findings log 2026-11-15, so the term is exact
-  there; extrapolating in $V$, $2\kappa_{2V}-\kappa_V$, was rejected on noisy evidence and is viable under that law),
-  the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
+  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), the $2V$ value's particle
+  bias from $V/2,V,2V$ on the same replicas: with $d_0,d_1$ the two changes, $c_1/V+c_2/V^2$ solved gives
+  $d_1-(d_0-2d_1)/3$, plus $|d_0-2d_1|/6$ for the next order (at most the $c_2$ term at $2V$, stated:
+  `KAPPA_PARTICLE_BIAS`), each with its paired $t$-quantile SE. A readout Gram read as a particle average carries
+  $1+K/N$ (P77b's Wishart law $\mathbb E[GJG]=(1+1/N)J+\mathrm{tr}(J)I/N$; two widths alone are not a bound,
+  P79), so $K/N<\tfrac12$ at $V/2$ is required; the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
   (its own noise uncovered), and
   $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
@@ -171,12 +172,24 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   init under uniform targets has held-out $\mathbb Ea\to0$, so κ needs a declared `DataLaw` with skewed targets. The
   bound and refusals are the two bullets above. A fixed-axis normaliser reads its input's vanishing order $k$, derived
   along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
-  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k=1$ at position 0); at $k\le4$ or underived, the gradient
-  pulled back through it is refused (`Tape.refuse_gradient`: its gradient reads $\mathbb E\|o\|^{-2}$,
-  $\epsilon$-dominated and unsampled), and so is every group whose step reads that gradient (upstream of it, and in a
-  repeated block every earlier layer's): refusals are tracked per dependency (`Node.refused`), and a group is refused
-  where its stepped logits read one. The rest keep κ. This explains the delta rule's
-  under-predicted first step. Ratios carry the exact interval of the two bounds; `tp.kappa.executed` runs the
+  $\min(n,k_{\rm fan\,in})$, the delta rule's output $k_t\ge\min(t+1,d_k,d_v)$ at position $t$,
+  `DELTA_RULE_ROWS`); at $k\le4$ ($\le8$ under a step linear in the gradient, whose $b$ reads that gradient twice)
+  or underived, the gradient pulled back through it is refused (`Tape.refuse_gradient`: its gradient reads
+  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled) except along its producer's inputs radial on the
+  degenerate positions (`Primitive.radial_inputs`: a change moving $o$ by $O(|o|)$, so $J(o)$ times it is bounded;
+  the gradient through the others is refused), and so is every group whose step reads a refused gradient:
+  refusals are tracked per dependency (`Node.refused`), and a group is refused where its stepped logits read one. For the delta rule
+  $o_t=V_tw$, $w_s=\beta_sq_t\cdot P(t,s)k_s$: on positions $t+1\le4<\min(d_k,d_v)$ $V_t$ is injective, so $v$ and
+  a per-head decay are radial; an erasing $\beta$ and a per-channel decay only at position 0; $q$, $k$ never.
+  Upstream of $q$, $k$, and every group of the block when it repeats, stays refused: the stream's gradient through
+  $W_q^\top$ reads $\mathbb E\|J^\top g\|^2\sim\epsilon^{-1/2}$ at $k=1$. A sampled row below $\epsilon$ whose
+  law (median over the particles) is not is a tail draw, not refused. Validated on token embedding → delta rule →
+  norm → readout: $W_v$'s limit κ 13.1 ± 5.9 against executed 11.8 ± 0.9 / 12.1 ± 0.6 (width 1 / 4), unmoved by the
+  norm's $\epsilon$ from $10^{-12}$ to $10^{-3}$; $W_q$'s executed κ 1250 ± 1180 at $10^{-12}$, 13 ± 52 at
+  $10^{-3}$ (refused). The rest keep κ. Ratios are paired over the shared replicas (`tp.kappa.ratio`) and bounded as κ
+  is, on $R$ itself: its se, its own $|R_V-R_{2V}|$ with paired se, its $O(1/R)$ bias, the $h^2$ term of $R_h$ with
+  its remainder; a side whose κ its own particle bias refuses (`Unbounded`, its estimate kept) still pairs when its
+  Monte Carlo and step terms alone bound it away from 0 (else $R$'s delta method fails and $R_h$ gains a pole); `tp.kappa.executed` runs the
   estimator on the executed model (`experiments/demos/kappa_check.py`).
 
 - **Modula** (`docs/papers/modular_norm.md`): the normalised update gives atom $k$ own-norm size $\eta/s_k$ with $s_k$

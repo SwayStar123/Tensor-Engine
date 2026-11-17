@@ -245,7 +245,8 @@ class Dropout(Primitive):
                                f"fixed-particle series limit for {case}")
         keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
-        drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)
+        noise = torch.rand(shape, generator=model.stream(f"op {op.output.name}"), dtype=model.dtype)
+        drawn = (noise < keep).to(model.dtype)
         mask = Series.of(drawn / keep)
         return _masked(model, x, mask, shape, name)
 

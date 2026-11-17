@@ -743,6 +743,12 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
+    def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
+        """Input slots along which a change moves the output by O(|output|) on every position where the output's
+        vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
+        and eps-free along them there (`norm._tail_guard`). Default none."""
+        return ()
+
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
         (`Graph.automorphism`)."""

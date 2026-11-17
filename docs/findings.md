@@ -680,6 +680,7 @@ before they are relied on.
 - [A depth stack's gradients: every entry was read at the typical entry's](findings_log.md#2026-11-15--a-depth-stacks-gradients-every-entry-was-read-at-the-typical-entrys)
 - [A parameter's gradient is its uses' mean times their positions over the loss's](findings_log.md#2026-11-15--a-parameters-gradient-is-its-uses-mean-times-their-positions-over-the-losss)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
+- [κ's particle bias is a series in K/N; paired ratios across architectures](findings_log.md#2026-11-16--κs-particle-bias-is-a-series-in-kn-paired-ratios-across-architectures)
 - [κ's bound covers the limit, not a finite width whose logits are saturated; refusals per dependency](findings_log.md#2026-11-15--κs-bound-covers-the-limit-not-a-finite-width-whose-logits-are-saturated-refusals-per-dependency)
 - [κ's stencil must stay analytic; the particle bias is 1/V from V = 4](findings_log.md#2026-11-15--κs-stencil-must-stay-analytic-the-particle-bias-is-1v-from-v--4)
 - [κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it](findings_log.md#2026-11-14--κ-from-the-tp-limit-held-out-bounded-the-delta-rules-output-norm-refuses-the-gradient-through-it)

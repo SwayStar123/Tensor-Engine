@@ -659,7 +659,9 @@ KAPPA_STEP_EXPANSION = Stated(
     "kappa step expansion",
     "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
     "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
-    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Not derived.",
+    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
+    "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
+    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
 )
 
 
@@ -670,10 +672,11 @@ def buffer_law(law: str) -> Stated:
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias read as |kappa_V - kappa_2V|: stated, superseded. Not a sound bound: the two agree at "
-    "leading order, so it covers the bias only by its sign, and a sampled readout's bias is also affine in the "
-    "vocabulary size. Superseded by the exact readout and the U-statistic estimator.",
-)
+    "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
+    "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
+    "from V/2, V, 2V. With a sampled readout the coefficients are affine in its classes K (a readout Gram read as a "
+    "particle average: E[G J G] = (1 + 1/N) J + tr(J) I / N, N its particles), so K / N < 1/2 at V/2 is required; a "
+    "sign-like step on particle averages, whose bias is not such a series, is refused. Not derived.")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
@@ -1655,8 +1658,17 @@ NORMALISER_TAIL = Stated(
     "normaliser input tail",
     "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
     "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
-    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4; a "
-    "lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
+    "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
+    "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+
+# `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
+DELTA_RULE_ROWS = Stated(
+    "delta-rule output rows",
+    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
+    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
+    "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
+    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
 
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",

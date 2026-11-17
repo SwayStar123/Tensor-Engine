@@ -107,6 +107,12 @@
 - **Position-count lineage (GA2-Q-1, 2026-11-15).** `counts.position_counts` derives each tensor's positions;
   `solve.mean_shares` scales a use's gradient by its positions over its loss's (`USE_POSITIONS` where not derived).
   A pre-pool weight's gradient is compression^0, as executed.
+- **Arm (d) κ precision (`cl-kappa-variance`, 2026-11-16).** Each random source of `LimitModel` draws from its own keyed
+  stream, so two models share every draw they have in common; `tp.kappa.ratio` bounds κ_g / κ_h on the paired
+  replicas, a side `Unbounded` by its own particle bias included; leave-one-out control variates of exact mean 0 (the
+  data law); the held-out loss integrates its target exactly (`validate.expected_loss`); the particle bias from V/2,
+  V, 2V with a K/N readout refusal (P77b, P79). The delta rule's v and per-head decay are radial on its degenerate
+  positions (`Primitive.radial_inputs`), validated against the executed step with an ε negative control.
 - **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
   layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
   and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with

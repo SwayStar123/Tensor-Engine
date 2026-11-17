@@ -26,7 +26,7 @@ from .param_geometry import param_geometry
 from .parameterization import Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
 from .sde import Exposure, Undetermined
-from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, first_steps
+from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, Unbounded, first_steps, ratio
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
 FORWARD_COEFFICIENTS = ("init_std", "multiplier")
@@ -37,8 +37,8 @@ AGREEMENTS = {3: "exact key", 2: "shared path", 1: "embedded path"}
 @dataclass(frozen=True)
 class SourceMatch:
     """One matched source group: its first step (`GroupPart`), the exposure ratio e_h / e_g of the target group to it,
-    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` the interval
-    the two kappas' error bounds allow (None where undetermined), for the width limit only (`FirstStep.error` has no
+    ``ratio`` kappa_g / kappa_h (`_kappa_ratio`) with ``ratio_se`` its standard error and ``ratio_bounds`` its paired
+    interval (`tp.kappa.ratio`; None where undetermined), for the width limit only (`FirstStep.error` has no
     finite-width term)."""
     name: str
     first_step: FirstStep | Undetermined
@@ -375,24 +375,24 @@ class _Matcher:
         return "no candidate"
 
 
-def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> dict:
+def _first_steps(model, optimizer, betas, batch, seq_len, data, replicas, virtual) -> dict:
     """Each group's `FirstStep` (`tp.kappa.first_steps`), or why it is undetermined."""
     found = first_steps(model, optimizer, betas=betas, batch=batch, seq_len=seq_len, data=data, replicas=replicas,
-                        virtual=virtual, seed=seed)
+                        virtual=virtual)
     absent = Undetermined("no first step at init (not stepped)")
     return {name: found.get(name, absent) for name in model.graph.params}
 
 
 def _kappa_ratio(source: FirstStep | Undetermined, target: FirstStep | Undetermined) -> tuple:
-    """(kappa_g / kappa_h, its standard error from the two models' independent replicas, the interval the two kappas'
-    error bounds allow (`FirstStep.error`)), or why undetermined."""
+    """(kappa_g / kappa_h, its standard error, its interval), paired over the replicas the two models share
+    (`tp.kappa.ratio`, which pairs a kappa `Unbounded` by its own bound too), or why undetermined."""
     for side, x in (("source", source), ("target", target)):
-        if isinstance(x, Undetermined):
+        if isinstance(x, Undetermined) and not isinstance(x, Unbounded):
             return Undetermined(f"{side} kappa: {x.reason}"), None, None
-    ratio = source.kappa / target.kappa
-    return (ratio, ratio * math.hypot(source.se / source.kappa, target.se / target.kappa),
-            ((source.kappa - source.error) / (target.kappa + target.error),
-             (source.kappa + source.error) / (target.kappa - target.error)))
+    paired = ratio(source, target)
+    if isinstance(paired, Undetermined):
+        return paired, None, None
+    return paired.value, paired.se, paired.bounds
 
 
 def _inserted_products(a: _Unit, b: _Unit, products: frozenset[str]) -> list[str]:
@@ -427,8 +427,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
                       virtual: int = VIRTUAL) -> ArchitecturePart:
     """Theorem S's architecture part from ``source`` (A) to ``target`` (B), two `torch_model.GraphModel`s (a traced
     graph with its derivation and rules at a shape) rendered for ``optimizer``. ``betas``, ``batch``, ``seq_len``,
-    ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models on independent
-    replicas). A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
+    ``data``, ``replicas``, ``virtual``: the first steps' (`tp.kappa.first_steps`; the two models on the same replicas,
+    paired in their ratios). A group the limit refuses gets its kappa undetermined with why. Matching, exposures and shares are
     reported regardless (units interchangeable by structure: `_paired`). Loaded rules have no recorded optimizer and
     are refused, as is an optimizer differing from the rules' recorded update. The optimizer must be the same object or
     have value-equal resolved descriptors."""
@@ -437,8 +437,8 @@ def architecture_part(source, target, optimizer, *, betas: tuple[float, float], 
     (roles_a, reached_a), (roles_b, reached_b) = role_writes(source.graph), role_writes(target.graph)
     ids_a, ids_b, writes = _align(*({w for paths in reached.values() for ws in paths.values() for w in ws}
                                     for reached in (reached_a, reached_b)))
-    steps_a = _first_steps(source, optimizer, betas, batch, seq_len, data, replicas, virtual, 0)
-    steps_b = _first_steps(target, optimizer, betas, batch, seq_len, data, replicas, virtual, 2 * replicas)
+    steps_a, steps_b = (_first_steps(m, optimizer, betas, batch, seq_len, data, replicas, virtual)
+                        for m in (source, target))
     a = _Model(source, optimizer, common, roles_a, reached_a, ids_a, steps_a)
     b = _Model(target, optimizer, common, roles_b, reached_b, ids_b, steps_b)
     matcher = _Matcher(a, b)
