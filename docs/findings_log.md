@@ -11,7 +11,7 @@ crossover is searched only for a monotone map. `run_dominance` runs P125 (15.1) 
 linear-noise floor. Its lr optimum is the least final loss among runs that do not pass W* (at a dominant mean, the
 cusp). A failed reading leaves the lr undetermined with the corners' interval.
 
-Local exponents per halving of B/D on P125 c5's family (executed: the referee's run):
+Local exponents per halving of B/D on P125 c5's family (executed: the referee's run; both read by a parabola's vertex):
 
 | offset | surrogate | executed | #308 scalar |
 |---|---|---|---|
@@ -23,19 +23,23 @@ Local exponents per halving of B/D on P125 c5's family (executed: the referee's 
 The decaying spectrum's late rise is missed (cost limits the profile to four blocks); the rule reads only the flat
 spectrum it states.
 
-Against the shipped optimizer's final-loss optimum (fixed_batch, 32x32, seed 0, corners D/B x1-x4 / x4-x16):
+Against the shipped optimizer's final-loss optimum (fixed_batch, 32x32, seed 0, corners D/B x1-x4 / x4-x16; both
+optima the least point of a 1/128-octave grid; normalised: the shipped quintic's direction rescaled to
+sqrt(min(n, m)) per matrix, no retraction):
 
-| setup | surrogate | executed |
-|---|---|---|
-| NS5 flat, A/sigma 4 | 0.936 / 0.764 | 0.926 / 0.809 (seeds 0-2: 0.809-0.811) |
-| polar flat, 4 | 0.994 / 0.803 | 0.982 / 0.827 |
-| NS5 rank one, 2 | 1.036 / 1.035 | 1.049 / 1.037 |
+| setup | surrogate | executed | wrong-spectrum surrogate |
+|---|---|---|---|
+| NS5 flat, A/sigma 4 | 0.937 / 0.775 | 0.933 / 0.802 | 1.025 / 1.046 |
+| polar flat, 4 | 0.996 / 0.810 | 0.992 / 0.826 | 0.995 / 0.987 |
+| NS5 normalised flat, 4 | 0.988 / 0.809 | 0.973 / 0.832 | 1.000 / 1.045 |
+| NS5 rank one, 2 | 1.037 / 1.047 | 1.049 / 1.043 | 0.908 / 0.687 |
 
-The final-loss optimum drifts far more than the cusp does at the same setups. Over x16 at A/sigma 4 / 2, the optimum's
-exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (surrogate within 0.017 before the floor fix). The surrogate
-misses NS5 flat's x4-x16 corner by 0.045-0.047, outside the controls' 0.04: open (`test_the_surrogate_reads_the_shipped_optimum`
-fails there). The cusp is within 0.035 of 1
-(sphere task, #312). So the cusp-based "passing" setup did not certify the tuned lr.
+Largest gap 0.027. Both readers first took a parabola's vertex: at 256 steps the optimum is the arrival cusp, where the
+loss kinks, and the executed vertex read it 0.06 octave high (NS5 flat's x4-x16 gap 0.045; seeds 0-2 at 0.809-0.811,
+so not noise). The remaining gap (surrogate low by 0.016-0.027 at x4-x16 on every flat map, polar's included) is not
+the quintic's non-monotone response; its source is open. The final-loss optimum drifts far more than the cusp does.
+Over x16 at A/sigma 4 / 2, the optimum's exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (vertex readers). The
+cusp is within 0.035 of 1 (sphere task, #312). So the cusp-based "passing" setup did not certify the tuned lr.
 
 Golden: the 912 failed rows split.
 - 424 entrywise rows are undetermined, with the interval (arrival cusp 0.921 to 0.990); none emits an exponent.
