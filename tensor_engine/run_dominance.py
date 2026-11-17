@@ -44,7 +44,8 @@ MEMORIES = 1                # adopted: a slope point's least run, in filter memo
 GRID = 16                   # phi is read at theta / s rounded to 1 / GRID octave (cached across runs)
 FLOOR = -8                  # below 2^FLOOR theta / s a direction's phi is read linear in theta
 COARSE = np.arange(-10, 4.01, 0.5)      # log2 eta about the mean-dominant move y_0 sqrt(max(n, m)) / T
-FINE = np.arange(-4, 5) / 8             # then about the best coarse point, a parabola through the best fine three
+FINE = np.arange(-4, 5) / 8             # then about the best coarse point
+DENSE = np.arange(-16, 17) / 128        # then about the best fine point, its least point (no fit: the loss can kink)
 CUSP = 1 / 1024                         # the arrival cusp's bisection width, in octaves
 EXPONENTS = (Fraction(1), Fraction(1, 2))   # what a reading within the tolerance emits: the mean- and noise-dominant
 SHIFT_STEP = 0.05           # (14.4)'s central difference in log (B/D)
@@ -193,9 +194,10 @@ def _final_loss(filter_: Filter, readout: SpectralReadout, y0: float, steps: int
 def spectral_optimum(filter_: Filter, readout: SpectralReadout, y0: float, steps: int) -> float:
     """log2 eta* of the spectral surrogate: the least final loss among runs whose mean iterate does not pass W*
     along the offset W0 - W* (past that a near-deterministic run overshoots W* on its filter's lag and its loss
-    oscillates in eta, with spurious minima): the vertex of the parabola through the best `FINE` point about the
-    best `COARSE` one and its neighbours, or, where the loss falls up to the passing boundary (bisected to `CUSP`
-    octave), that boundary: at a dominant mean the arrival cusp (deterministic; cached)."""
+    oscillates in eta, with spurious minima): the least `DENSE` point about the best `FINE` one about the best
+    `COARSE` one (a parabola's vertex is biased where the loss is asymmetric or kinks), or, where the loss falls up to
+    the passing boundary (bisected to `CUSP` octave), that boundary: at a dominant mean the arrival cusp
+    (deterministic; cached)."""
     if steps < 1:
         raise ValueError(f"a run of {steps} steps has no optimum")
     coarse = COARSE + math.log2(y0 * math.sqrt(max(readout.rows, readout.cols)) / steps)
@@ -219,13 +221,10 @@ def spectral_optimum(filter_: Filter, readout: SpectralReadout, y0: float, steps
             i = int(np.argmin(found))
             if i == len(grid) - 1:
                 return float(low)
+        dense = grid[i] + DENSE
+        return float(dense[int(np.argmin(loss(dense)))])
     except ArithmeticError as failed:      # the deterministic equivalent at a state the run reaches
         raise ValueError(f"the surrogate's response: {failed}") from None
-    i = min(max(i, 1), len(grid) - 2)
-    left, centre, right = found[i - 1:i + 2]
-    curvature = left - 2 * centre + right
-    shift = 0.0 if not np.isfinite(curvature) or curvature <= 0 else (left - right) / (2 * curvature)
-    return float(grid[i] + shift * (grid[1] - grid[0]))
 
 
 def drift_calibration(filter_: Filter, readout: SpectralReadout, y0: float) -> float:

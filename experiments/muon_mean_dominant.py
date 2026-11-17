@@ -6,8 +6,9 @@ loss optimum's exponent per corner of the declared box, passed within the slope 
 undetermined with the corners' interval. Quadratic: frozen, isotropic, g = h (W - W*) + sigma xi, h ~ D^-1/2 (the
 iso-horizon family), its offset a unit-RMS matrix with a declared spectrum (flat, k^-1 or rank one; Haar singular
 vectors). `optimum` measures the executed optimum lr: the mean final normalised loss over seeds, common noise across
-lrs, a half-octave grid about the surrogate's optimum and a 1/16-octave one about its best point, the vertex of a
-parabola through the best five. `executed` reads the least-squares slope of log2 lr* on log2 (B/D) over a corner's
+lrs, a half-octave grid about the surrogate's optimum, a 1/16-octave one about its best point and the least point of
+a 1/128-octave one about that (no fit: at the arrival cusp the loss kinks, and a parabola's vertex read it 0.06 octave
+high). `executed` reads the least-squares slope of log2 lr* on log2 (B/D) over a corner's
 slope points (`run_dominance._slope_points`), the exponent the surrogate reads there.
 
 Run: python -m experiments.muon_mean_dominant [--setup NAME] [--seeds N]
@@ -42,6 +43,7 @@ SEEDS = 32                                  # stacked seeds per fine grid point
 COARSE_SEEDS = 8
 COARSE = np.arange(-6, 6.01, 0.5)           # log2 lr about the surrogate's optimum
 FINE = np.arange(-8, 9) / 16                # about the best coarse point
+DENSE = np.arange(-8, 9) / 128              # about the best fine point: its least point
 AGREEMENT = 0.04                            # adopted: |executed - surrogate| exponent (NS5 flat x4-x16 misses: 0.047)
 BASE = Condition(16, 64)
 PATHS = {"fixed_batch": (Condition(16, 256), Condition(16, 1024)),
@@ -141,10 +143,8 @@ def optimum(setup: Setup, condition: Condition, seed: int = 0, seeds: int = SEED
     if not 0 < best < len(coarse) - 1:
         raise ValueError(f"{condition}: the executed optimum is at the coarse grid's edge")
     fine = coarse[best] + FINE
-    found = mean_log_loss(fine, seeds, 2 * seed + 1)
-    i = min(max(int(np.argmin(found)), 2), len(fine) - 3)
-    a, b, _ = np.polyfit(fine[i - 2:i + 3], found[i - 2:i + 3], 2)
-    return float((-b / (2 * a) if a > 0 else fine[i]) + lr)
+    dense = fine[int(np.argmin(mean_log_loss(fine, seeds, 2 * seed + 1)))] + DENSE
+    return float(dense[int(np.argmin(mean_log_loss(dense, seeds, 2 * seed + 1)))] + lr)
 
 
 def corner_points(setup: Setup, path: str) -> list[tuple[dict, list[Condition]]]:
