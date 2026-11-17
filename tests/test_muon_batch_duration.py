@@ -17,6 +17,7 @@ from tensor_engine.cubic_response import cubic_response, purity
 from tensor_engine.linear_lag import SLOPE_TOLERANCE
 from tensor_engine.newton_schulz import newton_schulz_polynomial
 from tensor_engine.response_correction import response_conditions
+from tensor_engine.sde import Exposure
 from experiments.muon_batch_duration import (ARMS, CONTROLS, MUTANTS, NULL_PAIRS, RESOLUTION, SETUPS, THRESHOLD,
                                             breaks, family_z, null_z)
 
@@ -44,7 +45,7 @@ def test_runs_render_the_schedule(momentum):
     assert render(setup.chain, setup.fixed, base, base, fixed).undetermined is not None
 
 
-STRUCTURAL = {0.5: [True, True, True], 0.95: [True, False, True]}     # (a)-(c) at kappa's rank-one extreme
+STRUCTURAL = {0.5: [True, True, True], 0.95: [True, False, True]}     # (a)-(c) at kappa's worse endpoint
 
 
 @pytest.mark.slow
@@ -57,9 +58,9 @@ def test_arm_sits_inside_the_rules_response_conditions(momentum):
     and Delta_1 is within the slope tolerance, below the statistic's `RESOLUTION`."""
     setup = SETUPS[momentum]
     filter_, cubic = setup.chain.transform.momentum_filter(None), cubic_response(newton_schulz_polynomial, 8, 8)
-    own = response_conditions(filter_, cubic, setup.training, tau=purity(setup.quad._unit_offset().numpy()))
+    own = response_conditions(filter_, cubic, setup.training, Exposure(), tau=purity(setup.quad._unit_offset().numpy()))
     assert [c.holds for c in own] == [True, True, True] and SLOPE_TOLERANCE < RESOLUTION
-    assert [c.holds for c in response_conditions(filter_, cubic, setup.training)] == STRUCTURAL[momentum]
+    assert [c.holds for c in response_conditions(filter_, cubic, setup.training, Exposure())] == STRUCTURAL[momentum]
 
 
 def _calibrated(setup, seed_set):

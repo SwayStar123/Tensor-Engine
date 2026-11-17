@@ -15,13 +15,13 @@ from .calculus import DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
                                parameterize)
 from .roles import ParamRole
-from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .sde import CertificateStatus, CorrectorStatus, Exposure, ResponseStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, init_coherence, memoized
 from .crossover import BaseCount, Crossover
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -108,6 +108,16 @@ def _load_decided(item, where: str) -> Decided:
     if not isinstance(item, Mapping) or set(item) != {"name", "outcome", "reason"}:
         raise ValueError(f"{where}: each decided obligation is {{name, outcome, reason}}")
     return Decided(item["name"], item["outcome"], item["reason"])
+
+
+def _load_response_status(item, where: str) -> ResponseStatus:
+    if not isinstance(item, Mapping) or set(item) != {"name", "status", "reading"}:
+        raise ValueError(f"{where}: each response condition is {{name, status, reading}}")
+    try:
+        status = CertificateStatus(item["status"])
+    except ValueError:
+        raise ValueError(f"{where}.status: unknown value {item['status']!r}") from None
+    return ResponseStatus(item["name"], status, item["reading"])
 
 
 def _rational(value, field: str) -> Fraction:
@@ -423,6 +433,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
                 "offset_certificate_status": (None if rule.offset_certificate_status is None else
                                               rule.offset_certificate_status.value),
+                "response_status": [{"name": c.name, "status": c.status.value, "reading": c.reading}
+                                    for c in rule.response_status],
                 "biased_drift": rule.biased_drift,
                 "augmented_state": rule.augmented_state,
                 "memory_class": rule.memory_class,
@@ -574,6 +586,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
         offset_certificate = diagnostics["offset_certificate_status"]
+        response_status = tuple(_load_response_status(item, f"{name}.response_status[{i}]")
+                                for i, item in enumerate(diagnostics["response_status"]))
         for field in ("biased_drift", "augmented_state", "memory_class", "response_source"):
             if diagnostics[field] is not None and not isinstance(diagnostics[field], str):
                 raise ValueError(f"{name}.{field}: expected a string or null")
@@ -594,6 +608,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                                           for i, item in enumerate(parameter["decided"])),
                             corrector_status=corrector,
                             offset_certificate_status=offset_certificate,
+                            response_status=response_status,
                             biased_drift=diagnostics["biased_drift"],
                             augmented_state=diagnostics["augmented_state"],
                             memory_class=diagnostics["memory_class"],

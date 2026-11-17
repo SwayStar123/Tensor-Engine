@@ -19,9 +19,11 @@ import numpy as np
 from .assumptions import Stated
 
 WINDOW_LOSS = 0.1           # the window's efficiency loss: kappa a^2 = 0.1 (cubic order only)
-SAMPLES = 200_000
+SAMPLES = 200_000           # the draws' hard cap
+REL_SE = 0.01               # stop once beta's standard error is this fraction of |beta|
+MIN_SAMPLES = 1_000
 SEED = 0
-CHUNK = 20_000
+CHUNK_ENTRIES = 2 ** 21     # Gaussian entries drawn at once (16 MB in float64), whatever the shape
 
 CUBIC_RESPONSE = Stated(
     "spectral cubic response",
@@ -59,11 +61,6 @@ class CubicResponse:
         """tau over unit directions: 1 / min(m, n) (flat) to 1 (rank one)."""
         return 1 / min(self.m, self.n), 1.0
 
-    @property
-    def kappa_extreme(self) -> float:
-        """The kappa of largest |kappa| over `purity_range` (affine in tau: an endpoint)."""
-        return max((self.kappa(t) for t in self.purity_range), key=abs)
-
     def window(self, tau: float) -> float:
         """The filtered SNR rho s at which the cubic term costs `WINDOW_LOSS` of the efficiency: sqrt(0.1 / |kappa|)
         per sqrt(d) (a = ||mean|| / sigma in Frobenius units, rho s its per-entry rms)."""
@@ -81,32 +78,39 @@ def purity(direction: np.ndarray) -> float:
     return float(((s / np.linalg.norm(s)) ** 4).sum())
 
 
+def _beta(t0: np.ndarray, t1: np.ndarray, m: int, n: int) -> tuple[float, float]:
+    """beta_{m,n} and its delta-method standard error from the draws' T0, T1 terms (0, 0 for a vector: tau = 1 for
+    every direction, so k = -1/(2(d + 2)) exactly)."""
+    d = m * n
+    gram = (m - 1) * (n - 1) * (m + 2) * (n + 2)
+    if not gram:
+        return 0.0, 0.0
+    scale, ratio = (d + 1) * (d + 2) / gram, t1.mean() / t0.mean()
+    beta = scale * (ratio - (m + n + 1) / (d + 2))
+    return float(beta), float((scale * (t1 - ratio * t0) / t0.mean()).std() / math.sqrt(len(t0)))
+
+
 @functools.cache
-def cubic_response(singular_value_map: Callable, m: int, n: int, samples: int = SAMPLES,
+def cubic_response(singular_value_map: Callable, m: int, n: int, rel_se: float = REL_SE, samples: int = SAMPLES,
                    seed: int = SEED) -> CubicResponse:
-    """The coefficients of ``singular_value_map`` (q on the singular values of G / ||G||_F, numpy) at shape (m, n)
-    (cached)."""
+    """The coefficients of ``singular_value_map`` (q on the singular values of G / ||G||_F, numpy) at shape (m, n),
+    drawn in chunks of `CHUNK_ENTRIES` entries until beta's standard error is ``rel_se`` |beta| (after `MIN_SAMPLES`;
+    0: never) or ``samples`` draws (cached)."""
     rng = np.random.default_rng(seed)
     low, high = min(m, n), max(m, n)
-    t0, t1, power = [], [], []
-    for start in range(0, samples, CHUNK):
-        s = np.linalg.svd(rng.standard_normal((min(CHUNK, samples - start), low, high)), compute_uv=False)
+    chunk = max(1, CHUNK_ENTRIES // (m * n))
+    t0, t1, power = np.empty(0), np.empty(0), np.empty(0)
+    while len(t0) < samples:
+        s = np.linalg.svd(rng.standard_normal((min(chunk, samples - len(t0)), low, high)), compute_uv=False)
         t = s / np.linalg.norm(s, axis=1, keepdims=True)
         q = singular_value_map(t)
-        t0.append((t * q).sum(1))
-        t1.append((t ** 3 * q).sum(1))
-        power.append((q ** 2).sum(1))
-    t0, t1 = np.concatenate(t0), np.concatenate(t1)
+        t0, t1 = np.concatenate((t0, (t * q).sum(1))), np.concatenate((t1, (t ** 3 * q).sum(1)))
+        power = np.concatenate((power, (q ** 2).sum(1)))
+        beta, se = _beta(t0, t1, m, n)
+        if len(t0) >= MIN_SAMPLES and se <= rel_se * abs(beta):
+            break
     d = m * n
     mean_tau = (m + n + 1) / (d + 2)
-    gram = (m - 1) * (n - 1) * (m + 2) * (n + 2)
-    T0, T1 = t0.mean(), t1.mean()
-    if gram:
-        scale = (d + 1) * (d + 2) / gram
-        beta = scale * (T1 / T0 - mean_tau)
-        se = float((scale * (t1 - T1 / T0 * t0) / T0).std() / math.sqrt(samples))
-    else:
-        beta, se = 0.0, 0.0           # a vector: tau = 1 for every direction, k = -1/(2(d + 2)) exactly
     radius = math.sqrt(2) * math.exp(math.lgamma((d + 1) / 2) - math.lgamma(d / 2))      # E ||G||_F
-    return CubicResponse(m, n, -1 / (2 * (d + 2)) - mean_tau * beta, float(beta), se, mean_tau,
-                         float(T0 * radius / d), float(np.concatenate(power).mean()), samples)
+    return CubicResponse(m, n, -1 / (2 * (d + 2)) - mean_tau * beta, beta, se, mean_tau,
+                         float(t0.mean() * radius / d), float(power.mean()), len(t0))

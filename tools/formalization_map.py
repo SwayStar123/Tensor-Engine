@@ -371,6 +371,11 @@ ASSUMPTION_DISPOSITIONS = {
     "linear-response duration": ("computed condition, not proved — the ladder rung from which the declared "
                                  "filter's exact linear-response slope is within the stated tolerance of 1/2 at every "
                                  "evaluated rung (`linear_lag.passing_from`)"),
+    "susceptibility premise unverified": ("reading, not an assumption of its own — the √(B/D) rule's susceptibility "
+                                          "premise is unverified at rule time until `validate.mean_susceptibility` "
+                                          "checks it"),
+    "fixed beta, co-scaled eps": ("conditional transfer regime — the √(B/D) rule holds at a fixed beta with eps "
+                                  "co-scaled with the step's noise (a token-clock beta gives another rule, P116 (67))"),
     "initial-SNR nonlinearity": ("computed condition, not proved — the derived first-order exponent shift at the "
                                  "run's filtered initial SNR against the stated slope tolerance "
                                  "(`response_correction.response_conditions`)"),
