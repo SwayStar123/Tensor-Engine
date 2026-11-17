@@ -90,9 +90,10 @@ class UnitRMS(Wrapper):
     def clip_premise(self):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
-    def lag_response(self, t, uses):
+    @property
+    def lag_lift(self):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
-        return self.inner.lag_response(t, uses) if self.by == "shape" else None
+        return self.inner.lag_lift if self.by == "shape" else None
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -502,7 +503,8 @@ class SignOrthogonal(Orthogonal):
         reading = read_rank(geometry, self)
         return reading.rank == "one" and reading.base == 1 and self.momentum == 0
 
-    def lag_response(self, t, uses):
+    @property
+    def lag_lift(self):
         """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
         return None
 

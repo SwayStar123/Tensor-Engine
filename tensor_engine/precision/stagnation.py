@@ -9,10 +9,13 @@ where a caller-chosen stalled fraction is reached, at caller-supplied base value
 """
 from __future__ import annotations
 
+import functools
 import math
 import struct
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from fractions import Fraction
 
 from ..assumptions import GAUSSIAN_ENTRIES, Choice, Stated
@@ -20,8 +23,6 @@ from ..calculus import Optimizer
 from ..claims import ROUND_NEAREST_STALL
 from ..exponents import is_mono
 from ..formats import FP32, Format, floor_log2
-from ..intervals import I
-from ..lag_enclosure import sqrt
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
 from .quantity import Quantity, scheduled, weight_scale
@@ -72,28 +73,47 @@ def stays(fmt: Format, w, delta) -> bool:
     return delta in (up / 2, -down / 2) and (w / up).numerator % 2 == 0
 
 
-def unchanged_fraction(fmt: Format, weight_rms: float, abs_step_cdf: Callable[[Fraction], float]) -> float:
-    """The finite Gaussian grid-cell sum under INDEPENDENT_STEP; the CDF has no atom at a half spacing."""
-    if not math.isfinite(weight_rms) or weight_rms <= 0:
-        raise ValueError("weight RMS must be positive and finite")
+def _float(x: Fraction) -> float:
+    """``x`` to the nearest float, inf past the largest."""
+    return float(x) if x <= _LARGEST else math.inf
 
-    def mass(lo: Fraction, hi: Fraction) -> float:
-        lo, hi = (float(I.of(x / Fraction(weight_rms)).hi) / math.sqrt(2) for x in (lo, hi))
+
+_LARGEST = Fraction(sys.float_info.max)
+
+
+def _sqrt(x: Fraction) -> float:
+    """sqrt(x) to a float, without underflowing x first."""
+    return float((Decimal(x.numerator) / Decimal(x.denominator)).sqrt())
+
+
+@functools.lru_cache(maxsize=256)
+def _cells(fmt: Format, weight_rms: float) -> tuple[tuple[float, tuple[Fraction, ...]], ...]:
+    """Per stretch of the format grid: its Gaussian weight mass, and the half spacings whose |step| CDFs average to
+    the stretch's stay probability (a power of two moves down at a quarter spacing)."""
+    def mass(lo: Fraction, hi: Fraction) -> float:      # erfc in the tail keeps mass erf's saturation would lose
+        lo, hi = (_float(x / Fraction(weight_rms)) / math.sqrt(2) for x in (lo, hi))
         return math.erf(hi) - math.erf(lo) if lo < 1 else math.erfc(lo) - math.erfc(hi)
 
     tiny, normal = fmt.min_subnormal, fmt.min_normal
-    parts = [mass(Fraction(0), normal - tiny / 2) * abs_step_cdf(tiny / 2)]
-    for e in range(floor_log2(fmt.min_normal), fmt.emax + 1):
+    cells = [(mass(Fraction(0), normal - tiny / 2), (tiny / 2,))]
+    for e in range(floor_log2(normal), fmt.emax + 1):
         edge = Fraction(2) ** e
         h = fmt.ulp(edge)
         start = edge - (h / 2 if edge > normal else h) / 2
-        end = min(2 * edge - h / 2, fmt.overflow)
+        end = min(2 * edge - h / 2, fmt.overflow)       # the top binade stops where rounding overflows
         if edge > normal:
             boundary = min(edge + h / 2, end)
-            parts.append(mass(start, boundary) * (abs_step_cdf(h / 2) + abs_step_cdf(h / 4)) / 2)
+            cells.append((mass(start, boundary), (h / 2, h / 4)))
             start = boundary
-        parts.append(mass(start, end) * abs_step_cdf(h / 2))
-    return math.fsum(parts)
+        cells.append((mass(start, end), (h / 2,)))
+    return tuple(cells)
+
+
+def unchanged_fraction(fmt: Format, weight_rms: float, abs_step_cdf: Callable[[Fraction], float]) -> float:
+    """P(an entry stays) under GAUSSIAN_ENTRIES and INDEPENDENT_STEP; ``abs_step_cdf(x)`` = P(|step| < x)."""
+    if not math.isfinite(weight_rms) or weight_rms <= 0:
+        raise ValueError("weight RMS must be positive and finite")
+    return math.fsum(m * sum(map(abs_step_cdf, halves)) / len(halves) for m, halves in _cells(fmt, weight_rms))
 
 
 def guaranteed_fraction(bound: float, step_ratio: float, law: StepLaw) -> float:
@@ -121,7 +141,7 @@ def stall_ratio(fmt: Format, weight_rms: float, law: StepLaw, level: float) -> f
     def fraction(r):
         def cdf(x):
             return (float(Fraction(x) > Fraction(r) * Fraction(weight_rms)) if law is StepLaw.CONSTANT
-                    else law.cdf(float(I.of(Fraction(x) / (Fraction(weight_rms) * Fraction(r))).hi)))
+                    else law.cdf(_float(Fraction(x) / (Fraction(weight_rms) * Fraction(r)))))
         return unchanged_fraction(fmt, weight_rms, cdf)
     return _largest_ratio(fraction, level)
 
@@ -251,7 +271,7 @@ class SchedulePiece:
         """Time remaining after an interior crossing, without subtracting nearby times."""
         u = (Fraction(value) - Fraction(self.last)) / (Fraction(self.first) - Fraction(self.last))
         if self.kind == "cosine":
-            u = 2 * math.atan2(float(sqrt(I.of(u)).hi), float(sqrt(I.of(1 - u)).hi)) / math.pi
+            u = 2 * math.atan2(_sqrt(u), _sqrt(1 - u)) / math.pi
         return (self.end - self.start) * float(u)
 
 

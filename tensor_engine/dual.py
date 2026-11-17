@@ -161,16 +161,17 @@ class Dual(Transform):
                                    flipped=norm.flipped, uses=norm.uses, rank=rank)
 
     def lifted_by(self, geometry):
-        """This step with the block's uses (`lag_response`), on a spectral block only (a vector block has rank one)."""
+        """This step with the block's uses (`lag_lift`), on a spectral block only (a vector block has rank one)."""
         norm = geometry.norm
         spectral = norm is not None and norm.kind == "spectral"
         return dataclasses.replace(self, uses=norm.uses) if spectral and self.unresolved_rank else None
 
-    def lag_response(self, t, uses):
+    @property
+    def lag_lift(self):
         """Muon's on a spectral step, the orthogonalised momentum times the ball's radius; none in a max of uses (its
         rescale depends on the gradient) or another kind."""
         spectral = self.kind in ("auto", "spectral") and not self.uses
-        return self._orthogonal.lag_response(t, uses) if spectral else None
+        return self._orthogonal.lag_lift if spectral else None
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         if self.rows is None:

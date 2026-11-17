@@ -96,3 +96,33 @@ def neg_log1m_bounds(q: Decimal) -> I:
     low_gap, high_gap = DOWN.subtract(ONE, q), UP.subtract(ONE, q)
     return I(ln_bounds(high_gap).hi.copy_negate() if high_gap > 0 else INF,
              ln_bounds(low_gap).lo.copy_negate() if low_gap > 0 else INF)
+
+
+def divide(a: I, b: I) -> I:
+    """a / b for b away from zero."""
+    if b.lo <= 0 <= b.hi:
+        raise ValueError("interval denominator contains zero")
+    return a * I(DOWN.divide(ONE, b.hi), UP.divide(ONE, b.lo))
+
+
+def _sqrt(a: I) -> I:
+    """sqrt over a >= 0, exact where an end is a perfect square."""
+    lo, hi = DOWN.sqrt(a.lo), UP.sqrt(a.hi)
+    return I(lo if lo * lo == a.lo else max(ZERO, DOWN.next_minus(lo)), hi if hi * hi == a.hi else UP.next_plus(hi))
+
+
+def power(a: I, exponent: Fraction) -> I:
+    """a^exponent for a >= 0: repeated squaring, square roots for a power-of-two denominator, else exp / ln."""
+    if exponent == 0:
+        return I(ONE, ONE)
+    if exponent < 0:
+        return divide(I(ONE, ONE), power(a, -exponent))
+    if exponent.denominator & (exponent.denominator - 1) == 0:
+        for _ in range(exponent.denominator.bit_length() - 1):
+            a = _sqrt(a)
+        out, n = I(ONE, ONE), exponent.numerator
+        while n:
+            out, a, n = (out * a if n % 2 else out), a * a, n // 2
+        return out
+    return I(ZERO if a.lo == 0 else exp(ln_bounds(a.lo) * I.of(exponent)).lo,
+             ZERO if a.hi == 0 else exp(ln_bounds(a.hi) * I.of(exponent)).hi)

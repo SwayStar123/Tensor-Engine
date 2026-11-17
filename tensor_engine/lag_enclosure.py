@@ -1,224 +1,440 @@
-"""Certified enclosures of polynomial spectral lag counts and their possible meetings."""
+"""Certified enclosures of the lag lift (`calculus.LAG_LIFT`) and of where a lifted count meets a fixed one.
+
+A filter h's history of t lags at q = 1 / R (R directions per lag) lifts the first step's count by
+L_t(q) = sum_{k<t} v_k A(q v_k) / A(q), v_k = h_k^2 / sum_{j<t} h_j^2, A(u) = p(sqrt u)^2 / u for p the map of one
+normalised singular value (L_1 = 1). Vectors run on numpy float intervals, each operation widened one ulp outward and
+each sum by Higham's rounding bound; scalars on `intervals` (Decimal); so every enclosure holds for the exact reals.
+"""
 from __future__ import annotations
 
 import functools
 import math
+from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
+from typing import Callable, NamedTuple
 
-from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, ln_bounds
+import numpy as np
+
+from .intervals import INF, ONE, ZERO, I, divide, exp, exp_bounds, ln_bounds, power
+from .linear_filter import Filter
+
+_U = 2.0 ** -53         # binary64 unit roundoff
+_TAIL = 2.0 ** -30      # the stationary sum runs until the filter energy left is below this (its spread is ~its square)
+_ROWS = 32              # partial histories enclosed one by one before the monotone-tail certificate
+_BINS = 8               # `_ranges` bins per octave of u, from u = 2 down to 2^-_OCTAVES
+_OCTAVES = 64
+_SPLIT = 64             # boxes per `_ranges` bin
+_SETTLED = 2.0 ** -40   # past this q a meeting is bounded by A's range over (0, q] (`meetings`)
+_BOX = 2.0 ** -7        # the log-q width below which a cell's own enclosure is read (`meetings`)
+_WIDTH = 2.0 ** -40     # a meeting's log-ratio box is not refined below this relative width
+
+
+# --- float intervals: pairs (lo, hi) of numpy arrays ---
+
+def _out(lo, hi):
+    """One ulp outward; a NaN (0 * inf or inf - inf: an unbounded operand) stays NaN until `_finite`."""
+    return np.nextafter(lo, -np.inf), np.nextafter(hi, np.inf)
+
+
+def _finite(x):
+    """NaN ends read as unbounded."""
+    return np.where(np.isnan(x[0]), -np.inf, x[0]), np.where(np.isnan(x[1]), np.inf, x[1])
+
+
+def _add(x, y):
+    return _out(x[0] + y[0], x[1] + y[1])
+
+
+def _sub(x, y):
+    return _out(x[0] - y[1], x[1] - y[0])
+
+
+def _mul(x, y):
+    a, b, c, d = x[0] * y[0], x[0] * y[1], x[1] * y[0], x[1] * y[1]
+    return _out(np.minimum(np.minimum(a, b), np.minimum(c, d)), np.maximum(np.maximum(a, b), np.maximum(c, d)))
+
+
+def _div(x, y):
+    """x / y; unbounded where y may vanish."""
+    away = (y[0] > 0) | (y[1] < 0)
+    out = _mul(x, _out(1 / y[1], 1 / y[0]))
+    return np.where(away, out[0], -np.inf), np.where(away, out[1], np.inf)
+
+
+def _square(x):
+    lo2, hi2 = x[0] * x[0], x[1] * x[1]
+    lo, hi = _out(np.where((x[0] <= 0) & (x[1] >= 0), 0.0, np.minimum(lo2, hi2)), np.maximum(lo2, hi2))
+    return np.maximum(lo, 0.0), hi
+
+
+def _meet(x, y):
+    return np.maximum(x[0], y[0]), np.minimum(x[1], y[1])
+
+
+def _sum(x, axis=-1):
+    """Sum along ``axis``: |fl(sum) - sum| <= (n + 1) 2u sum |x| in any summation order."""
+    gamma = (x[0].shape[axis] + 1) * 2 * _U
+    return _out(np.sum(x[0], axis=axis) - gamma * np.sum(np.abs(x[0]), axis=axis),
+                np.sum(x[1], axis=axis) + gamma * np.sum(np.abs(x[1]), axis=axis))
+
+
+def _prefix(x, ends):
+    """sum x[:end] per end, each correctly rounded (`math.fsum`) and widened one ulp."""
+    return _out(*(np.array([math.fsum(y[:end]) for end in np.ravel(ends)]).reshape(np.shape(ends)) for y in x))
+
+
+def _stack(xs):
+    return np.array([x[0] for x in xs], dtype=float).ravel(), np.array([x[1] for x in xs], dtype=float).ravel()
+
+
+def _point(x: Fraction | float):
+    """The tightest float interval holding ``x``."""
+    near = float(x)
+    exact = Fraction(near)
+    return (near if exact <= x else math.nextafter(near, -math.inf)), (near if exact >= x else math.nextafter(near, math.inf))
 
 
 def float_bound(value: Decimal, upper: bool) -> float:
-    out = float(value)
-    if math.isinf(out):
-        return math.nextafter(out, 0.0) if value.is_finite() and (out < 0) == upper else out
-    exact = Decimal.from_float(out)
-    if exact < value and upper or exact > value and not upper:
-        return math.nextafter(out, math.inf if upper else -math.inf)
+    """The float nearest ``value`` on the side ``upper`` (above) or below."""
+    near = float(value)
+    if math.isfinite(near) and (Decimal(near) < value if upper else Decimal(near) > value):
+        return math.nextafter(near, math.inf if upper else -math.inf)
+    return near
+
+
+# --- the spectral energy of an iterated odd polynomial ---
+
+def _horner(coefficients, z):
+    """f(z) = sum_j c_j z^j and f'(z)."""
+    f, df = (np.full_like(z[0], coefficients[-1]),) * 2, (np.zeros_like(z[0]),) * 2
+    for c in reversed(coefficients[:-1]):
+        df = _add(_mul(df, z), f)
+        f = _add(_mul(f, z), (np.full_like(z[0], c),) * 2)
+    return f, df
+
+
+def odd_polynomial_energy(coefficients: tuple[float, ...], steps: int, u):
+    """(A, dA/du) at ``u`` for p the ``steps``-fold s -> s f(s^2), f(z) = sum_j c_j z^j: A(u) = (p(s) / s)^2 at s^2 = u
+    is prod_i f(z_i)^2 over z_0 = u, z_(i+1) = z_i f(z_i)^2. f and z f^2 are also enclosed in mean-value form about the
+    midpoint (natural extension alone overestimates by the dependency on z)."""
+    ones = np.ones_like(u[0])
+    z, dz, a, da = u, (ones, ones), (ones, ones), (0 * ones, 0 * ones)
+    for _ in range(steps):
+        mid = (z[0] + z[1]) / 2
+        offset = _sub(z, (mid, mid))
+        f_mid = _horner(coefficients, (mid, mid))[0]
+        f, df = _horner(coefficients, z)
+        f = _meet(f, _add(f_mid, _mul(df, offset)))
+        f2 = _square(f)
+        twice = _mul((2 * ones, 2 * ones), _mul(f, df))         # d(f^2)/dz
+        slope = _add(f2, _mul(z, twice))                        # d(z f^2)/dz
+        z_next = _meet(_mul(z, f2), _add(_mul((mid, mid), _square(f_mid)), _mul(slope, offset)))
+        da, a, dz, z = (_add(_mul(da, f2), _mul(_mul(a, twice), dz)), _mul(a, f2), _mul(slope, dz),
+                        (np.maximum(z_next[0], 0.0), z_next[1]))
+    return _finite(a), _finite(da)
+
+
+@functools.lru_cache(maxsize=8)
+@np.errstate(all="ignore")
+def _ranges(energy: Callable):
+    """Bin tops t_j = 2^(1 - j / _BINS) and, per j, ranges over (0, t_j] of eta = u A'(u) / A(u) (inf, sup), A' (sup), A
+    (inf, sup) and u A' (inf, sup), from `_SPLIT` boxes per bin."""
+    edges = 2.0 ** (1 - np.arange(_BINS * (_OCTAVES + 1) * _SPLIT + 1) / (_BINS * _SPLIT))
+    u = (np.append(edges[1:], 0.0), np.append(edges[:-1], edges[-1]))         # contiguous boxes, then [0, last]
+    a, da = energy(u)
+    ua = _mul(u, da)
+    eta = _div(ua, a)
+
+    def below(x, pick):            # per bin, then over it and every bin below
+        per_bin = np.append(pick.reduce(x[:-1].reshape(-1, _SPLIT), axis=1), x[-1])
+        return pick.accumulate(per_bin[::-1])[::-1][:-1]
+    return edges[::_SPLIT][:-1], tuple(below(x, pick) for x, pick in (
+        (eta[0], np.minimum), (eta[1], np.maximum), (da[1], np.maximum), (a[0], np.minimum), (a[1], np.maximum),
+        (ua[0], np.minimum), (ua[1], np.maximum)))
+
+
+def _range(energy: Callable, q: float) -> tuple[float, ...]:
+    """`_ranges` over (0, q] (q <= 2)."""
+    tops, ranges = _ranges(energy)
+    if not q <= tops[0]:
+        raise ValueError(f"q = {q} is past the energy table's top {tops[0]}")
+    j = int(np.searchsorted(-tops, -q, side="right")) - 1       # the last bin whose top is at least q
+    return tuple(float(x[j]) for x in ranges)
+
+
+# --- the lag lift ---
+
+@functools.lru_cache(maxsize=64)
+def _history(filt: Filter):
+    """Float intervals of w_k = h_k^2 / sum h^2 (k < T), W_t = sum_{k<t} w_k and eps_t = 1 - W_t (t <= T), T the
+    first power of two from the taps on with eps_T <= `_TAIL`; and whether every |h_k| is at most the one before (the
+    head checked, the tails past it nonnegative geometric)."""
+    if filt.taps[0] == 0:
+        raise ValueError(f"filter {filt}: the lag lift needs a nonzero first step")
+    c, r = ([_point(x[i]) for x in filt.tails] for i in (0, 1))
+    pairs = [(_mul(ci, cj), _sub((1.0, 1.0), _mul(ri, rj))) for ci, ri in zip(c, r) for cj, rj in zip(c, r)]
+    powers, h, rest = [[(1.0, 1.0)] * len(r)], [], []       # r_i^k; h_k; from the taps on sum_{j>=k} h_j^2
+
+    def tail(k):            # sum_i c_i r_i^k
+        return functools.reduce(_add, (_mul(ci, p) for ci, p in zip(c, powers[k])), (0.0, 0.0))
+
+    while True:
+        k = len(h)
+        h.append(_add(_point(filt.taps[k] if k < len(filt.taps) else 0.0), tail(k) if k else (0.0, 0.0)))
+        powers.append([_mul(p, ri) for p, ri in zip(powers[k], r)])
+        k += 1
+        if k >= len(filt.taps):     # sum_ij c_i c_j (r_i r_j)^k / (1 - r_i r_j)
+            products = [_mul(pi, pj) for pi in powers[k] for pj in powers[k]]
+            rest.append(functools.reduce(_add, (_div(_mul(cc, p), gap) for (cc, gap), p in zip(pairs, products)),
+                                         (0.0, 0.0)))
+            if k & (k - 1) == 0 and _div(rest[-1], _add(_prefix(_square(_stack(h)), k), rest[-1]))[1] <= _TAIL:
+                break
+    squares = _square(_stack(h))
+    total = _add(_prefix(squares, k), rest[-1])
+    prefix = _prefix(squares, np.arange(k + 1))
+    within = len(filt.taps)             # eps_t up to the taps by subtraction, from them on in closed form
+    suffix = _sub(total, prefix)
+    suffix = (np.concatenate((np.maximum(suffix[0][:within], 0.0), _stack(rest)[0])),
+              np.concatenate((suffix[1][:within], _stack(rest)[1])))
+    decreasing = (bool(np.all(np.append(squares[1][1:], _square(tail(k))[1]) <= squares[0]))
+                  and all(x >= 0 for pair in filt.tails for x in pair))
+    return _div(squares, total), _div((np.maximum(prefix[0], 0.0), prefix[1]), total), _div(suffix, total), decreasing
+
+
+class Lift(NamedTuple):
+    """Float enclosures (lo, hi) over a q box: the ends min(1, inf_t L_t) and sup_t L_t of the partial lifts, bounds on
+    d log / d log q of each end, and the stationary L."""
+    low: tuple[float, float]
+    high: tuple[float, float]
+    low_slope: tuple[float, float]
+    high_slope: tuple[float, float]
+    stationary: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class LagLift:
+    """The lag lift of the spectral ``energy`` (u -> (A, dA/du) on float intervals) over ``filt``'s lags."""
+    filt: Filter
+    energy: Callable | None
+
+    @property
+    def constant(self) -> bool:
+        """One lag: L = 1 exactly."""
+        return len(self.filt.taps) == 1 and not self.filt.tails
+
+    def enclose(self, q_lo: float, q_hi: float) -> Lift:
+        """The lift over q in [q_lo, q_hi] (0 <= q_lo <= q_hi <= 2)."""
+        return Lift((1.0, 1.0), (1.0, 1.0), (0.0, 0.0), (0.0, 0.0), (1.0, 1.0)) if self.constant else _enclose(
+            self, q_lo, q_hi)
+
+    def lipschitz(self, q: float) -> float:
+        """A bound on |d log L_t / d log q| at every t over (0, q] (q <= 2): it is E[eta(q v)] - eta(q), eta =
+        d log A / d log u, so within the range of eta there."""
+        if self.constant:
+            return 0.0
+        lo, hi = _range(self.energy, q)[:2]
+        return float(_sub((hi, hi), (lo, lo))[1])
+
+    def settled(self, q: float) -> tuple[float, float]:
+        """Bounds on every L_t over (0, q]: L_t is a mean of A over (0, q] divided by A(q)."""
+        if self.constant:
+            return 1.0, 1.0
+        lo, hi = _range(self.energy, q)[3:5]
+        return float(_div((lo, lo), (hi, hi))[0]), float(_div((hi, hi), (lo, lo))[1])
+
+
+def _sums(lift: LagLift, q, pieces):
+    """Per piece (slot index per weight, weight intervals v): sum v A(q v) and sum v (q v) A'(q v) into each slot, from
+    one energy call."""
+    v = tuple(np.concatenate([np.ravel(piece[1][i]) for piece in pieces]) for i in (0, 1))
+    u = _mul(q, v)
+    a, da = lift.energy(u)
+    terms, out, start = (_mul(v, a), _mul(v, _mul(u, da))), [], 0
+    for index, _ in pieces:
+        part = slice(start, start + len(index))
+        gamma = (np.bincount(index).max() + 1) * 2 * _U
+        out.append(tuple(_out(*(np.bincount(index, x[part], minlength=index.max() + 1)
+                                + sign * gamma * np.bincount(index, np.abs(x[part]), minlength=index.max() + 1)
+                                for x, sign in zip(term, (-1, 1)))) for term in terms))
+        start += len(index)
     return out
 
 
-def divide(a: I, b: I) -> I:
-    if b.lo <= 0 <= b.hi:
-        raise ValueError("interval denominator contains zero")
-    return a * I(DOWN.divide(ONE, b.hi), UP.divide(ONE, b.lo))
+def _spread(lift: LagLift, q_hi: float, weight: tuple[float, float]):
+    """`_sums` over lags of total weight within ``weight``, each at most its upper end, at q <= ``q_hi``."""
+    _, _, _, a_lo, a_hi, ua_lo, ua_hi = _range(lift.energy, q_hi * weight[1] * (1 + 4 * _U))
+    return _mul(weight, (a_lo, a_hi)), _mul(weight, (ua_lo, ua_hi))
 
 
-def square(a: I) -> I:
-    return I(DOWN.multiply(a.distance(), a.distance()), UP.multiply(a.magnitude(), a.magnitude()))
+def _weights(w, W, t0: int, single: bool = False):
+    """Weight arrays for `_sums`: partial histories t = 2 .. t0 (v_k = w_k / W_t, k < t) and, for every t >= t0,
+    v_k in [w_k, w_k / W_t0] (k < t0); ``single`` puts the one-lag and stationary histories first."""
+    t, k = np.tril_indices(t0)
+    t, k = t[t > 0], k[t > 0]           # row t - 1 is the history of t + 1 lags
+    v = _div((w[0][k], w[1][k]), (W[0][t + 1], W[1][t + 1]))
+    coarse = np.zeros(t0, dtype=int), (w[0][:t0], w[1][:t0] / W[0][t0] * (1 + 4 * _U))
+    whole = [(np.zeros(1, dtype=int), (np.ones(1), np.ones(1))), (np.zeros(len(w[0]), dtype=int), w)]
+    return (whole if single else []) + [(t - 1, v), coarse]
 
 
-def sqrt(a: I) -> I:
-    lo, hi = DOWN.sqrt(a.lo), UP.sqrt(a.hi)
-    lower = lo if Fraction(lo) ** 2 == Fraction(a.lo) else max(ZERO, DOWN.next_minus(lo))
-    upper = hi if Fraction(hi) ** 2 == Fraction(a.hi) else UP.next_plus(hi)
-    return I(lower, upper)
+def _floats(x):
+    return float(np.min(x[0])), float(np.max(x[1]))
 
 
-@functools.lru_cache(maxsize=32)
-def _spectral_data(coefficients):
-    a, b, c = map(I.of, coefficients)
-    critical = sqrt(I.of(9) * square(b) - I.of(20) * a * c)
-    roots = [divide(-I.of(3) * b + sign * critical, I.of(10) * c) for sign in (I.of(-1), I.of(1))]
-    vertex = divide(-b, I.of(2) * c)
-    return a, b, c, roots, vertex
+@functools.lru_cache(maxsize=1 << 15)
+@np.errstate(all="ignore")
+def _enclose(lift: LagLift, q_lo: float, q_hi: float) -> Lift:
+    """`LagLift.enclose`: partial histories one by one up to t0, then the monotone-tail certificate (t0 doubling until
+    it holds) or, failing it at the last t0, every longer history at once."""
+    w, W, eps, decreasing = _history(lift.filt)
+    total = len(w[0])
+    q = (np.array([q_lo]), np.array([q_hi]))
+    rows = _ROWS
+    t0 = min(rows, total)
+    (a_q, ua_q), head, partial_sums, coarse_sums = _sums(lift, q, _weights(w, W, t0, single=True))
+    eta = _div(ua_q, a_q)          # d log A / d log q at q
 
+    def lifted(n, d):           # (L, d log L / d log q) from the sums
+        return _div(n, a_q), _sub(_div(d, n), eta)
 
-def spectral_energy(q: I, coefficients, steps: int) -> tuple[I, I]:
-    """A(q) = p(sqrt(q))^2/q and its derivative, by composition without expanding p."""
-    a, b, c, roots, vertex = _spectral_data(coefficients)
-
-    def factor(z):
-        return a + z * (b + c * z)
-
-    energy, derivative, z = I.of(1), I.of(0), q
-    for step in range(steps):
-        candidates = [factor(I(z.lo, z.lo)), factor(I(z.hi, z.hi))]
-        if z.lo <= vertex.hi and vertex.lo <= z.hi:
-            candidates.append(a - divide(square(b), I.of(4) * c))
-        f = I(min(v.lo for v in candidates), max(v.hi for v in candidates))
-        dz = energy + q * derivative
-        df = (b + I.of(2) * c * z) * dz
-        derivative = derivative * square(f) + I.of(2) * energy * f * df
-        energy = energy * square(f)
-        values = [I(t, t) * square(factor(I(t, t))) for t in z]
-        for root in roots:
-            if z.lo <= root.hi and root.lo <= z.hi:
-                values.append(root * square(factor(root)))
-        z = I(max(ZERO, min(v.lo for v in values)), max(v.hi for v in values))
-        if q.lo == 0 and q.hi > 0:
-            # Markov's polynomial inequality bounds A' on [0, q.hi] without expanding its degree-(5^K - 1) form.
-            bound = UP.divide(UP.multiply(Decimal(2 * (5 ** (step + 1) - 1) ** 2), energy.hi), q.hi)
-            derivative = I(max(derivative.lo, bound.copy_negate()), min(derivative.hi, bound))
-    return energy, derivative
-
-
-def power(a: I, exponent: Fraction) -> I:
-    """A nonnegative interval to a rational power, including zero endpoints."""
-    if exponent == 0 or a == I.of(1):
-        return I.of(1)
-    if exponent < 0:
-        return divide(I.of(1), power(a, -exponent))
-    if exponent.denominator == 1:
-        out, remaining = I.of(1), exponent.numerator
-        while remaining:
-            if remaining % 2:
-                out = out * a
-            a = square(a)
-            remaining //= 2
-        return out
-    if exponent.denominator & (exponent.denominator - 1) == 0:
-        degree = exponent.denominator
-        while degree > 1:
-            a = sqrt(a)
-            degree //= 2
-        return power(a, Fraction(exponent.numerator))
-    lo = ZERO if a.lo == 0 else exp(ln_bounds(a.lo) * I.of(exponent)).lo
-    hi = ZERO if a.hi == 0 else exp(ln_bounds(a.hi) * I.of(exponent)).hi
-    return I(lo, hi)
-
-
-@functools.lru_cache(maxsize=32)
-def _filter_data(filt, count):
-    taps = tuple(map(Fraction, filt.taps))
-    tails = tuple((Fraction(c), Fraction(r)) for c, r in filt.tails)
-
-    def h(k):
-        return (taps[k] if k < len(taps) else 0) + (sum(c * r ** k for c, r in tails) if k else 0)
-
-    head = tuple(h(k) for k in range(count))
-    start = len(taps)
-    norm = sum(h(k) ** 2 for k in range(start)) + sum(
-        c * d * (r * s) ** start / (1 - r * s) for c, r in tails for d, s in tails)
-    weights = tuple(x * x / norm for x in head)
-    return weights, 1 - sum(weights)
-
-
-def polynomial_lag_bounds(filt, energy, q: I, accuracy: Decimal) -> tuple[I, I]:
-    """Enclose both extrema over every partial history; q is reciprocal directions per lag."""
-    if filt.taps[0] == 0:
-        raise ValueError("lag counts need a nonzero first step")
-    if not filt.tails and len(filt.taps) == 1:
-        return I.of(1), I.of(1)
-    denominator, _ = energy(q)
-    whole, derivative = energy(I(ZERO, q.hi))
-    if derivative == I.of(0):
-        return I.of(1), I.of(1)
-    maximum, lipschitz = whole.hi, derivative.magnitude()
-    if denominator.lo <= 0:
-        return I(ZERO, INF), I(ONE, INF)
-    count = max(16, len(filt.taps))
+    rest = _spread(lift, q_hi, (float(eps[0][total]), float(eps[1][total])))
+    stationary = lifted(_add(head[0], rest[0]), _add(head[1], rest[1]))
+    if decreasing and _range(lift.energy, q_hi)[2] <= 0:
+        # A nonincreasing on (0, q] and |h_k| nonincreasing: each new lag's weight is at most every earlier one's, at an
+        # A at least their mean, so L_t is nondecreasing from L_1 = 1 to the stationary L
+        value, slope = _floats(stationary[0]), _floats(stationary[1])
+        return Lift((1.0, 1.0), value, (0.0, 0.0), slope, value)
     while True:
-        weights, residual = _filter_data(filt, count)
-        error = I.of(residual) * (I.of(2) * whole + I.of(q.hi) * I.of(lipschitz))
-        error = divide(error, denominator).hi
-        if error <= accuracy:
+        partial = lifted(*partial_sums)
+        mass = float(eps[1][t0] / W[0][t0] * (1 + 4 * _U))
+        head, rest = coarse_sums, _spread(lift, q_hi, (0.0, mass))
+        n, d = _add(head[0], rest[0]), _add(head[1], rest[1])
+        # N_(t+1) - N_t = (w_t / W_(t+1)) [A(q w_t / W_(t+1)) - kappa S], kappa = W_(t+1) log(W_(t+1) / W_t) / w_t in
+        # [1, 1 + w_t / W_t], S a value of sum v (A + u A')(q v) over the history so far: one sign makes L_t monotone
+        newest = _range(lift.energy, float(q_hi * mass * (1 + 4 * _U)))[3:5]
+        step = _sub(newest, _mul((1.0, (1 + mass) * (1 + 4 * _U)), _add(n, d)))
+        step = step[0].item(), step[1].item()
+        if mass == 0 or step[0] > 0 or step[1] < 0 or t0 == total:
             break
-        count *= 2
-    stationary = I.of(0)
-    for weight in weights:
-        value, _ = energy(q * I.of(weight))
-        stationary = stationary + I.of(weight) * value
-    stationary = divide(stationary + I(ZERO, UP.multiply(I.of(residual).hi, maximum)), denominator)
-    # A Lipschitz spectral energy controls both renormalising the head and deleting the tail by its exact mass.
-    tail = I(max(ZERO, DOWN.subtract(stationary.lo, error)), UP.add(stationary.hi, error))
-    monotone_filter = (len(filt.taps) == 1 and len(filt.tails) == 1
-                       and 0 <= Fraction(filt.tails[0][1]) < 1
-                       and 0 <= Fraction(filt.tails[0][0]) * Fraction(filt.tails[0][1]) <= Fraction(filt.taps[0]))
-    if derivative.hi <= 0 and monotone_filter:
-        return I.of(1), stationary
-    lows, highs = [ONE, stationary.lo], [ONE, stationary.hi]
-    norm = Fraction(0)
-    for end, weight in enumerate(weights, 1):
-        norm += weight
-        if end == 1:
-            continue
-        numerator = I.of(0)
-        for w in weights[:end]:
-            value, _ = energy(q * I.of(w / norm))
-            numerator = numerator + I.of(w / norm) * value
-        partial = divide(numerator, denominator)
-        lows.append(partial.lo)
-        highs.append(partial.hi)
-        if end >= 16 and end & (end - 1) == 0:
-            remainder = 1 - norm
-            head_slope = I.of(0)
-            for w in weights[:end]:
-                z = q * I(I.of(w).lo, I.of(w / norm).hi)
-                value, slope = energy(z)
-                head_slope = head_slope + I.of(w) * (value + z * slope)
-            small = I(ZERO, UP.multiply(q.hi, I.of(remainder / norm).hi))
-            small_value, small_slope = energy(small)
-            bound = UP.add(small_value.hi, UP.multiply(small.hi, small_slope.magnitude()))
-            missing = UP.multiply(I.of(remainder).hi, bound)
-            head_slope = divide(head_slope + I(missing.copy_negate(), missing), I(I.of(norm).lo, ONE))
-            tail_value, _ = energy(I(ZERO, UP.multiply(q.hi, I.of(remainder).hi)))
-            direction = head_slope - tail_value
-            radius = divide(I.of(remainder) * I.of(direction.magnitude()), denominator).hi
-            # The divided difference of w A(qw) fixes the entire remaining history on one side of its limit.
-            if (direction.hi <= 0 and DOWN.subtract(stationary.lo, radius) >= min(highs)
-                    or direction.lo >= 0 and UP.add(stationary.hi, radius) <= max(lows)):
-                return I(min(lows), min(highs)), I(max(lows), max(highs))
-    lows.append(tail.lo)
-    highs.append(tail.hi)
-    return I(min(lows), min(highs)), I(max(lows), max(highs))
+        rows *= 2
+        t0 = min(rows, total)
+        partial_sums, coarse_sums = _sums(lift, q, _weights(w, W, t0))
+    one = ((np.ones(1), np.ones(1)), (np.zeros(1), np.zeros(1)))
+    low, high = [one, partial], [one, partial]
+    if mass == 0:               # a finite filter: every longer history is the stationary one
+        low.append(stationary)
+        high.append(stationary)
+    elif step[0] > 0:           # increasing from t0 on: L_t0 the inf, the stationary L the sup
+        high.append(stationary)
+    elif step[1] < 0:
+        low.append(stationary)
+    else:
+        low.append(lifted(n, d))
+        high.append(lifted(n, d))
+
+    def envelope(rows, pick):     # the extremum's enclosure, and the slopes of the rows that may attain it
+        lo, hi, s_lo, s_hi = (np.concatenate([np.ravel(row[i][j]) for row in rows]) for i in (0, 1) for j in (0, 1))
+        bound = pick(lo), pick(hi)
+        reach = hi >= bound[0] if pick is np.max else lo <= bound[1]
+        return (float(bound[0]), float(bound[1])), (float(s_lo[reach].min()), float(s_hi[reach].max()))
+
+    (low, low_slope), (high, high_slope) = envelope(low, np.min), envelope(high, np.max)
+    return Lift(low, high, low_slope, high_slope, _floats(stationary[0]))
 
 
-def meeting_boxes(enclose, exponent: Fraction, base: int, other_exponent: Fraction, other_base: int,
-                  lower: Decimal = ZERO) -> tuple[I, ...]:
-    """Cover every possible change of order on reciprocal ratios [lower, 1]."""
-    pending, boxes = [I(lower, ONE)], []
-    slope = other_exponent - exponent
-    while pending:
-        x = pending.pop()
-        q = power(x, exponent) * I.of(Fraction(1, base)) if exponent >= 0 else divide(
-            I.of(Fraction(1, base)), power(x, -exponent))
-        accuracy = max(Decimal("1e-40"), UP.multiply(UP.subtract(x.hi, x.lo), Decimal("0.01")))
-        lift = enclose(q, accuracy)
-        if lift.lo == lift.hi:
-            if slope != 0 and lift.lo != 0:
-                root = power(I.of(Fraction(other_base) / (Fraction(lift.lo) * base)), 1 / slope)
-                if root.hi >= x.lo and root.lo <= x.hi and root.lo < 1 and root.hi > lower:
-                    boxes.append(I(max(x.lo, root.lo), min(x.hi, root.hi)))
+# --- where a lifted count meets a fixed one ---
+
+def _log(x: float) -> I:
+    """ln over a float enclosure's end, -inf at or below zero."""
+    return ln_bounds(Decimal(x)) if x > 0 else I(-INF, -INF)
+
+
+def _log_range(value: tuple[float, float]) -> I:
+    return I(_log(value[0]).lo, _log(value[1]).hi)
+
+
+def meetings(lift: LagLift, high: bool, base: int, exponent: Fraction, other_base: int, other_exponent: Fraction,
+             end: I | None) -> list[I]:
+    """Ratio boxes covering every ratio in [1, ``end``] (None: unbounded) where R L = base ratio^exponent L, L the
+    ``high`` (else low) end of ``lift`` at that R, may meet other_base ratio^other_exponent. Over log ratios s the gap
+    h = log(R L / other) is bisected: a cell is dropped where h at its midpoint exceeds its Lipschitz bound times the
+    half width, or, once narrow, where its own enclosure excludes zero; where h' excludes zero it is narrowed by
+    interval Newton; a cell still holding zero at relative width `_WIDTH` is kept."""
+    sigma = exponent - other_exponent
+    log_base = ln_bounds(Decimal(base))
+    c = log_base - ln_bounds(Decimal(other_base))
+    limit = end.hi if end is not None else INF
+
+    def clipped(box):
+        return [I(max(ONE, box.lo), min(limit, box.hi))] if box.hi >= ONE and box.lo <= limit else []
+
+    def ends(e):
+        return (e.high, e.high_slope) if high else (e.low, e.low_slope)
+
+    if lift.constant or exponent == 0:          # L fixed along the axis: one closed-form meeting
+        q = _point(Fraction(1, base))
+        value = ends(lift.enclose(*q))[0]
+        lifted = I.of(base) * I(Decimal(value[0]), Decimal(value[1]))
+        if sigma != 0:
+            return clipped(power(divide(I.of(other_base), lifted), 1 / sigma))
+        gap = lifted - I.of(other_base)
+        return [] if gap.lo > 0 or gap.hi < 0 or gap == I(ZERO, ZERO) else clipped(I(ONE, limit))
+
+    def q_of(s: I) -> tuple[float, float]:
+        q = exp(-(log_base + I.of(exponent) * s))
+        return float_bound(q.lo, False), float_bound(q.hi, True)
+
+    def at(sa: float, sb: float) -> tuple[I, I]:            # h and dh/ds over log ratios [sa, sb]
+        s = I(Decimal(sa), Decimal(sb))
+        value, slope = ends(lift.enclose(*q_of(s)))
+        return (c + _log_range(value) + I.of(sigma) * s,
+                I.of(sigma) - I.of(exponent) * I(Decimal(slope[0]), Decimal(slope[1])))
+
+    found = []
+    if end is not None:
+        top = float_bound(ln_bounds(end.hi).hi, True)
+    else:   # past q = _SETTLED, every L_t is within `LagLift.settled`
+        start = max(ZERO, divide(ln_bounds(Decimal(1 / _SETTLED)) - log_base, I.of(exponent)).hi)
+        top = float_bound(start, True)
+        gap = c + _log_range(lift.settled(q_of(I(start, start))[1]))
+        if sigma != 0:
+            roots = divide(-gap, I.of(sigma))
+            top = max(top, float_bound(roots.hi, True)) if roots.hi >= start else top
+        elif gap.lo <= 0 <= gap.hi:
+            found.append(I(exp_bounds(start).lo, INF))
+    cells = [(0.0, top)]
+    while cells:
+        a, b = cells.pop()
+        m = (a + b) / 2
+        h_m = at(m, m)[0]
+        near = Decimal(a if exponent > 0 else b)        # the cell's largest q
+        radius = Fraction(b - a) / 2 * (abs(sigma) + abs(exponent) * Fraction(lift.lipschitz(q_of(I(near, near))[1])))
+        if h_m.lo > radius or h_m.hi < -radius:
             continue
-        a = lift * I.of(base) * power(x, max(Fraction(0), slope))
-        b = I.of(other_base) * power(x, max(Fraction(0), -slope))
-        gap = a - b
-        if gap.lo > 0 or gap.hi < 0 or gap == I.of(0):
-            continue
-        # Undecided boxes are retained, never discarded: even multiple roots inside one box remain covered.
-        if x.lo > 0 and UP.subtract(x.hi, x.lo) <= DOWN.multiply(x.lo, Decimal("1e-16")):
-            boxes.append(x)
-            continue
-        mid = DOWN.divide(DOWN.add(x.lo, x.hi), Decimal(2))
-        if mid == x.lo or mid == x.hi:
-            raise ArithmeticError("working precision cannot separate the meeting enclosure")
-        pending.extend((I(mid, x.hi), I(x.lo, mid)))
-    merged = []
-    for box in sorted(boxes):
-        if merged and merged[-1].hi == box.lo:
-            merged[-1] = I(merged[-1].lo, box.hi)
+        if (b - a) * abs(exponent) <= _BOX:
+            h, dh = at(a, b)
+            if h.lo > 0 or h.hi < 0:
+                continue
+            if dh.lo > 0 or dh.hi < 0:      # one root at most: interval Newton from the midpoint
+                newton = I(Decimal(m), Decimal(m)) - divide(h_m, dh)
+                lo, hi = max(a, float_bound(newton.lo, False)), min(b, float_bound(newton.hi, True))
+                if lo > hi:
+                    continue
+                if hi - lo <= (b - a) / 2:
+                    if hi - lo <= _WIDTH * max(1.0, abs(hi)):
+                        found.append(I(exp_bounds(Decimal(lo)).lo, exp_bounds(Decimal(hi)).hi))
+                    else:
+                        cells.append((lo, hi))
+                    continue
+        if b - a <= _WIDTH * max(1.0, abs(b)) or m in (a, b):
+            found.append(I(exp_bounds(Decimal(a)).lo, exp_bounds(Decimal(b)).hi))
         else:
-            merged.append(box)
-    return tuple(merged)
+            cells += [(m, b), (a, m)]
+    boxes = []
+    for box in sorted(found):
+        if boxes and boxes[-1].hi >= box.lo:
+            boxes[-1] = I(boxes[-1].lo, max(boxes[-1].hi, box.hi))
+        else:
+            boxes.append(box)
+    return [b for box in boxes for b in clipped(box)]

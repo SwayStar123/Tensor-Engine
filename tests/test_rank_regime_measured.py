@@ -23,14 +23,14 @@ import torch
 from scipy.stats import t as student
 
 from tensor_engine import Graph, Mono, calculus, derive_for, parameterize
-from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain, lag_bounds
+from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain
 from tensor_engine.dual import DUAL
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.nulltest import ALPHA
 from tests.rank_counts import with_base_counts
-from tests.test_lag_count import horizon
+from tests.test_lag_count import _lift, horizon, lift_bounds
 
 D = torch.float64
 BASE_WIDTH = 16          # below the crossover (R dense, V vocab), so the base reading is unambiguous
@@ -361,12 +361,13 @@ def _reading(case_name: str, name: str, param: str):
 
 
 def partial_lift(case_name: str, name: str, param: str, step: int) -> float:
-    """L_t = sum_k a_k(t)^2 / a_0(1)^2 at t = ``step`` (`LAG_LIFT`), from the `lag_response` of the transform the
-    engine's reading is lifted by, at the reading's base R; it lies in the engine's lift interval (`lag_bounds`)."""
+    """L_t = sum_k a_k(t)^2 / a_0(1)^2 at t = ``step`` (`LAG_LIFT`), from the per-lag response (tests/test_lag_count.py)
+    of the transform the engine's reading is lifted by, at the reading's base R; it lies in the engine's lift interval
+    (`lift_bounds`)."""
     reading = _reading(case_name, name, param)
-    response, uses = reading.lifted_by.lag_response, reading.terms[0].base
-    lift = float(np.sum(response(step, uses) ** 2) / response(1, uses)[0] ** 2)
-    low, high = lag_bounds(reading.lifted_by, uses)
+    uses = reading.terms[0].base
+    lift = _lift(reading.lifted_by, step, uses)
+    low, high = lift_bounds(reading.lifted_by, uses)
     assert low <= lift <= high, (lift, low, high)
     return lift
 
@@ -433,7 +434,7 @@ def _check_frobenius(multiples: tuple[int, ...], seeds: int) -> None:
     case_name, name, param = LIFT.name, "muon", "W_in"
     lift = partial_lift(case_name, name, param, FROBENIUS_STEP)
     reading = _reading(case_name, name, param)
-    low, high = lag_bounds(reading.lifted_by, reading.terms[0].base)
+    low, high = lift_bounds(reading.lifted_by, reading.terms[0].base)
     for width in (multiple * round(lifted_location(case_name, name, param, lift)) for multiple in multiples):
         ratios = np.array([2 * (logs[-1] - logs[0]) for logs in
                            (_log_rms(case_name, name, param, width, s, FROBENIUS_STEP) for s in range(seeds))])
@@ -448,7 +449,7 @@ def _check_frobenius(multiples: tuple[int, ...], seeds: int) -> None:
 
 def test_the_executed_frobenius_lift_is_the_partial_lag_count():
     """||O_t||_F^2 / ||O_1||_F^2 of the executed Muon update O_t of W_in (trained alone) at t = `FROBENIUS_STEP`, real
-    gradients: each seed's ratio lies in the engine's lift interval (`lag_bounds`), and the seed mean of its log is
+    gradients: each seed's ratio lies in the engine's lift interval (`lift_bounds`), and the seed mean of its log is
     significantly closer to log L_t (`partial_lift`) than to each mutant's (L = 1, 3 L_t, 1e6), each mutant rejected,
     the decisions' false-alarm and miss rates within ALPHA / family on seed replicas. Real lags are not the fresh
     equal-amplitude ones L_t is derived on (their ratio drifts with width, 0.97-1.15 L_t from 4x to 16x the location),

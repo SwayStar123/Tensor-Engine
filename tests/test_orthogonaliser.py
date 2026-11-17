@@ -166,12 +166,13 @@ def test_engine_optimizer_runs_the_chosen_orthogonaliser():
 
 
 def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
-    """The exact polar factor maps every nonzero singular value to 1: its lag responses are 1, its first step is its
+    """The exact polar factor maps every nonzero singular value to 1: past one lag it has no lag lift (each lag adds a
+    whole count, L_t = t, unbounded), with none it lifts by exactly 1; its first step is its
     executed step on the gradient's draw; it states its own spectrum and an uncertified capture (with attainment) in
     place of the claims about `Ops.orthogonalise`, has no first-step coefficient form, and refuses the linear branch."""
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
     exact, shipped = Orthogonal(orthogonaliser="exact_polar"), Orthogonal()
-    assert np.array_equal(exact.lag_response(6, 2.0), np.ones(6))
+    assert exact.lag_lift is None and Orthogonal(orthogonaliser="exact_polar", momentum=0).lag_lift.constant
     law = GradientLaw(16, dense_columns(16, 8, Stat(1.0)), 1.0, Stat(0.1), 8.0, True, Stat(1.0))
     step, drawn = exact.first_step(law, (0.9, 0.99)), drawn_step(law, exact, (0.9, 0.99))
     assert (step.gain, step.fro) == (pytest.approx(drawn.gain, rel=1e-9), pytest.approx(drawn.fro, rel=1e-9))
