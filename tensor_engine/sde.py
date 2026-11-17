@@ -176,7 +176,8 @@ SPECTRAL_MEAN_DOMINATED_RESPONSE = Stated(
     "under reflecting them, assumed) whose displacement at this lr is O(sqrt(B/D)) against the O(1) drift: subleading "
     "in exponents, not removed. RMS dominance does not give the threshold: a rank-deficient or steeply decaying mean "
     "spectrum can be RMS-dominant with force-carrying directions below it, which respond linearly and stop moving "
-    "along the family. Not checked (todo O10).",
+    "along the family.",
+    check="spectral_mean_dominance",
 )
 NORMALISED_MEAN_DOMINATED_RESPONSE = Stated(
     "normalised mean-dominated response",
@@ -1327,8 +1328,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             if SPECTRAL_MEAN_DOMINATED_RESPONSE in premises:
                 response_status = (ResponseStatus(SPECTRAL_MEAN_DOMINATED_RESPONSE.name, CertificateStatus.UNCHECKED,
-                                                  "spectral dominance unverified: no check reads the filtered mean's "
-                                                  "spectrum yet"),)
+                                                  "spectral dominance unchecked until "
+                                                  "validate.spectral_mean_dominance"),)
             if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):    # its 2 m - Gamma
                 moment_error = moment_error or NO_ISO_HORIZON_FAMILY
     if gated:
