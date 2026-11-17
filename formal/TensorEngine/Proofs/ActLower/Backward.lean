@@ -6,10 +6,6 @@
    lower bound c ≤ φ(z)² + φ(−z)² on (0, r) gives E φ(z)² ≥ (c/2)(1 − v/r²) for v ≠ 0 (the minorant c (1 − z²/r²) of
    the indicator of 0 < |z| < r, Chebyshev's), and c/2 when it holds on all of (0, ∞). -/
 import Mathlib.Analysis.Complex.ExponentialBounds
-import TensorEngine.OpsReal.ElementwiseVjp
-import TensorEngine.OpsReal.Gates
-import TensorEngine.Proofs.ActLower.Compose
-import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ActLower.Moments
 import TensorEngine.Proofs.Elementwise
 
