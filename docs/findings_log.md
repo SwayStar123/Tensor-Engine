@@ -27,12 +27,14 @@ Against the shipped optimizer's final-loss optimum (fixed_batch, 32x32, seed 0, 
 
 | setup | surrogate | executed |
 |---|---|---|
-| NS5 flat, A/sigma 4 | 0.936 / 0.764 | 0.926 / 0.802 |
+| NS5 flat, A/sigma 4 | 0.936 / 0.764 | 0.926 / 0.809 (seeds 0-2: 0.809-0.811) |
 | polar flat, 4 | 0.994 / 0.803 | 0.982 / 0.827 |
 | NS5 rank one, 2 | 1.036 / 1.035 | 1.049 / 1.037 |
 
 The final-loss optimum drifts far more than the cusp does at the same setups. Over x16 at A/sigma 4 / 2, the optimum's
-exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (surrogate within 0.017). The cusp is within 0.035 of 1
+exponent is NS5 0.863 / 0.807 and polar 0.905 / 0.822 (surrogate within 0.017 before the floor fix). The surrogate
+misses NS5 flat's x4-x16 corner by 0.045-0.047, outside the controls' 0.04: open (`test_the_surrogate_reads_the_shipped_optimum`
+fails there). The cusp is within 0.035 of 1
 (sphere task, #312). So the cusp-based "passing" setup did not certify the tuned lr.
 
 Golden: the 912 failed rows split.

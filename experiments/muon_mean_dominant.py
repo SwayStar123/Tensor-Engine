@@ -41,7 +41,7 @@ SEEDS = 32                                  # stacked seeds per fine grid point
 COARSE_SEEDS = 8
 COARSE = np.arange(-6, 6.01, 0.5)           # log2 lr about the surrogate's optimum
 FINE = np.arange(-8, 9) / 16                # about the best coarse point
-AGREEMENT = 0.04                            # adopted: |executed - surrogate| exponent (measured up to 0.038)
+AGREEMENT = 0.04                            # adopted: |executed - surrogate| exponent (NS5 flat x4-x16 misses: 0.047)
 BASE = Condition(16, 64)
 PATHS = {"fixed_batch": (Condition(16, 256), Condition(16, 1024)),
          "fixed_tokens": (Condition(4, 256), Condition(1, 1024))}

@@ -132,16 +132,20 @@ CONTROLS = ["newton_schulz flat 32x32 ratio 4", "exact_polar flat 32x32 ratio 4"
 def test_the_surrogate_reads_the_shipped_optimum(name):
     """Controls: at D/B x1 to x4 and x4 to x16 (fixed_batch) the executed optimum's exponent is within `AGREEMENT` of
     the surrogate's, for the quintic, the exact polar factor (an exactly normalised step: the RMS-normalised scalar
-    surrogate overstated its drift, sphere task #312) and a rank-one offset; the surrogate on the wrong spectrum
-    (flat for rank one, rank one for flat) misses it by more."""
+    surrogate overstated its drift, sphere task #312) and a rank-one offset; where the wrong spectrum's surrogate (flat
+    for rank one, rank one for flat) reads more than 2 AGREEMENT apart, at one corner at least, it misses."""
     setup = SETUPS[name]
     wrong = Setup(dataclasses.replace(setup.quad, kind="flat" if setup.quad.kind == "rank one" else "rank one"),
                   setup.orthogonaliser)
+    apart = 0
     for points in ([BASE, Condition(16, 128), Condition(16, 256)], [Condition(16, 256), Condition(16, 512),
                                                                    Condition(16, 1024)]):
-        found = executed(setup, points)
-        assert abs(found - predicted(setup, points)) <= AGREEMENT
-        assert abs(found - predicted(wrong, points)) > AGREEMENT
+        found, right, other = executed(setup, points), predicted(setup, points), predicted(wrong, points)
+        assert abs(found - right) <= AGREEMENT
+        if abs(right - other) > 2 * AGREEMENT:
+            apart += 1
+            assert abs(found - other) > AGREEMENT
+    assert apart
 
 
 @pytest.mark.slow
