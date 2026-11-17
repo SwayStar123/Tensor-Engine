@@ -611,6 +611,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A copy's gradient is mean zero only where its summed term is odd in its own weight](findings_log.md#2026-11-17--a-copys-gradient-is-mean-zero-only-where-its-summed-term-is-odd-in-its-own-weight)
 - [Copies are one reading: identical, mean-zero only through an odd map, or a stated bound](findings_log.md#2026-11-16--copies-are-one-reading-identical-mean-zero-only-through-an-odd-map-or-a-stated-bound)
 - [A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess](findings_log.md#2026-11-16--a-depth-reads-query-gradient-pairs-each-key-with-its-own-feature-depth_stackdepthmuons-excess)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)

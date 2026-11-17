@@ -208,8 +208,9 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
 def _copy_graph(site: str, read: str) -> Graph:
     """A sum over copies along a growing d: an expand of W1's output into d copies (``site`` "expand") or a bias
     broadcast over d (``site`` "bias"), whose copies are averaged over d (``read`` "mean"), passed through a gelu and
-    averaged ("gelu": apart by the bias's data input), contracted with a per-copy weight W2 ("weight"), or gated by a
-    map of a per-copy weight Wp of a token and averaged ("gate_sigmoid": even in Wp; "gate_tanh": odd)."""
+    averaged ("gelu": apart by the bias's data input), contracted with a per-copy weight W2 ("weight"), shifted by a
+    random per-copy bias and averaged ("random_bias"), or gated by a map of a per-copy weight Wp of a token and averaged
+    ("gate_sigmoid": even in Wp; "gate_tanh": odd; "gate_tanh_relu": odd, then a relu)."""
     g = Graph()
     d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
     if site == "expand":
@@ -221,8 +222,13 @@ def _copy_graph(site: str, read: str) -> Graph:
     if read == "weight":
         out = g.linear(copies, (g.dim("o", width=1),), "W2", over=(d, f))
     elif read.startswith("gate"):
-        gate = _gate(g, (d, f), read.removeprefix("gate_"))
-        out = g.feature_reduce(g.mul(copies, gate, "gated"), d, (one, f), "mean", "mean", (2,), True)
+        fn, *after = read.removeprefix("gate_").split("_")
+        gated = g.mul(copies, _gate(g, (d, f), fn), "gated")
+        out = g.feature_reduce(g.act(gated, *after, "after") if after else gated, d, (one, f), "mean", "mean", (2,),
+                               True)
+    elif read == "random_bias":
+        out = g.feature_reduce(g.bias(copies, "bp", dims=(d, f), zero_init=False), d, (one, f), "mean", "mean", (2,),
+                               True)
     else:
         out = g.feature_reduce(g.act(copies, "gelu", "act") if read == "gelu" else copies, d, (one, f), "mean", "mean",
                                (2,), True)
@@ -245,12 +251,16 @@ COPY_SEEDS = validate.powered_seeds(46)        # 46 needed (the weight-read bias
                                                  ("bias", "weight", "mean-zero"), ("expand", "gate_sigmoid", "bound"),
                                                  ("bias", "gate_sigmoid", "bound"),
                                                  ("expand", "gate_tanh", "mean-zero"),
-                                                 ("bias", "gate_tanh", "mean-zero")])
+                                                 ("bias", "gate_tanh", "mean-zero"),
+                                                 ("expand", "gate_tanh_relu", "bound"),
+                                                 ("expand", "random_bias", "bound")])
 def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, reading):
     """Copies nothing separates (a mean over them) have identical gradients: their sum is coherent at init, not a CLT
     sum; copies apart by data alone (a gelu of the bias's input) have no derived zero mean: read coherent, an upper
-    bound, stated; a per-copy random weight leaves the copies' gradients mean zero: the CLT reading, unchanged. The
-    engine's init-scale gradient of the parameter reading the sum against its execution at init."""
+    bound, stated; a per-copy random weight leaves the copies' gradients mean zero where each copy's summed term is odd
+    in it: the CLT reading, unchanged. A relu after the odd gate, or a random bias (added, not multiplied), leaves a
+    common part: a bound. The engine's init-scale gradient of the parameter reading the sum against its execution at
+    init."""
     param, name = COPY_SITES[site]
     graph = _copy_graph(site, read)
     (c,) = (c for c in provenance.copy_sums(graph) if c.site == name)
@@ -262,17 +272,22 @@ def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, read
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
 
 
-@pytest.mark.parametrize("fn, reading", [("sigmoid", "bound"), ("gelu", "bound"), ("tanh", "mean-zero")])
-def test_a_weight_separates_a_linears_prefix_terms_to_mean_zero_only_through_an_odd_map(fn, reading):
+@pytest.mark.parametrize("fn, after, reading", [("sigmoid", None, "bound"), ("gelu", None, "bound"),
+                                                ("tanh", None, "mean-zero"), ("tanh", "relu", "bound")])
+def test_a_weight_separates_a_linears_prefix_terms_to_mean_zero_only_through_an_odd_map(fn, after, reading):
     """A linear W over f applied to each of d copies of x, gated by ``fn`` of a per-copy weight Wp: W's gradient sums
-    its d terms (the prefix copy sum). A map odd in Wp (tanh) leaves them mean zero (CLT); an even one (sigmoid, gelu)
-    keeps a common part, read coherent as a bound. The engine's init-scale gradient of W against execution."""
+    its d terms (the prefix copy sum). A map odd in Wp (tanh) leaves them mean zero (CLT); an even one (sigmoid, gelu),
+    or a relu ``after`` W, keeps a common part, read coherent as a bound. The engine's init-scale gradient of W against
+    execution."""
     g = Graph()
     d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
     o = g.dim("o", width=1)
     copies = g.expand(g.input("x", (f,), "dense"), (d, f), "copies", new=(0,))
     y = g.linear(g.mul(copies, _gate(g, (d, f), fn), "gated"), (o,), "W", over=(f,))
     y.layout = ("batch", ONE, d, o)
+    if after:
+        y = g.act(y, after, "after")
+        y.layout = ("batch", ONE, d, o)
     g.loss(g.linear(g.feature_reduce(y, d, (one, o), "mean", "mean", (2,), True), (k,), "W_out"))
     (c,) = (c for c in provenance.copy_sums(g) if c.site == "W")
     assert (c.bound is not None) == (reading == "bound") and not c.identical
@@ -280,3 +295,16 @@ def test_a_weight_separates_a_linears_prefix_terms_to_mean_zero_only_through_an_
                                   batch=2, seq=8, seeds=COPY_SEEDS)
     read_sum = [c for c in checks if c.name == "W" and c.quantity == "param"]
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
+
+
+def test_a_pretrained_weight_does_not_separate_copies_to_mean_zero():
+    """A pretrained per-copy weight is a fixed matrix, its sign flip no symmetry of its law: the copies it reads apart
+    are not read mean zero (structure only: execution redraws the weight)."""
+    readings = []
+    for pretrained in (False, True):
+        g = _copy_graph("expand", "weight")
+        if pretrained:
+            g.freeze("W2", pretrained=True)
+        (c,) = provenance.copy_sums(g)
+        readings.append(c.bound is None)
+    assert readings == [True, False]

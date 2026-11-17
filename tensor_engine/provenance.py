@@ -46,6 +46,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from collections.abc import Mapping
 from fractions import Fraction
+from functools import reduce
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
@@ -1803,15 +1804,11 @@ def broadcast_axes(op, linked: dict) -> tuple[int, ...]:
 
 def _term_paths(graph: Graph, op, k: int, linked: dict) -> set[tuple[frozenset[str], bool]]:
     """`separated` for the gradient terms of copy axis ``k`` of ``op``'s output: a matrix's term g_k x_k^T is also
-    separated by the sources its input reads apart along the linked axis (`read_apart`), to mean zero by those it is
-    odd in (`odd_apart`)."""
-    paths = separated(graph, op.output, k)
+    separated by the sources its input reads apart along the linked axis (`read_apart`)."""
     if op.param is None or not op.param.is_matrix:
-        return paths
+        return separated(graph, op.output, k)
     ins = [(op.inputs[s[1]], s[2]) for s in linked.get(("out", k), ()) if s[0] == "in"]
-    apart = frozenset().union(*(read_apart(graph, y, j) for y, j in ins))
-    zero = any(odd_apart(graph, y, j) for y, j in ins)
-    return {(p | apart, z or zero) for p, z in paths}
+    return separated(graph, op.output, k, frozenset().union(*(read_apart(graph, y, j) for y, j in ins)))
 
 
 def copy_common(graph: Graph) -> list[str]:
@@ -1885,62 +1882,63 @@ COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 def shared_along(graph: Graph, t: Tensor, axis: int) -> str | None:
     """What ``t``'s entries along feature ``axis`` share, from the sources it reads apart there (`read_apart`) and its
-    init parity in them (`Primitive.init_parity`, as `odd_apart`): None where it is odd in one (that source flips
-    each entry's sign on its own: data too, read as independent per entry, the declared P_eff reading, where
-    `odd_apart` leaves data out of a mean-zero gradient); `COPIES` where it reads none apart and no trained parameter
-    apart (one zero or constant at init that training could move per entry leaves a common part); otherwise `COMMON`
-    where it reads a random source only as copies (a part every entry carries beside per-entry ones), else None.
-    `copy_sums` reads gradients backward from the copies instead, so x + W_c y is separated there (y's gradient
-    passes a per-copy weight) and `COMMON` here (it carries x)."""
+    init parity in them, the data's flips included (`InitProvenance.data_parity`): None where it is odd in one (that
+    source flips each entry's sign on its own: independent per entry, the declared P_eff reading); `COPIES` where it
+    reads none apart and no trained parameter apart (one zero or constant at init that training could move per entry
+    leaves a common part); otherwise `COMMON` where it reads a random source only as copies or a sign-symmetric one
+    apart through an even map (a part every entry carries beside per-entry ones), else None."""
     provenance = init_provenance(graph)
-    read, parity = provenance.lineage[t.name], provenance.parity[t.name]
+    read, parity = provenance.lineage[t.name], provenance.data_parity[t.name]
     apart, copied = read_apart(graph, t, axis), lineage.copied_along(read, axis)
     if any(parity.get(source) == -1 for source in apart):
         return None
     if not apart:
         trained = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable}
         return COMMON if (read.keys() - copied) & trained else COPIES
-    return COMMON if copied & random_sources(graph) else None
+    return COMMON if copied & random_sources(graph) or apart & parity.keys() else None
 
 
 TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)
 
 
-def odd_apart(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
-    """The random weights ``t`` reads apart along ``axis`` (`read_apart`) that it is odd in at init
-    (`Primitive.init_parity`): copies they separate have mean zero; an even map of one keeps a common part."""
-    parity = init_provenance(graph).parity[t.name]
-    inputs = {x.name for x in graph.tensors.values() if x.producer is None}
-    return frozenset(k for k in read_apart(graph, t, axis) - inputs if parity.get(k) == -1)
-
-
-def separated(graph: Graph, t: Tensor, axis: int) -> set[tuple[frozenset[str], bool]]:
-    """Per live path from the copies along ``t``'s ``axis`` to the loss, the random sources separating them (empty:
-    none) and whether one leaves them mean zero: an op's parameter drawn per entry along them (odd in it), and, unless
-    the op is affine, an operand read apart along its linked axis (`read_apart`, the copies' own values included; to
-    mean zero by a weight it is odd in, `odd_apart`). A path ends at such a weight, at the loss (separated by its
-    targets along any axis, `TARGETS`) or at an op summing the copies (no output axis linked; one summing nothing,
-    `Sums.NONE`, regroups them onto its output's axes); other separators are carried on. Inputs given no gradient
-    (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next block."""
+def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()) -> set[tuple[frozenset[str], bool]]:
+    """Per live path from the copies along ``t``'s ``axis`` (already ``apart`` by those sources) to the loss, the random
+    sources separating them (empty: none) and whether they are mean zero: an op's parameter drawn per entry along them,
+    and, unless the op is affine, an operand read apart along its linked axis (`read_apart`, the copies' own values
+    included). A path ends at the loss (separated by its targets along any axis, `TARGETS`) or at an op summing the
+    copies (no output axis linked; one summing nothing, `Sums.NONE`, regroups them onto its output's axes). There the
+    copies are mean zero where each copy's summed term is odd at init in a sign-symmetric weight drawn apart along them
+    (`roles.symmetric_draw`; not data, not pretrained): its gradient, the term's derivative, is then odd in that copy's
+    own draw (an even map after the weight leaves a common part). The term is the summed input times the op's own
+    separators (a parameter an affine op multiplies, an operand of a product); a nonlinear sum with none is not read.
+    Inputs given no gradient (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies
+    into its next block."""
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
     from .primitives.base import Sums, linked_slots
-    from .roles import blocks
+    from .roles import blocks, symmetric_draw
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
+    parity = init_provenance(graph).parity
+    weights = {op.param.name for op in graph.ops if op.param is not None and symmetric_draw(op)}
 
-    def sources(op, slot) -> tuple[frozenset[str], frozenset[str]]:
-        """The sources separating the copies at ``slot``, and those of them leaving them mean zero."""
+    def sources(op, slot) -> frozenset[str]:
         if slot[0] == "param":
-            own = frozenset() if shared(op) else frozenset((op.param.name,))
-            return own, own
+            return frozenset() if shared(op) else frozenset((op.param.name,))
         if slot[0] != "in" or of(op).affine:
-            return frozenset(), frozenset()
-        y = op.inputs[slot[1]]
-        return read_apart(graph, y, slot[2]), odd_apart(graph, y, slot[2])
+            return frozenset()
+        return read_apart(graph, op.inputs[slot[1]], slot[2])
 
-    paths, seen, todo = set(), set(), [(t, axis, frozenset())]
+    def term(op, x, group) -> Parity | None:
+        """The parity of the copies' summed term at ``op`` (None: not read)."""
+        if of(op).affine:
+            factors = [{w: -1} for s in group if s[0] == "param" for w in sources(op, s) & weights]
+        elif not (factors := [parity[op.inputs[s[1]].name] for s in group if s[0] == "in" and op.inputs[s[1]] is not x]):
+            return None
+        return reduce(par_mul, factors, parity[x.name])
+
+    paths, seen, todo = set(), set(), [(t, axis, apart)]
     while todo:
         x, k, carried = todo.pop()
         if (x.name, k, carried) in seen:
@@ -1955,17 +1953,14 @@ def separated(graph: Graph, t: Tensor, axis: int) -> set[tuple[frozenset[str], b
             cut, _ = of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
-                found = [sources(op, slot) for slot in group]
-                read = carried.union(*(r for r, _ in found))
-                if any(z for _, z in found):
-                    paths.add((read, True))
-                    continue
+                read = carried.union(*(sources(op, slot) for slot in group))
                 outs = [slot[1] for slot in group if slot[0] == "out"]
                 if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
                     outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read) for m in outs]
                 if not outs:
-                    paths.add((read, False))
+                    odd = term(op, x, group)
+                    paths.add((read, odd is not None and any(odd.get(w) == -1 for w in read & weights)))
     return paths
 
 

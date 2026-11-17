@@ -41,6 +41,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **O1 Under-statement fuzzer.** Random graphs from the primitives, derived exponents against executed growth at
     two widths; any executed growth above the derivation is a soundness bug. Every review round found one by hand.
+    Open from #296's break-it (findings 2026-11-17): a broadcast grouped use's backward is CLT over its members after
+    an even map (`grouped.BROADCAST_BACKWARD`); a prefix of fixed rank (x_c = U v_c, k fixed) is read as c positions
+    (linear's lineage reads uncorrelated outputs as distinct); the sign-step fan-in cap refuses SGD / Muon too where
+    P_eff and the distinct fan-in are incomparable (`refresh_positions` is optimizer-blind).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's one
     weight copy per slice (share one weight across slice views, so a real vocabulary fits).
