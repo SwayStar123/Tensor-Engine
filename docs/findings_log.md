@@ -11,8 +11,8 @@ factor still read CLT (init, width: W1 grad -1.5 vs exec -1.04 / -1.04, prefix -
 -1.72). Now a path is followed to the op summing the copies and is mean zero only where that term (its input, times the
 op's parameter if affine, else its other operands) is odd in each copy's own draw of a sign-symmetric non-pretrained
 weight that neither the copies nor a factor met on the way reads shared (`own_odd`, `held`; `shared_reads`: a repeat,
-or a Gaussian product's input, which lineage reads only through the Gram): the copy's gradient is the term's
-derivative.
+or a producer's input with no axis linked to the copies', e.g. a random map of the whole broadcast back): the copy's
+gradient is the term's derivative.
 `shared_along` reads a sign-symmetric source read apart along a prefix but not odd through entries of its own (relu
 of data, |W x|, u_c^2, gate_c^2 (Wm gate)) as a
 shared part: a sign step acts on its common mean coherently whatever the gradient side (Adam delta W 0 vs exec +0.48 /

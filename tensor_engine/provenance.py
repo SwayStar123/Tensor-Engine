@@ -1881,11 +1881,26 @@ COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     """The sources ``t`` reads an entry of at two coordinates along feature ``axis`` (`lineage.repeated_along`), and
-    those such a matrix use's input depends on (`lineage.Piece.via`, set by `Linear.lineage`: a Gaussian product
-    reads them through its Gram)."""
+    the weights a factor of it carries alike at every coordinate along it: odd in an input of one of its producers
+    along the axis that has no axis linked to it (a broadcast, a random map of the whole)."""
+    from .primitives import of
+    from .primitives.base import linked_slots
+    parity = init_provenance(graph).parity
+    seen, held, todo = set(), set(), [(t, axis)]
+    while todo:
+        y, k = todo.pop()
+        if (y.name, k) in seen or y.producer is None:
+            continue
+        seen.add((y.name, k))
+        op = y.producer
+        ins = {s[1]: s[2] for s in linked_slots(op, of(op).axis_links(op)).get(("out", k), ()) if s[0] == "in"}
+        for m, x in enumerate(op.inputs):
+            if m in ins:
+                todo.append((x, ins[m]))
+            else:
+                held |= {w for w, v in parity[x.name].items() if v == -1 and not w.endswith(OWN)}
     read = init_provenance(graph).lineage[t.name]
-    repeated = lineage.repeated_along(read, axis, t.dims[axis].base_size)
-    return frozenset(repeated) | {k.removesuffix(OWN) for r in repeated for p in read[r] if p.via for k, _ in p.via}
+    return frozenset(lineage.repeated_along(read, axis, t.dims[axis].base_size)) | held
 
 
 def shared_along(graph: Graph, t: Tensor, axis: int, prefix: bool = False) -> str | None:
