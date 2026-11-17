@@ -22,7 +22,7 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -116,6 +116,16 @@ def _rational(value, field: str) -> Fraction:
         return Fraction(value)
     except (TypeError, ValueError, ZeroDivisionError) as error:
         raise ValueError(f"{field}: malformed rational {value!r}") from error
+
+
+def _crossover_ratio(value) -> float | None:
+    if value is None:
+        return None
+    if value == "inf":
+        return math.inf
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"crossovers.crossover: malformed ratio {value!r}")
+    return value
 
 
 def _decode_mono(value, field: str) -> Mono:
@@ -297,7 +307,8 @@ def _crossover(c: Crossover) -> dict:
             "leading": str(c.leading), "dropped": str(c.dropped),
             "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": b.base, "bound": b.bound}
                      for b in c.base],
-            "crossover": c.crossover, "power": c.power, "constant": c.constant, "unit": list(c.unit),
+            "crossover": "inf" if c.crossover == math.inf else c.crossover,    # JSON has no infinity
+            "power": c.power, "constant": c.constant, "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
             "regime": c.regime}
 
@@ -313,7 +324,8 @@ def _load_crossover(c) -> Crossover:
         _rational(c["dropped"], "crossovers.dropped"),
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
                         b["base"], b["bound"]) for b in c["base"]),
-        c["crossover"], c["power"], c["constant"], tuple(c["unit"]), c["conservative"],
+        _crossover_ratio(c["crossover"]), c["power"], c["constant"], tuple(c["unit"]),
+        c["conservative"],
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
 
 
