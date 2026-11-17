@@ -20,7 +20,6 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 import numpy as np
-from scipy.optimize import brentq
 from scipy.special import ellipe, ellipk
 
 from .linear_filter import Filter
@@ -210,6 +209,7 @@ def polar_error_bound(spectrum: Spectrum, grid: int = CERTIFICATE_GRID) -> np.nd
     dt + 2 (||A||_op + 1 + sqrt c + d) / (pi T), e(t) Theorem 9's (7.1), the least over a grid of (delta, a) with T
     at the grid's top (any choice is a bound). An estimate of the bound: the integral is a trapezoid sum on a log grid,
     not interval arithmetic."""
+    from scipy.optimize import brentq  # lazy: the root import stays solver-free (test_library_api)
     big, small = max(spectrum.rows, spectrum.cols), min(spectrum.rows, spectrum.cols)
     c, d = small / big, spectrum.unit / math.sqrt(big)
     t = np.geomspace(CERTIFICATE_RANGE[0], CERTIFICATE_RANGE[1], grid)
