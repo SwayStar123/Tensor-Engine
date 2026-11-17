@@ -1,0 +1,17 @@
+PASS (47) r = 5/4: sum v/p = 10.84495569 V, sum p c = 3.642606754 C: 10.84495569, 3.642606754
+PASS (99) evaluations per stage per replica 15.57042702 n0; R = 32: 498.2536645 n0: 15.57042702, 498.2536645
+PASS §8.2 tiny 8 stages 3986.03 n0; demo 24 stages 11958.09 n0: 3986.03, 11958.09
+PASS §8.2 beta = 2, r = 3/2: 9.82843 n0: 9.82843
+   beta 2.0, gamma 1.0: r 1.500, (sum v/p)(sum p c) = 11.7  (diverges as gamma -> beta)
+   beta 1.5, gamma 1.0: r 1.250, (sum v/p)(sum p c) = 39.5  (diverges as gamma -> beta)
+   beta 2.0, gamma 1.5: r 1.750, (sum v/p)(sum p c) = 39.5  (diverges as gamma -> beta)
+   beta 2.0, gamma 1.9: r 1.950, (sum v/p)(sum p c) = 861.8  (diverges as gamma -> beta)
+   beta 2.0, gamma 1.99: r 1.995, (sum v/p)(sum p c) = 83543.7  (diverges as gamma -> beta)
+   beta = gamma = 2 (smooth coupled particles in a V x V LimitModel): sum_k sqrt(v_k c_k) = sum_k const = inf, so no level law gives finite variance and finite expected cost (Cauchy-Schwarz, as (85))
+   tiny: M = 256, per-head MAC 2.13e+06; beta 2.0, n0 16: E heads/stage/replica 157.3; R = 32 forward attention MACs 4.29e+10 (x 4 attention blocks), eigh ~8.59e+10 flops
+   tiny: M = 256, per-head MAC 2.13e+06; beta 1.5, n0 16: E heads/stage/replica 249.1; R = 32 forward attention MACs 6.8e+10 (x 4 attention blocks), eigh ~8.59e+10 flops
+   tiny: M = 256, per-head MAC 2.13e+06; beta 1.5, n0 64: E heads/stage/replica 996.5; R = 32 forward attention MACs 2.72e+11 (x 4 attention blocks), eigh ~8.59e+10 flops
+   demo: M = 1024, per-head MAC 3.46e+07; beta 2.0, n0 16: E heads/stage/replica 157.3; R = 32 forward attention MACs 5.22e+11 (x 3 attention blocks), eigh ~1.65e+13 flops
+   demo: M = 1024, per-head MAC 3.46e+07; beta 1.5, n0 16: E heads/stage/replica 249.1; R = 32 forward attention MACs 8.28e+11 (x 3 attention blocks), eigh ~1.65e+13 flops
+   demo: M = 1024, per-head MAC 3.46e+07; beta 1.5, n0 64: E heads/stage/replica 996.5; R = 32 forward attention MACs 3.31e+12 (x 3 attention blocks), eigh ~1.65e+13 flops
+0 FAIL

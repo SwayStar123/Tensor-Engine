@@ -1,0 +1,13 @@
+   abab (exact layer-1 kernel), split: n^1.5 E Delta^2 = ['1.690e-02', '9.701e-03', '4.916e-03', '2.495e-03'], slope -1.990
+PASS abab (exact layer-1 kernel): split level slope <= -1.5 with no lambda_min hypothesis: -1.990
+   abab (exact layer-1 kernel), independent: n^1.5 E Delta^2 = ['7.360e-01', '1.528e+00', '3.044e+00', '6.039e+00'], slope -1.004
+PASS abab (exact layer-1 kernel): independent control ~ -1: -1.004
+   alternating T=8 (near-singular C1), split: n^1.5 E Delta^2 = ['8.504e-05', '4.508e-05', '2.330e-05', '1.030e-05'], slope -2.032
+PASS alternating T=8 (near-singular C1): split level slope <= -1.5 with no lambda_min hypothesis: -2.032
+   alternating T=8 (near-singular C1), independent: n^1.5 E Delta^2 = ['2.494e-02', '5.030e-02', '1.043e-01', '1.991e-01'], slope -1.004
+PASS alternating T=8 (near-singular C1): independent control ~ -1: -1.004
+   aab ba repeats T=6, split: n^1.5 E Delta^2 = ['1.656e-05', '8.517e-06', '4.292e-06', '1.821e-06'], slope -2.056
+PASS aab ba repeats T=6: split level slope <= -1.5 with no lambda_min hypothesis: -2.056
+   aab ba repeats T=6, independent: n^1.5 E Delta^2 = ['4.605e-03', '9.211e-03', '1.810e-02', '3.722e-02'], slope -0.996
+PASS aab ba repeats T=6: independent control ~ -1: -0.996
+0 FAIL

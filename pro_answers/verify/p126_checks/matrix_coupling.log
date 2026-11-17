@@ -1,0 +1,23 @@
+   coupled n=   4 R= 40000: E D^2 = 1.061e-01 ± 8.2e-04 (kernel), 2.431e-02 ± 1.9e-04 (NTK); n^2 E D^2 = 1.698e+00, 3.890e-01
+   coupled n=   8 R= 40000: E D^2 = 4.432e-02 ± 3.3e-04 (kernel), 9.407e-03 ± 7.2e-05 (NTK); n^2 E D^2 = 2.836e+00, 6.021e-01
+   coupled n=  16 R= 40000: E D^2 = 2.021e-02 ± 1.5e-04 (kernel), 4.121e-03 ± 3.0e-05 (NTK); n^2 E D^2 = 5.175e+00, 1.055e+00
+   coupled n=  32 R= 40000: E D^2 = 9.857e-03 ± 7.1e-05 (kernel), 1.945e-03 ± 1.4e-05 (NTK); n^2 E D^2 = 1.009e+01, 1.991e+00
+   coupled n=  64 R= 40000: E D^2 = 4.877e-03 ± 3.5e-05 (kernel), 9.418e-04 ± 6.8e-06 (NTK); n^2 E D^2 = 1.998e+01, 3.858e+00
+   coupled n= 128 R= 31250: E D^2 = 2.413e-03 ± 2.0e-05 (kernel), 4.552e-04 ± 3.6e-06 (NTK); n^2 E D^2 = 3.954e+01, 7.458e+00
+   coupled n= 256 R= 15625: E D^2 = 1.183e-03 ± 1.4e-05 (kernel), 2.258e-04 ± 2.6e-06 (NTK); n^2 E D^2 = 7.751e+01, 1.480e+01
+   independent n=   4 R= 40000: E D^2 = 3.864e-01 ± 2.4e-03 (kernel), 2.366e-01 ± 1.6e-03 (NTK); n^2 E D^2 = 6.183e+00, 3.785e+00
+   independent n=   8 R= 40000: E D^2 = 2.046e-01 ± 1.4e-03 (kernel), 1.240e-01 ± 8.4e-04 (NTK); n^2 E D^2 = 1.309e+01, 7.934e+00
+   independent n=  16 R= 40000: E D^2 = 1.057e-01 ± 7.2e-04 (kernel), 6.286e-02 ± 4.4e-04 (NTK); n^2 E D^2 = 2.707e+01, 1.609e+01
+   independent n=  32 R= 40000: E D^2 = 5.312e-02 ± 3.7e-04 (kernel), 3.153e-02 ± 2.2e-04 (NTK); n^2 E D^2 = 5.440e+01, 3.228e+01
+   independent n=  64 R= 40000: E D^2 = 2.674e-02 ± 1.9e-04 (kernel), 1.587e-02 ± 1.1e-04 (NTK); n^2 E D^2 = 1.095e+02, 6.500e+01
+   independent n= 128 R= 31250: E D^2 = 1.352e-02 ± 1.1e-04 (kernel), 8.006e-03 ± 6.4e-05 (NTK); n^2 E D^2 = 2.214e+02, 1.312e+02
+   independent n= 256 R= 15625: E D^2 = 6.839e-03 ± 7.7e-05 (kernel), 3.956e-03 ± 4.5e-05 (NTK); n^2 E D^2 = 4.482e+02, 2.593e+02
+FAIL kernel corr: block-coupled level slope ≈ -2.0: slope over n = 16..256: -1.022
+PASS kernel corr: independent coarse (control) level slope ≈ -1.0: slope over n = 16..256: -0.988
+FAIL NTK corr: block-coupled level slope ≈ -2.0: slope over n = 16..256: -1.047
+PASS NTK corr: independent coarse (control) level slope ≈ -1.0: slope over n = 16..256: -0.996
+   kernel corr: (2n) E Delta_n = ['-0.0416±0.0130', '-0.0771±0.0169', '-0.0993±0.0229', '-0.1170±0.0318', '-0.0558±0.0445', '-0.0691±0.0710', '-0.1400±0.1417'] (c1/V law: E Delta_n = c1/(2n) - c1/n = -c1/(2n), so (2n) E Delta_n -> -c1)
+PASS kernel corr: E Delta_n ∝ 1/n (a 1/V bias law, not 1/sqrt V): c1 estimates [0.0416, 0.0771, 0.0993, 0.117, 0.0558, 0.0691, 0.14]
+   NTK corr: (2n) E Delta_n = ['-0.0266±0.0062', '-0.0399±0.0077', '-0.0480±0.0102', '-0.0598±0.0142', '-0.0472±0.0194', '-0.0330±0.0310', '-0.0809±0.0620'] (c1/V law: E Delta_n = c1/(2n) - c1/n = -c1/(2n), so (2n) E Delta_n -> -c1)
+PASS NTK corr: E Delta_n ∝ 1/n (a 1/V bias law, not 1/sqrt V): c1 estimates [0.0266, 0.0399, 0.048, 0.0598, 0.0472, 0.033, 0.0809]
+2 FAIL: kernel corr: block-coupled level slope ≈ -2.0, NTK corr: block-coupled level slope ≈ -2.0

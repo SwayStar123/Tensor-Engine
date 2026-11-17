@@ -1,0 +1,218 @@
+
+===== 1. scalar jump chain: Theorem (4)/(5)/(11) [0s]
+PASS constants: L = a phi(0)+b = sup|mu'|: 0.819154 vs grid 0.819154
+PASS constants: H = a phi(1) = sup|mu''|: 0.193577 vs grid 0.193577
+PASS constants: sigma^2 = a^2/4 (exact sup): 0.160000
+NOTE M4 exact sup = a^4/12 = 0.034133 (grid 0.034133); the 'a^4/16' (p=1/2) value would be wrong: sup is at p(1-p)=1/6
+PASS constants (1): centered variogram <= w^2 |x-y|, w^2 = a^2 phi(0): sup ratio 0.254300 vs w^2 0.255323 (sharp)
+PASS variogram formula E|1-1|^2 = |Phi(x)-Phi(y)| (centered: minus square): MC 0.11555 exact 0.11562
+   scalar measurement done in 52s; R(n)=[1500000, 1500000, 1500000, 781250, 390625, 195312, 97656, 48828, 24414]
+   scalar jump n0=4: dF=3.056 (d_J=0.3127); ratio measured/bound at n=[4, 8, 16, 32, 64, 128, 256, 512, 1024]: ['0.007', '0.007', '0.006', '0.006', '0.006', '0.006', '0.006', '0.005', '0.005']
+PASS scalar jump: terminal bound (5)/(11) holds at every n >= n0=4: max (mean+3SE)/bound 0.007, min ratio 0.005 (looseness x135.9.. x184.1)
+PASS scalar jump: per-stage bound d_j (4) holds for j=2..3, n0=4: max (mean+3SE)/bound 0.653, min 0.333
+   scalar jump n0=16: dF=2.313 (d_J=0.2973); ratio measured/bound at n=[16, 32, 64, 128, 256, 512, 1024]: ['0.011', '0.010', '0.010', '0.010', '0.010', '0.010', '0.009']
+PASS scalar jump: terminal bound (5)/(11) holds at every n >= n0=16: max (mean+3SE)/bound 0.011, min ratio 0.009 (looseness x92.8.. x105.5)
+PASS scalar jump: per-stage bound d_j (4) holds for j=2..3, n0=16: max (mean+3SE)/bound 0.656, min 0.374
+PASS scalar jump control (recursion without the w^2 term), n0=4: bound must be violated: max measured/bound-without-w^2 per stage: 2: 63.82, 3: 5.44, F: 0.01
+PASS scalar jump control (recursion without the w^2 term), n0=16: bound must be violated: max measured/bound-without-w^2 per stage: 2: 127.63, 3: 10.87, F: 0.02
+PASS scalar jump: measured slope of E Delta^2 vs n is -3/2: -1.529 +- 0.004
+   n^(3/2) E Delta^2 = ['0.06872', '0.06191', '0.05764', '0.05534', '0.05358', '0.05266', '0.05155', '0.05134', '0.05072']
+NOTE INFORMATIVENESS scalar jump chain: sqrt(n^1.5 E Delta^2) measured (n=1024) = 0.2252; d_F bound n0=4: 3.056 (x13.6); n0=16: 2.313 (x10.3)  [P122 toy: 1.15e7 vs 0.036 = x3e8]
+NOTE d_F (n0=4) = L_F d_J + H_F/2 a_J^2 n0^-1/4 = 0.6255 + 2.4303 (curvature of G dominates; true terminal curvature enters only at n^-1)
+NOTE    stage 2: sqrt(n^1.5 E Delta_j^2) = 0.1515 vs d_j(n0=4) = 0.191
+NOTE    stage 3: sqrt(n^1.5 E Delta_j^2) = 0.1826 vs d_j(n0=4) = 0.3127
+PASS (9) conditional noise variance (v(X,Y)+v(X,Z))/(4n) at fixed (X,Y,Z): MC var 1.1876e-03 vs 1.1878e-03 (SE 9.7e-07); conditional mean -0.02943 vs B -0.02943
+PASS (9) control: denominator 2n instead of 4n must fail: MC 1.1876e-03 vs wrong 2.3756e-03
+PASS (49) E Delta_{j+1}^2 = E B^2 + E[v(X,Y)+v(X,Z)]/(4n) (paired z-test): E Delta^2 5.1341e-04 vs RHS 5.1565e-04, z -1.44
+PASS (6) scalar equality E S^4 = n M4 + 3n(n-1) sigma^4 (n=5, Bernoulli 0.3), exact: 3.03450000 vs 3.03450000
+PASS (6) scalar equality E S^4 = n M4 + 3n(n-1) sigma^4 (n=16, Bernoulli 0.3), exact: 32.99520000 vs 32.99520000
+PASS (6) scalar equality E S^4 = n M4 + 3n(n-1) sigma^4 (n=64, Bernoulli 0.5), exact: 760.00000000 vs 760.00000000
+PASS (6) Hilbert-valued (3-dim correlated) E|mean|^4 <= M4/n^3 + 3(n-1) sigma^4/n^3: 0.24903 <= 0.40969 (ratio 0.608)
+PASS (3) ||X_J^n - x_J||_L2 <= b_J n^-1/2 and L4 <= a_J n^-1/2 (n=16, n0=16): L2 0.1118 <= 0.1456; L4 0.1485 <= 0.3277
+
+===== 1b. 2x2 clamp-Jacobian chain: constants (numerical) and measured level variance [62s]
+PASS Eh(C) polar quadrature equals MC E h: max abs diff 2.39e-04
+   [box] numerical constants (sample sup, lower estimates): L=0.9997, H=0.1964, sig2=0.09532, M4=0.009227, w2=0.04877, LF=0.8678, HF=0.9908
+   [local] numerical constants (sample sup, lower estimates): L=0.9985, H=0.1872, sig2=0.09531, M4=0.009221, w2=0.08192, LF=0.8455, HF=0.9378
+   constants took 127s
+   n=4 R=60000 n^1.5 E Delta_g^2 = 1.7481e-04 (2s)
+   n=16 R=60000 n^1.5 E Delta_g^2 = 1.5248e-04 (9s)
+   n=64 R=29296 n^1.5 E Delta_g^2 = 1.4456e-04 (21s)
+   n=256 R=7324 n^1.5 E Delta_g^2 = 1.3913e-04 (35s)
+   n=1024 R=3000 n^1.5 E Delta_g^2 = 1.3674e-04 (54s)
+PASS clamp-Jacobian chain: measured slope -3/2 (P122: -1.49): -1.526 +- 0.004
+PASS clamp chain [box]: (5)/(11) holds with numerically estimated constants (n0=4): ratios measured/bound ['4.15e-04', '3.62e-04', '3.43e-04', '3.31e-04', '3.25e-04']
+NOTE INFORMATIVENESS clamp chain [box]: d_F bound 0.6488 vs measured sqrt(n^1.5 E Delta^2) 0.01169 -> bound/measured = x55.5
+NOTE    [box] stage 2: sqrt(n^1.5 E|Delta_j|_F^2) = 0.03411 vs d_j = 0.07386
+NOTE    [box] stage 3: sqrt(n^1.5 E|Delta_j|_F^2) = 0.04767 vs d_j = 0.1482
+NOTE clamp chain [local, not a valid sup]: ratios measured/bound ['4.23e-04', '3.69e-04', '3.50e-04', '3.37e-04', '3.31e-04']
+NOTE INFORMATIVENESS clamp chain [local]: d_F bound 0.6428 vs measured sqrt(n^1.5 E Delta^2) 0.01169 -> bound/measured = x55
+NOTE    [local] stage 2: sqrt(n^1.5 E|Delta_j|_F^2) = 0.03411 vs d_j = 0.09519
+NOTE    [local] stage 3: sqrt(n^1.5 E|Delta_j|_F^2) = 0.04767 vs d_j = 0.1794
+
+===== 2. 1.2 general exponent: L2-Holder eta=1/4 sample map f = b x + a U 1{W|W| > x} [245s]
+NOTE eta=1/4 toy: variogram a^2|F(x)-F(y)| with F Holder-1/2: w^2 = a^2 * 0.5642 (analytic limit sqrt2 phi(0) = 0.5642)
+   done 94s
+PASS eta=1/4: slope of E Delta^2 over n>=32 is -(1+eta) = -1.25: -1.239 +- 0.005 (Lipschitz would be -2; Holder-1/2 -1.5)
+PASS eta=1/4: slope of E Delta^2 over n>=64 is -(1+eta) = -1.25: -1.245 +- 0.005 (Lipschitz would be -2; Holder-1/2 -1.5)
+   n^(5/4) E Delta^2 = ['0.264', '0.273', '0.288', '0.2989', '0.3055', '0.3127', '0.3122', '0.315', '0.3101']
+   eta=1/4 toy n0=4: dF=7.268 (d_J=0.4729); ratio measured/bound at n=[4, 8, 16, 32, 64, 128, 256, 512, 1024]: ['0.005', '0.005', '0.005', '0.006', '0.006', '0.006', '0.006', '0.006', '0.006']
+PASS eta=1/4 toy: terminal bound (5)/(11) holds at every n >= n0=4: max (mean+3SE)/bound 0.006, min ratio 0.005 (looseness x167.7.. x200.1)
+PASS eta=1/4 toy: per-stage bound d_j (4) holds for j=2..3, n0=4: max (mean+3SE)/bound 0.369, min 0.332
+   eta=1/4 toy n0=16: dF=4.701 (d_J=0.4708); ratio measured/bound at n=[16, 32, 64, 128, 256, 512, 1024]: ['0.013', '0.014', '0.014', '0.014', '0.014', '0.014', '0.014']
+PASS eta=1/4 toy: terminal bound (5)/(11) holds at every n >= n0=16: max (mean+3SE)/bound 0.015, min ratio 0.013 (looseness x70.2.. x76.7)
+PASS eta=1/4 toy: per-stage bound d_j (4) holds for j=2..3, n0=16: max (mean+3SE)/bound 0.369, min 0.350
+PASS eta=1/4 toy control (recursion without the w^2 term), n0=4: bound must be violated: max measured/bound-without-w^2 per stage: 2: inf, 3: inf, F: 0.01
+PASS eta=1/4 toy control (recursion without the w^2 term), n0=16: bound must be violated: max measured/bound-without-w^2 per stage: 2: inf, 3: inf, F: 0.02
+PASS eta=1/4 control: measured level variance violates the n^-3/2 law: n^1.5 E Delta^2 grows 0.8641 -> 1.754
+
+===== 3. 1.3 counterexample f = U |Z|^-alpha 1{Z>x} [340s]
+PASS E|f(x)-f(0)|^2 = x^(1-2a)/(2(1-2a)) at x=0.5, a=0.2: formula 0.549795, quad 0.549795, MC 0.549354 (SE 3.0e-04)
+PASS E|f(x)-f(0)|^2 = x^(1-2a)/(2(1-2a)) at x=0.1, a=0.2: formula 0.209324, quad 0.209324, MC 0.209071 (SE 2.7e-04)
+PASS E|f(x)-f(0)|^2 = x^(1-2a)/(2(1-2a)) at x=0.01, a=0.2: formula 0.052580, quad 0.052580, MC 0.052541 (SE 2.1e-04)
+PASS sup_x E|f|^4 bounded (= 1/(1-4a) at x<=-1... on [-1,1] at x=-1): max over grid 5.0000, 1/(1-4a)=5.0000
+PASS no finite w: E|f(x)-f(0)|^2 / x -> infinity: ratios ['5.26', '33.2', '209', '1.32e+03'] (~x^-2a)
+   done 97s
+PASS alpha-weighted chain: slope over n>=32 is -(1+eta), eta=(1-2a)/2 -> -1.30; worse than -3/2: -1.277 +- 0.005
+PASS alpha-weighted chain: slope over n>=64 is -(1+eta), eta=(1-2a)/2 -> -1.30; worse than -3/2: -1.284 +- 0.004
+   n^(1+eta) E Delta^2 = ['1.086', '1.154', '1.181', '1.232', '1.276', '1.313', '1.324', '1.335', '1.336']
+   alpha-weighted chain n0=4: dF=18.93 (d_J=0.9415); ratio measured/bound at n=[4, 8, 16, 32, 64, 128, 256, 512, 1024]: ['0.003', '0.003', '0.003', '0.003', '0.004', '0.004', '0.004', '0.004', '0.004']
+PASS alpha-weighted chain: terminal bound (5)/(11) holds at every n >= n0=4: max (mean+3SE)/bound 0.004, min ratio 0.003 (looseness x268.1.. x329.9)
+PASS alpha-weighted chain: per-stage bound d_j (4) holds for j=2..3, n0=4: max (mean+3SE)/bound 0.410, min 0.385
+   alpha-weighted chain n0=16: dF=12.36 (d_J=0.9338); ratio measured/bound at n=[16, 32, 64, 128, 256, 512, 1024]: ['0.008', '0.008', '0.008', '0.009', '0.009', '0.009', '0.009']
+PASS alpha-weighted chain: terminal bound (5)/(11) holds at every n >= n0=16: max (mean+3SE)/bound 0.009, min ratio 0.008 (looseness x114.3.. x129.4)
+PASS alpha-weighted chain: per-stage bound d_j (4) holds for j=2..3, n0=16: max (mean+3SE)/bound 0.410, min 0.392
+PASS alpha-weighted control: E Delta^2 violates the n^-3/2 law: n^1.5 E Delta^2: 2.932 -> 5.345
+
+===== 4. 2.1 clamp coupling: (14)-(18) [445s]
+PASS (14) Jacobian I/c inside and I/|q| - qq^T/|q|^3 outside vs central FD: max Frobenius error 1.69e-10
+PASS (14) Frobenius jump across the sphere is 1/c: 1.42857143 vs 1.42857143
+PASS B_r closed form = numerical sup_u u^2 f_chi_r(u), r=1..29: max rel error 1.27e-09; B_16=9.0714
+   pair experiments 120s
+PASS (15) crossing probability <= B_r/(c sqrt r) ||A-B||_F (MC + 3 binomial SE) on 27 random rectangular (A,B) + 2 radial (d=8): MC/bound ratio: max 1.013, median 0.040, min 0.002; radial (sharp) cases [1.013 0.972] (binomial SE of ratio [0.012 0.004]); r values [8, 16]
+PASS (15) radial case A=alpha I, B=(1+0.01)A, c/alpha=3 = sqrt(r+1): exact probability (chi CDF) <= bound, and sharp as eps->0: exact 1.518011e-02 vs bound 1.518461e-02, ratio 0.9997
+PASS (15) radial case A=alpha I, B=(1+0.1)A, c/alpha=3 = sqrt(r+1): exact probability (chi CDF) <= bound, and sharp as eps->0: exact 1.478971e-01 vs bound 1.518461e-01, ratio 0.9740
+PASS (15) control: with 1/r instead of 1/sqrt(r) the bound must be violated somewhere: max MC/ctl 2.865
+PASS (16) pathwise ||J(q)-J(q')||_F - 1{cross}/c <= L_c ||q-q'|| on 29x500k sampled pairs: max ratio to L_c 0.645
+PASS (17) E|J~(C,Z)-J~(D,Z)|_F^2 <= 2 L_c^2 K_F^2 d^2 + 2 B_r K_F d/(c^3 sqrt r): centered/bound max 0.462, median 0.012; uncentered/bound max 0.467
+PASS (17) control: dropping the crossing term must be violated: max uncentered/(2L_c^2 d^2 only) 5.311 (small perturbations)
+PASS (18) pure-Holder w_J^2 delta (D0 = delta) bounds centered E|J~-J~'|^2 (Minkowski form): max 0.590, median 0.012
+NOTE (17) vs (18): (18) follows from (16) by Minkowski without the factor sqrt2 of the (a+b)^2<=2a^2+2b^2 step, so (17)'s own pure-Holder reduction gives w_J^2 = 2(...) not (18)'s w_J; (18) as stated is nevertheless the correct Minkowski bound.
+PASS (16) closed-form 2-plane reduction of ||J1-J2||_F matches full 8x8 matrices: 0.30154303
+PASS (16) adversarial sup ratio at d=3, c=1 <= L_c = (sqrt(d-1)+sqrt2): sup 1.4142 at (r,r',theta)=(1.000,1.000,0.000); L_c 2.8284 (loose x2.00); radial-derivative value sqrt(d-1) 1.414
+PASS (16) adversarial sup ratio at d=8, c=1 <= L_c = (sqrt(d-1)+sqrt2): sup 2.6448 at (r,r',theta)=(1.000,1.000,0.000); L_c 4.0600 (loose x1.54); radial-derivative value sqrt(d-1) 2.646
+PASS (16) adversarial sup ratio at d=32, c=1 <= L_c = (sqrt(d-1)+sqrt2): sup 5.5676 at (r,r',theta)=(1.000,1.000,-0.000); L_c 6.9820 (loose x1.25); radial-derivative value sqrt(d-1) 5.568
+PASS (16) control: without the 1{cross}/c term the ratio is unbounded: ratio at |q|=c(1+-1e-6): 5e+05 vs L_c 4.060
+
+===== 5. 2.2 radial certificate (20)-(24), d=8 [600s]
+PASS incomplete-gamma formula E[R^2 1{R<c}] (with gamma = lower incomplete) vs quadrature: 0.0202036407 vs 0.0202036407
+PASS incomplete-gamma formula E[R^4 1{R<c}] (with gamma = lower incomplete) vs quadrature: 0.0277654580 vs 0.0277654580
+   88s
+   c/sqrt(v0)=0.05  eps=0.02  v in [1.000,1.039] dF=0.057: P(cross) MC 0.000e+00 <= K_x dF 2.757e-13 (ratio 0.000); E|dJ|^2 MC 4.387e-04 <= (23) 2.800e-03 (ratio 1.567e-01)
+   c/sqrt(v0)=0.05  eps=0.1   v in [1.000,1.201] dF=0.283: P(cross) MC 0.000e+00 <= K_x dF 1.378e-12 (ratio 0.000); E|dJ|^2 MC 9.536e-03 <= (23) 7.000e-02 (ratio 1.362e-01)
+   c/sqrt(v0)=0.05  eps=0.5   v in [1.000,2.205] dF=1.414: P(cross) MC 0.000e+00 <= K_x dF 6.891e-12 (ratio 0.000); E|dJ|^2 MC 1.301e-01 <= (23) 1.750e+00 (ratio 7.434e-02)
+   c/sqrt(v0)=0.3   eps=0.02  v in [1.000,1.039] dF=0.057: P(cross) MC 0.000e+00 <= K_x dF 9.564e-08 (ratio 0.000); E|dJ|^2 MC 4.397e-04 <= (23) 2.816e-03 (ratio 1.562e-01)
+   c/sqrt(v0)=0.3   eps=0.1   v in [1.000,1.201] dF=0.283: P(cross) MC 0.000e+00 <= K_x dF 4.782e-07 (ratio 0.000); E|dJ|^2 MC 9.529e-03 <= (23) 7.005e-02 (ratio 1.360e-01)
+   c/sqrt(v0)=0.3   eps=0.5   v in [1.000,2.205] dF=1.414: P(cross) MC 0.000e+00 <= K_x dF 2.391e-06 (ratio 0.000); E|dJ|^2 MC 1.304e-01 <= (23) 1.750e+00 (ratio 7.453e-02)
+   c/sqrt(v0)=1.0   eps=0.02  v in [1.000,1.039] dF=0.057: P(cross) MC 2.080e-04 <= K_x dF 4.544e-04 (ratio 0.458); E|dJ|^2 MC 6.397e-04 <= (23) 9.927e-03 (ratio 6.444e-02)
+   c/sqrt(v0)=1.0   eps=0.1   v in [1.000,1.201] dF=0.283: P(cross) MC 9.040e-04 <= K_x dF 2.272e-03 (ratio 0.398); E|dJ|^2 MC 1.026e-02 <= (23) 1.028e-01 (ratio 9.986e-02)
+   c/sqrt(v0)=1.0   eps=0.5   v in [1.000,2.205] dF=1.414: P(cross) MC 1.730e-03 <= K_x dF 1.136e-02 (ratio 0.152); E|dJ|^2 MC 1.307e-01 <= (23) 1.842e+00 (ratio 7.091e-02)
+   c/sqrt(v0)=3.0   eps=0.02  v in [1.000,1.039] dF=0.057: P(cross) MC 2.886e-02 <= K_x dF 3.849e-02 (ratio 0.750); E|dJ|^2 MC 3.282e-03 <= (23) 6.895e-02 (ratio 4.760e-02)
+   c/sqrt(v0)=3.0   eps=0.1   v in [1.000,1.201] dF=0.283: P(cross) MC 1.411e-01 <= K_x dF 1.925e-01 (ratio 0.733); E|dJ|^2 MC 1.755e-02 <= (23) 3.550e-01 (ratio 4.944e-02)
+   c/sqrt(v0)=3.0   eps=0.5   v in [1.000,2.205] dF=1.414: P(cross) MC 5.077e-01 <= K_x dF 9.624e-01 (ratio 0.528); E|dJ|^2 MC 9.615e-02 <= (23) 2.032e+00 (ratio 4.731e-02)
+   c/sqrt(v0)=8.0   eps=0.02  v in [1.000,1.039] dF=0.057: P(cross) MC 0.000e+00 <= K_x dF 2.702e-10 (ratio 0.000); E|dJ|^2 MC 0.000e+00 <= (23) 1.826e-06 (ratio 0.000e+00)
+   c/sqrt(v0)=8.0   eps=0.1   v in [1.000,1.201] dF=0.283: P(cross) MC 0.000e+00 <= K_x dF 4.566e-08 (ratio 0.000); E|dJ|^2 MC 0.000e+00 <= (23) 5.279e-05 (ratio 0.000e+00)
+   c/sqrt(v0)=8.0   eps=0.5   v in [1.000,2.205] dF=1.414: P(cross) MC 3.020e-04 <= K_x dF 2.851e-03 (ratio 0.106); E|dJ|^2 MC 4.793e-06 <= (23) 3.138e-03 (ratio 1.527e-03)
+PASS (21) P(endpoint crossing) <= K_x delta_F on 30 (v_*, c, delta) cases: max MC/bound 0.750, min 0.000
+PASS (23) E|J(q1)-J(q0)|_F^2 <= 2 K_sm^2 dF^2 + 2 d K_x dF/c^2 on 30 cases: max MC/bound 0.157, min 0.000e+00
+PASS (21) control: with K_x/2 the crossing bound must be violated somewhere: max MC/(K_x/2 dF) 1.499
+PASS (23) control: dropping the crossing term 2dK_x dF/c^2 must be violated somewhere: 3 of 30 cases have MC > smooth-only part; jump-only part exceeds MC in 12 cases
+PASS (24) lim_{c->0} K_sm^2 = 7/(16 v^2) at d=8, v=1: K_sm^2(c) = ['0.43749719', '0.43750000', '0.43750000', '0.43750000'] -> 0.4375
+PASS (24) same limit at v=0.3: 7/(16 v^2): 4.86111111 vs 4.86111111
+PASS (24) same limit at v=2.5: 7/(16 v^2): 0.07000000 vs 0.07000000
+PASS (24) K_x/c^2 -> 0 (~c^5): K_x/c^2 = ['6.58e-08', '5.95e-13', '5.88e-18', '5.88e-23']
+
+===== 5b. scrutiny of the (23) proof sketch [688s]
+NOTE sketch: J = K + I/c + S, S(q)=1{|q|<c} q q^T/c^3 is NOT supported on the crossing event: P(both inside) = 0.878, E|S(q1)-S(q0)|^2 on both-inside = 1.460e-02 vs on crossing = 3.158e-03
+PASS sketch: ||J(q1)-J(q0)|| on a crossing is <= sqrt(d)/c (attained limit) so the 'sqrt d/c' size is a valid jump bound: max over crossings 0.3654 vs sqrt(d)/c 0.7071
+NOTE (23) numerically holds on all cases, but the stated reason ('remaining discontinuous part norm <= sqrt d /c' supported on endpoint crossing) skips that both-inside pairs carry S(q1)-S(q0) != 0 (cancelled by K); a correct proof must use J-I/c = 0 inside, i.e. count only exterior path variation + jumps at each sphere traversal (2 per chord through the ball when both ends are outside).
+
+===== 6. 3.5 boundary terms [705s]
+PASS (a) f=1{Z>x}: D E f = -phi(x) != 0 = E D f: FD -0.312254, -phi(x) -0.312254; pathwise derivative is 0 a.s.
+PASS (42) D_C E H(G_C) = E[H S_E] for H=1{g_1>x}, s=1, C=1.3: MC 0.07797 +- 0.00014 vs exact 0.07802
+PASS (42) D_C E H(G_C) = E[H S_E] for H=1{g_1>x}, s=3, C=0.8: MC 0.14379 +- 0.00032 vs exact 0.14366
+PASS d^2/dt^2 E|G+t| at 0 = sqrt(2/pi) while pathwise |.|'' = 0 a.s.: FD 0.797884 vs 0.797885
+PASS quadrature sanity (c=1.0): total mass 1: 1.000000000000
+   c=1.0 t0=0.0: d^2/dt^2 E e.psi(q+te): Hermite -2.063665e-18, FD +7.270719e-15; pathwise E psi'' -1.221312e-19; surface +1.084202e-19; path+surface -1.371103e-20
+   c=1.0 t0=0.6: d^2/dt^2 E e.psi(q+te): Hermite -7.847951e-02, FD -7.847581e-02; pathwise E psi'' -7.784387e-02; surface -6.356440e-04; path+surface -7.847951e-02
+   c=1.0 t0=1.2: d^2/dt^2 E e.psi(q+te): Hermite -1.201095e-01, FD -1.201053e-01; pathwise E psi'' -1.193839e-01; surface -7.255434e-04; path+surface -1.201095e-01
+   c=1.0 t0=2.0: d^2/dt^2 E e.psi(q+te): Hermite -1.125048e-01, FD -1.125034e-01; pathwise E psi'' -1.121889e-01; surface -3.159027e-04; path+surface -1.125048e-01
+NOTE t0=0: by oddness of psi every term is 0 (degenerate; informative only for shifted q)
+PASS (3.5) d^2/dt^2 E psi = E[pathwise psi''] + surface term, c=1.0, mean shift t0=0.6: LHS -7.847951e-02 (FD -7.847581e-02) vs path+surface -7.847951e-02; residual 1.4e-13
+PASS (3.5) control: omitting the surface term misses the curvature (c=1.0, t0=0.6): mismatch -6.3564e-04 = 0.8% of LHS vs verified agreement 1.4e-13
+PASS (3.5) control: wrong-sign surface term (c=1.0, t0=0.6): mismatch -1.2713e-03
+PASS (3.5) d^2/dt^2 E psi = E[pathwise psi''] + surface term, c=1.0, mean shift t0=1.2: LHS -1.201095e-01 (FD -1.201053e-01) vs path+surface -1.201095e-01; residual 5.1e-13
+PASS (3.5) control: omitting the surface term misses the curvature (c=1.0, t0=1.2): mismatch -7.2554e-04 = 0.6% of LHS vs verified agreement 5.1e-13
+PASS (3.5) control: wrong-sign surface term (c=1.0, t0=1.2): mismatch -1.4511e-03
+PASS (3.5) d^2/dt^2 E psi = E[pathwise psi''] + surface term, c=1.0, mean shift t0=2.0: LHS -1.125048e-01 (FD -1.125034e-01) vs path+surface -1.125048e-01; residual 2.1e-12
+PASS (3.5) control: omitting the surface term misses the curvature (c=1.0, t0=2.0): mismatch -3.1590e-04 = 0.3% of LHS vs verified agreement 2.1e-12
+PASS (3.5) control: wrong-sign surface term (c=1.0, t0=2.0): mismatch -6.3181e-04
+PASS quadrature sanity (c=2.5): total mass 1: 1.000000000000
+   c=2.5 t0=0.0: d^2/dt^2 E e.psi(q+te): Hermite -9.668158e-19, FD +1.379447e-15; pathwise E psi'' -1.885000e-19; surface -0.000000e+00; path+surface -1.885000e-19
+   c=2.5 t0=0.6: d^2/dt^2 E e.psi(q+te): Hermite -4.732296e-02, FD -4.732255e-02; pathwise E psi'' -2.955878e-02; surface -1.776419e-02; path+surface -4.732296e-02
+   c=2.5 t0=1.2: d^2/dt^2 E e.psi(q+te): Hermite -8.906221e-02, FD -8.906033e-02; pathwise E psi'' -5.488738e-02; surface -3.417484e-02; path+surface -8.906221e-02
+   c=2.5 t0=2.0: d^2/dt^2 E e.psi(q+te): Hermite -1.114821e-01, FD -1.114793e-01; pathwise E psi'' -7.143194e-02; surface -4.005013e-02; path+surface -1.114821e-01
+NOTE t0=0: by oddness of psi every term is 0 (degenerate; informative only for shifted q)
+PASS (3.5) d^2/dt^2 E psi = E[pathwise psi''] + surface term, c=2.5, mean shift t0=0.6: LHS -4.732296e-02 (FD -4.732255e-02) vs path+surface -4.732296e-02; residual 1.4e-13
+PASS (3.5) control: omitting the surface term misses the curvature (c=2.5, t0=0.6): mismatch -1.7764e-02 = 37.5% of LHS vs verified agreement 1.4e-13
+PASS (3.5) control: wrong-sign surface term (c=2.5, t0=0.6): mismatch -3.5528e-02
+PASS (3.5) d^2/dt^2 E psi = E[pathwise psi''] + surface term, c=2.5, mean shift t0=1.2: LHS -8.906221e-02 (FD -8.906033e-02) vs path+surface -8.906221e-02; residual 5.3e-13
+PASS (3.5) control: omitting the surface term misses the curvature (c=2.5, t0=1.2): mismatch -3.4175e-02 = 38.4% of LHS vs verified agreement 5.3e-13
+PASS (3.5) control: wrong-sign surface term (c=2.5, t0=1.2): mismatch -6.8350e-02
+PASS (3.5) d^2/dt^2 E psi = E[pathwise psi''] + surface term, c=2.5, mean shift t0=2.0: LHS -1.114821e-01 (FD -1.114793e-01) vs path+surface -1.114821e-01; residual 2.2e-12
+PASS (3.5) control: omitting the surface term misses the curvature (c=2.5, t0=2.0): mismatch -4.0050e-02 = 35.9% of LHS vs verified agreement 2.2e-12
+PASS (3.5) control: wrong-sign surface term (c=2.5, t0=2.0): mismatch -8.0100e-02
+PASS pathwise psi''[e,e] = (-2(u.e)e + u(3(u.e)^2-1))/|q|^2 outside, 0 inside (FD): max error 4.18e-08
+
+===== 7. section 4: unbiased estimator (43)-(48), (99), (101) [708s]
+PASS (47) q = 0.4204482076; 10.84495569 = sum 2^-(k-1)beta/p_k; 3.642606754 = sum p_k 2^(k-1): q 0.4204482076, 10.84495569, 3.642606754
+PASS (47) series summed by brute force: 10.84495569, 3.642606754
+PASS (99) 15.57042702 = 1 + 4*3.6426 (4 n_k evaluations/stage); 498.2536645 (R=32); 3986.03 (L=4); 11958.09 (L=12); 9.82843 (r=3/2): 15.57042702, 498.2536645, 3986.03, 11958.09, 9.828427
+PASS r* = (beta+1)/2 minimises the envelope product (sum v/p)(sum p c); beta=1.5 and 2: argmin 1.2500
+PASS r* = 3/2 for beta = 2: argmin 1.5000
+PASS (46) both sums converge iff 1 < r < beta (partial-sum ratio S(40000)/S(20000) = 1 vs growth; nan = overflow = divergent): r=1.02: v-sum x1, c-sum x1; r=1.25: v-sum x1, c-sum x1; r=1.48: v-sum x1, c-sum x1; r=0.9: v-sum x1, c-sum xnan; r=1.0: v-sum x1, c-sum x2; r=1.5: v-sum x2, c-sum x1; r=1.6: v-sum xnan, c-sum x1
+PASS (43) unbiased: E Y = exact population G(x_J) (z-score): mean 0.793109 +- 0.000313 vs 0.792910; z 0.63; sampling took 6s
+PASS control: the n0=4 plug-in Y0 alone is biased: z -367.7 (bias -0.07465)
+NOTE S = sum E Delta_k = REF - E Q_n0 = 0.074638; measured sum m_k up to k=9: 0.074703 (tail beyond k=9 ~ -6.54e-05); Var Y0 4.9382e-02
+PASS (44) Var Y = Var Y0 + sum v_k/p_k - (sum E Delta_k)^2 (measured v_k k<=9 + extrapolated tail, 1.2M replicas): sample Var 0.11740 (batch SE 0.00120) vs formula 0.12071; sum_(k<=9) v_k/p_k = 0.06245, extrapolated tail 0.01445
+PASS (43) truncated (K<=7) estimator unbiased for E Q_{2 n_7}: z -1.31
+PASS (44) identity, truncated K<=7 (no extrapolation involved): sample Var 0.10039 (batch SE 0.00026) vs formula 0.10015
+PASS (44) control: dropping the -(sum E Delta)^2 term is wrong: Skm^2 = 5.520e-03, SE 2.6e-04 (S small => term hard to resolve)
+PASS (44) control: v_k/p_k with wrong p (without 1/p) is wrong: wrong formula gives 0.05655 vs sample 0.10039
+PASS (45) E cost = c0 + sum p_k c_k (c_k = 4 n_k evaluations/stage, c0 = n0), empirical mean cost: mean 60.758 +- 1.133 vs 62.280 (= n0 * 15.5700; (99) bound 62.282); note the cost has infinite variance for r=5/4 (sum p_k c_k^2 diverges) so the naive SE understates
+NOTE V = max_k v_k 2^(1.5(k-1)) = 8.5902e-03 (levels k<=9); v_k 2^(1.5(k-1)) = ['0.00859', '0.00774', '0.0072', '0.00692', '0.0067', '0.00658', '0.00644', '0.00642', '0.00634']
+PASS (47) sum v_k/p_k <= 10.845 V with measured v_k (k<=9) and V = max v_k 2^(1.5(k-1)): 0.0624 <= 0.0932
+NOTE (48) ingredients: a = Var Y0 - S^2 = 4.3812e-02, b = c0 = 4.0
+PASS (48) the normalisation equation has a root and self-consistency eta = Var/E cost holds: eta root 3.12347e-03; Var/Cost at p(48) 3.12347e-03; sum p 1.00000000
+   Var*cost: geometric r=5/4 law (43): 7.51785 (Var 0.12071, cost 62.280); r=1.1: 13.06211; r=1.4: 9.11790
+   numerically optimised p over simplex (60 levels): 7.12754; mass on k=1..4: [0.6785 0.1997 0.0731 0.0288]
+   (48) solution: 7.12754; p_k (k=1..6) [0.6785 0.1997 0.0731 0.0288 0.0117 0.0048]  vs geometric [0.5796 0.2437 0.1025 0.0431 0.0181 0.0076]
+PASS (48) is the optimum of Var*cost: matches the numerical simplex minimiser and beats the geometric law: (48) 7.12754, numeric min 7.12754, geometric 7.51785 (gain x1.055)
+NOTE P122-style randomised-level-0 single-term estimator (p_k=(1-q)q^k, k>=0): Var 0.52960 cost 26.822 product 14.20477 vs (43) geometric 7.51785; always-computed base is x1.889 better; pure plug-in Q_n0 is biased (bias -0.07464, Var 4.938e-02, cost 4)
+PASS (101) cap bias |sum_{k>K} E Delta_k| <= sqrt(V) 2^(-beta K/2)/(1-2^(-beta/2)), K=1..8 (V from measured v_k, k<=9): |bias| ['3.64e-02', '1.78e-02', '8.70e-03', '4.21e-03', '1.99e-03', '8.83e-04', '3.44e-04', '6.79e-05'] vs bound ['1.36e-01', '8.08e-02', '4.81e-02', '2.86e-02', '1.70e-02', '1.01e-02', '6.01e-03', '3.57e-03'] (SE ['7e-05', '8e-05', '8e-05', '9e-05', '9e-05', '9e-05', '9e-05', '9e-05']); looseness x['4', '5', '6', '7', '9', '11', '17', '53']
+PASS (101) control: bound with 2^(-beta K) (square-root dropped) is violated: bound^2-style ['5.07e-02', '1.79e-02', '6.34e-03', '2.24e-03', '7.92e-04', '2.80e-04', '9.90e-05', '3.50e-05']
+
+===== 8. (50) variogram estimator and (51) pilot bound [738s]
+PASS (50) unbiased variogram estimator at (x,y)=(0.2,0.9): MC 1.15563e-01 +- 6.3e-05 vs exact 1.15624e-01
+PASS (50) control: without the 1/2 factor the estimator is biased by x2: 2.3113e-01 vs 1.1562e-01
+PASS (50) unbiased variogram estimator at (x,y)=(-0.3,-0.25): MC 1.20165e-02 +- 2.5e-05 vs exact 1.20552e-02
+PASS (50) control: without the 1/2 factor the estimator is biased by x2: 2.4033e-02 vs 1.2055e-02
+PASS (50) unbiased variogram estimator at (x,y)=(0.0,1.5): MC 1.57095e-01 +- 6.5e-05 vs exact 1.57144e-01
+PASS (50) control: without the 1/2 factor the estimator is biased by x2: 3.1419e-01 vs 1.5714e-01
+PASS (51) P(v_k > pilot mean + sqrt(K/(r0 delta))) <= delta on the level-5 jump chain (n_k=64): failure prob 0.0000 <= 0.1; bound/v = 1 + 0.33 (1.33x v_k for upper bound)
+PASS (51) control: dropping 1/delta must fail at the delta=0.1 level: failure prob 0.1206 > 0.1
+NOTE (51) looseness: certified upper bound / true v_k = 1.33 at r0=500 (kurtosis-driven)
+
+no failures [740s]
+123 checks run
+0 FAIL

@@ -1,0 +1,113 @@
+PASS quadrature vs MC (rough): E h and E[J^T E J]: max diff E h 2.2e-04 (MC se ~ 5e-4), E T 6.7e-04
+PASS quadrature vs MC (smooth): E h and E[J^T E J]: max diff E h 1.5e-04 (MC se ~ 5e-4), E T 2.0e-04
+PASS quadrature converged (rough): nphi 96 vs 192: 1.8e-15
+PASS quadrature converged (smooth): nphi 96 vs 192: 4.4e-16
+=== Part 1: level moments vs n; forward/adjoint split coupling and controls ===
+   split     rough  C_L: n^1.5 E Delta^2 = ['2.728e-04', '1.388e-04', '7.046e-05', '3.568e-05', '1.768e-05'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.03']), slope(n>=64) -1.999
+   split     rough  P_0: n^1.5 E Delta^2 = ['2.436e-03', '1.950e-03', '1.704e-03', '1.579e-03', '1.540e-03'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.02']), slope(n>=64) -1.537
+   split     rough  F  : n^1.5 E Delta^2 = ['3.386e-04', '2.263e-04', '1.728e-04', '1.438e-04', '1.339e-04'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.03']), slope(n>=64) -1.592
+   split     smooth C_L: n^1.5 E Delta^2 = ['4.645e-05', '2.355e-05', '1.182e-05', '5.846e-06', '2.906e-06'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.02']), slope(n>=64) -2.006
+   split     smooth P_0: n^1.5 E Delta^2 = ['1.898e-04', '9.543e-05', '4.772e-05', '2.359e-05', '1.171e-05'] (rel se ['0.00', '0.00', '0.01', '0.02', '0.03']), slope(n>=64) -2.007
+   split     smooth F  : n^1.5 E Delta^2 = ['4.526e-05', '2.257e-05', '1.144e-05', '5.632e-06', '2.690e-06'] (rel se ['0.00', '0.00', '0.01', '0.02', '0.04']), slope(n>=64) -2.022
+   indep     rough  C_L: n^1.5 E Delta^2 = ['6.202e-01', '1.242e+00', '2.481e+00', '4.996e+00', '1.023e+01'] (rel se ['0.00', '0.00', '0.00', '0.01', '0.01']), slope(n>=64) -0.989
+   indep     rough  P_0: n^1.5 E Delta^2 = ['1.798e-01', '3.548e-01', '7.075e-01', '1.413e+00', '2.915e+00'] (rel se ['0.00', '0.00', '0.00', '0.01', '0.02']), slope(n>=64) -0.989
+   indep     rough  F  : n^1.5 E Delta^2 = ['6.767e-02', '1.348e-01', '2.685e-01', '5.392e-01', '1.110e+00'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.02']), slope(n>=64) -0.988
+   reuse     rough  C_L: n^1.5 E Delta^2 = ['2.725e-04', '1.389e-04', '7.016e-05', '3.613e-05', '1.784e-05'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.02']), slope(n>=64) -1.994
+   reuse     rough  P_0: n^1.5 E Delta^2 = ['3.628e-03', '2.558e-03', '2.030e-03', '1.775e-03', '1.642e-03'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.02']), slope(n>=64) -1.577
+   reuse     rough  F  : n^1.5 E Delta^2 = ['5.712e-04', '3.388e-04', '2.364e-04', '1.755e-04', '1.479e-04'] (rel se ['0.01', '0.00', '0.01', '0.02', '0.03']), slope(n>=64) -1.669
+   fwd_only  rough  C_L: n^1.5 E Delta^2 = ['2.721e-04', '1.398e-04', '7.004e-05', '3.570e-05', '1.765e-05'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.02']), slope(n>=64) -1.997
+   fwd_only  rough  P_0: n^1.5 E Delta^2 = ['1.215e-01', '2.371e-01', '4.775e-01', '9.440e-01', '1.878e+00'] (rel se ['0.00', '0.00', '0.00', '0.01', '0.02']), slope(n>=64) -1.006
+   fwd_only  rough  F  : n^1.5 E Delta^2 = ['8.604e-03', '1.662e-02', '3.322e-02', '6.577e-02', '1.269e-01'] (rel se ['0.00', '0.00', '0.01', '0.01', '0.02']), slope(n>=64) -1.017
+PASS split/rough: forward C_L slope -2 (Lipschitz clamp): -1.999
+PASS split/rough: adjoint P_0 slope -1.5: -1.537
+PASS split/rough: functional F slope -1.5: -1.592
+PASS split/smooth: C_L, P_0, F slopes -2: [np.float64(-2.006), np.float64(-2.007), np.float64(-2.022)]
+PASS control: independent coarse paths -> slope -1 (all of C_L, P_0, F): [np.float64(-0.989), np.float64(-0.989), np.float64(-0.988)]
+PASS control: forward split but backward coarse independent -> P_0, F slope -1 (backward coupling is needed): P -1.006, F -1.017, C -1.997
+   REPORT reuse of forward samples in backward pass (rough): slopes C -1.994, P -1.577, F -1.669
+--- unbiasedness of Y = Y0 + Delta_K / p_K, q = 2^(-5/4), split coupling, rough clamp ---
+   population reference F* = tr(P_0* C_L*) + 4 (C_L*_01)^2 = 1.190650017296 (C_L* = [[1.569031, 0.558673], [0.558673, 1.362767]])
+PASS randomised estimator Y unbiased for F(C_L*, P_0*) (population quadrature reference): E Y 1.189948 +- 0.000565 vs 1.190650, z -1.24; Var Y 0.3830; work/n0 15.0
+PASS control: plug-in at n0 = 4 is biased: E 1.267698 vs 1.190650, z 98.1, bias +7.70e-02
+--- plug-in bias of the fine estimator, F^(2n) - F*, by mode, Fnl (n=4,16,64) ---
+   split  n=4: E F^(2n) - F* = +3.951e-02 +- 6.8e-04; times 2n: +0.316
+   split  n=16: E F^(2n) - F* = +1.042e-02 +- 6.8e-04; times 2n: +0.334
+   split  n=64: E F^(2n) - F* = +3.100e-03 +- 6.8e-04; times 2n: +0.397
+   reuse  n=4: E F^(2n) - F* = +4.132e-02 +- 6.3e-04; times 2n: +0.331
+   reuse  n=16: E F^(2n) - F* = +1.005e-02 +- 6.3e-04; times 2n: +0.322
+   reuse  n=64: E F^(2n) - F* = +2.230e-03 +- 6.3e-04; times 2n: +0.285
+--- (34) conditional L^r bound given the forward tape: measured vs g0 prod B_{r,t} ---
+   tape 0, backward n=1: bound/measured L2 [1.06, 1.04, 1.02, 1.0], L4 [1.04, 1.03, 1.01, 1.0]
+PASS (34) tape 0 backward n=1: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+   tape 0, backward n=4: bound/measured L2 [1.09, 1.06, 1.03, 1.0], L4 [1.14, 1.09, 1.04, 1.0]
+PASS (34) tape 0 backward n=4: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+   tape 1, backward n=1: bound/measured L2 [1.06, 1.04, 1.02, 1.0], L4 [1.04, 1.03, 1.01, 1.0]
+PASS (34) tape 1 backward n=1: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 1 backward n=4: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+   tape 2, backward n=1: bound/measured L2 [1.08, 1.05, 1.02, 1.0], L4 [1.05, 1.04, 1.02, 1.0]
+PASS (34) tape 2 backward n=1: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 2 backward n=4: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 3 backward n=1: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 3 backward n=4: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 4 backward n=1: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 4 backward n=4: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 5 backward n=1: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+PASS (34) tape 5 backward n=4: measured L^r norms <= g0 prod B_r,t (r = 2, 4): min ratio bound/measured 1.000
+
+=== Part 2: (34)-(39) ===
+   domain: 9000 points visited by n=4 tapes (120 sampled) + population path; C entries range: C00 [1.00,2.07], C11 [0.80,1.87], C01 [0.08,0.97]
+   adjoint constants (sup over domain): A0 1.3068, A1 0.0914, A2 0.1343; action moments B_2 1.3228, B_4 1.3481 (trivial analytic bound 1+a2 = 1.50)
+PASS A0 <= B_2 <= B_4 (Jensen ordering of the sups): 1.3068 <= 1.3228 <= 1.3481
+   terminal g = DN^*[Q0]: g0 0.5704, L_g 0.5530, H_g 1.2987 (sup over 60 domain points)
+   noise constants: s 0.2432, Q4 0.0036 (Q4/s^4 1.02); u^2 by delta (sup E|dXi p|^2/delta): 0.001: 0.031, 0.01: 0.033, 0.05: 0.033, 0.2: 0.037, 0.5: 0.050 -> u^2 0.050
+   forward w^2 by delta (sup E|dxi|^2/delta): 0.001: 0.0000, 0.01: 0.0003, 0.05: 0.0011, 0.2: 0.0068, 0.5: 0.0250 -> w^2 0.0250
+   forward constants: L 1.1541, H 0.2414, sigma^2 0.1011, M4 0.0117, w^2 0.0250
+   forward recursions: a [0.0, 0.4185, 0.9014, 1.4588], b [0.0, 0.318, 0.4855, 0.6443], d [0.0, 0.0, 0.0551, 0.1483]
+PASS (3) forward L^4 error stage 1: sqrt(n) ||C_j^n - C_j*||_L4 <= a_j: measured [np.float64(0.346), np.float64(0.348), np.float64(0.351), np.float64(0.352)] vs a_j 0.418
+PASS (3) forward L^4 error stage 2: sqrt(n) ||C_j^n - C_j*||_L4 <= a_j: measured [np.float64(0.505), np.float64(0.512), np.float64(0.515), np.float64(0.512)] vs a_j 0.901
+PASS (3) forward L^4 error stage 3: sqrt(n) ||C_j^n - C_j*||_L4 <= a_j: measured [np.float64(0.639), np.float64(0.646), np.float64(0.65), np.float64(0.646)] vs a_j 1.459
+PASS (35) population adjoint norm stage 0: ||P_j*|| <= g0 A0^(L-j): 0.7979 <= 1.2728 (1.60x)
+PASS (35) population adjoint norm stage 1: ||P_j*|| <= g0 A0^(L-j): 0.6242 <= 0.9740 (1.56x)
+PASS (35) population adjoint norm stage 2: ||P_j*|| <= g0 A0^(L-j): 0.4907 <= 0.7453 (1.52x)
+PASS (35) population adjoint norm stage 3: ||P_j*|| <= g0 A0^(L-j): 0.3871 <= 0.5704 (1.47x)
+PASS (37) stage 0: sqrt(n)||P_j^n - P_j*||_L4 <= t_j: measured [np.float64(0.3711), np.float64(0.3693), np.float64(0.3621)] vs t_j 2.8827 (7.8x at n=4)
+PASS (37) stage 1: sqrt(n)||P_j^n - P_j*||_L4 <= t_j: measured [np.float64(0.2518), np.float64(0.2494), np.float64(0.2485)] vs t_j 1.9521 (7.8x at n=4)
+PASS (37) stage 2: sqrt(n)||P_j^n - P_j*||_L4 <= t_j: measured [np.float64(0.1612), np.float64(0.1606), np.float64(0.1598)] vs t_j 1.2837 (8.0x at n=4)
+PASS (37) stage 3: sqrt(n)||P_j^n - P_j*||_L4 <= t_j: measured [np.float64(0.0939), np.float64(0.0933), np.float64(0.0936)] vs t_j 0.8067 (8.6x at n=4)
+   measured level second moments n^1.5 E||P_j^2n - avg||^2 (split coupling, rough) vs e_j^2 from (38):
+      n=4: measured ['2.390e-03', '1.293e-03', '4.767e-04', '7.659e-05']; (38) e_j^2 ['7.255e+00', '4.056e+00', '2.189e+00', '1.122e+00']; looseness ['3036x', '3137x', '4593x', '14645x']
+PASS (39) n=4: n^1.5 E||P_j^2n - avg||^2 <= e_j^2 at all stages j = 0..3: see row above
+      n=16: measured ['1.948e-03', '1.106e-03', '3.911e-04', '3.824e-05']; (38) e_j^2 ['7.255e+00', '4.056e+00', '2.189e+00', '1.122e+00']; looseness ['3724x', '3666x', '5597x', '29334x']
+PASS (39) n=16: n^1.5 E||P_j^2n - avg||^2 <= e_j^2 at all stages j = 0..3: see row above
+      n=64: measured ['1.705e-03', '9.938e-04', '3.509e-04', '1.975e-05']; (38) e_j^2 ['7.255e+00', '4.056e+00', '2.189e+00', '1.122e+00']; looseness ['4254x', '4081x', '6239x', '56796x']
+PASS (39) n=64: n^1.5 E||P_j^2n - avg||^2 <= e_j^2 at all stages j = 0..3: see row above
+      n=256: measured ['1.566e-03', '9.378e-04', '3.211e-04', '9.821e-06']; (38) e_j^2 ['7.255e+00', '4.056e+00', '2.189e+00', '1.122e+00']; looseness ['4632x', '4325x', '6818x', '114224x']
+PASS (39) n=256: n^1.5 E||P_j^2n - avg||^2 <= e_j^2 at all stages j = 0..3: see row above
+PASS (38) four-term drift decomposition is an identity: max |lhs - rhs| over 100 random draws 1.78e-15
+
+=== Part 3: (40), (41) RMSNorm adjoint ===
+PASS (40) <DN[E], Q> = <E, DN^*[Q]> (FD, 50 random SPD C, M=6, eps=1e-2): max rel err 4.32e-09
+PASS control: dropping the diag term fails: max rel err 1.23e+02
+PASS (40) ||P_L||_F <= (1+sqrt M) q0/eps on 4000 random C, Q: max ratio 0.2873
+PASS (40) adversarial L-BFGS over (C,Q): ratio <= 1: sup ratio found 0.2899 (bound is loose by 3.4x)
+PASS (41) ||DN(C)||_op <= 1/min q_i + max_i ||N_i,:||/q_i on 300 random C: max ratio 0.9504
+PASS (41) adversarial search: ratio <= 1: sup ratio found 0.9463
+   C = 0: op norm of DN^* 100.000, (41) bound 100.000, (40)-based (1+sqrt M)/eps 344.9, 1/eps 100.0
+
+=== Part 4: (32) energy bound and (33) fourth moment ===
+PASS (32) sum_s L_ts^2 <= ||q_t||^2 on 3000 random scans: max ratio 0.988687
+PASS (32) adversarial search (Nelder-Mead, T=8, dk=3): ratio <= 1: sup ratio found 1.000000 (bound attained near 1 only at alpha = beta = 1, |k| = 1)
+   equality case (orthonormal k, alpha = beta = 1): sum_s L_ts^2 = [1.0, 1.0, 1.0] vs |q_t|^2 = 1
+--- (33): E_v ||h||_F^4 <= formula; formula == E (tr h)^4 ? ---
+   T=6: E||h||_F^4 = 4.39562 +- 5.8e-03; E (tr h)^4 = 11.36613 +- 1.2e-02; formula (33) = 11.35654; (K_O)_tt <= ||R||_op: 0.8680 <= 2.2604
+PASS (33) T=6: E||h||_F^4 <= formula: 4.39562 <= 11.35654 (ratio formula/E||h||_F^4 = 2.584)
+PASS (33) T=6: formula equals E (tr h)^4 (z-score): MC 11.36613 +- 1.2e-02 vs 11.35654, z 0.81
+PASS (33) T=6: (K_O)_tt <= ||R||_op: 
+   T=12: E||h||_F^4 = 3.23935 +- 4.1e-03; E (tr h)^4 = 14.26676 +- 1.2e-02; formula (33) = 14.27582; (K_O)_tt <= ||R||_op: 0.5334 <= 2.8570
+PASS (33) T=12: E||h||_F^4 <= formula: 3.23935 <= 14.27582 (ratio formula/E||h||_F^4 = 4.407)
+PASS (33) T=12: formula equals E (tr h)^4 (z-score): MC 14.26676 +- 1.2e-02 vs 14.27582, z -0.77
+PASS (33) T=12: (K_O)_tt <= ||R||_op: 
+
+=== counts ===
+0 FAIL
+[total 902s]

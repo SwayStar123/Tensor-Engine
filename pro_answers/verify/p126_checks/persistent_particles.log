@@ -1,0 +1,142 @@
+==================== Part 1: exact discrete seed law (K=3 atoms, depth 3, persistent nonlinear dynamics)
+PASS derivative engine self-consistent (two Cauchy radii): c1 -0.7310897207 vs -0.7310897207; c2 0.676195466 vs 0.676195466
+   U(w) 0.9687791245; c1 = -0.73108972; c2 = 0.67619547 (D3 part -0.083519, D4 part 0.759714); M2 -1.462179, E H^2 2.533071
+   V, V*(EU-U), V^2*(EU-U-c1/V), V^3*R_V:
+        3 -0.603855  0.381705 -0.883470
+        4 -0.625628  0.421846 -1.017398
+        5 -0.640370  0.453597 -1.112990
+        6 -0.651390  0.478196 -1.187998
+        8 -0.666851  0.513912 -1.298266
+       12 -0.684691  0.556784 -1.432938
+       16 -0.694734  0.581698 -1.511966
+       24 -0.705694  0.609508 -1.600494
+       32 -0.711569  0.624671 -1.648790
+       48 -0.717740  0.640777 -1.700068
+       64 -0.720946  0.649212 -1.726912
+       96 -0.724236  0.657918 -1.754624
+      128 -0.725915  0.662377 -1.768824
+      192 -0.727616  0.666908 -1.783269
+      256 -0.728476  0.669201 -1.790584
+PASS (87) V*(EU_V-U) -> c1: V=256: -0.728476 vs c1 -0.731090
+PASS (88) V^2(EU_V-U-c1/V) -> c2 (error shrinks like c3/V): V=128: 0.662377, V=256: 0.669201, c2 0.676195; (r-c2)*V = -1.7906 vs V^3 R -1.7906
+PASS (87) V^3 R_V converges (|c3| finite): V^3R: V=96 -1.7546, 128 -1.7688, 192 -1.7833, 256 -1.7906
+PASS control c2 with 1/4 instead of 1/8 on D4: V^2-residual does not converge to it: V^2*resid at V=128,256: -0.7735, -0.7667 -> offset c2-c2_wrong = -0.7597 (a converged residual would be ~0)
+PASS control c2 with missing D3 term: V^2-residual does not converge to it: V^2*resid at V=128,256: -0.0973, -0.0905 -> offset c2-c2_wrong = -0.0835 (a converged residual would be ~0)
+PASS control c2 with 1/2*D4 (wrong pairing weight): V^2-residual does not converge to it: V^2*resid at V=128,256: -2.2930, -2.2861 -> offset c2-c2_wrong = -2.2791 (a converged residual would be ~0)
+   Gamma_r over the FULL simplex grid (step .05; r=6 step .1 2313, step .05 2313; coarse r=5 357.1, r=4 56.16)  [14s]
+   Gamma full [59, 357, 2313], B3 = 87.79; Gamma local(|m-w|<=.15) [50, 232, 1843], B3_local = 66.04
+PASS (89) |R_V| <= B3/V^3 for all computed V >= 3 (Gamma = numerical sup over simplex grid): max V^3|R_V| = 1.791 vs B3 87.79: looseness factor 49x (local-Gamma version 37x)
+PASS (89) with LOCAL Gamma (numerical, only |m-w|<=0.15) the bound would FAIL/hold?: max V^3|R_V| 1.791 vs B3_local 66.04 -> holds
+   Richardson V, bias, V^3 bias: [(6, '-2.118e-03', '-0.458'), (8, '-1.212e-03', '-0.621'), (12, '-4.836e-04', '-0.836'), (16, '-2.411e-04', '-0.988'), (24, '-8.586e-05', '-1.187'), (32, '-3.998e-05', '-1.310'), (48, '-1.314e-05', '-1.453'), (64, '-5.846e-06', '-1.533'), (96, '-1.830e-06', '-1.619'), (128, '-7.936e-07', '-1.664')]
+PASS (93)/(94) Richardson |E R_V - U| <= 5 B3/V^3 (V = 6..128): max V^3 |bias| = 1.664 vs 5B3 = 438.9: loose by 264x
+PASS Richardson removes the V^-1, V^-2 terms: bias(R_V) falls like V^-3 (ratio bias(R_64)/bias(R_128) ~ 8): ratio 7.367; R_64 bias -5.846e-06 vs plain Q_128 bias -5.671e-03 (970x worse)
+   n, E Delta, n E Delta, E Delta^2, n^2 E Delta^2, (95) bound/E Delta^2 later, independent-coarse n*E Delta^2
+       2  1.3535e-01  0.27069 5.35279e-02 0.21411  0.35404
+       3  9.2720e-02  0.27816 2.82097e-02 0.25389  0.36317
+       4  7.3051e-02  0.29220 1.71728e-02 0.27477  0.35533
+       6  5.1507e-02  0.30904 8.58539e-03 0.30907  0.34582
+       8  3.9935e-02  0.31948 5.18480e-03 0.33183  0.33877
+      12  2.7654e-02  0.33184 2.50308e-03 0.36044  0.32949
+      16  2.1184e-02  0.33895 1.47585e-03 0.37782  0.32375
+      24  1.4451e-02  0.34682 6.90903e-04 0.39796  0.31707
+      32  1.0972e-02  0.35110 3.99724e-04 0.40932  0.31331
+      48  7.4088e-03  0.35562 1.83031e-04 0.42170  0.30921
+      64  5.5936e-03  0.35799 1.04573e-04 0.42833  0.30703
+PASS (95) E Delta^2 slope -2 (n = 12..64): slope -1.9104
+PASS control: independent coarse systems give slope -1: slope -1.0380
+PASS E Delta = -c1/(2n)(1+O(1/n)): n E Delta -> -c1/2: 0.35799 vs 0.36554
+PASS (96) n^2 E Delta^2 -> A = M2^2/16 + E H^2/8 (extrapolated in 1/n; error shrinks with fit order): A formula 0.450257; fit(3 par) 0.447575, fit(4 par) 0.449749; raw n=64 ratio 0.9513
+PASS control A = M2^2/16 + EH^2/16 is rejected: fitted 0.44975 vs 0.29194
+PASS control A = M2^2/8+EH^2/8 is rejected: fitted 0.44975 vs 0.58388
+PASS control A = EH^2/8 only is rejected: fitted 0.44975 vs 0.31663
+PASS (96) A = (1/8) E D^4G(rho*)[xi1,xi1,xi2,xi2] (fourth derivative of G on the pair law): 0.450257 vs A 0.450257
+   Gamma4^G (sampled sup over 101 mixtures incl. rho*, numerical lower estimate) = 37.11  [54s]
+PASS (95) E Delta_n^2 <= Gamma4^G (3n-2)/(24 n^3) (Gamma numerical): bound/actual: n=2 14.4x, n=16 11.8x, n=64 10.7x
+PASS (95) with the sampled Gamma, 8 A <= Gamma4^G (necessary for (95)/(96) consistency): 8A 3.602 vs 37.11
+==================== Part 2: (84)/(85) |mean| counterexample and the no-level-law claim; (98) Hoelder-eta check
+PASS (85) E min(A^2,B^2) = 1 - 2/pi: quadrature 0.363380234 vs 0.363380228
+PASS (84) E|mean of V N(0,1)| = sqrt(2/(pi V)), V = 4 (MC, particles simulated): 0.399024 +- 0.000213 vs 0.398942; V*(EU)^2 = 0.6369 -> 2/pi = 0.6366; V*EU = 1.5961 (grows like sqrt(V), no c1/V term)
+PASS (84) E|mean of V N(0,1)| = sqrt(2/(pi V)), V = 16 (MC, particles simulated): 0.199347 +- 0.000107 vs 0.199471; V*(EU)^2 = 0.6358 -> 2/pi = 0.6366; V*EU = 3.1895 (grows like sqrt(V), no c1/V term)
+PASS (84) E|mean of V N(0,1)| = sqrt(2/(pi V)), V = 64 (MC, particles simulated): 0.099765 +- 0.000053 vs 0.099736; V*(EU)^2 = 0.6370 -> 2/pi = 0.6366; V*EU = 6.3850 (grows like sqrt(V), no c1/V term)
+PASS (85) E Delta_n^2 = (1/2 - 1/pi)/n, n = 4: n*E Delta^2 = 0.18136 +- 0.00031 vs 0.18169
+PASS (85) E Delta_n^2 = (1/2 - 1/pi)/n, n = 16: n*E Delta^2 = 0.18168 +- 0.00031 vs 0.18169
+PASS (85) E Delta_n^2 = (1/2 - 1/pi)/n, n = 64: n*E Delta^2 = 0.18168 +- 0.00031 vs 0.18169
+PASS (85) E Delta_n^2 = (1/2 - 1/pi)/n, n = 256: n*E Delta^2 = 0.18168 +- 0.00031 vs 0.18169
+PASS no level law: partial sums of sqrt(v_k c_k) grow linearly (divergent): S_20 17.9026, S_40 34.9526 (= (K+1) * 2 sqrt(v0))
+   geometric p_k ~ 2^(-0.5 k) truncated at 40: second moment sum v_k/p_k = 2.118e+00, expected cost sum p_k c_k = 4.194e+06
+   geometric p_k ~ 2^(-1.0 k) truncated at 40: second moment sum v_k/p_k = 1.490e+01, expected cost sum p_k c_k = 8.200e+01
+   geometric p_k ~ 2^(-1.5 k) truncated at 40: second moment sum v_k/p_k = 1.006e+06, expected cost sum p_k c_k = 8.828e+00
+   geometric p_k ~ 2^(-2.0 k) truncated at 40: second moment sum v_k/p_k = 5.327e+11, expected cost sum p_k c_k = 6.000e+00
+PASS (98) pointwise midpoint bound |Delta| <= K/((1+eta)2^(1+eta)) |ma-mb|^(1+eta), eta = 0.25: max ratio 0.5946
+PASS (98) E Delta^2 <= K^2 C4^((1+eta)/2)/((1+eta)^2 2^(2+2eta)) n^-(1+eta), eta = 0.25: E Delta^2 (n=1 scale) 0.25089 vs bound 2.36297: loose by 9.42x; rate n^-(1+eta) exact by scaling
+PASS (98) pointwise midpoint bound |Delta| <= K/((1+eta)2^(1+eta)) |ma-mb|^(1+eta), eta = 0.5: max ratio 0.7071
+PASS (98) E Delta^2 <= K^2 C4^((1+eta)/2)/((1+eta)^2 2^(2+2eta)) n^-(1+eta), eta = 0.5: E Delta^2 (n=1 scale) 0.35156 vs bound 1.61185: loose by 4.58x; rate n^-(1+eta) exact by scaling
+PASS (98) pointwise midpoint bound |Delta| <= K/((1+eta)2^(1+eta)) |ma-mb|^(1+eta), eta = 0.75: max ratio 0.8409
+PASS (98) E Delta^2 <= K^2 C4^((1+eta)/2)/((1+eta)^2 2^(2+2eta)) n^-(1+eta), eta = 0.75: E Delta^2 (n=1 scale) 0.50532 vs bound 1.09950: loose by 2.18x; rate n^-(1+eta) exact by scaling
+   [SCALE = 0.3: replica counts are 0.3 x the nominal ones; shared machine, nominal run did not fit the time budget]
+==================== Part 3: persistent attention toy (B=2, T=4, M=8, depth 4, alpha^2 0.5, eps 0.1); F = corr(C)[0,3]; block = head of d coordinates
+   671 tasks on 4 processes ...
+   simulations done [1621s]
+   F_inf (QMC population recursion, 6 scrambles) = 0.367911 +- 3.5e-05
+   [persistent, d=2] nb(blocks; V=2nb), E Delta, SE, E Delta^2, nb^2 E Delta^2, E F_nb
+       16  8.9110e-03 3.0e-04 1.1904e-03 0.30475 0.348782
+       32  4.6792e-03 1.5e-04 2.9637e-04 0.30348 0.357956
+       64  2.1870e-03 7.5e-05 7.2537e-05 0.29711 0.363283
+      128  1.1435e-03 3.7e-05 1.8039e-05 0.29556 0.365521
+      256  5.6235e-04 2.7e-05 4.5668e-06 0.29929 0.366792
+      512  2.6355e-04 2.1e-05 1.1604e-06 0.30420 0.366991
+PASS persistent toy: bias leading order 1/V (not V^-1/2): slope of |E Delta| vs nb, nb = 64..512: slope -1.018 (1/V -> -1, V^-1/2 -> -0.5)
+PASS (95) persistent toy: E Delta_n^2 slope -2 (nb = 64..512): slope -1.988
+   persistent block-units fit (1/nb): c1' -0.28057+-0.01077, c2' -0.5435+-0.6167, c3' 6.687+-7.571; 2-par fit (nb>=32): c1' -0.28209+-0.00887, c2' -0.3096+-0.3177
+PASS telescoping: plain E F_nb = F_inf(QMC) + c1'/nb + c2'/nb^2 + c3'/nb^3 with (c') from the coupled differences only: z = -0.9, -1.0, -0.2, -0.4, -0.0, -0.7
+   leading coefficient estimate from each level: -2 nb E Delta = ['-0.2852', '-0.2995', '-0.2799', '-0.2927', '-0.2879', '-0.2699']
+   (96): n^2 E Delta^2 at nb=512: 0.30420; mean part M2^2/16 = c1'^2/4 = 0.01968 (M2 = 2 c1'); implied E H^2/8 = 0.28452
+   Richardson centered nb=32 (V=64): telescoped bias 3.97e-04 +- 4.5e-04 (3-par tail) / 3.96e-04 (2-par tail); plain-mean estimate 1.2e-03 +- 2.5e-03; fit-based c3'/nb^3 = 2.04e-04; plain Q_nb bias -9.11e-03; plain Q_2nb bias -4.43e-03
+PASS Richardson (93) centered nb = 32: |bias| << plain Q_2nb bias (telescoped, V^-3 regime): R bias 3.97e-04 +- 4.5e-04 vs plain Q_2nb -4.43e-03 (ratio 0.090); direct plain-mean estimate 1.2e-03 +- 2.5e-03 (consistent with 0); B3 is not computable for this toy
+   Richardson centered nb=64 (V=128): telescoped bias -1.59e-04 +- 2.3e-04 (3-par tail) / -1.60e-04 (2-par tail); plain-mean estimate -4.4e-04 +- 1.8e-03; fit-based c3'/nb^3 = 2.55e-05; plain Q_nb bias -4.43e-03; plain Q_2nb bias -2.24e-03
+PASS Richardson (93) centered nb = 64: |bias| << plain Q_2nb bias (telescoped, V^-3 regime): R bias -1.59e-04 +- 2.3e-04 vs plain Q_2nb -2.24e-03 (ratio 0.071); direct plain-mean estimate -4.4e-04 +- 1.8e-03 (consistent with 0); B3 is not computable for this toy
+   Richardson centered nb=128 (V=256): telescoped bias 7.64e-05 +- 1.1e-04 (3-par tail) / 7.52e-05 (2-par tail); plain-mean estimate 2.5e-04 +- 1.5e-03; fit-based c3'/nb^3 = 3.19e-06; plain Q_nb bias -2.24e-03; plain Q_2nb bias -1.10e-03
+PASS Richardson (93) centered nb = 128: |bias| << plain Q_2nb bias (telescoped, V^-3 regime): R bias 7.64e-05 +- 1.1e-04 vs plain Q_2nb -1.10e-03 (ratio 0.069); direct plain-mean estimate 2.5e-04 +- 1.5e-03 (consistent with 0); B3 is not computable for this toy
+   Richardson telescoped bias x nb_c^3: ['32: 13.022', '64: -41.590', '128: 160.301'] (V^-3 scaling would make these constant); c3' = 6.687
+   independent-coarse control: nb, E Delta^2, nb E Delta^2: [(16, '3.932e-02', '0.6291'), (32, '1.893e-02', '0.6059'), (64, '9.756e-03', '0.6244'), (128, '4.711e-03', '0.6030')]
+PASS control: independent coarse systems give E Delta^2 ~ nb^-1: slope -1.014
+   [fresh heads-only chain (p122 style), same nb] nb(blocks; V=2nb), E Delta, SE, E Delta^2, nb^2 E Delta^2, E F_nb
+       16  1.6219e-03 2.4e-05 9.7139e-06 0.00249 0.365253
+       32  7.9642e-04 1.2e-05 2.3539e-06 0.00241 0.366419
+       64  4.0809e-04 6.2e-06 6.2115e-07 0.00254 0.367012
+      128  2.0514e-04 3.0e-06 1.5318e-07 0.00251 0.367633
+      256  9.7676e-05 2.1e-06 3.6720e-08 0.00241 0.367904
+      512  4.9286e-05 1.6e-06 8.9291e-09 0.00234 0.367914
+   fresh chain fit: c1' -0.05156+-0.00086, c2' -0.0007+-0.0490, c3' -0.024+-0.602; slopes: E Delta -1.022, E Delta^2 -2.042
+PASS fresh chain: plain E F_nb = F_inf + fitted expansion (same QMC limit): z = 1.7, 0.5, -0.5, 1.0, 1.6, 0.8
+   COMPARISON in 1/V units (V = 2 nb particles/coords): persistent c1 = -0.56115 +- 0.02154; fresh-chain c1 = -0.10311 +- 0.00172; c2: persistent -2.1741 +- 2.4667, fresh -0.0026 +- 0.1959
+PASS persistent vs fresh chain: c1 differ (cross terms (1/V) sum x_i xi_i^T exist only for persistent particles): persistent -0.28057, fresh -0.05156, difference -21.2 SE
+   [persistent, d=4] nb(blocks; V=4nb), E Delta, SE, E Delta^2, nb^2 E Delta^2, E F_nb
+        8  8.8531e-03 5.7e-04 1.2542e-03 0.08027 0.350427
+       16  4.7546e-03 2.7e-04 2.8975e-04 0.07418 0.362834
+       32  2.0430e-03 1.4e-04 7.2437e-05 0.07418 0.366446
+       64  1.2364e-03 7.0e-05 1.9293e-05 0.07903 0.370091
+      128  6.7046e-04 3.5e-05 4.7848e-06 0.07839 0.370108
+   d=4: c1' -0.16804+-0.00928 (block units), V = 4 nb: c1 = -0.67217; slopes E Delta -0.920, E Delta^2 -1.967
+PASS d = 4: bias 1/V and E Delta^2 ~ nb^-2: slopes -0.920, -1.967
+   [ROUGH gate 1{|q.k/d|<0.5} v] nb(blocks; V=2nb), E Delta, SE, E Delta^2, nb^2 E Delta^2, E F_nb
+       16  8.6405e-04 4.6e-04 2.5052e-03 0.64134 0.010221
+       32 -6.3826e-05 2.3e-04 6.5910e-04 0.67492 0.014446
+       64  2.0816e-04 1.2e-04 1.7507e-04 0.71707 0.015949
+      128 -1.2670e-04 6.5e-05 5.0469e-05 0.82689 0.014823
+      256 -2.6149e-05 5.0e-05 1.4942e-05 0.97922 0.015338
+   rough: slope E Delta -0.458, slope E Delta^2 -1.818 (nb 32..256); -2nb E Delta per level: ['-0.0276', '0.0041', '-0.0266', '0.0324', '0.0134']; 2-par fit c1' 0.0149+-0.0123
+   rough verdict inputs: bias slope -0.46 (1/V survives if ~ -1), level-variance slope -1.82 (-2 smooth, -3/2 per (98) with eta = 1/2, -1 worst)
+   --- equal-work comparison (work in particle-steps units V; var from the replica counts above) ---
+PASS randomised coupled-particle multilevel (nb0 = 16, p_k ~ 2^(-3k/2), always-on base): unbiased, E Z = F_inf: E Z 0.368040 +- 0.001918 vs F_inf 0.367911 +- 3.5e-05: z 0.07; max K 8
+      (MLMC nb0=16: expected work formula 314.5, realised mean work 299.1)
+PASS randomised coupled-particle multilevel (nb0 = 32, p_k ~ 2^(-3k/2), always-on base): unbiased, E Z = F_inf: E Z 0.369222 +- 0.001295 vs F_inf 0.367911 +- 3.5e-05: z 1.01; max K 8
+      (MLMC nb0=32: expected work formula 629.0, realised mean work 605.6)
+   estimator, work, variance, Var*work, bias(+-SE)
+     Richardson nb 16/32/64 independent               224.0 1.478e-01 3.3108e+01   4.15e-04 +- 3.5e-03
+     Richardson nb 16/32/64 nested                    224.0 4.070e-02 9.1173e+00   8.94e-04 +- 1.8e-03
+     Richardson nb 32/64/128 independent              448.0 7.714e-02 3.4557e+01  -3.74e-03 +- 2.5e-03
+     Richardson nb 32/64/128 nested                   448.0 1.960e-02 8.7794e+00   5.89e-04 +- 1.3e-03
+     MLMC coupled-particle n0=16                      314.5 4.416e-02 1.3889e+01   1.29e-04 +- 1.9e-03
+     MLMC coupled-particle n0=32                      629.0 2.013e-02 1.2660e+01   1.31e-03 +- 1.3e-03
+0 FAIL

@@ -1,0 +1,163 @@
+=== Part 1: Omega_2 closed form (67) vs CRN Monte Carlo ===
+PASS T=8 fast (67) == literal dense (67): max diff 1.39e-17
+PASS T=8 Omega_2 symmetric: 2.82e-18
+PASS T=8 (67) vs MC of exact F''(0)/2: max |z| over 36 entries < 5: max|diff| 3.61e-05, max se 3.37e-05, max|z| 2.25 (N=400000)
+PASS T=8 (67) vs Richardson-extrapolated symmetric differences (theta = 0.05, 0.1): max |z| < 5: max|diff| 3.61e-05, max se 5.62e-05, max|z| 1.35 (se floor 1e-9 = round-off of the cancellation at theta=0.05)
+   T=8 theta=0.1: max-entry |Omega_theta-Omega_0|/theta^2 (plain MC) = 0.01286
+   T=8 theta=0.3: max-entry |Omega_theta-Omega_0|/theta^2 (plain MC) = 0.01275
+   T=8 theta=1.0: max-entry |Omega_theta-Omega_0|/theta^2 (plain MC) = 0.01206
+   T=8: max |Omega_2| = 0.01287  (P122: 0.0128)
+PASS T=8 max-entry Omega_2 ~ 0.0128 (|x-0.0128| < 5e-4): 0.01287
+PASS T=8 control 'drop g-term' must FAIL (max|z| > 8): max|z| 43.2, max|diff| 5.08e-04
+PASS T=8 control 'drop the 1/2' must FAIL (max|z| > 8): max|z| 41.4, max|diff| 4.97e-04
+PASS T=8 control 'Q_ts -> Q_tt' must FAIL (max|z| > 8): max|z| 610.6, max|diff| 6.24e-03
+   [11s]
+PASS T=32 Omega_2 symmetric: 4.34e-18
+PASS T=32 (67) vs MC of exact F''(0)/2: max |z| over 528 entries < 5: max|diff| 5.69e-05, max se 4.77e-05, max|z| 3.36 (N=200000)
+PASS T=32 (67) vs Richardson-extrapolated symmetric differences (theta = 0.05, 0.1): max |z| < 5: max|diff| 5.69e-05, max se 7.95e-05, max|z| 2.02 (se floor 1e-9 = round-off of the cancellation at theta=0.05)
+   T=32 theta=0.1: max-entry |Omega_theta-Omega_0|/theta^2 (plain MC) = 0.01284
+   T=32 theta=0.3: max-entry |Omega_theta-Omega_0|/theta^2 (plain MC) = 0.01275
+   T=32 theta=1.0: max-entry |Omega_theta-Omega_0|/theta^2 (plain MC) = 0.01214
+   T=32: max |Omega_2| = 0.01287  (P122: 0.0128)
+PASS T=32 max-entry Omega_2 ~ 0.0128 (|x-0.0128| < 5e-4): 0.01287
+PASS T=32 control 'drop g-term' must FAIL (max|z| > 8): max|z| 33.0, max|diff| 5.31e-04
+PASS T=32 control 'drop the 1/2' must FAIL (max|z| > 8): max|z| 31.0, max|diff| 4.86e-04
+PASS T=32 control 'Q_ts -> Q_tt' must FAIL (max|z| > 8): max|z| 756.4, max|diff| 6.23e-03
+   [67s]
+
+=== Part 2: remainder at theta = 0.5, 1, 2; bound (68); (69), (70) ===
+   T=8 theta=1.0: max|theta^2 Omega_2| 1.2869e-02, max|remainder| 1.1133e-03 (se 7.1e-06), max Omega_theta-Omega_0 1.2065e-02
+      remainder / (theta^2 Omega_2) over entries with |Omega_2| > 10% max: median 0.030, max 0.087; remainder / Omega_theta: max 0.0016
+      (68) bound(MC 4th moment) / |remainder| (entries > 5 se): median 2791.3, min 27.8, max-entry bound 5.908e-01 vs max-entry remainder 1.113e-03 -> 530.7x
+PASS T=8 (68) holds entrywise at theta=1.0 (bound >= |remainder| - 5 se): min (bound - |rem|) = 0.000e+00
+PASS T=8 (72) pathwise |r| <= c theta^4 S^4 at theta=0.1: max (|r| - bound) 2.59e-16; max ratio (bound > 1e-6) 0.1532
+PASS T=8 (72) pathwise |r| <= c theta^4 S^4 at theta=0.3: max (|r| - bound) 2.68e-16; max ratio (bound > 1e-6) 0.1532
+PASS T=8 (72) pathwise |r| <= c theta^4 S^4 at theta=1.0: max (|r| - bound) 2.36e-16; max ratio (bound > 1e-6) 0.1531
+   T=32 theta=1.0: max|theta^2 Omega_2| 1.2869e-02, max|remainder| 1.1093e-03 (se 1.0e-05), max Omega_theta-Omega_0 1.2141e-02
+      remainder / (theta^2 Omega_2) over entries with |Omega_2| > 10% max: median 0.009, max 0.086; remainder / Omega_theta: max 0.0016
+      (68) bound(MC 4th moment) / |remainder| (entries > 5 se): median 80756.8, min 27.9, max-entry bound 2.841e+00 vs max-entry remainder 1.109e-03 -> 2561.1x
+PASS T=32 (68) holds entrywise at theta=1.0 (bound >= |remainder| - 5 se): min (bound - |rem|) = 0.000e+00
+PASS T=32 (72) pathwise |r| <= c theta^4 S^4 at theta=0.1: max (|r| - bound) 2.80e-16; max ratio (bound > 1e-6) 0.1532
+PASS T=32 (72) pathwise |r| <= c theta^4 S^4 at theta=0.3: max (|r| - bound) 2.51e-16; max ratio (bound > 1e-6) 0.1532
+PASS T=32 (72) pathwise |r| <= c theta^4 S^4 at theta=1.0: max (|r| - bound) 2.05e-16; max ratio (bound > 1e-6) 0.1531
+   T=8 theta=0.5: remainder/(theta^2 Omega_2): median 0.007 max 0.024; remainder/Omega_theta max 0.0001; (68) bound max-entry 3.714e-02 vs |rem| 7.771e-05 (478.0x); bound/Omega_theta max 0.118
+PASS T=8 (68) valid at theta=0.5: min margin 0.000e+00
+   T=8 theta=1.0: remainder/(theta^2 Omega_2): median 0.029 max 0.087; remainder/Omega_theta max 0.0016; (68) bound max-entry 5.943e-01 vs |rem| 1.117e-03 (532.1x); bound/Omega_theta max 1.854
+PASS T=8 (68) valid at theta=1.0: min margin 0.000e+00
+   T=8 theta=2.0: remainder/(theta^2 Omega_2): median 0.116 max 0.255; remainder/Omega_theta max 0.0183; (68) bound max-entry 9.509e+00 vs |rem| 1.315e-02 (723.1x); bound/Omega_theta max 27.343
+PASS T=8 (68) valid at theta=2.0: min margin 0.000e+00
+   T=32 theta=0.5: remainder/(theta^2 Omega_2): median 0.003 max 0.025; remainder/Omega_theta max 0.0001; (68) bound max-entry 1.788e-01 vs |rem| 8.149e-05 (2194.1x); bound/Omega_theta max 1.741
+PASS T=32 (68) valid at theta=0.5: min margin 0.000e+00
+   T=32 theta=1.0: remainder/(theta^2 Omega_2): median 0.009 max 0.090; remainder/Omega_theta max 0.0017; (68) bound max-entry 2.861e+00 vs |rem| 1.164e-03 (2457.4x); bound/Omega_theta max 26.933
+PASS T=32 (68) valid at theta=1.0: min margin 0.000e+00
+   T=32 theta=2.0: remainder/(theta^2 Omega_2): median 0.031 max 0.263; remainder/Omega_theta max 0.0189; (68) bound max-entry 4.577e+01 vs |rem| 1.356e-02 (3376.0x); bound/Omega_theta max 375.572
+PASS T=32 (68) valid at theta=2.0: min margin 0.000e+00
+--- (69) E r_t^4 = Q_tt^2 (d+2)/d^3 E[range G]^4,  and (70)
+PASS (69) t=3: E r_t^4 formula vs direct head MC: formula 4.1530e-01, MC 4.2227e-01 +- 2.8e-03, z -2.44
+PASS (70) t=3: E max|b^T G|^4 <= bound: MC 2.5048, bound 13.7224 (5.48x); range^4 MC 21.263 vs 16*MC 40.078 vs 16*bound 219.558 (10.33x loose)
+PASS (69) t=15: E r_t^4 formula vs direct head MC: formula 2.9345e+00, MC 2.9486e+00 +- 1.2e-02, z -1.20
+PASS (70) t=15: E max|b^T G|^4 <= bound: MC 16.3195, bound 68.4439 (4.19x); range^4 MC 150.247 vs 16*MC 261.112 vs 16*bound 1095.102 (7.29x loose)
+PASS (69) t=31: E r_t^4 formula vs direct head MC: formula 5.6770e+00, MC 5.6820e+00 +- 2.0e-02, z -0.25
+PASS (70) t=31: E max|b^T G|^4 <= bound: MC 29.4415, bound 101.8058 (3.46x); range^4 MC 290.663 vs 16*MC 471.064 vs 16*bound 1628.893 (5.60x loose)
+--- (68) with the (69)/(70) explicit fallback in place of MC E(r_t+r_s)^4  [(r_t+r_s)^4 <= 8(r_t^4+r_s^4)]
+   T=8: E(r_t+r_s)^4 MC median 3.851e+00; fallback median 8.454e+01 (18.5x); max-entry bound MC-based 5.908e-01, fallback 5.455e+00, remainder 1.113e-03 -> fallback 4899x loose; P122's 160x for the old bound
+   T=32: E(r_t+r_s)^4 MC median 3.081e+01; fallback median 3.188e+02 (10.3x); max-entry bound MC-based 2.841e+00, fallback 1.591e+01, remainder 1.109e-03 -> fallback 14340x loose; P122's 160x for the old bound
+
+=== Part 3: (71) counterexample d = 8, R = I_2 ===
+PASS E x^2 = 1/16, E x^4 = 15/1024, E x^6 = 225/32768: 0.062500000000 0.014648437500 0.006866455078
+PASS Omega_2 = 1/32 by (67): 0.031250000000000
+   E tanh^2(x) = 0.054639696435; Omega_1 = 0.527319848218; bracket Omega_0+Omega_2-Omega_1 = 3.93015178e-03
+PASS (71): 5/1344 <= bracket <= 5/1024: 3.720238e-03 <= 3.930152e-03 <= 4.882812e-03
+   bracket/Omega_2 = 12.576% (claim 11.90% - 15.625%)
+PASS (71) percent bracket 11.90%..15.625%: 12.576%
+   (Omega_1 - Omega_0)/Omega_2 = 0.8742
+PASS Omega_theta = 1/2 + 1/2 E tanh^2(theta x) by direct 2-key attention MC, theta=0.5: MC 0.507523 +- 4.9e-06 vs 0.507526, z -0.51
+PASS Omega_theta = 1/2 + 1/2 E tanh^2(theta x) by direct 2-key attention MC, theta=1.0: MC 0.527320 +- 1.6e-05 vs 0.527320, z -0.00
+PASS Omega_theta = 1/2 + 1/2 E tanh^2(theta x) by direct 2-key attention MC, theta=2.0: MC 0.583062 +- 3.9e-05 vs 0.583009, z 1.38
+   toy theta=0.3: Omega_theta - Omega_0 - theta^2 Omega_2 = -3.8638e-05 = -1.37% of theta^2 Omega_2
+   toy theta=1.0: Omega_theta - Omega_0 - theta^2 Omega_2 = -3.9302e-03 = -12.58% of theta^2 Omega_2
+   toy theta=2.0: Omega_theta - Omega_0 - theta^2 Omega_2 = -4.1991e-02 = -33.59% of theta^2 Omega_2
+
+=== Part 4: antithetic residual (72)-(74), variance reduction, (75) tail ===
+PASS T=8 theta=0.3: E r_theta equals plain-MC Omega_theta-Omega_0-theta^2 Omega_2 (conservative z): max|z| 2.25; max|r mean| 1.03e-05
+   T=8 theta=0.3: variance of plain F(theta) / variance of r_theta: median 1557906, min 1556, max 233712107577933026913125662720; se(Omega_theta) plain max 3.03e-05 vs se(r) max 7.54e-08 (N=400000); relative to signal max|Omega_t-Omega_0| 1.15e-03
+      (even part Fe alone: var ratio to r median 13857)
+PASS T=8 theta=1.0: E r_theta equals plain-MC Omega_theta-Omega_0-theta^2 Omega_2 (conservative z): max|z| 2.25; max|r mean| 1.11e-03
+   T=8 theta=1.0: variance of plain F(theta) / variance of r_theta: median 1458, min 15, max 2219191912691326039213710770176; se(Omega_theta) plain max 9.71e-05 vs se(r) max 7.13e-06 (N=400000); relative to signal max|Omega_t-Omega_0| 1.21e-02
+      (even part Fe alone: var ratio to r median 123)
+PASS T=32 theta=0.3: E r_theta equals plain-MC Omega_theta-Omega_0-theta^2 Omega_2 (conservative z): max|z| 2.07; max|r mean| 1.03e-05
+   T=32 theta=0.3: variance of plain F(theta) / variance of r_theta: median 3791207, min 1327, max 210384693142964413868214845440; se(Omega_theta) plain max 4.29e-05 vs se(r) max 1.15e-07 (N=200000); relative to signal max|Omega_t-Omega_0| 1.15e-03
+      (even part Fe alone: var ratio to r median 25074)
+PASS T=32 theta=1.0: E r_theta equals plain-MC Omega_theta-Omega_0-theta^2 Omega_2 (conservative z): max|z| 2.45; max|r mean| 1.11e-03
+   T=32 theta=1.0: variance of plain F(theta) / variance of r_theta: median 3307, min 14, max 2020000151682143241175639785472; se(Omega_theta) plain max 1.37e-04 vs se(r) max 1.04e-05 (N=200000); relative to signal max|Omega_t-Omega_0| 1.21e-02
+      (even part Fe alone: var ratio to r median 223)
+--- (75) Chernoff tail of X_ta - X_tb vs MC
+PASS (75) tail t=31 keys (0,1) x=0.5 tau: Chernoff 8.099e-01 >= MC 1.481e-01 (ratio 5.5); mgf exponent d tau^2/... tau = 1.133
+PASS (75) tail t=31 keys (0,1) x=1.0 tau: Chernoff 9.766e-02 >= MC 9.787e-03 (ratio 10.0); mgf exponent d tau^2/... tau = 1.133
+PASS (75) tail t=31 keys (0,1) x=2.0 tau: Chernoff 3.233e-04 >= MC 1.640e-05 (ratio 19.7); mgf exponent d tau^2/... tau = 1.133
+PASS (75) tail t=31 keys (5,20) x=0.5 tau: Chernoff 8.099e-01 >= MC 1.480e-01 (ratio 5.5); mgf exponent d tau^2/... tau = 1.412
+PASS (75) tail t=31 keys (5,20) x=1.0 tau: Chernoff 9.766e-02 >= MC 9.746e-03 (ratio 10.0); mgf exponent d tau^2/... tau = 1.412
+PASS (75) tail t=31 keys (5,20) x=2.0 tau: Chernoff 3.233e-04 >= MC 1.460e-05 (ratio 22.1); mgf exponent d tau^2/... tau = 1.412
+PASS (75) tail t=10 keys (3,8) x=0.5 tau: Chernoff 8.099e-01 >= MC 1.479e-01 (ratio 5.5); mgf exponent d tau^2/... tau = 1.346
+PASS (75) tail t=10 keys (3,8) x=1.0 tau: Chernoff 9.766e-02 >= MC 9.688e-03 (ratio 10.1); mgf exponent d tau^2/... tau = 1.346
+PASS (75) tail t=10 keys (3,8) x=2.0 tau: Chernoff 3.233e-04 >= MC 1.420e-05 (ratio 22.8); mgf exponent d tau^2/... tau = 1.346
+   mgf check: MC 1.0279 vs (1 - tau^2 s^2/d^2)^(-d/2) = 1.0280
+
+=== Part 5: tangents (77)-(79) ===
+PASS exact softmax tangent vs finite difference: max diff 3.77e-10, scale 0.67
+PASS (77) written form equals th * Dp_0[dX] V: 1.98e-16
+   (79) random heads theta=1.0: max LHS/RHS 0.4113, median 0.1000
+PASS (79) on random heads (LHS <= RHS): max ratio 0.4113
+   (79) adversarial (Nelder-Mead, n=2..8, uniform a): sup LHS/RHS found 0.4662
+PASS (79) adversarial search finds no violation: 0.4662
+--- gain G(theta) = E sum_t w_t^T R w_t, w_t = theta p (dX - p.dX); relative remainder vs theta^2 G1 (leading, p -> a)
+   theta=0.1: exact gain / leading = 1.0004 (relative remainder +0.0004 +- 0.0001); rel/theta^2 = +0.0432, rel/theta^4 = +4.3154
+   theta=0.3: exact gain / leading = 1.0033 (relative remainder +0.0033 +- 0.0003); rel/theta^2 = +0.0372, rel/theta^4 = +0.4132
+   theta=1.0: exact gain / leading = 1.0344 (relative remainder +0.0344 +- 0.0011); rel/theta^2 = +0.0344, rel/theta^4 = +0.0344
+   theta=2.0: exact gain / leading = 1.1183 (relative remainder +0.1183 +- 0.0023); rel/theta^2 = +0.0296, rel/theta^4 = +0.0074
+PASS gain's relative remainder scales ~ theta^2 (rel/theta^2 within 25% between theta=0.1 and 0.3): +0.0432 vs +0.0372
+PASS gain's relative remainder is NOT O(theta^4): rel/theta^4 at 0.1 is large: rel/theta^4: +4.32 (0.1) vs +0.03 (1.0)
+
+=== Part 6: does the deterministic closure certify? theta = 1, d = 8 ===
+   T=8 (N=200000, 2s): ||Omega_theta||_F 3.372; ||theta^2 Omega_2||_F 0.032; ||remainder||_F 0.0014 (se of entries <= 9.8e-06); closure relative error ||rem||/||Omega_theta|| = 0.0004; max-entry rem / max-entry Omega_theta 0.0011
+      (68) bound: ||Bd||_F 1.581 -> relative to ||Omega_theta||_F 0.469; to ||Omega_theta - Omega_0||_F 50.842; measured/bound = 0.0009
+      theta at which the (68) bound gives 1% (Frobenius, rel. to Omega_theta): 0.382 (measured closure error 1% at ~2.20 by theta^4 scaling from theta=1)
+   T=32 (N=100000, 12s): ||Omega_theta||_F 5.736; ||theta^2 Omega_2||_F 0.049; ||remainder||_F 0.0016 (se of entries <= 1.4e-05); closure relative error ||rem||/||Omega_theta|| = 0.0003; max-entry rem / max-entry Omega_theta 0.0011
+      (68) bound: ||Bd||_F 36.733 -> relative to ||Omega_theta||_F 6.404; to ||Omega_theta - Omega_0||_F 752.565; measured/bound = 0.0000
+      theta at which the (68) bound gives 1% (Frobenius, rel. to Omega_theta): 0.199 (measured closure error 1% at ~2.43 by theta^4 scaling from theta=1)
+   T=256 (N=1500, 81s): ||Omega_theta||_F 8.860; ||theta^2 Omega_2||_F 0.059; ||remainder||_F 0.0027 (se of entries <= 1.3e-04); closure relative error ||rem||/||Omega_theta|| = 0.0003; max-entry rem / max-entry Omega_theta 0.0013
+      (68) bound: ||Bd||_F 1402.130 -> relative to ||Omega_theta||_F 158.245; to ||Omega_theta - Omega_0||_F 22226.809; measured/bound = 0.0000
+      theta at which the (68) bound gives 1% (Frobenius, rel. to Omega_theta): 0.089 (measured closure error 1% at ~2.40 by theta^4 scaling from theta=1)
+--- depth propagation (80), L = 4, alpha^2 = 1/L, Phi(C) = C + alpha^2 Omega(C)
+   T=8 block 0: Lip(closure map, local Jacobian) 1.302; per-block bound r_l: MC-moment 3.939e-01, explicit-fallback 5.621e+00; measured per-block residual alpha^2||E r||_F 3.601e-04; e (MC-moment) 3.939e-01, e (fallback) 5.621e+00
+   T=8 block 1: Lip(closure map, local Jacobian) 1.259; per-block bound r_l: MC-moment 3.134e-01, explicit-fallback 4.641e+00; measured per-block residual alpha^2||E r||_F 2.651e-04; e (MC-moment) 8.093e-01, e (fallback) 1.172e+01
+   T=8 block 2: Lip(closure map, local Jacobian) 1.227; per-block bound r_l: MC-moment 2.521e-01, explicit-fallback 3.800e+00; measured per-block residual alpha^2||E r||_F 1.986e-04; e (MC-moment) 1.245e+00, e (fallback) 1.818e+01
+   T=8 block 3: Lip(closure map, local Jacobian) 1.203; per-block bound r_l: MC-moment 2.026e-01, explicit-fallback 3.106e+00; measured per-block residual alpha^2||E r||_F 1.531e-04; e (MC-moment) 1.700e+00, e (fallback) 2.497e+01
+   T=8: after L=4: ||C_L||_F 6.887; actual closure error ||C_true - C_closure||_F = 8.824e-04 (0.013% of ||C_L||); certified (80) bound: MC-moment 1.700e+00 (24.69%), fallback 2.497e+01 (362.56%); bound/actual = 1927x, 28296x
+      score-scale signal ||C_L(theta=1) - C_L(theta=0)||_F = 0.0233: closure error is 3.79% of it; (82)-type certificate e/(sig - e): MC-moment inf (inf = denominator not positive), correlation max-entry diff true vs closure 1.31e-04
+PASS T=8: (80) bound is valid (certified >= actual closure error): 1.70e+00, 2.50e+01 >= 8.82e-04
+   INFO T=8, theta=1, L=4: deterministic (80) bound certifies 24.7% (MC fourth moment) / 363% (explicit (70)) of ||C_L||_F -> 1% certified: NO
+   T=32 block 0: Lip(closure map, local Jacobian) 1.463; per-block bound r_l: MC-moment 9.170e+00, explicit-fallback 8.243e+01; measured per-block residual alpha^2||E r||_F 4.132e-04; e (MC-moment) 9.170e+00, e (fallback) 8.243e+01
+   T=32 block 1: Lip(closure map, local Jacobian) 1.416; per-block bound r_l: MC-moment 8.166e+00, explicit-fallback 7.703e+01; measured per-block residual alpha^2||E r||_F 3.071e-04; e (MC-moment) 2.115e+01, e (fallback) 1.937e+02
+   T=32 block 2: Lip(closure map, local Jacobian) 1.382; per-block bound r_l: MC-moment 7.196e+00, explicit-fallback 7.065e+01; measured per-block residual alpha^2||E r||_F 2.345e-04; e (MC-moment) 3.642e+01, e (fallback) 3.383e+02
+   T=32 block 3: Lip(closure map, local Jacobian) 1.356; per-block bound r_l: MC-moment 6.276e+00, explicit-fallback 6.374e+01; measured per-block residual alpha^2||E r||_F 1.857e-04; e (MC-moment) 5.566e+01, e (fallback) 5.225e+02
+   T=32: after L=4: ||C_L||_F 12.911; actual closure error ||C_true - C_closure||_F = 1.079e-03 (0.008% of ||C_L||); certified (80) bound: MC-moment 5.566e+01 (431.08%), fallback 5.225e+02 (4046.71%); bound/actual = 51557x, 483980x
+      score-scale signal ||C_L(theta=1) - C_L(theta=0)||_F = 0.0383: closure error is 2.82% of it; (82)-type certificate e/(sig - e): MC-moment inf (inf = denominator not positive), correlation max-entry diff true vs closure 1.31e-04
+PASS T=32: (80) bound is valid (certified >= actual closure error): 5.57e+01, 5.22e+02 >= 1.08e-03
+   INFO T=32, theta=1, L=4: deterministic (80) bound certifies 431.1% (MC fourth moment) / 4047% (explicit (70)) of ||C_L||_F -> 1% certified: NO
+--- theta grid for the (80) bound, L = 4 (certified % of ||C_L||_F | actual % | certified error / score-scale signal)
+   T=8 theta=0.1: certified 0.002% (MC-moment) / 0.04% (explicit) | actual 0.00000% | e_mc/signal 0.738, actual/signal 0.0004  (signal 0.0002)
+   T=8 theta=0.2: certified 0.040% (MC-moment) / 0.58% (explicit) | actual 0.00002% | e_mc/signal 2.953, actual/signal 0.0017  (signal 0.0009)
+   T=8 theta=0.3: certified 0.202% (MC-moment) / 2.95% (explicit) | actual 0.00011% | e_mc/signal 6.643, actual/signal 0.0037  (signal 0.0021)
+   T=8 theta=0.5: certified 1.557% (MC-moment) / 22.75% (explicit) | actual 0.00086% | e_mc/signal 18.438, actual/signal 0.0101  (signal 0.0058)
+   T=8 theta=1.0: certified 24.810% (MC-moment) / 362.56% (explicit) | actual 0.01288% | e_mc/signal 73.484, actual/signal 0.0382  (signal 0.0233)
+   T=32 theta=0.1: certified 0.043% (MC-moment) / 0.41% (explicit) | actual 0.00000% | e_mc/signal 14.637, actual/signal 0.0003  (signal 0.0004)
+   T=32 theta=0.2: certified 0.695% (MC-moment) / 6.51% (explicit) | actual 0.00001% | e_mc/signal 58.539, actual/signal 0.0012  (signal 0.0015)
+   T=32 theta=0.3: certified 3.517% (MC-moment) / 32.97% (explicit) | actual 0.00007% | e_mc/signal 131.678, actual/signal 0.0027  (signal 0.0034)
+   T=32 theta=0.5: certified 27.110% (MC-moment) / 254.14% (explicit) | actual 0.00055% | e_mc/signal 365.461, actual/signal 0.0075  (signal 0.0096)
+   T=32 theta=1.0: certified 431.758% (MC-moment) / 4046.71% (explicit) | actual 0.00837% | e_mc/signal 1456.042, actual/signal 0.0282  (signal 0.0383)
+   Lipschitz at C_0, T=8: closure map 1.3016; true map (20000 fixed heads, FD) 1.3017
+
+=== counts ===
+0 FAIL
+[total 414s]

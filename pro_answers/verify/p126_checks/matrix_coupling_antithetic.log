@@ -1,0 +1,19 @@
+   cross-flip antithetic n=8: E D^2 = 2.056e-02 (kernel), 3.939e-03 (NTK); n^2 E D^2 = 1.316, 0.252
+   cross-flip antithetic n=16: E D^2 = 8.233e-03 (kernel), 1.442e-03 (NTK); n^2 E D^2 = 2.108, 0.369
+   cross-flip antithetic n=32: E D^2 = 3.630e-03 (kernel), 6.084e-04 (NTK); n^2 E D^2 = 3.717, 0.623
+   cross-flip antithetic n=64: E D^2 = 1.693e-03 (kernel), 2.702e-04 (NTK); n^2 E D^2 = 6.936, 1.107
+   cross-flip antithetic n=128: E D^2 = 8.293e-04 (kernel), 1.259e-04 (NTK); n^2 E D^2 = 13.587, 2.063
+   kernel corr: slope -1.103
+FAIL kernel corr: cross-flip antithetic coupling restores the n^-2 level rate: -1.103
+   NTK corr: slope -1.172
+FAIL NTK corr: cross-flip antithetic coupling restores the n^-2 level rate: -1.172
+   block (control) n=8: E D^2 = 4.442e-02 (kernel), 9.305e-03 (NTK); n^2 E D^2 = 2.843, 0.596
+   block (control) n=16: E D^2 = 2.064e-02 (kernel), 4.093e-03 (NTK); n^2 E D^2 = 5.283, 1.048
+   block (control) n=32: E D^2 = 9.868e-03 (kernel), 1.946e-03 (NTK); n^2 E D^2 = 10.105, 1.993
+   block (control) n=64: E D^2 = 4.863e-03 (kernel), 9.356e-04 (NTK); n^2 E D^2 = 19.918, 3.832
+   block (control) n=128: E D^2 = 2.358e-03 (kernel), 4.640e-04 (NTK); n^2 E D^2 = 38.641, 7.602
+   kernel corr: slope -1.041
+PASS kernel corr: block coupling alone (control) n^-1: -1.041
+   NTK corr: slope -1.048
+PASS NTK corr: block coupling alone (control) n^-1: -1.048
+2 FAIL: kernel corr: cross-flip antithetic coupling restores the n^-2 level rate, NTK corr: cross-flip antithetic coupling restores the n^-2 level rate
