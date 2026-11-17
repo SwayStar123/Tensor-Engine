@@ -2529,8 +2529,8 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                               groups[0])
             else:
                 certificate = emitted[-1]
+                certificate.pins = sorted(certificate.pins)
                 if _dominated(solution, order, pinned, floor):      # a bound leaf: its maximum is at most the result's
-                    certificate.pins = sorted(certificate.pins)
                     return SearchNode(leaf=certificate), None
                 completion = _complete(solve_rows, index, weights, order, pinned, choices, solution, certificate.point)
                 if completion is not None:
@@ -2544,7 +2544,6 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
             _solve_certificates.reset(token)
         if chosen is None:
             certificate = emitted[-1]
-            certificate.pins = sorted(certificate.pins)
             certified = {v: certificate.point[index[v]] for v in variables}
             return SearchNode(leaf=certificate), (_objectives(solution, order, pinned), certified)
         del emitted[start:]
@@ -2848,6 +2847,8 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
     status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
     if status is not None and status != highspy.HighsModelStatus.kOptimal:
         raise _infeasible(constraint_set, rows, variables, pinned, axis, model.modelStatusToString(status))
+    if status is not None and point is not None:
+        point[:] = model.getSolution().col_value
     certificates = _solve_certificates.get()
     if certificates is not None:
         try:

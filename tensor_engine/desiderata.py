@@ -269,7 +269,7 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         return solution
     members = [d for d, _ in chosen]
     rest = [d for d in choices if all(d is not member for member in members)]
-    best, bounded = None, False
+    best = None
     for k in range(len(members[0].alternatives)):
         try:
             result = split(rows + plain + [(d.alternatives[k], d.why) for d in members], variables, order, axis, pinned,
@@ -277,13 +277,12 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         except solve.Infeasible:
             continue
         if result is None:
-            bounded = True
             continue
         key = objectives(result, order, pinned)
         if best is None or key > best[0]:
             best = (key, result)
     if best is None:
-        if bounded:
+        if floor is not None:       # every piece is dominated or infeasible: none beats the incumbent
             return None
         raise infeasible()
     return best[1]

@@ -1771,20 +1771,25 @@ def _searched(rows, variables, order, pinned, pending):
 
 
 def test_bounding_the_case_split_returns_the_exhaustive_searchs_maximum():
-    """Random disjunctive LPs: pruning pieces whose relaxation is no better than the incumbent returns exactly the
-    exhaustive search's point (non-objective coordinates included), with a certificate both checkers accept."""
+    """Random disjunctive LPs (unbounded and infeasible pieces, pinned objectives): pruning pieces whose relaxation is
+    no better than the incumbent returns exactly the exhaustive search's point or failure (non-objective coordinates
+    included), with a certificate both checkers accept."""
     rng = np.random.default_rng(0)
     variables = [Var("sigma", f"x{i}") for i in range(4)]
+
+    def form():
+        return {v: int(c) for v, c in zip(variables, rng.integers(-2, 3, 4)) if c}
+
+    outcomes = set()
     pruned = 0
-    for _ in range(40):
-        box = [_row({v: s}, 3) for v in variables for s in (1, -1)]
-        rows = box + [_row({v: int(c) for v, c in zip(variables, rng.integers(-2, 3, 4)) if c}, int(rng.integers(-1, 4)))
-                      for _ in range(3)]
-        pending = tuple(solve.Desideratum("non_lazy", tuple(
-            _alt({v: int(c) for v, c in zip(variables, rng.integers(-2, 3, 4)) if c}, int(rng.integers(-4, 3)))
-            for _ in range(2)), f"d{k}") for k in range(4))
-        order = variables[:int(rng.integers(1, 4))]
-        pinned = {variables[3]: F(int(rng.integers(-1, 2)))} if rng.random() < 0.3 else {}
+    for _ in range(80):
+        box = [_row({v: s}, 3) for v in variables for s in ((1, -1) if rng.random() < 0.7 else (-1,))]
+        rows = box + [_row(form(), int(rng.integers(-1, 4))) for _ in range(3)]
+        pending = tuple(solve.Desideratum("non_lazy", tuple(_alt(form(), int(rng.integers(-4, 3)))
+                                                             for _ in range(int(rng.integers(2, 4)))), f"d{k}")
+                        for k in range(int(rng.integers(2, 5))))
+        order = list(rng.permutation(variables)[:int(rng.integers(1, 4))])
+        pinned = {variables[int(rng.integers(0, 4))]: F(int(rng.integers(-1, 2)))} if rng.random() < 0.3 else {}
         bounded, nodes, search = _searched(rows, variables, order, pinned, pending)
         with mock.patch.object(desiderata_module, "dominated", lambda *args: False), \
                 mock.patch.object(solve, "_dominated", lambda *args: False):
@@ -1792,5 +1797,6 @@ def test_bounding_the_case_split_returns_the_exhaustive_searchs_maximum():
         assert bounded == exhaustive and nodes <= every
         if search is not None:
             assert verify_certificate(search) == [] and search_check(search)
+        outcomes.add(bounded if isinstance(bounded, type) else dict)
         pruned += nodes < every
-    assert pruned
+    assert pruned and outcomes == {dict, solve.Infeasible, solve.Unbounded}
