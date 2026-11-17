@@ -1,5 +1,6 @@
 """`cubic_response`: the executed quintic's cubic coefficient per shape against the round-2 Muon referee's P102
 Monte Carlo (`cl-referee-muon-r2:referee/muon_r2/p102_cubic.out`, 4e6 draws at 8x8) and its own (exact) limits."""
+import dataclasses
 import math
 import tracemalloc
 
@@ -31,6 +32,11 @@ def test_the_mean_over_directions_is_exact(square8):
     so the seeded beta cancels; one Gaussian direction's k (the referee's -0.0082) is a draw, not this mean."""
     assert square8.purity_mean == pytest.approx(17 / 66, rel=1e-15)
     assert square8.kappa(square8.purity_mean) == pytest.approx(1 / 132, rel=1e-12)
+
+
+def test_the_window_is_unbounded_where_kappa_vanishes(square8):
+    flat = dataclasses.replace(square8, alpha=0.0)
+    assert flat.kappa(0.0) == 0 and flat.window(0.0) == math.inf
 
 
 def test_kappa_is_affine_in_purity_and_largest_at_rank_one_on_a_square(square8):

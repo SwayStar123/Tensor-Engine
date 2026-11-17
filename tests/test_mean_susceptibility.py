@@ -345,6 +345,8 @@ def test_rank_and_damping_flags_are_reported_not_gates():
     damped = mean_susceptibility(_drawn(4, torch.eye(16, dtype=torch.float64)), seeds=1, eps=7.0)
     assert all(0.1 < eps0 < 2 for eps0 in damped.damping["W_h1"])
     assert damped.damping_risk == {"W_h1": damped.damping["W_h1"]} and not rank.damping_risk
+    edges = dataclasses.replace(damped, damping={"W_h1": (0.0999, 0.1, 1.0, 2.0, 2.0001)})
+    assert edges.damping_risk == {"W_h1": (0.1, 1.0, 2.0)}
     assert "eps_0" not in {**damped.partial, **damped.unmeasured}.get("W_h1", "")
 
 

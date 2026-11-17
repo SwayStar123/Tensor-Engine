@@ -136,21 +136,21 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, theta: float,
         else:
             shift, at = exponent_shift(first_order(amplitude / factors[-1], z0, cubic.kappa(tau), cubic.nu,
                                                    cubic.size), factors), tau
-        leading = abs(cubic.kappa(at)) * amplitude / z0
+        kappa = abs(cubic.kappa(tau)) if tau is not None else max(abs(cubic.kappa(t)) for t in cubic.purity_range)
+        leading = kappa * amplitude / z0          # the gate; kappa A_max (no z0) is Delta_1's validity, not the gate
         holds &= bool(leading <= theta)
         worst = max(worst, shift, key=abs)
-        order = ("first order" if abs(cubic.kappa(at)) * amplitude <= VALIDITY else
-                 "an upper estimate, kappa A_max > 0.3")
-        rows.append(f"D = {c.tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, tau {at:.4g} "
-                    f"(kappa {cubic.kappa(at):.4g}), |kappa| A_max / z0 = {leading:.3g}, "
-                    f"Delta_1 = {shift:+.3f} over B in [{low:g}, {top:g}] ({order})")
+        order = "first order" if kappa * amplitude <= VALIDITY else "an upper estimate, kappa A_max > 0.3"
+        rows.append(f"D = {c.tokens:g}: A_max {amplitude:.3g}, z0 {z0:.3g}, |kappa| {kappa:.4g}, |kappa| A_max / "
+                    f"z0 = {leading:.3g}, Delta_1 = {shift:+.3f} at tau {at:.4g} over B in [{low:g}, {top:g}] "
+                    f"({order})")
     where = "the worse of tau = 1/h and 1" if tau is None else f"the mean gradient's tau = {tau:.4g}"
     reading = (f"√(B/D) to {theta:g}" if holds else
                f"√(B/D) times the derived correction, exponent shift Delta_1 = {worst:+.3f} (shipped as 0)")
     return ResponseCondition(Stated(
         "initial-SNR nonlinearity",
         f"The readout's nonlinearity at the run's filtered initial SNR^2 A = rho^2 d r^2 B (r the per-sample, "
-        f"per-entry A / sigma), its leading term |kappa| A_max / z0, is within {theta:g} at every corner; the derived "
+        f"per-entry A / sigma), its leading term |kappa| A_max / z0, is within the slope tolerance {theta:g} at every corner; the derived "
         f"Delta_1 (the fitted slope of log2(1 + Delta_1 B) over the batch range) is reported; kappa at {where} at "
         f"the base shape "
         f"{cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "

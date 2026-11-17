@@ -165,6 +165,18 @@ def test_condition_gates_on_the_leading_term_and_reports_the_derived_shift(squar
     assert "times the derived correction, exponent shift Delta_1 = +0.017" in nonlinear.reading
 
 
+def test_without_a_purity_the_gate_reads_the_largest_kappa_not_the_worst_shifts_endpoint(square8):
+    """Nesterov 0.5, A / sigma 0.01 at D = 4096, B in [1, 64]: z0 < ln 2, so Delta_1's worst endpoint is tau = 1/8
+    while |kappa| is largest at rank one; the leading term reads rank one's."""
+    filter_ = Orthogonal(momentum=0.5).momentum_filter(None)
+    nonlinear = response_conditions(filter_, square8, _scale((1, 64), (4096, 4096), 0.64), Exposure())[1]
+    z0 = contraction(filter_, 0.08, 64)
+    assert z0 < math.log(2) and worst_shift(square8, filter_.amplification ** 2 * 64 * 0.64e-2, z0,
+                                            (1, 8, 64))[1] == 1 / 8
+    assert f"|kappa| {abs(square8.kappa(1.0)):.4g}" in nonlinear.stated.statement
+    assert "at tau 0.125" in nonlinear.stated.statement
+
+
 def test_self_induced_snr_fails_outside_the_window_and_its_refusal_keeps_b(square8, monkeypatch):
     """Nesterov 0.95 at A / sigma 0.1, B in [4, 64], D in [256, 4096]: the stationary self-induced SNR leaves the 8x8
     window, so (c) fails (a diagnostic); where its recursion refuses, (c) is unevaluated and (b) keeps its failure."""
