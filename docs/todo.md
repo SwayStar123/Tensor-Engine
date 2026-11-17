@@ -45,8 +45,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     an even map (`grouped.BROADCAST_BACKWARD`); a prefix of fixed rank (x_c = U v_c, k fixed) is read as c positions
     (linear's lineage reads uncorrelated outputs as distinct); the sign-step fan-in cap refuses SGD / Muon too where
     P_eff and the distinct fan-in are incomparable (`refresh_positions` is optimizer-blind). Over-statements: tied
-    depth's q/k-norm copy sums read a bound (the untied stack's Stein reading is CLT); relu features under a per-copy
-    readout read P_eff 1 (exec -0.2).
+    depth's q/k-norm and hdit's skip copy sums read a bound (the untied stack's Stein reading is CLT); relu features
+    under a per-copy readout read P_eff 1 (exec -0.2).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE refused at depth 4 by `MAX_MONOMIALS` = 32 (a tractability cap); the TP calculator's one
     weight copy per slice (share one weight across slice views, so a real vocabulary fits).

@@ -1879,6 +1879,14 @@ def random_sources(graph: Graph) -> frozenset[str]:
 COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 
+def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
+    """The sources ``t`` reads an entry of at two coordinates along feature ``axis`` (`lineage.repeated_along`), and
+    those such a matrix use's input depends on (`Piece.via`: a Gaussian product reads them through its Gram)."""
+    read = init_provenance(graph).lineage[t.name]
+    repeated = lineage.repeated_along(read, axis, t.dims[axis].base_size)
+    return frozenset(repeated) | {k.removesuffix(OWN) for r in repeated for p in read[r] if p.via for k, _ in p.via}
+
+
 def shared_along(graph: Graph, t: Tensor, axis: int, prefix: bool = False) -> str | None:
     """What ``t``'s entries along feature ``axis`` share (`read_apart`, `InitProvenance.data_parity`): None where it is
     odd in a source through entries of its own (independent per entry, the declared P_eff reading); `COPIES` where it
@@ -1888,7 +1896,7 @@ def shared_along(graph: Graph, t: Tensor, axis: int, prefix: bool = False) -> st
     provenance = init_provenance(graph)
     read, parity = provenance.lineage[t.name], provenance.data_parity[t.name]
     apart, copied = read_apart(graph, t, axis), lineage.copied_along(read, axis)
-    if {s for s in apart if parity.get(s) == -1} - set(lineage.repeated_along(read, axis, t.dims[axis].base_size)):
+    if {s for s in apart if parity.get(s) == -1} - shared_reads(graph, t, axis):
         return None
     if not apart:
         trained = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable}
@@ -1907,8 +1915,8 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     sources separating them (empty: none: an op's parameter drawn per entry along them, an operand of a non-affine op
     read apart, `read_apart`) and whether they are mean zero. A path ends at the loss (separated by its targets,
     `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean zero where each copy's summed
-    term is odd in its own draw of a separating sign-symmetric weight (`own_odd`) no factor met on the way shares
-    (`shared_by`): its gradient, the term's derivative, is then too. Inputs given no gradient
+    term is odd in its own draw of a separating sign-symmetric weight (`own_odd`) that neither the copies nor a factor
+    met on the way reads shared (`held`): its gradient, the term's derivative, is then too. Inputs given no gradient
     (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next block."""
     from .copies import shared
     from .onset import loss_upstream
@@ -1929,29 +1937,22 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
 
     def own_odd(op, i, group) -> frozenset[str]:
         """The weights each copy's summed term at ``op`` is odd in through its own entries: the term (the summed input,
-        times the op's parameter if affine, else its other linked operands; a nonlinear sum of one is not read) odd
-        in their flip, and no factor reading an entry of one at two copies (`lineage.repeated_along`)."""
+        times the op's parameter if affine, else its other linked operands) odd in their flip, and no factor reading
+        one shared along the copies (`shared_reads`). A nonlinear sum of one operand is not read: none."""
         ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
         params = [{w: -1} for s in group if s[0] == "param" and of(op).affine for w in sources(op, s) & weights]
         if len(ins) + len(params) < 2 and not of(op).affine:
             return frozenset()
         term = reduce(par_mul, [provenance.parity[y.name] for y, _ in ins] + params)
-        shared = set().union(*(lineage.repeated_along(provenance.lineage[y.name], j, y.dims[j].base_size)
-                               for y, j in ins))
-        return frozenset(w for w in weights if term.get(w) == -1) - shared
+        return frozenset(w for w in weights if term.get(w) == -1).difference(*(shared_reads(graph, y, j) for y, j in ins))
 
-    def shared_by(op, i, group) -> frozenset[str]:
-        """The weights another input of ``op`` depends on without reading them apart along the copies (unlinked, or
-        an entry read at two of them): a factor the copies share, so not each copy's own draw."""
-        axes = {s[1]: s[2] for s in group if s[0] == "in"}
-        out = set()
-        for m, y in enumerate(op.inputs):
-            own = (read_apart(graph, y, axes[m]) - set(lineage.repeated_along(
-                provenance.lineage[y.name], axes[m], y.dims[axes[m]].base_size))) if m in axes else frozenset()
-            out |= (weights & provenance.parity[y.name].keys()) - own if m != i else set()
-        return frozenset(out)
+    def held(y, j) -> frozenset[str]:
+        """The weights ``y`` is odd in other than through entries of its own along axis ``j`` (None: it has none): a
+        factor the copies share, so no copy's own draw."""
+        odd = {w for w in weights if provenance.parity[y.name].get(w) == -1}
+        return frozenset(odd if j is None else odd - (read_apart(graph, y, j) - shared_reads(graph, y, j)))
 
-    paths, seen, todo = set(), set(), [(t, axis, apart, frozenset())]
+    paths, seen, todo = set(), set(), [(t, axis, apart, held(t, axis) - apart)]
     while todo:
         x, k, carried, common = todo.pop()
         if (x.name, k, carried, common) in seen:
@@ -1967,13 +1968,14 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
             for i in (i for i, y in enumerate(op.inputs) if y is x and not cut[i]):
                 group = linked.get(("in", i, k), [("in", i, k)])
                 read = carried.union(*(sources(op, slot) for slot in group))
-                held = common | shared_by(op, i, group)
+                axes = {s[1]: s[2] for s in group if s[0] == "in"}
+                held_here = common.union(*(held(y, axes.get(m)) for m, y in enumerate(op.inputs) if m != i))
                 outs = [slot[1] for slot in group if slot[0] == "out"]
                 if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
                     outs = list(range(len(op.output.dims)))
-                todo += [(op.output, m, read, held) for m in outs]
+                todo += [(op.output, m, read, held_here) for m in outs]
                 if not outs:
-                    paths.add((read, bool(own_odd(op, i, group) & read - held)))
+                    paths.add((read, bool(own_odd(op, i, group) & read - held_here)))
     return paths
 
 

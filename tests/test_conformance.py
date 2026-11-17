@@ -379,12 +379,20 @@ def _shared_prefix(op: str, copies: bool) -> Graph:
     """x(in) repeated (an extent-1 axis expanded) or copied along c, or data per copy (``copies`` False), through ``op``
     (none; a per-copy gain or bias, zero-init or drawn; an rms norm with gain; x plus a stopped product with per-copy
     data), or an even map of per-copy data ("relu", "square"; "relu_readout": then a per-copy readout, no mean) or of
-    a per-copy weight ("abs"), then W over in and a mean over c."""
+    a per-copy weight ("abs"; "shared_matrix": its square times a random map of it broadcast over c, odd in it only
+    through that shared factor), then W over in and a mean over c."""
     g = Graph()
     inner, c, d = g.dim("in", width=1), g.dim("c", width=1), g.dim("d", width=1)
     one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
     if op == "abs":
         x = g.act(g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (c, inner), "Wp"), "abs", "x")
+    elif op == "shared_matrix":
+        gate = g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (c, inner), "Wp")
+        gate.layout = ("batch", ONE, c, inner)
+        shared = g.expand(g.linear(gate, (inner,), "Wm", over=(c, inner)), (c, inner), "Sb", new=(0,))
+        shared.layout = ("batch", ONE, c, inner)
+        x = g.mul(g.mul(gate, gate, "sq"), shared, "x")
+        g.freeze("Wp", "Wm")
     elif not copies or op in ("relu", "relu_readout", "square"):
         x = g.input("x", (c, inner), encoding="dense")
     elif op == "repeat":
@@ -418,7 +426,8 @@ def _shared_prefix(op: str, copies: bool) -> Graph:
 
 @pytest.mark.parametrize("op, copies", [*((op, copies) for op in ("repeat", "gain", "zero_bias", "bias", "norm",
                                                                    "stopped", "product") for copies in (True, False)),
-                                        *((op, False) for op in ("relu", "relu_readout", "square", "abs"))])
+                                        *((op, False) for op in ("relu", "relu_readout", "square", "abs",
+                                                                 "shared_matrix"))])
 def test_an_adam_step_reads_a_part_its_input_shares_along_the_prefix_as_one_position(op, copies):
     """W's input shares a part along c (`provenance.shared_along`: a repeat, copies through a per-copy gain or zero
     bias, copies plus a drawn per-copy bias or a stopped per-copy product, an even map of per-copy data or of a
