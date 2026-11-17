@@ -5406,9 +5406,10 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     weight's transpose, `provenance.derive_propagation`; `Assumptions.grown_starts`) are derived for this
     parameterization unless given. Degenerate reads (`Derivation.degenerate`) are reported among its issues.
     An evaluation whose fixed points are not reached is refused (`Unsettled`); ``unsettled`` returns it as a diagnostic
-    (`Derivation.unsettled`, its rows the last iterate's: no prediction).
+    (`Derivation.unsettled`, its rows the last iterate's: no prediction). It evaluates `Graph.executed`.
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
+    graph = graph.executed()                # a stream start read after its block is its final stream
     absorption.refresh(graph)
     # the graph is unchanged from here; a parameter given no init scale is zero at init (as `_evaluation` reads it)
     zero = {name: "zero" for name, s in scales.items() if s.sigma is None}

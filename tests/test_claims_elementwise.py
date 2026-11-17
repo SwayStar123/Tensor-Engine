@@ -1345,6 +1345,34 @@ def test_a_contraction_of_a_stream_start_read_after_its_block_is_its_final_strea
     assert ratios[0] > 5 and ratios[1] > 3 * ratios[0], ratios      # coherent: ~n (CLT would read 1)
 
 
+def _late_add(read_start: bool) -> Graph:
+    """A stream s, its write b and update h; after the block, add(s or h, b) feeds the loss."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    s = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.norm(s, "n1", gain=False), d, "W")
+    h = g.residual(s, b, "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.add(s if read_start else h, b, "late"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_evaluate_reads_a_late_stream_start_as_the_final_stream():
+    """`solve.evaluate` on the user's graph analyses `Graph.executed` as `derive_for` does: add(s, b) after the block
+    states what add(h, b) states (`orthogonal summands`, the operands' correlation), nothing decided for it."""
+    from tensor_engine import derive_for
+    from tensor_engine.calculus import ADAM
+    from tensor_engine.solve import ParamScales, evaluate
+    stated = []
+    for read_start in (True, False):
+        g = _late_add(read_start)
+        d = derive_for(g, ADAM)
+        e = evaluate(g, {n: ParamScales(r.sigma, r.mu) for n, r in d.params.items()}, rules.Assumptions(),
+                     d.evaluated_factors)
+        assert "late" not in e.assumptions.orthogonal_sums
+        stated.append((sorted({x.name for x in d.stated}), sorted({x.name for x in e.stated})))
+    assert stated[0] == stated[1] and "orthogonal summands" in stated[0][1]
+
+
 def test_a_stream_nothing_updates_reads_its_start():
     """A stream with no residual on it has no block: its coefficient reading is its start's, citing no write claim
     beyond the vacuous `residual_forward`."""

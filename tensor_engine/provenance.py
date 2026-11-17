@@ -722,6 +722,7 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
     from .primitives import of
+    graph = graph.executed()                # a stream start read after its block is its final stream
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
