@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -23,6 +23,7 @@ from .linear_lag import (LINEAR_RESPONSE_QUADRATIC, SLOPE_TOLERANCE, contraction
                          stationary_snr)
 
 VALIDITY = 0.3              # kappa A_max past which first order overshoots (0.6 gave +40%, referee): an upper estimate
+NONLINEARITY_CHECK = "response_nonlinearity"    # the `validate` function reading (b) and (c) at a layer's own law
 
 FIRST_ORDER_CORRECTION = Stated(
     "first-order nonlinear slope correction",
@@ -31,8 +32,8 @@ FIRST_ORDER_CORRECTION = Stated(
     "nesterov_hermite_multiplier for Nesterov), its R and z0 "
     "read off the exact linear surrogate's contraction (long-run noise covariance; P99's one-step R is ~rho^2 too "
     "large), its kappa at the structural extreme over tau in [1/h, 1] at the base shape, not at the mean gradient's "
-    "own spectrum (rank one is the worst at square shapes, the sign flips on tall ones; `validate` reads the actual "
-    "one). On the harness quadratic (8x8, per-entry A / sigma 0.1 at B = 1, B = 1, 2, 4, z0 at B = 1, kappa at its "
+    "own spectrum (rank one is the worst at square shapes, the sign flips on tall ones; "
+    "`validate.response_nonlinearity` reads the actual one). On the harness quadratic (8x8, per-entry A / sigma 0.1 at B = 1, B = 1, 2, 4, z0 at B = 1, kappa at its "
     "offset's purity) at beta 0.95 it gives +0.097 / +0.073 / +0.045 at K0 = 512 / 2048 / 32768 along fixed_tokens "
     "and -0.019 at K0 = 2048 along fixed_batch (measured against the shipped optimizer: findings 2026-11-16; first "
     "order overshoots at K0 = 512). Second order in A is not derived.", entails=(CUBIC_RESPONSE, LINEAR_RESPONSE_QUADRATIC))
@@ -58,10 +59,11 @@ COST_BOUND = 128 ** 2       # base-shape entries past which the cubic Monte Carl
 @dataclass(frozen=True)
 class ResponseCondition:
     """One condition of the √(B/D) rule's reading; ``holds`` None: not evaluated; ``reading``: what the rule reads
-    under it (one line, the export's)."""
+    under it (one line, the export's); ``worst``: (b)'s exponent shift of largest |Delta_1| over the corners."""
     stated: Stated
     holds: bool | None
     reading: str
+    worst: float | None = None
 
 
 @dataclass(frozen=True)
@@ -150,7 +152,7 @@ def _nonlinearity(filter_: Filter, cubic: CubicResponse, corners, theta: float,
         f"per-entry A / sigma) moves the lr exponent by the derived Delta_1, the fitted slope of log2(1 + Delta_1 B) "
         f"over the batch range, within {theta:g} at every corner; kappa at {where} at the base shape "
         f"{cubic.m}x{cubic.n} (numerical, standard error {cubic.beta_se:.1g} per unit tau): {'; '.join(rows)}. "
-        f"Reading: {reading}.", entails=(FIRST_ORDER_CORRECTION,)), holds, reading)
+        f"Reading: {reading}.", entails=(FIRST_ORDER_CORRECTION,), check=NONLINEARITY_CHECK), holds, reading, worst)
 
 
 def _self_induced(filter_: Filter, cubic: CubicResponse, corners) -> ResponseCondition:
@@ -166,7 +168,7 @@ def _self_induced(filter_: Filter, cubic: CubicResponse, corners) -> ResponseCon
         "Diagnostic: the iterate's stationary self-induced filtered SNR sqrt(R) at the optimum's per-step gain "
         "(`linear_lag.stationary_snr`, P101's closed form for Nesterov) against the readout's rank-one-bounded 10% "
         f"window {window:.3g} at {cubic.m}x{cubic.n}: {'; '.join(rows)}. It decays like log K / K, so it carries no "
-        "duration-independent correction.", entails=(LINEAR_RESPONSE_QUADRATIC,)), holds,
+        "duration-independent correction.", entails=(LINEAR_RESPONSE_QUADRATIC,), check=NONLINEARITY_CHECK), holds,
         "inside the window" if holds else "outside the window (diagnostic)")
 
 
@@ -192,16 +194,22 @@ def _lag_unevaluated(why: str) -> ResponseCondition:
 
 def _nonlinearity_unevaluated(why: str) -> ResponseCondition:
     return ResponseCondition(Stated("initial-SNR nonlinearity", "The √(B/D) rule's initial-SNR condition is not "
-                                    f"evaluated: {why}."), None, f"not evaluated: {why}")
+                                    f"evaluated: {why}.", check=NONLINEARITY_CHECK), None, f"not evaluated: {why}")
 
 
 def response_conditions(filter_: Filter, cubic: CubicResponse | None, training, exposure,
-                        theta: float = SLOPE_TOLERANCE, tau: float | None = None) -> tuple[ResponseCondition, ...]:
+                        theta: float = SLOPE_TOLERANCE, tau: float | None = None,
+                        ratio: float | None = None) -> tuple[ResponseCondition, ...]:
     """(a) the lag / startup duration, (b) the initial-SNR nonlinearity with Delta_1 and (c) the self-induced SNR
     (a diagnostic) of the readout ``cubic`` (at the base shape; None: not given, so (b) and (c) are not evaluated)
     behind ``filter_`` at ``training`` (an `sde.TrainingScale`, its mean gradient read at the parameter's data) and
     ``exposure`` (an `sde.Exposure`), read at each corner of its ranges with B = B_max. ``tau``: the mean gradient's
-    purity where it is read (`validate`); None: the worse purity endpoint."""
+    purity where it is read (`validate.response_nonlinearity`); None: the worse purity endpoint. ``ratio``: a measured
+    per-sample A / sigma, read at the ranges' least-tokens corner (the measured build as the range's shortest run), in
+    place of the declared one; its scaling along the ranges stays the declared one."""
+    if ratio is not None and _unevaluated(unit := replace(training, mean_noise_ratio=1.0), exposure) is None:
+        least = min(_corners(unit, exposure), key=lambda c: c.tokens).ratio
+        training = replace(training, mean_noise_ratio=ratio / least)
     why = _unevaluated(training, exposure)
     if why is not None:
         return (_lag_unevaluated(why),)
@@ -244,7 +252,7 @@ def rule_conditions(data, training, betas, exposure) -> tuple[ResponseCondition,
     if shape is not None and shape[0] * shape[1] > COST_BOUND:
         lag = response_conditions(filter_, None, training, exposure)[0]
         return (lag, _nonlinearity_unevaluated(f"at derivation time (cost: the {shape[0]}x{shape[1]} base shape is "
-                                               f"past {COST_BOUND} entries); `validate` computes kappa(e) for the "
-                                               "layer"), *out)
+                                               f"past {COST_BOUND} entries); `validate.response_nonlinearity` "
+                                               "computes kappa(e) for the layer"), *out)
     cubic = None if shape is None or rules is None else cubic_response(rules.singular_value_map, *shape)
     return (*response_conditions(filter_, cubic, training, exposure), *out)
