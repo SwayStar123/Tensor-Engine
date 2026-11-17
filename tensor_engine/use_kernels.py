@@ -201,16 +201,6 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, sm)
 
 
-def project(matrix: np.ndarray, batch: int) -> Block:
-    """The Block (I_B (x) E + 1 1^T (x) F) nearest to a K x K matrix over sequence-major uses: F the mean of its between-sequence
-    T x T blocks, E + F the mean of its within-sequence ones (the model is exchangeable over sequences)."""
-    t = matrix.shape[0] // batch
-    blocks = matrix.reshape(batch, t, batch, t).transpose(0, 2, 1, 3)
-    within = np.mean([blocks[b, b] for b in range(batch)], axis=0)
-    across = (blocks.sum(axis=(0, 1)) - batch * within) / (batch * (batch - 1)) if batch > 1 else np.zeros((t, t))
-    return Block(within - across, across, batch)
-
-
 def cross_shared(a: Block, b: Block, b_sm: Block, uses: float) -> float:
     """K tr(A B'^T) / (tr A tr B) for two parameters' templates S Gamma (`Coherence.template`; B' = S' M', b's `sm`): the
     overlap of their coherent logit changes over the uses relative to their aligned parts (for one parameter it is

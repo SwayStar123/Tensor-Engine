@@ -59,14 +59,14 @@ from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, Dat
 from . import init_law
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
-from .use_kernels import (Block, Coherence, Uses, coherence, cross_shared, dense, equicorrelated, indicator_uses,
-                          mean_offdiagonal, project)
+from .use_kernels import (Block, Coherence, Uses, coherence, cross_shared, equicorrelated, indicator_uses,
+                          mean_offdiagonal)
 from .graph import POSITION_INDEX
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
 from .equivalents import (HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT, Profile, Separable, SingularLaw,
-                          UseBasis, balanced, divergence, factored, frame_action, frame_rows, frame_signs,
+                          UseBasis, balanced, divergence, divergence_traces, factored, frame_action, frame_rows, frame_signs,
                           normalised_action, row_normalised, singular_law)
 from .errors import DerivationError
 
@@ -662,13 +662,17 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
-STEIN_MEAN = Stated(
-    "stein ratio at its mean",
-    "the coherence ratio of a spectral step's uses is read at the deterministic equivalent of the mean of S_D = X^T D X "
-    "(`equivalents.divergence`, `stein_shared`), dropping S_D's fluctuation about it: a lower bound on the ratio of "
-    "expectations (E tr((S_D M)^2) >= tr((E S_D M)^2)) up to the equivalent's own error, measured 4-10% short at K / "
-    "cols <= 1/4 and 29% at K = cols; the fluctuation term is not derived; a ratio below 1 (S_D M not positive) is "
-    "read as 1.")
+STEIN_BRACKET = Stated(
+    "stein ratio bracket",
+    "the coherence ratio of a spectral step's uses targets the ratio of expectations K E tr(H^2) / (E tr H)^2, H = "
+    "M^1/2 X^T D X M^1/2 (finite, unlike E[K tr H^2 / (tr H)^2], which is infinite for Muon at small square shapes), "
+    "and is reported as a bracket (`stein_shared`): below, the mean-only K tr((E H)^2) / (tr E H)^2 on the deterministic "
+    "equivalent of E X^T D X (a lower bound by Jensen, up to that equivalent's error: measured 10% short at K / cols = "
+    "1/4, 31-36% at K ~ cols, 40-60% above, and 1.8% above the target at (24, 24, K = 8, rho = 0.95)); above, the "
+    "independent-input Wick value with X independent of D (answer P121 (45); measured 1.2-4.4x above the target, not "
+    "proved a bound); the fluctuation term E tr((H - E H)^2) that would close it is not derived. rms reads the lower "
+    "side, greedy the upper (the safe side: a lower ratio raises the greedy lr); cross-parameter overlaps read the mean "
+    "templates (no bound direction).")
 
 
 def _state(law: GradientLaw, stated: Stated) -> None:
@@ -720,34 +724,42 @@ def gradient_spectrum(law: GradientLaw) -> SingularLaw:
     return spectrum
 
 
-def stein_shared(law: GradientLaw, spectrum: SingularLaw, f: Callable, df: Callable, divided: Callable, slope: float,
-                 normalised: bool) -> tuple[float | None, tuple]:
-    """The coherence ratio R = K tr((S_D M)^2) / tr(S_D M)^2 of a spectral step's uses (as `use_kernels.Coherence.shared`, with
-    the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial divergence, `spectral_divergence`): by Stein's
-    lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u) times the Jacobian of use u
-    applied to its loss gradient (the derivative of the step with respect to the backward signal of use u), so the uses'
-    coherent change of the logits weights each pair by x_q^T D x_u instead of the entrywise steps' x_q . x_u. An orthogonalising
-    map has a small divergence along the gradient's strong singular directions (D ~ f / s there), so a direction all uses
-    share is suppressed. S_D is read at its mean's deterministic equivalent S^1/2 Q diag(g) Q^T S^1/2
-    (`equivalents.divergence`: ``divided`` the map's divided difference on arrays, ``slope`` f'(0); `STEIN_MEAN`); None
-    where the uses are
-    not correlated (the law's own R applies). Also returns the template S_D M in the uses' block form, for the overlap
-    with other parameters' coherent changes."""
+def stein_shared(law: GradientLaw, spectrum: SingularLaw, f: Callable, df: Callable, divided: Callable,
+                 normalised: bool) -> tuple[tuple[float, float] | None, tuple]:
+    """The coherence ratio R = K E tr(H^2) / (E tr H)^2, H = M^1/2 S_D M^1/2, of a spectral step's uses (as
+    `use_kernels.Coherence.shared`, with the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial
+    divergence): by Stein's lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u)
+    times the Jacobian of use u applied to its loss gradient, so the uses' coherent change of the logits weights each
+    pair by x_q^T D x_u instead of the entrywise steps' x_q . x_u. An orthogonalising map has a small divergence along the
+    gradient's strong singular directions (D ~ f / s there), so a direction all uses share is suppressed. Returned as the
+    bracket of `STEIN_BRACKET`: (mean-only on E S_D's equivalent S^1/2 Q diag(g) Q^T S^1/2, `equivalents.divergence`;
+    the independent-input value R_S + K rho_A (1 + R_S / K), R_S = K tr((S M)^2) / tr(S M)^2 and rho_A = tr(D C D C) /
+    tr(D C)^2 <= tr(D^2 C^2) / tr(D C)^2, `equivalents.divergence_traces`); None where the uses are not correlated (the
+    law's own R applies). A non-positive trace leaves the ratio undefined: refused. Also returns the mean template S_D M
+    in the uses' block form, for the overlap with other parameters' coherent changes."""
     coh = law.coherence
     _, basis = separable(law)
     if basis is None or coh is None or spectrum.weights.sum() == 0:
         return None, (None, None)
-    sd = Block(*basis.weighted(divergence(spectrum, f, df, divided, slope, normalised, law.rows)), coh.batch)
+    sd = Block(*basis.weighted(divergence(spectrum, f, df, divided, normalised)), coh.batch)
     gram = Block.of(law.delta.gram if law.delta.gram is not None else coh.signals, coh.batch)
     sm = sd @ gram
     tr = sm.trace()
-    if tr <= 0:
-        return None, (None, None)
-    _state(law, STEIN_MEAN)
+    trace_dc, trace_d2c2 = divergence_traces(spectrum, f, df, divided, normalised)
+    if tr <= 0 or trace_dc <= 0:
+        raise DerivationError("Stein ratio: the divergence-weighted trace is not positive, so the coherence ratio is "
+                              "undefined")
+    _state(law, STEIN_BRACKET)
+    k = law.uses
+    s_m = Block.of(coh.inputs, coh.batch) @ gram
+    own = k * (s_m @ s_m).trace() / s_m.trace() ** 2
+    # the mean-only value less the equivalent's rate on E S_D, and at least 1 (K E tr H^2 >= E (tr H)^2 >= (E tr H)^2)
+    lower = max(float(k * (sm @ sm).trace() / tr ** 2) * (1 - 1 / spectrum.law.size), 1.0)
+    upper = float(own + k * trace_d2c2 / trace_dc ** 2 * (1 + own / k))
     # the signals' data-law covariance Gamma is not applied here (unlike `use_kernels.coherence`): the divergence weights
     # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions Gamma
     # would weight), and the gain they would normalise is the spectrum's, not tr(S_D Gamma)
-    return max(float(law.uses * (sm @ sm).trace() / tr ** 2), 1.0), (sm, sm)
+    return (lower, upper), (sm, sm)
 
 
 def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
@@ -759,7 +771,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     t = spectrum.values
     p = ns_iterate(steps, t)
     shared, template = stein_shared(law, spectrum, lambda x: ns_iterate(steps, x), lambda x: ns_derivative(steps, x),
-                                    lambda a, b: ns_divided_difference(steps, a, b), ns_derivative(steps, 0.0), True)
+                                    lambda a, b: ns_divided_difference(steps, a, b), True)
     return StepResponse(frob * float(spectrum.weights @ (t * p)), math.sqrt(float(spectrum.weights @ p ** 2)), shared,
                         *template)
 
@@ -790,9 +802,8 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
         same = np.isclose(a, b, rtol=1e-12, atol=0.0)
         safe = np.where(same, 1.0, b * b - a * a)
         return np.where(same, (power + 1) * a ** (power - 1) / 2, (b ** (power + 1) - a ** (power + 1)) / safe)
-    slope = math.inf if power < 1 else float(power == 1)        # f'(0); a power below 1 is not differentiable there
     shared, template = stein_shared(law, spectrum, lambda x: x ** power, lambda x: power * x ** (power - 1), divided,
-                                    slope, False)
+                                    False)
     return StepResponse(frob ** (1 + power) * float(spectrum.weights @ t ** (1 + power)),
                         frob ** power * math.sqrt(float(spectrum.weights @ t ** (2 * power))), shared, *template)
 
@@ -938,14 +949,13 @@ class ParamStep:
         shared = self.share != 0.0 and (self.response.shared is not None or self.coherence is not None)
         return (self.mixed and (shared or self.anisotropic)) or (self.spectral and self.response.shared is not None)
 
-    @property
-    def shared_factor(self) -> float:
+    def shared_factor(self, side: int = 0) -> float:
         """The coherent function-space energy over the aligned energy: 1 + share^2 (R - 1) with R = K tr((S Gamma)^2) /
-        tr(S Gamma)^2 (`use_kernels.Coherence.shared`; for a spectral step the divergence-weighted R of its response,
-        `stein_shared`): the step's change of the logits adds across uses through the Jacobian they share (claim
-        `step_function_space_coherent`); 1 for uncorrelated uses or independent Jacobians."""
+        tr(S Gamma)^2 (`use_kernels.Coherence.shared`; for a spectral step its divergence-weighted bracket, `stein_shared`,
+        at ``side`` 0 (lower) or 1 (upper)): the step's change of the logits adds across uses through the Jacobian they
+        share (claim `step_function_space_coherent`); 1 for uncorrelated uses or independent Jacobians."""
         if self.response.shared is not None:
-            return STEP_FUNCTION_SPACE_COHERENT.formula(self.response.shared, self.share)
+            return STEP_FUNCTION_SPACE_COHERENT.formula(self.response.shared[side], self.share)
         return shared_factor(self.coherence, self.share)
 
     @property
@@ -956,12 +966,12 @@ class ParamStep:
             return self.response.template, self.response.sm
         return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.sm)
 
-    def cross_factor(self, other: "ParamStep", uses: float) -> float:
+    def cross_factor(self, other: "ParamStep", uses: float, side: int = 0) -> float:
         """The overlap of two parameters' coherent logit changes over their aligned parts: 1 + s s' (R' - 1) with R' the
         overlap of their templates (`use_kernels.cross_shared`) and s, s' their Jacobians' sharing across uses; for the parameter
-        itself, `shared_factor`."""
+        itself, `shared_factor` at ``side``."""
         if other is self:
-            return self.shared_factor
+            return self.shared_factor(side)
         (a, _), (b, b_sm) = self.template, other.template
         if a is None or b is None:
             return 1.0
@@ -1068,7 +1078,9 @@ class StepConstants:
         parameters). ``curvature``: the second-order term of the loss along the step, per unit lr squared, at vanishing logits
         (p = 1/V, so the mean cross-entropy's Hessian on the logits is (1/K V) (I - 11'/V) per use) for an isotropic change:
         (1 - 1/V) rms^2 (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
-        of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms)."""
+        of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms). A
+        spectral step's coherence ratio is a bracket (`STEIN_BRACKET`): rms and curvature read its lower side, greedy its
+        upper (the safe side)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)
@@ -1085,16 +1097,19 @@ class StepConstants:
         aligned = {id(p): p.gain / math.sqrt(grad_sq) for p in mixed}
         # two parameters' coherent changes overlap through their templates (`ParamStep.cross_factor`) and through the part of
         # their paths to the logits they share, at least as anisotropic as the less anisotropic of the two
-        coherent = sum(aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k) * min(p.logit_moment, q.logit_moment)
-                       for p in mixed for q in mixed)
-        own = [max(k * p.incoherent(v) * (p.coupling if p.spectral else 1.0)
-                   - (aligned[id(p)] ** 2 * p.shared_factor * (v + 1) / p.law.rows if id(p) in aligned else 0.0), 0.0)
-               for p in params]
-        total = coherent + sum(own)
-        rms_sq = total / (k * v)
-        curvature = (1 - 1 / v) * rms_sq if v > 1 else 0.0
-        return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
-                    greedy=gain / curvature if curvature else math.inf)
+        def rms_sq(side):
+            coherent = sum(aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k, side) * min(p.logit_moment, q.logit_moment)
+                           for p in mixed for q in mixed)
+            own = [max(k * p.incoherent(v) * (p.coupling if p.spectral else 1.0)
+                       - (aligned[id(p)] ** 2 * p.shared_factor(side) * (v + 1) / p.law.rows if id(p) in aligned else 0.0),
+                       0.0)
+                   for p in params]
+            return (coherent + sum(own)) / (k * v)
+        low, high = rms_sq(0), rms_sq(1)
+        curvature = (1 - 1 / v) * low if v > 1 else 0.0
+        safe = (1 - 1 / v) * high if v > 1 else 0.0
+        return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(low), curvature=curvature,
+                    greedy=gain / safe if safe else math.inf)
 
     def group_constants(self, groups: Mapping[str, Sequence[str]], reference: str) -> dict[str, float]:
         """The lr multiplier of each group relative to ``reference`` for an equal aligned step (`function_space`

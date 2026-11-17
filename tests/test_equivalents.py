@@ -213,14 +213,17 @@ def _exact_divergence(g, x, steps=5):
     return xv.T @ (c[:, None] * xv)
 
 
-@pytest.mark.parametrize("shape", ["correlated", "shared spike", "few uses correlated"], ids=str)
-def test_the_stein_ratio_is_its_means_equivalent_and_a_lower_bound(shape):
-    """The Stein ratio reads the mean of S_D = X^T D X (`STEIN_MEAN`): its equivalent's share on the direction all uses
-    share, 1^T S_D 1 / tr(S_D M) (what the divergence suppresses), is the executed draws' within the spectral rate, and
-    the ratio is at most the draws' ratio of expectations (E tr((S_D M)^2) >= tr((E S_D M)^2))."""
-    spec = dict(SHAPES, **{"few uses correlated": dict(rows=64, cols=48, uses=8, batch=2, rho=0.5, across=0.3)})[shape]
+@pytest.mark.parametrize("shape", ["correlated", "shared spike", "few uses correlated", "K = cols", "K > cols"], ids=str)
+def test_the_stein_ratio_brackets_its_ratio_of_expectations(shape):
+    """The Stein ratio's bracket (`STEIN_BRACKET`): its mean's equivalent's share on the direction all uses share,
+    1^T S_D 1 / tr(S_D M) (what the divergence suppresses), is the executed draws' within the spectral rate, and the
+    draws' ratio of expectations K E tr((S_D M)^2) / (E tr S_D M)^2 lies inside the bracket, including where the
+    mean-only value is 31-60% short of it (K >= cols)."""
+    spec = dict(SHAPES, **{"few uses correlated": dict(rows=64, cols=48, uses=8, batch=2, rho=0.5, across=0.3),
+                           "K = cols": dict(rows=16, cols=16, uses=16, batch=2, rho=0.5, across=0.3),
+                           "K > cols": dict(rows=16, cols=8, uses=32, batch=4, rho=0.5, across=0.3)})[shape]
     law = _law(**spec)
-    step = muon_spectrum_response(law)
+    lower, upper = muon_spectrum_response(law).shared
     coh = law.coherence
     gram = dense(coh.signals, coh.batch)
 
@@ -228,16 +231,78 @@ def test_the_stein_ratio_is_its_means_equivalent_and_a_lower_bound(shape):
         sd = _exact_divergence(g, x)
         sm = sd @ gram
         return [float(sd.sum()), float(np.trace(sm)), float(np.sum(sm * sm.T))]
-    mean, se = _monte_carlo(law, moments, 20)
+    mean, se = _monte_carlo(law, moments, 200)
     _, basis = separable(law)
     weights = divergence(gradient_spectrum(law), lambda t: ns_iterate(5, t), lambda t: ns_derivative(5, t),
-                         lambda a, b: ns_divided_difference(5, a, b), ns_derivative(5, 0.0), True, law.rows)
+                         lambda a, b: ns_divided_difference(5, a, b), True)
     sd = Block(*basis.weighted(weights), coh.batch)
     shared = coh.batch * float(sd.e.sum()) + coh.batch ** 2 * float(sd.f.sum())       # 1^T S_D 1 in block form
     ratio, measured = shared / (sd @ Block.of(coh.signals, coh.batch)).trace(), mean[0] / mean[1]
     spread = measured * (se[0] / abs(mean[0]) + se[1] / mean[1])
     assert abs(ratio - measured) <= _spectral_rate(law) * abs(measured) + SDS * spread, (ratio, measured, spread)
-    assert step.shared <= law.uses * (mean[2] + SDS * se[2]) / (mean[1] - SDS * se[1]) ** 2
+    k = law.uses
+    assert lower <= k * (mean[2] + SDS * se[2]) / (mean[1] - SDS * se[1]) ** 2, (lower, k * mean[2] / mean[1] ** 2)
+    assert upper >= k * (mean[2] - SDS * se[2]) / (mean[1] + SDS * se[1]) ** 2, (upper, k * mean[2] / mean[1] ** 2)
+    if shape.startswith("K "):              # the mean-only side alone is far short there: the upper side is needed
+        assert lower < 0.8 * k * mean[2] / mean[1] ** 2
+
+
+def _polar(g):
+    u, s, vt = np.linalg.svd(g, full_matrices=False)
+    rank = int((s > 1e-9 * s[0]).sum())
+    return u[:, :rank] @ vt[:rank]
+
+
+@pytest.mark.parametrize("rows", [10, 4], ids=["rank = uses+ < rows", "rank = rows < uses+"])
+def test_the_projected_divergence_matches_finite_differences_where_the_gradient_is_rank_deficient(rows, monkeypatch):
+    """Signals summing to zero within a sequence (attention's key gradient) leave G rank-deficient while the inputs reach
+    its null space: the polar map's slope at 0 is infinite, but the gradient only moves along dDelta X^T with dDelta in
+    range(Gamma), so D enters projected on S = span(X P_Gamma) (`equivalents.divergence`). E X^T D X / its trace (M = I)
+    against central differences of the executed polar factor along those directions, within the spectral rate; the
+    null space read as wholly reached is not."""
+    from tensor_engine import equivalents
+    t, batch = 4, 2
+    law = _law(rows, 12, t * batch, batch=batch, rho=0.4, across=0.2, signals=-1.0 / (t - 1))
+    assert Kronecker(0.25, 0.25).first_step(law, BETAS).shared is not None          # derives (no refusal)
+    _, basis = separable(law)
+    coh = law.coherence
+    gamma = dense(coh.signals, batch)
+    w, v = np.linalg.eigh(gamma)
+    span = v[:, w > 1e-9]
+
+    def engine():
+        g = divergence(gradient_spectrum(law), np.ones_like, np.zeros_like, lambda a, b: 1.0 / (a + b), False)
+        sd = Block(*basis.weighted(g), batch)
+        full = np.kron(np.eye(batch), sd.e) + np.kron(np.ones((batch, batch)), sd.f)
+        return full / np.trace(full)
+
+    def projected(g, x):
+        q, _ = np.linalg.qr(x @ span)
+        ds = np.zeros((q.shape[1],) * 2)
+        for a in range(q.shape[1]):
+            for i in range(g.shape[0]):
+                step = np.zeros_like(g)
+                step[i] = 1e-6 * q[:, a]
+                ds[:, a] += (_polar(g + step) - _polar(g - step))[i] @ q / 2e-6
+        y = q.T @ x
+        return (y.T @ ds @ y).ravel()
+    mean, _ = _monte_carlo(law, projected, 150)
+    measured = mean.reshape(t * batch, -1) / np.trace(mean.reshape(t * batch, -1))
+    error = lambda m: np.linalg.norm(m - measured) / np.linalg.norm(measured)
+    assert error(engine()) <= _spectral_rate(law), error(engine())
+    monkeypatch.setattr(equivalents, "_null_reach", lambda law, positive: np.ones_like(positive, dtype=float))
+    assert error(engine()) > _spectral_rate(law)
+
+
+@pytest.mark.parametrize("shape", [(2, 2, 8), (4, 4, 16), (16, 16, 64), (64, 64, 512), (128, 128, 1024), (100, 100, 1000)],
+                         ids=str)
+def test_square_spectra_solve(shape):
+    """Square i.i.d. gradients with K >= 4 n: the solve converges to `equivalents.SOLVE_ACCURACY` on both unknowns at
+    the hard edge (its residual at rounding, its Jacobian's condition ~1e6), and the equivalent keeps its exact mass
+    and first moment."""
+    m, n, k = shape
+    spectrum = singular_law(Separable(Profile.of(np.ones(m)), Profile.of(np.ones(n)), Profile.of(np.ones(k))))
+    assert spectrum.error <= QUADRATURE_TOLERANCE and spectrum.weights.sum() == pytest.approx(min(m, n))
 
 
 def test_negative_controls_fire():

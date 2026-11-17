@@ -111,6 +111,11 @@ class Separable:
         return self.rows.total * self.cols.total * (1.0 if self.uses is None else self.uses.total)
 
     @property
+    def size(self) -> float:
+        """min(rows, cols, K): the equivalent's dimension."""
+        return min([self.rows.size, self.cols.size] + ([] if self.uses is None else [self.uses.size]))
+
+    @property
     def rank(self) -> float:
         """G's rank (almost surely): its fewest positive classes."""
         sizes = [self.rows.positive, self.cols.positive] + ([] if self.uses is None else [self.uses.positive])
@@ -205,7 +210,10 @@ class SingularLaw:
 
 # relative tolerance of the quadrature against its exact mass and first moment; a larger deviation is refused
 QUADRATURE_TOLERANCE = 1e-3
-_LEVELS = np.geomspace(1.0, 1e-13, 14)          # the relative imaginary parts the solve continues through to the axis
+_LEVELS = np.geomspace(1.0, 1e-13, 14)
+# the solve's certified relative accuracy (its last Newton step: residuals reach rounding, and the Jacobian's condition, up
+# to ~1e6 at a square hard edge, leaves steps near 1e-9); far below `QUADRATURE_TOLERANCE`
+SOLVE_ACCURACY = 1e-7          # the relative imaginary parts the solve continues through to the axis
 
 
 def singular_law(law: Separable) -> SingularLaw:
@@ -248,8 +256,7 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
     first = float(w @ x) * scale
     out = SingularLaw(x / first, w * scale, dx * scale, error, law)
     excess = 1.0 - float(out.weights @ out.values ** 2)
-    sizes = [law.rows.size, law.cols.size] + ([] if law.uses is None else [law.uses.size])
-    if excess > 1.0 / min(sizes):
+    if excess > 1.0 / law.size:
         raise DerivationError(f"singular-value equivalent: {excess:.3g} of E ||G||_F^2 lies above the normalised "
                               "singular value 1, beyond its stated finite-size error")
     return out
@@ -318,7 +325,9 @@ def _solve_chunk(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray,
             if np.all(np.abs(step1) <= tolerance * np.abs(delta)) and np.all(np.abs(step2) <= tolerance * np.abs(delta2)):
                 break
         else:
-            if level == _LEVELS[-1] and not np.all(np.abs(step1) <= 1e-9 * np.abs(delta)):
+            # Newton's last step is the forward error to first order: certified at `SOLVE_ACCURACY` on both unknowns
+            if level == _LEVELS[-1] and not (np.all(np.abs(step1) <= SOLVE_ACCURACY * np.abs(delta))
+                                             and np.all(np.abs(step2) <= SOLVE_ACCURACY * np.abs(delta2))):
                 raise DerivationError("singular-value equivalent: the fixed point did not converge")
     if np.any(delta.imag < -1e-12 * np.abs(delta)):
         raise DerivationError("singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)")
@@ -520,31 +529,64 @@ def use_densities(spectrum: SingularLaw) -> np.ndarray:
     return (1.0 / (kappa2[:, None] * law.uses.values[None, :] + 1.0 / delta[:, None])).imag / math.pi
 
 
-def divergence(spectrum: SingularLaw, f, df, divided, slope: float, normalised: bool, rows: float) -> np.ndarray:
-    """Per use class, the deterministic equivalent of the mean of S~ = Y^T D Y (Y = C^1/2 Z2 in the uses' singular basis,
-    normalised profiles; diagonal there) for a spectral map's partial divergence D (`step_constants.stein_shared`): D = c(G^T G) on G's row space, c(t) = f'(t) +
-    Sum_{l != k} dd(t, t_l) + (m - rank) f(t) / t (- t^2 f'(t) for a normalised map) over the singular law, and c0 =
-    Sum f(t) / t + (m - rank) ``slope`` (f'(0)) on its null space, weighed by `use_densities`; an infinite slope (a map
-    discontinuous at 0, as the polar factor's) on a null space the inputs reach is refused."""
-    law = spectrum.law
+def _divergence(spectrum: SingularLaw, f, df, divided, normalised: bool) -> tuple[np.ndarray, float]:
+    """A spectral map's partial divergence D (`divergence`): c(t) per node on G's row space and c0 on S's part of the null
+    space."""
     t = spectrum.values
-    if t.size == 0:
-        return np.zeros_like(law.uses.values)
+    law = spectrum.law
     fs, dfs = f(t), df(t)
-    rank = law.rank
     dd = divided(t[:, None], t[None, :])
-    c = dfs + dd @ spectrum.weights - np.diag(dd) + (rows - rank) * fs / t
+    c = dfs + dd @ spectrum.weights - np.diag(dd) + (law.rows.positive - law.rank) * fs / t
     if normalised:
         c -= t ** 2 * dfs
+    return c, float(spectrum.weights @ (fs / t))
+
+
+def _null_reach(law: Separable, sigma_positive) -> np.ndarray | float:
+    """The fraction of a vector's energy on G's right null space that lies in S = span(Y_k : sigma_k > 0) (`divergence`):
+    1 for a use class of sigma_k > 0, (dim S - rank) / (n+ - rank) for one independent of G and S."""
+    cols, rank = law.cols.positive, law.rank
+    if rank >= cols:
+        return np.zeros_like(sigma_positive, dtype=float)
+    return np.where(sigma_positive, 1.0, (min(cols, law.uses.positive) - rank) / (cols - rank))
+
+
+def divergence(spectrum: SingularLaw, f, df, divided, normalised: bool) -> np.ndarray:
+    """Per use class, the deterministic equivalent of the mean of S~ = Y^T D Y (Y = C^1/2 Z2 in the uses' singular basis,
+    normalised profiles; diagonal there) for a spectral map's partial divergence D (`step_constants.stein_shared`),
+    projected on the directions the gradient can move in: Stein's lemma differentiates along dG = dDelta X^T, whose rows
+    lie in the m+ active rows and whose right factor lies in S = span(Y_k : sigma_k > 0) (dimension min(n+, uses+)), and
+    the step has no component on G's right null space, so D enters as P_S D P_S. On G's row space D = c(G^T G), c(t) =
+    f'(t) + Sum_{l != k} dd(t, t_l) + (m+ - rank) f(t) / t (- t^2 f'(t) for a normalised map) over the singular law; on
+    S's part of the null space (non-empty only when rank = m+, so no new singular value is created and f'(0) never enters)
+    c0 = Sum f(t) / t. Weighed by `use_densities`; a use class of sigma_k = 0 is independent of G and S, so its null energy
+    meets S's part of the null space in the fraction (dim S - rank) / (n+ - rank) (`_null_reach`: exact in expectation
+    for a flat column profile, read so otherwise)."""
+    law = spectrum.law
+    if spectrum.values.size == 0:
+        return np.zeros_like(law.uses.values)
+    c, c0 = _divergence(spectrum, f, df, divided, normalised)
     phi = use_densities(spectrum)
-    mean = spectrum.measure @ (phi * c[:, None])
-    if rank >= min(law.cols.positive, law.uses.size):      # G's row space is Y's span: no input reaches its null space
-        return mean
     atom = np.clip(1.0 - spectrum.measure @ phi, 0.0, None)
-    if not math.isfinite(slope):
-        raise DerivationError("Stein divergence: the map's slope at a zero singular value is not finite, and the "
-                              "inputs reach the gradient's null space")
-    return mean + atom * (float(spectrum.weights @ (fs / t)) + (rows - rank) * slope)
+    return spectrum.measure @ (phi * c[:, None]) + atom * _null_reach(law, law.uses.values > 0) * c0
+
+
+def divergence_traces(spectrum: SingularLaw, f, df, divided, normalised: bool) -> tuple[float, float]:
+    """(tr(D C), tr(D^2 C^2)) for the projected divergence of `divergence` (C the normalised column profile), on the
+    equivalent: tr(C^q E_lambda) over G^T G's spectral measure from the transposed solve, Sum c_j^q / (kappa' c_j - z)
+    (as `_density`), and the null space's share of tr C^q by `_null_reach` (a vector of the column profile's law)."""
+    law = spectrum.law
+    c, c0 = _divergence(spectrum, f, df, divided, normalised)
+    cols = law.cols
+    kappa = _solve(Separable(cols, law.rows, law.uses), spectrum.nodes)[0]
+    z = spectrum.nodes * (1 + 1j * _LEVELS[-1])
+    out = []
+    for q, weight in ((1, c), (2, c ** 2)):
+        density = (cols.counts * cols.values ** q / (kappa[:, None] * cols.values - z[:, None])).sum(axis=1).imag / math.pi
+        on_rows = float(spectrum.measure @ density)
+        null = max(float(cols.counts @ cols.values ** q) - on_rows, 0.0) * float(_null_reach(law, False))
+        out.append(float(spectrum.measure @ (density * weight)) + null * (c0 if q == 1 else c0 ** 2))
+    return out[0], out[1]
 
 
 # ----- steps on a spectral step's rows and entries ---------------------------------------------------------------------
