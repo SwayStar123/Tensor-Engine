@@ -305,9 +305,9 @@ def test_gaussian_mean_moments():
 
 def test_attention_output_scale_and_correlation():
     causal = Visibility("causal")
-    out = attend_out(1, 1, 1.0, PositionCov.exchangeable(1, 2.0, 0.0), causal)
+    out = attend_out(1, 1, 1.0, PositionCov.exchangeable(1, 2.0, 0.3), causal)
     rms, rho = out.rms, out.rho
-    assert rms == 2.0 and rho == 1.0                       # a single key: the value itself
+    assert rms == 2.0 and rho == pytest.approx(0.3)        # a single key: the value itself (between sequences too)
     out = attend_out(64, 64, 1.0, PositionCov.exchangeable(64, 1.0, 1.0), causal)
     rms, rho = out.rms, out.rho
     assert abs(rms - 1.0) < 1e-9 and abs(rho - 1.0) < 1e-9  # identical values: averaging changes nothing

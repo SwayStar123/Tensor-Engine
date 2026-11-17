@@ -273,6 +273,8 @@ class Pool(Primitive):
                                   "softmax's i.i.d. logit law does not read")
         r, two = ctx.size(op.attrs["block"]), op.attrs["overlap"]
         outputs = x.positions // r
+        if not outputs:
+            raise DerivationError(f"{op.output.name}: {x.positions} positions hold no complete block of {r}")
         bias = 0.0 if op.param is None else weight_std(op, ctx)
         sigma = math.hypot(math.sqrt(z.power[0]), bias)
         # per output and half: its slots' positions (-1: none, before the first block)
@@ -284,22 +286,27 @@ class Pool(Primitive):
             raise DerivationError(f"{op.output.name}: overlapped pooling with a positional bias: the first block's "
                                   f"{r} weights and the others' {2 * r} share the bias, a joint moment not derived")
         k = x.matrix()
-        own, shared = np.zeros((outputs, outputs)), np.zeros((outputs, outputs))
+        # distinct outputs read distinct positions of a half (and one output's cross entry is between sequences): the
+        # values' cross entries
+        c = x.cross[np.ix_(x.groups, x.groups)]
+        shared = np.zeros((outputs, outputs))
         aligned = np.zeros((outputs, outputs))
         for half in slots:
             seen = half >= 0
             index = np.where(seen, half, 0)
             onto = np.zeros((outputs, x.positions))
             np.add.at(onto, (np.repeat(np.arange(outputs), r)[seen.reshape(-1)], half[seen]), 1.0)
-            shared += onto @ k @ onto.T                     # Sum over the halves' slot pairs of K_ab
+            shared += onto @ c @ onto.T                     # Sum over the halves' slot pairs of K_ab
             for j in range(r):
                 column = np.where(seen[:, j], index[:, j], 0)
-                aligned += np.outer(seen[:, j], seen[:, j]) * k[np.ix_(column, column)]
-        diagonal = np.array([sum(k[a, a] for a in slots[:, i][slots[:, i] >= 0]) for i in range(outputs)])
+                aligned += np.outer(seen[:, j], seen[:, j]) * c[np.ix_(column, column)]
+        read = [slots[:, i][slots[:, i] >= 0] for i in range(outputs)]
+        diagonal = np.array([np.diag(k)[a].sum() for a in read])
+        own_cross = np.array([np.diag(c)[a].sum() for a in read])        # `shared`'s a = b terms
         n = count.astype(float)
         s = np.array([sum_p2(int(m), sigma).value / m for m in count])
         q = np.where(n > 1, (1 - n * s) / np.maximum(n * (n - 1), 1), 0.0)
-        power = s * diagonal + q * (np.diag(shared) - diagonal)
+        power = s * diagonal + q * (np.diag(shared) - own_cross)
         if bias:
             ov = overlap(int(count[0]), sigma, bias ** 2 / sigma ** 2).value
             m = count[0]

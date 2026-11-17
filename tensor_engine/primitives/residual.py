@@ -7,6 +7,8 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
+import numpy as np
+
 from .. import provenance, rulelang, rules
 from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
                            Stated)
@@ -21,9 +23,8 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, passes, rescaled, stream_depth_sums,
+                   derived_factor, equal, identical_share, init_value, passes, rescaled, stream_depth_sums,
                    undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
-from ..position_cov import unit_positions
 
 
 def _floored_end(branch):
@@ -66,6 +67,11 @@ GROWN_RESPONSE = Let("per_block", Sum(BRANCH_FACTOR, Change(1)), Do(
 
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
+
+
+def _base_step(op, ctx) -> float:
+    """A normalised residual's step at the base: an override, else 1 / the stream's residual ops at the base shape."""
+    return ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op))
 
 
 class _DerivedScales(dict):
@@ -399,14 +405,19 @@ class Residual(Primitive):
         return torch_ops.residual(xs[0], xs[1], ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        out = xs[0].plus(xs[1], ctx.factor(op) ** 2)
-        return out.map(unit_positions) if _normalized(op) else out
+        if not _normalized(op):
+            return xs[0].plus(xs[1], ctx.factor(op) ** 2)
+        # nGPT: h = (1 - a) x + a branch, a = factor * step at its constant init, renormalised position by position
+        from ..torch_ops import NORMALIZED_EPS
+        a = ctx.factor(op) * _base_step(op, ctx) * init_value(op, ctx)
+        return xs[0].scaled(1 - a).plus(xs[1], a * a).map(
+            lambda p, q, k: k / np.sqrt((p + NORMALIZED_EPS) * (q + NORMALIZED_EPS)))
 
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
         base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
         ~1, as for nGPT's alpha ~ 1/n_layers."""
-        return constant_start(op, shape, ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op)) * scale, ctx)
+        return constant_start(op, shape, _base_step(op, ctx) * scale, ctx)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

@@ -181,13 +181,6 @@ def hadamard(a: PositionCov, b: PositionCov, factor: float = 1.0) -> PositionCov
     return PositionCov(groups, factor * a.cross[np.ix_(i, i)] * b.cross[np.ix_(j, j)], factor * a.power * b.power)
 
 
-def unit_positions(a, b, k):
-    """`PositionCov.map`'s pair for each position scaled to unit power (a zero position stays zero)."""
-    d = np.sqrt(a * b)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(d > 0, k / d, 0.0)
-
-
 def gaussian_map(label: str, cov: PositionCov, reading) -> PositionCov:
     """f applied entrywise to Gaussian entries of covariance ``cov``: E f(x_t) f(x_u) (`constants.gaussian_pairs`, whose
     ``reading`` gives f), E f(x_t)^2 at each position's power."""

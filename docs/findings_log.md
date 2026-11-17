@@ -14,7 +14,9 @@ against 0.4164 ± 0.0008 executed over 16 inits (0.387 with one ρ) and unit sca
 bound. The first step's forward uses read the same covariance (a second unnormalised attention's unequal key powers are
 now refused); `attend_overlap` reads the covariance ratio. Cost at T = 4096 (the modern transformer, causal, dense
 groups): 2 layers 140 s, 4.3 GB peak; 8 layers 300 s, 5.9 GB; ≈25 s a layer, mostly the row law's certified moments
-for each distinct row score RMS; memory is the live 4096² covariances (128 MiB each).
+for each distinct row score RMS; memory is the live 4096² covariances (128 MiB each). An adversarial pass also found
+nGPT's normalised residual predicted without its step (ρ 0.17 vs 0.035; now 0.0359 vs 0.0353) and one-position
+outputs read within the sequence; both fixed. Open: todo "Position covariance: what still refuses or reads a mean".
 
 ## 2026-11-17 — attend_out reads the covariance ratio; a scalar position correlation is the next error
 
