@@ -680,7 +680,7 @@ class Route(Primitive):
             if f.ms == 0.0:                 # normalised weights over one member: identically 1
                 return replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, uses=None, loss_kernel=None, member=None)
             x = replace(values, rms=values.rms * math.sqrt(f.ms), abs_mean=values.rms * f.abs,
-                        uses=hadamard(v_uses, mapped[name]))
+                        uses=hadamard(v_uses, mapped[t.name]))
             return replace(product_stat(sc, t, g, x, count=d), abs_mean=math.sqrt(d) * g.rms * values.rms * f.abs,
                            kurt=f.kurt, member=Routed(over, None, chain, law.exposure) if f.selected else
                            Routed(None, None, chain))
