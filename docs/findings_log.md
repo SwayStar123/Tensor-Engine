@@ -143,6 +143,25 @@ Merged with the TP-gaps stack: the per-coordinate prune records its cut as a flo
 `Series.reaches` (2026-11-10 below): the SGD LoRA stack's trained tokens / stream gradients are decided again (their
 r^-3/2 coordinate lies above the r^-2 floor). A clamp branch or pool winner decided only at or below a floor is refused.
 
+## 2026-11-15 — A depth stack's gradients: every entry was read at the typical entry's
+
+`solve._repeated_reads` gave every entry the typical one's gradient, but the read at block l weighs an entry 1/l, so
+the early entries' grow as (L/s)^(K/2). Now every gradient is read at the earliest entries' (`EARLY_READS`): AttnRes's
+embedding and block 1's parameters L^0 at init, measured flat; training an upper bound. Stated, not derived: entries
+below the first (`SMALLER_ENTRIES`), random queries (`RANDOM_QUERY`). Pre-existing: at the training reading the
+typical entry measures -0.43 at step 3 against the engine's -1.
+
+## 2026-11-15 — A parameter's gradient is its uses' mean times their positions over the loss's
+
+Each loss input is its own mean over its positions, so a use's gradient is the mean over its own positions times
+their count over the loss's: before an r-fold pool, compression^0 (executed), not compression^-1; joined along the
+positions with T more, 1 / (r + 1) (executed exactly). `counts.position_counts` derives the counts (a pairwise tensor's
+is its queries'); `solve.mean_shares` applies them and states `USE_POSITIONS` for a pairwise use, losses at different
+counts, or a count not derived. Gradients through a pool's logits are centred per block: at init their mean over the
+T / r blocks is noise, P_eff^-1/2 above the coherent reading (biases +0.5 to +0.7, logit weights +0.3).
+Open: the logit weights' +1/2 is approached from below at the case's sizes (undeclared); pooled-KV attention's W_z
+reads -1, measures -0.21 (as on master).
+
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
 The map reads each claim theorem's statement in Lean (`lean_decl_deps.lean`: `hypothesis` / `conclusion` lines) and
@@ -1652,7 +1671,7 @@ baseline too). Seven directions stay silent unexplained (strict expected misses,
   times (L/s)^1/2: G L^1/2 for the first entry, G for s ~ L. Not a one-line change: the stack's backward has no
   per-position profile. The training (coherent) reading is not derived. The executor records the stack as its first
   entry, so the stack's deviation stays after the fix. Strict xfail:
-  `test_the_first_entrys_gradient_is_set_by_the_early_reads`.
+  `test_the_first_entrys_gradient_is_set_by_the_early_reads`. Fixed: 2026-11-15 'A depth stack's gradients'.
 - feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
   within the allowance plus the margin, so those cases are underpowered at n^1/2 (about 400 and 55 seeds needed).
 - score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no

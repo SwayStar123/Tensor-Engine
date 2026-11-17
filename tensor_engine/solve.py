@@ -70,7 +70,7 @@ import numpy as np
 
 from . import absorption, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.base import unknown_value
+from .primitives.base import pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -83,7 +83,7 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
                           LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE, RETRACTED_UPDATE_OPERATOR,
                           SGD_PEAK, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank, GradientScale,
+                          USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank, GradientScale,
                           NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
                           attained_divisors, beside, entry_name, held, joint_rule, name_fields, nested_share,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
@@ -95,7 +95,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         swept, sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .grades import rescaled
-from .counts import CountAnalysis, count_scale, scale_grows
+from .counts import POSITION_FREE, CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -103,7 +103,6 @@ from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, in
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .lipschitz import layout_of
 from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
@@ -3401,31 +3400,13 @@ def _grows_per_example(scale) -> bool:
     return any(power > 0 for m in monos for axis, power in m.powers if axis != "batch")
 
 
-def _layout_lead(t: Tensor) -> tuple | None:
-    """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
-    producer's input's): remove one leading example axis and each feature dim
-    (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
-    None where it does not place every feature dim. Batch leaves inside position arithmetic remain counts."""
-    layout = layout_of(t)
-    if layout is None:
-        return None
-    lead = list(layout)
-    if lead and lead[0] == "batch":
-        del lead[0]
-    for dim in t.dims:
-        if dim not in lead:
-            return None
-        lead.remove(dim)
-    return ("mul", *lead)
-
-
 def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
     """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
     the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
     scales = {}
     analysis = CountAnalysis(graph)
     for t in graph.tensors.values():
-        entries = _layout_lead(t)
+        entries = layout_lead(t)
         scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
     return scales
 
@@ -3445,6 +3426,43 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
         if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
             result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
     return result
+
+
+def mean_shares(graph: Graph) -> dict[str, Mono | None]:
+    """Each parameter use's (by output) positions per example over its loss's (`counts.position_counts`). Each loss
+    input is its own mean over its positions (its O(1) seed, `_backward`), so the step's gradient is the mean over the
+    use's positions (`rules.param_activation`) times this, e.g. r before an r-fold pool. None (`USE_POSITIONS`) where
+    not derived: a count not derived; losses it reaches at different counts (the share then differs by path); a
+    pairwise use (N_q N_k entries, not its queries' count); a position-free use where a position-free tensor is
+    broadcast over positions (its per-use gradient is then per broadcast position). Once per derivation
+    (`rule_memo.once`)."""
+    return rule_memo.once(("mean shares", graph), graph, lambda: _mean_shares(graph))
+
+
+def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
+    counts = position_counts(graph)
+    broadcasts = any(POSITION_FREE in ins and set(ins) - {POSITION_FREE}
+                     for op in graph.ops if (ins := [counts[x.name] for x in op.inputs]))
+    upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
+    shares = {}
+    for op in graph.ops:
+        if op.param is None:
+            continue
+        losses = {absolute(counts[t.name]) for t in graph.loss_inputs if op.output in upstream[t]}
+        use = counts[op.output.name]
+        known = (len(losses) == 1 and None not in losses and use is not None
+                 and not pairwise_contractions(op.output) and not (broadcasts and use == POSITION_FREE))
+        loss, use = (losses.pop(), absolute(use)) if known else (None, None)
+        shares[op.output.name] = use.scale - loss.scale if known and use.source == loss.source else None
+    return shares
+
+
+def _use_positions_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`USE_POSITIONS` on each parameter with a use reached by a gradient whose `mean_shares` is not derived."""
+    shares = mean_shares(graph)
+    return {op.param.name: (USE_POSITIONS,) for op in graph.ops
+            if op.param is not None and op.param.trainable and d.grad.get(op.output.name) is not None
+            and shares[op.output.name] is None}
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
@@ -3533,8 +3551,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         derivation.param_stated = {name: regimes.get(name, ()) + solved.get(name, ())
                                    for name in dict.fromkeys([*graph.params, *regimes, *solved])
                                    if name in regimes or name in solved}
-        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items()):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', use sums'
+        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items(),
+                            *_use_positions_stated(graph, derivation).items()):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', uses'
         _held_outcome(graph, derivation)
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)
@@ -6436,6 +6455,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
     a shared parameter sums its uses), for ``names`` (default: all)."""
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
+    shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
     for op in graph.ops:
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
             continue
@@ -6443,7 +6463,9 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            uses.setdefault(op.param.name, {})[op.output.name] = g + activation + tied.get(op.param.name, ONE)
+            share = shares[op.output.name]
+            uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
+                                                                  + (ONE if share is None else share))
     return uses
 
 
@@ -7717,7 +7739,9 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     * every stream op's output stands for the stream at a typical layer, so it carries the stream's single gradient
       (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
-      update passing the stream's gradient on to the tensor it writes)."""
+      update passing the stream's gradient on to the tensor it writes). A stream whose start keeps every block's
+      writes (a depth stack) has no single gradient: its earliest entries' (`Primitive.earliest_gradient`) is read
+      in one more sweep, so every tensor carries the largest over the entries it writes (the first block's)."""
     from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
@@ -7725,8 +7749,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     growth = None
     ignored = loss_ignored(graph)
     for _ in range(MAX_STREAM_ITERATIONS):
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
-                                         symmetry, drop)
+        grad, centered, reads = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
+                                                symmetry, drop)
         updated: dict = {}
         for op, stream in stream_of.items():
             values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
@@ -7735,7 +7759,11 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                 if kept:
                     updated[key] = mono_max(kept)
         if updated == streams:
-            return grad, centered
+            earliest = _earliest(streams, reads)
+            if earliest == streams:
+                return grad, centered
+            return _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, earliest, ignored, seeds, symmetry,
+                                  drop)[:2]
         # the same growth in two successive sweeps: a block whose backward gain exceeds 1 (observed, not proved)
         step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
         if step is not None and step == growth:
@@ -7753,8 +7781,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                     drop: frozenset = frozenset()):
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
-    index) pass none (`_attained_by_order`)."""
+    index) pass none (`_attained_by_order`). Also returns, by history stream start, what each of its reads sends it per
+    copy with its sum's gains (`_earliest`)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
+    reads: dict[Op, list] = {}                   # history stream start -> (gradient per copy, gains) of its reads
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
@@ -7796,8 +7826,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if gx is None or (id(op), i) in drop:      # no gradient reaches this input (e.g. a stopped one)
                 continue
-            gains = repeated.get((id(op), i))
+            gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
+            if start is not None:
+                reads.setdefault(start, []).append((gx, gains))
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
@@ -7807,33 +7839,56 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             for a in axes(t):
                 found = parts.get((t, a), [])
                 centered[(t, a)] = mono_max(found) if found else None
-    return grad, centered
+    return grad, centered, reads
 
 
-def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]:
+def keeps_history(start: Op) -> bool:
+    """Whether the stream ``start`` starts keeps every block's writes as entries (`Primitive.earliest_gradient`)."""
+    return primitives.of(start).earliest_gradient(start, ONE, []) is not None
+
+
+def _earliest(streams: dict, reads: dict) -> dict:
+    """``streams`` with each history stream's gradient at its earliest entries' (`Primitive.earliest_gradient`, from its
+    reads per copy ``reads``), its centered parts at least that gradient (an upper bound: raising a part by the total's
+    raise can under-state a part the reads dominate where another term sets the typical total)."""
+    out = dict(streams)
+    for start, found in reads.items():
+        typical = streams.get(start.output.name)
+        if typical is None:
+            continue
+        earliest = primitives.of(start).earliest_gradient(start, typical, found)
+        for key, value in streams.items():
+            if isinstance(key, tuple) and key[0] == start.output.name:
+                out[key] = mono_max([value, earliest])
+        out[start.output.name] = earliest
+    return out
+
+
+def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple[list, Op | None]]:
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
-    once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
-    multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
-    (``gradient_scale`` "init": each block's own random weights), else read coherently: the grown parts carry the
-    stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`). Any other stream tensor is
-    left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
+    (`keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start (else
+    None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
+    sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
+    signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
+    the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`).
+    Any other stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per
+    layer."""
     from .roles import blocks
     how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
-    out: dict[tuple[int, int], list] = {}
+    out: dict[tuple[int, int], tuple[list, Op | None]] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
         gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
-        history = primitives.of(start).keeps_history(start)
+        history = keeps_history(start)
         inside = {op.output for op in block.ops}
         for op in block.ops:
             for i, t in enumerate(op.inputs):
                 if t.producer is not None and _in_stream(t.producer):
                     if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
                         continue
-                elif t in inside:
-                    continue
-                out[(id(op), i)] = gains
+                    out[(id(op), i)] = (gains, start)
+                elif t not in inside:
+                    out[(id(op), i)] = (gains, None)
     return out

@@ -1256,8 +1256,9 @@ USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
     "scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' "
     "sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of "
     "2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. "
-    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The Z-dot parts of "
-    "summed random backward products: `summed backward noncancellation`.")
+    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The mean loss's share "
+    "of the uses' positions (`solve.mean_shares`) scales that coherent part, so it rests on this too. The Z-dot parts "
+    "of summed random backward products: `summed backward noncancellation`.")
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
     "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
@@ -1266,6 +1267,13 @@ USE_SUM_NONCANCELLATION = Stated(
     "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
     check="use_sum_noncancellation",
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
+
+USE_POSITIONS = Stated(
+    "use positions",
+    "A parameter's uses sit at as many positions per example as each loss input averages over (each its own mean): "
+    "its share of the loss's positions is not derived (`solve.mean_shares`: a count not derived, losses at different "
+    "counts, a pairwise use, a broadcast position-free tensor), so its gradient is read as the mean over its uses "
+    "(`rules.param_activation`), off by their ratio where they differ.")
 
 
 BALANCED_EXPOSURE = Stated(

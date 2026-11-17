@@ -1531,14 +1531,14 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
 
 
 def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient, a
-    deviation offset by its derived +1 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, a
+    deviation offset by its derived +1/2 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
                     case.deviations(), "compression")
-    fired = _fired(checks, case.allowance, "param   W_z ")
-    assert fired and "(lower deviation, offset +1.00)" in fired[0], validate.fired(checks, case.allowance)
+    fired = _fired(checks, case.allowance, "param   pooled_bias ")
+    assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
@@ -1971,10 +1971,6 @@ def _assert_mutation_seen(kind, rule, sign, runs):
 # Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
 # fails here until its entry is removed.
 UNSEEN_MUTATIONS = {
-    ("depth_stack", "backward", 1): "the declared deviation on the embedding's gradient, depth_stack's backward L^1/2 "
-                                    "too small (findings_log 2026-11-06), absorbs the shift",
-    ("depth_stack", "backward", -1): "the declared deviation on the embedding's gradient, depth_stack's backward L^1/2 "
-                                     "too small (findings_log 2026-11-06), absorbs the shift",
     ("feature_reduce", "backward", -1): "the shifted gradient exponent stays within the allowance and margin: the "
                                         "case needs of the order of 400 seeds (10 now) to tell n^1/2 on it",
     ("score_bias", "delta", -1): "the derivation changes but no checked exponent moves",

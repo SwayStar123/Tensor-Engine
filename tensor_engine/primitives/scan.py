@@ -89,7 +89,7 @@ class Scan(Primitive):
         return op.attrs["fn"]
 
     def position_map(self, op):
-        return PositionMap() if op.attrs["over"] is None else POSITION_WISE
+        return PositionMap(keeps=True) if op.attrs["over"] is None else POSITION_WISE
 
     def local_along(self, op, dim, index):
         return op.attrs["over"] is not None and dim != op.attrs["over"]

@@ -67,6 +67,12 @@
   `over` from them.
 - **Crossed-fan "stable" (O8, 2026-11-15).** A held crossed init's verdict now reads the attributed failed
   requirements its rows enter (`Derivation.violations`, `rests_on`): `NotDerived` there. No known zoo graph reaches it.
+- **Depth stack gradients (O7, 2026-11-15).** Every gradient is read at the stack's earliest entries'
+  (`earliest_gradient`, `EARLY_READS`): AttnRes's embedding and block 1's parameters L^0 at init, measured flat;
+  entries below the first and random queries stated.
+- **Position-count lineage (GA2-Q-1, 2026-11-15).** `counts.position_counts` derives each tensor's positions;
+  `solve.mean_shares` scales a use's gradient by its positions over its loss's (`USE_POSITIONS` where not derived).
+  A pre-pool weight's gradient is compression^0, as executed.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
   parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head

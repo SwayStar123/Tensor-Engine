@@ -3434,7 +3434,7 @@
      "blocks.0.layers.0.mixer.f_down.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3445,7 +3445,7 @@
      "blocks.0.layers.0.mixer.wk": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3456,7 +3456,7 @@
      "blocks.0.layers.0.mixer.wq": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3467,7 +3467,7 @@
      "blocks.0.layers.0.mixer.wv": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3478,7 +3478,7 @@
      "blocks.0.layers.0.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3489,7 +3489,7 @@
      "blocks.0.layers.0.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.0.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3500,7 +3500,7 @@
      "blocks.0.layers.0.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.0.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3511,7 +3511,7 @@
      "blocks.0.layers.1.mixer.f_down.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3522,7 +3522,7 @@
      "blocks.0.layers.1.mixer.wk": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3533,7 +3533,7 @@
      "blocks.0.layers.1.mixer.wq": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3544,7 +3544,7 @@
      "blocks.0.layers.1.mixer.wv": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3555,7 +3555,7 @@
      "blocks.0.layers.1.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3566,7 +3566,7 @@
      "blocks.0.layers.1.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.1.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3577,7 +3577,7 @@
      "blocks.0.layers.1.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.1.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3588,7 +3588,7 @@
      "blocks.0.layers.2.mixer.f_down.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3599,7 +3599,7 @@
      "blocks.0.layers.2.mixer.wk": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3610,7 +3610,7 @@
      "blocks.0.layers.2.mixer.wq": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3621,7 +3621,7 @@
      "blocks.0.layers.2.mixer.wv": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3632,7 +3632,7 @@
      "blocks.0.layers.2.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3643,7 +3643,7 @@
      "blocks.0.layers.2.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.2.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3654,7 +3654,7 @@
      "blocks.0.layers.2.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.2.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3665,7 +3665,7 @@
      "blocks.0.layers.3.mixer.wkv_a.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.3.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3676,7 +3676,7 @@
      "blocks.0.layers.3.mixer.wq_b": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.3.mixer.q_norm.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3687,7 +3687,7 @@
      "blocks.0.layers.3.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3698,7 +3698,7 @@
      "blocks.0.layers.3.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.3.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3709,7 +3709,7 @@
      "blocks.0.layers.3.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), L^-1 experts^(-1/2) n^-1)",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "blocks.0.layers.3.moe.w_down.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4225,7 +4225,7 @@
      "blocks.0.layers.0.mixer.f_down.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4236,7 +4236,7 @@
      "blocks.0.layers.0.mixer.wk": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4247,7 +4247,7 @@
      "blocks.0.layers.0.mixer.wq": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4258,7 +4258,7 @@
      "blocks.0.layers.0.mixer.wv": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.0.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4269,7 +4269,7 @@
      "blocks.0.layers.0.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4280,7 +4280,7 @@
      "blocks.0.layers.0.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.0.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",
@@ -4291,7 +4291,7 @@
      "blocks.0.layers.0.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.0.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",
@@ -4302,7 +4302,7 @@
      "blocks.0.layers.1.mixer.f_down.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4313,7 +4313,7 @@
      "blocks.0.layers.1.mixer.wk": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4324,7 +4324,7 @@
      "blocks.0.layers.1.mixer.wq": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4335,7 +4335,7 @@
      "blocks.0.layers.1.mixer.wv": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.1.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4346,7 +4346,7 @@
      "blocks.0.layers.1.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4357,7 +4357,7 @@
      "blocks.0.layers.1.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.1.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",
@@ -4368,7 +4368,7 @@
      "blocks.0.layers.1.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.1.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",
@@ -4379,7 +4379,7 @@
      "blocks.0.layers.2.mixer.f_down.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4390,7 +4390,7 @@
      "blocks.0.layers.2.mixer.wk": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4401,7 +4401,7 @@
      "blocks.0.layers.2.mixer.wq": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4412,7 +4412,7 @@
      "blocks.0.layers.2.mixer.wv": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.2.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4423,7 +4423,7 @@
      "blocks.0.layers.2.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4434,7 +4434,7 @@
      "blocks.0.layers.2.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.2.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",
@@ -4445,7 +4445,7 @@
      "blocks.0.layers.2.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.2.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",
@@ -4456,7 +4456,7 @@
      "blocks.0.layers.3.mixer.wkv_a.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "blocks.0.layers.3.norm1.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4467,7 +4467,7 @@
      "blocks.0.layers.3.mixer.wq_b": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1 n^-1",
+      "grad": "n^-1",
       "input": "blocks.0.layers.3.mixer.q_norm.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4478,7 +4478,7 @@
      "blocks.0.layers.3.moe.router.weight": {
       "fan_in": "n",
       "fan_out": "experts granularity",
-      "grad": "L^-1 experts^(-1/2) granularity^-1",
+      "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
@@ -4489,7 +4489,7 @@
      "blocks.0.layers.3.moe.w_gate": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.3.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",
@@ -4500,7 +4500,7 @@
      "blocks.0.layers.3.moe.w_in": {
       "fan_in": "n",
       "fan_out": "granularity^-1 n",
-      "grad": "L^-1 experts^(-1/2) n^-1",
+      "grad": "experts^(-1/2) n^-1",
       "input": "blocks.0.layers.3.moe.w_down.weight",
       "input_delta": "1",
       "mu": "granularity^(-1/2) n^(-1/2)",

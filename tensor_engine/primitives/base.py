@@ -117,13 +117,15 @@ class PositionMap:
     position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
     row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
     or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
-    position. ``changes``: the output may have another number of positions than the input."""
+    position. ``changes``: the output may have another number of positions than the input. ``keeps``: it has its
+    inputs' position count (`Primitive.position_count`), also where it reads other positions."""
     rows: int | None = None
     gathers: bool = False
     changes: bool = False
+    keeps: bool = False
 
 
-POSITION_WISE = PositionMap(rows=1)
+POSITION_WISE = PositionMap(rows=1, keeps=True)
 
 
 @dataclass(frozen=True)
@@ -423,6 +425,12 @@ class Primitive:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
+
+    def position_count(self, op: Op, counts: list):
+        """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
+        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), else not derived (None)."""
+        from ..counts import broadcast
+        return broadcast(counts) if self.position_map(op).keeps else None
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -794,12 +802,14 @@ class Primitive:
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
 
-    def keeps_history(self, op: Op) -> bool:
-        """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
-        later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once
-        per layer). An op of the block reading such a stream reads every earlier block's entry, so the gradient it
-        sends to the stream sums over the later blocks (`solve._repeated_reads`)."""
-        return False
+    def earliest_gradient(self, op: Op, g, reads: list) -> object:
+        """For a stream-starting op whose stream keeps what every block writes as a separate entry that every later
+        block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
+        sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
+        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block, the gradient it
+        sends per copy with the gain terms of its sum over the blocks; `solve._backward` reports every gradient at it.
+        None: a stream each block adds into (a residual stream, read once per layer)."""
+        return None
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
