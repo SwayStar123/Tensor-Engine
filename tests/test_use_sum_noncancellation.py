@@ -1,40 +1,36 @@
-"""`validate.use_sum_noncancellation` checks `assumptions.USE_SUM_NONCANCELLATION` on declared data and loss: its
-sign-flip null fires at the level on independent symmetric contributions and not beyond, a shared part confirms and
-cancelling uses (alternating, or odd zero-mean contributions) are not shown aligned (partial, never refuted), on the
-shipped model and on a user's module, in its recorded layout; repeated data is pooled once; undeclared data and a
-surrogate loss are unmeasured, and the remainder is stated beside it."""
-import math
+"""Exact sign-flip calibration, alignment and cancellation in both layouts, data pooling and explicit refusals."""
+import itertools
+from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize, validate
 from tensor_engine.assumptions import (USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE, DataLaw,
                                        Rung)
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Graph
+from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, UserModule, _unit_axes, _unit_cotangents,
                                     coherence_p_value, use_sum_noncancellation)
 
-TRIALS = 1000
-EXAMPLES, UNITS, ENTRIES = 12, 16, 32       # the operating point: batch 4 x 3 seeds, 16 positions
 MLP = {"in": 16, "hidden": 32, "out": 8}
 
 
-def _grams(rng, shared: float = 0.0) -> list[np.ndarray]:
-    """Per example, the Gram matrix of its units: independent Gaussian vectors at unequal scales plus ``shared``
-    times one common unit vector (0: sign-symmetric, the null)."""
-    common = rng.standard_normal(ENTRIES)
-    common /= np.linalg.norm(common)
-    out = []
-    for _ in range(EXAMPLES):
-        v = rng.standard_normal((UNITS, ENTRIES)) / math.sqrt(ENTRIES) * rng.uniform(0.2, 2.0, (UNITS, 1))
-        v += shared * common
-        out.append(v @ v.T)
-    return out
+def _sign_orbit(grams):
+    for flat in itertools.product((-1, 1), repeat=sum(len(g) for g in grams)):
+        at, transformed, energy = 0, [], Fraction(0)
+        for g in grams:
+            signs = flat[at:at + len(g)]
+            at += len(g)
+            transformed.append(g * np.outer(signs, signs))
+            energy += sum(Fraction(float(g[i, j])) * signs[i] * signs[j]
+                          for i in range(len(g)) for j in range(len(g)))
+        yield transformed, energy
 
 
 def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
@@ -49,17 +45,57 @@ def test_the_assumption_is_checked_and_its_remainder_stated_beside_it():
     assert {USE_SUM_NONCANCELLATION, USE_SUM_NONCANCELLATION_BEYOND_SAMPLE} <= set(d.stated)
 
 
-def test_the_sign_flip_null_fires_at_the_level_on_independent_symmetric_units():
-    """The false confirmation rate under the null of the failure is within three binomial sds of the level (or below
-    it: a randomisation test is exact or conservative)."""
-    rng = np.random.default_rng(1)
-    fired = sum(coherence_p_value(_grams(rng), draws=999) <= ERROR_RATE for _ in range(TRIALS))
-    sd = math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / TRIALS)
-    assert ERROR_RATE / 2 <= fired / TRIALS <= ERROR_RATE + 3 * sd
+@pytest.mark.parametrize("vectors", [[], [[[2]]], [[[0], [0]]], [[[1]] * 8], [[[1], [0.5], [2], [-1]]],
+                                    [[[1, 2], [3, -1], [-2, 1]], [[1], [-2], [3]]]])
+def test_sign_flip_tails_and_calibration_against_the_full_orbit(vectors):
+    grams = [np.asarray(v, dtype=float) @ np.asarray(v, dtype=float).T for v in vectors]
+    orbit = list(_sign_orbit(grams))
+    values = [value for _, value in orbit]
+    p_values = [coherence_p_value(transformed) for transformed, _ in orbit]
+    expected = [Fraction(sum(other >= value for other in values), len(values)) for value in values]
+    assert p_values == expected
+    strict = [Fraction(sum(other > value for other in values), len(values)) for value in values]
+    assert p_values != strict, "negative control: strict tails lose the probability of ties"
+    for alpha in {*expected, Fraction(str(ERROR_RATE)), Fraction(1, 2)}:
+        assert Fraction(sum(p <= alpha for p in p_values), len(orbit)) <= alpha
+    wrong = [p / 2 for p in p_values]
+    alpha = min(p_values) / 2
+    assert Fraction(sum(p <= alpha for p in wrong), len(orbit)) > alpha
 
 
-def test_a_shared_part_a_fraction_of_one_units_is_detected():
-    assert coherence_p_value(_grams(np.random.default_rng(2), shared=0.5)) < ERROR_RATE / 100
+def test_aligned_units_have_the_exact_extreme_tail_and_reject():
+    p = coherence_p_value([np.ones((8, 8))])
+    assert p == Fraction(1, 128) < Fraction(str(ERROR_RATE))
+    assert p != Fraction(1, 256), "negative control: both global signs attain the maximum"
+    assert coherence_p_value([np.eye(8)]) == 1
+
+
+@pytest.mark.parametrize("off_diagonal", [1.0, np.nextafter(0.0, 1.0), 2.0 ** -500])
+def test_dyadic_ties_survive_a_large_invariant_diagonal(off_diagonal):
+    g = np.array([[2.0 ** 54, off_diagonal], [off_diagonal, 2.0 ** 54]])
+    assert coherence_p_value([g]) == Fraction(1, 2)
+    assert coherence_p_value([g]) != 1, "negative control: floating summation loses the off-diagonal signal"
+
+
+def test_sign_flip_dp_refuses_at_its_state_cap(monkeypatch):
+    monkeypatch.setattr(validate, "SIGN_NULL_STATES", 1)
+    with pytest.raises(UnsupportedMeasurementError, match="exceeds 1 DP states"):
+        coherence_p_value([np.ones((2, 2))])
+    assert coherence_p_value([np.eye(20)]) == 1
+
+
+def test_sign_flip_dp_refuses_at_its_convolution_cap(monkeypatch):
+    monkeypatch.setattr(validate, "SIGN_NULL_STATES", 2)
+    with pytest.raises(UnsupportedMeasurementError, match="exceeds 2 convolution terms"):
+        coherence_p_value([np.ones((2, 2)), np.ones((2, 2))])
+    assert coherence_p_value([np.ones((2, 2))]) == Fraction(1, 2)
+
+
+@pytest.mark.parametrize("gram", [np.ones(3), np.ones((2, 3)), np.array([[np.nan]]), np.array([[np.inf]])])
+def test_sign_flip_null_requires_finite_square_matrices(gram):
+    with pytest.raises(ValueError, match="finite square Gram matrices"):
+        coherence_p_value([gram])
+    assert coherence_p_value([np.ones((1, 1))]) == 1
 
 
 def _dense_mlp(act: str) -> Graph:
@@ -77,14 +113,15 @@ def _shipped(act: str, declared=True) -> ShippedModel:
                         data=DataLaw(targets=(1.0,) + (0.0,) * (MLP["out"] - 1)))
 
 
-def test_a_shared_target_aligns_through_relu_and_is_not_shown_through_tanh():
-    """The shared output gradient m reaches W_out as m E[h] and W_in as E[(W_out' m * act'(z)) x]: nonzero through
-    ReLU (positive mean, odd-correlated gate), zero through tanh (odd output, even derivative) on symmetric inputs."""
-    relu = use_sum_noncancellation(_shipped("relu"))
-    assert relu.confirmed and set(relu.margins) == {"W_in", "W_out"}
-    tanh = use_sum_noncancellation(_shipped("tanh"))
-    assert not tanh.refuted and not tanh.unmeasured and set(tanh.partial) == {"W_in", "W_out"}
-    assert all(p.startswith("alignment not shown on 12 examples of 3 seeds") for p in tanh.partial.values())
+@pytest.mark.parametrize("act", ["relu", "tanh"])
+def test_a_null_above_the_exact_budget_is_unmeasured(act):
+    model = _shipped(act)
+    found = use_sum_noncancellation(model)
+    assert not found.margins and not found.partial and not found.confirmed
+    assert set(found.unmeasured) == {"W_in", "W_out"}
+    assert all(why.startswith("exact sign-flip null exceeds 65536") for why in found.unmeasured.values())
+    small = use_sum_noncancellation(replace(model, batch=1, seq=2), seeds=1)
+    assert not small.unmeasured and set(small.partial) == {"W_in", "W_out"}
 
 
 def test_undeclared_data_is_unmeasured_and_seeds_are_required():
@@ -108,7 +145,8 @@ class Net(nn.Module):
         return y if self.logits else y.sum(-1)
 
 
-def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bool = False) -> UserModule:
+def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bool = False,
+            seq: int = 8, batch: int = 1) -> UserModule:
     """``positions``: "repeated" (one input at every position: aligned), "alternating" (it times (-1)^t: the loss's
     constant output gradient makes each position's contribution cancel its neighbour's) or "independent". ``fixed``:
     the same examples at every seed (a fixed tracing tensor)."""
@@ -117,12 +155,12 @@ def _module(positions: str, layout: str = "BTF", fixed: bool = False, logits: bo
 
     def example(model):
         generator = torch.Generator().manual_seed(0) if fixed else None
-        x = torch.randn(8, 1 if positions != "independent" else model.seq, 16, generator=generator)
-        x = x.expand(8, model.seq, 16)
+        x = torch.randn(batch, 1 if positions != "independent" else model.seq, 16, generator=generator)
+        x = x.expand(batch, model.seq, 16)
         if positions == "alternating":
             x = x * torch.tensor([(-1.0) ** t for t in range(model.seq)]).view(1, -1, 1)
         return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
-    traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (8, 16)})
+    traced = trace(build, example, None, {"x": layout}, axes={"width": (16, 32), "seq": (seq, 2 * seq)})
     d = derive_for(traced.graph, ADAM)
     return UserModule(build, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
 
@@ -134,16 +172,21 @@ PARAMS = {"up.weight", "down.weight"}
 def test_a_module_confirms_repeated_positions_in_its_layout(layout):
     """Units are positions, the example axis read from the recorded layout (TBF: axis 1), not batch entries."""
     model = _module("repeated", layout)
-    found = use_sum_noncancellation(model)
+    found = use_sum_noncancellation(model, seeds=1)
     assert found.confirmed and set(found.margins) == PARAMS
+    level = Fraction(str(ERROR_RATE)) / len(PARAMS)
+    assert all(margin == (float(level / Fraction(1, 128)),) for margin in found.margins.values())
+    assert not use_sum_noncancellation(_module("alternating", layout), seeds=1).confirmed
     ops = [op for op in model.derivation.graph.ops if op.param is not None]
     use = model.gradients(ops, [], 0).uses[ops[0]][0]
     assert _unit_axes(ops[0], use.grad)[0] == layout.index("B")
 
 
 def test_alternating_positions_are_not_shown_aligned():
-    found = use_sum_noncancellation(_module("alternating"))
+    found = use_sum_noncancellation(_module("alternating"), seeds=1)
     assert not found.refuted and not found.unmeasured and set(found.partial) == PARAMS
+    assert all(margin == (1.0,) for margin in found.margins.values())
+    assert use_sum_noncancellation(_module("repeated"), seeds=1).confirmed
 
 
 def test_a_module_returning_its_outputs_reads_a_surrogate_loss():
@@ -153,24 +196,25 @@ def test_a_module_returning_its_outputs_reads_a_surrogate_loss():
 
 def test_seeds_repeating_the_examples_pool_them_once():
     """A fixed example at every seed: seeds 1 and 2 add no independent examples, so three seeds read as one."""
-    once, thrice = (use_sum_noncancellation(_module("independent", fixed=True), seeds=n) for n in (1, 3))
+    once, thrice = (use_sum_noncancellation(_module("independent", fixed=True, seq=2), seeds=n) for n in (1, 3))
     assert set(thrice.partial) == PARAMS and dict(once.partial) == dict(thrice.partial)
-    assert all(p.startswith("alignment not shown on 8 examples of 1 seeds") for p in thrice.partial.values())
-    fresh = use_sum_noncancellation(_module("independent"), seeds=3)
+    assert all(p.startswith("alignment not shown on 1 examples of 1 seeds") for p in thrice.partial.values())
+    fresh = use_sum_noncancellation(_module("independent", seq=2), seeds=3)
     assert set(fresh.partial) == PARAMS
-    assert all(p.startswith("alignment not shown on 24 examples of 3 seeds") for p in fresh.partial.values())
+    assert all(p.startswith("alignment not shown on 3 examples of 3 seeds") for p in fresh.partial.values())
 
 
 def test_the_units_partition_each_use_and_their_contributions_sum_to_the_gradient():
-    model = _module("independent", "TBF")
+    model = _module("independent", "TBF", batch=2)
     ops = [op for op in model.derivation.graph.ops if op.param is not None]
     found = model.gradients(ops, sorted(PARAMS), 0)
     for op in ops:
         (use,) = found.uses[op]
         axes = _unit_axes(op, use.grad)
         units = [list(_unit_cotangents(use.grad, axes, b)) for b in range(use.grad.shape[axes[0]])]
-        assert [len(u) for u in units] == [model.traced.bases["seq"]] * 8
-        torch.testing.assert_close(sum(c for u in units for c in u), use.grad)
+        assert [len(u) for u in units] == [model.traced.bases["seq"]] * 2
+        torch.testing.assert_close(sum(c for u in units for c in u), use.grad, rtol=0, atol=0)
+        assert not torch.equal(sum(units[0]), use.grad), "negative control: one example omits the other's cotangents"
         total = sum(g for u in units for c in u for g in found.contribution(op.param.name, use, c))
         ((_, leaf),) = found.stored[op.param.name]
         torch.testing.assert_close(total, leaf.grad)
