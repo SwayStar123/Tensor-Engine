@@ -26,6 +26,13 @@ def test_eight_by_eight_matches_the_referee(square8):
     assert (square8.j, square8.noise) == pytest.approx((0.268313, 6.7130), rel=2e-3)
 
 
+def test_the_mean_over_directions_is_exact(square8):
+    """E_u k = -1/(2(d + 2)) = -1/132 at 8x8 (P102 (17)): the isotropic purity mean (m + n + 1) / (d + 2) is exact,
+    so the seeded beta cancels; one Gaussian direction's k (the referee's -0.0082) is a draw, not this mean."""
+    assert square8.purity_mean == pytest.approx(17 / 66, rel=1e-15)
+    assert square8.kappa(square8.purity_mean) == pytest.approx(1 / 132, rel=1e-12)
+
+
 def test_kappa_is_affine_in_purity_and_largest_at_rank_one_on_a_square(square8):
     assert square8.purity_range == (1 / 8, 1.0)
     assert square8.kappa(1.0) > abs(square8.kappa(1 / 8))

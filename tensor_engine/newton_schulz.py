@@ -172,7 +172,7 @@ QUINTIC_MONOTONICITY = Monotonicity(False, Stated(
         "post_filter_muon_scale), so at a fixed shape J's sign does not move along batch and duration. Proved "
         "positive (refereed): vectors, any Sigma and eps (P82 (2.1); derived where a dimension is 1 at every scale, "
         "`QUINTIC_VECTOR_MONOTONICITY`); one-sided Kronecker Sigma = A (x) I or I (x) C, any eps (P91 (54); the engine "
-        "derives no such form from structure); iid isotropic entries (P91 (55); tr J > 0 in Lean, claim "
+        "derives no such form from structure); iid isotropic entries (P91 (55): J = j I on paper, tr J > 0 in Lean, claim "
         "post_filter_muon_susceptibility_trace); near-isotropic, ||Sigma / v - I||_F <= 1/4 for some v, 2 <= h <= 1000, "
         "eps = 0 (P82 Thm 7); eps / sqrt(tr Sigma) >= 301 for any centred law (P92 (9.8); claim "
         "ns_universal_damping_301, its scalar core in Lean). Everything else is premised, per layer. False for independent "

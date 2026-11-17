@@ -2080,6 +2080,7 @@ RITZ_TOL = 1e-3             # `_ritz`: a least Ritz pair converges at a residual
 AUTOGRAD_AGREEMENT = 1e-4   # the operator's least Ritz value against its finite difference, relative to max |value|
 SPIKE_QUANTILE = 2.0234     # `_fitted`: the Tracy-Widom (beta = 1) 99% quantile of a white Wishart's top eigenvalue
 RAY_FLOOR = 1e-4            # `Law.ray`: the floor's rms share of the spikes' below which the ray limit stands alone
+DAMPING_RISK = (0.1, 2.0)   # eps_0 where J's sign is least stable (P82 referee): flagged, never gated
 RESIDUAL_FLOOR = 1e-6       # `_fitted`: each entry's residual variance at least this share of their mean
 PROOF_BOUND = ("tr Sigma <= n tr(Sigma-hat) / chi^2_n(level) at Gaussian batches, the one-direction law's bound; its "
                "extremality over weighted sums of chi^2_n is unproved, checked numerically for two weights at n in "
@@ -2632,6 +2633,13 @@ class SusceptibilityReading(CheckReading):
     assumed: Mapping[str, str] = field(default_factory=dict)
     family: float = 0.0
 
+    @property
+    def damping_risk(self) -> dict[str, tuple[float, ...]]:
+        """Per parameter, its eps_0 readings inside `DAMPING_RISK`: a flag beside the decision, never a gate."""
+        low, high = DAMPING_RISK
+        return {name: risky for name, values in self.damping.items()
+                if (risky := tuple(v for v in values if low <= v <= high))}
+
     def __post_init__(self):
         super().__post_init__()
         for name in ("smallest", "participation", "damping", "spectra", "entrywise"):
@@ -2704,7 +2712,8 @@ def mean_susceptibility(model: ShippedModel | UserModule, *, seeds: int = 3, fir
       (refuted). An undecided seed gives no margin: ``partial`` (``unmeasured`` if none decides). Probes too short to
       have a direction are dropped.
     - Reported, not gated: the fitted law's participation ratio and the executed eps_0 (J's sign is not monotone in
-      eps_0, with negative windows up to 66.7 on one rank-2 law: P92, refereed), read at the executed eps only.
+      eps_0, with negative windows up to 66.7 on one rank-2 law: P92, refereed), read at the executed eps only;
+      eps_0 inside `DAMPING_RISK` flagged (``damping_risk``).
     Cost per matrix: N SVDs (or autograd's N jvp and vjp per Lanczos step) and N (k + t) operator applications, plus
     2 ``draws`` (probes) executed steps; at 1000 x 1000, N = 64, t = 60, about 37 CPU-minutes (referee P91-P93). It
     validates; it sets no coefficient."""

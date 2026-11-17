@@ -344,6 +344,7 @@ def test_rank_and_damping_flags_are_reported_not_gates():
     assert "W_h1" in rank.margins and "participation" not in rank.partial.get("W_h1", "")
     damped = mean_susceptibility(_drawn(4, torch.eye(16, dtype=torch.float64)), seeds=1, eps=7.0)
     assert all(0.1 < eps0 < 2 for eps0 in damped.damping["W_h1"])
+    assert damped.damping_risk == {"W_h1": damped.damping["W_h1"]} and not rank.damping_risk
     assert "eps_0" not in {**damped.partial, **damped.unmeasured}.get("W_h1", "")
 
 
