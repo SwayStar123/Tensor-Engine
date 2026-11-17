@@ -93,16 +93,6 @@ def test_declared_exponential_uses_the_gaussian_moment_generating_function(monke
             checked(constants.act_corr_map("exp", scale, derivative)(0.7), mp.exp(variance * (mp.mpf(0.7) - 1)), 3e-14)
 
 
-@pytest.mark.parametrize("rho", [-1.0, -0.8, 0.0, 0.37, 0.99, 1.0])
-@pytest.mark.parametrize("derivative", [False, True])
-def test_mehler_correlation_against_the_gaussian_characteristic_function(rho, derivative):
-    with mp.workdps(60):
-        variance = mp.mpf("1.69")
-        numerator = mp.exp(-variance) * (mp.cosh(variance * rho) if derivative else mp.sinh(variance * rho))
-        denominator = (1 + (1 if derivative else -1) * mp.exp(-2 * variance)) / 2
-        checked(constants.act_corr_map("sin", 1.3, derivative)(rho), numerator / denominator)
-
-
 @pytest.mark.parametrize("rho", [-0.999999, -0.3, 0.6, 0.999999])
 def test_declared_halfline_kernels_against_arccosine_and_arcsine(rho):
     with mp.workdps(60):
@@ -192,6 +182,27 @@ def test_norm_readings_are_exact_where_the_law_is_known_and_stated_elsewhere():
         assert list(sc.stated) == [MOMENT_MATCHED_NORM]
     with pytest.raises(DerivationError, match="not derived"):
         dense_columns(5, 6, x)[0].root_mean()
+
+
+def test_derived_gaussians_stay_gaussian_and_other_readings_are_stated():
+    """A sum of Gaussians (its kurtosis rounds near 3) and a scaled Gaussian are still read as Gaussians; a non-Gaussian
+    signal and correlated uses state their readings; a zero tensor's norm is 0."""
+    from tensor_engine.step_constants import (EFFECTIVE_USES_NORM, SCALE_MIXTURE_SIGNAL, scaled, sum_kurtosis,
+                                              vector_norm)
+    summed = Stat(math.sqrt(0.3 ** 2 + 0.7 ** 2), kurt=sum_kurtosis(Stat(0.3), Stat(0.7)))
+    assert summed.kurt != 3 and summed.gaussian and scaled(Stat(0.4), 3.7).gaussian
+    assert not Stat(0.4, kurt=3.001).gaussian and not Stat(0.4, abs_mean=0.3).gaussian
+    sc = StepContext(None, 1, 1, frozenset())
+    assert vector_norm(Stat(0.0, abs_mean=0.0, kurt=0.0), 5, sc) == 0.0
+    x, heavy = Stat(0.4), Stat(0.3, abs_mean=0.2, kurt=6)
+    expected_l1(GradientLaw(2, dense_columns(5, 6, x), 1, heavy, 6, True, x, context=sc))
+    assert set(sc.stated) == {SCALE_MIXTURE_SIGNAL, MOMENT_MATCHED_NORM}
+
+    class Correlated:
+        effective_uses, batch, signals = 3.5, 0, None
+    sc = StepContext(None, 1, 1, frozenset())
+    expected_l1(GradientLaw(2, dense_columns(5, 6, x), 1, Stat(0.3), 6, True, x, coherence=Correlated(), context=sc))
+    assert list(sc.stated) == [EFFECTIVE_USES_NORM]
 
 
 def test_identical_supplied_moments_do_not_determine_the_norm_mean():

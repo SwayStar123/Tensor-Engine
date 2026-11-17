@@ -163,7 +163,7 @@ def test_act_rms_sin_has_a_closed_form_at_every_scale():
 
 
 def test_act_corr_matches_independent_adaptive_quadrature_at_large_scale():
-    """Nested QUADPACK independently checks the one-dimensional Mehler expansion."""
+    """Nested QUADPACK independently checks the panel rule's correlation (tanh declares no closed form)."""
     from scipy.integrate import quad
     r, rho = 10.0, 0.37
     conditional = math.sqrt(1 - rho ** 2)

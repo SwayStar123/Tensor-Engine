@@ -134,8 +134,10 @@ class Stat:
 
     @property
     def gaussian(self) -> bool:
-        """Read as a Gaussian: no non-Gaussian moment supplied (`gaussian_read`, the width-limit forward law)."""
-        return self.abs_mean is None and self.kurt == 3
+        """Read as a Gaussian: its moments are a Gaussian's up to rounding (kurtosis 3, E|x| = sqrt(2/pi) rms), the law
+        the rules read where they derive no other (assumption (1) above, `gaussian_read`)."""
+        return (math.isclose(self.kurt, 3.0, rel_tol=1e-12)
+                and (self.abs_mean is None or math.isclose(self.abs_mean, sign_mean() * self.rms, rel_tol=1e-12)))
 
 
 def gaussian(ms: float) -> Stat:
@@ -152,8 +154,7 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 def scaled(stat: Stat, factor: float) -> Stat:
     """``stat`` times a constant factor: RMS and mean absolute value scale, the kurtosis and the correlations do not."""
-    return replace(stat, rms=abs(factor) * stat.rms,
-                   abs_mean=None if stat.abs_mean is None else abs(factor) * stat.abs_mean)
+    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -282,10 +283,18 @@ class Column:
 
 MOMENT_MATCHED_NORM = Stated(
     "moment-matched norm",
-    "E sqrt(Sum_{u <= k} w_u) of k >= 2 i.i.d. energies neither squared Gaussians nor constant (a non-Gaussian norm; a "
-    "non-Gaussian signal read as a Gaussian scale mixture) is read from the Gamma law with their mean and variance "
-    "(`norm_root`). Moments do not determine it (tests/test_o17_constants.py); every law with them lies in "
+    "E sqrt(Sum_{u <= k} w_u) of k i.i.d. energies neither squared Gaussians nor constant (a non-Gaussian norm) is read "
+    "from the Gamma law with their mean and variance (`norm_root`; fractional k by continuation). Moments do not "
+    "determine it (tests/test_o17_constants.py); for integer k >= 2 every law with them lies in "
     "[sqrt(E S / (1 + nu / k)), sqrt(E S)], nu the unit-mean energy's variance: relative error below nu / (2k)")
+SCALE_MIXTURE_SIGNAL = Stated(
+    "scale-mixture signal",
+    "a non-Gaussian backward signal summed over several uses is read as a Gaussian scale mixture delta = s g, its "
+    "mixing energy of variance kurt_delta kurt_x / 3 - 1 (`expected_l1`): unbounded error, none where kurt_delta < 3")
+EFFECTIVE_USES_NORM = Stated(
+    "effective-uses norm",
+    "the energy of K correlated uses is read as that of K_eff i.i.d. uses (`GradientLaw.effective_uses`) in "
+    "E sqrt(Sum_u w_u) (`expected_l1`): exact only for uncorrelated uses; no bound")
 
 
 def norm_root(k: float, nu: float, gaussian: bool, context: StepContext | None) -> float:
@@ -305,8 +314,8 @@ def norm_root(k: float, nu: float, gaussian: bool, context: StepContext | None) 
 
 
 def vector_norm(stat: Stat, count: float, context: StepContext | None) -> float:
-    """E ||v|| of ``count`` i.i.d. entries of law ``stat``: E|v| for one (`norm_root` otherwise)."""
-    if count == 1:
+    """E ||v|| of ``count`` i.i.d. entries of law ``stat``: E|v| for one, 0 for a zero tensor (`norm_root` otherwise)."""
+    if count == 1 or stat.rms == 0:
         return stat.abs
     return stat.rms * norm_root(count, stat.kurt - 1, stat.gaussian, context)
 
@@ -497,8 +506,11 @@ def expected_l1(law: GradientLaw) -> float:
     if x is None or law.uses == 1:
         columns = sum(col.count * col.root_mean() for col in law.columns)
         return law.rows * k * (c * d.rms if x is None else d.abs) * columns
-    if not d.gaussian and law.context is not None:
-        law.context.state(MOMENT_MATCHED_NORM)
+    if law.context is not None:
+        if not d.gaussian:
+            law.context.state(SCALE_MIXTURE_SIGNAL)
+        if law.effective_uses != law.uses:
+            law.context.state(EFFECTIVE_USES_NORM)
     nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
     root = norm_root(law.effective_uses, nu, d.gaussian and x.gaussian, law.context)
     return law.rows * law.cols * k * c * d.rms * x.rms * root

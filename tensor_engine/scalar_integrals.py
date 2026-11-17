@@ -1,4 +1,4 @@
-"""Scalar Gaussian norm integrals with analytic quadrature and tail bounds."""
+"""E sqrt(X) of a Gaussian quadratic form by its Laplace transform: adaptive Simpson with analytic remainder bounds."""
 from __future__ import annotations
 
 import heapq

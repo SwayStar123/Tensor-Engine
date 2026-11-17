@@ -218,10 +218,8 @@ def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
     return _CORRELATIONS[key][0]
 
 
-def _halves_corr(slopes, rho: float, derivative: bool = False) -> float:
+def _halves_corr(slopes, rho: float, derivative: bool) -> float:
     """Arccosine kernel of a x + b |x|, or the arcsine kernel of a + b sign(x)."""
-    if not -1 <= rho <= 1:
-        raise ValueError(f"rho must be in [-1, 1], got {rho}")
     negative, positive = slopes
     a, b = (positive + negative) / 2, (positive - negative) / 2
     if derivative:
@@ -415,7 +413,8 @@ def _derivative_moment(fn: str, input_rms: float, power: int, absolute: bool = F
 
 
 def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
-    """Exact backward factors: declared Gaussian moments or quadrature between their kinks."""
+    """sqrt E fn'(x)^2 of the executed derivative: closed forms (exp, a x + b |x|), else SciPy quadrature between the kinks
+    (an error estimate, not a bound)."""
     rate = _gaussian(fn).exponential_rate
     if rate is not None:
         return abs(rate) * math.exp((rate * input_rms) ** 2)

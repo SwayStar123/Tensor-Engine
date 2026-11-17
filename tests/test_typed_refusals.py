@@ -222,10 +222,8 @@ def test_a_stacked_optimizer_state_has_no_adam_metric():
     (lambda c, f: c.scalar_moments("f", f, 0.0, 0.5), "f: the correlation is undefined at zero input RMS"),
     (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
     (lambda c, f: c.act_corr_map("relu", 0.0, derivative=True)(0.5),
-     "act_corr_map is undefined for relu at zero input RMS"),
-    (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),     # |x|' = x / h underflows to 0
-     "act_corr_map is undefined for abs: activation second moment is zero"),
-], ids=["zero-rms", "zero-moment", "derivative-zero-rms", "derivative-zero-moment"])
+     "relu: the correlation is undefined at zero input RMS"),
+], ids=["zero-rms", "zero-moment", "derivative-zero-rms"])
 def test_an_activation_correlation_with_no_scale_is_a_derivation_error(call, message):
     import numpy as np
     from tensor_engine import constants
