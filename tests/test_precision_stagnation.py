@@ -7,9 +7,9 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, MultiplierFree, UnitInit, derive, parameterize
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.exponents import Mono
-from tensor_engine.formats import BF16, FP16, FP32
+from tensor_engine.formats import BF16, E4M3, FP16, FP32
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from tensor_engine.precision.stagnation import (STEP_SCALE, StepLaw, fixes, guaranteed_fraction, ratio,
+from tensor_engine.precision.stagnation import (STEP_SCALE, SchedulePiece, StepLaw, fixes, guaranteed_fraction, ratio,
                                                 schedule_tail, stagnation, stall_ratio, stays, unchanged_fraction)
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import TrainingScale, schedule
@@ -129,7 +129,9 @@ def test_stall_ratio_is_where_the_level_of_entries_stall(law, level):
     # sure-stall part (|d| < u|w|/2) never exceeds it
     weight_rms = 0.05
     r = stall_ratio(BF16, weight_rms, law, level)
-    fraction = lambda ratio_: unchanged_fraction(BF16, weight_rms, lambda x: law.cdf(x / (ratio_ * weight_rms)))
+    fraction = lambda ratio_: unchanged_fraction(BF16, weight_rms, lambda x: (
+        float(Fraction(x) > Fraction(ratio_) * Fraction(weight_rms)) if law is StepLaw.CONSTANT
+        else law.cdf(float(Fraction(x) / (Fraction(weight_rms) * Fraction(ratio_))))))
     assert fraction(r) >= level > fraction(r * (1 + 1e-9))
     assert guaranteed_fraction(float(BF16.unit_roundoff) / 2, r, law) <= fraction(r)
     n = 400_000
@@ -253,6 +255,15 @@ def test_nonpositive_base_is_rejected():
         stagnation(derive(mlp()), ADAM, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 0.0)}, {"width": 64})
 
 
+def test_an_unreachable_stall_level_has_no_finite_scale_crossing():
+    records = stagnation(derive(mlp()), ADAM, E4M3, StepLaw.GAUSSIAN, 0.99,
+                         {"W_h1": (400, 1)}, {"width": 64})
+    hidden = next(record for record in records if record.param == "W_h1")
+    assert hidden.crossings == {"width": None}
+    assert hidden.crossings != {"width": 0}
+    assert math.erf(float(E4M3.overflow) / (400 * math.sqrt(2))) < 0.99
+
+
 def _kahan(w, step, steps):
     """Kahan-compensated updates in the storage dtype: every op rounds to it."""
     c = torch.zeros_like(w)
@@ -315,14 +326,16 @@ def test_schedule_tail_closed_forms(peak):
     level, weight = 0.5, 0.05
     limit = stall_ratio(BF16, weight, StepLaw.GAUSSIAN, level)
     tail = lambda shape: schedule_tail(BF16, weight, peak, StepLaw.GAUSSIAN, level, shape)
-    assert tail(lambda t: 1 - t) == pytest.approx(limit / peak, abs=1e-9)
-    assert tail(lambda t: (1 + math.cos(math.pi * t)) / 2) == pytest.approx(
+    assert tail((SchedulePiece(0, 1, 1, 0),)) == pytest.approx(limit / peak, abs=1e-9)
+    assert tail((SchedulePiece(0, 1, 1, 0, "cosine"),)) == pytest.approx(
         1 - math.acos(2 * limit / peak - 1) / math.pi, abs=1e-9)
     # a warmup below the level does not count: only the final stretch
-    assert tail(lambda t: t / 0.5 if t < 0.5 else 2 * (1 - t)) == pytest.approx(limit / (2 * peak), abs=1e-9)
+    assert tail((SchedulePiece(0, 0.5, 0, 1), SchedulePiece(0.5, 1, 1, 0))) == pytest.approx(
+        limit / (2 * peak), abs=1e-9)
+    assert abs(tail((SchedulePiece(0, 1, 1, 0),)) - limit / (2 * peak)) > 1e-4
 
 
 def test_schedule_tail_edges():
     limit = stall_ratio(BF16, 0.05, StepLaw.CONSTANT, 0.5)
-    assert schedule_tail(BF16, 0.05, 2 * limit, StepLaw.CONSTANT, 0.5, lambda t: 1.0) == 0.0
-    assert schedule_tail(BF16, 0.05, limit / 2, StepLaw.CONSTANT, 0.5, lambda t: 1.0) == 1.0
+    assert schedule_tail(BF16, 0.05, 2 * limit, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == 0.0
+    assert schedule_tail(BF16, 0.05, limit / 2, StepLaw.CONSTANT, 0.5, (SchedulePiece(0, 1, 1, 1),)) == 1.0

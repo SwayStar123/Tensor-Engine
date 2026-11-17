@@ -28,7 +28,6 @@ torch is imported only when executing tensor operations.
 from __future__ import annotations
 
 import math
-from functools import lru_cache
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable
@@ -38,6 +37,7 @@ import numpy as np
 from .assumptions import Choice, Monotonicity, Stated
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .grades import Expression, Formed, Polynomial
+from .lag_enclosure import odd_polynomial_energy
 from .working_precision import working_dtype
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
@@ -96,37 +96,9 @@ def newton_schulz_polynomial(s):
     return s
 
 
-@lru_cache(maxsize=1)
-def newton_schulz_squared_coefficients():
-    """Exact coefficients of p(sqrt(u))²; cache the expansion rather than refitting a polynomial."""
-    coefficients = tuple(map(Fraction, NEWTON_SCHULZ))
-    common = math.lcm(*(x.denominator for x in coefficients))
-    a, b, c = (x.numerator * (common // x.denominator) for x in coefficients)
-    q, denominator = np.array([0, 1], dtype=object), 1
-    for _ in range(NEWTON_SCHULZ_STEPS):
-        factor = c * np.convolve(q, q)
-        factor[:len(q)] += b * denominator * q
-        factor[0] += a * denominator ** 2
-        q = np.convolve(q, np.convolve(factor, factor))
-        denominator = common ** 2 * denominator ** 5
-    return tuple(Fraction(coefficient, denominator) for coefficient in q)
-
-
-@lru_cache(maxsize=256)
-def newton_schulz_squared_lipschitz(upper):
-    """Rational interval bound for |(p(sqrt(u))²)'| on [0, upper]."""
-    a, b, c = map(Fraction, NEWTON_SCHULZ)
-    bound, derivative = Fraction(upper), Fraction(1)
-    for _ in range(NEWTON_SCHULZ_STEPS):
-        next_bound, slope = Fraction(0), Fraction(0)
-        for j in range(256):
-            low, high = bound * j / 256, bound * (j + 1) / 256
-            factor = max(abs(a + b * high + c * low ** 2), abs(a + b * low + c * high ** 2))
-            tangent = max(abs(a + 3 * b * high + 5 * c * low ** 2), abs(a + 3 * b * low + 5 * c * high ** 2))
-            next_bound = max(next_bound, high * factor ** 2)
-            slope = max(slope, factor * tangent)
-        bound, derivative = next_bound, derivative * slope
-    return derivative
+def newton_schulz_energy(u):
+    """`newton_schulz_polynomial`'s spectral energy (`lag_enclosure.odd_polynomial_energy`)."""
+    return odd_polynomial_energy(NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, u)
 
 
 def polar(g):
@@ -279,9 +251,7 @@ class OrthogonaliserRules:
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
     unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
-    squared_coefficients: Callable | None = None  # exact polynomial in the squared input singular value
-    squared_lipschitz: Callable | None = None  # upper squared singular value -> derivative bound
-    nonzero_indicator: bool = False  # the squared map is exactly 1 on positive inputs and 0 at zero
+    lag_energy: Callable | None = None  # u -> (A, dA/du), A(u) = p(sqrt u)^2 / u on float intervals (`LagLift`)
 
 
 class Orthogonaliser(Choice):
@@ -306,14 +276,13 @@ RULES = {
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
-        flat_spectrum=True, squared_coefficients=newton_schulz_squared_coefficients,
-        squared_lipschitz=newton_schulz_squared_lipschitz),
+        flat_spectrum=True,
+        lag_energy=newton_schulz_energy),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
-        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True,
-        nonzero_indicator=True),
+        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True),
 }
 
 

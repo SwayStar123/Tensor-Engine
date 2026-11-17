@@ -1,7 +1,6 @@
 """Independent identities and high-precision references for the scalar constants."""
 import math
 from dataclasses import replace
-from fractions import Fraction as F
 from types import SimpleNamespace
 
 import mpmath as mp
@@ -10,10 +9,8 @@ import pytest
 
 from tensor_engine import constants
 from tensor_engine.activations import ACTIVATIONS, key
-from tensor_engine.calculus import Momentum, Transform, lag_bounds, lag_count
 from tensor_engine.errors import DerivationError
 from tensor_engine.formats import E4M3, E5M2, BlockScaled
-from tensor_engine.lag_series import polynomial_lag_count, polynomial_value
 from tensor_engine.precision.range import block_fractions
 from tensor_engine.scalar_integrals import gaussian_root, gaussian_root_variance, laplace_root
 from tensor_engine.step_constants import GradientLaw, Stat, block_rank_one_step, dense_columns, expected_l1
@@ -278,85 +275,3 @@ def test_block_binades_against_independent_high_precision_order_statistics(eleme
         actual = block_fractions(fmt, rms)
         for value, reference in zip((actual.overflow, actual.subnormal, actual.flush), references):
             checked(value, reference, 3e-14)
-
-
-def test_rational_polynomial_lag_sum_against_an_independent_infinite_sum():
-    coefficients = (F(0), F(4), F(-4), F(1))
-    with mp.workdps(70):
-        mu, uses = F(2, 3), F(5, 2)
-        actual = polynomial_lag_count(coefficients, F(5, 3), mu, mu, uses)
-        m, r = mp.mpf(2) / 3, mp.mpf(5) / 2
-        energy = (1 + m) ** 2 + m ** 4 / (1 - m * m)
-        q = lambda x: x * (2 - x) ** 2
-        reference = (q((1 + m) ** 2 / (r * energy))
-                     + mp.nsum(lambda k: q(m ** (2 * k + 2) / (r * energy)), [1, mp.inf])) / q(1 / r)
-        assert isinstance(actual, F)
-        checked(float(actual), reference, 2e-15)
-        floating = polynomial_lag_count(coefficients, 5 / 3, 2 / 3, 2 / 3, 2.5)
-        checked(floating, reference, 2e-15)
-
-
-def test_lag_summability_is_algebraic_even_for_arbitrarily_long_memory():
-    mu = 1 - F(1, 10 ** 20)
-    checked(float(polynomial_lag_count((F(0), F(1)), 1, 1, mu, F(3))), 1, 2e-15)
-    for coefficients in (None, (F(1), F(1))):
-        with pytest.raises(DerivationError, match="not summable"):
-            polynomial_lag_count(coefficients, 1, 1, F(1, 2), 1)
-    with pytest.raises(DerivationError, match="not summable"):
-        polynomial_lag_count((F(0), F(1)), 1, 1, F(1), 1)
-    assert lag_count(Transform(), 1) is None
-
-
-def test_lag_bounds_cover_all_partial_counts_with_a_certified_remaining_tail():
-    class PolynomialTransform(Transform):
-        def lag_polynomial(self):
-            return (F(0), F(4), F(-4), F(1)), F(3, 2), F(1, 2), F(1, 2)
-
-        def lag_response(self, t, uses):
-            h = np.r_[1.5, 0.5 ** (np.arange(1, t) + 1)]
-            s = h / (np.linalg.norm(h) * math.sqrt(uses))
-            return s * (2 - s * s)
-
-    transform = PolynomialTransform()
-    low, high = lag_bounds(transform, 2.0)
-    stationary = lag_count(transform, 2.0)
-    for t in (1, 2, 5, 20, 200):
-        partial = polynomial_lag_count(*transform.lag_polynomial(), F(2), steps=t)
-        assert low <= float(partial) <= high
-    assert low <= stationary <= high
-    assert high > low
-    assert not (high + 1 <= stationary <= high)
-
-
-@pytest.mark.parametrize("form", list(Momentum))
-def test_momentum_rational_geometric_declaration_matches_the_executed_filter(form):
-    a, c, mu = form.geometric(F(3, 5))
-    assert all(isinstance(value, (int, F)) for value in (a, c, mu))
-    actual = form.filter(0.6)(np.arange(8))
-    reference = [float(a)] + [float(c * mu ** k) for k in range(1, 8)]
-    np.testing.assert_allclose(actual, reference, rtol=2e-15, atol=0)
-    assert actual[0] != reference[0] + 0.1
-
-
-def test_newton_schulz_polynomial_declaration_matches_composition(monkeypatch):
-    from tensor_engine import newton_schulz as ns
-
-    with monkeypatch.context() as context:
-        context.setattr(ns, "NEWTON_SCHULZ_STEPS", 2)
-        ns.newton_schulz_squared_coefficients.cache_clear()
-        ns.newton_schulz_squared_lipschitz.cache_clear()
-        coefficients = ns.newton_schulz_squared_coefficients()
-        with mp.workdps(80):
-            s = mp.mpf("0.37")
-            value = s
-            for _ in range(2):
-                a, b, c = [mp.mpf(F(x).numerator) / F(x).denominator for x in ns.NEWTON_SCHULZ]
-                value = a * value + b * value ** 3 + c * value ** 5
-            checked(float(polynomial_value(coefficients, F(37, 100) ** 2)), value ** 2, 2e-15)
-        bound = ns.newton_schulz_squared_lipschitz(F(1))
-        for u in (F(0), F(1, 4), F(1)):
-            derivative = sum(j * v * u ** (j - 1) for j, v in enumerate(coefficients) if j)
-            assert abs(derivative) <= bound
-        assert bound > 0
-        ns.newton_schulz_squared_coefficients.cache_clear()
-        ns.newton_schulz_squared_lipschitz.cache_clear()

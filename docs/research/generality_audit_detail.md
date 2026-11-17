@@ -66,10 +66,10 @@ in `tests/test_generality_audit_<area>.py`.
   times the entry scale at b1^2 >= b2).
 - **files**: `sde.py`, `calculus.py`.
 ## O-3
-- **fixed:** Orthogonal's `lag_response` is None unless its executed filter is fixed: slow memory runs the emitted
+- **fixed:** Orthogonal's `lag_lift` is None unless its executed filter is fixed: slow memory runs the emitted
   beta1, not `momentum`, so rank-auto validity reports its unproved lag lift instead of using 0.95.
 - **covers**: slow-memory Muon / Dual with `rank="auto"`.
-- **evidence**: `test_slow_orthogonal_lag_response_is_not_the_fixed_momentum`.
+- **evidence**: `test_slow_orthogonal_has_no_fixed_momentum_lag_lift`.
 - **files**: `calculus.py`.
 ## S-2
 - **narrow**: when the atlas is not certified (`sampled-on-budget`, unrepresentable map) `_couplings`

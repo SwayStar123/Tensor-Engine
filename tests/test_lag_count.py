@@ -1,7 +1,8 @@
 """The lag lift of a counted rank (`calculus.LAG_LIFT`, `lag_count`) against the shipped executors (`execute`, float64):
 on a history of fresh lags (each step's R outer products orthonormal to every earlier one), ||Q_t||_F^2 / ||Q_1||_F^2
-after t steps is the derived lag count L(t), at t = 1, 3 and past the horizon (the first step whose L(t) is within 1% of
-the stationary L). Muon through the engine's `Orthogonal.lag_response` at its own momentum: an engine check. Shampoo
+after t steps is the lag count L(t) of this test's per-lag response, at t = 1, 3 and past the horizon (the first step
+whose L(t) is within 1% of the engine's stationary L, `Orthogonal.lag_lift`). Muon at its own momentum: an engine check
+of the response its lift encloses (`test_the_engines_lift_interval_covers_every_partial_lift`). Shampoo
 declares none (its filters are the param group's betas, unknown at derivation), so its branch is not an engine check:
 it is the executor evidence behind the findings entry, its per-lag response h_k w_k^-(e_left + e_right) this test's own
 formula, checked at the group's betas at its inverse-root refreshes (between them its stale roots divide a newer lag
@@ -22,7 +23,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_bounds, lag_count
+from tensor_engine.calculus import Kronecker, Orthogonal, Rotated
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
 
@@ -32,14 +33,22 @@ BETAS = (0.9, 0.95)        # Shampoo's param group's (a short horizon keeps the 
 CASES = {"muon": (Orthogonal(), 0.0), "shampoo": (Kronecker(), 1e-12)}     # (transform, eps)
 
 
+def lift_bounds(transform, uses) -> tuple[float, float]:
+    """The engine's enclosure of (min(1, inf_t L_t), sup_t L_t) at ``uses`` directions per lag (`LagLift.enclose`)."""
+    ends = transform.lag_lift.enclose(1 / uses, 1 / uses)
+    return ends.low[0], ends.high[1]
+
+
 def _response(transform, t, uses):
-    """a_0..a_(t-1): Muon's declared one; Shampoo's from its filters at `BETAS` (bias-corrected EMAs of the first
-    moment, h, and of the statistics, w, on both sides: h_k w_k^-(e_left + e_right))."""
+    """a_0..a_(t-1): Muon's quintic of its normalised lags h_k / (|h| sqrt(uses)); Shampoo's from its filters at
+    `BETAS` (bias-corrected EMAs of the first moment, h, and of the statistics, w, on both sides:
+    h_k w_k^-(e_left + e_right))."""
     if isinstance(transform, Kronecker):
         k = np.arange(t)
         h, w = (Filter.ema(beta)(k) / (1 - beta ** t) for beta in BETAS)
         return h * w ** -(transform.e_left + transform.e_right)
-    return transform.lag_response(t, uses)
+    h = transform.momentum_filter(None)(np.arange(t))
+    return newton_schulz_polynomial(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
 
 def _lift(transform, t, uses) -> float:
@@ -47,11 +56,12 @@ def _lift(transform, t, uses) -> float:
 
 
 def _stationary(transform, uses) -> float:
-    """Muon's `lag_count`; Shampoo's closed form (1 - b1)^2 / ((1 - b2) (1 - b1^2 / b2)) at e_left + e_right = 1/2."""
+    """Muon's from the engine (`LagLift.enclose`); Shampoo's closed form (1 - b1)^2 / ((1 - b2) (1 - b1^2 / b2)) at
+    e_left + e_right = 1/2."""
     if isinstance(transform, Kronecker):
         b1, b2 = BETAS
         return (1 - b1) ** 2 / ((1 - b2) * (1 - b1 ** 2 / b2))
-    return lag_count(transform, uses)
+    return transform.lag_lift.enclose(1 / uses, 1 / uses).stationary[1]
 
 
 def horizon(transform, uses) -> int:
@@ -112,7 +122,7 @@ def test_soap_has_no_per_lag_response():
     past step one an older lag is divided by ~eps: the executed ratio is far from Shampoo's lag count, the map SOAP
     would equal in its own eigenbasis, and no lag count is derived."""
     soap, shampoo = Rotated(), Kronecker()
-    assert lag_count(soap, 1) is None and lag_count(shampoo, 1) is None
+    assert soap.lag_lift is None and shampoo.lag_lift is None
     t = 1 + soap.every
     runs = [_measured(soap, 1, (1, t), seed, CASES["shampoo"][1])[t] for seed in range(SEEDS)]
     assert min(runs) > 10 * _lift(shampoo, t, 1)
@@ -149,18 +159,18 @@ def _proved_from() -> float:
 
 def test_the_proof_premises_hold_on_the_executed_quintic():
     """The proof's g = p(x) / x, from the engine's polynomial, is non-increasing on (0, x*] (a numerical check of the
-    argument), and the bounds hold at R from 1 / x*^2 to the engine's settled R = 2^40, to four horizons."""
+    argument), and the bounds hold at R from 1 / x*^2 through 2^40, to four horizons."""
     proved = _proved_from()
     x = np.linspace(1e-6, proved ** -0.5, 100001)
     assert np.all(np.diff(newton_schulz_polynomial(x) / x) <= 0)
     muon = Orthogonal()
     for uses in (proved, 4 * proved, 2.0 ** 40):
         partial = [_lift(muon, t, uses) for t in range(1, 4 * horizon(muon, uses) + 1)]
-        assert all(1.0 - 1e-12 <= p <= lag_count(muon, uses) * (1 + LAG_COUNT_TOLERANCE) for p in partial), uses
+        assert all(1.0 - 1e-12 <= p <= _stationary(muon, uses) * (1 + LAG_COUNT_TOLERANCE) for p in partial), uses
 
 
-GRID = 8        # R grid points per octave below the proved R: the engine's lift grid (`calculus._lifted_crossings`)
-LAG_COUNT_TOLERANCE = 1e-9      # `lag_bounds`' exterior envelope
+GRID = 8        # this execution oracle's samples per octave below the proved R
+LAG_COUNT_TOLERANCE = 1e-9      # this float oracle against the engine's enclosure
 
 
 @functools.lru_cache(maxsize=None)
@@ -169,7 +179,7 @@ def _partials() -> list[tuple[float, np.ndarray, float]]:
     muon, out = Orthogonal(), []
     for j in range(math.ceil(GRID * math.log2(_proved_from())) + 1):
         uses = 2.0 ** (j / GRID)
-        stationary, partial = lag_count(muon, uses), [1.0]
+        stationary, partial = _stationary(muon, uses), [1.0]
         while abs(partial[-1] - stationary) > 1e-2 * stationary:       # to the horizon (`horizon`)
             partial.append(_lift(muon, len(partial) + 1, uses))
         partial += [_lift(muon, t, uses) for t in range(len(partial) + 1, 4 * len(partial) + 1)]
@@ -186,11 +196,11 @@ def test_muons_partial_lift_stays_below_the_stationary_lift():
 
 def test_the_engines_lift_interval_covers_every_partial_lift():
     """The lower half of a constant-L premise fails (L_2 < 1 at R ~ 2.3 and 10.4-11.8; 0.871 at R = 11, executed), so
-    the engine carries the interval [min(1, inf_t L_t), sup_t L_t] (`lag_bounds`): on the dense grid below the proved
+    the engine carries the interval [min(1, inf_t L_t), sup_t L_t] (`lift_bounds`): on the dense grid below the proved
     R it is the partial lifts' own range (to four horizons), and it dips below 1 exactly where they do."""
     dips = []
     for uses, partial, stationary in _partials():
-        low, high = lag_bounds(Orthogonal(), uses)
+        low, high = lift_bounds(Orthogonal(), uses)
         assert low == pytest.approx(min(1.0, partial.min()), rel=1e-12), uses
         assert high == pytest.approx(max(partial.max(), stationary), rel=LAG_COUNT_TOLERANCE), uses
         if low < 1:

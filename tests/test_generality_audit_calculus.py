@@ -96,13 +96,12 @@ def _rule_or_refused(graph, optimizer, param: str):
     return rule.lr, rule.eps
 
 
-def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():
-    """Slow memory executes the emitted beta1 (`Orthogonal._mu`), so its lag response is undetermined or not the fixed
+def test_slow_orthogonal_has_no_fixed_momentum_lag_lift():
+    """Slow memory executes the emitted beta1 (`Orthogonal._mu`), so its lag lift is undetermined, not the fixed
     momentum's; the derived rank crossovers past step one are then the unknown lift's (the two-term oracle with no
     ends: an unknown crossing), where fixed memory's are its lag count's."""
     fixed, slow = Orthogonal(rank="auto"), Orthogonal(rank="auto", memory_class="slow")
-    assert slow.lag_response(16, 64.0) is None or not np.allclose(slow.lag_response(16, 64.0),
-                                                                  fixed.lag_response(16, 64.0))
+    assert slow.lag_lift is None and fixed.lag_lift is not None
     geometry = param_geometry(_graph(FEW))["W"]
     found = {}
     for transform, ends in ((fixed, _muon_ends), (slow, None)):
