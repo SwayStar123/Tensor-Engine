@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion
+
+At a dominant mean the RMS-normalised step moves a fixed distance per step, so the iterate approaches W* linearly and
+the force decays with it: the regime moves within a run. `run_dominance` reads it on the RMS-normalised step's exact
+mean-field recursion (`linear_lag`'s realisation with the normaliser sqrt((E u)^2 + Var u)), which holds both limits
+(lr ~ B/D mean-dominant, sqrt(B/D) noise-dominant) and on the iso-horizon family depends on B/D only. On O10b's
+measurement setup (0.5 per step, Nesterov 0.95) its optimal-lr local exponents per halving of B/D are 0.85, 0.65,
+0.58, 0.55 against the executed 32x32 Muon's 0.84, 0.55, 0.53, 0.51 (flat offset; RMS, not spectral, constants).
+Executed (`tests/test_muon_mean_dominant.py`, 32x32 and 32x96, 3 seed sets): where the condition passes (least
+filtered SNR 2) the rule's mean log-loss shift reads an exponent error of 2e-4 to 4e-4 over D/B x4 and x16 on both
+paths; lr ~ sqrt(B/D), constant lr and (B/D)^(+-0.1) read 0.08 to 2.8 and break. #249's z cannot be used there:
+seed sd ~1e-5 resolves O(sigma^2/A^2) shifts (rule |z| ~1e5), and the log spread is not invariant (rule spread z up to
+8.3), a second-order effect. Where it fails (the measurement's ratio doubled until init dominance holds at every
+corner, least SNR 0.18) every arm breaks, the rule included. At the measurement's own ratio the engine already refuses
+over D/B x16 (filtered A/sigma crosses 1 inside the ranges).
+
 ## 2026-11-16 — Refereed P91-P93: Muon's susceptibility fails for independent-entry and K-FAC laws
 
 The P91-P93 referee (`cl-referee-p91-p93:referee/p91_p93/`) finds every proved item correct and refutes the

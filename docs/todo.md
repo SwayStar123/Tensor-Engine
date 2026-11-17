@@ -68,7 +68,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     counterexamples (P91-P93, 2026-11-16). Open: the P91-P93 referee's Q1-Q4 (a two-sided Kronecker condition-number
     bound K, none below 37.6; the Gaussian-factor rank threshold; a feasible one-sided certificate; the damped rank-2
     sign); derive a one-sided Kronecker law where structure gives one; read HyperP's Adam-inner sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`). Mean-dominant
-    Muon / sphere rows derive under stated premises (2026-11-17); open: check them, and `Dual`'s spectral step. Finite K: the lag / startup part is
+    Muon / sphere rows derive (2026-11-17), checked by `validate.spectral_mean_dominance` and `run_dominance`; open: the in-run crossover's rule (pro prompt O10b), `Dual`'s spectral step. Finite K: the lag / startup part is
     exact (`linear_lag`), Δ_NL derived at first order (`response_correction`, P99 with the long-run R, refereed
     2026-11-16). Open (round-2 Muon referee): second order in A (first order overshoots 40% at κAB ≈ 0.6); the
     fivefold K-FAC threshold; the tall-shape cubic sign (k_rank1 > 0 at 12x192, its crossover n*(m)); a per-entry

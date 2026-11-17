@@ -639,6 +639,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion](findings_log.md#2026-11-17--muons-bd-rule-needs-run-long-mean-dominance-read-on-an-exact-mean-field-recursion)
 - [Refereed P91-P93: Muon's susceptibility fails for independent-entry and K-FAC laws](findings_log.md#2026-11-16--refereed-p91-p93-muons-susceptibility-fails-for-independent-entry-and-k-fac-laws)
 - [Δ_NL derived (P99 with long-run R)](findings_log.md#2026-11-16--δ_nl-derived-p99-with-long-run-r)
 - [Δ_NL: a nonlinear excess in Muon's √(B/D) slope at β = 0.95](findings_log.md#2026-11-16--δ_nl-a-nonlinear-excess-in-muons-bd-slope-at-β--095)

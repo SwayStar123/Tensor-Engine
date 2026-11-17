@@ -20,6 +20,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .linear_filter import Filter
+from . import run_dominance
 from .newton_schulz import positive_on_unit
 from .response_correction import rule_conditions
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
@@ -342,6 +343,13 @@ class ResponseStatus(NamedTuple):
     name: str
     status: CertificateStatus
     reading: str
+
+
+def _response_status(condition) -> ResponseStatus:
+    """A `response_correction.ResponseCondition` as its status."""
+    status = (CertificateStatus.UNCHECKED if condition.holds is None else CertificateStatus.PASSED if condition.holds
+              else CertificateStatus.FAILED)
+    return ResponseStatus(condition.stated.name, status, condition.reading)
 
 
 @dataclass(frozen=True)
@@ -1334,6 +1342,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                                                   "validate.spectral_mean_dominance"),)
             if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):    # its 2 m - Gamma
                 moment_error = moment_error or NO_ISO_HORIZON_FAMILY
+            if SPECTRAL_MEAN_DOMINATED_RESPONSE in premises and not moment_error:   # the B/D rule's run-long reading
+                run_long = run_dominance.rule_condition(data, scale, betas, exposure)
+                assumptions.append(run_long.stated)
+                response_status += (_response_status(run_long),)
     if gated:
         if v is not None:
             assumptions.append(FAST_STATE_DIFFUSION_LIMIT)
@@ -1379,9 +1391,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             if memory is MemoryClass.FIXED and not moment_error and data.transform.singular_value_rules() is not None:
                 conditions = rule_conditions(data, scale, betas, exposure)
                 assumptions.extend(c.stated for c in conditions)
-                response_status = tuple(ResponseStatus(c.stated.name, CertificateStatus.UNCHECKED if c.holds is None
-                                                       else CertificateStatus.PASSED if c.holds
-                                                       else CertificateStatus.FAILED, c.reading) for c in conditions)
+                response_status = tuple(map(_response_status, conditions))
         else:
             response_source = "underived"
             monotonicity = data.monotonicity

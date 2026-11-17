@@ -378,6 +378,9 @@ ASSUMPTION_DISPOSITIONS = {
                                                           "startup part read in linear response on a frozen isotropic "
                                                           "quadratic with iid noise; the recursion is exact, the model "
                                                           "is assumed (P94 referee)"),
+    "run-long mean dominance": ("computed condition, not proved — the filtered SNR through the run at the RMS-"
+                                "normalised step's exact mean-field recursion's optimal lr, at every corner "
+                                "(`run_dominance`); the recursion is exact, the surrogate is assumed"),
     "linear-response duration": ("computed condition, not proved — the ladder rung from which the declared "
                                  "filter's exact linear-response slope is within the stated tolerance of 1/2 at every "
                                  "evaluated rung (`linear_lag.passing_from`)"),
