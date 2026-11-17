@@ -31,7 +31,8 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
-                               FIXED_MEAN_DOMINATED_RESPONSE,
+                               FIXED_MEAN_DOMINATED_RESPONSE, NORMALISED_MEAN_DOMINATED_RESPONSE,
+                               SPECTRAL_MEAN_DOMINATED_RESPONSE,
                                DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_constant,
@@ -668,26 +669,56 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved():
 @pytest.mark.parametrize("scale, determined", [(STRONG_FORCE, False), (dataclasses.replace(
     STRONG_FORCE, mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=100), True)], ids=["fixed force", "iso-horizon"])
 def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determined):
-    """With the mean dominant, fixed-memory Adam is read at its filtered mean (`FIXED_MEAN_DOMINATED_RESPONSE`):
-    m = r and Gamma = 2 (sigma_step - A + r), so it derives slow memory's drift-only lr on the iso-horizon family and
-    is refused off it, as slow memory is; no susceptibility certificate is read. A readout coupling entries (Muon) or
-    declared not monotone is refused."""
-    result = schedule(FIXED_ADAM, scale)
-    assert FIXED_MEAN_DOMINATED_RESPONSE in result.assumes and CENTRED_RESPONSE_LAW not in result.assumes
-    assert result.response_source == "transform"
-    if determined:
-        slow = schedule(Elementwise(), scale)
-        assert (result.lr, result.weight_decay_decoupled) == (slow.lr, slow.weight_decay_decoupled) == (
-            DRIFT, DRIFT)
-    else:
-        assert isinstance(result.lr, Undetermined) and result.lr.reason == NO_ISO_HORIZON_FAMILY
-    muon = schedule(Orthogonal(), scale)
-    assert isinstance(muon.lr, Undetermined) and "couples entries" in muon.lr.reason
-    assert muon.response_source == "underived"
+    """With the mean dominant, fixed-memory Adam is read at its filtered mean (`FIXED_MEAN_DOMINATED_RESPONSE`), and
+    Muon's spectral readout, quintic or polar, at it in its own geometry (`SPECTRAL_MEAN_DOMINATED_RESPONSE`, its
+    dominance unverified): m = r and Gamma = 2 (sigma_step - A + r), so each derives slow memory's drift-only lr on the
+    iso-horizon family and is refused off it, as slow memory is; no susceptibility certificate is read. A readout
+    coupling entries with no singular-value map (unit-norm rows) or declared not monotone is refused."""
+    slow = schedule(Elementwise(), scale)
+    for transform, premise in ((FIXED_ADAM, FIXED_MEAN_DOMINATED_RESPONSE),
+                               (Orthogonal(), SPECTRAL_MEAN_DOMINATED_RESPONSE),
+                               (Orthogonal(orthogonaliser="exact_polar"), SPECTRAL_MEAN_DOMINATED_RESPONSE)):
+        result = schedule(transform, scale)
+        assert premise in result.assumes and CENTRED_RESPONSE_LAW not in result.assumes
+        assert result.response_source == "transform"
+        assert [c.name for c in result.response_status] == (
+            [premise.name] if premise is SPECTRAL_MEAN_DOMINATED_RESPONSE else [])
+        if determined:
+            assert (result.lr, result.weight_decay_decoupled) == (slow.lr, slow.weight_decay_decoupled) == (
+                DRIFT, DRIFT)
+        else:
+            assert isinstance(result.lr, Undetermined) and result.lr.reason == NO_ISO_HORIZON_FAMILY
+    rows = schedule(Dual(kind="rows"), scale)
+    assert isinstance(rows.lr, Undetermined) and "couples entries" in rows.lr.reason
+    assert rows.response_source == "underived" and SPECTRAL_MEAN_DOMINATED_RESPONSE not in rows.assumes
     even = Monotonicity(False, Stated("even readout", "T(-m) = T(m): its value at the mean ignores the force's sign."))
     refused = schedule(dataclasses.replace(transform_rule_data(FIXED_ADAM), monotonicity=even), scale)
     assert isinstance(refused.lr, Undetermined) and "not monotone" in refused.lr.reason
     assert even.why in refused.assumes and FIXED_MEAN_DOMINATED_RESPONSE not in refused.assumes
+
+
+
+@pytest.mark.parametrize("inner, premise", [(ADAM, FIXED_MEAN_DOMINATED_RESPONSE),
+                                            (MUON, SPECTRAL_MEAN_DOMINATED_RESPONSE)], ids=["adam", "muon"])
+def test_a_mean_dominated_normalised_sphere_step_is_its_inner_readout_at_the_mean(inner, premise):
+    """HyperP's step R T(X) / ||T(X)|| at a dominant filtered mean (the parameter's rule data from `Sphere`): its inner
+    readout T, Adam's entrywise or Muon's spectral, is linearised there and the rescale keeps its exponents, so
+    lr = h - r with r the step's own scale (update / lr), the inner readout's reading. A tangent step, the LMO over
+    the tangent space (Muon's: Adam's step is the LMO of no ball), is no rescale of a readout and is refused."""
+    scale = replace(STRONG_FORCE, mean_gradient=Mono.of(tokens="-1/2"), mean_noise_ratio=100)
+    rules = {}
+    for step in ("normalized", "tangent") if inner is MUON else ("normalized",):
+        optimizer = Sphere(inner, step=step)
+        w = derive_for(mlp(biases=False), optimizer).params["W_h1"]
+        data = optimizer.rule_data_for(w.param, w.geometry)
+        rules[step] = data, schedule(data, scale)
+    data, rule = rules.pop("normalized")
+    assert {premise, NORMALISED_MEAN_DOMINATED_RESPONSE} <= set(rule.assumes)
+    assert rule.lr == Mono.of(batch=1) - Mono.of(tokens=1) - (rule.update - rule.lr) == schedule(data.normalised,
+                                                                                                    scale).lr
+    for _, tangent in rules.values():
+        assert isinstance(tangent.lr, Undetermined) and "couples entries" in tangent.lr.reason
+        assert premise not in tangent.assumes
 
 
 GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))
@@ -943,10 +974,11 @@ def test_parameterize_passes_transform_data():
 @pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
 def test_parameterize_passes_normalised_sphere_rule_data(inner):
     """The engine derives fixed memory for a normalised sphere step: no beta clock moves. With the mean dominant its
-    readout couples entries and is refused. At the execution convention (`TrainingScale.weak_force`) its filtered
-    state's dominance reads the filter's factor: a filter reading the betas leaves it open without base betas; a fixed
-    one (Muon's) is mean dominated above the factor's threshold and derives under the stated susceptibility premise
-    below it."""
+    readout is the inner readout's, linearised at the mean, rescaled (`NORMALISED_MEAN_DOMINATED_RESPONSE`): refused
+    off the iso-horizon family (the fixed force), derived on it. At the execution convention
+    (`TrainingScale.weak_force`) its filtered state's dominance reads the filter's factor: a filter reading the betas
+    leaves it open without base betas; a fixed one (Muon's) is mean dominated above the factor's threshold and derives
+    under the stated susceptibility premise below it."""
     optimizer = Sphere(inner)
     derivation = derive_for(mlp(biases=False), optimizer)
     w = derivation.params["W_h1"]
@@ -962,11 +994,15 @@ def test_parameterize_passes_normalised_sphere_rule_data(inner):
         assert rule.one_minus_beta2 == Mono()
         noise = name == "noise" or (name == "weak" and weak.mean_noise_ratio * high < 1)
         assert (NORMALISED_STEP_RESPONSE.premise in rule.assumes) == noise
-        assert isinstance(rule.lr, Undetermined) != noise
         if name == "weak" and low < high:
             assert "none given" in rule.lr.reason
         elif not noise:
-            assert rule.response_source == "underived" and "couples entries" in rule.lr.reason
+            assert NORMALISED_MEAN_DOMINATED_RESPONSE in rule.assumes
+            assert isinstance(rule.lr, Undetermined) == (name == "mean")
+            if name == "mean":
+                assert rule.lr.reason == NO_ISO_HORIZON_FAMILY
+        else:
+            assert not isinstance(rule.lr, Undetermined)
 
 
 def _muon_head(out_base: int | None):
@@ -1844,15 +1880,16 @@ def _mean_noise_factor(filt: Filter) -> float:
 
 def test_the_filtered_ratio_decides_fixed_memory_dominance():
     """The same scale between the two momenta's thresholds: the low momentum's filtered state is noise dominated and
-    Muon derives under its susceptibility premise; the high one's is mean dominated and its coupled readout is refused.
-    At the high threshold itself the ratio meets 1 and is refused."""
+    Muon derives under its susceptibility premise; the high one's is mean dominated and derives read at the mean in its
+    own geometry. At the high threshold itself the ratio meets 1 and is refused."""
     low, high = (Orthogonal(momentum=mu) for mu in (0.5, 0.95))
     factors = [_mean_noise_factor(t.momentum_filter(None)) for t in (low, high)]
     between = replace(TrainingScale.weak_force(), mean_noise_ratio=1 / math.sqrt(factors[0] * factors[1]))
-    derived, refused = (schedule(t, between) for t in (low, high))
+    derived, mean = (schedule(t, between) for t in (low, high))
     assert derived.response_source == "transform_declared" and QUINTIC_MONOTONICITY.premise in derived.assumes
     assert derived.lr == schedule(low, TrainingScale.weak_force()).lr
-    assert refused.response_source == "underived" and "couples entries" in refused.lr.reason
+    assert SPECTRAL_MEAN_DOMINATED_RESPONSE in mean.assumes and QUINTIC_MONOTONICITY.premise not in mean.assumes
+    assert mean.lr == DRIFT
     boundary = schedule(high, replace(between, mean_noise_ratio=1 / factors[1]))
     assert "meet at a boundary" in boundary.lr.reason
 

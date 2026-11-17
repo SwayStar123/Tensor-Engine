@@ -445,6 +445,9 @@ class TransformRuleData:
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
     base_shape: tuple[int, int] | None = None   # (fan_out, read fan_in) at the base build (`ParamGeometry`); None: unknown
     own_readout: bool = True    # the executed readout is the transform's map (False: a manifold renormalises it)
+    # a manifold's rescale of the step to a fixed radius after its filter (`ManifoldStep.NORMALIZED`): the rescaled
+    # step's data; None: none
+    normalised: TransformRuleData | None = None
 
     def __post_init__(self):
         if self.damping is not None:
@@ -3579,7 +3582,8 @@ class Assignment(Optimizer):
             normalised = manifold.step == ManifoldStep.NORMALIZED
             return dataclasses.replace(data, centred_response=False, entrywise=False, centring_claims=(),
                                        response_claims=(), response_scope=None, own_readout=False,
-                                       monotonicity=NORMALISED_STEP_RESPONSE if normalised else None)
+                                       monotonicity=NORMALISED_STEP_RESPONSE if normalised else None,
+                                       normalised=data if normalised else None)
         return data
 
     def below_damping_degree(self, param, geometry):
