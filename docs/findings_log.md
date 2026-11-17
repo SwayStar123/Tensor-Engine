@@ -15,6 +15,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 - The case now derives the deviation for every parameter reaching the loss only through a pool's logits, measured
   over a span of 16 (the default span sees the maps at +0.24). Gate excess 0.15 / 0.13 (adam / muon), so
   `calibrate` re-selects the band 0.16 (it selected 0.32 with the pool's 0.31; 0.23 was stored).
+- Break-it: W_z ms × B·T is constant over B·T 256–4096 (noise); local slopes +0.45 to +0.50 to r = 128; under a
+  mean-building loss after 20 Adam steps every weight is flat (the engine's 0). The path selection is not the whole
+  set: a bias after the pool reads +0.51, and with random logits W_in / W_v / W_out grow (todo).
 
 ## 2026-11-16 — A mean over positions reads the data's parity
 

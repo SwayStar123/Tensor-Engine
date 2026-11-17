@@ -361,7 +361,9 @@ def conformance_graph() -> Graph:
 
 def _through_logits(graph: Graph, op) -> list[str]:
     """The trainable parameters every path of whose gradient to the loss passes through pool ``op``'s logits: its bias
-    and the logits' own maps (upstream of the logits, not of the values, reaching no loss input but through ``op``)."""
+    and the logits' own maps (upstream of the logits, not of the values, reaching no loss input but through ``op``).
+    Not every parameter with the init-noise deviation: with random logits or a bias after the pool others carry it
+    too (docs/todo.md)."""
     values, losses = set(Graph.upstream_ops(op.inputs[:1])), set(graph.loss_inputs)
 
     def bypasses(t) -> bool:
