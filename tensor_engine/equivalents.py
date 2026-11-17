@@ -47,9 +47,9 @@ SPECTRAL_EQUIVALENT = Stated(
     "measured: gain and size of Muon and the polar factor within 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff "
     "(K_eff = (tr Sigma)^2 / tr Sigma^2: a component all uses share, K_eff -> 1, carries the chi-square fluctuation "
     "of its weight; +5% at 32 x 32 with one shared component; up to 1.2x the rate where the inputs sit at the "
-    "positive-semidefinite edge, 192 x 192); a negative power's size is under-stated, one-sided (-9% to -15% "
-    "where admitted: 32^3 at s^-0.2, 8 x 9 x 100 at s^-0.4), and refused near the hard edge "
-    "(`inverse_power_limit`); the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
+    "positive-semidefinite edge, 192 x 192); a negative power's size is under-stated, one-sided, by O(1 / (e - r)) (-9% to -15% "
+    "where admitted: 32^3 at s^-0.2, 8 x 9 x 100 at s^-0.4; at s^-1 the exact flat-law factor of P123 (5.9)-(5.10) "
+    "is applied, `inverse_square_correction`), and refused beyond `inverse_power_limit`; the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
     "error is certified against the exact mass and first moment; a shared component is read as its equivalent's bump, "
     "whose mass above the normalised singular value 1 (its normalisation by the expected norm instead of the "
     "realised one) is read at 1, refused beyond the rate.")
@@ -297,6 +297,13 @@ HARD_EDGE_EXPONENT = {0: math.inf, 1: 1.0, 2: 2.0 / 3.0}       # the equivalent'
 def moment_exponent(d: float, others) -> float:
     """P121 (22)'s finiteness exponent of E Sum s^-a: min(e - d + 1, f - d + 1), d the smallest active dimension."""
     return min(e - d + 1 for e in others)
+
+
+def inverse_square_correction(law: Separable) -> float:
+    """E Sum s^-2 over its free equivalent for flat profiles, exactly: Prod over the other active dimensions e of
+    1 / (1 - 1 / (e - r)), r the smallest (P123 (5.9)-(5.10); the leading correction for other profiles)."""
+    dims = sorted([law.rows.positive, law.cols.positive] + ([] if law.uses is None else [law.uses.positive]))
+    return math.prod(1 / (1 - 1 / (e - dims[0])) for e in dims[1:])
 
 
 def inverse_power_limit(law: Separable) -> float:

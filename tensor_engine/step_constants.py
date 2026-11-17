@@ -67,8 +67,8 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      STEP_NORM_MEAN)
 from .equivalents import (HAAR_FRAMES, NORMALISED_MEAN_FIELD, SPECTRAL_EQUIVALENT, Profile, Separable, SingularLaw,
                           UseBasis, balanced, divergence, divergence_traces, factored, frame_action, frame_rows,
-                          frame_signs, inverse_power_limit, normalised_action, root_sum, row_normalised, singular_law,
-                          zeroed_rows)
+                          frame_signs, inverse_power_limit, inverse_square_correction, moment_exponent,
+                          normalised_action, root_sum, row_normalised, singular_law, zeroed_rows)
 from .errors import DerivationError
 
 if TYPE_CHECKING:
@@ -511,11 +511,12 @@ class StepResponse:
     and ``fro`` = ||T(G)||_F (None: not derived, read through `size`)."""
     gain: float
     fro: float | None
-    # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
-    # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
-    shared: float | None = None
+    # a spectral step: the bracket of the coherence ratio R of its uses weighted by the map's partial divergence
+    # (`stein_shared`; None: the law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
+    shared: tuple[float, float] | None = None
     template: object = field(default=None, compare=False, repr=False)   # its S_D M (`use_kernels.Coherence.template`)
     sm: object = field(default=None, compare=False, repr=False)         # its S_D M
+    refused: str = ""           # why its coherence ratio is not derived (read by `ParamStep`; gain and size stand)
 
     @property
     def size(self) -> float:
@@ -524,7 +525,8 @@ class StepResponse:
         return self.fro
 
     def scaled(self, factor: float) -> "StepResponse":
-        return StepResponse(factor * self.gain, None if self.fro is None else factor * self.fro)
+        """Times a positive ``factor``: its coherence ratio, templates and refusal are scale-free and kept."""
+        return replace(self, gain=factor * self.gain, fro=None if self.fro is None else factor * self.fro)
 
 
 @dataclass(frozen=True)
@@ -675,16 +677,16 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 STEIN_BRACKET = Stated(
     "stein ratio bracket",
     "the coherence ratio of a spectral step's uses targets the ratio of expectations K E tr(H^2) / (E tr H)^2, H = "
-    "M^1/2 X^T D X M^1/2 (E[K tr H^2 / (tr H)^2] is infinite for Muon at small square shapes; the target's own "
-    "finiteness is not established), "
-    "and is reported as a bracket (`stein_shared`): below, the mean-only K tr((E H)^2) / (tr E H)^2 on the deterministic "
-    "equivalent of E X^T D X (a lower bound by Jensen for a symmetric D, a spectral map's; measured 10% short at K / cols = 1/4, 31-36% at K ~ cols, 40-60% "
-    "above), widened by ((1 - e) / (1 + e))^2 for the equivalent's stated rate e on E H (its error, up to +9%, put the "
-    "bare value 1.8% above the target at (24, 24, K = 8, rho = 0.95)), and at least 1; above, the independent-input "
-    "Wick value with X independent of D (P121 (45); a heuristic, not proved a bound: measured 1.2-4.4x above the "
-    "target, but 5-35% below it at 2-4 rows); the fluctuation term E tr((H - E H)^2) that would close it is not derived (P123). rms reads the lower side; "
-    "greedy reads the side giving the smaller lr (an unproved bracket's conservative end); cross-parameter overlaps "
-    "read the mean templates (no bound direction).")
+    "M^1/2 X^T D X M^1/2, where it is finite (refused where it is not, `stein_refusal`), and is reported as a bracket "
+    "(`stein_shared`): below, the mean-only K tr((E H)^2) / (tr E H)^2 on the deterministic equivalent of E X^T D X (a "
+    "lower bound by Jensen for a symmetric D, a spectral map's; measured 10% short at K / cols = 1/4, 31-36% at K ~ "
+    "cols, 40-60% above), widened by ((1 - e) / (1 + e))^2 for the equivalent's stated rate e on E H, and at least 1; "
+    "above, the independent-input Wick value with X independent of D (P121 (45); a heuristic, not a bound: 1.2-4.4x "
+    "above the target, 5-35% below it at 2-4 rows), at most its positive-semidefinite cap. The fluctuation E tr((H - "
+    "E H)^2) between them is not derived: it splits between the inputs' and the signals' parts (V_X / V 0.32-0.80, "
+    "P123 referee), so no one-resolvent correction closes it, and P123's proved pieces are vacuous here. rms reads the "
+    "lower side; greedy the side giving the smaller lr; cross-parameter overlaps read the mean templates (no bound "
+    "direction).")
 
 
 def _state(law: GradientLaw, stated: Stated) -> None:
@@ -736,44 +738,76 @@ def gradient_spectrum(law: GradientLaw) -> SingularLaw:
     return spectrum
 
 
+# the Stein ratio of expectations' finiteness (P123 (2.6)-(2.7), its referee's power-map rule), each a named quantity:
+# a map with r D bounded (Newton-Schulz) needs rank R x rank(Gamma^1/2 S^1/2) above STEIN_BOUNDED_RANK; s -> s^p, p < 1,
+# needs 2 (1 - p) below P121 (22)'s exponent nu (its (m - r) s^(p - 1) terms), and f(0+) != 0 is refused where the active
+# row and column ranks are equal and at most K (the polar factor's jump across det G = 0 adds 2 v v^T delta(s_min))
+STEIN_BOUNDED_RANK = 2
+
+
+def stein_refusal(sep: Separable, power: float | None) -> str:
+    """Why the Stein ratio of expectations is not finite on this law (the named rules above), or ""."""
+    rows, cols, uses = sep.rows.positive, sep.cols.positive, sep.uses.positive
+    if power is None:
+        if rows * uses <= STEIN_BOUNDED_RANK:
+            return (f"Stein ratio: rank R x rank(Gamma^1/2 S^1/2) = {rows * uses:g} <= {STEIN_BOUNDED_RANK}, where its "
+                    "ratio of expectations is infinite (P123 (2.6)-(2.7))")
+        return ""
+    if power <= 0 and rows == cols <= uses:
+        return ("Stein ratio: a map with f(0+) != 0 at equal active row and column ranks at most K: its divergence "
+                "carries the boundary term 2 v v^T delta(s_min) (P123 section 4.1), the ratio of expectations infinite")
+    if power < 1:
+        dims = sorted([rows, cols, uses])
+        nu = moment_exponent(dims[0], dims[1:])
+        if 2 * (1 - power) >= nu:
+            return (f"Stein ratio: s -> s^{power:g} with 2 (1 - p) = {2 * (1 - power):g} >= nu = {nu:g}, where its ratio "
+                    "of expectations is infinite (P123 referee)")
+    return ""
+
+
 def stein_shared(law: GradientLaw, spectrum: SingularLaw, f: Callable, df: Callable, divided: Callable,
-                 normalised: bool) -> tuple[tuple[float, float] | None, tuple]:
+                 normalised: bool, power: float | None) -> dict:
     """The coherence ratio R = K E tr(H^2) / (E tr H)^2, H = M^1/2 S_D M^1/2, of a spectral step's uses (as
     `use_kernels.Coherence.shared`, with the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial
     divergence): by Stein's lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u)
     times the Jacobian of use u applied to its loss gradient, so the uses' coherent change of the logits weights each
     pair by x_q^T D x_u instead of the entrywise steps' x_q . x_u. An orthogonalising map has a small divergence along the
-    gradient's strong singular directions (D ~ f / s there), so a direction all uses share is suppressed. Returned as the
-    bracket of `STEIN_BRACKET`: (mean-only on E S_D's equivalent S^1/2 Q diag(g) Q^T S^1/2, `equivalents.divergence`;
-    the independent-input value R_S + K rho_A (1 + R_S / K), R_S = K tr((S M)^2) / tr(S M)^2 and rho_A = tr(D C D C) /
-    tr(D C)^2 <= tr(D^2 C^2) / tr(D C)^2, `equivalents.divergence_traces`); None where the uses are not correlated (the
-    law's own R applies). A non-positive trace leaves the ratio undefined: refused. Also returns the mean template S_D M
-    in the uses' block form, for the overlap with other parameters' coherent changes."""
+    gradient's strong singular directions (D ~ f / s there), so a direction all uses share is suppressed. Returned as
+    `StepResponse` fields: ``shared`` the bracket of `STEIN_BRACKET` (mean-only on E S_D's equivalent S^1/2 Q diag(g)
+    Q^T S^1/2, `equivalents.divergence`; the independent-input value R_S + K rho_A (1 + R_S / K), R_S = K tr((S M)^2) /
+    tr(S M)^2 and rho_A = tr(D C D C) / tr(D C)^2 <= tr(D^2 C^2) / tr(D C)^2, `equivalents.divergence_traces`), and the
+    mean template S_D M in the uses' block form, for the overlap with other parameters' coherent changes; ``refused``
+    where the ratio is infinite (`stein_refusal`; ``power`` the map's s^p, None for a map with r D bounded) or its
+    equivalent's trace is not positive. Nothing where the uses are not correlated (the law's own R applies)."""
     coh = law.coherence
-    _, basis = separable(law)
+    sep, basis = separable(law)
     if basis is None or coh is None or spectrum.weights.sum() == 0:
-        return None, (None, None)
+        return {}
+    refused = stein_refusal(sep, power)
+    if refused:
+        return dict(refused=refused)
     sd = Block(*basis.weighted(divergence(spectrum, f, df, divided, normalised)), coh.batch)
     gram = Block.of(law.delta.gram if law.delta.gram is not None else coh.signals, coh.batch)
     sm = sd @ gram
     tr = sm.trace()
     trace_dc, trace_d2c2 = divergence_traces(spectrum, f, df, divided, normalised)
     if tr <= 0 or trace_dc <= 0:
-        raise DerivationError("Stein ratio: the divergence-weighted trace is not positive, so the coherence ratio is "
-                              "undefined")
+        # the mean is >= 0 for isotropic rows (P123 (3.3)) and no anisotropic counterexample is known: the equivalent's error
+        return dict(refused="Stein ratio: the equivalent's divergence-weighted trace is not positive (its error: the "
+                            "mean is not negative for isotropic rows, P123 (3.3))")
     _state(law, STEIN_BRACKET)
     k = law.uses
     s_m = Block.of(coh.inputs, coh.batch) @ gram
     own = k * (s_m @ s_m).trace() / s_m.trace() ** 2
     # the mean-only value widened by the equivalent's rate e on E H (numerator down by (1 - e)^2, denominator up by
-    # (1 + e)^2), and at least 1 (K E tr H^2 >= E (tr H)^2 >= (E tr H)^2)
+    # (1 + e)^2), and at least 1 (K tr H^2 >= (tr H)^2 for a symmetric H, so for the ratio of expectations)
     e = spectrum.law.rate
     lower = max(float(k * (sm @ sm).trace() / tr ** 2) * ((1 - e) / (1 + e)) ** 2, 1.0) if e < 1 else 1.0
     upper = float(own + k * trace_d2c2 / trace_dc ** 2 * (1 + own / k))
     # the signals' data-law covariance Gamma is not applied here (unlike `use_kernels.coherence`): the divergence weights
     # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions Gamma
     # would weight), and the gain they would normalise is the spectrum's, not tr(S_D Gamma)
-    return (lower, upper), (sm, sm)
+    return dict(shared=(lower, upper), template=sm, sm=sm)
 
 
 def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
@@ -784,10 +818,9 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
     t = spectrum.values
     p = ns_iterate(steps, t)
-    shared, template = stein_shared(law, spectrum, lambda x: ns_iterate(steps, x), lambda x: ns_derivative(steps, x),
-                                    lambda a, b: ns_divided_difference(steps, a, b), True)
-    return StepResponse(frob * float(spectrum.weights @ (t * p)), math.sqrt(float(spectrum.weights @ p ** 2)), shared,
-                        *template)
+    stein = stein_shared(law, spectrum, lambda x: ns_iterate(steps, x), lambda x: ns_derivative(steps, x),
+                         lambda a, b: ns_divided_difference(steps, a, b), True, None)
+    return StepResponse(frob * float(spectrum.weights @ (t * p)), math.sqrt(float(spectrum.weights @ p ** 2)), **stein)
 
 
 def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
@@ -809,13 +842,16 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     """The first step of a transform that maps each singular value s_j of the gradient to s_j^power (the same singular
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the nonzero singular values of
     `gradient_spectrum`; the singular directions the gradient does not have stay zero. A negative power at or beyond
-    `equivalents.inverse_power_limit` (its named thresholds) is refused."""
+    `equivalents.inverse_power_limit` (its named thresholds) is refused; at p = -1 the size reads the exact flat-law
+    factor of `equivalents.inverse_square_correction`."""
+    sep = separable(law)[0]
     if power < 0:
-        limit = inverse_power_limit(separable(law)[0])
+        limit = inverse_power_limit(sep)
         if 2 * -power >= limit:
-            raise DerivationError(f"a spectral step s -> s^{power:g}: its size reads Sum s^{2 * power:g}, at or beyond the "
-                                  f"hard edge's limit (exponent {limit:.3g}, `equivalents.inverse_power_limit`): not "
-                                  "derived")
+            raise DerivationError(f"a spectral step s -> s^{power:g}: its size reads Sum s^{2 * power:g}, at or beyond "
+                                  f"{limit:.3g} (`equivalents.inverse_power_limit`: its second moment finite below half "
+                                  "P121 (22)'s exponent, the equivalent's density integrable at a square hard edge): "
+                                  "not derived")
     spectrum, frob = gradient_spectrum(law), math.sqrt(law.grad_f2())
     t = spectrum.values
 
@@ -823,10 +859,11 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
         same = np.isclose(a, b, rtol=1e-12, atol=0.0)
         safe = np.where(same, 1.0, b * b - a * a)
         return np.where(same, (power + 1) * a ** (power - 1) / 2, (b ** (power + 1) - a ** (power + 1)) / safe)
-    shared, template = stein_shared(law, spectrum, lambda x: x ** power, lambda x: power * x ** (power - 1), divided,
-                                    False)
-    return StepResponse(frob ** (1 + power) * float(spectrum.weights @ t ** (1 + power)),
-                        frob ** power * math.sqrt(float(spectrum.weights @ t ** (2 * power))), shared, *template)
+    stein = stein_shared(law, spectrum, lambda x: x ** power, lambda x: power * x ** (power - 1), divided, False,
+                         power)
+    size_sq = float(spectrum.weights @ t ** (2 * power)) * (inverse_square_correction(sep) if power == -1 else 1.0)
+    return StepResponse(frob ** (1 + power) * float(spectrum.weights @ t ** (1 + power)), frob ** power * math.sqrt(size_sq),
+                        **stein)
 
 
 SIGN_FIXED_RANK = Stated(
@@ -856,7 +893,9 @@ def sign_orthogonal_gain(law: GradientLaw, singular_map: Callable) -> float:
     if rate > 0.25:
         raise DerivationError(f"first-step gain of Newton-Schulz of Sign(M) on {d:g} uses: Sign(G)'s degree-one modes "
                               f"(singular value {lambda_1:.3g}) are near its noise floor {noise:.3g}, its stated rate "
-                              f"{rate:.3g} beyond 1/4: not derived")
+                              f"{rate:.3g} beyond 1/4: not derived (K ~ widths: Sign(G)'s spectrum is P123 (7.2)'s "
+                              "Marchenko-Pastur map, its overlap with G not derived; a flat surrogate, Newton-Schulz of "
+                              "a G / sqrt(K) + b E, measured within 0.6%)")
     _state(law, SIGN_FIXED_RANK)
     chi = math.sqrt(2) * math.exp(math.lgamma((d + 1) / 2) - math.lgamma(d / 2))
     profiles = (root_sum(sep.rows) / sep.rows.size / math.sqrt(sep.rows.total / sep.rows.size)
@@ -1031,14 +1070,17 @@ class ParamStep:
     def ratio_closure(self) -> bool:
         """Whether its function-space factors read a ratio of random quantities as a ratio of expectations: gamma^2 / w
         (`shared_factor`), the Wishart anisotropy (`logit_moment`), or a spectral step's divided-difference response."""
-        shared = self.share != 0.0 and (self.response.shared is not None or self.coherence is not None)
-        return (self.mixed and (shared or self.anisotropic)) or (self.spectral and self.response.shared is not None)
+        own = self.response.shared is not None or bool(self.response.refused)
+        shared = self.share != 0.0 and (own or self.coherence is not None)
+        return (self.mixed and (shared or self.anisotropic)) or (self.spectral and own)
 
     def shared_factor(self, side: int = 0) -> float:
         """The coherent function-space energy over the aligned energy: 1 + share^2 (R - 1) with R = K tr((S Gamma)^2) /
         tr(S Gamma)^2 (`use_kernels.Coherence.shared`; for a spectral step its divergence-weighted bracket, `stein_shared`,
         at ``side`` 0 (lower) or 1 (upper)): the step's change of the logits adds across uses through the Jacobian they
         share (claim `step_function_space_coherent`); 1 for uncorrelated uses or independent Jacobians."""
+        if self.response.refused:
+            raise DerivationError(f"{self.name}: {self.response.refused}")
         if self.response.shared is not None:
             return STEP_FUNCTION_SPACE_COHERENT.formula(self.response.shared[side], self.share)
         return shared_factor(self.coherence, self.share)
@@ -1057,6 +1099,9 @@ class ParamStep:
         itself, `shared_factor` at ``side``."""
         if other is self:
             return self.shared_factor(side)
+        for p in (self, other):
+            if p.response.refused:
+                raise DerivationError(f"{p.name}: {p.response.refused}")
         (a, _), (b, b_sm) = self.template, other.template
         if a is None or b is None:
             return 1.0

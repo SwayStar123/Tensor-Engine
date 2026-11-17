@@ -87,8 +87,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
-    (b) Matrix first steps: done (`equivalents`, no seeded draw). Open: the Stein ratio's fluctuation term (bracketed,
-    P123 pending), Newton-Schulz of Sign(G)'s size and K ~ m gain (AdaMuon's entry moment refused on several uses;
+    (b) Matrix first steps: done (`equivalents`, no seeded draw). Open: the Stein ratio's fluctuation term (bracketed;
+    its V_X part through E[D | X] = E[F^T G | X] A^+, P123 referee follow-up Q1), NorMuon's Stein ratio (nonsymmetric D,
+    refused), Newton-Schulz of Sign(G)'s size and K ~ m gain (AdaMuon's entry moment refused on several uses;
     P121 (70) certificate), a column / entry post-moment's action ratio, the mean field under probe spectra and
     skewed lookups (P121 (55), (60)-(65) exact), non-Gaussian signals (Adafactor's readout +18%), Sinkhorn's tau beyond
     the mean field's resolution (refused), proved finite-size bounds; #235's routed draw → order-statistic integrals.

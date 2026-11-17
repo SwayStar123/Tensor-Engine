@@ -2981,11 +2981,11 @@ class Grafted(Transform):
         """The direction of Q2 with the Frobenius norm of Q1: T(G) = ||Q1(G)||_F Q2(G) / ||Q2(G)||_F, so the step's size is
         Q1's and the gain is Q1's size times Q2's gain per unit step, read as a ratio of the two steps' expectations
         (`GRAFTED_RATIO`, stated on several uses, where the sizes are random)."""
-        from .step_constants import StepResponse
         norm, direction = self.norm.first_step(law, betas), self.direction.first_step(law, betas)
         if law.uses > 1 and law.context is not None:
             law.context.state(GRAFTED_RATIO)
-        return StepResponse(norm.size * direction.gain / direction.size if direction.size > 0 else 0.0, norm.size)
+        # the step is the direction's, rescaled: its coherence ratio, templates and refusal are the direction's
+        return direction.scaled(norm.size / direction.size if direction.size > 0 else 0.0)
 
 
 # ----- executed transform registry -------------------------------------------------------------------------

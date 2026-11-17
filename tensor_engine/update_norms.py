@@ -757,11 +757,14 @@ class PostSecondMoment(Wrapper):
         if singular_map is None:
             raise DerivationError(f"first-step coefficients of {self.name}: its inner {self.inner.name} is not spectral "
                                   "(no equivalent derived)")
+        # its partial divergence is not symmetric (P123 (4.3)): no Stein coherence ratio, and the entrywise one is not its
+        refused = (f"{self.name}: its coherence ratio over correlated uses is not derived (a nonsymmetric divergence, "
+                   "P123 (4.3))" if law.coherence is not None else "")
         if self.block is not SecondMoment.ENTRY:
             gain, size = frame_step(law, singular_map, self.block.value)
-            return StepResponse(scale * gain, scale * size)
+            return StepResponse(scale * gain, scale * size, refused=refused)
         agreement, nonzero = frame_step(law, singular_map, "entry")
-        return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
+        return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero), refused=refused)
 
     def action_ratio(self, law, betas):
         """One use where the inner declares its direction: a row block of a multiple of G rescales G's rows (SGD's

@@ -6,6 +6,7 @@ controls show each comparison can fail."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -411,7 +412,6 @@ def test_sinkhorn_thresholds_rows_below_its_certified_bound(shape):
         if law.uses == 1:           # one use: |delta_i| below a threshold, the small-ball bound is near tight
             assert bound <= 1.1 * mean[0] + SDS * se[0], (tau, mean[0], bound)
     sc = StepContext(None, 1, 1, tracked=frozenset())
-    from dataclasses import replace
     Balanced().first_step(replace(law, context=sc), BETAS)
     assert SINKHORN_THRESHOLD in sc.stated
     with pytest.raises(DerivationError, match="tau"):
@@ -446,16 +446,69 @@ def test_haar_frames_under_state_a_probes_step():
     assert step.gain <= mean[0] + SDS * se[0] and step.gain >= 0.83 * mean[0] - SDS * se[0], (step.gain, mean[0])
 
 
-def test_a_positive_divergence_caps_the_upper_stein_side_at_a_hard_edge():
+def test_a_positive_divergence_caps_the_upper_stein_side():
     """The polar map's divergence is positive semidefinite, so rho_A = tr(D C D C) / tr(D C)^2 <= 1 and the upper side is
-    at most R_S + K (1 + R_S / K), R_S the inputs' own ratio, also where the equivalent's integral of c^2 diverges (a
-    hard edge, K = cols: the uncapped value was 7301 on parallel_block's W_v)."""
-    law = _law(32, 8, 8, batch=2, rho=0.5, across=0.3)
+    at most R_S + K (1 + R_S / K), R_S the inputs' own ratio, also where the equivalent's integral of c^2 runs high."""
+    law = _law(32, 8, 16, batch=2, rho=0.5, across=0.3)
     lower, upper = Kronecker(0.25, 0.25).first_step(law, BETAS).shared
     coh = law.coherence
     s_m = Block.of(coh.inputs, coh.batch) @ Block.of(coh.signals, coh.batch)
     own = law.uses * (s_m @ s_m).trace() / s_m.trace() ** 2
     assert 1.0 <= lower <= upper <= own + law.uses * (1 + own / law.uses) + 1e-9
+
+
+@pytest.mark.parametrize("transform, shape, finite", [
+    (Kronecker(0.25, 0.25), (32, 8, 8), False),         # nu = 1: 2 (1 - 0) >= nu (its uncapped upper side read 7301)
+    (Kronecker(0.25, 0.25), (17, 16, 32), False),       # nu = 2 (P123 referee: engine bracket (1.32, 8.47))
+    (Kronecker(0.25, 0.25), (8, 8, 32), False),         # square: the boundary term 2 v v^T delta(s_min)
+    (Kronecker(0.25, 0.25), (32, 8, 16), True),         # nu = 9
+    (Kronecker(0.5, 0.5), (32, 8, 16), True),           # s^-1: 2 (1 + 1) = 4 < 9
+    (Kronecker(0.375, 0.375), (24, 8, 10), False),      # s^-1/2: 2 (1 + 1/2) = 3 >= nu = 3, its size derives (1 < 3/2)
+    (Orthogonal(), (2, 16, 16), True),                  # Newton-Schulz: rank R x use rank = 2 x 8
+], ids=str)
+def test_the_stein_ratio_is_refused_where_its_ratio_of_expectations_is_infinite(transform, shape, finite):
+    """`step_constants.stein_refusal`: s^p (p < 1) needs 2 (1 - p) below P121 (22)'s exponent nu, a map with f(0+) != 0
+    is refused at equal active row and column ranks at most K, Newton-Schulz needs rank R x rank(Gamma^1/2 S^1/2) > 2;
+    stricter than the size's `inverse_power_limit` (the gain and size still derive)."""
+    m, n, k = shape
+    step = transform.first_step(_law(m, n, k, batch=2, rho=0.5, across=0.3), BETAS)
+    assert math.isfinite(step.gain) and math.isfinite(step.size)
+    assert (step.shared is not None and not step.refused) == finite, (step.shared, step.refused)
+
+
+@pytest.mark.parametrize("shape", [(48, 48, 24), (16, 48, 8)], ids=str)
+def test_the_inverse_square_reads_its_exact_flat_factor(shape):
+    """s -> s^-1 (full-inverse Shampoo): E Sum s^-2 is the free equivalent times 1 / ((1 - 1/g_a)(1 - 1/g_b)) exactly for
+    flat profiles (P123 (5.9)-(5.10)), +8.9% and +17% here: the executed draws' mean within three standard errors, the
+    uncorrected value outside."""
+    from tensor_engine.equivalents import inverse_square_correction
+    law = _law(*shape)
+    step = Kronecker(0.5, 0.5).first_step(law, BETAS)
+
+    def inverse_square(g, x):
+        s = np.linalg.svd(g, compute_uv=False)
+        return [float(np.sum(s[s > 1e-9 * s[0]] ** -2.0))]
+    mean, se = _monte_carlo(law, inverse_square, 1500)
+    assert _within(step.size ** 2, mean[0], se[0], 0.0), (step.size ** 2, mean[0], se[0])
+    bare = step.size ** 2 / inverse_square_correction(separable(law)[0])
+    assert not _within(bare, mean[0], se[0], 0.0)
+
+
+def test_a_post_step_moments_coherence_ratio_is_refused_not_read_entrywise():
+    """NorMuon's row moment over Newton-Schulz on correlated uses: its divergence is not symmetric (P123 (4.3)), so its
+    coherence ratio is refused rather than read as the entrywise steps' (`ParamStep.shared_factor` raises on it); its
+    gain and size stand, and on independent uses there is nothing to refuse."""
+    transform = PostSecondMoment(Orthogonal(), "rows", beta=0.95)
+    step = transform.first_step(_law(**SHAPES["correlated"]), BETAS)
+    assert "nonsymmetric" in step.refused and math.isfinite(step.gain)
+    assert not transform.first_step(_law(**SHAPES["few uses"]), BETAS).refused
+
+
+def test_newton_schulz_stein_ratio_is_refused_at_rank_two():
+    """rows x use rank = 2 (two rows, one shared use direction): K tr H^2 / (E tr H)^2 diverges (P123 (2.6))."""
+    law = replace(_law(2, 16, 16), coherence=coherence(Uses(np.ones((8, 8)), 1.0), Uses(np.ones((8, 8)), 1.0), 2))
+    step = Orthogonal().first_step(law, BETAS)
+    assert "infinite" in step.refused and step.shared is None
 
 
 def test_a_rank_one_divergence_is_its_one_singular_directions():
@@ -496,7 +549,6 @@ def test_a_rank_one_spectrum_is_exact_and_states_nothing():
     """One use (or a part all uses share) is rank one: its one normalised singular value is 1, exactly."""
     sc = StepContext(None, 1, 1, tracked=frozenset())
     law = _law(32, 24, 1)
-    from dataclasses import replace
     step = Orthogonal().first_step(replace(law, context=sc), BETAS)
     assert step.gain == pytest.approx(ns_iterate(5, 1.0) * math.sqrt(law.grad_f2()), rel=1e-12)
     assert not sc.stated
