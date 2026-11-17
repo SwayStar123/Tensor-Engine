@@ -768,15 +768,25 @@ ASSUMPTION_DISPOSITIONS = {
                              "gradient's singular frames as Haar and independent of its singular values "
                              "(`equivalents.frame_rows`, `equivalents.frame_signs`, `equivalents.frame_action`); "
                              "exact for flat profiles by bi-orthogonal invariance, not proved in Lean"),
-    "normalised mean field": ("approximation, rate stated, not proved — factored and Sinkhorn normalisations read each "
+    "normalised mean field": ("approximation, measured, not proved — factored and Sinkhorn normalisations read each "
                               "row's and column's normaliser at its law of large numbers (`equivalents.factored`, "
-                              "`equivalents.balanced`, `equivalents.normalised_action`): O(1 / rows + 1 / cols)"),
+                              "`equivalents.balanced`, `equivalents.normalised_action`): a bias claim, off for probe "
+                              "spectra and skewed lookups"),
     "spectral deterministic equivalent": ("approximation, rate stated, not proved — a spectral first step reads the "
                                           "double-scattering deterministic equivalent of the gradient's singular "
-                                          "values (`equivalents.SingularLaw`): O(1 / min(rows, cols, K))"),
-    "stein ratio at its mean": ("bound, not proved in Lean — a spectral step's coherence ratio at the mean of S_D "
-                                "(`step_constants.stein_shared`), a lower bound on the ratio of expectations by "
-                                "E tr(Y^2) >= tr((E Y)^2); its fluctuation term is open"),
+                                          "values (`equivalents.SingularLaw`), its rate per observable "
+                                          "(`Separable.rate`)"),
+    "stein ratio bracket": ("bracket, not proved in Lean — a spectral step's coherence ratio on its ratio of "
+                            "expectations (`step_constants.stein_shared`): below, the mean of S_D by Jensen for a "
+                            "symmetric divergence, widened by the equivalent's rate; above, the independent-input Wick "
+                            "value, a heuristic; the fluctuation term is open (P123)"),
+    "sinkhorn threshold": ("bound, not proved in Lean — Sinkhorn's zeroed rows bounded by inverse-moment and small-ball "
+                           "bounds (`equivalents.zeroed_rows`), the realised mean row norm read at its expectation; "
+                           "refused beyond the mean field's resolution"),
+    "sign fixed rank": ("approximation, measured, not proved — Newton-Schulz of Sign(G)'s gain at its fixed-rank limit "
+                        "(`step_constants.sign_orthogonal_gain`, P121 (75)); refused near the noise floor"),
+    "grafted ratio of expectations": ("approximation, not measured — a grafted step's gain as a ratio of the two "
+                                      "steps' expectations (`calculus.Grafted.first_step`)"),
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
