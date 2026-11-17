@@ -1,0 +1,6 @@
+n=1000000 sigma=0.5 E q^4: series=4.4816709963511901e-24 (last term rel 1.4e-38) pr=4.4816709963511907e-24 rel err=1.31e-16 pr bound/value=1.93e-13
+n=1000000 sigma=0.5 E q^2: series=1.2840248448269588e-12 (last term rel 3.0e-40) pr=1.2840248448269595e-12 rel err=5.41e-16 pr bound/value=8.71e-14
+n=1000000 sigma=0.5 E q^3: series=2.1169965302467212e-18 (last term rel 2.4e-39) pr=2.1169965302467157e-18 rel err=2.61e-15 pr bound/value=1.19e-13
+n=100000 sigma=0.5 E q^4: series=4.4815083391654037e-20 (last term rel 1.4e-31) pr=4.4815083391654087e-20 rel err=1.11e-15 pr bound/value=1.40e-13
+n=1000000 sigma=0.3 E q^4: series=1.716005503838414e-24 (last term rel 6.0e-42) pr=1.7160055038384171e-24 rel err=1.78e-15 pr bound/value=2.53e-13
+n=10000 sigma=0.5 E q^4: series=4.4798826276031022e-16 (last term rel 1.4e-24) pr=4.4798826276031081e-16 rel err=1.33e-15 pr bound/value=1.28e-13

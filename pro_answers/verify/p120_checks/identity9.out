@@ -1,0 +1,4 @@
+n=2 lhs=1.866955022905433e-01 rhs=1.866955022905432e-01 diff=2.8e-17 | control (no factor 2) diff=9.3e-02 | with sink diff=6.4e-02
+n=3 lhs=7.821816045465013e-02 rhs=7.821816045465010e-02 diff=2.8e-17 | control (no factor 2) diff=3.6e-02 | with sink diff=4.6e-02
+n=5 lhs=1.400723000592211e-01 rhs=1.400723000592209e-01 diff=1.1e-16 | control (no factor 2) diff=6.2e-02 | with sink diff=1.0e-02
+n=7 lhs=1.542344566964602e-01 rhs=1.542344566964600e-01 diff=1.9e-16 | control (no factor 2) diff=4.4e-02 | with sink diff=4.8e-02

@@ -1,0 +1,13 @@
+reference E sum p^2 = 1.2840248448269588e-6
+k=1.0 lattice mass-1=5.35e-09 normalised 1.284024872308155e-06 rel err 2.14e-08
+k=1.0 lattice mass-1=5.35e-09 answer     1.290913558001644e-06 rel err 5.36e-03
+  log_g0 = np.log1p(-np.minimum(h, 1 - 1e-300))
+k=1.0 lattice mass-1=5.35e-09 wrong      1.284024865437875e-06 rel err 1.61e-08
+k=0.75 lattice mass-1=1.33e-15 normalised 1.284024844826965e-06 rel err 4.58e-15
+  log_g0 = np.log(mass) + np.log1p(-h / mass)
+  log_g0 = np.log(mass) + np.log1p(-h / mass)
+k=0.75 lattice mass-1=1.33e-15 answer     nan rel err nan
+k=0.75 lattice mass-1=1.33e-15 wrong      1.284024844826960e-06 rel err 1.12e-15
+k=0.5 lattice mass-1=0.00e+00 normalised 1.284024844826960e-06 rel err 1.12e-15
+k=0.5 lattice mass-1=0.00e+00 answer     1.284024844826960e-06 rel err 1.12e-15
+k=0.5 lattice mass-1=0.00e+00 wrong      1.284024844826960e-06 rel err 1.12e-15

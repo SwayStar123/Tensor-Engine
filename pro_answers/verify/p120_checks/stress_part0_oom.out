@@ -1,0 +1,8 @@
+n=8 C=1 sink=None sigma=3.0 ((4,), 0): ref=0.04091481277345016 pr=4.0914812773450139e-02 |err|/ref=4.31e-16 bound/ref=1.01e-13 bound>=err=True
+n=8 C=1 sink=None sigma=3.0 ((), 4): ref=0.0001592414015127454 pr=1.5924140151274562e-04 |err|/ref=1.08e-15 bound/ref=1.59e-13 bound>=err=True
+n=8 C=1 sink=None sigma=3.0 ((2, 2), 0): ref=0.0005858043371785872 pr=5.8580433717858734e-04 |err|/ref=1.61e-16 bound/ref=1.04e-13 bound>=err=True
+n=8 C=1 sink=None sigma=3.0 ((1, 1, 1, 1), 0): ref=1.385552281889178e-5 pr=1.3855522818891795e-05 |err|/ref=9.26e-16 bound/ref=1.29e-13 bound>=err=True
+n=8 C=1 sink=None sigma=3.0 ((2,), 2): ref=7.641240524532169e-5 pr=7.6412405245321688e-05 |err|/ref=3.37e-17 bound/ref=1.31e-13 bound>=err=True
+n=8 C=1 sink=None sigma=3.0 ((2,), 0): ref=0.06901413207980218 pr=6.9014132079802198e-02 |err|/ref=2.28e-16 bound/ref=6.43e-14 bound>=err=True
+n=8 C=1 sink=None sigma=3.0 ((), 1): ref=0.02495877647331004 pr=2.4958776473310032e-02 |err|/ref=2.54e-16 bound/ref=5.17e-14 bound>=err=True
+  time pr=0.10s ref=108s

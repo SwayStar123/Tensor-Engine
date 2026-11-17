@@ -1,0 +1,4 @@
+n=1e12: sum_p2=1.138485e-01 bound=5.102e-12 inner rel=4.448e-11 (1/sqrt(pi ln n)=1.073e-01)
+n=1e15: raised DerivationError: softmax moment ((1, 1), 0) of 1000000000000000 + 0 keys at score RMS 8.31129068134555: the quadrature certifies only 5.34e-29 about 8.98666e-31
+n=1e20: raised DerivationError: softmax moment ((1,), 0) of 100000000000000000000 + 0 keys at score RMS 9.597051824376162: the quadrature certifies only 2.88e-24 about 1e-20
+n=1e40: sum_p2=6.087229e-02 bound=-2.168e+21 inner rel=2.530e+15 (1/sqrt(pi ln n)=5.879e-02)

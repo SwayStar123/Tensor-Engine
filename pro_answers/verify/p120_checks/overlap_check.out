@@ -1,0 +1,16 @@
+n=2 sigma=3.0 rho=0.0: overlap=5.0000000000000011e-01 bound/value=8.28e-14 (0.5s) | 1/n rel err 2.2e-16
+n=2 sigma=3.0 rho=1.0: overlap=8.2652292763779456e-01 bound/value=3.86e-14 (1.7s) | sum_p2=8.2652292763779478e-01 rel diff 2.2e-16
+n=2 sigma=3.0 rho=-1.0: overlap=1.7347707236220536e-01 bound/value=4.64e-14 (2.0s) | mpmath 0.1734770723622054 rel err 4.7e-17
+n=2 sigma=3.0 rho=0.3: overlap=5.8217526316897039e-01 bound/value=8.03e-14 (2.3s)
+n=2 sigma=10.0 rho=0.0: overlap=4.9999999999999978e-01 bound/value=9.99e-14 (2.0s) | 1/n rel err 4.4e-16
+n=2 sigma=10.0 rho=1.0: overlap=9.4403725584014775e-01 bound/value=3.93e-14 (16.0s) | sum_p2=9.4403725584014730e-01 rel diff 4.4e-16
+n=2 sigma=10.0 rho=-1.0: overlap=5.5962744159852529e-02 bound/value=5.00e-14 (12.0s) | mpmath 0.05596274415985251 rel err 3.9e-16
+n=2 sigma=10.0 rho=0.3: overlap=5.9537582685390222e-01 bound/value=9.51e-14 (12.2s)
+n=8 sigma=10.0 rho=0.0: overlap=1.2499999999999999e-01 bound/value=1.38e-13 (2.2s) | 1/n rel err 1.1e-16
+n=8 sigma=10.0 rho=1.0: overlap=8.5890570991565940e-01 bound/value=4.69e-14 (10.6s) | sum_p2=8.5890570991565918e-01 rel diff 2.2e-16
+n=8 sigma=10.0 rho=-1.0: overlap=4.3683991754669994e-06 bound/value=1.13e-13 (9.7s)
+n=8 sigma=10.0 rho=0.3: overlap=2.2812966499568688e-01 bound/value=1.26e-13 (11.5s)
+n=1000 sigma=10.0 rho=0.0: overlap=1.0000000000000005e-03 bound/value=1.65e-13 (1.6s) | 1/n rel err 4.4e-16
+n=1000 sigma=10.0 rho=1.0: overlap=6.7948261103613528e-01 bound/value=4.98e-14 (10.2s) | sum_p2=6.7948261103613594e-01 rel diff 1.0e-15
+n=1000 sigma=10.0 rho=-1.0: overlap=1.5756303872082092e-23 bound/value=2.49e-13 (8.8s)
+n=1000 sigma=10.0 rho=0.3: overlap=1.2160628702365608e-02 bound/value=1.40e-13 (12.4s)

@@ -1,0 +1,82 @@
+n=8 C=1 sink=None sigma=10.0 ((4,), 0): ref=0.09370758268426875 pr=9.3707582684269042e-02 |err|/ref=3.13e-15 bound/ref=2.23e-13 bound>=err=True
+n=8 C=1 sink=None sigma=10.0 ((), 4): ref=0.001207851670820783 pr=1.2078516708207822e-03 |err|/ref=9.38e-16 bound/ref=1.81e-13 bound>=err=True
+n=8 C=1 sink=None sigma=10.0 ((2, 2), 0): ref=0.0003338267223330278 pr=3.3382672233302782e-04 |err|/ref=1.41e-16 bound/ref=1.89e-13 bound>=err=True
+n=8 C=1 sink=None sigma=10.0 ((1, 1, 1, 1), 0): ref=5.182235204565225e-7 pr=5.1822352045652297e-07 |err|/ref=8.1e-16 bound/ref=1.76e-13 bound>=err=True
+n=8 C=1 sink=None sigma=10.0 ((2,), 2): ref=3.227976018386686e-5 pr=3.2279760183866830e-05 |err|/ref=9.07e-16 bound/ref=1.78e-13 bound>=err=True
+n=8 C=1 sink=None sigma=10.0 ((2,), 0): ref=0.1066861659324377 pr=1.0668616593243777e-01 |err|/ref=2.62e-16 bound/ref=1.26e-13 bound>=err=True
+n=8 C=1 sink=None sigma=10.0 ((), 1): ref=0.005407693211638383 pr=5.4076932116383838e-03 |err|/ref=1.17e-16 bound/ref=1.36e-13 bound>=err=True
+  time pr=0.72s ref=130s
+n=8 C=1 sink=None sigma=30.0 ((4,), 0): ref=0.1138202606134387 pr=1.1382026061343936e-01 |err|/ref=5.9e-15 bound/ref=5.81e-13 bound>=err=True
+n=8 C=1 sink=None sigma=30.0 ((), 4): ref=0.002637222743644219 pr=2.6372227436442146e-03 |err|/ref=1.48e-15 bound/ref=1.9e-13 bound>=err=True
+n=8 C=1 sink=None sigma=30.0 ((2, 2), 0): ref=0.0001295421738811199 pr=1.2954217388112026e-04 |err|/ref=2.45e-15 bound/ref=4.43e-13 bound>=err=True
+n=8 C=1 sink=None sigma=30.0 ((1, 1, 1, 1), 0): ref=1.985842574119368e-8 pr=1.9858425741193634e-08 |err|/ref=2.41e-15 bound/ref=3.24e-13 bound>=err=True
+n=8 C=1 sink=None sigma=30.0 ((2,), 2): ref=1.448066523634435e-5 pr=1.4480665236344335e-05 |err|/ref=9.07e-16 bound/ref=1.94e-13 bound>=err=True
+n=8 C=1 sink=None sigma=30.0 ((2,), 0): ref=0.1185661451061563 pr=1.1856614510615672e-01 |err|/ref=3.69e-15 bound/ref=3.07e-13 bound>=err=True
+n=8 C=1 sink=None sigma=30.0 ((), 1): ref=0.004044745634251523 pr=4.0447456342515226e-03 |err|/ref=4.72e-18 bound/ref=1.83e-13 bound>=err=True
+  time pr=2.91s ref=413s
+n=10000 C=1 sink=None sigma=3.0 ((4,), 0): ref=8.233537911789939e-7 pr=8.2335379117899099e-07 |err|/ref=3.57e-15 bound/ref=2.03e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=3.0 ((), 4): ref=3.060242077092172e-24 pr=3.0602420770921725e-24 |err|/ref=2.83e-16 bound/ref=1.45e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=3.0 ((2, 2), 0): ref=1.03526417487309e-11 pr=1.0352641748730906e-11 |err|/ref=7.82e-16 bound/ref=2.08e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=3.0 ((1, 1, 1, 1), 0): ref=7.927940467428891e-17 pr=7.9279404674289045e-17 |err|/ref=1.64e-15 bound/ref=2.24e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=3.0 ((2,), 2): ref=5.119648331574135e-18 pr=5.1196483315741372e-18 |err|/ref=3.43e-16 bound/ref=1.75e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=3.0 ((2,), 0): ref=5.303899975542193e-6 pr=5.3038999755421923e-06 |err|/ref=1.65e-16 bound/ref=1.1e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=3.0 ((), 1): ref=1.227850846246927e-6 pr=1.2278508462469272e-06 |err|/ref=1.84e-16 bound/ref=4.16e-14 bound>=err=True
+  time pr=0.08s ref=38s
+n=10000 C=1 sink=None sigma=10.0 ((4,), 0): ref=4.309427158480554e-5 pr=4.3094271584805640e-05 |err|/ref=2.28e-15 bound/ref=5.23e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=10.0 ((), 4): ref=1.362143758481403e-60 pr=1.3621437584814006e-60 |err|/ref=1.64e-15 bound/ref=1.39e+21 bound>=err=True
+n=10000 C=1 sink=None sigma=10.0 ((2, 2), 0): ref=2.621767747159832e-10 pr=2.6217677471598415e-10 |err|/ref=3.8e-15 bound/ref=5.1e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=10.0 ((1, 1, 1, 1), 0): ref=4.692336181247693e-18 pr=4.6923361812477150e-18 |err|/ref=4.75e-15 bound/ref=5.2e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=10.0 ((2,), 2): ref=2.233481474753844e-36 pr=2.2334814747538495e-36 |err|/ref=2.59e-15 bound/ref=0.000847 bound>=err=True
+n=10000 C=1 sink=None sigma=10.0 ((2,), 0): ref=6.195445772638326e-5 pr=6.1954457726383512e-05 |err|/ref=4.1e-15 bound/ref=2.71e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=10.0 ((), 1): ref=1.116530854564942e-16 pr=1.1165308545649427e-16 |err|/ref=3.89e-16 bound/ref=1.04e-13 bound>=err=True
+  time pr=0.71s ref=148s
+n=10000 C=1 sink=None sigma=30.0 ((4,), 0): ref=7.800225134060636e-5 pr=7.8002251340606452e-05 |err|/ref=1.16e-15 bound/ref=1.48e-12 bound>=err=True
+n=10000 C=1 sink=None sigma=30.0 ((), 4): ref=1.241592278208004e-157 pr=1.2415922782080079e-157 |err|/ref=3.3e-15 bound/ref=1.54e+118 bound>=err=True
+n=10000 C=1 sink=None sigma=30.0 ((2, 2), 0): ref=1.654064560266222e-10 pr=1.6540645602662358e-10 |err|/ref=8.49e-15 bound/ref=1.41e-12 bound>=err=True
+n=10000 C=1 sink=None sigma=30.0 ((1, 1, 1, 1), 0): ref=1.795647852023024e-19 pr=1.7956478520230681e-19 |err|/ref=2.46e-14 bound/ref=1.37e-12 bound>=err=True
+n=10000 C=1 sink=None sigma=30.0 ((2,), 2): ref=9.67059407868982e-89 pr=9.6705940786899415e-89 |err|/ref=1.25e-14 bound/ref=1.97e+49 bound>=err=True
+n=10000 C=1 sink=None sigma=30.0 ((2,), 0): ref=8.71745425457699e-5 pr=8.7174542545770343e-05 |err|/ref=5.07e-15 bound/ref=7.51e-13 bound>=err=True
+n=10000 C=1 sink=None sigma=30.0 ((), 1): ref=1.06267753784717e-44 pr=1.0626775378471721e-44 |err|/ref=1.95e-15 bound/ref=3.55e+4 bound>=err=True
+  time pr=3.69s ref=357s
+n=8 C=1000 sink=5.0 sigma=10.0 ((4,), 0): ref=0.08143001834510543 pr=8.1430018345105715e-02 |err|/ref=3.51e-15 bound/ref=2.33e-13 bound>=err=True
+n=8 C=1000 sink=5.0 sigma=10.0 ((), 4): ref=3.276807796444179e-14 pr=3.2768077964441812e-14 |err|/ref=7.92e-16 bound/ref=1.04e-13 bound>=err=True
+n=8 C=1000 sink=5.0 sigma=10.0 ((2, 2), 0): ref=0.0002308263165047177 pr=2.3082631650471767e-04 |err|/ref=6.81e-17 bound/ref=2.04e-13 bound>=err=True
+n=8 C=1000 sink=5.0 sigma=10.0 ((1, 1, 1, 1), 0): ref=1.956943703609613e-7 pr=1.9569437036096131e-07 |err|/ref=3.81e-17 bound/ref=1.92e-13 bound>=err=True
+n=8 C=1000 sink=5.0 sigma=10.0 ((2,), 2): ref=4.18303154046993e-10 pr=4.1830315404699305e-10 |err|/ref=9.33e-17 bound/ref=1.3e-13 bound>=err=True
+n=8 C=1000 sink=5.0 sigma=10.0 ((2,), 0): ref=0.09372568708574948 pr=9.3725687085749507e-02 |err|/ref=2.39e-16 bound/ref=1.28e-13 bound>=err=True
+n=8 C=1000 sink=5.0 sigma=10.0 ((), 1): ref=9.996722787002121e-5 pr=9.9967227870021233e-05 |err|/ref=1.97e-16 bound/ref=6.12e-14 bound>=err=True
+  time pr=0.69s ref=72s
+n=64 C=16 sink=-3.0 sigma=3.0 ((4,), 0): ref=0.002007783427214108 pr=2.0077834272141061e-03 |err|/ref=8.14e-16 bound/ref=1.39e-13 bound>=err=True
+n=64 C=16 sink=-3.0 sigma=3.0 ((), 4): ref=1.674259891116233e-12 pr=1.6742598911162328e-12 |err|/ref=1.94e-16 bound/ref=1.58e-13 bound>=err=True
+n=64 C=16 sink=-3.0 sigma=3.0 ((2, 2), 0): ref=4.769151418259583e-6 pr=4.7691514182595781e-06 |err|/ref=9.95e-16 bound/ref=1.46e-13 bound>=err=True
+n=64 C=16 sink=-3.0 sigma=3.0 ((1, 1, 1, 1), 0): ref=1.327304998086174e-8 pr=1.3273049980861756e-08 |err|/ref=1.03e-15 bound/ref=1.77e-13 bound>=err=True
+n=64 C=16 sink=-3.0 sigma=3.0 ((2,), 2): ref=1.467614747068367e-9 pr=1.4676147470683668e-09 |err|/ref=3.68e-17 bound/ref=1.43e-13 bound>=err=True
+n=64 C=16 sink=-3.0 sigma=3.0 ((2,), 0): ref=0.005035748498789657 pr=5.0357484987896550e-03 |err|/ref=4.24e-16 bound/ref=8.15e-14 bound>=err=True
+n=64 C=16 sink=-3.0 sigma=3.0 ((), 1): ref=0.0005598436489640956 pr=5.5984364896409554e-04 |err|/ref=1.73e-16 bound/ref=4.08e-14 bound>=err=True
+  time pr=0.08s ref=37s
+n=10000 C=10000 sink=5.0 sigma=30.0 ((4,), 0): ref=7.800225134060636e-5 pr=7.8002251340606479e-05 |err|/ref=1.51e-15 bound/ref=1.48e-12 bound>=err=True
+n=10000 C=10000 sink=5.0 sigma=30.0 ((), 4): ref=1.241592278208004e-157 pr=1.2415922782080079e-157 |err|/ref=3.3e-15 bound/ref=1.54e+118 bound>=err=True
+n=10000 C=10000 sink=5.0 sigma=30.0 ((2, 2), 0): ref=1.654064560266222e-10 pr=1.6540645602662358e-10 |err|/ref=8.49e-15 bound/ref=1.41e-12 bound>=err=True
+n=10000 C=10000 sink=5.0 sigma=30.0 ((1, 1, 1, 1), 0): ref=1.795647852023024e-19 pr=1.7956478520230679e-19 |err|/ref=2.44e-14 bound/ref=1.37e-12 bound>=err=True
+n=10000 C=10000 sink=5.0 sigma=30.0 ((2,), 2): ref=9.67059407868982e-89 pr=9.6705940786899415e-89 |err|/ref=1.25e-14 bound/ref=1.97e+49 bound>=err=True
+n=10000 C=10000 sink=5.0 sigma=30.0 ((2,), 0): ref=8.71745425457699e-5 pr=8.7174542545770330e-05 |err|/ref=4.92e-15 bound/ref=7.51e-13 bound>=err=True
+n=10000 C=10000 sink=5.0 sigma=30.0 ((), 1): ref=1.06267753784717e-44 pr=1.0626775378471723e-44 |err|/ref=2.19e-15 bound/ref=3.55e+4 bound>=err=True
+  time pr=3.49s ref=315s
+n=1000000 C=1 sink=None sigma=10.0 ((4,), 0): ref=3.258161995765492e-7 pr=3.2581619957655105e-07 |err|/ref=5.8e-15 bound/ref=6.45e-13 bound>=err=True
+n=1000000 C=1 sink=None sigma=10.0 ((), 4): ref=2.153877303622487e-81 pr=2.1538773036224959e-81 |err|/ref=4.25e-15 bound/ref=8.5e+43 bound>=err=True
+n=1000000 C=1 sink=None sigma=10.0 ((2, 2), 0): ref=2.327113479462447e-14 pr=2.3271134794624808e-14 |err|/ref=1.45e-14 bound/ref=6.31e-13 bound>=err=True
+n=1000000 C=1 sink=None sigma=10.0 ((1, 1, 1, 1), 0): ref=9.946142512385492e-26 pr=9.9461425123855722e-26 |err|/ref=8.04e-15 bound/ref=2.47e-12 bound>=err=True
+n=1000000 C=1 sink=None sigma=10.0 ((2,), 2): ref=1.936538533798832e-48 pr=1.9365385337988554e-48 |err|/ref=1.21e-14 bound/ref=9.45e+10 bound>=err=True
+n=1000000 C=1 sink=None sigma=10.0 ((2,), 0): ref=5.207053546133292e-7 pr=5.2070535461333326e-07 |err|/ref=7.81e-15 bound/ref=3.28e-13 bound>=err=True
+n=1000000 C=1 sink=None sigma=10.0 ((), 1): ref=1.697727927168589e-21 pr=1.6977279271685892e-21 |err|/ref=9.3e-17 bound/ref=1.08e-13 bound>=err=True
+  time pr=0.76s ref=51s
+n=1000000 C=0 sink=None sigma=3.0 ((4,), 0): ref=1.694131140882182e-10 pr=1.6941311408821777e-10 |err|/ref=2.39e-15 bound/ref=2.53e-13 bound>=err=True
+n=1000000 C=0 sink=None sigma=3.0 ((2, 2), 0): ref=7.371123543485897e-18 pr=7.3711235434858936e-18 |err|/ref=4.17e-16 bound/ref=2.51e-13 bound>=err=True
+n=1000000 C=0 sink=None sigma=3.0 ((1, 1, 1, 1), 0): ref=9.826621550356192e-25 pr=9.8266215503561772e-25 |err|/ref=1.5e-15 bound/ref=4.38e-13 bound>=err=True
+n=1000000 C=0 sink=None sigma=3.0 ((2,), 0): ref=3.451157990204805e-9 pr=3.4511579902048040e-09 |err|/ref=3.54e-16 bound/ref=1.31e-13 bound>=err=True
+  time pr=0.08s ref=19s
+n=1000000 C=0 sink=None sigma=0.5 ((4,), 0): ref=4.481670995291389e-24 pr=4.4816709963511907e-24 |err|/ref=2.36e-10 bound/ref=1.93e-13 bound>=err=False
+n=1000000 C=0 sink=None sigma=0.5 ((2, 2), 0): ref=1.648717397015747e-24 pr=1.6487173970157523e-24 |err|/ref=2.98e-15 bound/ref=2.78e-13 bound>=err=True
+n=1000000 C=0 sink=None sigma=0.5 ((1, 1, 1, 1), 0): ref=9.999982958515883e-25 pr=9.9999829585159059e-25 |err|/ref=2.31e-15 bound/ref=3.81e-13 bound>=err=True
+n=1000000 C=0 sink=None sigma=0.5 ((2,), 0): ref=1.284024844826959e-12 pr=1.2840248448269595e-12 |err|/ref=5.41e-16 bound/ref=8.71e-14 bound>=err=True
+  time pr=0.01s ref=16s
