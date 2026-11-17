@@ -1881,7 +1881,8 @@ COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
     """The sources ``t`` reads an entry of at two coordinates along feature ``axis`` (`lineage.repeated_along`), and
-    those such a matrix use's input depends on (`Piece.via`: a Gaussian product reads them through its Gram)."""
+    those such a matrix use's input depends on (`lineage.Piece.via`, set by `Linear.lineage`: a Gaussian product
+    reads them through its Gram)."""
     read = init_provenance(graph).lineage[t.name]
     repeated = lineage.repeated_along(read, axis, t.dims[axis].base_size)
     return frozenset(repeated) | {k.removesuffix(OWN) for r in repeated for p in read[r] if p.via for k, _ in p.via}
@@ -1911,13 +1912,14 @@ TARGETS = "loss targets"      # the data a loss reads apart along each axis of i
 
 
 def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()) -> set[tuple[frozenset[str], bool]]:
-    """Per live path from the copies along ``t``'s ``axis`` (already ``apart`` by those sources) to the loss, the random
-    sources separating them (empty: none: an op's parameter drawn per entry along them, an operand of a non-affine op
-    read apart, `read_apart`) and whether they are mean zero. A path ends at the loss (separated by its targets,
-    `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean zero where each copy's summed
-    term is odd in its own draw of a separating sign-symmetric weight (`own_odd`) that neither the copies nor a factor
-    met on the way reads shared (`held`): its gradient, the term's derivative, is then too. Inputs given no gradient
-    (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next block."""
+    """Per live path from the copies along ``t``'s ``axis`` (already ``apart`` by those sources) to the loss, the
+    random sources separating them (an op's parameter drawn per entry along them, an operand of a non-affine op read
+    apart, `read_apart`; empty: none) and whether they are mean zero. A path ends at the loss (separated by its
+    targets, `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean zero where each
+    copy's summed term is odd in its own draw of a separating sign-symmetric weight (`own_odd`) that neither the copies
+    nor a factor met on the way reads shared (`held`): its gradient, the term's derivative, is then too. Inputs given
+    no gradient (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next
+    block."""
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
@@ -1938,17 +1940,18 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     def own_odd(op, i, group) -> frozenset[str]:
         """The weights each copy's summed term at ``op`` is odd in through its own entries: the term (the summed input,
         times the op's parameter if affine, else its other linked operands) odd in their flip, and no factor reading
-        one shared along the copies (`shared_reads`). A nonlinear sum of one operand is not read: none."""
+        one shared along the copies (`shared_reads`). A nonlinear sum of one operand is not read (empty)."""
         ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
         params = [{w: -1} for s in group if s[0] == "param" and of(op).affine for w in sources(op, s) & weights]
         if len(ins) + len(params) < 2 and not of(op).affine:
             return frozenset()
         term = reduce(par_mul, [provenance.parity[y.name] for y, _ in ins] + params)
-        return frozenset(w for w in weights if term.get(w) == -1).difference(*(shared_reads(graph, y, j) for y, j in ins))
+        shared = (shared_reads(graph, y, j) for y, j in ins)
+        return frozenset(w for w in weights if term.get(w) == -1).difference(*shared)
 
     def held(y, j) -> frozenset[str]:
-        """The weights ``y`` is odd in other than through entries of its own along axis ``j`` (None: it has none): a
-        factor the copies share, so no copy's own draw."""
+        """The weights ``y`` is odd in other than through entries of its own along axis ``j`` (None: no axis of ``y``
+        is linked to the copies'): a factor the copies share, so no copy's own draw."""
         odd = {w for w in weights if provenance.parity[y.name].get(w) == -1}
         return frozenset(odd if j is None else odd - (read_apart(graph, y, j) - shared_reads(graph, y, j)))
 

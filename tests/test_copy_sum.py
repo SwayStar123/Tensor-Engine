@@ -323,9 +323,9 @@ def test_a_pretrained_weight_does_not_separate_copies_to_mean_zero():
 
 
 def test_a_shared_factor_is_no_copys_own_draw_in_its_own_copy_sum():
-    """The broadcast Sb of a random map Wm of the per-copy gate (`_copy_graph` "shared_odd_matrix") is a copy sum of its
-    own: each copy's term reads Wp through Sb itself, shared by every copy, and through the even gate^2, so it is not
-    mean zero (a bound). The engine's init-scale gradient of Wm, which reads that sum, against execution."""
+    """The broadcast Sb of a random map Wm of the per-copy gate (`_copy_graph` "shared_odd_matrix") is a copy sum of
+    its own: each copy's term reads Wp through Sb itself, shared by every copy, and through the even gate^2, so it is
+    not mean zero (a bound). The engine's init-scale gradient of Wm, which reads that sum, against execution."""
     graph = _copy_graph("expand", "shared_odd_matrix")
     (c,) = (c for c in provenance.copy_sums(graph) if c.site == "Sb")
     assert c.bound is not None
