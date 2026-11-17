@@ -46,8 +46,9 @@ SPECTRAL_EQUIVALENT = Stated(
     "law of a draw. Not a theorem (P121: Wick proves O(1/K) only for fixed-degree polynomials); per observable, "
     "measured: gain and size of Muon and the polar factor within 1 / min(rows, cols, K) + (2 / rows + 2 / cols) / K_eff "
     "(K_eff = (tr Sigma)^2 / tr Sigma^2: a component all uses share, K_eff -> 1, carries the chi-square fluctuation "
-    "of its weight; +8.5% at 32 x 32 with one shared component); a negative power converges slowly near a square "
-    "hard edge (-10% at 32^3, s^-0.2; -19% at 32 x 32 x 64, s^-0.4) and is refused at it "
+    "of its weight; +5% at 32 x 32 with one shared component; up to 1.2x the rate where the inputs sit at the "
+    "positive-semidefinite edge, 192 x 192); a negative power's size is under-stated, one-sided (-9% to -15% "
+    "where admitted: 32^3 at s^-0.2, 8 x 9 x 100 at s^-0.4), and refused near the hard edge "
     "(`inverse_power_limit`); the Stein ratio is bracketed (`step_constants.STEIN_BRACKET`). The quadrature's own "
     "error is certified against the exact mass and first moment; a shared component is read as its equivalent's bump, "
     "whose mass above the normalised singular value 1 (its normalisation by the expected norm instead of the "
@@ -233,7 +234,7 @@ class SingularLaw:
 
 # relative tolerance of the quadrature against its exact mass and first moment; a larger deviation is refused
 QUADRATURE_TOLERANCE = 1e-3
-_LEVELS = np.geomspace(1.0, 1e-13, 14)          # the relative imaginary parts the solve continues through to the axis
+_AXIS = 1e-13               # the relative imaginary part the solve ends at (the real axis, numerically)
 # the largest last Newton step the solve accepts, relative (a first-order forward-error estimate, not a certificate:
 # residuals reach rounding and the Jacobian's condition, up to ~1e6 at a square hard edge, leaves steps near 1e-9); the
 # quadrature's mass and first moment are what is checked, at `QUADRATURE_TOLERANCE`
@@ -286,14 +287,15 @@ def _singular_law(rows, cols, uses) -> SingularLaw:
 
 
 def inverse_power_limit(law: Separable) -> float:
-    """The exponent a below which Sum s^-a over G's nonzero singular values is read on the equivalent: a < min(e - d + 1,
-    f - d + 1) for the expectation to be finite (d the smallest active dimension of rows, cols and uses, e and f the
-    others; P121 (22), profiles strictly positive), and a below the equivalent's own hard edge, a < 1 where d equals one
-    other dimension (density ~ x^-1/2 in the squared value) and a < 2/3 where it equals both (x^-2/3), where the limiting
-    integral diverges while the finite expectation need not."""
+    """The exponent a below which Sum s^-a over G's nonzero singular values is read on the equivalent: half the
+    finiteness exponent min(e - d + 1, f - d + 1) (d the smallest active dimension of rows, cols and uses, e and f the
+    others; P121 (22), profiles strictly positive), so that its second moment is finite too (with a heavier tail the
+    mean sits far above the equivalent: -73% at (8, 9, 100), a = 1.8), and below the equivalent's own hard edge, a < 1
+    where d equals one other dimension (density ~ x^-1/2 in the squared value) and a < 2/3 where it equals both
+    (x^-2/3)."""
     dims = sorted([law.rows.positive, law.cols.positive] + ([] if law.uses is None else [law.uses.positive]))
     d, others = dims[0], dims[1:]
-    finite = min(e - d + 1 for e in others)
+    finite = min(e - d + 1 for e in others) / 2
     return min(finite, {0: math.inf, 1: 1.0, 2: 2.0 / 3.0}[sum(e == d for e in others)])
 
 
@@ -314,7 +316,7 @@ def _density(law: Separable, x: np.ndarray) -> np.ndarray:
     pi, less the zero atom."""
     r = law.rows
     kappa = _solve(law, x)[0]
-    z = x * (1 + 1j * _LEVELS[-1])
+    z = x * (1 + 1j * _AXIS)
     step = max(1, _CHUNK // r.values.size)
     trace = np.concatenate([(r.counts / (kappa[i:i + step, None] * r.values - z[i:i + step, None])).sum(axis=1)
                             for i in range(0, x.size, step)]) + (r.size - law.rank) / z
@@ -334,40 +336,46 @@ def _solve(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
 
 
 def _solve_chunk(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(kappa, delta, delta2) at z = x (1 + i eta), continued from eta = 1 to `_LEVELS`' last by Newton's method; a point
-    whose step does not converge or leaves the Stieltjes branch (Im delta < 0 or Im delta2 < 0) is continued again from
-    the last level it held, over halved steps in log eta (`_continue`).
+    """(kappa, delta, delta2) at z = x (1 + i eta), continued by Newton's method from eta = max(1, `_FAR` / x), where z is
+    far outside the support and -1/z starts the Stieltjes branch, to `_AXIS` over `_STEPS` geometric levels; a
+    point whose step does not converge or leaves the branch (Im delta < 0 or Im delta2 < 0) is continued again from the
+    last level it held, over halved steps in log eta (`_continue`).
 
     G G^T = Sum_k b_k y_k y_k^T, y_k ~ N(0, R), b the eigenvalues of B (the column-and-use side): its resolvent is
     (kappa R - z)^-1 with delta = tr R (kappa R - z)^-1 and kappa = tr B (I + delta B)^-1 (Silverstein). A lookup has B =
     C: kappa = Sum c / (1 + c delta). Otherwise B = Sigma^1/2 Z2^T C Z2 Sigma^1/2 and kappa = (K - m2 / delta) / delta with
     m2 = tr (B - w)^-1 at w = -1 / delta, B's own equivalent: m2 = Sum_k 1 / (kappa2 sigma_k - w), kappa2 = Sum_j c_j /
     (1 + c_j delta2), delta2 = Sum_k sigma_k / (kappa2 sigma_k - w). Unknowns (delta, delta2)."""
-    delta = -1.0 / (x * (1 + 1j * _LEVELS[0]))
+    first = np.maximum(1.0, _FAR / x)
+    delta = -1.0 / (x * (1 + 1j * first))
     delta2 = delta.copy()
-    eta = _LEVELS[0]
-    for level in _LEVELS:
-        delta, delta2 = _continue(law, x, eta, level, delta, delta2, 0)
+    eta = first
+    for step in range(_STEPS + 1):
+        level = first * (_AXIS / first) ** (step / _STEPS)
+        delta, delta2 = _continue(law, x, eta, level, delta, delta2, 0, step == _STEPS)
         eta = level
     return _kappa(law.cols, law.uses, delta, delta2)[0], delta, delta2
 
 
+_FAR = 64.0                 # |z| beyond the support (refused past 16 E ||G||_F^2) where the path starts
+_STEPS = 32                 # the path's geometric levels in eta
 _SUBDIVISIONS = 30          # the most halvings of a continuation step in log eta
 
 
-def _continue(law: Separable, x, start: float, level: float, delta, delta2, depth: int):
-    """Newton at eta = ``level`` from the solution at ``start``; the points it fails at are continued over sqrt(start
-    level) first. At the last level the forward error (the last Newton step) is certified at `SOLVE_ACCURACY`."""
-    last = level == _LEVELS[-1]
+def _continue(law: Separable, x, start, level, delta, delta2, depth: int, last: bool):
+    """Newton at eta = ``level`` from the solution at ``start`` (per point); the points it fails at are continued over
+    sqrt(start level) first. At the last level the forward error (the last Newton step) is accepted at
+    `SOLVE_ACCURACY`."""
     d, d2, ok = _newton(law, x * (1 + 1j * level), delta.copy(), delta2.copy(), 1e-13 if last else 1e-6,
                         SOLVE_ACCURACY if last else 1e-6)
     if ok.all():
         return d, d2
-    if depth == _SUBDIVISIONS or level == start:
+    if depth == _SUBDIVISIONS:
         raise DerivationError("singular-value equivalent: the fixed point did not converge on the Stieltjes branch")
-    middle = math.sqrt(start * level)
-    m1, m2 = _continue(law, x[~ok], start, middle, delta[~ok], delta2[~ok], depth + 1)
-    d[~ok], d2[~ok] = _continue(law, x[~ok], middle, level, m1, m2, depth + 1)
+    bad = ~ok
+    middle = np.sqrt(start[bad] * level[bad])
+    m1, m2 = _continue(law, x[bad], start[bad], middle, delta[bad], delta2[bad], depth + 1, False)
+    d[bad], d2[bad] = _continue(law, x[bad], middle, level[bad], m1, m2, depth + 1, last)
     return d, d2
 
 
@@ -645,7 +653,11 @@ def _divergence(spectrum: SingularLaw, f, df, divided, normalised: bool) -> tupl
     law = spectrum.law
     fs, dfs = f(t), df(t)
     dd = divided(t[:, None], t[None, :])
-    c = dfs + dd @ spectrum.weights - np.diag(dd) + (law.rows.positive - law.rank) * fs / t
+    # Sum over the other singular values read as the integral over the law: the one value's own term is O(1 / rank)
+    # where dd is bounded and diverges at a hard edge (dd(t, t) = 1 / 2t for the polar map), so it is not subtracted;
+    # rank one has no other value
+    others = dd @ spectrum.weights if law.rank > 1 else 0.0
+    c = dfs + others + (law.rows.positive - law.rank) * fs / t
     if normalised:
         c -= t ** 2 * dfs
     return c, float(spectrum.weights @ (fs / t))
@@ -704,11 +716,16 @@ def _rank_one_columns(law: Separable, q: int) -> float:
     return float(law.cols.counts @ law.cols.values ** (q + 1))
 
 
+# the relative error allowed a mass integrated over the singular law's nodes for another density (`use_densities`, the
+# columns' traces): those nodes are placed for G's own density, measured within ~1e-3 on the others
+DENSITY_TOLERANCE = 1e-2
+
+
 def _remainder(total, part):
-    """total - part, a mass the equivalent leaves to G's null space: a negative value within `QUADRATURE_TOLERANCE` of
-    the total is rounding (0), beyond it refused."""
+    """total - part, a mass the equivalent leaves to G's null space: a negative value within `DENSITY_TOLERANCE` of the
+    total is the quadrature's error (0), beyond it refused."""
     rest = np.asarray(total - part, dtype=float)
-    if np.any(rest < -QUADRATURE_TOLERANCE * np.abs(total)):
+    if np.any(rest < -DENSITY_TOLERANCE * np.abs(total)):
         raise DerivationError("Stein divergence: the equivalent's mass on G's row space exceeds its total")
     return np.clip(rest, 0.0, None)
 
@@ -723,7 +740,7 @@ def divergence_traces(spectrum: SingularLaw, f, df, divided, normalised: bool) -
     cols = law.cols
     if law.rank > 1:
         kappa = _solve(Separable(cols, law.rows, law.uses), spectrum.nodes)[0]
-        z = spectrum.nodes * (1 + 1j * _LEVELS[-1])
+        z = spectrum.nodes * (1 + 1j * _AXIS)
     out = []
     for q, weight, null_weight in ((1, c, c0), (2, c ** 2, c0 ** 2)):
         if law.rank == 1:

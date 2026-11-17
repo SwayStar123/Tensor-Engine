@@ -336,14 +336,14 @@ def test_the_solve_and_the_integrals_refuse_rather_than_fall_back(monkeypatch):
 
 
 def test_the_inverse_power_limit_is_the_hard_edges():
-    """P121 (22) and the equivalent's hard edge: a < 2/3 at three equal dimensions, 1 at two, e - d + 1 otherwise."""
+    """Half P121 (22)'s exponent (a finite second moment) and the equivalent's hard edge: a < 1/2 at three or two equal
+    dimensions, (e - d + 1) / 2 otherwise."""
     from tensor_engine.equivalents import inverse_power_limit
 
     def limit(m, n, k):
         return inverse_power_limit(Separable(Profile.of(np.ones(m)), Profile.of(np.ones(n)), Profile.of(np.ones(k))))
-    assert limit(32, 32, 32) == pytest.approx(2 / 3)
-    assert limit(32, 32, 64) == 1.0 and limit(32, 64, 32) == 1.0
-    assert limit(48, 48, 24) == 25.0 and limit(16, 48, 8) == 9.0
+    assert limit(32, 32, 32) == 0.5 and limit(32, 32, 64) == 0.5 and limit(32, 64, 32) == 0.5
+    assert limit(48, 48, 24) == 12.5 and limit(16, 48, 8) == 4.5 and limit(8, 9, 100) == 1.0
 
 
 @pytest.mark.parametrize("shape", STRONG, ids=str)
@@ -379,11 +379,11 @@ def test_square_gradients_with_many_uses_match_their_executed_monte_carlo(shape)
 
 @pytest.mark.parametrize("shape, power, refused", [((32, 32, 32), -1.0, True), ((32, 32, 32), -0.4, True),
                                                    ((32, 32, 32), -0.2, False), ((48, 48, 24), -1.0, False),
-                                                   ((16, 48, 8), -1.0, False), ((32, 32, 64), -1.0, True)], ids=str)
+                                                   ((16, 48, 8), -1.0, False), ((32, 32, 64), -1.0, True),
+                                                   ((8, 9, 100), -0.9, True), ((8, 9, 100), -0.4, False)], ids=str)
 def test_negative_powers_are_refused_at_the_hard_edge(shape, power, refused):
-    """Shampoo's s -> s^p, p < 0: refused where the size's expectation is infinite (2|p| >= min(e - d + 1, f - d + 1),
-    P121 (22)) or the equivalent's integral diverges at a square hard edge (2|p| >= 2/3 for three equal dimensions);
-    elsewhere derived."""
+    """Shampoo's s -> s^p, p < 0: refused where the size's second moment is infinite (4|p| >= min(e - d + 1, f - d +
+    1), P121 (22)) or the equivalent's integral diverges at a square hard edge; elsewhere derived."""
     transform = Kronecker((1 - power) / 4, (1 - power) / 4)
     if refused:
         with pytest.raises(DerivationError, match="hard edge"):

@@ -15,10 +15,11 @@ within 1 / rows + 1 / cols (gain one-sided +3-4%), far off for probe spectra and
 target is the ratio of expectations K E tr H^2 / (E tr H)^2 (E[R] is infinite at small square shapes, P121 (41)): its
 mean alone is 10% short at K / cols = 1/4, 31-36% at K = cols, 40-60% above (P121 referee), and its equivalent's own
 error (up to +9%) can cross the target, so a bracket ships (`STEIN_BRACKET`): below, the mean less the equivalent's
-rate; above, the independent-input Wick value (1.2-4.4x above, not proved a bound); greedy reads the upper side.
+rate; above, the independent-input Wick value (1.2-4.4x above, but 5-35% below at 2-4 rows: a heuristic, not a
+bound); greedy reads the side giving the smaller lr.
 Break-it #297: a -14% Muon gain at across = 0.8 was a non-PSD input law (across > rho + (1 - rho) / T) silently
-clipped; it is refused now. Negative Shampoo powers near a square hard edge converge slowly (-10% at 32^3, s^-0.2) and
-are refused at it (2|p| >= 2/3 at three equal dimensions, 1 at two). AdaMuon's gain on a few isotropic uses: its
+clipped; it is refused now. Negative Shampoo powers are under-stated one-sided (-9% to -15% where admitted) and
+refused where the size's second moment is infinite or near a square hard edge (-73% at (8, 9, 100), s^-0.9). AdaMuon's gain on a few isotropic uses: its
 fixed-rank limit (P121 (75)), +1% to +4.5% at 256-512 (rate (nu / lambda_1)^2); its size stays underived.
 Adafactor's 10-row readout reads 18% high against the executed MLP (mean field +2% against its Gaussian law): the
 softmax residuals' tails, pinned with W_h1.

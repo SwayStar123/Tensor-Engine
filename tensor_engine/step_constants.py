@@ -680,8 +680,8 @@ STEIN_BRACKET = Stated(
     "equivalent of E X^T D X (a lower bound by Jensen; measured 10% short at K / cols = 1/4, 31-36% at K ~ cols, 40-60% "
     "above), widened by ((1 - e) / (1 + e))^2 for the equivalent's stated rate e on E H (its error, up to +9%, put the "
     "bare value 1.8% above the target at (24, 24, K = 8, rho = 0.95)), and at least 1; above, the independent-input "
-    "Wick value with X independent of D (P121 (45); measured 1.2-4.4x above the target, a heuristic, not proved a "
-    "bound); the fluctuation term E tr((H - E H)^2) that would close it is not derived (P123). rms reads the lower side; "
+    "Wick value with X independent of D (P121 (45); a heuristic, not proved a bound: measured 1.2-4.4x above the "
+    "target, but 5-35% below it at 2-4 rows); the fluctuation term E tr((H - E H)^2) that would close it is not derived (P123). rms reads the lower side; "
     "greedy reads the side giving the smaller lr (an unproved bracket's conservative end); cross-parameter overlaps "
     "read the mean templates (no bound direction).")
 
