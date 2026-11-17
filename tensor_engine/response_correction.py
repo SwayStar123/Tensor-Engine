@@ -173,19 +173,25 @@ def _self_induced(filter_: Filter, cubic: CubicResponse, corners) -> ResponseCon
         "inside the window" if holds else "outside the window (diagnostic)")
 
 
-def _unevaluated(training, exposure) -> str | None:
-    """Why ``training`` lacks what the conditions read (None: it has it)."""
+def unread(training, exposure) -> str | None:
+    """Why ``training`` lacks the corners a run surrogate reads (None: it has them)."""
     ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
     gap = training.mean_gradient - training.token_noise
     if (training.mean_noise_ratio is None
             or not {"batch", "tokens"} | (gap.axes - {"batch"}) | exposure.scale.axes <= set(ranges)):
         return ("they need the base A / sigma and ranges for batch, tokens and every axis A / sigma or the exposure "
                 "moves along")
-    if ranges["batch"][0] == ranges["batch"][1]:
-        return "they need a batch range (the fixed_tokens slope moves B)"
     if ranges["tokens"][0] < ranges["batch"][1]:
         return "a corner of the ranges runs less than one step (D < B_max)"
     return None
+
+
+def _unevaluated(training, exposure) -> str | None:
+    """Why ``training`` lacks what the conditions read (None: it has it)."""
+    why = unread(training, exposure)
+    if why is None and len(next(set(bounds) for axis, *bounds in training.axis_ranges if axis == "batch")) == 1:
+        return "they need a batch range (the fixed_tokens slope moves B)"
+    return why
 
 
 def _lag_unevaluated(why: str) -> ResponseCondition:

@@ -30,6 +30,7 @@ from tensor_engine.grades import CONSTANT, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.relative import Relative
+from tensor_engine.run_dominance import RUN_LONG_DOMINANCE
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
                                FIXED_MEAN_DOMINATED_RESPONSE, NORMALISED_MEAN_DOMINATED_RESPONSE,
                                SPECTRAL_MEAN_DOMINATED_RESPONSE,
@@ -682,7 +683,8 @@ def test_a_mean_dominated_fixed_readout_is_linearised_at_the_mean(scale, determi
         assert premise in result.assumes and CENTRED_RESPONSE_LAW not in result.assumes
         assert result.response_source == "transform"
         assert [c.name for c in result.response_status] == (
-            [premise.name] if premise is SPECTRAL_MEAN_DOMINATED_RESPONSE else [])
+            [] if premise is not SPECTRAL_MEAN_DOMINATED_RESPONSE else
+            [premise.name, RUN_LONG_DOMINANCE.name] if determined else [premise.name])
         if determined:
             assert (result.lr, result.weight_decay_decoupled) == (slow.lr, slow.weight_decay_decoupled) == (
                 DRIFT, DRIFT)

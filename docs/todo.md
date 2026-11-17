@@ -70,7 +70,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     sign); derive a one-sided Kronecker law where structure gives one; read HyperP's Adam-inner sphere step without holding its second moment at the mean (`HELD_SECOND_MOMENT`). With
     the mean dominant, Muon and sphere steps derive under `SPECTRAL_MEAN_DOMINATED_RESPONSE` /
     `NORMALISED_MEAN_DOMINATED_RESPONSE` (1930 golden rows, 2026-11-17): check the spectral premise (`validate`, from
-    `spectral_response`'s deterministic equivalent); `Dual` declares no singular-value map and stays refused. Finite K: the lag / startup part is
+    `spectral_response`'s deterministic equivalent); `Dual` declares no singular-value map and stays refused. Whether the state stays mean-dominant through the run is read by `run_dominance` (passed / failed with the crossover exponent; executed, 2026-11-17). Finite K: the lag / startup part is
     exact (`linear_lag`), Δ_NL derived at first order (`response_correction`, P99 with the long-run R, refereed
     2026-11-16). Open (round-2 Muon referee): second order in A (first order overshoots 40% at κAB ≈ 0.6); the
     fivefold K-FAC threshold; the tall-shape cubic sign (k_rank1 > 0 at 12x192, its crossover n*(m)); a per-entry
