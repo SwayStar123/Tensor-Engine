@@ -1,0 +1,5 @@
+PASS GDN: Rao-Blackwellised packets-only estimator agrees with plain MC (528 entries): max|z| 3.85
+PASS GDN: per-sample variance reduction (reported): median x377.7, min x13.8, diag median x16.2; cost 69.4x plain's per head; net gain median x5.4
+PASS KDA: Rao-Blackwellised packets-only estimator agrees with plain MC (528 entries): max|z| 2.92
+PASS KDA: per-sample variance reduction (reported): median x446.5, min x19.0, diag median x23.3; cost 42.9x plain's per head; net gain median x10.4
+0 FAIL
