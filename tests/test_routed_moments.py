@@ -61,14 +61,18 @@ CROSS = {(8, 2, 1.0, 0.5): "0.092214317", (8, 2, 1.0, 0.9): "0.15741843", (16, 4
 def test_values_correlation_matches_p123_cross(case):
     n, k, sigma, rho = case
     m = softmax_route(n, k, sigma)
-    assert rm.correlation(m, None, rho) * rm.values(m).ms * n == pytest.approx(float(CROSS[case]), rel=REFEREE)
+    assert rm.correlation(m, None, rho, 1.0) * n == pytest.approx(float(CROSS[case]), rel=REFEREE)
 
 
-def test_values_correlation_at_zero_is_the_product_of_means():
-    """(6.12) at rho = 0: C = (E Q1)^2 / N, to the quadrature's rounding."""
-    m = softmax_route(8, 2, 1.0)
-    values = rm.values(m)
-    assert rm.correlation(m, None, 0.0) * values.ms * 8 == pytest.approx(8 * values.abs ** 2, rel=1e-9)
+@pytest.mark.parametrize(("route", "factor"), [
+    (softmax_route(6, 2, 1.0), None), (softmax_route(6, 2, 1.0), rm.Path(np.exp, rm.ALL)),
+    (rm.Route(6, 2, 1.0, softplus, rm.SELECTED), rm.Path(sigmoid, rm.SELECTED)),
+    (rm.Route(6, 2, 1.0, np.exp, rm.SELECTED), rm.Path(np.ones_like, rm.SELECTED, psi=1)),
+    (rm.Route(6, 2, 1.0, softplus, None), rm.Path(sigmoid, None))])
+def test_the_correlation_at_zero_factorises(route, factor):
+    """rho = 0's one-position factorisation against the two-position integral at rho = +-1e-3 (their mean: O(rho^2))."""
+    two = np.mean([rm._numerator(route, factor, rho) for rho in (1e-3, -1e-3)])
+    assert rm._numerator(route, factor, 0.0) == pytest.approx(two, rel=2e-6)
 
 
 # p121_checks/routing_04_laplace.log and routing_02_normalised.log (their Laplace quadratures, c = 1.7): (sigma, map)
@@ -147,7 +151,7 @@ def test_unnormalised_routes_match_the_selection_integrals(n, k, sigma, h):
     assert n * rm.values(route).abs == pytest.approx(l1, rel=1e-8)
     assert moment([a2_mark]) == pytest.approx(a2, rel=1e-8)
     assert moment([a2_mark, a2_mark]) == pytest.approx(a2sq, rel=1e-7)
-    if route.signed and k > 1:
+    if route.low <= 0 and k > 1:
         with pytest.raises(FirstStepRefused, match="signed scores"):
             rm.output(route)
     elif k == 1:
@@ -168,7 +172,7 @@ def test_a_normalised_softplus_with_k_n_widens_its_range():
 @pytest.mark.parametrize("rho", [-1.0, 0.95, -0.95])
 def test_correlations_beyond_the_reach_are_refused(rho):
     with pytest.raises(FirstStepRefused, match="are not integrated"):
-        rm.correlation(softmax_route(8, 2, 1.0), None, rho)
+        rm.correlation(softmax_route(8, 2, 1.0), None, rho, 1.0)
 
 
 def test_an_unresolved_laplace_integral_is_refused(monkeypatch):

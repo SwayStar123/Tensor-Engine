@@ -897,7 +897,7 @@ def _exact(n: int, k: int, rms: float, normalize: bool, entrywise: list, softmax
             out = np.empty_like(z)
             for value in np.unique(z):
                 if value not in cache:
-                    cache[value] = rm.correlation(route, spec, float(value))
+                    cache[value] = rm.correlation(route, spec, float(value), stats.ms)
                 out[z == value] = cache[value]
             return out
         return Factor(stats.ms, stats.abs, stats.kurt, correlation, spec is None or spec.divisor != rm.ALL)

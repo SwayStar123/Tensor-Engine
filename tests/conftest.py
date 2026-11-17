@@ -266,6 +266,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_release_train.py::test_two_process_cpu_stop_and_resume_is_bit_exact",
     "test_recurrence.py::test_a_growing_memory_along_width",
     "test_first_step_route.py::test_the_routed_law_matches_the_executed_route[softmax normalised]",
+    "test_routed_moments.py::test_the_correlation_at_zero_factorises[route3-factor3]",
+    "test_routed_moments.py::test_values_correlation_matches_p123_cross[case1]",
     "test_first_step_route.py::test_the_routed_law_matches_the_executed_route[softmax]",
     "test_routing.py::test_granularity_conformance",
     "test_routing.py::test_granularity_conformance_member_input",

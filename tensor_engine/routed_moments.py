@@ -419,30 +419,35 @@ class Moments:
         (1 / Gamma(2j-1)) int int t tau^(2j-2) E[e^(-t D - tau T) U^j] with U^j = (-1)^j j! [lam^j] e^(-lam U)."""
         route = self.route
         s, r = route.laplace(2), route.laplace(2 * ROOT_DEGREE - 1, 1)
-        t, tau = np.exp(s)[:, None, None], np.exp(r)[None, :, None]
+        tau = np.exp(r)[None, :, None]
         order = np.arange(ROOT_DEGREE + 1).reshape(-1, 1, 1, 1)
         series = (-1.0) ** order / np.vectorize(math.factorial)(order)
         delta, own_sel = route.delta, Mark(status=True)
         terms = expand([sums[0] * own_sel] + sums[1:])
+        weights = {stride: (np.exp(2 * s) * (s[1] - s[0]) * stride,
+                            [np.exp((2 * j - 1) * r) * (r[1] - r[0]) * stride / math.exp(gammaln(2 * j - 1))
+                             for j in range(ROOT_DEGREE + 1)]) for stride in (1, 2)}
+        rules = {1: 0.0, 2: 0.0}
+        block = max(2, 2 * int(GAP_ROOT_BUDGET // (2 * series.size * len(r) * len(route.z))))
+        for start in range(0, len(s), block):           # even starts: the stride-2 rule reads even nodes
+            t = np.exp(s[start:start + block])[:, None, None]
 
-        def back(point, sel):
-            out = np.exp(-(t + tau) * value(delta, point, sel) * point[1])[None]
-            return out * series * point[1] ** (2 * order) if sel else out
-        val = 0.0
-        for (own, *others), c in terms.items():
-            def own_weight(point, sel, own=own):
-                return (value(own, point, sel) * np.exp(-t * point[1]) + 0 * tau)[None]
-            val = val + c * threshold(route, back, [own_weight] + [_marked(m, back) for m in others], d)
+            def back(point, sel):
+                out = np.exp(-(t + tau) * value(delta, point, sel) * point[1])[None]
+                return out * series * point[1] ** (2 * order) if sel else out
+            val = 0.0
+            for (own, *others), c in terms.items():
+                def own_weight(point, sel, own=own):
+                    return (value(own, point, sel) * np.exp(-t * point[1]) + 0 * tau)[None]
+                val = val + c * threshold(route, back, [own_weight] + [_marked(m, back) for m in others], d)
+            for stride, (wt, wtau) in weights.items():
+                v = val[:, ::stride, ::stride]
+                for j in range(1, ROOT_DEGREE + 1):
+                    rules[stride] += ROOT[j] * (-1) ** j * math.factorial(j) * float(
+                        wt[start:start + block][::stride] @ v[j] @ wtau[j][::stride])
 
         def rule(stride):
-            v, ts, taus = val[:, ::stride, ::stride], s[::stride], r[::stride]
-            total = 0.0
-            for j in range(1, ROOT_DEGREE + 1):
-                p = 2 * j - 1
-                wt = np.exp(2 * ts) * (s[1] - s[0]) * stride
-                wtau = np.exp(p * taus) * (r[1] - r[0]) * stride / math.exp(gammaln(p))
-                total += ROOT[j] * (-1) ** j * math.factorial(j) * float(wt @ v[j] @ wtau)
-            return total
+            return rules[stride]
         body = _checked(rule(1), rule(2), "a derivative's absolute moment", [2, 2 * ROOT_DEGREE - 1])
         others = Mark(status=route.delta.status, power=1)
         head = self.expectation([sums[0] * own_sel, others] + sums[1:], 2, frozenset({(0, 1)}), d)
@@ -489,14 +494,17 @@ class _PairGrid:
         above = np.concatenate([np.cumsum(pan[..., ::-1], -1)[..., ::-1], zero], -1)[..., self.keep]
         return np.moveaxis(below, -1, axis), np.moveaxis(above, -1, axis)
 
-    def sides(self, x):
-        return self.cumulate(x.reshape(*x.shape[:-1], self.m, NODES).sum(-1), -1)
+    def sides(self, kernel, f):
+        """sum over z' of kernel[x, z'] f[t, z'] on each side of every kept edge: (X, T, E'), by panels."""
+        m = self.m
+        pan = np.einsum("xpn,tpn->xtp", kernel.reshape(kernel.shape[0], m, NODES), f.reshape(f.shape[0], m, NODES))
+        return self.cumulate(pan, -1)
 
     def b_side(self, fb):
         """For the second position: the kernel integrated over b's side J of its threshold, (Z, Tb, E') and
         (E, Tb, E') for a threshold member at a."""
-        return {J: (self.sides(self.knn[:, None, :] * fb(self.nodes, J)[None])[J],
-                    self.sides(self.ken[:, None, :] * fb(self.nodes, J)[None])[J]) for J in (0, 1)}
+        return {J: (self.sides(self.knn, fb(self.nodes, J))[J], self.sides(self.ken, fb(self.nodes, J))[J])
+                for J in (0, 1)}
 
     def member(self, fa, fb, b_side):
         """(Q, at a, at b) for a member of weights (fa, fb)."""
@@ -509,7 +517,7 @@ class _PairGrid:
                 gj = b_side[J][0]
                 h = np.einsum("tpn,pnx->tpx", a.reshape(a.shape[0], m, NODES), gj.reshape(m, NODES, -1))
                 q[I, J] = self.cumulate(h, 1)[I].reshape(a.shape[0], len(self.keep), gj.shape[1], len(self.keep))
-            g = self.sides(self.ken[:, None, :] * a[None])[I]                        # (E', Ta, E)
+            g = self.sides(self.ken, a)[I]                                           # (E', Ta, E)
             at_b[I] = np.transpose(g, (1, 2, 0))[:, :, None, :] * fb(edges, 1)[None, None]
         for J in (0, 1):
             at_a[J] = fa(edges, 1)[:, :, None, None] * b_side[J][1][None]
@@ -517,8 +525,11 @@ class _PairGrid:
                                self.kee[None, :, None, :])
 
 
-def pair_ratio(route: Route, terms: Counter, q: tuple[int, int], rho: float, d: Callable | None,
-               chunk: int = 8) -> float:
+GAP_ROOT_BUDGET = 3e7   # the entries of `gap_root`'s series by Laplace nodes by ranking nodes held at once
+PAIR_BUDGET = 5e7       # the entries `pair_ratio`'s (Ta, E, Tb, E') arrays are sized to (a 2 GB peak, measured)
+
+
+def pair_ratio(route: Route, terms: Counter, q: tuple[int, int], rho: float, d: Callable | None) -> float:
     """sum over ``terms`` (`expand` of `Pair` factors) of count * E[sum over distinct members of prod factors /
     (D_a^q_a D_b^q_b)] for two positions whose ranking entries correlate ``rho`` (|rho| < 1): `threshold` with a
     threshold per position (the k-th largest entry there), one member or two."""
@@ -537,6 +548,13 @@ def pair_ratio(route: Route, terms: Counter, q: tuple[int, int], rho: float, d: 
     marks = sorted({mark for term in terms for mark in term}, key=repr)
     second = {mark: (lambda p, sel, m=mark: value(m.b, p, sel)[None] * fb(p, sel)) for mark in marks}
     b_sides = {mark: grid.b_side(f) for mark, f in second.items()}
+    # per first-position Laplace node: nine arrays per member (quadrants, threshold members) and as many again of
+    # counting caches
+    row = 18 * (1 + len(marks)) * len(route.keep) ** 2 * len(grids[1])
+    if row > PAIR_BUDGET:
+        raise FirstStepRefused(f"routed moments: a two-position integral at rho = {rho:.6g} needs {row:.3g} entries "
+                               f"per Laplace node, beyond its budget {PAIR_BUDGET:.3g}")
+    chunk = int(PAIR_BUDGET // row)
     rows = []
     for i in range(0, len(grids[0]), chunk):
         fa = back(grids[0][i:i + chunk])
@@ -653,18 +671,18 @@ def converged(compute: Callable, route: Route):
 
 def _output(moments: Moments) -> Stats:
     """y = sum_S a_e Y_e: E y^2 = E Q2, E y^4 = 3 E Q2^2, E|y| = sqrt(2 / pi) E sqrt(Q2) (P123 (6.1), (6.2), P121 (88));
-    over signed scores sqrt(A2) = |u| at k = 1, refused at k >= 2 (A2 reaches zero inside the range, where the
-    threshold grid does not resolve its root)."""
+    where the largest score reaches zero, sqrt(A2) = |u| at k = 1, refused at k >= 2 (the threshold grid does not
+    resolve the root of A2 near zero)."""
     route = moments.route
     q2 = Mark(status=True, power=2)
     ms = moments.expectation([q2], 2)
-    if not route.signed:
+    if route.low > 0:                     # the largest score positive but in 1e-14 of draws: A2 >= low^2
         root = moments.root([], 1)
     elif route.k == 1:
         root = moments.expectation([Mark(status=True, power=1, absolute=True)], 0)
     else:
-        raise FirstStepRefused("routed moments: E|y| over signed scores with k >= 2 is not derived (A2 reaches zero "
-                               "inside the range)")
+        raise FirstStepRefused("routed moments: E|y| over signed scores with k >= 2 whose largest reaches zero is not "
+                               "derived")
     return Stats(ms, GAUSSIAN_ABS * root, 3 * moments.expectation([q2, q2], 4) / ms ** 2)
 
 
@@ -718,15 +736,15 @@ def path(route: Route, factor: Path) -> Stats:
     return converged(lambda r: _path(Moments(r), factor), route)
 
 
-def correlation(route: Route, factor: Path | None, rho: float) -> float:
-    """E[f_e f'_e] / E f_e^2 for one member at two positions whose ranking entries correlate ``rho``, the experts' Y
-    shared (None: the values' factor; P123 (6.12), P121 (103)-(105)); refused beyond `RHO_REACH`."""
+def correlation(route: Route, factor: Path | None, rho: float, ms: float) -> float:
+    """E[f_e f'_e] / ``ms`` (the factor's E f_e^2) for one member at two positions whose ranking entries correlate
+    ``rho``, the experts' Y shared (None: the values' factor; P123 (6.12), P121 (103)-(105)); refused beyond
+    `RHO_REACH`."""
     if rho >= 1.0:
         return 1.0
     if not abs(rho) <= RHO_REACH:
         raise FirstStepRefused(f"routed moments: two positions whose ranking entries correlate {rho:.6g} (beyond "
                                f"+-{RHO_REACH}) are not integrated")
-    ms = (values(route) if factor is None else path(route, factor)).ms
     return converged(lambda r: _numerator(r, factor, rho), route) / (ms * route.n)
 
 
