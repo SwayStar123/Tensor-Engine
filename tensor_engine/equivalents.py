@@ -1,0 +1,538 @@
+"""Deterministic equivalents of a first step's functionals on the gradient's Gaussian law (todo O17(b)).
+
+The summed gradient of K uses is G = k Delta X^T with Delta (m x K) and X (n x K) independent centred Gaussians of
+separable covariance r_i Gamma_uv and c_j S_uv (`step_constants.GradientLaw`). With A = Gamma^1/2 S^1/2 = P Sigma^1/2 Q^T,
+Z1 P and Z2 Q are again i.i.d., so G has the law of
+
+    G = gamma R^1/2 Z1 Sigma^1/2 Z2^T C^1/2,    Sigma = diag(eig(Gamma S)),    X = C^1/2 Z2 Q^T S^1/2,
+
+(`Separable`: the profiles r, sigma, c as classes of equal values) and every functional of G alone is one of these three
+profiles. A lookup has G = gamma R^1/2 Z C^1/2 (``uses`` None). What is computed here, each with its error:
+
+* `SingularLaw`: the limiting law of G's squared singular values at the finite profiles (the double-scattering
+  deterministic equivalent: G G^T = R^1/2 Z1 B Z1^T R^1/2 is a weighted sample covariance given B = Sigma^1/2 Z2^T C Z2
+  Sigma^1/2, itself one; Silverstein's equation twice, `_solve`), as a quadrature whose mass is G's rank and whose first
+  moment is E ||G||_F^2. Spectral steps (Muon, polar, Shampoo) are sums over it. Error: O(1 / min(m, n, K)) relative for
+  a smooth function of the normalised singular values (`SPECTRAL_EQUIVALENT`).
+* `gaussian_root`, `tilted`: E sqrt(Sum w g^2) and the tilted Gaussian moments E[g_k^2 ... / Q^p], 1-D integrals.
+* Row and column normalisations: ||G_i|| = gamma sqrt(r_i) sqrt(Sum sigma g^2) sqrt(Sum c h^2) with the two factors
+  independent (given Delta_i, the n entries of G_i are independent N(0, c_j Delta_i S Delta_i^T)): exact.
+* `normalised`: factored (Adafactor) and alternating (Sinkhorn) normalisations D1 G D2, whose row and column factors
+  are read at the law of large numbers over the other side (each row's energy given its latent vector a is a sum of n
+  independent terms): mean field, O(1/m + 1/n) relative (`NORMALISED_MEAN_FIELD`).
+* `frame_*`: steps that act on a spectral step's rows or entries (post-step second moments), through the rows of G's
+  singular frames; exact for flat row and column profiles (the frames are Haar and independent of the singular values),
+  read the same way otherwise (`HAAR_FRAMES`).
+"""
+from __future__ import annotations
+
+import functools
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.integrate import quad_vec
+from scipy.special import roots_legendre
+
+from .assumptions import Stated
+from .errors import DerivationError
+
+SPECTRAL_EQUIVALENT = Stated(
+    "spectral deterministic equivalent",
+    "a spectral first step (Muon, polar, Shampoo, SOAP's two-sided step, the rank cap) is read on the deterministic "
+    "equivalent of the gradient's singular-value law at its finite shape (`equivalents.SingularLaw`: the "
+    "double-scattering fixed point over the row, use and column profiles of its Gaussian law) instead of the expected "
+    "law of a draw: relative error O(1 / min(rows, cols, K_eff)) for a smooth map of the normalised singular values "
+    "(not proved here; the quadrature's own error is checked against the exact mass and first moment); a single "
+    "outlier (a part all uses share) is read as its equivalent's bump.")
+NORMALISED_MEAN_FIELD = Stated(
+    "normalised mean field",
+    "a factored (Adafactor) or alternating (Sinkhorn) normalisation of a several-use gradient reads each row's "
+    "(column's) normalising energy at its law of large numbers over the columns (rows) given that row's latent use "
+    "vector (`equivalents.normalised`): relative error O(1 / rows + 1 / cols); Gaussian signals and inputs; a row below "
+    "Sinkhorn's relative threshold tau is read as having probability zero.")
+HAAR_FRAMES = Stated(
+    "haar singular frames",
+    "a step acting on a spectral step's rows or entries (a post-step second moment) reads the rows of the gradient's "
+    "left and right singular frames as uniformly rotated, independent of its singular values, scaled by the row "
+    "(column) profile: exact for flat profiles (the Gaussian law is then bi-orthogonally invariant), approximate for a "
+    "probe's spectra; the singular values on their deterministic equivalent (`SPECTRAL_EQUIVALENT`).")
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A finite law of nonnegative values as classes: ``values`` with ``counts`` (multiplicities)."""
+    values: np.ndarray
+    counts: np.ndarray
+
+    @classmethod
+    def of(cls, array) -> "Profile":
+        values, counts = np.unique(np.clip(np.asarray(array, dtype=float), 0.0, None), return_counts=True)
+        return cls(values, counts.astype(float))
+
+    @property
+    def total(self) -> float:
+        return float(self.counts @ self.values)
+
+    @property
+    def size(self) -> float:
+        return float(self.counts.sum())
+
+    @property
+    def positive(self) -> float:
+        return float(self.counts[self.values > 0].sum())
+
+    def normalised(self) -> "Profile":
+        return Profile(self.values / self.total, self.counts)
+
+    def key(self) -> tuple:
+        return tuple(self.values.tolist()), tuple(self.counts.tolist())
+
+
+@dataclass(frozen=True)
+class Separable:
+    """The law of G up to its scale gamma (module docstring): row profile r (m), use profile sigma = eig(Gamma S) (K;
+    None: independent entries, a lookup) and column profile c (n). ``inputs``: per use class, the summed diagonal of
+    Q^T S Q (the inputs' covariance in the uses' singular basis); None with ``uses``."""
+    rows: Profile
+    cols: Profile
+    uses: Profile | None
+    inputs: np.ndarray | None = None
+
+    @property
+    def energy(self) -> float:
+        """E ||G||_F^2 / gamma^2."""
+        return self.rows.total * self.cols.total * (1.0 if self.uses is None else self.uses.total)
+
+    @property
+    def rank(self) -> float:
+        """G's rank (almost surely): its fewest positive classes."""
+        sizes = [self.rows.positive, self.cols.positive] + ([] if self.uses is None else [self.uses.positive])
+        return min(sizes)
+
+    def transposed(self) -> "Separable":
+        return Separable(self.cols, self.rows, self.uses, None)
+
+
+@dataclass(frozen=True)
+class UseBasis:
+    """Two use covariances Gamma, S of block form I_B (x) E + 1 1^T (x) F (`use_kernels.Block`) in the singular basis of
+    Gamma^1/2 S^1/2: on the constant sequence vector both are E + B F, on its B - 1 complements E, so each ``part`` is a
+    T x T problem (multiplicity, S's root on it, Q^T, sigma). ``profile``: sigma = eig(Gamma S) as classes; ``inputs``:
+    the class sums of diag(Q^T S Q)."""
+    parts: tuple
+    batch: int
+
+    @classmethod
+    def of(cls, gamma: tuple[np.ndarray, np.ndarray], s: tuple[np.ndarray, np.ndarray], batch: int) -> "UseBasis":
+        parts = []
+        for (eg, es), multiplicity in (((gamma[0], s[0]), batch - 1),
+                                       ((gamma[0] + batch * gamma[1], s[0] + batch * s[1]), 1)):
+            if multiplicity:
+                root = _psd_root(es)
+                _, sv, qt = np.linalg.svd(_psd_root(eg) @ root)
+                parts.append((multiplicity, root, qt, sv ** 2))
+        return cls(tuple(parts), batch)
+
+    @functools.cached_property
+    def _classes(self):
+        v = np.concatenate([p[3] for p in self.parts])
+        c = np.concatenate([np.full(p[3].size, float(p[0])) for p in self.parts])
+        t = np.concatenate([np.einsum("ij,jk,ik->i", p[2], p[1] @ p[1], p[2]) * p[0] for p in self.parts])
+        keys, index = np.unique(v, return_inverse=True)
+        return Profile(keys, np.bincount(index, c)), np.bincount(index, t), index
+
+    @property
+    def profile(self) -> Profile:
+        return self._classes[0]
+
+    @property
+    def inputs(self) -> np.ndarray:
+        return self._classes[1]
+
+    def weighted(self, g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """S^1/2 Q diag(g) Q^T S^1/2 for per-class weights g, as the block form's (E, F)."""
+        index, start, blocks = self._classes[2], 0, []
+        for multiplicity, root, qt, sigma in self.parts:
+            w = g[index[start:start + sigma.size]]
+            start += sigma.size
+            blocks.append(root @ qt.T @ (w[:, None] * qt) @ root)
+        if len(blocks) == 1:
+            return blocks[0], np.zeros_like(blocks[0])
+        return blocks[0], (blocks[1] - blocks[0]) / self.batch
+
+
+def _psd_root(m: np.ndarray) -> np.ndarray:
+    w, v = np.linalg.eigh((m + m.T) / 2)
+    return (v * np.sqrt(np.clip(w, 0.0, None))) @ v.T
+
+
+# ----- the singular-value law ------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class SingularLaw:
+    """A quadrature for Sum_j f(lambda_j) over G's nonzero squared singular values, normalised to E ||G||_F^2 = 1:
+    Sum_q weights_q f(nodes_q); the weights sum to G's rank and their first moment is 1 (both exact: the quadrature's
+    deviation from them, ``error``, is rescaled away). ``measure``: the quadrature's weights in lambda (weights = density
+    x measure); ``law``: the normalised profiles it solved (`Separable`)."""
+    nodes: np.ndarray
+    weights: np.ndarray
+    measure: np.ndarray
+    error: float
+    law: Separable | None = None
+
+    def sum(self, f) -> float:
+        return float(self.weights @ f(self.nodes))
+
+    def above(self, threshold: float) -> float:
+        """The expected number of normalised squared singular values at or above ``threshold``."""
+        return float(self.weights[self.nodes >= threshold].sum())
+
+
+# relative tolerance of the quadrature against its exact mass and first moment; a larger deviation is refused
+QUADRATURE_TOLERANCE = 1e-3
+_LEVELS = np.geomspace(1.0, 1e-13, 27)          # the relative imaginary parts the solve continues through to the axis
+
+
+def singular_law(law: Separable) -> SingularLaw:
+    return _singular_law(law.rows.key(), law.cols.key(), None if law.uses is None else law.uses.key())
+
+
+@functools.lru_cache(maxsize=256)
+def _singular_law(rows, cols, uses) -> SingularLaw:
+    r, c = (Profile(np.array(v), np.array(n)).normalised() for v, n in (rows, cols))
+    sigma = None if uses is None else Profile(np.array(uses[0]), np.array(uses[1])).normalised()
+    law = Separable(r, c, sigma)
+    rank = law.rank
+    if rank == 0:
+        return SingularLaw(np.zeros(0), np.zeros(0), np.zeros(0), 0.0, law)
+    if rank == 1:                       # one singular value, whose normalised square is 1
+        return SingularLaw(np.ones(1), np.ones(1), np.ones(1), 0.0, law)
+    coarse = np.geomspace(1e-14, 2.0, 4001)
+    inside = _density(law, coarse) * coarse > 1e-10 * rank
+    if not inside.any():
+        raise DerivationError("singular-value equivalent: no support found")
+    edges = np.flatnonzero(np.diff(inside.astype(int)))
+    starts = ([0] if inside[0] else []) + [e + 1 for e in edges if inside[e + 1]]
+    ends = [e for e in edges if inside[e]] + ([coarse.size - 1] if inside[-1] else [])
+    theta, gl = roots_legendre(400)
+    theta, gl = (theta + 1) * math.pi / 2, gl * math.pi / 2
+    nodes, measure = [], []
+    for s, e in zip(starts, ends):
+        lo = 0.0 if s == 0 else _edge(law, coarse[s - 1], coarse[s])
+        hi = _edge(law, coarse[e + 1], coarse[e]) if e + 1 < coarse.size else coarse[e]
+        nodes.append(lo + (hi - lo) * (1 - np.cos(theta)) / 2)
+        measure.append((hi - lo) * np.sin(theta) / 2 * gl)
+    x, dx = np.concatenate(nodes), np.concatenate(measure)
+    w = _density(law, x) * dx
+    mass, moment = float(w.sum()), float(w @ x)
+    error = max(abs(mass / rank - 1), abs(moment / mass * rank - 1) if mass > 0 else 1.0)
+    if not error <= QUADRATURE_TOLERANCE:
+        raise DerivationError(f"singular-value equivalent: quadrature mass {mass:.6g} against rank {rank:g}, first "
+                              f"moment {moment:.6g} against 1")
+    scale = rank / mass
+    first = float(w @ x) * scale
+    return SingularLaw(x / first, w * scale, dx * scale, error, law)
+
+
+def _edge(law: Separable, outside: float, inside: float) -> float:
+    """The support's edge between a grid point outside it and one inside, by bisection in log x."""
+    a, b = math.log(outside), math.log(inside)
+    for _ in range(60):
+        mid = (a + b) / 2
+        if _density(law, np.array([math.exp(mid)]))[0] * math.exp(mid) > 1e-12 * law.rank:
+            b = mid
+        else:
+            a = mid
+    return math.exp((a + b) / 2)
+
+
+def _density(law: Separable, x: np.ndarray) -> np.ndarray:
+    """The equivalent's density of G G^T's eigenvalues at x > 0 (normalised profiles): Im tr(kappa R - z)^-1 / pi."""
+    r = law.rows
+    kappa = _solve(law, x)[0]
+    z = x * (1 + 1j * _LEVELS[-1])
+    trace = (r.counts / (kappa[:, None] * r.values - z[:, None])).sum(axis=1) + (r.size - law.rank) / z   # less the zero atom
+    return np.clip(trace.imag / math.pi, 0.0, None)
+
+
+def _solve(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(kappa, delta, delta2) at z = x (1 + i eta), continued from eta = 1 to `_LEVELS`' last by Newton's method.
+
+    G G^T = Sum_k b_k y_k y_k^T, y_k ~ N(0, R), b the eigenvalues of B (the column-and-use side): its resolvent is
+    (kappa R - z)^-1 with delta = tr R (kappa R - z)^-1 and kappa = tr B (I + delta B)^-1 (Silverstein). A lookup has B =
+    C: kappa = Sum c / (1 + c delta). Otherwise B = Sigma^1/2 Z2^T C Z2 Sigma^1/2 and kappa = (K - m2 / delta) / delta with
+    m2 = tr (B - w)^-1 at w = -1 / delta, B's own equivalent: m2 = Sum_k 1 / (kappa2 sigma_k - w), kappa2 = Sum_j c_j /
+    (1 + c_j delta2), delta2 = Sum_k sigma_k / (kappa2 sigma_k - w). Unknowns (delta, delta2)."""
+    r, c, s = law.rows, law.cols, law.uses
+    z = x * (1 + 1j * _LEVELS[0])
+    delta = -1.0 / z
+    delta2 = delta.copy()
+    for level in _LEVELS:
+        z = x * (1 + 1j * level)
+        for _ in range(40):
+            f, j = _residual(r, c, s, z, delta, delta2)
+            if s is None:
+                step1, step2 = f[0] / j[0][0], 0.0
+            else:
+                det = j[0][0] * j[1][1] - j[0][1] * j[1][0]
+                step1 = (f[0] * j[1][1] - f[1] * j[0][1]) / det
+                step2 = (j[0][0] * f[1] - j[1][0] * f[0]) / det
+            delta, delta2 = delta - step1, delta2 - step2
+            if np.all(np.abs(step1) <= 1e-13 * np.abs(delta)) and np.all(np.abs(step2) <= 1e-13 * np.abs(delta2) + 1e-300):
+                break
+    return _kappa(c, s, delta, delta2)[0], delta, delta2
+
+
+def _kappa(c: Profile, s: Profile | None, delta, delta2):
+    """kappa and its derivatives in (delta, delta2), and the inner residual with its derivatives (`_solve`)."""
+    if s is None:
+        den = 1 + c.values[None, :] * delta[:, None]
+        kappa = (c.counts * c.values / den).sum(axis=1)
+        dk = -(c.counts * c.values ** 2 / den ** 2).sum(axis=1)
+        return kappa, dk, 0.0, None
+    cden = 1 + c.values[None, :] * delta2[:, None]
+    k2 = (c.counts * c.values / cden).sum(axis=1)
+    dk2 = -(c.counts * c.values ** 2 / cden ** 2).sum(axis=1)
+    w = -1.0 / delta
+    d = k2[:, None] * s.values[None, :] - w[:, None]
+    d2 = d * d
+    m2 = (s.counts / d).sum(axis=1)
+    sig_d2 = (s.counts * s.values / d2).sum(axis=1)
+    one_d2 = (s.counts / d2).sum(axis=1)
+    f2 = delta2 - (s.counts * s.values / d).sum(axis=1)
+    df2 = (-sig_d2 / delta ** 2, 1 + (s.counts * s.values ** 2 / d2).sum(axis=1) * dk2)
+    dm2 = (one_d2 / delta ** 2, -sig_d2 * dk2)
+    kappa = (s.size - m2 / delta) / delta
+    dk = (-s.size / delta ** 2 - dm2[0] / delta ** 2 + 2 * m2 / delta ** 3, -dm2[1] / delta ** 2)
+    return kappa, dk, f2, df2
+
+
+def _residual(r: Profile, c: Profile, s: Profile | None, z, delta, delta2):
+    kappa, dk, f2, df2 = _kappa(c, s, delta, delta2)
+    e = kappa[:, None] * r.values[None, :] - z[:, None]
+    f1 = delta - (r.counts * r.values / e).sum(axis=1)
+    slope = (r.counts * r.values ** 2 / e ** 2).sum(axis=1)
+    if s is None:
+        return (f1,), ((1 + slope * dk,),)
+    return (f1, f2), ((1 + slope * dk[0], slope * dk[1]), df2)
+
+
+# ----- Gaussian integrals ----------------------------------------------------------------------------------------------
+
+def _integral(f, power: float) -> np.ndarray:
+    """(1 / Gamma(p)) int_0^inf t^(p - 1) f(t) dt for a vector-valued f decaying at infinity, over t = e^y."""
+    def g(y):
+        t = math.exp(y)
+        return t ** power * f(t)
+    value, err = quad_vec(g, -60.0, 60.0, epsrel=1e-11, epsabs=0.0)
+    return np.asarray(value) / math.gamma(power)
+
+
+def _log_laplace(w: Profile, t: float) -> float:
+    return -0.5 * float(w.counts @ np.log1p(2 * t * w.values))
+
+
+def laplace(w: Profile, t: float) -> float:
+    """E exp(-t Sum_k w_k g_k^2) = prod (1 + 2 t w_k)^(-counts / 2)."""
+    return math.exp(_log_laplace(w, t))
+
+
+def gaussian_root(w: Profile) -> float:
+    """E sqrt(Sum_k w_k g_k^2), g i.i.d. N(0, 1) over the classes' counts: (1 / (2 sqrt(pi))) int (1 - L(t)) t^(-3/2) dt."""
+    total = w.total
+    if total == 0:
+        return 0.0
+    unit = Profile(w.values / total, w.counts)
+    return math.sqrt(total) * float(_integral(lambda t: np.array([-math.expm1(_log_laplace(unit, t)) / t]), 0.5)[0]) / 2
+
+
+def tilted(w: Profile, power: float, pairs: bool = False):
+    """For Q = Sum_k w_k g_k^2 (g i.i.d. N(0, 1) over the classes' counts): E Q^-p and E[g_k^2 Q^-p] per class; with
+    ``pairs`` also E[g_k^2 g_l^2 Q^-p] for distinct coordinates k, l as a class matrix and E[g_k^4 Q^-p] per class. By
+    Q^-p = int t^(p - 1) e^(-tQ) dt / Gamma(p), under which g_k has variance tau_k = 1 / (1 + 2 t w_k)."""
+    n = w.values.size
+
+    def f(t):
+        tau = 1.0 / (1 + 2 * t * w.values)
+        lap = laplace(w, t)
+        out = [[lap], lap * tau]
+        if pairs:
+            out += [lap * np.outer(tau, tau).ravel(), 3 * lap * tau ** 2]
+        return np.concatenate(out)
+    out = _integral(f, power)
+    if not pairs:
+        return float(out[0]), out[1:n + 1]
+    return float(out[0]), out[1:n + 1], out[n + 1:n + 1 + n * n].reshape(n, n), out[n + 1 + n * n:]
+
+
+def root_sum(p: Profile) -> float:
+    """Sum_i sqrt(p_i)."""
+    return float(p.counts @ np.sqrt(p.values))
+
+
+# ----- row, column, factored and alternating normalisations ------------------------------------------------------------
+
+def _use_root(law: Separable) -> float:
+    return 1.0 if law.uses is None else gaussian_root(law.uses)
+
+
+def row_normalised(law: Separable) -> tuple[float, float]:
+    """(gain / gamma, size) of G's rows each to unit RMS, G_ij sqrt(n) / ||G_i||: exact (module docstring),
+    gain = sqrt(n) Sum_i sqrt(r_i) E sqrt(Sum sigma g^2) E sqrt(Sum c h^2); each nonzero row has norm sqrt(n)."""
+    n = law.cols.size
+    return (math.sqrt(n) * root_sum(law.rows) * _use_root(law) * gaussian_root(law.cols),
+            math.sqrt(n * law.rows.positive))
+
+
+def factored(law: Separable) -> tuple[float, float]:
+    """(gain / gamma, size) of G_ij sqrt(Sum R) / sqrt(R_i C_j), R and C G o G's row and column sums (Adafactor's
+    first step), in the mean field (`NORMALISED_MEAN_FIELD`): R_i = gamma^2 r_i Sum c alpha_i, C_j = gamma^2 c_j Sum r
+    beta_j with alpha = Sum sigma a^2, beta = Sum sigma b^2 of the row's and column's latent use vectors, so gain =
+    sqrt(Sum sigma) Sum sqrt(r) Sum sqrt(c) Sum_k sigma_k E[a_k^2 / sqrt(alpha)]^2 and size^2 = Sum sigma m n Sum_k sigma_k
+    E[a_k^2 / alpha]^2. Independent entries (a lookup): alpha is its mean."""
+    m, n = law.rows.positive, law.cols.positive
+    roots = root_sum(law.rows) * root_sum(law.cols)
+    if law.uses is None:
+        return roots, math.sqrt(m * n)
+    s = law.uses
+    half, one = tilted(s, 0.5)[1], tilted(s, 1.0)[1]
+    return (math.sqrt(s.total) * roots * float(s.counts @ (s.values * half ** 2)),
+            math.sqrt(s.total * m * n * float(s.counts @ (s.values * one ** 2))))
+
+
+def balanced(law: Separable, iterations: int) -> tuple[float, float]:
+    """(gain / gamma, size) of ``iterations`` (odd) alternating unit-l2 normalisations of G, rows first and last, times
+    sqrt(n) (Sinkhorn, `update_norms.Balanced.balance`), in the mean field (`NORMALISED_MEAN_FIELD`): a row step makes
+    row i's factor 1 / sqrt(Sum_k sigma_k nu_k a_k^2) with nu_k = E[b_k^2 v(b)^2] over the current column factor v, a column
+    step v(b) = 1 / sqrt(Sum_k sigma_k mu_k b_k^2) with mu_k = E[a_k^2 u(a)^2]; the profiles cancel from the second step on.
+    gain = sqrt(n / n+) Sum sqrt(r) Sum sqrt(c) Sum_k sigma_k E[a_k^2 / sqrt(Q_row)] E[b_k^2 / sqrt(Q_col)]; every nonzero row
+    has norm sqrt(n). One normalisation is `row_normalised`."""
+    if iterations == 1:
+        return row_normalised(law)
+    m, n = law.rows.positive, law.cols.positive
+    size = math.sqrt(law.cols.size * m)
+    scale = math.sqrt(law.cols.size / n) * root_sum(law.rows) * root_sum(law.cols)
+    if law.uses is None:
+        return scale, size
+    s = law.uses
+    nu = np.ones_like(s.values)
+    for _ in range(iterations // 2):
+        mu = tilted(Profile(s.values * nu, s.counts), 1.0)[1]
+        nu = tilted(Profile(s.values * mu, s.counts), 1.0)[1]
+    rows = tilted(Profile(s.values * nu, s.counts), 0.5)[1]
+    cols = tilted(Profile(s.values * mu, s.counts), 0.5)[1]
+    return scale * float(s.counts @ (s.values * rows * cols)), size
+
+
+def normalised_action(law: Separable, row: tuple[int, int], col: tuple[int, int]) -> float:
+    """E_u ||U x_u||^2 / (||U||_F^2 E x^2) for U = D1 G D2 in the mean field (`NORMALISED_MEAN_FIELD`), ratio of
+    expectations. ``row`` = (e, p): gamma d1_i sqrt(r_i) ~ r_i^(e/2) alpha_i^(-p/2); ``col`` = (e, p): d2_j c_j ~
+    c_j^(e/2) beta_j^(-p/2) (alpha, beta: `factored`). With x_j = sqrt(c_j) b_j^T M (M M^T = T = Q^T S Q, of which only
+    the diagonal's class sums survive the sign symmetry), Sum_u ||U x_u||^2 = Sum_i u_i^2 Sum_jl v_j v_l H_ij H_il b_j^T T b_l,
+    H = a^T Sigma^1/2 b: the pairs j != l through E[v b b^T], the diagonal through fourth moments."""
+    s, t = law.uses, law.inputs
+    (er, pr), (ec, pc) = row, col
+    keep_r, keep_c = law.rows.values > 0, law.cols.values > 0
+    rw = float(law.rows.counts[keep_r] @ law.rows.values[keep_r] ** er)
+    c, cn = law.cols.values[keep_c], law.cols.counts[keep_c]
+    c1, c2 = float(cn @ c ** (ec / 2)), float(cn @ c ** ec)
+    a = tilted(s, pr)[1] if pr else np.ones_like(s.values)
+    if pc:
+        _, half = tilted(s, pc / 2)
+        _, one, pair, fourth = tilted(s, pc, pairs=True)
+    else:
+        half = one = np.ones_like(s.values)
+        pair, fourth = np.ones((s.values.size,) * 2), np.full(s.values.size, 3.0)
+    # sum_K T_K E[v^2 b_p^2 b_k^2] for p in class P: distinct coordinates through pair, the coordinate itself through fourth
+    per_p = pair @ t + (fourth - np.diag(pair)) * t / s.counts
+    action = rw * ((c1 ** 2 - c2) * float(s.counts @ (s.values * half ** 2 * t / s.counts * a))
+                   + c2 * float(s.counts @ (s.values * a * per_p)))
+    size = rw * float(cn @ c ** (ec - 1)) * float(s.counts @ (s.values * a * one))
+    return action / (s.size * size * law.cols.total / law.cols.size)
+
+
+# ----- the Stein divergence of a spectral step --------------------------------------------------------------------------
+
+def use_densities(spectrum: SingularLaw) -> np.ndarray:
+    """Per node and use class k, the density in lambda of E[Y^T E_lambda Y]_kk (E_lambda: G^T G's spectral measure, Y =
+    C^1/2 Z2 in the uses' singular basis, normalised profiles): Y^T (G^T G - z)^-1 Y has the equivalent diag 1 / (kappa2'
+    sigma_k + 1 / delta') from the transposed solve (`_solve` on (C, Sigma, R): G^T G = Sum_k h_k y_k y_k^T with y ~ N(0,
+    C), leave-one-out y_k^T Q y_k = delta' / (1 + h_k delta'), then (H' - w')^-1's own equivalent). Its total mass per
+    class is E[Y^T Y]_kk = 1; what the nodes miss sits on G's null space."""
+    law = spectrum.law
+    _, delta, delta2 = _solve(Separable(law.cols, law.rows, law.uses), spectrum.nodes)
+    r = law.rows
+    kappa2 = (r.counts * r.values / (1 + r.values[None, :] * delta2[:, None])).sum(axis=1)
+    return (1.0 / (kappa2[:, None] * law.uses.values[None, :] + 1.0 / delta[:, None])).imag / math.pi
+
+
+def divergence(spectrum: SingularLaw, f, df, divided, slope: float, normalised: bool, rows: float) -> np.ndarray:
+    """Per use class k, the deterministic equivalent g_k of E[Y^T D Y]_kk (Y = C^1/2 Z2 in the uses' singular basis,
+    normalised profiles) for a spectral map's partial divergence D (`step_constants.spectral_divergence`): D = c(G^T G)
+    on G's row space, c(t) = f'(t) + Sum_{l != k} dd(t, t_l) + (m - rank) f(t) / t (- t^2 f'(t) for a normalised map) over
+    the singular law, and c0 = Sum f(t) / t + (m - rank) ``slope`` (f'(0)) on its null space, weighed by
+    `use_densities`; an infinite slope (a map discontinuous at 0, as the polar factor's) on a null space the inputs
+    reach is refused."""
+    law = spectrum.law
+    t = np.sqrt(spectrum.nodes)
+    if t.size == 0:
+        return np.zeros_like(law.uses.values)
+    fs, dfs = f(t), df(t)
+    rank = float(spectrum.weights.sum())
+    dd = divided(t[:, None], t[None, :])
+    c = dfs + dd @ spectrum.weights - np.diag(dd) + (rows - rank) * fs / t
+    if normalised:
+        c -= t ** 2 * dfs
+    phi = use_densities(spectrum)
+    weighted = spectrum.measure @ (phi * c[:, None])
+    if rank >= min(law.cols.positive, law.uses.size):      # G's row space is Y's span: no input reaches its null space
+        return weighted
+    atom = np.clip(1.0 - spectrum.measure @ phi, 0.0, None)
+    if not math.isfinite(slope):
+        raise DerivationError("Stein divergence: the map's slope at a zero singular value is not finite, and the "
+                              "inputs reach the gradient's null space")
+    return weighted + atom * (float(spectrum.weights @ (fs / t)) + (rows - rank) * slope)
+
+
+# ----- steps on a spectral step's rows and entries ---------------------------------------------------------------------
+
+def _frame_moment(weights: np.ndarray, num: np.ndarray, den: np.ndarray) -> float:
+    """E_g[Sum_q num_q g_q^2 / sqrt(Sum_q den_q g_q^2)] over the singular-law classes (counts ``weights``)."""
+    keep = (weights > 0) & (den > 0)
+    p = Profile(den[keep], weights[keep])
+    return float(weights[keep] * num[keep] @ tilted(p, 0.5)[1])
+
+
+def frame_rows(spectrum: SingularLaw, f, rows: Profile, cols: float) -> float:
+    """Sum_i <G_i, Q_i> sqrt(n) / ||Q_i|| per unit ||G||_F for a spectral step Q = U f(t) V^T (t = s / ||G||_F), the rows of
+    U uniformly rotated in R^m and scaled by sqrt(r_i / mean r) (`HAAR_FRAMES`): a row's ratio is degree 0 in it, so its
+    mean over the sphere is E_g[Sum t f(t) g^2 / sqrt(Sum f(t)^2 g^2)] / E||g||_m."""
+    t = np.sqrt(spectrum.nodes)
+    p = f(t)
+    from .step_constants import chi_mean
+    ratio = _frame_moment(spectrum.weights, t * p, p * p) / chi_mean(rows.size)
+    return math.sqrt(cols) * root_sum(rows) / math.sqrt(rows.total / rows.size) * ratio
+
+
+def frame_signs(spectrum: SingularLaw, f) -> float:
+    """<G, sign Q> / ||G||_1 for a spectral step Q = U f(t) V^T on Haar frames (`HAAR_FRAMES`): with the frames' rows g / ||g||
+    and h / ||h||, G_ij and Q_ij are Sum_k g_k h_k t_k and Sum_k g_k h_k f_k over their norms, linear in h given g, so
+    E[G_ij sign Q_ij | g] = sqrt(2/pi) Sum g^2 t f / sqrt(Sum g^2 f^2) and E[|G_ij| | g] = sqrt(2/pi) sqrt(Sum g^2 t^2)."""
+    t = np.sqrt(spectrum.nodes)
+    p = f(t)
+    return _frame_moment(spectrum.weights, t * p, p * p) / gaussian_root(Profile(spectrum.nodes, spectrum.weights))
+
+
+def frame_action(spectrum: SingularLaw, f, inputs: np.ndarray) -> float:
+    """E_u ||D Q x_u||^2 / (||D Q||_F^2 E x^2) for a spectral step Q = U f(t) V^T with rows at unit RMS (D), U's rows Haar
+    and independent of (S, V, X) (`HAAR_FRAMES`): (n / K) Sum_k e_k f_k^2 E ||X^T v_k||^2 with e_k = E[g_k^2 / Sum g^2 f^2]
+    (degree 0 over the sphere) and the inputs' energy along G's right singular directions Sum_K T_K `use_densities`
+    (``inputs``: T's class sums, `Separable.inputs`), normalised so that E x^2 = 1 / n."""
+    t = np.sqrt(spectrum.nodes)
+    p = f(t)
+    keep = p > 0
+    e = np.zeros_like(p)
+    e[keep] = tilted(Profile(p[keep] ** 2, spectrum.weights[keep]), 1.0)[1]
+    energy = use_densities(spectrum) @ inputs
+    return spectrum.law.cols.size / inputs.sum() * float(spectrum.measure @ (p ** 2 * e * energy))

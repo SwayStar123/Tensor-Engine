@@ -764,10 +764,20 @@ ASSUMPTION_DISPOSITIONS = {
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
+    "haar singular frames": ("approximation, no error bound for a probe's spectra — a post-step second moment reads the "
+                             "gradient's singular frames as Haar and independent of its singular values "
+                             "(`equivalents.frame_rows`, `frame_signs`, `frame_action`); exact for flat profiles by "
+                             "bi-orthogonal invariance, not proved in Lean"),
+    "normalised mean field": ("approximation, rate stated, not proved — factored and Sinkhorn normalisations read each "
+                              "row's and column's normaliser at its law of large numbers (`equivalents.factored`, "
+                              "`balanced`, `normalised_action`): O(1 / rows + 1 / cols)"),
+    "spectral deterministic equivalent": ("approximation, rate stated, not proved — a spectral first step reads the "
+                                          "double-scattering deterministic equivalent of the gradient's singular "
+                                          "values (`equivalents.SingularLaw`): O(1 / min(rows, cols, K))"),
+    "stein ratio at its mean": ("bound, not proved in Lean — a spectral step's coherence ratio at the mean of "
+                                "S_D (`step_constants.stein_shared`), a lower bound on the ratio of expectations by "
+                                "E tr(Y^2) >= tr((E Y)^2); its fluctuation term is open"),
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
-    "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
-                         "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
-                         "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),

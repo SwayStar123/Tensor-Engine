@@ -345,7 +345,7 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
 def quintic_divided_difference(a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
     """D_steps(s, t) = (t p^steps(t) - s p^steps(s)) / (t^2 - s^2) of ``p(x) = a*x + b*x^3 + c*x^5``, by the recurrence
     of the claim."""
-    if s == -t and s != 0:
+    if np.any((s == -t) & (s != 0)):
         raise ValueError("quintic_divided_difference is undefined for opposite inputs")
     divided, companion = 1.0, 0.0
     for _ in range(steps):

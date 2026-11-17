@@ -51,7 +51,7 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "horizon) has its Frobenius norm spread evenly over its r = min(R, fan_in, fan_out) singular values. The rank "
     "bound is exact (claims.BALANCED_DIAGONAL: a diagonal rescaling keeps the rank) and R = 1 is exact (one singular "
     "value; a sign outer product only after three normalisations or more, claims.BALANCED_RANK_ONE_SIGN, so with fewer "
-    "the first step is read on the gradient's draw, `step_constants.drawn_step`); comparable singular values for R > 1 "
+    "the first step is read in the mean field, `step_constants.balanced_step`); comparable singular values for R > 1 "
     "require comparable, nearly orthogonal terms, as for Muon's flat spectrum.",
     special_cases=("balanced_rank_one_sign",), gradient_rank=True)
 
@@ -389,11 +389,11 @@ class Balanced(Transform):
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
         `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`).
-        Several uses, or too few normalisations for the sign outer product: the executed alternating row / column
-        normalisations have no closed form; read on the gradient's draw (`drawn_step`)."""
+        Several uses, or too few normalisations for the sign outer product: the alternating row / column
+        normalisations in the mean field (`step_constants.balanced_step`; ``tau`` taken negligible)."""
         if law.uses > 1 or not _rank_one_is_sign(self.iterations):
-            from .step_constants import drawn_step
-            return drawn_step(law, self, betas)
+            from .step_constants import balanced_step
+            return balanced_step(law, self.iterations, rows_last=self.side == "in")
         return Elementwise().first_step(law, betas)
 
     def transposed(self):
@@ -527,24 +527,25 @@ class SignOrthogonal(Orthogonal):
     def first_step(self, law, betas):
         """M_1 is a positive multiple of G. One use: Sign(G) is the sign outer product, rank one with ||.||_F =
         sqrt(nonzero), so the step is p(1) Sign(G) / sqrt(nonzero) (`SIGN_RANK_ONE_STEP`; p the orthogonaliser's
-        singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several uses: read on the
-        gradient's draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_step
+        singular-value map, the quintic's p^K): gain p(1) ||G||_1 / sqrt(nonzero), size p(1). Several uses: Sign(G)'s
+        spectrum and its overlap with G have no deterministic equivalent derived (todo O17(b)): refused."""
+        from .step_constants import StepResponse
         if not law.matrix:
             raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on a vector")
         if law.uses > 1:
-            return drawn_step(law, self, betas)
+            raise DerivationError("first-step coefficients of Newton-Schulz of Sign(M) on several uses: not derived")
         nonzero = law.nonzero()
         p = float(self.orthogonaliser.rules.singular_value_map(1.0)) if nonzero > 0 else 0.0
         return StepResponse(p * law.grad_l1() / math.sqrt(nonzero) if nonzero > 0 else 0.0, p)
 
     def action_ratio(self, law, betas):
-        """Read on the gradient's draw (`drawn_action`): Sign(M) leaves G's row space, so Muon's rule does not carry
-        over (`SIGN_SHARED_INPUT`); a lookup's is 1."""
+        """Sign(M) leaves G's row space, so Muon's rule does not carry over (`SIGN_SHARED_INPUT`): not derived beyond
+        a lookup's, 1, and one use's, the sign outer product's (`Elementwise`)."""
         if law.x is None:
             return 1.0
-        from .step_constants import drawn_action
-        return drawn_action(law, self, betas)
+        if law.uses > 1:
+            raise DerivationError("action ratio of Newton-Schulz of Sign(M) on several uses: not derived")
+        return Elementwise().action_ratio(law, betas)
 
     def correlation_map(self, rows, cols):
         import numpy as np
@@ -719,11 +720,11 @@ class PostSecondMoment(Wrapper):
         sqrt(m), or the sign step's. ||x|| and ||delta|| are read as root mean squares (Jensen upper bounds, exact as the
         coordinates' squares concentrate).
 
-        Otherwise (several uses, a population mean, an inner declaring no one-use direction): per entry the step is
-        sign(Q): the gain is a E ||G||_1, a = <G, sign Q> / ||G||_1 the signs' agreement on the gradient's draw
-        (`drawn_signs`) and E ||G||_1 the law's, which carries its signals' tails; row and column blocks are read on the
-        draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_signs, drawn_step
+        Otherwise (several uses, an inner declaring no one-use direction) a spectral inner's step acts on its frames
+        (`step_constants.frame_step`): per entry the step is sign(Q), whose gain is a E ||G||_1 with a = <G, sign Q> /
+        ||G||_1 the signs' agreement and E ||G||_1 the law's (which carries its signals' tails); row and column blocks
+        directly. Other inners are not derived."""
+        from .step_constants import StepResponse, frame_step
         scale = 1 / math.sqrt(1 - self._beta(betas))
         direction = self.inner.one_use_direction
         rank_one = law.matrix and law.uses == 1 and not (law.mean or law.mean_sd)
@@ -743,17 +744,27 @@ class PostSecondMoment(Wrapper):
                 x1 = sum(c.count * (c.energy if law.x is None else c.root) for c in law.columns)
                 gain = k * law.rows * law.delta.rms * x1 if along else l1
             return StepResponse(scale * gain, scale * math.sqrt(size))
+        singular_map = self.inner.singular_map()
+        if singular_map is None:
+            raise DerivationError(f"first-step coefficients of {self.name}: its inner {self.inner.name} is not spectral "
+                                  "(no equivalent derived)")
         if self.block is not SecondMoment.ENTRY:
-            return drawn_step(law, self, betas)
-        agreement, nonzero = drawn_signs(law, self.inner, betas)
+            gain, size = frame_step(law, singular_map, self.block.value)
+            return StepResponse(scale * gain, scale * size)
+        agreement, nonzero = frame_step(law, singular_map, "entry")
         return StepResponse(scale * agreement * law.grad_l1(), scale * math.sqrt(nonzero))
 
     def action_ratio(self, law, betas):
-        """Read on the gradient's draw (`drawn_action`): a block rescaling is not the inner's action; a lookup's is 1."""
+        """A row block on a spectral inner's step acts on its Haar frame's rows (`step_constants.frame_action_ratio`); a
+        lookup's is 1. A column or entry block on several uses is not derived (its normaliser reads the right frame, which
+        the inputs shape)."""
         if law.x is None:
             return 1.0
-        from .step_constants import drawn_action
-        return drawn_action(law, self, betas)
+        singular_map = self.inner.singular_map()
+        if self.block is not SecondMoment.ROWS or singular_map is None:
+            raise DerivationError(f"action ratio of {self.name}: not derived")
+        from .step_constants import frame_action_ratio
+        return frame_action_ratio(law, singular_map)
 
     def vectors(self):
         return self.inner.vectors()
