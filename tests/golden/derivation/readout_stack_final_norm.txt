@@ -371,8 +371,8 @@ merge*     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B inner
 mid.up*    f x b    1           inner^(-1/2)                             B D^-1                           L^-1 D^(-1/2)                      1                         1        1
 mid.down*  b x f    1           0                                        B D^-1                           L^-1 D^(-1/2)                      1                         1        1
 W_out*     out x b  1           inner^-1                                 B inner^(-1/2) D^-1              inner^(1/2) D^(-1/2)               inner^(1/2)               1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in, W_a, merge, mid.up, mid.down, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in, W_a, merge, mid.up, mid.down, W_out)
+* fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
+* run-long mean dominance unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param     shape    multiplier  init std                                 lr                                         eps                                wd                                         1-beta1  1-beta2
 --------  -------  ----------  ---------------------------------------  -----------------------------------------  ---------------------------------  -----------------------------------------  -------  -------
@@ -391,8 +391,8 @@ merge*     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B inner
 mid.up*    f x b    1           inner^(-1/2)                             B D^-1                           L^-1 D^(-1/2)                      1                         1        1
 mid.down*  b x f    1           0                                        B D^-1                           L^-1 D^(-1/2)                      1                         1        1
 W_out*     out x b  1           inner^-1                                 B inner^(-1/2) D^-1              inner^(1/2) D^(-1/2)               inner^(1/2)               1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in, W_a, merge, mid.up, mid.down, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in, W_a, merge, mid.up, mid.down, W_out)
+* fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
+* run-long mean dominance failed (W_in, W_a, merge, mid.up, mid.down, W_out)
 --- rules unit None
 param     shape    multiplier                               init std  lr                             eps                              wd                               1-beta1  1-beta2
 --------  -------  ---------------------------------------  --------  -----------------------------  -------------------------------  -------------------------------  -------  -------
@@ -411,8 +411,8 @@ merge*     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B inn
 mid.up*    f x b    inner^(-1/2)                             1         B inner^(1/2) D^-1                           L^-1 inner^(-1/2) D^(-1/2)                         inner^(-1/2)                     1        1
 mid.down*  b x f    1                                        0         B D^-1                                       L^-1 D^(-1/2)                                      1                                1        1
 W_out*     out x b  inner^-1                                 1         B inner^(1/2) D^-1                           inner^(-1/2) D^(-1/2)                              inner^(-1/2)                     1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in, W_a, merge, mid.up, mid.down, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in, W_a, merge, mid.up, mid.down, W_out)
+* fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
+* run-long mean dominance unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param     shape    multiplier                               init std  lr                                                               eps                                                wd                                                                 1-beta1  1-beta2
 --------  -------  ---------------------------------------  --------  ---------------------------------------------------------------  -------------------------------------------------  -----------------------------------------------------------------  -------  -------
@@ -431,8 +431,8 @@ merge*     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B inn
 mid.up*    f x b    inner^(-1/2)                             1         B inner^(1/2) D^-1                           L^-1 inner^(-1/2) D^(-1/2)                         inner^(-1/2)                     1        1
 mid.down*  b x f    1                                        0         B D^-1                                       L^-1 D^(-1/2)                                      1                                1        1
 W_out*     out x b  inner^-1                                 1         B inner^(1/2) D^-1                           inner^(-1/2) D^(-1/2)                              inner^(-1/2)                     1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_in, W_a, merge, mid.up, mid.down, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (W_in, W_a, merge, mid.up, mid.down, W_out)
+* fixed-memory spectral mean-dominated response unchecked (W_in, W_a, merge, mid.up, mid.down, W_out)
+* run-long mean dominance failed (W_in, W_a, merge, mid.up, mid.down, W_out)
 === readout_stack_final_norm / hyperp / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
   param W_a: sigma=outer^(-1/2) mu=outer^(-1/2) grad=outer^-1 struct=flat
@@ -521,9 +521,8 @@ merge*     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B D^-1 
 mid.up*    f x b    1           inner^(-1/2)                             B D^-1            L^-1 D^(-1/2)                      -                 1        1
 mid.down*  b x f    1           0                                        B D^-1            L^-1 D^(-1/2)                      1                 1        1
 W_out*     out x b  1           inner^-1                                 B D^-1            B^(-1/2)                           -                 1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_a, merge, mid.up, mid.down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_a, merge, mid.up, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (mid.down)
+* fixed-memory spectral mean-dominated response unchecked (W_a, merge, mid.up, mid.down)
+* run-long mean dominance unchecked (W_a, merge, mid.up, mid.down, W_out)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param     shape    multiplier  init std                                 lr                eps                                wd                1-beta1  1-beta2
 --------  -------  ----------  ---------------------------------------  ----------------  ---------------------------------  ----------------  -------  -------
@@ -542,9 +541,9 @@ merge*     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  B D^-1 
 mid.up*    f x b    1           inner^(-1/2)                             B D^-1  L^-1 D^(-1/2)                      -   1        1
 mid.down*  b x f    1           0                                        B D^-1  L^-1 D^(-1/2)                      1   1        1
 W_out*     out x b  1           inner^-1                                 B D^-1  D^(-1/2)                           -   1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_a, merge, mid.up, mid.down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_a, merge, mid.up, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (mid.down)
+* fixed-memory spectral mean-dominated response unchecked (W_a, merge, mid.up, mid.down)
+* run-long mean dominance unchecked (W_a, merge, mid.up, W_out)
+* run-long mean dominance failed (mid.down)
 --- rules unit None
 param     shape    multiplier                               init std  lr  eps                              wd  1-beta1  1-beta2
 --------  -------  ---------------------------------------  --------  --  -------------------------------  --  -------  -------
@@ -563,9 +562,8 @@ merge*     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         B D^-1   
 mid.up*    f x b    inner^(-1/2)                             1         B D^-1            L^-1 inner^(-1/2) D^(-1/2)                         -                 1        1
 mid.down*  b x f    1                                        0         B D^-1            L^-1 D^(-1/2)                                      1                 1        1
 W_out*     out x b  inner^-1                                 1         B D^-1            B^(-1/2) inner^-1                                  -                 1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_a, merge, mid.up, mid.down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_a, merge, mid.up, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (mid.down)
+* fixed-memory spectral mean-dominated response unchecked (W_a, merge, mid.up, mid.down)
+* run-long mean dominance unchecked (W_a, merge, mid.up, mid.down, W_out)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param     shape    multiplier                               init std  lr                eps                                                wd                1-beta1  1-beta2
 --------  -------  ---------------------------------------  --------  ----------------  -------------------------------------------------  ----------------  -------  -------
@@ -584,9 +582,9 @@ merge*     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         B D^-1  m
 mid.up*    f x b    inner^(-1/2)                             1         B D^-1  L^-1 inner^(-1/2) D^(-1/2)                         -   1        1
 mid.down*  b x f    1                                        0         B D^-1  L^-1 D^(-1/2)                                      1   1        1
 W_out*     out x b  inner^-1                                 1         B D^-1  inner^-1 D^(-1/2)                                  -   1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_a, merge, mid.up, mid.down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_a, merge, mid.up, W_out)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (mid.down)
+* fixed-memory spectral mean-dominated response unchecked (W_a, merge, mid.up, mid.down)
+* run-long mean dominance unchecked (W_a, merge, mid.up, W_out)
+* run-long mean dominance failed (mid.down)
 === readout_stack_final_norm / ngpt / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
   param W_a: sigma=outer^(-1/2) mu=outer^-1 grad=outer^-1 struct=sign

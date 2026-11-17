@@ -5,27 +5,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-17 — Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion
 
-At a dominant mean a normalised step moves a fixed distance per step, so the iterate approaches W* linearly and the
-force decays with it: the regime moves within a run. `run_dominance` reads it on the RMS-normalised step's exact
-mean-field recursion (`linear_lag` with the normaliser sqrt((E u)^2 + Var u)), which holds both limits (update ~ B/D
-mean-dominant, sqrt(B/D) noise-dominant) and on the iso-horizon family depends on B/D only; it passes where the
-optimal update's local exponent stays within 0.02 of 1 at every corner. On O10b's measurement setup (0.5 per step,
-Nesterov 0.95) its local exponents per halving of B/D are 0.85, 0.65, 0.58, 0.55 against the executed 32x32 Muon's
-0.84, 0.55, 0.53, 0.51 (flat offset; RMS, not spectral, constants).
-
-What it certifies is the optimal lr's exponent, the cusp where the straight approach reaches W*: executed
-(`tests/test_muon_mean_dominant.py`, 32x32, D/B x16, both paths, 3 seed sets) the cusp's exponent error is -0.015
-where the condition passes (per-sample A/sigma 4, surrogate -0.010) and -0.032 where it fails (2, surrogate -0.035);
-under the rule times (B/D)^0.1 it reads -0.108. Past the cusp a long run's loss sits on a flat basin set by the
-momentum overshoot (~ eta / (1 - beta), fixed in steps), so neither its argmin (-0.023 to -0.039 at A/sigma 16 to 64)
-nor the final-loss law at or above the optimum follows any power of B/D. One octave below the optimum the run ends on
-its straight approach and the rule keeps the mean log loss: exponent error +0.006 (pass) and +0.020 (fail) at x16,
-inside 0.05, while sqrt(B/D), constant lr and (B/D)^(+-0.1) read 0.08 to 1.7 (32x32 and 32x96). #249's z cannot be
-used there: seed sd ~1e-5 resolves O(sigma^2/A^2) shifts (rule |z| ~1e3), and the log spread is not invariant (z up
-to 15), a second-order effect. At the measurement's own ratio the engine refuses over D/B x16 (filtered A/sigma
-crosses 1 inside the ranges). On the derivation golden no row passes: of the 2776 mean-dominated rule rows, 1824 fail
-(the grid's mean-dominant scale reads 0.971 to 0.995 for Muon; its 1x1 weak-force box reads 1 to 4-step runs) and 952
-sphere rows are unchecked (the surrogate does not model the retraction).
+A normalised step at a dominant mean moves a fixed distance per step, so the force decays within the run.
+`run_dominance` reads the arrival cusp's exponent on the RMS-normalised step's exact mean-field recursion; on O10b's
+setup its local exponents per halving of B/D are 0.85, 0.65, 0.58, 0.55 (executed 32x32 Muon: 0.84, 0.55, 0.53, 0.51).
+Executed cusp at D/B x16 (32x32, 3 seed sets, null sd 3e-5): -0.013 where it passes (A/sigma 4, surrogate -0.010),
+-0.030 where it fails (2, surrogate -0.035), -0.107 under (B/D)^0.1; at 32x96 half as far (-0.005 / -0.018). Past
+the cusp the loss argmin (-0.023 to -0.039) and the final-loss law follow no power: an overshoot fixed in steps sets
+them. One octave below, the rule keeps the mean log loss (+0.006 / +0.020 at x16, inside 0.05; wrong rules 0.08 to
+1.7). Golden: 0 passed, 912 failed (Muon 0.971 to 0.995, fixed Adam 0.921 to 0.990), 1864 unchecked (912 single-B/D
+boxes, 952 sphere rows).
 
 ## 2026-11-16 — Refereed P91-P93: Muon's susceptibility fails for independent-entry and K-FAC laws
 

@@ -301,7 +301,7 @@ def _open_conditions(rule: Rule) -> list[ResponseStatus]:
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
     `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`) or one of whose response conditions failed or is
-    unchecked (`Rule.response_status`), one footnote per distinct condition reading."""
+    unchecked (`Rule.response_status`, whose reading the export carries), one footnote per condition and status."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
     def cell(m) -> str:
         return "-" if m is None else str(m)
@@ -318,6 +318,6 @@ def format_table(rules: dict[str, Rule]) -> str:
     notes: dict[tuple, list[str]] = {}
     for r in rules.values():
         for c in _open_conditions(r):
-            notes.setdefault((c.name, c.status.value, c.reading), []).append(r.param)
-    lines += [f"* {name} {status}: {reading} ({', '.join(params)})" for (name, status, reading), params in notes.items()]
+            notes.setdefault((c.name, c.status.value), []).append(r.param)
+    lines += [f"* {name} {status} ({', '.join(params)})" for (name, status), params in notes.items()]
     return "\n".join(lines)

@@ -782,9 +782,8 @@ W_down*     d_model x d_ff              1           n^(-1/2)  B D^-1            
 b_down*     d_model                     1           0         B^(1/2) D^(-1/2)  B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)  1        1
 ln_f*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1       B^(1/2) D^(-1/2)  1        1
 unembed*    vocab x d_model             1           n^-1      B D^-1 n^(-1/2)   D^(-1/2) n^(1/2)    n^(1/2)           1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
+* fixed-memory spectral mean-dominated response unchecked (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance unchecked (embed, pos_embed, ln_attn, W_q, b_q, W_k, W_v, b_v, W_o, b_o, ln_mlp, W_up, b_up, W_down, b_down, ln_f, unembed)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param      shape                       multiplier  init std  lr                         eps                 wd                         1-beta1  1-beta2
 ---------  --------------------------  ----------  --------  -------------------------  ------------------  -------------------------  -------  -------
@@ -827,9 +826,8 @@ W_down*     d_model x d_ff              1           n^(-1/2)  B D^-1           L
 b_down*     d_model                     1           0         B D^-1           L^-1 D^(-1/2) n^-1  1         1        1
 ln_f*       d_model                     1           1         B D^-1           D^(-1/2) n^-1       1         1        1
 unembed*    vocab x d_model             1           n^-1      B D^-1 n^(-1/2)  D^(-1/2) n^(1/2)    n^(1/2)   1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
+* fixed-memory spectral mean-dominated response unchecked (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance failed (embed, pos_embed, ln_attn, W_q, b_q, W_k, W_v, b_v, W_o, b_o, ln_mlp, W_up, b_up, W_down, b_down, ln_f, unembed)
 --- rules unit None
 param      shape                       multiplier  init std  lr       eps            wd        1-beta1  1-beta2
 ---------  --------------------------  ----------  --------  -------  -------------  --------  -------  -------
@@ -872,9 +870,8 @@ W_down*     d_model x d_ff              n^(-1/2)    1         B D^-1 n^(1/2)    
 b_down*     d_model                     1           0         B^(1/2) D^(-1/2)  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)  1        1
 ln_f*       d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1           B^(1/2) D^(-1/2)  1        1
 unembed*    vocab x d_model             n^-1        1         B D^-1 n^(1/2)    D^(-1/2) n^(-1/2)       n^(-1/2)          1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.834 to 0.834, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
+* fixed-memory spectral mean-dominated response unchecked (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance unchecked (embed, pos_embed, ln_attn, W_q, b_q, W_k, W_v, b_v, W_o, b_o, ln_mlp, W_up, b_up, W_down, b_down, ln_f, unembed)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param      shape                       multiplier  init std  lr                        eps                     wd                         1-beta1  1-beta2
 ---------  --------------------------  ----------  --------  ------------------------  ----------------------  -------------------------  -------  -------
@@ -917,9 +914,8 @@ W_down*     d_model x d_ff              n^(-1/2)    1         B D^-1 n^(1/2)  L^
 b_down*     d_model                     1           0         B D^-1          L^-1 D^(-1/2) n^-1      1         1        1
 ln_f*       d_model                     1           1         B D^-1          D^(-1/2) n^-1           1         1        1
 unembed*    vocab x d_model             n^-1        1         B D^-1 n^(1/2)  D^(-1/2) n^(-1/2)       n^(-1/2)  1        1
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.971 to 0.995, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
+* fixed-memory spectral mean-dominated response unchecked (embed, pos_embed, W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance failed (embed, pos_embed, ln_attn, W_q, b_q, W_k, W_v, b_v, W_o, b_o, ln_mlp, W_up, b_up, W_down, b_down, ln_f, unembed)
 === deep_biases_posembed / hyperp / default
   param embed: sigma=1 mu=1 grad=n^-1 struct=sign
   param pos_embed: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -1097,9 +1093,8 @@ W_down*    d_model x d_ff              1           n^(-1/2)  B D^-1            L
 b_down*    d_model                     1           0         B^(1/2) D^(-1/2)  B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)  1        1
 ln_f*      d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1       B^(1/2) D^(-1/2)  1        1
 unembed*   vocab x d_model             1           n^-1      B D^-1            B^(-1/2)            -                 1        1
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o, W_up, W_down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance unchecked (ln_attn, W_q, b_q, W_k, W_v, b_v, W_o, b_o, ln_mlp, W_up, b_up, W_down, b_down, ln_f, unembed)
+* fixed-memory spectral mean-dominated response unchecked (W_q, W_k, W_v, W_o, W_up, W_down)
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param      shape                       multiplier  init std  lr                eps                 wd                1-beta1  1-beta2
 ---------  --------------------------  ----------  --------  ----------------  ------------------  ----------------  -------  -------
@@ -1142,9 +1137,9 @@ W_down*    d_model x d_ff              1           n^(-1/2)  B D^-1  L^-1 D^(-1/
 b_down*    d_model                     1           0         B D^-1  L^-1 D^(-1/2) n^-1  1   1        1
 ln_f*      d_model                     1           1         B D^-1  D^(-1/2) n^-1       1   1        1
 unembed*   vocab x d_model             1           n^-1      B D^-1  D^(-1/2)            -   1        1
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o, W_up, W_down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance failed (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
+* fixed-memory spectral mean-dominated response unchecked (W_q, W_k, W_v, W_o, W_up, W_down)
+* run-long mean dominance unchecked (W_q, W_k, W_v, W_o, W_up, W_down, unembed)
 --- rules unit None
 param      shape                       multiplier  init std  lr  eps            wd  1-beta1  1-beta2
 ---------  --------------------------  ----------  --------  --  -------------  --  -------  -------
@@ -1187,9 +1182,8 @@ W_down*    d_model x d_ff              n^(-1/2)    1         B D^-1            L
 b_down*    d_model                     1           0         B^(1/2) D^(-1/2)  B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2)  1        1
 ln_f*      d_model                     1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1           B^(1/2) D^(-1/2)  1        1
 unembed*   vocab x d_model             n^-1        1         B D^-1            B^(-1/2) n^-1           -                 1        1
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.943 to 0.943, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o, W_up, W_down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance unchecked (ln_attn, W_q, b_q, W_k, W_v, b_v, W_o, b_o, ln_mlp, W_up, b_up, W_down, b_down, ln_f, unembed)
+* fixed-memory spectral mean-dominated response unchecked (W_q, W_k, W_v, W_o, W_up, W_down)
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
 param      shape                       multiplier  init std  lr                eps                     wd                1-beta1  1-beta2
 ---------  --------------------------  ----------  --------  ----------------  ----------------------  ----------------  -------  -------
@@ -1232,9 +1226,9 @@ W_down*    d_model x d_ff              n^(-1/2)    1         B D^-1  L^-1 D^(-1/
 b_down*    d_model                     1           0         B D^-1  L^-1 D^(-1/2) n^-1      1   1        1
 ln_f*      d_model                     1           1         B D^-1  D^(-1/2) n^-1           1   1        1
 unembed*   vocab x d_model             n^-1        1         B D^-1  D^(-1/2) n^-1           -   1        1
-* run-long mean dominance failed: crossover: the optimal update's exponent in B/D reads 0.921 to 0.990, outside 0.02 of 1 (sqrt(B/D) reads 1/2) (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
-* fixed-memory spectral mean-dominated response unchecked: spectral dominance unchecked until validate.spectral_mean_dominance (W_q, W_k, W_v, W_o, W_up, W_down)
-* run-long mean dominance unchecked: not evaluated: a manifold renormalises the step and retracts it to a fixed radius, so the force decays with the angle to W* on the manifold, which the unconstrained quadratic surrogate does not model (W_q, W_k, W_v, W_o, W_up, W_down, unembed)
+* run-long mean dominance failed (ln_attn, b_q, b_v, b_o, ln_mlp, b_up, b_down, ln_f)
+* fixed-memory spectral mean-dominated response unchecked (W_q, W_k, W_v, W_o, W_up, W_down)
+* run-long mean dominance unchecked (W_q, W_k, W_v, W_o, W_up, W_down, unembed)
 === deep_biases_posembed / ngpt / default
   param embed: sigma=1 mu=1 grad=n^-1 struct=sign
   param pos_embed: sigma=1 mu=1 grad=n^-1 struct=sign

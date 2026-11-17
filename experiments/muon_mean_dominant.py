@@ -1,12 +1,12 @@
 """Fixed-memory Muon's mean-dominated batch / duration schedule, executed by the shipped `EngineOptimizer`.
 
 At a dominant filtered mean `sde.schedule` derives lr ~ B/D over D/B steps and reads it through the run with
-`run_dominance` (passed: the surrogate's optimal update exponent stays within the slope tolerance of 1; failed: the
+`run_dominance` (passed: the surrogate's arrival exponent stays within the slope tolerance of 1; failed: the
 crossover). Quadratic: frozen, isotropic, with a flat offset (every singular value equal, so every direction carries
 the same force; g = h (W - W*) + sigma xi, h ~ D^-1/2).
 
-The rule certifies the optimal lr's exponent: `arrival` locates the executed optimum (a cusp where the run just
-reaches W*) at the base and at D/B x16, and its shift reads the optimal lr's exponent (`location_error`); past it a
+The rule certifies the arrival cusp's exponent: `arrival` locates the executed cusp (where the run just reaches
+W*) at the base and at D/B x16, and its shift reads the arrival lr's exponent (`location_error`); past it a
 long run's loss sits on a flat basin set by the overshoot, whose argmin is not the cusp. Below the optimum the
 run ends on its straight approach and the rule also keeps the mean log final normalised loss; at and above it the loss
 is set after arrival at W* by an overshoot fixed in steps, which no power keeps. That loss statistic: mean-dominated
@@ -55,8 +55,12 @@ THRESHOLD = 4.0                             # z above which a point breaks invar
 NULL_PAIRS = 16
 RESOLUTION = Fraction(1, 10)                # the exponent error on B/D the statistic must resolve
 STEP = 0.25                                 # log2 lr offset of the sensitivity's central difference
-APPROACH = np.arange(-8, -1) / 16           # log2 lr offsets under the surrogate's optimum (`arrival`)
+APPROACH = np.arange(-8, 0) / 8             # log2 lr offsets under the surrogate's optimum (`arrival`)
 APPROACH_SEEDS = 8
+STRAIGHT = 0.9                              # the fraction of the way to W* up to which `arrival` fits the approach
+FIT_RESIDUAL = 0.05                         # adopted: the approach model's largest residual over its largest value
+NULL_LOCATIONS = 8                          # base-vs-base pairs of `arrival` on independent seed streams
+AGREEMENT = 0.01                            # adopted: |executed - surrogate| location error (the readout's constants)
 BASE = Condition(16, 64)
 PATHS = {"fixed_batch": (Condition(16, 256), Condition(16, 1024)),
          "fixed_tokens": (Condition(4, 256), Condition(1, 1024))}
@@ -177,18 +181,44 @@ def log_losses(setup: Setup, arm: str, condition: Condition, seed: int, offset: 
 
 @functools.cache
 def arrival(setup: Setup, arm: str, condition: Condition, seed: int) -> float:
-    """The executed optimum's location: the log2 lr offset (about the surrogate's optimum, lr0 + 1 octave) at which
-    the straight approach reaches W*. Below it the normalised loss is (1 - a 2^g)^2 at offset g (the run stops a
-    fraction a 2^g of the way); a is fitted through the origin on `APPROACH` (`APPROACH_SEEDS` shipped runs each) and
-    the cusp sits at g = -log2 a."""
+    """The arrival cusp: the log2 lr offset (about the surrogate's optimum, lr0 + 1 octave) at which the straight
+    approach reaches W*. Below it the normalised loss is (1 - a 2^g)^2 at offset g (the run stops a fraction a 2^g of
+    the way); a is fitted through the origin on the `APPROACH` points up to `STRAIGHT` of the way (started on the
+    lowest three; `APPROACH_SEEDS` shipped runs each) and the cusp sits at g = -log2 a. Refused where fewer than three
+    points fit or a residual passes `FIT_RESIDUAL`."""
     grid = setup.lr0_log2 + 1 + APPROACH
     loss = losses(_rendered(setup, arm, condition), setup.quad, condition, BASE, "lr", grid, APPROACH_SEEDS, seed)
     x, y = 2.0 ** APPROACH, 1 - np.sqrt(loss.mean(1))
-    return float(-math.log2(x @ y / (x @ x)))
+    a = x[:3] @ y[:3] / (x[:3] @ x[:3])
+    kept = a * x <= STRAIGHT
+    a = x[kept] @ y[kept] / (x[kept] @ x[kept])
+    residual = np.abs(y[kept] - a * x[kept]).max() / y[kept].max()
+    if kept.sum() < 3 or residual > FIT_RESIDUAL:
+        raise ValueError(f"{arm} at {condition}: the straight approach does not fit ({kept.sum()} points, largest "
+                         f"residual {residual:.3g})")
+    return float(-math.log2(a))
+
+
+def null_locations(setup: Setup, seed_set: int = 0) -> np.ndarray:
+    """`location_error`'s null: the base's arrival on independent seed streams, pairwise, over the x16 points' B/D."""
+    first = 2000 * (seed_set + 1)
+    return np.array([(arrival(setup, "rule", BASE, first + 2 * i) - arrival(setup, "rule", BASE, first + 2 * i + 1)) / 4
+                     for i in range(NULL_LOCATIONS)])
+
+
+def predicted_error(setup: Setup, condition: Condition) -> float:
+    """The surrogate's `location_error` for the rule: its arrival update's exponent between the base and
+    ``condition`` (`run_dominance`'s, end to end) minus 1."""
+    quad = setup.quad
+    points = [(quad.ratio * quad.curvature_scaling.value({"tokens": c.tokens / BASE.tokens}) * math.sqrt(c.batch), c)
+              for c in (BASE, condition)]
+    update = [optimum(FILTER, y0, c.steps, rms=True) - math.log2(y0) for y0, c in points]
+    scale = math.log2(ratios(condition, BASE)["batch"] / ratios(condition, BASE)["tokens"])
+    return (update[1] - update[0]) / scale - 1
 
 
 def location_error(setup: Setup, arm: str, condition: Condition, seed: int) -> float:
-    """The executed optimum's shift from the base's over log2 of the point's B/D ratio: the optimal lr's exponent
+    """The executed arrival cusp's shift from the base's over log2 of the point's B/D ratio: the arrival exponent
     minus ``arm``'s."""
     scale = math.log2(ratios(condition, BASE)["batch"] / ratios(condition, BASE)["tokens"])
     return (arrival(setup, arm, condition, seed) - arrival(setup, arm, BASE, seed)) / scale
@@ -262,7 +292,7 @@ def main(argv=None) -> None:
             found = shifts(setup, arm, s)
             cells = "  ".join(f"z {f.z:+9.1f} e {f.exponent_error:+.4f} sp {f.spread_z:+5.1f}" for f in found.values())
             located = "  ".join(f"{location_error(setup, arm, points[-1], s):+.4f}" for points in PATHS.values())
-            print(f"{arm:21} {cells}  {'breaks' if breaks(found) else 'invariant'}; optimum's exponent error at x16 "
+            print(f"{arm:21} {cells}  {'breaks' if breaks(found) else 'invariant'}; arrival exponent error at x16 "
                   f"{located}")
 
 

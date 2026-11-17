@@ -1,13 +1,13 @@
 """Fixed-memory Muon's mean-dominated B/D schedule and its run-long dominance condition (`run_dominance`), through the
 shipped `EngineOptimizer` (`experiments.muon_mean_dominant`).
 
-The rule certifies the optimal lr's exponent: where the condition passes (the ratio it derives) the executed
-optimum's location follows the engine's exponent within the slope tolerance at D/B x16 on both paths, and a wrong
-exponent fails the same assertion. Below the optimum (one octave under) the derived lr also keeps the mean log final
-loss to within half an exponent error of `RESOLUTION` at D/B x4 and x16, while lr ~ sqrt(B/D), constant lr and the
-rule times (B/D)^(+-0.1) break it (calibrated on base-vs-base reruns); at and above the optimum the final-loss law is
-not claimed (an overshoot fixed in steps sets it). On the O10b measurement's setup (doubled until the engine reads it
-mean-dominant at init) the condition fails and the rule's executed exponent error grows."""
+The rule certifies the arrival cusp's exponent: where the condition passes (the ratio it derives) the executed
+cusp follows the engine's exponent within the slope tolerance at D/B x16 on both paths, and the surrogate's predicted
+offset within `AGREEMENT`; a wrong exponent fails the same assertion. One octave below the optimum the derived lr also
+keeps the mean log final loss to within half an exponent error of `RESOLUTION` at D/B x4 and x16, while lr ~
+sqrt(B/D), constant lr and the rule times (B/D)^(+-0.1) break it (calibrated on base-vs-base reruns); at and above the
+optimum the final-loss law is not claimed (an overshoot fixed in steps sets it). On the O10b measurement's setup
+(doubled until the engine reads it mean-dominant at init) the condition fails and the cusp misses the tolerance."""
 import dataclasses
 import math
 
@@ -15,8 +15,9 @@ import numpy as np
 import pytest
 from scipy.stats import chi2
 
-from experiments.muon_mean_dominant import (ARMS, BASE, CHAIN, FILTER, NULL_PAIRS, PATHS, RESOLUTION, RULE, SETUPS,
-                                            THRESHOLD, breaks, location_error, null_z, shifts)
+from experiments.muon_mean_dominant import (AGREEMENT, ARMS, BASE, CHAIN, FILTER, NULL_PAIRS, PATHS, RESOLUTION,
+                                            RULE, SETUPS, THRESHOLD, breaks, location_error, null_locations, null_z,
+                                            predicted_error, shifts)
 from experiments.fuzz.quadratic import Condition, Quadratic, render
 from tensor_engine import Mono
 from tensor_engine.calculus import Elementwise, Orthogonal, transform_rule_data
@@ -49,14 +50,19 @@ def test_schedule_derives_the_rule_and_attaches_the_condition(name, holds):
             assert condition.reading.startswith("crossover") and 0.5 < condition.worst < 1 - SLOPE_TOLERANCE
 
 
-def test_the_surrogate_reads_both_limits_at_a_single_point():
-    """At one (B, D) the exponent is the surrogate's slope below it: deep in the noise 1/2 (`linear_lag`'s regime,
-    long runs), so the condition fails and says how far off B/D is; far above it 1, and it passes."""
-    point = Condition(64, 512)
-    quiet = run_dominance(FILTER, Quadratic(ratio=1e-3).training((point,), point), Exposure())
+def test_the_surrogate_reads_both_limits_inside_the_box():
+    """Deep in the noise the arrival exponent is 1/2 (`linear_lag`'s regime, long runs), so the condition fails and
+    says how far off B/D is; far above it 1, and it passes. A single (B, D), or a slope point under one filter memory,
+    is not read."""
+    long_runs = (Condition(64, 512), Condition(16, 2048))
+    quiet = run_dominance(FILTER, Quadratic(ratio=1e-3).training(long_runs, long_runs[0]), Exposure())
     assert quiet.holds is False and quiet.worst == pytest.approx(0.5, abs=SLOPE_TOLERANCE)
-    loud = run_dominance(FILTER, Quadratic(ratio=1e3).training((point,), point), Exposure())
+    loud = run_dominance(FILTER, Quadratic(ratio=1e3).training(long_runs, long_runs[0]), Exposure())
     assert loud.holds is True and loud.worst == pytest.approx(1.0, abs=1e-3)
+    point = long_runs[0]
+    assert run_dominance(FILTER, Quadratic(ratio=1e3).training((point,), point), Exposure()).holds is None
+    short = (Condition(64, 8), Condition(16, 32))      # 8 steps at B_max, under the filter's 20-step memory
+    assert run_dominance(FILTER, Quadratic(ratio=1e3).training(short, short[0]), Exposure()).holds is None
 
 
 def test_an_entrywise_mean_dominated_row_carries_the_condition():
@@ -109,17 +115,25 @@ def test_verdicts_hold_on_independent_seed_sets_and_a_rectangular_shape(name, se
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("shape", ["32x32", "32x96"])
-def test_where_the_condition_fails_the_rule_misses_the_optimum(shape):
+@pytest.mark.parametrize("shape, misses", [("32x32", True), ("32x96", False)])
+def test_where_the_condition_fails_the_cusp_drifts(shape, misses):
     """Negative control: on the measurement's setup (doubled until the engine reads it mean-dominant at init) the
-    condition fails, and the executed optimum's location (`arrival`) leaves the slope tolerance at D/B x16 (measured
-    -0.032 at 32x32; the surrogate reads -0.035 there). Below the optimum the rule's exponent error on the mean log
-    loss exceeds the passing setup's by more than `THRESHOLD` standard errors, with the sign of an lr too large as the
-    run leaves dominance (measured +0.020 against +0.006 at 32x32, both inside `RESOLUTION` / 2: the below-optimum
-    statistic does not break there)."""
+    condition fails, and the executed arrival cusp at D/B x16 drifts past the passing setup's by more than `THRESHOLD`
+    of its null sd, never by more than the surrogate's prediction plus `AGREEMENT` (the surrogate is not lenient). At
+    32x32 it leaves the slope tolerance, within `AGREEMENT` of the prediction (-0.030 against -0.035); at 32x96 the
+    quintic passes less noise and it drifts half as far (-0.018; passing -0.005 against -0.010), inside the tolerance:
+    there the condition is conservative. One octave below the optimum the rule's exponent error on the mean log loss
+    exceeds the passing setup's by more than `THRESHOLD` standard errors, the sign of an lr too large as the run leaves
+    dominance (+0.020 against +0.006 at 32x32, both inside `RESOLUTION` / 2: that statistic does not break there)."""
     failing, passing = SETUPS[f"failing {shape}"], SETUPS[f"passing {shape}"]
     assert not any(failing.condition(path).holds for path in PATHS)
-    assert all(abs(location_error(failing, "rule", points[-1], 0)) > SLOPE_TOLERANCE for points in PATHS.values())
+    sd = null_locations(failing, 0).std(ddof=1)
+    for c in (points[-1] for points in PATHS.values()):
+        error, predicted = location_error(failing, "rule", c, 0), predicted_error(failing, c)
+        assert error < location_error(passing, "rule", c, 0) - THRESHOLD * sd
+        assert abs(error) <= abs(predicted) + AGREEMENT
+        if misses:
+            assert abs(error) > SLOPE_TOLERANCE and abs(error - predicted) <= AGREEMENT
     _calibrated(failing, 0)
     drift, held = shifts(failing, "rule", 0), shifts(passing, "rule", 0)
     for c in (points[-1] for points in PATHS.values()):
@@ -132,12 +146,19 @@ WRONG = f"rule (B/D)^{RESOLUTION:+}"
 
 @pytest.mark.slow
 @pytest.mark.parametrize("seed_set", (0, 1, 2))
-def test_executed_optimum_follows_the_engines_exponent(seed_set):
-    """Operating point at the optimum: the executed optimum (the cusp where the straight approach reaches W*,
-    `arrival`) at the base and at D/B x16 on each path; its shift reads the optimal lr's exponent within the slope
-    tolerance of the engine's. Control: under the rule times (B/D)^0.1 the same assertion fails (it reads -0.1)."""
+def test_executed_arrival_follows_the_engines_exponent(seed_set):
+    """Operating point at the optimum: the executed arrival cusp (where the straight approach reaches W*, `arrival`)
+    at the base and at D/B x16 on each path; its shift reads the arrival lr's exponent. Its null (base vs base on
+    independent seeds) is centred with sd ~3e-5, so the measured -0.013 is a systematic offset at 64% of the slope
+    tolerance, the surrogate's predicted -0.010: the test checks that prediction, within `AGREEMENT`, as well as the
+    tolerance. Control: under the rule times (B/D)^0.1 the location leaves the tolerance (it reads -0.107)."""
     setup = SETUPS["passing 32x32"]
     assert all(setup.condition(path).holds for path in PATHS)
+    null = null_locations(setup, seed_set)
+    sd = null.std(ddof=1)
+    assert abs(null.mean()) <= THRESHOLD * sd / math.sqrt(len(null))
     for c in (points[-1] for points in PATHS.values()):
-        assert abs(location_error(setup, "rule", c, seed_set)) <= SLOPE_TOLERANCE
+        error = location_error(setup, "rule", c, seed_set)
+        assert abs(error) <= SLOPE_TOLERANCE and abs(error - predicted_error(setup, c)) <= AGREEMENT
+        assert abs(error) > THRESHOLD * sd
         assert abs(location_error(setup, WRONG, c, seed_set)) > SLOPE_TOLERANCE

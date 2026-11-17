@@ -153,10 +153,10 @@ def optimum(filter_: Filter, y0: float, steps: int, rms: bool = False) -> float:
     return float(grid[i] + shift * (grid[1] - grid[0]))
 
 
-def slope_lin(filter_: Filter, ratio: float, tokens: float, batches=(1, 2, 4), rms: bool = False) -> float:
-    """The exact linear-response fixed_tokens slope d log lr* / d log B (1/2 under the √(B/D) rule, 1 under B/D)
-    over ``batches`` at D = ``tokens``, ``ratio`` the per-sample A / sigma (B = 1 is one sample); ``rms`` as `_run`."""
-    log2_eta = [optimum(filter_, ratio * math.sqrt(b), round(tokens / b), rms) for b in batches]
+def slope_lin(filter_: Filter, ratio: float, tokens: float, batches=(1, 2, 4)) -> float:
+    """The exact linear-response fixed_tokens slope d log lr* / d log B (1/2 under the √(B/D) rule) over ``batches``
+    at D = ``tokens``, ``ratio`` the per-sample A / sigma (B = 1 is one sample)."""
+    log2_eta = [optimum(filter_, ratio * math.sqrt(b), round(tokens / b)) for b in batches]
     return float(np.polyfit(np.log2(batches), log2_eta, 1)[0]) - 0.5
 
 

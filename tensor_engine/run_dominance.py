@@ -1,18 +1,16 @@
 """Whether a normalised fixed-memory step's update ~ B/D reading at a dominant filtered mean holds through the run.
 
-At a dominant mean the rule is lr = h - r: the update (lr times the step's own scale r) ~ h = B/D on the iso-horizon
-family. The reading is decided at the base ratio, but a step normalised by its filtered state moves a fixed distance
-per step there, so the iterate approaches W* linearly in t and the force decays with it: a run that starts
-mean-dominant can end noise-dominant. Surrogate: `linear_lag`'s run with the ``rms`` normaliser, the state's own RMS
-sqrt((E u)^2 + Var u), which holds both limits (update ~ B/D mean-dominant, sqrt(B/D) noise-dominant). Per entry in
-units sigma / (h sqrt(B)) the optimal update is eta* / y_0 times a constant fixed along the family (y_0 = A sqrt(B) /
-sigma), so its exponent in B/D is the slope of log (eta* / y_0) on log (B/D). On the iso-horizon family y_0^2 K is
-fixed, so the surrogate reads B/D only. The reading passes where that exponent stays within the slope tolerance of
-h's 1 at every corner of the ranges.
+At a dominant mean the rule is lr = h - r: the update ~ h = B/D on the iso-horizon family. A step normalised by its
+filtered state moves a fixed distance per step there, so the iterate approaches W* linearly in t and the force decays
+with it: a run that starts mean-dominant can end noise-dominant. Surrogate: `linear_lag`'s run with the ``rms``
+normaliser, the state's own RMS sqrt((E u)^2 + Var u), which holds both limits (update ~ B/D mean-dominant, sqrt(B/D)
+noise-dominant). Its arrival lr is the best among runs whose mean iterate does not pass W* (at a dominant mean the
+cusp where the run just reaches W*; past it the loss is set by the overshoot). Per entry in units sigma / (h sqrt(B))
+that update is eta / y_0 times a constant fixed along the family (y_0 = A sqrt(B) / sigma), so its exponent in B/D is
+the slope of log (eta / y_0) on log (B/D), read inside the declared box.
 """
 from __future__ import annotations
 
-import itertools
 import math
 
 import numpy as np
@@ -21,24 +19,19 @@ from .assumptions import Stated
 from .exponents import Mono
 from .linear_filter import Filter
 from .linear_lag import SLOPE_TOLERANCE, STEP_BUDGET, numeric, optimum
-from .response_correction import ResponseCondition, at_data, declared_filter, unread
+from .response_correction import ResponseCondition, at_data, box_corners, declared_filter, ranges_of, unread
 
 NAME = "run-long mean dominance"
-FACTORS = (1, 2, 4)         # the slope's points from each corner, as `linear_lag.slope_lin`'s batches
+FACTORS = (1, 2, 4)         # the slope's points from each corner into the box, as `linear_lag.slope_lin`'s batches
+MEMORIES = 1                # adopted: a slope point's least run, in filter memories (`duration_ladder`'s bottom)
 
 RUN_LONG_DOMINANCE = Stated(
     NAME,
-    "The update ~ B/D reading at a dominant filtered mean (lr = h - r) must hold over the whole run, not only at "
-    "init: the normalised step moves a fixed distance per step, so the force decays as the iterate relaxes and the "
-    "filtered state can leave mean dominance within the run. Read on the RMS-normalised step's exact mean-field "
-    "recursion on the frozen isotropic quadratic (`linear_lag` with its ``rms`` normaliser: the declared filter, "
-    "state zero at init, the update optimal per point among runs whose mean iterate does not pass W*): the optimal "
-    "update's exponent in B/D at each corner of the ranges (B times 1, 2, 4 into the batch range, else D into the "
-    "tokens range, else B down), against h's 1 within the slope tolerance. It certifies the optimal lr's exponent (at "
-    "a dominant mean a cusp at eta K = y_0), not the final-loss law at or above the optimum: that is set after the "
-    "iterate reaches W*, by an overshoot fixed in steps (~ eta / (1 - beta)), which no power of B/D keeps. The "
-    "readout's own constants (sign, the polar factor's partial noise pass) are not read; a spectral readout's "
-    "per-direction dominance is a separate check.")
+    "The update ~ B/D reading at a dominant mean must hold through the run, as the force decays when the iterate "
+    "relaxes. Read on the RMS-normalised step's exact mean-field recursion on the frozen isotropic quadratic "
+    "(`run_dominance`): the arrival lr's exponent in B/D at each corner, from points inside the declared box of at "
+    "least one filter memory, within the slope tolerance of 1. It certifies the arrival cusp, not the loss argmin "
+    "past it nor the final-loss law at or above it; the readout's own constants are not read.")
 
 
 def _unevaluated(why: str) -> ResponseCondition:
@@ -46,14 +39,15 @@ def _unevaluated(why: str) -> ResponseCondition:
 
 
 def _slope_points(corner: dict, ranges: dict) -> list[dict]:
-    """The slope's points from ``corner``: B times `FACTORS` into the batch range, else D into the tokens range (up
-    from a low end, down from a high one), else B down."""
+    """The slope's points from ``corner`` inside the box: B times `FACTORS` into the batch range (up from its low end,
+    down from its high one) that fit in it, else D into the tokens range; empty where neither has a range."""
     for axis in ("batch", "tokens"):
         low, high = ranges[axis]
         if low < high:
             up = corner[axis] == low
-            return [{**corner, axis: corner[axis] * f if up else corner[axis] / f} for f in FACTORS]
-    return [{**corner, "batch": corner["batch"] / f} for f in FACTORS]
+            points = [{**corner, axis: corner[axis] * f if up else corner[axis] / f} for f in FACTORS]
+            return [p for p in points if low <= p[axis] <= high]
+    return []
 
 
 class _Point:
@@ -66,9 +60,14 @@ class _Point:
 
 
 def _exponent(filter_: Filter, points: list[_Point]) -> float:
-    """The least-squares slope of log (eta* / y_0) on log (B/D) over ``points``."""
+    """The least-squares slope of log (eta / y_0) at the arrival lr on log (B/D) over ``points``."""
     update = [optimum(filter_, p.y0, p.steps, rms=True) - math.log2(p.y0) for p in points]
     return float(np.polyfit([math.log2(p.batch_per_token) for p in points], update, 1)[0])
+
+
+def _span(values: list[float]) -> str:
+    low, high = min(values), max(values)
+    return f"{low:.3f}" if f"{low:.3f}" == f"{high:.3f}" else f"{low:.3f} to {high:.3f}"
 
 
 def run_dominance(filter_: Filter | None, training, exposure, theta: float = SLOPE_TOLERANCE) -> ResponseCondition:
@@ -80,29 +79,28 @@ def run_dominance(filter_: Filter | None, training, exposure, theta: float = SLO
         why = "the surrogate reads a fixed offset |W0 - W*|, the displacement is stated to scale"
     if why is None and not numeric(filter_):
         why = f"the momentum filter {filter_} is not numeric at the base betas"
-    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
-    corners = [] if why else [dict(zip(sorted(ranges), p))
-                              for p in itertools.product(*(ranges[a] for a in sorted(ranges)))]
+    ranges = {} if why else ranges_of(training)
+    corners = [] if why else box_corners(training)
     slopes = [[_Point(training, exposure, p) for p in _slope_points(c, ranges)] for c in corners]
+    if why is None and any(len(points) < 2 for points in slopes):
+        why = "the box has no batch or tokens range to read a slope in (a single B/D)"
+    shortest = math.ceil(MEMORIES / (1 - filter_.slowest)) if why is None else 0
     steps = [p.steps for points in slopes for p in points]
+    if why is None and min(steps) < shortest:
+        why = f"a slope point runs {min(steps)} steps, under one filter memory ({shortest})"
     if why is None and max(steps) > STEP_BUDGET:
         why = f"a slope point runs {max(steps)} steps, past the {STEP_BUDGET} evaluated at rule time"
-    if why is None and min(steps) < 1:
-        why = "a slope point runs less than one step"
     if why is not None:
         return _unevaluated(why)
-    rows, exponents = [], []
     try:
-        for corner, points in zip(corners, slopes):
-            exponents.append(_exponent(filter_, points))
-            where = ", ".join(f"{axis} {value:g}" for axis, value in corner.items())
-            rows.append(f"{where}: update exponent {exponents[-1]:.3f}")
+        exponents = [_exponent(filter_, points) for points in slopes]
     except ValueError as refused:
         return _unevaluated(str(refused))
+    rows = [f"{', '.join(f'{a} {v:g}' for a, v in c.items())}: arrival exponent {e:.3f}"
+            for c, e in zip(corners, exponents)]
     holds = all(abs(e - 1) <= theta for e in exponents)
-    span = f"the optimal update's exponent in B/D reads {min(exponents):.3f} to {max(exponents):.3f}"
-    reading = (f"B/D to {theta:g}: {span}" if holds else
-               f"crossover: {span}, outside {theta:g} of 1 (sqrt(B/D) reads 1/2)")
+    reading = (f"B/D to {theta:g}: arrival cusp's exponent {_span(exponents)}" if holds else
+               f"crossover: arrival cusp's exponent {_span(exponents)}, outside {theta:g} of 1")
     return ResponseCondition(Stated(NAME, f"{RUN_LONG_DOMINANCE.statement} {'; '.join(rows)}."), holds, reading,
                              max(exponents, key=lambda e: abs(e - 1)))
 
@@ -111,7 +109,6 @@ def rule_condition(data, training, betas, exposure) -> ResponseCondition:
     """`run_dominance` on ``data``'s (a `calculus.TransformRuleData`) declared filter at the base ``betas``; not
     evaluated where a manifold renormalises the step."""
     if not data.own_readout:
-        return _unevaluated("a manifold renormalises the step and retracts it to a fixed radius, so the force decays "
-                            "with the angle to W* on the manifold, which the unconstrained quadratic surrogate does "
-                            "not model")
+        return _unevaluated("a manifold retracts the step to a fixed radius, which the unconstrained quadratic "
+                            "surrogate does not model")
     return run_dominance(declared_filter(data, betas), training, exposure)

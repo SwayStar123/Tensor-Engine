@@ -81,16 +81,25 @@ def token_corners(training, exposure) -> list[TokenCorner]:
     """The corners, each at the parameter's data: B and D times the exposure's constant and its scale at the corner;
     A / sigma at the constant times D (``training``'s mean gradient reads the scale already, as `sde.schedule`
     rewrites it)."""
-    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
-    low, top = ranges["batch"]
+    low, top = ranges_of(training)["batch"]
     out = []
-    for point in itertools.product(*(ranges[a] for a in sorted(ranges))):
-        corner = dict(zip(sorted(ranges), point))
+    for corner in box_corners(training):
         if corner["batch"] != top:
             continue
         share, ratio = at_data(training, exposure, corner)
         out.append(TokenCorner(share * corner["tokens"], ratio, (share * low, share * top), corner["tokens"] / top))
     return out
+
+
+def ranges_of(training) -> dict[str, tuple[float, float]]:
+    """Axis -> (low, high) of ``training``'s stated ranges."""
+    return {axis: (low, high) for axis, low, high in training.axis_ranges}
+
+
+def box_corners(training) -> list[dict[str, float]]:
+    """Every corner of ``training``'s ranges, as axis -> value."""
+    ranges = ranges_of(training)
+    return [dict(zip(sorted(ranges), point)) for point in itertools.product(*(ranges[a] for a in sorted(ranges)))]
 
 
 def at_data(training, exposure, point: dict) -> tuple[float, float]:
@@ -190,7 +199,7 @@ def declared_filter(data, betas) -> Filter | None:
 
 def unread(training, exposure) -> str | None:
     """Why ``training`` lacks the corners a run surrogate reads (None: it has them)."""
-    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
+    ranges = ranges_of(training)
     gap = training.mean_gradient - training.token_noise
     if (training.mean_noise_ratio is None
             or not {"batch", "tokens"} | (gap.axes - {"batch"}) | exposure.scale.axes <= set(ranges)):
@@ -204,8 +213,7 @@ def unread(training, exposure) -> str | None:
 def _unevaluated(training, exposure) -> str | None:
     """Why ``training`` lacks what the conditions read (None: it has it)."""
     why = unread(training, exposure)
-    ranges = {axis: (low, high) for axis, low, high in training.axis_ranges}
-    if why is None and ranges["batch"][0] == ranges["batch"][1]:
+    if why is None and ranges_of(training)["batch"][0] == ranges_of(training)["batch"][1]:
         return "they need a batch range (the fixed_tokens slope moves B)"
     return why
 
