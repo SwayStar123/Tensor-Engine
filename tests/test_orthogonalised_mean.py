@@ -1,10 +1,9 @@
-"""`spectral_response`'s deterministic equivalent against Monte Carlo through the shipped `newton_schulz.polar` and
+"""`orthogonalised_mean`'s deterministic equivalent against Monte Carlo through the shipped `newton_schulz.polar` and
 `newton_schulz.orthogonalise`, and its exact limits.
 
-Tolerance per direction: Z_MAX standard errors of the Monte Carlo mean plus the deterministic equivalent's finite-size
-term 1 / N. The equivalent drops Gaussian integration by parts' s^2 E[Q^2 X] against s^2 E[tr Q] E[Q X], a relative
-1 / N (on q(s) = s^3 the dropped part is exactly theta / F^3 of (n + m + 1) theta / F^3:
-`test_contour_reproduces_the_exact_cubic_moment`), and |phi_k| <= 1.13 for both maps.
+Tolerance per direction: Z_MAX standard errors of the Monte Carlo mean plus the equivalent's finite-size error
+FINITE_SIZE / N. Its order 1 / N is the dropped integration-by-parts term (on q(s) = s^3 exactly theta / F^3 of
+(n + m + 1) theta / F^3: `test_contour_reproduces_the_exact_cubic_moment`); its constant is measured, not derived.
 """
 import math
 
@@ -12,18 +11,22 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import spectral_response as sr
+from tensor_engine import orthogonalised_mean as sr
 from tensor_engine.calculus import Momentum
-from tensor_engine.newton_schulz import NEWTON_SCHULZ_EPS, Orthogonaliser
+from tensor_engine.newton_schulz import (NEWTON_SCHULZ_EPS, Orthogonaliser, newton_schulz_polynomial,
+                                        orthogonal_linear_fraction)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 Z_MAX = 4.5             # per-direction standard errors (up to 256 directions per case: family-wise ~0.2 %)
 NOISE = 0.7
+# max N |MC - equivalent| beyond 2 SE (2000 draws; 20 000 at 4-16): 0.55 at 64x128 and 128x64 (quintic, power law
+# alpha = 1 at RMS ratio 0.2), 0.28 at 32x32 (quintic, spike 8 theta_c), <= 0.18 at 4x4-16x16, MC-limited at 256x256
+FINITE_SIZE = 0.6
 
 
 def finite_size(rows, cols):
-    return 1 / min(rows, cols)
+    return FINITE_SIZE / min(rows, cols)
 
 
 def spectra(rows, cols):
@@ -82,7 +85,7 @@ def test_contour_reproduces_the_exact_cubic_moment():
     rows, cols = 48, 80
     spectrum = sr.Spectrum(np.r_[30.0, 12.0, 4.0, np.zeros(45)], rows, cols, 1.0)
     theta = spectrum.theta
-    kernel = lambda zeta: theta / (theta * theta + zeta[:, None])
+    kernel = sr._directions(theta)
     norm = spectrum.frobenius + NEWTON_SCHULZ_EPS
     linear, error = sr._contour_integral(spectrum, kernel, lambda s: s)
     assert linear == pytest.approx(theta / norm, abs=1e-9 + error)
@@ -120,16 +123,14 @@ def test_susceptibility_is_the_mean_response_to_pure_noise(shape):
 
 
 def test_polar_susceptibility_closed_form_is_the_marchenko_pastur_mean():
-    """chi sqrt(M) s is the Marchenko-Pastur mean singular value: 8 / (3 pi) square, and the quadrature otherwise."""
+    """chi sqrt(M) s is the Marchenko-Pastur mean singular value I: 8 / (3 pi) square; off the square shape
+    `orthogonal_linear_fraction`'s c1 = m (E s)^2 / E 1 = I^2 for the polar factor (its quadrature is exact enough
+    only away from the square shape's 1 / lambda edge)."""
     assert sr.polar_susceptibility(64, 64, 1.0) * 8 == pytest.approx(8 / (3 * math.pi))
     for rows, cols in ((64, 128), (100, 30)):
-        c = min(rows, cols) / max(rows, cols)
-        lo, hi = (1 - math.sqrt(c)) ** 2, (1 + math.sqrt(c)) ** 2
-        t = np.linspace(0, math.pi, 200001)
-        lam = lo + (hi - lo) * (1 - np.cos(t)) / 2
-        density = np.sqrt((hi - lam) * (lam - lo)) / (2 * math.pi * c * lam) * (hi - lo) * np.sin(t) / 2
-        mean = np.trapezoid(density * np.sqrt(lam), t)
-        assert sr.polar_susceptibility(rows, cols, 1.0) * math.sqrt(max(rows, cols)) == pytest.approx(mean, rel=1e-8)
+        c1 = orthogonal_linear_fraction(rows, cols, Orthogonaliser.EXACT_POLAR)
+        assert sr.polar_susceptibility(rows, cols, 1.0) * math.sqrt(max(rows, cols)) == pytest.approx(math.sqrt(c1),
+                                                                                                     rel=1e-9)
 
 
 @pytest.mark.parametrize("shape", [(32, 32), (64, 128)])
@@ -172,3 +173,28 @@ def test_filtered_state_of_nesterov_muon():
     state = sr.filtered_state(filt, 2.0, 16, np.r_[0.5, np.zeros(31)], 32, 64)
     assert state.theta[0] == pytest.approx(0.5 * 20)
     assert state.noise ** 2 == pytest.approx(4 * ((1 + mu) ** 2 + mu ** 4 / (1 - mu * mu)) / 16)
+
+
+def test_small_shapes():
+    """Polar at every shape and the quintic where the equivalent's support stays in q's bounded band match the shipped
+    maps; the quintic refuses shapes whose equivalent puts singular values past it (the true s <= 1 always)."""
+    for shape, theta in (((1, 1), [2.0]), ((5, 1), [1.0]), ((1, 5), [1.0]), ((4, 4), [3.0, 0, 0, 0]),
+                         ((8, 8), [3.0] + [0] * 7)):
+        spectrum = sr.Spectrum(np.array(theta) * NOISE, *shape, NOISE)
+        for orthogonaliser in Orthogonaliser:
+            if orthogonaliser is Orthogonaliser.NEWTON_SCHULZ and min(shape) == 1:
+                with pytest.raises(ArithmeticError, match="past the map's bounded band"):
+                    sr.expected_step(spectrum, orthogonaliser)
+                continue
+            predicted = sr.expected_step(spectrum, orthogonaliser)
+            mean, se = monte_carlo(spectrum, orthogonaliser, 4000)
+            assert np.all(np.abs(mean - predicted.phi) <= Z_MAX * se + finite_size(*shape)), (shape, orthogonaliser)
+
+
+def test_quadrature_budget_holds_on_phi_at_a_tiny_noise():
+    """At s = 1e-9 the quintic's step is q(theta / ||theta||); the budget binds phi, not the integral before its
+    F / s scale (before: phi = [0.594, 0.955] with error 0.58)."""
+    theta = np.r_[9.0, 3.0, np.zeros(30)]
+    step = sr.expected_step(sr.Spectrum(theta, 32, 64, 1e-9), Orthogonaliser.NEWTON_SCHULZ)
+    assert step.quadrature_error <= sr.TOLERANCE
+    assert step.phi[:2] == pytest.approx(newton_schulz_polynomial(theta[:2] / np.linalg.norm(theta)), abs=1e-6)
