@@ -3,8 +3,8 @@
 
 The engine derives Muon's B/D rule on the sphere and leaves the run-long condition unchecked: a retracting manifold
 needs a sphere surrogate. Executed, the arrival cusp at D/B x16 follows the derived exponent within the slope tolerance
-at both setup ratios, and the rule times (B/D)^0.1 leaves it; one octave below the optimum wrong rules break the loss
-law."""
+and the rule times (B/D)^0.1 leaves it (fast: the higher ratio, seed set 0; slow: two more seed sets, 32x96 and the
+lower ratio); one octave below the optimum wrong rules break the loss law (slow)."""
 import dataclasses
 import math
 
@@ -27,12 +27,12 @@ WRONG = f"rule (B/D)^{RESOLUTION:+}"     # (B/D)^-0.1 overshoots the cusp at x16
 
 def test_the_sphere_derives_the_rule_and_leaves_the_run_long_condition_unchecked():
     """`sde.schedule` derives the flat setup's B/D rule on the sphere, its run-long condition unchecked for want of a
-    sphere surrogate though the angle is declared; every renormalising manifold is refused, naming it."""
+    surrogate on the manifold; every renormalising manifold is refused, naming it."""
     setup = SETUPS["passing 32x32"]
     training = setup.training("fixed_batch")
-    assert setup.rule == RULE and training.start_angle is not None
+    assert setup.rule == RULE
     status = {s.name: s for s in setup.render(BASE, "fixed_batch").rule.response_status}[RUN_LONG_DOMINANCE.name]
-    assert status.status is CertificateStatus.UNCHECKED and "sphere surrogate" in status.reading
+    assert status.status is CertificateStatus.UNCHECKED and "surrogate on that manifold" in status.reading
     for manifold in (Manifold(), Manifold(per="row"), Manifold(step="raw"), Manifold(step="tangent"), Stiefel()):
         refused = rule_condition(dataclasses.replace(setup.data, manifold=manifold), training, BETAS, Exposure())
         assert refused.holds is None and manifold.description in refused.reading

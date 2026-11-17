@@ -83,7 +83,7 @@ def test_the_condition_is_unchecked_without_what_it_reads():
         assert run_dominance(FILTER, unread, Exposure()).holds is None
     sphere = dataclasses.replace(transform_rule_data(Orthogonal(momentum=0.95)), manifold=Manifold())
     refused = rule_condition(sphere, training, None, Exposure())
-    assert refused.holds is None and "sphere surrogate" in refused.reading
+    assert refused.holds is None and "surrogate on that manifold" in refused.reading
 
 
 def _calibrated(setup, seed_set):

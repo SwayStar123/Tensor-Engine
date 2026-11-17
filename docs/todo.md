@@ -71,7 +71,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Muon / sphere rows derive B/D (2026-11-17), the spectral premise unchecked until `validate`; `run_dominance` reads
     0 passed / 912 failed / 1864 unchecked on the golden. Open: the in-run crossover's rule (O10b), `Dual`'s spectral
     step, a sphere surrogate (P125 Q3; `start_angle` declared, `experiments.sphere_mean_dominant` its validation
-    target), why exactly normalised steps (polar, sphere) drift 5x to 35x less than `run_dominance`'s recursion;
+    target), why exactly normalised steps (polar, sphere) drift 4.5x to 17x less than `run_dominance`'s recursion;
     `_dominant` refuses A/sigma = 1 at a corner though momentum 0.99 keeps the state
     mean-dominant. Finite K: the lag / startup part is
     exact (`linear_lag`), Δ_NL derived at first order (`response_correction`, P99 with the long-run R, refereed

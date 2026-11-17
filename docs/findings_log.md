@@ -5,24 +5,26 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-17 — Exactly normalised Muon steps drift far less than run_dominance's recursion; the sphere matches the flat normalised step
 
-Arrival cusp error at D/B x16 (fixed_batch, 32x32, flat-spectrum quadratic, seed set 0, null sd 1e-5 to 8e-5), at the
-flat setups' A/sigma 4 (flat condition passes) / 2 (fails); sphere start 0.1 rad from W*
-(`python -m experiments.sphere_mean_dominant --controls`):
+Arrival cusp error at D/B x16 (fixed_batch, 32x32, flat-spectrum quadratic), at the flat setups' A/sigma 4 (flat
+condition passes) / 2 (fails); sphere start 0.1 rad from W*; range over seed sets 0-2
+(`python -m experiments.sphere_mean_dominant --controls --seed-sets 3`):
 
 | step | 4 | 2 |
 |---|---|---|
-| `run_dominance` recursion | -0.010 | -0.035 |
-| NS quintic, flat | -0.013 | -0.030 |
-| NS, Frobenius-normalised, no retraction | -0.0015 | -0.004 |
-| NS on the sphere | -0.002 | -0.005 |
-| exact polar, flat / sphere | -0.001 / -0.001 | -0.002 / -0.003 |
+| `run_dominance` recursion | -0.0099 | -0.0351 |
+| NS quintic, flat | -0.0129 to -0.0128 | -0.0305 to -0.0303 |
+| NS, Frobenius-normalised, no retraction | -0.0015 | -0.0041 |
+| NS on the sphere | -0.0022 to -0.0021 | -0.0048 to -0.0047 |
+| exact polar, flat (and normalised) | -0.0006 | -0.0023 to -0.0022 |
+| exact polar, sphere | -0.0009 | -0.0032 |
 
-On this quadratic the sphere is the flat normalised step, and every exactly normalised step drifts 5x to 35x less than
-the recursion: flat Muon's agreement with it rides on the quintic's varying output norm (bears on P125 S1). Where the
-flat condition fails the sphere still follows B/D (three seed sets). The sphere stays unchecked: reading it needs a
-sphere surrogate (P125 §(b) "Sphere", Q3: the tangent force along the angle trajectory, the step's response not its
-derivative, the null-block share), not the flat recursion at small angle. Golden: 888 sphere rows, all unchecked (the
-entry below's 952 was a miscount; its 1864 total holds).
+On this quadratic the sphere sits within 0.001 of the flat normalised step, and every exactly normalised step drifts
+4.5x to 17x less than the recursion; flat Muon's agreement with it is consistent with the quintic's varying output norm
+(bears on P125 S1). Where the flat condition fails the sphere still follows B/D (three seed sets). The sphere stays
+unchecked: reading it needs a sphere surrogate (P125 §(b) "Sphere", Q3: the tangent force along the angle trajectory,
+the step's response not its derivative, the null-block share), not the flat recursion at small angle. Golden: the
+entry below's 1864 unchecked split as 888 sphere rows (not 952), 944 single-B/D rows (728 Muon, 216 HyperP vectors) and
+32 MoE expert rows whose exposure axis has no range (not 912 single-B/D).
 
 ## 2026-11-17 — Muon's B/D rule needs run-long mean dominance; read on an exact mean-field recursion
 

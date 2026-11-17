@@ -109,7 +109,7 @@ def rule_condition(data, training, betas, exposure) -> ResponseCondition:
     """`run_dominance` on ``data``'s (a `calculus.TransformRuleData`) declared filter at the base ``betas``; not
     evaluated where a manifold renormalises the step."""
     if data.manifold is not None:
-        return _unevaluated(f"the {data.manifold.description} retracts the step: the run needs a sphere surrogate (the "
-                            "angle trajectory's tangent force and the step's response, P125 Q3), which the flat "
-                            "recursion is not")
+        return _unevaluated(f"the {data.manifold.description} retracts the step: the run needs a surrogate on that "
+                            "manifold (for the sphere: the angle trajectory's tangent force and the step's response, "
+                            "P125 Q3), which the flat recursion is not")
     return run_dominance(declared_filter(data, betas), training, exposure)
