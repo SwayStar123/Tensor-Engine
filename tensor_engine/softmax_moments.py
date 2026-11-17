@@ -198,7 +198,7 @@ def row_moments(gaussian: int, constant: int, score_rms: float, degree: int,
             out[parts, e] = Certified(0.0, 0.0)
         elif not parts and not e:
             out[parts, e] = Certified(1.0, 0.0)
-        elif score_rms == 0:
+        elif score_rms == 0 or gaussian == 1 and not flat:       # uniform weights, or one weight 1
             z = gaussian + flat
             value = z ** -(sum(parts) + e)
             out[parts, e] = Certified(value, 8 * EPS * value)

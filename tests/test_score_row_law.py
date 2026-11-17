@@ -292,18 +292,16 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
 
 _UNEQUAL_POWERS = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
     "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean "
-    "(0.665 against the covariance ratio 0.652 here): docs/todo.md"))
+    "(0.665 against the covariance ratio 0.652 at rho = 1, 0.557 against 0.554 at 0.5): docs/todo.md"))
 
 
-@pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.5, pytest.param(1.0, marks=_UNEQUAL_POWERS)])
+@pytest.mark.parametrize("value_rho", [0.0, 0.09, *(pytest.param(r, marks=_UNEQUAL_POWERS) for r in (0.5, 1.0))])
 def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
     `attend_out`'s RMS and correlation against the shipped sink softmax, the latter as its consumers read it (a uniform
     off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Tolerance:
-    4 SE of the difference, from the spread of 10 batches of `softmax.SAMPLES` draws (the engine's tables are one such
-    batch)."""
-    from tensor_engine.primitives import softmax as softmax_module
+    4 SE of the measurement, from the spread of 10 batches (the engine's moments are exact)."""
     from tensor_engine.primitives.attend import attend_out
     mask = Visibility("blocks", block=2, sink=0.0)
     visible = mask.mask(8, 4)
@@ -314,7 +312,7 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     values = value_rho ** 0.5 * common + (1 - value_rho) ** 0.5 * torch.randn(SAMPLES, 4, generator=gen,
                                                                              dtype=torch.float64)
     out = torch.einsum("ntk,nk->nt", p, values).numpy()
-    batches = SAMPLES // softmax_module.SAMPLES
+    batches = 10
 
     def statistics(o):
         cov = o.T @ o / len(o)
@@ -323,7 +321,7 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     measured = statistics(out)
     spread = np.std([statistics(o) for o in np.split(out, batches)], axis=0, ddof=1)
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
-    assert (np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)).all(), (predicted, measured, spread)
+    assert (np.abs(predicted - measured) < 4 * spread / np.sqrt(batches)).all(), (predicted, measured, spread)
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])

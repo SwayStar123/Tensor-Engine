@@ -361,12 +361,39 @@ def objective(x):
 
 # ----- init-time visibility read by the softmax and attend primitives -----------------------------------------------
 
+@dataclass(frozen=True, eq=False)
+class KeyDraw:
+    """The keys each query row sees: per (row, key) a group (-1: never seen); a row sees a uniformly random ``count``-subset
+    of each group's keys (all of them once the count reaches the group's size), groups and rows independent."""
+    group: object       # (rows, keys) int array
+    count: object       # (rows, groups) int array
+
+    @property
+    def allowed(self):
+        return self.group >= 0
+
+    @property
+    def seen(self):
+        """How many keys each row sees."""
+        import numpy as np
+        sizes = np.stack([(self.group == g).sum(axis=1) for g in range(self.count.shape[1])], axis=1)
+        return np.minimum(self.count, sizes).sum(axis=1)
+
+    @classmethod
+    def fixed(cls, visible) -> "KeyDraw":
+        """Every row sees exactly its ``visible`` keys."""
+        import numpy as np
+        visible = np.asarray(visible, dtype=bool)
+        return cls(np.where(visible, 0, -1), visible.sum(axis=1, keepdims=True))
+
+
 @dataclass(frozen=True)
 class Visibility:
     """Which keys each query sees, as a function of the number of positions T (hashable, for the constants' cache):
-    ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection drawn at
-    random among the ``within`` restriction, the selector being independent of the scores at init), "joint" (the
-    ``parts`` concatenated along keys); ``sink``: the logit of a sink slot in the denominator (None: none)."""
+    ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection is a
+    uniformly random ``count``-subset of the ``within`` restriction at init, the selector being independent of the
+    scores there), "joint" (the ``parts`` concatenated along keys); ``sink``: the logit of a sink slot in the
+    denominator (None: none)."""
     mode: str
     count: int = 0
     block: int = 1
@@ -391,6 +418,7 @@ class Visibility:
         return T
 
     def mask(self, T: int, keys: int | None = None):
+        """The (T, keys) keys each query sees, for a visibility that draws none at random."""
         import numpy as np
         q = np.arange(T)[:, None]
         keys = self.keys(T) if keys is None else keys
@@ -404,16 +432,24 @@ class Visibility:
         if self.mode == "blocks":
             return np.broadcast_to(k < q // self.block, (T, keys)).copy()
         if self.mode == "topk":
-            allowed = self.within.mask(T, keys) if self.within is not None else np.ones((T, keys), dtype=bool)
-            rng = np.random.default_rng(0)
-            out = np.zeros_like(allowed)
-            for t in range(T):
-                idx = np.flatnonzero(allowed[t])
-                out[t, rng.permutation(idx)[:self.count]] = True
-            return out
+            raise ValueError("a top-k selection is a random subset of its keys: it has a `draw`, not a mask")
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
+
+    def draw(self, T: int, keys: int | None = None) -> KeyDraw:
+        """The (T, keys) `KeyDraw`: a top-k selection one group of its allowed keys, ``count`` of them seen."""
+        import numpy as np
+        keys = self.keys(T) if keys is None else keys
+        if self.mode == "topk":
+            allowed = self.within.mask(T, keys) if self.within is not None else np.ones((T, keys), dtype=bool)
+            return KeyDraw(np.where(allowed, 0, -1), np.full((T, 1), self.count))
+        if self.mode == "joint":
+            draws = [p.draw(T) for p in self.parts]
+            offsets = np.cumsum([0] + [d.count.shape[1] for d in draws])
+            return KeyDraw(np.concatenate([np.where(d.allowed, d.group + o, -1) for d, o in zip(draws, offsets)], axis=1),
+                           np.concatenate([d.count for d in draws], axis=1))
+        return KeyDraw.fixed(self.mask(T, keys))
 
 
 def _visible(op, step):

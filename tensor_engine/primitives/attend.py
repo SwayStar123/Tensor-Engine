@@ -313,9 +313,10 @@ def attend(p, v):
 ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read (E p_i p_j)
 
 
-def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
+def weight_moments(visible, score_rms, sink: float | None = None,
                    constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a sink slot of logit
+    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a bool array or a
+    `keymask.KeyDraw`; a sink slot of logit
     ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2, and
     the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below it, and 0 on a keyless row, with one)."""
     return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
@@ -387,7 +388,7 @@ def attend_overlap(law: RowLaw) -> float:
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
     # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, round(score_rms, 3), mask)
+    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
     power = (1 - value_rho) * energy + value_rho * np.diag(mass)
     return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho * mass,
                                                                      power, 1.0)

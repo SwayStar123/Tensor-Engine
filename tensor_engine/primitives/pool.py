@@ -257,13 +257,13 @@ class Pool(Primitive):
         return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])
 
     def predict(self, op, xs, ctx):
-        from .softmax import mean_sum_p2
+        from ..softmax_moments import sum_p2
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
         bias = 0.0 if op.param is None else weight_std(op, ctx)
         # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
         # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
-        share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho
+        share = (1 - rho) * sum_p2(n, math.hypot(z_rms, bias)).value + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def limit(self, op, model, xs, layer, name):

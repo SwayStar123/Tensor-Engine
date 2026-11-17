@@ -9,7 +9,8 @@ The Lean theorems are exact for the Gaussian models; these tests check, in float
   * the softmax backward map's second moment against torch autograd.
 """
 from tensor_engine.primitives.softmax import causal_softmax
-from tensor_engine.primitives.softmax import build_score_rows, mean_sum_p2
+from tensor_engine.primitives.softmax import build_score_rows
+from tensor_engine.softmax_moments import sum_p2
 
 import math
 from fractions import Fraction
@@ -237,8 +238,8 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
     assert build_score_rows(np.ones((8, 8), dtype=bool), 1.0, formula).energy == pytest.approx(
         float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
-    assert mean_sum_p2(8, 1.0) == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
-    assert mean_sum_p2(1, 0.7) == 1.0
+    assert sum_p2(8, 1.0).value == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
+    assert sum_p2(1, 0.7).value == 1.0
     # the primitive reads the claim: a changed formula changes its backward rule
     from tensor_engine import claims as claims_package
     from tensor_engine.primitives import softmax as softmax_module

@@ -14,6 +14,7 @@ from . import claims
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import function, numpy_functions
 from .errors import DerivationError
+from .softmax_moments import sum_p2
 
 # Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
 # set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
@@ -332,20 +333,16 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
                                    feature=1.0 / r, breaks=breaks))
 
 
-def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
+def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
-    target independent of them: (E |p|^2 - 2 / V + 1) / V. At vanishing logits (a muP readout at init: the logit scale tends
-    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 by a
-    fixed-seed Monte Carlo."""
+    target independent of them: (E |p|^2 - 2 / V + 1) / V. At zero logits (a zero-initialised readout) p is uniform and
+    it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 is a certified quadrature
+    (`softmax_moments.sum_p2`, within 1e-10 relative)."""
     if classes == 1:
         return 0.0
-    if logit_rms < 1e-6:
+    if logit_rms == 0:
         return (classes - 1) / classes ** 2
-    rng = np.random.default_rng(0)
-    s = rng.standard_normal((samples, classes)) * logit_rms
-    p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    return (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+    return (sum_p2(classes, logit_rms).value - 2.0 / classes + 1.0) / classes
 
 
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:

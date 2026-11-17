@@ -13,9 +13,8 @@ positions), the normalised entries are a tensor dim, so the op mixes that dim's 
 from __future__ import annotations
 
 import math
-from functools import cache, lru_cache
+from functools import cache
 
-import numpy as np
 
 from .. import provenance, rulelang
 from ..assumptions import Stated
@@ -27,7 +26,8 @@ from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, 
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, NONNEGATIVE, POSITION, POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes)
-from .softmax import mean_sum_p2, softmax_draws, softmax_sums
+from ..softmax_moments import overlap, sum_p2
+from .softmax import softmax_sums
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
@@ -45,7 +45,7 @@ class FeatureSoftmax(Primitive):
     equivariant = True                  # equal logits along any dim give equal weights along it
     first_step_excluded = (
         "the weights' second moments and the backward energy of a softmax over a feature dim depend on the logits' "
-        "law over its N entries; no closed form is derived for the step constants")
+        "law over its N entries; their moments are exact (`softmax_moments`) but no first-step rule transports them")
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
@@ -134,7 +134,7 @@ class FeatureSoftmax(Primitive):
         return ()                           # weights over the entries, not the logits' coordinates
 
     def dependence(self, op):
-        # `predict`'s quadrature draws the N logits along ``over`` i.i.d. (`mean_sum_p2`, `member_overlap`)
+        # `predict`'s moments read the N logits along ``over`` as i.i.d. (`softmax_moments.sum_p2`, `overlap`)
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
@@ -199,8 +199,8 @@ class FeatureSoftmax(Primitive):
             raise DerivationError(f"{op.output.name}: grouped softmax moments require position covariance "
                                   "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        same = mean_sum_p2(n, round(x, 3))
-        return math.sqrt(same / n), member_overlap(n, round(x, 3), round(rho, 3)) / same
+        same = sum_p2(n, x).value
+        return math.sqrt(same / n), overlap(n, x, rho).value / same
 
     limit_masked = True
 
@@ -286,19 +286,3 @@ def joint_growth(x: Tensor, over: Dim) -> tuple[str, Dim] | None:
             if power > 0 and d.size.get(axis) > 0:
                 return axis, d
     return None
-
-
-@lru_cache(maxsize=None)
-def member_overlap(n: int, logit_rms: float, rho: float, samples: int = 20000) -> float:
-    """E sum_e p_e p'_e for the softmax weights p, p' of two rows of n i.i.d. Gaussian logits of RMS ``logit_rms``,
-    correlated ``rho`` entry by entry (fixed-seed quadrature on `softmax.softmax_draws`)."""
-    if n == 1:
-        return 1.0
-    if logit_rms < 1e-6:
-        return 1.0 / n
-    p = softmax_draws(n, logit_rms, samples=samples)
-    # the second row's logits rho s + sqrt(1 - rho^2) z: log p is s up to a per-row constant, which a softmax ignores
-    z = np.random.default_rng(1).standard_normal(p.shape) * logit_rms
-    t = rho * np.log(p) + np.sqrt(max(1.0 - rho * rho, 0.0)) * z
-    q = np.exp(t - t.max(axis=1, keepdims=True))
-    return float((p * q / q.sum(axis=1, keepdims=True)).sum(axis=1).mean())

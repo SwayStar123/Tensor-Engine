@@ -60,7 +60,8 @@ scan); this file validates what they say against executed torch programs, the TP
 from __future__ import annotations
 
 
-from tensor_engine.primitives.softmax import causal_softmax, mean_sum_p2
+from tensor_engine.primitives.softmax import causal_softmax
+from tensor_engine.softmax_moments import sum_p2
 from tensor_engine.primitives.attend import attend
 
 import math
@@ -1066,7 +1067,7 @@ def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
         p = np.exp(s - s.max(1, keepdims=True))
         p /= p.sum(1, keepdims=True)
         true = (p ** 2).sum(1).mean()
-        eng = mean_sum_p2(keys, 1.0, samples=150000)
+        eng = sum_p2(keys, 1.0).value
         assert abs(true / eng - 1) < tol, (dh, keys, true, eng)
 
 

@@ -245,8 +245,9 @@ STEP_NORM_MEAN = ConstClaim(
 )
 
 def softmax_row_backward_energy(p):
-    """Sum_k E dS_k^2 / sigma^2 = Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) along the last axis: the claim's row energy."""
-    p = np.asarray(p, dtype=float)
+    """Sum_k E dS_k^2 / sigma^2 = Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) along the last axis: the claim's row energy (a
+    polynomial: numeric or symbolic weights, `softmax.RowLaw.mean_of`)."""
+    p = np.asarray(p)
     return (p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))).sum(axis=-1)
 
 

@@ -524,8 +524,9 @@ def _centring(visible):
 
 def _row_tensors(visible, score_rms, constant):
     """Per row, E p, E[p p], E[p p p] and E[p p p p] over the keys written out index tuple by index tuple from
-    `softmax.row_moments` (a tuple's moment: its Gaussian keys' multiplicities and its count of constant keys)."""
-    from tensor_engine.primitives.softmax import DEGREE, row_moments
+    `softmax_moments.row_moments` (a tuple's moment: its Gaussian keys' multiplicities and its count of constant keys)."""
+    from tensor_engine.primitives.softmax import DEGREE
+    from tensor_engine.softmax_moments import row_moments
 
     rows, keys = visible.shape
     out = [np.zeros((rows,) + (keys,) * r) for r in range(1, 5)]
@@ -535,7 +536,8 @@ def _row_tensors(visible, score_rms, constant):
         for r, tensor in enumerate(out, 1):
             for index in itertools.product(np.flatnonzero(visible[t]), repeat=r):
                 gaussian = collections.Counter(i for i in index if not constant[i])
-                tensor[(t, *index)] = table[tuple(sorted(gaussian.values(), reverse=True)), int(constant[list(index)].sum())]
+                tensor[(t, *index)] = table[tuple(sorted(gaussian.values(), reverse=True)),
+                                            int(constant[list(index)].sum())].value
     return out
 
 
