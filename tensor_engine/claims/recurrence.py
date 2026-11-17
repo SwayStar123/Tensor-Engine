@@ -658,12 +658,9 @@ _GROWN_TAPS = "a training statement: the accumulated tap updates aligned with th
 _DECAY_GATE_CHANGE = ("upper_only: the change of exp(g_min sigmoid(x)) is at most |g_min| / 4 times the input's "
                       "(bounded_decay_forward's derivative bound); no lower bound is a claim (the slope is nonzero at "
                       "every input)")
-_DECAY_GATE_SLOPE = ("upper_only: |f'| <= |g_min| / 4 (bounded_decay_forward); a lower bound over an O(1) input is not "
-                     "a claim")
 
 ATTAINS_ENTRIES: dict = {
-    ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'):
-        _DECAY_GATE_SLOPE,
+    ('act', 'backward', 'act_backward', 0, 'bounded_decay: in0: g'): 'lower: act_backward_lower',
     ('act', 'delta', 'act_lipschitz', 0, 'bounded_decay: dx0'):
         _DECAY_GATE_CHANGE,
     ('act', 'forward', 'bounded_decay_forward', 0, 'bounded_decay: 1'):

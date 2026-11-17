@@ -1491,6 +1491,15 @@ SYMMETRIC_ACT_INPUT = Stated(
     "every axis the input grows along, so a width average reads the symmetric law (`measurable.symmetric_input`)",
     consequence=("act_hardsigmoid_forward",))
 
+ACT_GRADIENT_INDEPENDENCE = Stated(
+    "activation gradient independence",
+    "at init an activation's incoming gradient entry is independent of its pre-activation entry, so E[vjp(g, x)^2] = "
+    "E[g^2] E[phi'(x)^2]; and the pre-activation is a centred Gaussian N(0, v), which the bounds E[phi'(x)^2] >= c "
+    "read (v <= 1 for tanh, sigmoid, relu6, hardsigmoid and bounded_decay). leaky_relu's (|phi'| >= s) and exp's on a "
+    "sub-Gaussian input read only the independence. A pre-activation shifted off phi's active range (relu of a "
+    "vanishing W x plus a bias -1) has phi' = 0 on almost every entry: its gradient is not at the incoming one's scale",
+    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward"))
+
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "a LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation "

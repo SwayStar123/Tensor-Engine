@@ -1,11 +1,16 @@
-"""Executed negative controls of the readings `measurable` and `route.spreads` discharge (the assumption-removal bar):
-for each, a graph just outside the guard where the assumption really fails, measured through the shipped ops
-(`GraphModel`), on which the engine still states it."""
+"""Executed negative controls of the readings `measurable` and `route.spreads` discharge (the assumption-removal bar),
+and of the activation gradient independence (never discharged): for each, a graph where the assumption really fails,
+measured through the shipped ops (`GraphModel`), on which the engine states it."""
+from fractions import Fraction as F
+
 import pytest
 import torch
 
 from tensor_engine import ADAM, measurable
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.claims import attainment
+from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
@@ -54,6 +59,37 @@ def test_symmetric_input_control_a_shifted_pre_activation(fn):
         u, y = rec["shift"][0], rec["act"][0]
         assert y.pow(2).mean() < u.pow(2).mean() / 4, (fn, n, y.pow(2).mean().item(), u.pow(2).mean().item())
     assert SYMMETRIC_ACT_INPUT in derive_for(graph(), ADAM).stated
+
+
+def test_activation_gradient_control_a_pre_activation_shifted_off_relus_range():
+    """relu(n^-1/2 h - 1), h a fresh random map's output: the pre-activation is not a centred Gaussian (mean -1, spread
+    shrinking like n^-1/2), relu' = 0 on almost every entry and the input gradient's mean square is below 1e-3 of the
+    output gradient's at widths 16 and 256, against above 1/4 unshifted (the null, 1/2: relu' = 1 on half the
+    entries); the engine states the activation gradient independence its backward lower bound rests on."""
+    def graph(shift: float, n: int):
+        g = Graph()
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+        small = g.scale(h, Mono.of(width=F(-1, 2)), "small", base_factor=n ** -0.5)
+        g.loss(g.linear(g.act(g.offset(small, "shift", value=shift), "relu", "act"), g.dim("out"), "W_out"))
+        return g
+    for n in (16, 256):
+        ratios = {}
+        for shift in (0.0, -1.0):
+            model, inputs = build(graph(shift, n), {"in": 8, "d": n, "out": 8}, batch=16, seq=8)
+            out, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+            out[0].sum().backward()           # dL/dout = 1: the incoming gradient does not depend on x
+            ratios[shift] = (rec["shift"][0].grad.pow(2).mean() / rec["act"][0].grad.pow(2).mean()).item()
+        assert ratios[-1.0] < 1e-3 and ratios[0.0] > 0.25, (n, ratios)
+    assert ACT_GRADIENT_INDEPENDENCE in derive_for(graph(-1.0, 16), ADAM).stated
+
+
+@pytest.mark.parametrize("fn", ["relu", "leaky_relu", "hardswish", "sin"])
+def test_activation_gradient_independence_is_stated_on_a_plain_mlp(fn):
+    """The act backward row is attained by a lower-bound claim, read under the gradient independence, which a plain MLP
+    states."""
+    how, claim = attainment.attains_table()[("act", "backward", "act_backward", 0, f"{fn}: in0: g")]
+    assert (how, claim) == ("lower", "act_backward_lower")
+    assert ACT_GRADIENT_INDEPENDENCE in derive_for(M.mlp(act=fn), ADAM).stated
 
 
 def test_spread_routing_control_relu_scores_can_select_a_zero_normaliser():

@@ -20,10 +20,12 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
-from .act_lower import ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER
+from ..assumptions import ACT_GRADIENT_INDEPENDENCE, INIT_STREAM_BRANCH_ORTHOGONALITY, SYMMETRIC_ACT_INPUT
+from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
+                        ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
-from .elementwise import ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import (ACT_EXP_SUBGAUSSIAN_BACKWARD, ACT_HARDSIGMOID_FORWARD, ADD_FORWARD, LERP_FORWARD,
+                          MUL_FORWARD)
 from .norm import (L2_NORM_BACKWARD, L2_NORM_OUTPUT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RMS_NORM_BACKWARD,
                    RMS_NORM_OUTPUT)
 
@@ -723,7 +725,6 @@ COMMON_PART = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equico
 _NOT_LOOKUP = ("upper_only: linear_lookup covers a one-hot input through the weight, its grown part and a rank-one "
                "update; an input change or the input's gradient is not one-hot (the lookup's input is a graph input)")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
-_NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
 # the score-value covariance sd(logits) P^1/2 (claims.ATTENTION_SCORE_SCALE_MOMENT)
 _SCORE_MEAN = ("p36 (results/pro_checks/p36_check.md, verified) bounds E o^2 two-sided by m + lambda P at bounded "
                "scores; the linearised output's moment is proved (attention_score_scale_moment), the exact output's "
@@ -769,20 +770,20 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'): 'lower: act_exp_subgaussian_change',
     ('act', 'delta', 'act_sqrt_lipschitz', 0, 'sqrt: dx0'):
         "upper_only: Lipschitz bound on the floor; sqrt' >= 1 / (2 sqrt M) only on a bounded range, not derived",
-    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): _NO_BACKWARD_LOWER.format('abs'),
-    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
-    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
-    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),
-    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): _NO_BACKWARD_LOWER.format('leaky_relu'),
-    ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
+    # (read under ACT_GRADIENT_INDEPENDENCE: `gradient_readings`)
+    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'abs: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'leaky_relu: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER.format('relu6'),
+    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):
-        "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
+    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_exp_backward', 0, 'exp: in0: g'): 'lower: act_exp_backward',  # read on a bounded input
     # e^(2 E x) E g^2 <= E expVjp(g, x)^2 with E x >= -v (the MGF bound at -2)
@@ -1342,6 +1343,17 @@ _PAIRED = {claim.name for claim in (ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_SIL
 READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
             **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items()
                if key[0] == 'act' and how.startswith('lower: ') and how.removeprefix('lower: ') in _PAIRED}}
+# the backward lower bounds that read the incoming gradient independent of a Gaussian pre-activation
+_INDEPENDENT = {claim.name for claim in (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_EXP_SUBGAUSSIAN_BACKWARD)}
+
+
+def gradient_readings() -> dict:
+    """READINGS of the attained act backward entries that rest on the gradient independence (every area's: claims
+    adds them once all `ATTAINS_ENTRIES` are in)."""
+    return {key: ACT_GRADIENT_INDEPENDENCE for key, how in ATTAINS.items()
+            if key[:2] == ('act', 'backward') and how.removeprefix('lower: ') in _INDEPENDENT}
+
+
 # the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged
 # at a use whose input is odd under a certified flip (`attainment.InitStructure.readings`, `measurable.symmetric_input`)
 SYMMETRIC_READS = frozenset(key for key, reading in READINGS.items() if reading is SYMMETRIC_ACT_INPUT
