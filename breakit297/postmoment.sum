@@ -1,0 +1,93 @@
+===== postmoment.log 710
+true FAIL: 27 refused/error: 64 pass-or-noise: 619
+FAIL | normuon-rows gain      | (48,64,K32)  | probe powerlaw               | eng=4532.7 mc=4971.78+-26 relerr=-8.8316% z=-17.2 | rate=1/min(m,n,K)(0.0312)
+FAIL | normuon-columns gain   | (48,64,K32)  | probe powerlaw               | eng=4451.2 mc=4784.13+-24 relerr=-6.9590% z=-14.0 | rate=1/min(m,n,K)(0.0312)
+FAIL | sign agreement         | (48,64,K32)  | probe powerlaw               | eng=0.707838 mc=0.824668+-0.0016 relerr=-14.1669% z=-73.1 | rate=1/min(m,n,K)(0.0312)
+FAIL | normuon-columns gain   | (512,8,K16)  | probe spike                  | eng=2157.79 mc=4094.04+-52 relerr=-47.2944% z=-37.4 | rate=1/min(m,n,K)(0.125)
+FAIL | sign agreement         | (512,8,K16)  | probe spike                  | eng=0.616339 mc=0.948466+-0.0014 relerr=-35.0173% z=-232.2 | rate=1/min(m,n,K)(0.125)
+FAIL | normuon-columns gain   | (512,8,K16)  | probe colonly                | eng=4677.08 mc=5742.65+-47 relerr=-18.5553% z=-22.8 | rate=1/min(m,n,K)(0.125)
+FAIL | sign agreement         | (512,8,K16)  | probe colonly                | eng=0.823049 mc=0.95464+-0.002 relerr=-13.7844% z=-64.6 | rate=1/min(m,n,K)(0.125)
+FAIL | normuon-rows gain      | (32,48,K64)  | probe powerlaw               | eng=3248.24 mc=3689.63+-22 relerr=-11.9631% z=-20.5 | rate=1/min(m,n,K)(0.0312)
+FAIL | normuon-columns gain   | (32,48,K64)  | probe powerlaw               | eng=3165.14 mc=3480.17+-19 relerr=-9.0522% z=-16.3 | rate=1/min(m,n,K)(0.0312)
+FAIL | sign agreement         | (32,48,K64)  | probe powerlaw               | eng=0.700281 mc=0.848898+-0.0019 relerr=-17.5071% z=-78.8 | rate=1/min(m,n,K)(0.0312)
+FAIL | normuon-rows gain      | (32,48,K64)  | probe rowonly                | eng=4227.07 mc=4460.82+-15 relerr=-5.2401% z=-15.8 | rate=1/min(m,n,K)(0.0312)
+FAIL | sign agreement         | (32,48,K64)  | probe rowonly                | eng=0.822961 mc=0.865041+-0.0015 relerr=-4.8645% z=-28.7 | rate=1/min(m,n,K)(0.0312)
+FAIL | normuon-columns gain   | (32,48,K64)  | probe colonly                | eng=3579.71 mc=3834.62+-14 relerr=-6.6476% z=-18.2 | rate=1/min(m,n,K)(0.0312)
+FAIL | sign agreement         | (32,48,K64)  | probe colonly                | eng=0.790765 mc=0.840383+-0.0017 relerr=-5.9042% z=-29.0 | rate=1/min(m,n,K)(0.0312)
+FAIL | sign agreement         | (32,48,K64)  | probe linear+geom            | eng=0.790752 mc=0.847986+-0.0018 relerr=-6.7495% z=-31.0 | rate=1/min(m,n,K)(0.0312)
+FAIL | normuon-rows gain      | (64,64,K256) | probe powerlaw               | eng=14954.2 mc=17781.7+-51 relerr=-15.9013% z=-55.7 | rate=1/min(m,n,K)(0.0156)
+FAIL | normuon-columns gain   | (64,64,K256) | probe powerlaw               | eng=14954.2 mc=17768.2+-57 relerr=-15.8374% z=-49.7 | rate=1/min(m,n,K)(0.0156)
+FAIL | sign agreement         | (64,64,K256) | probe powerlaw               | eng=0.625832 mc=0.851518+-0.0012 relerr=-26.5039% z=-187.7 | rate=1/min(m,n,K)(0.0156)
+FAIL | normuon-rows gain      | (64,64,K256) | probe rowonly                | eng=21003.7 mc=22370.6+-48 relerr=-6.1102% z=-28.2 | rate=1/min(m,n,K)(0.0156)
+FAIL | sign agreement         | (64,64,K256) | probe rowonly                | eng=0.760865 mc=0.809061+-0.0012 relerr=-5.9570% z=-38.7 | rate=1/min(m,n,K)(0.0156)
+FAIL | normuon-columns gain   | (64,64,K256) | probe colonly                | eng=17343.8 mc=20848.2+-45 relerr=-16.8092% z=-78.6 | rate=1/min(m,n,K)(0.0156)
+FAIL | sign agreement         | (64,64,K256) | probe colonly                | eng=0.711817 mc=0.850042+-0.00093 relerr=-16.2610% z=-148.6 | rate=1/min(m,n,K)(0.0156)
+FAIL | normuon-rows gain      | (64,64,K256) | probe linear+geom            | eng=20049.6 mc=20988.1+-50 relerr=-4.4716% z=-18.6 | rate=1/min(m,n,K)(0.0156)
+FAIL | normuon-columns gain   | (64,64,K256) | probe linear+geom            | eng=18490.8 mc=21079.4+-47 relerr=-12.2801% z=-54.7 | rate=1/min(m,n,K)(0.0156)
+FAIL | sign agreement         | (64,64,K256) | probe linear+geom            | eng=0.719424 mc=0.840938+-0.0011 relerr=-14.4499% z=-105.7 | rate=1/min(m,n,K)(0.0156)
+FAIL | sign agreement         | (16,64,K16)  | probe powerlaw               | eng=0.756558 mc=0.829283+-0.0035 relerr=-8.7697% z=-20.7 | rate=1/min(m,n,K)(0.0625)
+FAIL | normuon-columns gain   | (16,31)      | lookup active=31             | eng=61.3733 mc=75.0407+-0.38 relerr=-18.2133% z=-35.8 | rate=1/min(0.0625)
+REFUSED | normuon-rows           | (16,16,K64) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (16,16,K64) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (16,16,K64) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (16,16,K64) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows           | (16,16,K320) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (16,16,K320) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (16,16,K320) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (16,16,K320) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows           | (4,4,K16) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (4,4,K16) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (4,4,K16) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (4,4,K16) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows           | (4,4,K80) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (4,4,K80) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (4,4,K80) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (4,4,K80) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows           | (3,40,K3) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (3,40,K3) | flat iid | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (3,40,K3) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (3,40,K3) | flat iid | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows           | (64,48,K16) | corr b4 rho0.9 ac0.9 sg0.9 | DerivationError: singular-value equivalent: 0.0692 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-columns        | (64,48,K16) | corr b4 rho0.9 ac0.9 sg0.9 | DerivationError: singular-value equivalent: 0.0692 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | sign | (64,48,K16) | corr b4 rho0.9 ac0.9 sg0.9 | singular-value equivalent: 0.0692 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows act action | (64,48,K16) | corr b4 rho0.9 ac0.9 sg0.9 | singular-value equivalent: 0.0692 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows           | (64,48,K16) | corr b4 rho0.99 ac0.99 sg0.99 | DerivationError: singular-value equivalent: 0.0798 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-columns        | (64,48,K16) | corr b4 rho0.99 ac0.99 sg0.99 | DerivationError: singular-value equivalent: 0.0798 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | sign | (64,48,K16) | corr b4 rho0.99 ac0.99 sg0.99 | singular-value equivalent: 0.0798 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows act action | (64,48,K16) | corr b4 rho0.99 ac0.99 sg0.99 | singular-value equivalent: 0.0798 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows           | (8,64,K32) | corr b4 rho0.9 ac0.9 sg0.9 | DerivationError: singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | normuon-columns        | (8,64,K32) | corr b4 rho0.9 ac0.9 sg0.9 | DerivationError: singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | sign | (8,64,K32) | corr b4 rho0.9 ac0.9 sg0.9 | singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | normuon-rows act action | (8,64,K32) | corr b4 rho0.9 ac0.9 sg0.9 | singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | normuon-rows           | (64,8,K32) | corr b4 rho0.9 ac0.9 sg0.9 | DerivationError: singular-value equivalent: 0.152 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-columns        | (64,8,K32) | corr b4 rho0.9 ac0.9 sg0.9 | DerivationError: singular-value equivalent: 0.152 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | sign | (64,8,K32) | corr b4 rho0.9 ac0.9 sg0.9 | singular-value equivalent: 0.152 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows act action | (64,8,K32) | corr b4 rho0.9 ac0.9 sg0.9 | singular-value equivalent: 0.152 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows           | (48,64,K32) | probe spike | DerivationError: singular-value equivalent: 0.128 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-columns        | (48,64,K32) | probe spike | DerivationError: singular-value equivalent: 0.128 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | sign | (48,64,K32) | probe spike | singular-value equivalent: 0.128 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows act action | (48,64,K32) | probe spike | singular-value equivalent: 0.128 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows           | (8,512,K16) | probe spike | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (8,512,K16) | probe spike | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (8,512,K16) | probe spike | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (8,512,K16) | probe spike | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows           | (16,16,K8) | probe spike | DerivationError: singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | normuon-columns        | (16,16,K8) | probe spike | DerivationError: singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | sign | (16,16,K8) | probe spike | singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | normuon-rows act action | (16,16,K8) | probe spike | singular-value equivalent: the fixed point left the Stieltjes branch (Im delta < 0)
+REFUSED | normuon-rows           | (32,48,K64) | probe spike | DerivationError: singular-value equivalent: 0.183 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-columns        | (32,48,K64) | probe spike | DerivationError: singular-value equivalent: 0.183 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | sign | (32,48,K64) | probe spike | singular-value equivalent: 0.183 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows act action | (32,48,K64) | probe spike | singular-value equivalent: 0.183 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows           | (64,64,K256) | probe spike | DerivationError: singular-value equivalent: 0.0945 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-columns        | (64,64,K256) | probe spike | DerivationError: singular-value equivalent: 0.0945 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | sign | (64,64,K256) | probe spike | singular-value equivalent: 0.0945 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows act action | (64,64,K256) | probe spike | singular-value equivalent: 0.0945 of E ||G||_F^2 lies above the normalised singular value 1, beyond its stated finite-size error
+REFUSED | normuon-rows           | (64,64,K256) | probe zeros | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (64,64,K256) | probe zeros | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (64,64,K256) | probe zeros | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (64,64,K256) | probe zeros | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows           | (16,64,K16) | probe spike | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-columns        | (16,64,K16) | probe spike | DerivationError: singular-value equivalent: the fixed point did not converge
+REFUSED | sign | (16,64,K16) | probe spike | singular-value equivalent: the fixed point did not converge
+REFUSED | normuon-rows act action | (16,64,K16) | probe spike | singular-value equivalent: the fixed point did not converge

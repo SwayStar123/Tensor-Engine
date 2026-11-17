@@ -9,7 +9,28 @@ from tensor_engine.calculus import Orthogonal, Kronecker
 from tensor_engine.errors import DerivationError
 from tensor_engine.step_constants import (gradient_spectrum, muon_spectrum_response, spectral_response,
                                           muon_rank_cap_range, _noise_f2)
-from tests.test_equivalents import _law, _lookup, _sample, BETAS, _spectral_rate
+from tests.test_equivalents import _law, _lookup, _sample as _sample_ref, BETAS, _spectral_rate, _profile
+
+def _sample(law, rng):
+    """Same law as tests' _sample; independent uses skip the identity Cholesky products (same distribution)."""
+    if law.x is None:
+        return _sample_ref(law, rng)
+    if law.coherence is not None:     # PSD roots by eigh (the tests' Cholesky fails on near-singular correlation)
+        from tests.test_equivalents import dense as _dense
+        from tensor_engine.equivalents import _psd_root
+        m, n, k = law.rows, int(law.cols), int(law.uses)
+        coh = law.coherence
+        gamma, s_ = _dense(coh.signals, coh.batch), _dense(coh.inputs, coh.batch)
+        delta = np.sqrt(_profile(law.delta, m))[:, None] * rng.standard_normal((m, k)) @ _psd_root(gamma).T
+        x = np.sqrt(_profile(law.x, n))[:, None] * rng.standard_normal((n, k)) @ _psd_root(s_).T
+        scale = math.sqrt(_noise_f2(law) / (_profile(law.delta, m).sum() * _profile(law.x, n).sum() * np.sum(gamma * s_)))
+        return scale * delta @ x.T, x
+    m, n, k = law.rows, int(law.cols), int(law.uses)
+    delta = np.sqrt(_profile(law.delta, m))[:, None] * rng.standard_normal((m, k))
+    x = np.sqrt(_profile(law.x, n))[:, None] * rng.standard_normal((n, k))
+    scale = math.sqrt(_noise_f2(law) / (_profile(law.delta, m).sum() * _profile(law.x, n).sum() * k))
+    return scale * delta @ x.T, x
+
 
 SDS = 3.0
 pl = lambda n: 1.0 / np.arange(1, n + 1)
@@ -122,12 +143,13 @@ def engine(law):
     tr("band", lambda: out.update({"bandcount": (lambda r: r)(muon_rank_cap_range(law))}))
     return out, err
 
+DONE = set(json.loads(l)['i'] for f in __import__('glob').glob('breakit297/out_*.jsonl') for l in open(f) if '"i"' in l)
 def main():
     part, nparts, outp = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
     reps_default = int(os.environ.get("REPS", 200))
     with open(outp, "a") as fh:
         for i, (name, structure, kind, kw) in enumerate(C):
-            if i % nparts != part:
+            if i % nparts != part or i in DONE:
                 continue
             t0 = time.time()
             try:

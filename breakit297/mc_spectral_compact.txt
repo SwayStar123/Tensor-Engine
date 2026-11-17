@@ -1,0 +1,214 @@
+(512,8,K=1) rate=1.000 n=200 | MG  +0.8  MF  -0.0  PG  +0.8  PF  +0.0  h+G  -1.2  h+F  +1.3  | 
+(512,8,K=2) rate=0.500 n=200 | MG  -0.3  MF  +0.4  PG  +0.2  PF  -0.0  h+G  -1.1  h+F  +0.5  | 
+(512,8,K=3) rate=0.333 n=200 | MG  +1.0  MF  +0.7  PG  +1.6  PF  -0.0  h+G  +0.6  h+F  +1.1  | 
+(512,8,K=4) rate=0.250 n=200 | MG  -0.1  MF  +0.4  PG  +0.2  PF  +0.0  h+G  -1.0  h+F  +0.3  | 
+(512,8,K=16) rate=0.125 n=200 | MG  +0.8  MF  +0.3  PG  +0.6  PF  -0.0  h+G  +0.3  h+F  +0.4  | 
+(512,8,K=1024) rate=0.125 n=200 | MG  +0.0  MF  +0.0  PG  +0.0  PF  -0.0  h+G  -0.0  h+F  +0.0  | 
+(512,8,K=4096) rate=0.125 n=59 | MG  -0.2  MF  -0.0  PG  -0.2  PF  +0.0  h+G  -0.3  h+F  -0.1  | 
+(8,512,K=1) rate=1.000 n=200 | MG  +2.0  MF  -0.0  PG  +2.0  PF  +0.0  h+G  +0.8  h+F  +1.8  | 
+(8,512,K=2) rate=0.500 n=200 | MG  -3.1  MF  -0.3  PG  -1.3  PF  -0.0  h+G  -2.8  h+F  -0.2  | 
+(8,512,K=3) rate=0.333 n=200 | MG  -0.2  MF  +0.3  PG  +1.0  PF  -0.0  h+G  +0.2  h+F  +0.8  | 
+(8,512,K=4) rate=0.250 n=200 | MG  +0.7  MF  +0.8  PG  +1.0  PF  +0.0  h+G  +0.2  h+F  +0.7  | 
+(8,512,K=16) rate=0.125 n=200 | MG  +0.2  MF  +0.0  PG  +0.3  PF  -0.0  h+G  -0.1  h+F  +0.2  | 
+(8,512,K=1024) rate=0.125 n=200 | MG  +0.2  MF  +0.1  PG  +0.1  PF  -0.0  h+G  +0.1  h+F  +0.1  | 
+(8,512,K=4096) rate=0.125 n=59 | MG  +0.1  MF  +0.0  PG  +0.1  PF  +0.0  h+G  +0.1  h+F  +0.0  | 
+(1024,16,K=1) rate=1.000 n=200 | MG  +0.1  MF  -0.0  PG  +0.1  PF  +0.0  h+G  -1.0  h+F  +0.5  | 
+(1024,16,K=2) rate=0.500 n=200 | MG  -2.8  MF  -1.2  PG  -0.6  PF  -0.0  h+G  -1.5  h+F  -0.1  | 
+(1024,16,K=3) rate=0.333 n=200 | MG  -1.1  MF  -0.6  PG  -0.1  PF  -0.0  h+G  -0.8  h+F  +0.1  | 
+(1024,16,K=4) rate=0.250 n=200 | MG  -1.1  MF  +0.0  PG  -0.5  PF  +0.0  h+G  -1.2  h+F  -0.2  | 
+(1024,16,K=16) rate=0.062 n=200 | MG  +0.9  MF  +0.1  PG  +0.8  PF  -0.0  h+G  +0.4  h+F  +0.4  | 
+(1024,16,K=600) rate=0.062 n=101 | MG  -0.3  MF  -0.3  PG  -0.0  PF  -0.0  h+G  -0.1  h+F  -0.0  | 
+(1024,16,K=2000) rate=0.062 n=40 | MG  -0.4  MF  -0.3  PG  -0.0  PF  +0.0  h+G  -0.1  h+F  -0.0  | 
+(4,300,K=1) rate=1.000 n=200 | MG  +7.0  MF  -0.0  PG  +7.0  PF  +0.0  h+G  +5.5  h+F  +5.3  | 
+(4,300,K=2) rate=0.500 n=200 | MG  +6.3  MF  +2.7  PG  +3.9  PF  -0.0  h+G  +3.1  h+F  +2.8  | 
+(4,300,K=3) rate=0.333 n=200 | MG  +0.1  MF  +0.7  PG  +1.5  PF  -0.0  h+G  -0.1  h+F  +1.3  | 
+(4,300,K=4) rate=0.250 n=200 | MG  +1.1  MF  -0.8  PG  +3.9  PF  +0.0  h+G  +3.9  h+F  +2.4  | 
+(4,300,K=16) rate=0.250 n=200 | MG  -0.5  MF  +0.7  PG  -0.6  PF  -0.0  h+G  -1.4  h+F  -0.2  | 
+(4,300,K=600) rate=0.250 n=200 | MG  +0.1  MF  -0.1  PG  +0.1  PF  -0.0  h+G  +0.1  h+F  +0.1  | 
+(4,300,K=2400) rate=0.250 n=200 | MG  -0.4  MF  -0.4  PG  -0.1  PF  +0.0  h+G  -0.2  h+F  -0.0  | 
+(2,64,K=1) rate=1.000 n=200 | MG +20.3  MF  -0.0  PG +20.3  PF  +0.0  h+G +19.3  h+F +14.1  | 
+(2,64,K=2) rate=0.500 n=200 | MG  +5.3  MF  +4.8  PG  -0.5  PF  -0.0  h+G  -6.2  h+F  +1.7  | 
+(2,64,K=4) rate=0.500 n=200 | MG  +4.1  MF  +3.5  PG  +1.4  PF  -0.0  h+G  -1.5  h+F  +1.7  | 
+(2,64,K=16) rate=0.500 n=200 | MG  -1.7  MF  -1.3  PG  +0.8  PF  -0.0  h+G  +0.4  h+F  +0.6  | 
+(2,64,K=64) rate=0.500 n=200 | MG  -0.2  MF  -0.4  PG  +0.7  PF  -0.0  h+G  +0.8  h+F  +0.4  | 
+(2,64,K=512) rate=0.500 n=200 | MG  +1.1  MF  +1.2  PG  +0.0  PF  -0.0  h+G  -0.1  h+F  +0.1  | 
+(3,64,K=1) rate=1.000 n=200 | MG  +9.5  MF  -0.0  PG  +9.5  PF  +0.0  h+G  +7.7  h+F  +7.1  | 
+(3,64,K=2) rate=0.500 n=200 | MG  +8.9  MF  +2.9  PG  +4.4  PF  -0.0  h+G  +1.1  h+F  +3.6  | 
+(3,64,K=4) rate=0.333 n=200 | MG  +2.8  MF  +0.4  PG  +3.8  PF  -0.0  h+G  +2.3  h+F  +2.6  | 
+(3,64,K=16) rate=0.333 n=200 | MG  +0.5  MF  -0.6  PG  +1.2  PF  -0.0  h+G  +1.3  h+F  +0.7  | 
+(3,64,K=64) rate=0.333 n=200 | MG  -1.9  MF  -1.1  PG  -0.3  PF  -0.0  h+G  -0.7  h+F  -0.1  | 
+(3,64,K=512) rate=0.333 n=200 | MG  -1.8  MF  -1.3  PG  -0.2  PF  -0.0  h+G  -0.4  h+F  -0.0  | 
+(4,64,K=1) rate=1.000 n=200 | MG +13.5  MF  -0.0  PG +13.5  PF  +0.0  h+G +14.7  h+F  +8.5  | 
+(4,64,K=2) rate=0.500 n=200 | MG  +9.7  MF  +3.3  PG  +5.8  PF  -0.0  h+G  +5.1  h+F  +3.8  | 
+(4,64,K=4) rate=0.250 n=200 | MG  -1.0  MF  -0.1  PG  +0.5  PF  +0.0  h+G  -1.7  h+F  +0.8  | 
+(4,64,K=16) rate=0.250 n=200 | MG  -0.7  MF  +0.1  PG  -0.0  PF  -0.0  h+G  -0.8  h+F  +0.1  | 
+(4,64,K=64) rate=0.250 n=200 | MG  -0.8  MF  -0.5  PG  -0.0  PF  +0.0  h+G  -0.3  h+F  +0.0  | 
+(4,64,K=512) rate=0.250 n=200 | MG  -0.3  MF  -0.1  PG  -0.1  PF  +0.0  h+G  -0.3  h+F  -0.0  | 
+(8,64,K=1) rate=1.000 n=200 | MG  +5.0  MF  -0.0  PG  +5.0  PF  +0.0  h+G  +4.7  h+F  +3.4  | 
+(8,64,K=2) rate=0.500 n=200 | MG  +2.7  MF  +0.8  PG  +2.4  PF  -0.0  h+G  +1.8  h+F  +1.7  | 
+(8,64,K=4) rate=0.250 n=200 | MG  +1.8  MF  +1.4  PG  +1.7  PF  +0.0  h+G  +1.0  h+F  +1.1  | 
+(8,64,K=16) rate=0.125 n=200 | MG  +1.7  MF  +0.4  PG  +1.5  PF  -0.0  h+G  +1.5  h+F  +0.8  | 
+(8,64,K=64) rate=0.125 n=200 | MG  +0.8  MF  +0.2  PG  +0.5  PF  -0.0  h+G  +0.5  h+F  +0.3  | 
+(8,64,K=512) rate=0.125 n=200 | MG  +0.8  MF  +0.8  PG  +0.1  PF  -0.0  h+G  -0.1  h+F  +0.1  | 
+(16,64,K=1) rate=1.000 n=200 | MG  +2.8  MF  -0.0  PG  +2.8  PF  +0.0  h+G  +2.7  h+F  +1.9  | 
+(16,64,K=2) rate=0.500 n=200 | MG  -0.9  MF  -1.5  PG  +2.0  PF  -0.0  h+G  +2.4  h+F  +1.2  | 
+(16,64,K=4) rate=0.250 n=200 | MG  +0.2  MF  -0.1  PG  +1.0  PF  -0.0  h+G  +0.9  h+F  +0.6  | 
+(16,64,K=16) rate=0.062 n=200 | MG  +0.8  MF  -0.3  PG  +0.6  PF  -0.0  h+G  +0.1  h+F  +0.4  | 
+(16,64,K=64) rate=0.062 n=200 | MG  +0.3  MF  +0.1  PG  +0.3  PF  +0.0  h+G  +0.2  h+F  +0.2  | 
+(16,64,K=512) rate=0.062 n=200 | MG  +0.2  MF  +0.2  PG  +0.2  PF  -0.0  h+G  +0.2  h+F  +0.1  | 
+(64,2,K=1) rate=1.000 n=200 | MG +13.0  MF  -0.0  PG +13.0  PF  +0.0  h+G  +8.7  h+F +10.3  | 
+(64,2,K=2) rate=0.500 n=200 | MG  +1.7  MF  +5.4  PG  -3.6  PF  -0.0  h+G  -9.6  h+F  +0.1  | 
+(64,2,K=4) rate=0.500 n=200 | MG  +5.1  MF  +3.2  PG  +1.9  PF  -0.0  h+G  +0.1  h+F  +1.7  | 
+(64,2,K=16) rate=0.500 n=200 | MG  -1.4  MF  -1.1  PG  +0.9  PF  -0.0  h+G  +0.8  h+F  +0.7  | 
+(64,2,K=64) rate=0.500 n=200 | MG  -0.6  MF  -0.6  PG  +0.4  PF  -0.0  h+G  +0.4  h+F  +0.3  | 
+(64,2,K=512) rate=0.500 n=200 | MG  -0.2  MF  -0.2  PG  +0.2  PF  -0.0  h+G  +0.2  h+F  +0.2  | 
+(64,3,K=1) rate=1.000 n=200 | MG  +8.1  MF  -0.0  PG  +8.1  PF  +0.0  h+G  +5.2  h+F  +6.5  | 
+(64,3,K=2) rate=0.500 n=200 | MG  +9.0  MF  +5.0  PG  +4.1  PF  -0.0  h+G  +1.5  h+F  +3.3  | 
+(64,3,K=4) rate=0.333 n=200 | MG  +0.9  MF  +0.2  PG  +2.4  PF  -0.0  h+G  +1.1  h+F  +1.8  | 
+(64,3,K=16) rate=0.333 n=200 | MG  -0.7  MF  -0.3  PG  +0.1  PF  -0.0  h+G  -0.6  h+F  +0.2  | 
+(64,3,K=64) rate=0.333 n=200 | MG  -1.4  MF  -1.9  PG  +0.9  PF  -0.0  h+G  +1.1  h+F  +0.5  | 
+(64,3,K=512) rate=0.333 n=200 | MG  -2.0  MF  -1.4  PG  -0.2  PF  -0.0  h+G  -0.5  h+F  -0.1  | 
+(64,8,K=1) rate=1.000 n=200 | MG  +2.8  MF  -0.0  PG  +2.8  PF  +0.0  h+G  +1.8  h+F  +2.2  | 
+(64,8,K=2) rate=0.500 n=200 | MG  +1.7  MF  +1.0  PG  +2.0  PF  -0.0  h+G  +2.0  h+F  +1.4  | 
+(64,8,K=4) rate=0.250 n=200 | MG  +2.7  MF  +0.8  PG  +2.7  PF  +0.0  h+G  +2.5  h+F  +1.6  | 
+(64,8,K=16) rate=0.125 n=200 | MG  +0.2  MF  +0.0  PG  +0.1  PF  -0.0  h+G  -0.8  h+F  +0.1  | 
+(64,8,K=64) rate=0.125 n=200 | MG  +0.1  MF  +0.0  PG  -0.1  PF  -0.0  h+G  -0.4  h+F  -0.0  | 
+(64,8,K=512) rate=0.125 n=200 | MG  +0.9  MF  +0.8  PG  +0.2  PF  -0.0  h+G  +0.2  h+F  +0.1  | 
+(32,16,K=1) rate=1.000 n=200 | MG  +2.7  MF  -0.0  PG  +2.7  PF  +0.0  h+G  +2.5  h+F  +1.9  | 
+(32,16,K=2) rate=0.500 n=200 | MG  -0.6  MF  -2.0  PG  +2.6  PF  -0.0  h+G  +3.2  h+F  +1.5  | 
+(32,16,K=4) rate=0.250 n=200 | MG  +0.8  MF  +0.1  PG  +1.5  PF  +0.0  h+G  +1.4  h+F  +0.9  | 
+(32,16,K=16) rate=0.062 n=200 | MG  +1.1  MF  +0.3  PG  +0.6  PF  +0.0  h+G  +0.2  h+F  +0.4  | 
+(32,16,K=64) rate=0.062 n=200 | MG  +0.3  MF  +0.1  PG  +0.2  PF  +0.0  h+G  -0.2  h+F  +0.1  | 
+(32,16,K=512) rate=0.062 n=200 | MG  +0.0  MF  -0.4  PG  +0.3  PF  +0.0  h+G  +0.1  h+F  +0.2  | 
+(2,2,K=1) rate=1.000 n=200 | MG +26.1  MF  -0.0  PG +26.1  PF  +0.0  h+G +18.7  h+F +20.2  | 
+(2,2,K=2) rate=0.500 n=200 | MG  +9.9  MF  +7.6  PG  -1.7  PF  -0.0  h+G -14.5  h+F  +3.2  | 
+(2,2,K=4) rate=0.500 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(2,2,K=16) rate=0.500 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(2,2,K=64) rate=0.500 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(2,2,K=512) rate=0.500 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(3,3,K=1) rate=1.000 n=200 | MG +22.5  MF  -0.0  PG +22.5  PF  +0.0  h+G +19.6  h+F +16.0  | 
+(3,3,K=2) rate=0.500 n=200 | MG  +8.8  MF  +4.2  PG  +1.5  PF  -0.0  h+G  -7.0  h+F  +3.3  | 
+(3,3,K=4) rate=0.333 n=200 | MG  +9.0  MF  +2.8  PG  +3.9  PF  -0.0  h+G  -2.7  h+F  +3.6  | 
+(3,3,K=16) rate=0.333 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(3,3,K=64) rate=0.333 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(3,3,K=512) rate=0.333 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(4,4,K=1) rate=1.000 n=200 | MG +15.9  MF  -0.0  PG +15.9  PF  +0.0  h+G +13.2  h+F +11.6  | 
+(4,4,K=2) rate=0.500 n=200 | MG  +7.1  MF  +6.8  PG  +0.2  PF  -0.0  h+G  -7.2  h+F  +2.0  | 
+(4,4,K=4) rate=0.250 n=200 | MG  +8.6  MF  +0.4  PG  +8.1  PF  -0.0  h+G  +5.8  h+F  +4.9  | 
+(4,4,K=16) rate=0.250 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(4,4,K=64) rate=0.250 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(4,4,K=512) rate=0.250 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(8,8,K=1) rate=1.000 n=200 | MG  +6.6  MF  -0.0  PG  +6.6  PF  +0.0  h+G  +5.1  h+F  +4.9  | 
+(8,8,K=2) rate=0.500 n=200 | MG  +5.8  MF  +2.9  PG  +4.4  PF  -0.0  h+G  +4.1  h+F  +3.0  | 
+(8,8,K=4) rate=0.250 n=200 | MG  +0.4  MF  -0.8  PG  +3.3  PF  +0.0  h+G  +2.6  h+F  +2.1  | 
+(8,8,K=16) rate=0.125 n=200 | MG  +2.1  MF  -0.1  PG  +3.6  PF  -0.0  h+G  +3.6  h+F  +2.0  | 
+(8,8,K=64) rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(8,8,K=512) rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(16,16,K=1) rate=1.000 n=200 | MG  +4.1  MF  -0.0  PG  +4.1  PF  +0.0  h+G  +3.9  h+F  +2.8  | 
+(16,16,K=2) rate=0.500 n=200 | MG  +0.7  MF  +0.2  PG  +2.0  PF  -0.0  h+G  +2.0  h+F  +1.3  | 
+(16,16,K=4) rate=0.250 n=200 | MG  +2.2  MF  +0.4  PG  +2.6  PF  -0.0  h+G  +2.7  h+F  +1.5  | 
+(16,16,K=16) rate=0.062 n=200 | MG  +2.4  MF  +0.7  PG  +1.5  PF  -0.0  h+G  +1.1  h+F  +0.8  | 
+(16,16,K=64) rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(16,16,K=512) rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(32,48,K=46) rate=0.031 n=200 | MG  +0.3  MF  +0.0  PG  +0.5  PF  -0.0  h+G  +0.2  h+F  +0.3  | 
+(32,48,K=47) rate=0.031 n=200 | MG  +0.0  MF  -0.1  PG  +0.3  PF  -0.0  h+G  +0.0  h+F  +0.2  | 
+(32,48,K=48) rate=0.031 n=200 | MG  +0.4  MF  +0.0  PG  +0.5  PF  -0.0  h+G  +0.3  h+F  +0.3  | 
+(32,48,K=49) rate=0.031 n=200 | MG  +0.1  MF  -0.0  PG  +0.3  PF  -0.0  h+G  +0.0  h+F  +0.2  | 
+(32,48,K=50) rate=0.031 n=200 | MG  +0.1  MF  -0.3  PG  +0.5  PF  -0.0  h+G  +0.3  h+F  +0.3  | 
+(64,64,K=63) rate=0.016 n=200 | MG  +0.3  MF  +0.2  PG  +0.4  PF  +0.0  h+G  +0.3  h+F  +0.2  | 
+(64,64,K=64) rate=0.016 n=200 | MG  +0.5  MF  +0.3  PG  +0.6  PF  -0.0  h+G  +0.5  h+F  +0.3  | 
+(64,64,K=65) rate=0.016 n=200 | MG  +0.1  MF  +0.1  PG  +0.4  PF  -0.0  h+G  +0.2  h+F  +0.2  | 
+(16,128,K=120) rate=0.062 n=200 | MG  +0.4  MF  +0.1  PG  +0.4  PF  -0.0  h+G  +0.4  h+F  +0.2  | 
+(16,128,K=128) rate=0.062 n=200 | MG  -0.1  MF  +0.2  PG  -0.1  PF  +0.0  h+G  -0.3  h+F  -0.0  | 
+(16,128,K=136) rate=0.062 n=200 | MG  +0.4  MF  +0.1  PG  +0.4  PF  +0.0  h+G  +0.4  h+F  +0.2  | 
+(16,24,K=192) rate=0.062 n=200 | MG  +0.5  MF  -0.5  PG  +0.8  PF  +0.0  h+G  +0.6  h+F  +0.4  | 
+(16,24,K=480) rate=0.062 n=200 | MG  +0.5  MF  +0.1  PG  +0.4  PF  +0.0  h+G  +0.0  h+F  +0.2  | 
+(16,24,K=2400) rate=0.062 n=200 | MG  +0.4  MF  -0.4  PG  +0.7  PF  -0.0  h+G  +0.6  h+F  +0.4  | 
+(32,48,K=384) rate=0.031 n=200 | MG  -0.1  MF  -0.2  PG  +0.2  PF  -0.0  h+G  +0.1  h+F  +0.1  | 
+(32,48,K=960) rate=0.031 n=200 | MG  -0.1  MF  -0.5  PG  +0.3  PF  -0.0  h+G  +0.1  h+F  +0.1  | 
+(32,48,K=4800) rate=0.031 n=135 | MG  -0.1  MF  -0.3  PG  +0.2  PF  -0.0  h+G  +0.1  h+F  +0.1  | 
+(64,64,K=512) rate=0.016 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(64,64,K=1280) rate=0.016 n=190 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(64,64,K=6400) rate=0.016 n=40 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(8,100,K=800) rate=0.125 n=200 | MG  +0.3  MF  +0.4  PG  +0.0  PF  -0.0  h+G  -0.0  h+F  +0.0  | 
+(8,100,K=2000) rate=0.125 n=200 | MG  +0.2  MF  +0.4  PG  -0.1  PF  -0.0  h+G  -0.3  h+F  -0.1  | 
+(8,100,K=10000) rate=0.125 n=125 | MG  +0.3  MF  +0.2  PG  +0.2  PF  -0.0  h+G  +0.3  h+F  +0.1  | 
+(64,48,K=1) rate=1.000 n=200 | MG  +1.5  MF  -0.0  PG  +1.5  PF  +0.0  h+G  +1.5  h+F  +0.9  | 
+(32,32,K=1) rate=1.000 n=200 | MG  +2.2  MF  -0.0  PG  +2.2  PF  +0.0  h+G  +2.3  h+F  +1.5  | 
+(128,16,K=1) rate=1.000 n=200 | MG  +2.4  MF  -0.0  PG  +2.4  PF  +0.0  h+G  +2.5  h+F  +1.6  | 
+(64,48,K=2) rate=0.500 n=200 | MG  -1.8  MF  -1.3  PG  +0.1  PF  -0.0  h+G  -0.1  h+F  +0.2  | 
+(32,32,K=2) rate=0.500 n=200 | MG  -1.6  MF  -2.3  PG  +1.7  PF  -0.0  h+G  +2.1  h+F  +1.0  | 
+(128,16,K=2) rate=0.500 n=200 | MG  -1.5  MF  -2.2  PG  +1.5  PF  -0.0  h+G  +1.5  h+F  +0.9  | 
+(64,48,K=3) rate=0.333 n=200 | MG  -2.1  MF  -2.5  PG  +0.7  PF  -0.0  h+G  +0.6  h+F  +0.4  | 
+(32,32,K=3) rate=0.333 n=200 | MG  -0.4  MF  -0.8  PG  +0.7  PF  -0.0  h+G  +0.3  h+F  +0.5  | 
+(128,16,K=3) rate=0.333 n=200 | MG  -0.7  MF  -0.3  PG  -0.0  PF  -0.0  h+G  -0.5  h+F  +0.1  | 
+(48,64,K=32) col half-zero rate=0.031 n=200 | MG  +0.4  MF  +0.2  PG  +0.5  PF  -0.0  h+G  +0.1  h+F  +0.2  | 
+(48,64,K=32) row half-zero rate=0.031 n=200 | MG  -0.0  MF  +0.1  PG  +0.1  PF  +0.0  h+G  -0.3  h+F  +0.1  | 
+(48,64,K=32) both half-zero rate=0.031 n=200 | MG  +0.2  MF  -0.0  PG  +0.3  PF  +0.0  h+G  -0.2  h+F  +0.2  | 
+(48,64,K=32) col 1/i rate=0.031 n=200 | MG  +0.2  MF  +0.0  PG  +0.4  PF  -0.0  h+G  +0.2  h+F  +0.2  | 
+(48,64,K=32) row 1/i rate=0.031 n=200 | MG  +0.4  MF  +0.1  PG  +0.1  PF  -0.0  h+G  -0.3  h+F  +0.1  | 
+(48,64,K=32) both 1/i rate=0.031 n=200 | MG  +0.4  MF  +0.1  PG  +0.2  PF  -0.0  h+G  -0.3  h+F  +0.1  | 
+(48,64,K=32) col spike rate=0.031 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0932 of E ||G||_F^2 lies above the normal
+(48,64,K=32) row spike rate=0.031 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0891 of E ||G||_F^2 lies above the normal
+(64,48,K=8) col half-zero rate=0.125 n=200 | MG  +0.4  MF  +0.6  PG  +0.0  PF  -0.0  h+G  -0.5  h+F  +0.0  | 
+(64,48,K=8) row half-zero rate=0.125 n=200 | MG  +1.0  MF  +0.2  PG  +0.7  PF  -0.0  h+G  +0.6  h+F  +0.4  | 
+(64,48,K=8) both half-zero rate=0.125 n=200 | MG  +0.5  MF  +0.2  PG  +0.5  PF  -0.0  h+G  +0.2  h+F  +0.3  | 
+(64,48,K=8) col 1/i rate=0.125 n=200 | MG  +1.7  MF  +1.1  PG  +0.3  PF  -0.0  h+G  +0.0  h+F  +0.2  | 
+(64,48,K=8) row 1/i rate=0.125 n=200 | MG  +1.8  MF  +0.8  PG  +0.8  PF  -0.0  h+G  +0.7  h+F  +0.4  | 
+(64,48,K=8) both 1/i rate=0.125 n=200 | MG  +0.3  MF  -0.0  PG  +1.1  PF  -0.0  h+G  +1.3  h+F  +0.6  | 
+(64,48,K=8) col spike rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.156 of E ||G||_F^2 lies above the normali
+(64,48,K=8) row spike rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(64,64,K=64) col half-zero rate=0.016 n=200 | MG  +0.5  MF  -0.2  PG  +0.8  PF  -0.0  h+G  +0.7  h+F  +0.4  | 
+(64,64,K=64) row half-zero rate=0.016 n=200 | MG  +0.4  MF  -0.2  PG  +0.5  PF  -0.0  h+G  +0.3  h+F  +0.3  | 
+(64,64,K=64) both half-zero rate=0.016 n=200 | MG  +0.7  MF  -0.0  PG  +1.0  PF  -0.0  h+G  +0.7  h+F  +0.5  | 
+(64,64,K=64) col 1/i rate=0.016 n=200 | MG  +0.7  MF  +0.3  PG  +0.8  PF  +0.0  h+G  +0.8  h+F  +0.4  | 
+(64,64,K=64) row 1/i rate=0.016 n=200 | MG  +0.3  MF  +0.1  PG  +0.7  PF  -0.0  h+G  +0.6  h+F  +0.3  | 
+(64,64,K=64) both 1/i rate=0.016 n=200 | MG  +1.6  MF  +0.3  PG  +1.0  PF  +0.0  h+G  +1.2  h+F  +0.5  | 
+(64,64,K=64) col spike rate=0.016 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0715 of E ||G||_F^2 lies above the normal
+(64,64,K=64) row spike rate=0.016 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(32,128,K=256) col half-zero rate=0.031 n=200 | MG  +0.1  MF  -0.1  PG  +0.4  PF  -0.0  h+G  +0.4  h+F  +0.2  | 
+(32,128,K=256) row half-zero rate=0.031 n=200 | MG  +0.5  MF  +0.2  PG  +0.4  PF  -0.0  h+G  +0.5  h+F  +0.2  | 
+(32,128,K=256) both half-zero rate=0.031 n=200 | MG  +0.4  MF  -0.0  PG  +0.6  PF  +0.0  h+G  +0.6  h+F  +0.3  | 
+(32,128,K=256) col 1/i rate=0.031 n=200 | MG  +0.7  MF  +0.3  PG  +0.4  PF  -0.0  h+G  +0.3  h+F  +0.2  | 
+(32,128,K=256) row 1/i rate=0.031 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(32,128,K=256) both 1/i rate=0.031 n=200 | MG  +0.9  MF  -0.1  PG  +0.4  PF  -0.0  h+G  +0.5  h+F  +0.2  | 
+(32,128,K=256) col spike rate=0.031 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0728 of E ||G||_F^2 lies above the normal
+(32,128,K=256) row spike rate=0.031 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point did not converge
+(64,64,K=64) rho.95 rate=0.016 n=200 | MG  +0.5  MF  +0.1  PG  +0.8  PF  +0.0  h+G  +1.0  h+F  +0.4  | 
+(64,64,K=64) across.95 rate=0.016 n=200 | MG -13.7* MF  +0.1  PG   -   PF   -   h+G   -   h+F   -   | (polar refused: Stein)
+(64,64,K=64) signals.95 rate=0.016 n=200 | MG  +1.7  MF  +0.4  PG  +0.4  PF  +0.0  h+G  +0.2  h+F  +0.2  | 
+(64,64,K=64) all.99 rate=0.016 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0745 of E ||G||_F^2 lies above the normal
+(64,64,K=64) all.9 rate=0.016 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0717 of E ||G||_F^2 lies above the normal
+(32,32,K=64) rho.95 rate=0.031 n=200 | MG  +1.1  MF  +0.4  PG  +0.5  PF  -0.0  h+G  +0.2  h+F  +0.3  | 
+(32,32,K=64) across.95 rate=0.031 n=200 | MG -14.7* MF  +0.4  PG -13.3* PF  -0.0  h+G -19.9* h+F  -6.9* | 
+(32,32,K=64) signals.95 rate=0.031 n=200 | MG  +1.2  MF  +0.4  PG  +1.0  PF  -0.0  h+G  +0.7  h+F  +0.6  | 
+(32,32,K=64) all.99 rate=0.031 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.105 of E ||G||_F^2 lies above the normali
+(32,32,K=64) all.9 rate=0.031 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0986 of E ||G||_F^2 lies above the normal
+(64,48,K=16) rho.95 rate=0.062 n=200 | MG  +0.5  MF  +0.6  PG  +0.4  PF  +0.0  h+G  +0.3  h+F  +0.2  | 
+(64,48,K=16) across.95 rate=0.062 n=200 | MG -12.6* MF  -0.9  PG   -   PF   -   h+G   -   h+F   -   | (polar refused: Stein)
+(64,48,K=16) signals.95 rate=0.062 n=200 | MG  +1.6  MF  +0.9  PG  +0.4  PF  +0.0  h+G  +0.3  h+F  +0.2  | 
+(64,48,K=16) all.99 rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0798 of E ||G||_F^2 lies above the normal
+(64,48,K=16) all.9 rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  0.0692 of E ||G||_F^2 lies above the normal
+(16,128,K=128) rho.95 rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+(16,128,K=128) across.95 rate=0.062 n=200 | MG -16.6* MF  -1.2  PG   -   PF   -   h+G   -   h+F   -   | (polar refused: Stein)
+(16,128,K=128) signals.95 rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+(16,128,K=128) all.99 rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+(16,128,K=128) all.9 rate=0.062 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+(8,64,K=32) rho.95 rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+(8,64,K=32) across.95 rate=0.125 n=200 | MG -15.7* MF  -2.5  PG   -   PF   -   h+G   -   h+F   -   | (polar refused: Stein)
+(8,64,K=32) signals.95 rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+(8,64,K=32) all.99 rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+(8,64,K=32) all.9 rate=0.125 n=200 | MG   -   MF   -   PG   -   PF   -   h+G   -   h+F   -   | REFUSED:  the fixed point left the Stieltjes branch (
+lookup m=24 cols=40 active=4 rate=0.250 n=200 | MG  +2.2  MF  +1.4  PG  +1.1  PF  +0.0  h+G  +1.2  h+F  +0.6  | 
+lookup m=24 cols=32 active=2 rate=0.500 n=200 | MG  +0.0  MF  -0.8  PG  +1.5  PF  -0.0  h+G  +1.9  h+F  +0.9  | 
+lookup m=24 cols=80 active=40 rate=0.042 n=200 | MG  +0.2  MF  +0.1  PG  +0.1  PF  +0.0  h+G  -0.1  h+F  +0.1  | 
+lookup m=24 cols=12 active=7 rate=0.143 n=200 | MG  -0.2  MF  -0.2  PG  +0.6  PF  -0.0  h+G  +0.4  h+F  +0.3  | 
+lookup m=64 cols=64 active=8 rate=0.125 n=200 | MG  +0.6  MF  +0.6  PG  +0.1  PF  -0.0  h+G  -0.0  h+F  +0.0  | 
+lookup m=8 cols=128 active=64 rate=0.125 n=200 | MG  +0.5  MF  +0.5  PG  -0.1  PF  -0.0  h+G  -0.3  h+F  -0.0  | 
+lookup m=128 cols=128 active=16 rate=0.062 n=200 | MG  -0.3  MF  -0.4  PG  +0.1  PF  +0.0  h+G  +0.1  h+F  +0.0  | 
+lookup m=16 cols=200 active=200 rate=0.062 n=200 | MG  -0.5  MF  -0.5  PG  -0.0  PF  -0.0  h+G  -0.1  h+F  -0.0  | 
+lookup m=32 cols=32 active=32 rate=0.031 n=200 | MG  +0.5  MF  +0.2  PG  +0.4  PF  -0.0  h+G  +0.3  h+F  +0.2  | 
+lookup m=4 cols=100 active=100 rate=0.250 n=200 | MG  +0.2  MF  +0.0  PG  +0.1  PF  +0.0  h+G  +0.1  h+F  +0.1  | 
+lookup m=100 cols=4 active=4 rate=0.250 n=200 | MG  +0.0  MF  -0.1  PG  +0.1  PF  +0.0  h+G  +0.1  h+F  +0.1  | 
+lookup m=48 cols=52 active=47 rate=0.021 n=200 | MG  -0.1  MF  -0.0  PG  +0.1  PF  -0.0  h+G  -0.0  h+F  +0.1  | 
+lookup m=48 cols=96 active=48 rate=0.021 n=200 | MG  +0.1  MF  +0.1  PG  +0.3  PF  -0.0  h+G  +0.2  h+F  +0.2  | 

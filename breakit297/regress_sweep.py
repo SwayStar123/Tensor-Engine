@@ -26,8 +26,11 @@ def optimizers():
         for k, v in vars(mod).items():
             if isinstance(v, (Chain, Assignment)) and k.isupper() and not k.startswith('_'):
                 out.setdefault(v.name, v)
+    keep = {"adam_factored", "adam_mini_rows", "adam_mini_columns", "balanced", "sign_muon_entry_moment_rms",
+            "muon_rows_moment_rms", "adam_factored_clipped", "mars_muon", "adam_trust", "adam_factored_clipped_relative"}
     for t in executed_transforms():
-        out.setdefault("exec:" + t.name + ":" + repr(t)[:60], Chain(t, "x_" + t.name))
+        if t.name in keep:
+            out.setdefault("exec:" + t.name, Chain(t, "x_" + t.name))
     for tau in (0.0, 0.9):
         for it in (1, 11):
             out[f"balanced_tau{tau}_it{it}"] = Chain(Balanced(tau=tau, iterations=it))
@@ -81,7 +84,7 @@ def run(mname, g, oname, o, bs, dname):
         d = derive_for(g, o, init_independent_of=("depth",))
         rules = parameterize(d, o)
         torch.manual_seed(0)
-        model = GraphModel(g, d, rules, Shape(base, _ratios_of({"width": 1.0}), {}))
+        model = GraphModel(g, d, rules, Shape(base, _ratios_of({"width": 1.0}), {"stream": 2}))
         data = data_laws(base.get("vocab", 8))[dname]
         r = step_constants(model, o, batch=bs[0], seq_len=bs[1], data=data, betas=DEFAULT_BETAS)
         params, stated = ser(r)
@@ -98,8 +101,8 @@ if __name__ == "__main__":
         if isinstance(g, Exception):
             res[f"{mname}|*"] = dict(ok=False, err="BUILD", msg=str(g)[:200]); continue
         for oname, o in O.items():
-            for bs in ((1, 1), (2, 4)):
-                for dname in ("uniform", "skewed"):
+            for bs, dname in (((1, 1), "uniform"), ((2, 4), "uniform"), ((2, 4), "skewed")):
+                if True:
                     key = f"{mname}|{oname}|b{bs[0]}s{bs[1]}|{dname}"
                     res[key] = run(mname, g, oname, o, bs, dname)
         print(mname, "done", file=sys.stderr, flush=True)

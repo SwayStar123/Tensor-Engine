@@ -8,6 +8,20 @@ from tensor_engine.calculus import Elementwise, Orthogonal
 from tensor_engine.update_norms import Balanced, PostSecondMoment
 from tensor_engine.errors import DerivationError
 
+import tests.test_equivalents as TE
+_orig_sample = TE._sample
+def _fast_sample(law, rng):
+    """Same draw as the test's `_sample`, skipping the K x K Cholesky/matmul when uses are independent."""
+    if law.x is None or law.coherence is not None:
+        return _orig_sample(law, rng)
+    m, n, k = law.rows, int(law.cols), int(law.uses)
+    rows = np.sqrt(TE._profile(law.delta, m))[:, None]
+    delta = rows * rng.standard_normal((m, k))
+    x = np.sqrt(TE._profile(law.x, n))[:, None] * rng.standard_normal((n, k))
+    scale = math.sqrt(TE._noise_f2(law) / (TE._profile(law.delta, m).sum() * TE._profile(law.x, n).sum() * k))
+    return scale * delta @ x.T, x
+TE._sample = _fast_sample
+
 def check(label, shape, struct, rate, rate_name, value, mean, se):
     err = (value - mean) / abs(mean) if mean else float("nan")
     ok = abs(value - mean) <= rate * abs(mean) + SDS * se
