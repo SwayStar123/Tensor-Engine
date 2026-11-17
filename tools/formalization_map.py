@@ -460,6 +460,7 @@ ASSUMPTION_DISPOSITIONS = {
                          "clamp is stated, small only for eps far below the input's scale"),
     "kernel first-order error": "limit-calculator approximation, not a derivation rule — `tp.kernel`'s error bound on its exact a and b: each integral's own bound is rigorous, its inputs' errors propagated to first order (Adam's two-Gaussian sign gain: an estimate)",
     "bp-like readout": "limit-calculator assumption, not a derivation rule — `tp.kernel`'s exact b is its Gauss–Newton part alone: the network-curvature part vanishes at r^0 for an untied, centred, sign-symmetric Gaussian readout never read forward (the structure checked, the vanishing stated; an O(1/n) error at finite width)",
+    "replica normal approximation": "limit-calculator assumption, not a derivation rule — `tp.kernel`'s sampled data expectation (a law too large to enumerate) read as normal, t se bounding its sampling error; absent where the law is enumerated",
     "tangent uniform integrability": "limit-calculator assumption, not a derivation rule — the held-out tangent and second jet uniformly integrable (L^(2+δ), L^(1+δ)), so E b_n tends to `tp.kernel`'s exact b; fixed-axis normalisers, where it fails, are refused",
     "sign anti-concentration": "limit-calculator assumption, not a derivation rule — a sign group's leading gradient anti-concentrated at 0 (no atom: refused), so its finite-width sign tends to the limit's",
     "exact b: derived under stated assumptions; no rate": "limit-calculator label, not a derivation rule — `tp.kernel`'s exact b carries no width rate; the one proved (P83, P114: SGD hidden matrices of a final-normed residual MLP / SwiGLU) is not used",
@@ -783,6 +784,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "clamped norm law", "normaliser input tail", "delta-rule output rows", "row-0 regular joint law",
     "kernel first-order error", "bp-like readout",
     "tangent uniform integrability", "sign anti-concentration", "exact b: derived under stated assumptions; no rate",
+    "replica normal approximation",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
