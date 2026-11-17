@@ -9,9 +9,12 @@ Refines 2026-11-16. `separated` read copies mean zero at the first per-copy sepa
 non-constant parameter), so a relu after an odd gate, a random bias, a pretrained weight and non-symmetric draws still
 read CLT (Adam init, width: expand → tanh gate → relu, W1 grad -1.5 vs exec -1.04; random bias -1.5 vs -1.04; linear
 prefix → relu -1.5 vs -1.16). Now a path is followed to the op summing the copies, and mean zero only where that term
-(its input times the op's own separators) is odd in a sign-symmetric non-pretrained weight drawn apart along them: the
-copy's gradient is the term's derivative, odd in the same draw. `shared_along` reads an even map of a sign-symmetric
-source read apart (relu of data, |W x|) as a shared part: Adam delta W 0 vs exec +0.48, now P_eff 1 and exec 0.00.
+(its input times the op's own separators) is odd in each copy's own draw of a sign-symmetric non-pretrained weight
+(no factor reading an entry of it at two copies: a shared odd factor S, as in copies_c gate_c^2 S, read -2 vs exec -1.72,
+now a bound): the copy's gradient is the term's derivative, odd in the same draw. `shared_along` reads an even map of a sign-symmetric
+source read apart (relu of data, |W x|, u_c^2) as a shared part where nothing separates the gradient along the prefix (a mean
+over it, then a shared readout): Adam delta W 0 vs exec +0.48, now P_eff 1 and exec 0.00; a per-position loss keeps
+the declared positions (`mlp_with_positions` unchanged).
 Still open (todo O1): grouped's broadcast backward after an even map (+0.46 SGD delta), a fixed-rank prefix as positions
 (+0.44 Adam delta), the fan-in cap refusing SGD / Muon. `tests/test_copy_sum.py`, `tests/test_conformance.py`.
 

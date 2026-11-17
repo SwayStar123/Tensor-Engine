@@ -146,16 +146,18 @@ def fan_dims(op) -> tuple[tuple, tuple]:
     return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
 
 
-def use_axes(op) -> tuple[list[int], list[int]]:
+def use_axes(op) -> tuple[dict[int, int], list[int]]:
     """The input axes of a matrix use (`Primitive.axis_links`) its output carries and no parameter axis indexes (its
-    prefix: positions of its weight gradient) and those a parameter axis indexes and the output does not (its fan-in)."""
+    prefix: positions of its weight gradient), each with its output axis, and those a parameter axis indexes and the
+    output does not (its fan-in)."""
     from . import of            # cycle: the registry imports this module
     linked = linked_slots(op, of(op).axis_links(op))
-    prefix, fan_in = [], []
+    prefix, fan_in = {}, []
     for j in range(len(op.inputs[0].dims)):
-        kinds = {slot[0] for slot in linked.get(("in", 0, j), ())}
+        slots = linked.get(("in", 0, j), ())
+        kinds = {slot[0] for slot in slots}
         if "out" in kinds and "param" not in kinds:
-            prefix.append(j)
+            prefix[j] = next(slot[1] for slot in slots if slot[0] == "out")
         elif "param" in kinds and "out" not in kinds:
             fan_in.append(j)
     return prefix, fan_in
@@ -175,8 +177,8 @@ def refresh_positions(graph: Graph) -> None:
         for key in op.attrs.pop("refreshed", ()):
             del op.attrs[key]
         x, (prefix, fan_in) = op.inputs[0], use_axes(op)
-        read = {j: provenance.shared_along(graph, x, j) for j in prefix + ([] if _selects(op) else fan_in)
-                if x.dims[j].size.powers}
+        read = {j: provenance.shared_along(graph, x, j, (op.output, prefix[j]) if j in prefix else None)
+                for j in [*prefix, *([] if _selects(op) else fan_in)] if x.dims[j].size.powers}
         shared = {j for j, how in read.items() if how is not None}
         positions = op.attrs["declared_positions"] + total_size(tuple(x.dims[j] for j in prefix if j not in shared))
         distinct = total_size(summed_side(op)) - total_size(tuple(x.dims[j] for j in fan_in if j in shared))

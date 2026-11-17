@@ -378,13 +378,14 @@ def test_a_grouped_adam_step_caps_its_p_eff_at_a_copied_fan_in(copies):
 def _shared_prefix(op: str, copies: bool) -> Graph:
     """x(in) repeated (an extent-1 axis expanded) or copied along c, or data per copy (``copies`` False), through ``op``
     (none; a per-copy gain or bias, zero-init or drawn; an rms norm with gain; x plus a stopped product with per-copy
-    data), or an even map of per-copy data ("relu") or of a per-copy weight ("abs"), then W over in and a mean over c."""
+    data), or an even map of per-copy data ("relu", "square") or of a per-copy weight ("abs"), then W over in and a mean
+    over c."""
     g = Graph()
     inner, c, d = g.dim("in", width=1), g.dim("c", width=1), g.dim("d", width=1)
     one, classes = g.dim("one", base_size=1), g.dim("classes", base_size=8)
     if op == "abs":
         x = g.act(g.linear(g.input("tok", (g.dim("vocab", base_size=16),), "one_hot"), (c, inner), "Wp"), "abs", "x")
-    elif not copies or op == "relu":
+    elif not copies or op in ("relu", "square"):
         x = g.input("x", (c, inner), encoding="dense")
     elif op == "repeat":
         x = g.expand(g.input("x", (one, inner), encoding="dense"), (c, inner), "x_copies", new=())
@@ -403,6 +404,8 @@ def _shared_prefix(op: str, copies: bool) -> Graph:
         x = g.mul(x, g.input("u", (c, inner), encoding="dense"), "m")
     elif op == "relu":
         x = g.act(x, "relu", "r")
+    elif op == "square":
+        x = g.mul(x, x, "sq")
     x.layout = ("batch", ONE, c, inner)
     y = g.linear(x, (d,), "W", over=(inner,))
     y.layout = ("batch", ONE, c, d)
@@ -412,14 +415,13 @@ def _shared_prefix(op: str, copies: bool) -> Graph:
 
 @pytest.mark.parametrize("op, copies", [*((op, copies) for op in ("repeat", "gain", "zero_bias", "bias", "norm",
                                                                    "stopped", "product") for copies in (True, False)),
-                                        ("relu", False), ("abs", False)])
+                                        ("relu", False), ("square", False), ("abs", False)])
 def test_an_adam_step_reads_a_part_its_input_shares_along_the_prefix_as_one_position(op, copies):
     """W's input shares a part along c (`provenance.shared_along`: a repeat, copies through a per-copy gain or zero
     bias, copies plus a drawn per-copy bias or a stopped per-copy product, an even map of per-copy data or of a
     per-copy weight, which leave a common part): one position of W's gradient, so the Adam step changes W's output as
-    derived. Negative controls, c positions: per-copy data
-    (``copies`` False), and copies times per-copy data ("product": odd in a part read apart, no common part). A part
-    only common (`COMMON_PART_POSITIONS`, e.g. a zero-init per-copy bias on per-copy data, which training builds) is an
+    derived. Negative controls, c positions: per-copy data (``copies`` False), and copies times per-copy data
+    ("product": odd in a part read apart, no common part). A part only common (`COMMON_PART_POSITIONS`, e.g. a zero-init per-copy bias on per-copy data, which training builds) is an
     upper bound: one-sided there."""
     from tensor_engine.assumptions import COMMON_PART_POSITIONS
     graph = _shared_prefix(op, copies)
