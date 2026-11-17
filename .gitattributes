@@ -1,2 +1,4 @@
 *.sh text eol=lf
 *.sbatch text eol=lf
+docs/done.md merge=union
+docs/findings_log.md merge=union

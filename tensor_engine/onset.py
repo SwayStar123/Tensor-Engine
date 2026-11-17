@@ -32,7 +32,8 @@ from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_labe
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, FEATURES, KEYS, LOCAL, PARAM, gets_gradient, pairwise_contractions, passes
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, backward_cuts, gets_gradient, pairwise_contractions,
+                              passes)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
@@ -148,6 +149,17 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
             return flags
         previous = dict(flags)
     raise RuntimeError("onset: stream fixed point not reached")
+
+
+def gradient_tracked(graph: Graph) -> dict[str, bool]:
+    """Whether autograd forms each tensor's gradient: a trainable parameter reaches it along inputs its ops send a
+    gradient to (`Primitive.backward_zero`), so that parameter's gradient reads it."""
+    def tracked(op, flags):
+        cuts, param_zero = backward_cuts(op)
+        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
+                or (gets_gradient(op, param_zero) and op.param.trainable))
+    return forward_sweep(graph, tracked, lambda name: False,
+                         lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
 def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
@@ -826,6 +838,12 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
     out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares))
+    readings = [(derivation.assumptions, GradientScale.TRAINING), (read, GradientScale.INIT)]
+    if aligned:
+        readings.append((read, GradientScale.TRAINING))
+    for assumptions, scale in readings:
+        regimes = provenance.backward_regimes_at(graph, assumptions, scales, scale, trained)
+        out.stated = regimes.added_to(out.stated)
     last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
     fixed_start = max(1, last)
     round_limit = len(graph.tensors) + len(trained)

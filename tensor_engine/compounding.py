@@ -54,12 +54,15 @@ def freezes(decay, u: Fraction) -> bool:
     return 1 - Fraction(decay) <= u / 2
 
 
-def rise_band(decay, gain, u: Fraction, execution: Execution) -> tuple[Fraction, Fraction]:
+def rise_band(decay, gain, u: Fraction, execution: Execution) -> tuple[Fraction, Fraction] | tuple[float, float]:
     """(lo, hi]: a frozen normal state x rises iff y / x exceeds a threshold in (lo, hi] set by x's position in its
-    binade (hi at a power of two). Two-step: gain y > spacing(x) / 2; otherwise gain y - (1 - decay) x > it."""
+    binade (hi at a power of two). Two-step: gain y > spacing(x) / 2; otherwise gain y - (1 - decay) x > it. At gain 0
+    no input moves the state: (inf, inf]."""
     if not freezes(decay, u):
         raise DerivationError(f"1 - decay = {1 - Fraction(decay)} exceeds u/2 = {u / 2}: the state is not frozen")
     leak = 0 if Execution(execution) is Execution.TWO_STEP else 1 - Fraction(decay)
+    if gain == 0:
+        return math.inf, math.inf
     return (leak + u / 2) / Fraction(gain), (leak + u) / Fraction(gain)
 
 
@@ -138,7 +141,15 @@ def update_bias(step: float, weight_rms: float, grid: Format, sd: float = 0.0, s
     step of a structured walk). Structured (sd = 0), a binade's factor is round(r) / r for r = |step| / spacing: 0
     below r = 1/2 (the entry stalls), up to 2 below 1, within 1 +- 1 / (2r) beyond (ties: `rounded_mean`). Entries
     within |step| of a binade's foot (a fraction ~ 2ur of them) cross into the finer binade below; they are not
-    modelled."""
+    modelled. A zero step has no ratio (0 / 0): its limit is 0 where structured (every binade stalls below r = 1/2);
+    with sd > 0 it is the slope of `rounded_mean` at zero, not derived."""
+    if weight_rms == 0:
+        raise DerivationError("update_bias: zero weight RMS (zero init): no binade mixture to weight")
+    if step == 0:
+        if sd > 0:
+            raise DerivationError("update_bias: a zero stored step with noise has the undetermined ratio 0 / 0 (its "
+                                  "limit, the slope of the rounded mean at zero, is not derived)")
+        return 0.0
     top = math.ceil(math.log2(weight_rms)) + 7
     edges = 2.0 ** np.arange(top - 60, top + 1)
     mass = -np.diff(special.erfc(edges / (weight_rms * math.sqrt(2))))
@@ -170,7 +181,10 @@ def residual_deviation(margin: float) -> float:
 
 
 def flush_gradient(gain, tiny: Fraction) -> float:
-    """|g| at or below which a zero state stays zero: gain g^2 <= tiny / 2 rounds to zero (ties to even)."""
+    """|g| at or below which a zero state stays zero: gain g^2 <= tiny / 2 rounds to zero (ties to even); every g at
+    gain 0."""
+    if gain == 0:
+        return math.inf
     return math.sqrt(tiny / (2 * Fraction(gain)))
 
 
@@ -189,11 +203,14 @@ def _block(statistic: MomentStatistic | None) -> tuple[int, int]:
 
 def flushed_fraction(gradient_rms: float, gain, tiny: Fraction, statistic: MomentStatistic | None = None) -> float:
     """The fraction of entries whose first v stays zero (GAUSSIAN_GRADIENT_ENTRIES), for a fused one-square update.
-    Blocks and eps inside v are refused: the single-round undamped chi-square law does not model their execution."""
+    Blocks and eps inside v are refused: the single-round undamped chi-square law does not model their execution.
+    A zero gradient RMS (every entry zero) flushes all of them."""
     read, over = _block(statistic)
     if statistic is not None and statistic.damped:
         raise DerivationError("damped-statistic: eps inside v is a separately rounded term; its flush fraction is not "
                               "derived")
+    if gradient_rms == 0:
+        return 1.0
     return float(special.gammainc(read / 2, over * (flush_gradient(gain, tiny) / gradient_rms) ** 2 / 2))   # chi2 CDF
 
 
@@ -355,11 +372,16 @@ def onsets(e: GroupExponents, base: Base, sizes: Mapping[str, float], grid: Form
     executor adds it as its own rounded term). Every condition holds below its threshold; one of several (flush with
     eps inside v) holds where all do: from the most restrictive onset, or only between two sizes (undetermined: no one
     onset)."""
+    if base.micro_batches < 1:
+        raise DerivationError(f"onsets: {base.micro_batches} micro-batches: 1 / M has no value (at least one is read)")
     _, edge = rise_band(1, 1, grid.unit_roundoff, Execution.TWO_STEP)
     conditions = {"stall": ((e.update, base.update, float(edge)),),
                   "quantise": ((e.update, base.update, float(2 * edge)),),
                   "accumulate": ((e.accumulate, 1 / base.micro_batches, float(edge)),)}
     if e.freeze is not None:
+        if not 0 < level < 1:
+            raise DerivationError(f"onsets: flush level {level} outside (0, 1): a fraction 0 flushes only at "
+                                  "unbounded gradients, 1 only at zero gradient, so no gradient RMS sets it")
         if None in (base.one_minus_beta2, base.gradient_rms, base.eps):
             raise ValueError("a second-moment parameter needs base one_minus_beta2, gradient_rms and eps")
         flush = flush_gradient(base.one_minus_beta2, grid.min_subnormal)
@@ -392,6 +414,8 @@ def _onset(atoms, axis: str, size: float) -> float | Undetermined | None:
         if power == 0:
             if value > threshold:      # never holds along the axis
                 return None
+            continue
+        if value == 0:                 # zero at the base, so at every size
             continue
         (below if power > 0 else above).append(size * (threshold / value) ** (1 / float(power)))
     if above and below:

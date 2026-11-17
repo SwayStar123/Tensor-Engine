@@ -31,8 +31,8 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
-                   derived_factor, gradient_formed, passes, product_sum, rescaled)
+from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, attr_axes,
+                   backward_sum, derived_factor, gradient_formed, grown_attr_axes, passes, product_sum, rescaled)
 from ..errors import DerivationError
 
 ORTHOGONAL_TERMS = Stated(
@@ -253,7 +253,7 @@ class Mix(Primitive):
 
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value
-        return Dependence(((0, 1),), along=tuple((1, dim) for dim in op.attrs["over"]))
+        return Dependence(((0, 1),), along=tuple((1, axis) for axis in attr_axes(self, op, 1, "over")))
 
     def own_gains(self, op):
         # an own component present in every term (copies) adds coherently: the weights' sum times it
@@ -273,32 +273,36 @@ class Mix(Primitive):
     # ----- parities and coherence --------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
-        grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
-        if grown:
-            pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
-            # per dim, CLT where the product is odd under a source no two terms differing along it share
-            # (`provenance.product_coherence`), the sides laid out together as (*over, *targets, *rest)
+        axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
+        if axes[0]:
             w, v = op.inputs
+            grown = tuple(w.dims[k] for k in axes[0])
+            pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
+            # per axis, CLT where the product is odd under a source no two terms differing along it share
+            # (`provenance.product_coherence`), the sides laid out together as (*over, *targets, *rest)
             n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
             n_rest = len(v.dims) - n_over
             laid = [lineage.copied(sweep.out.lineage[w.name], (*range(n_over + n_targets), *(None,) * n_rest)),
                     lineage.copied(sweep.out.lineage[v.name],
                                    (*range(n_over), *(None,) * n_targets, *range(n_over, n_over + n_rest)))]
-            coherent, shared, _, diluted = provenance.product_coherence(op.inputs, laid, (pw, pv),
-                                                                        {d: w.dims.index(d) for d in grown}, sweep.out)
-            # sides sharing no source but through a norm are independent given it: terms differing along a dim have
+            along, shared, _, thin = provenance.product_coherence(op.inputs, laid, (pw, pv),
+                                                                  list(zip(grown, axes[0])), sweep.out)
+            # sides sharing no source but through a norm are independent given it: terms differing along an axis have
             # E[w_i w_j] E[x_i x_j], zero unless each side reads one entry at both or may have a mean
             reads = [lineage.unnormed(sweep.out.lineage[t.name]).keys() for t in op.inputs]
             if provenance.odd_product(pw, pv) and not reads[0] & reads[1]:
-                repeated = [provenance.repeated_dims(sweep.out.lineage[t.name], t, grown) for t in op.inputs]
+                repeated = [provenance.repeated_axes(sweep.out.lineage[t.name], t, ks)
+                            for t, ks in zip(op.inputs, axes)]
                 mean = [not provenance.zero_mean(t.name, sweep.out) for t in op.inputs]
-                coherent, diluted = (tuple(d for d in dims if all(r[d] or m for r, m in zip(repeated, mean)))
-                                     for dims in (coherent, diluted))
-                shared = {d: frozenset().union(*(r[d] for r in repeated)) for d in grown}
-            read = sorted(set().union(*(shared[d] for d in coherent)))
+                meets = [all(r[j] or m for r, m in zip(repeated, mean)) for j in range(len(grown))]
+                along, thin = (tuple(on and ok for on, ok in zip(flags, meets)) for flags in (along, thin))
+                shared = tuple(frozenset().union(*parts) for parts in zip(*repeated))
+            coherent, diluted = (tuple(d for d, on in zip(grown, flags) if on) for flags in (along, thin))
+            read = sorted(set().union(*(s for s, on in zip(shared, along) if on)))
             if read:
-                along = "" if coherent == grown else " along " + ", ".join(d.name for d in coherent)
-                reason = f"terms read {', '.join(read)} at several coordinates{along}"
+                names = ", ".join(dict.fromkeys(d.name for d in coherent))
+                reason = f"terms read {', '.join(read)} at several coordinates" + f" along {names}" * (
+                    coherent != grown)
             elif coherent:
                 reason = provenance.coherent_reason("weights and values", *xs, sweep.out.pretrained)
             else:
@@ -377,7 +381,8 @@ class Mix(Primitive):
         single = n == 1
         # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
         # dx_ir = s w_i g_r
-        return StepRule(lambda g: (scaled(product_stat(sc, g, x, rest), abs(s)), scaled(product_stat(sc, g, w), abs(s))),
+        return StepRule(lambda g: (scaled(product_stat(sc, op.inputs[0], g, x, rest), abs(s)),
+                                   scaled(product_stat(sc, op.inputs[1], g, w), abs(s))),
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                         uses=out)
 

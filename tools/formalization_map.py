@@ -400,7 +400,15 @@ ASSUMPTION_DISPOSITIONS = {
     "normalised manifold step not shown monotone": ("not an assumption: it records that no monotonicity is derived "
                                                     "for a normalised manifold step, so no monotone-map certificate "
                                                     "covers it"),
-    "feature-reduction trained-change coherence": "conditional modelling assumption, not proved: the update rule assumes trained changes add fully coherently (count); the init sum's coherence is derived (`primitives.feature_reduce.FeatureReduce.init_parity`); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
+    "feature-reduction trained-change coherence": (
+        "conditional modelling assumption, not proved: trained changes add fully coherently (count); "
+        "init coherence is not derived: a sum whose entries share a source or may share a mean reads coherent, "
+        "an upper bound stated as the feature-reduction init mean"),
+    "feature-reduction init mean": (
+        "conditional modelling assumption, not derived: the coherent init reading is a Cauchy-Schwarz upper bound; "
+        "attainment requires the coordinate mean's RMS comparable to an entry's RMS; neither a shared source nor "
+        "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
+        "covariance reading)"),
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
@@ -411,8 +419,26 @@ ASSUMPTION_DISPOSITIONS = {
         "expectation; for an unbounded (Gaussian) input entries straddle with positive probability at every N, so it "
         "fails for delta < 0, dropping a ~tau^2 p_X(20) E|d| floor"
     ),
-    "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term at init is layer_norm_backward_lower_init",
-    "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init",
+    "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation remains open (P0.10.1); the backward's centring term for an uncorrelated cotangent is layer_norm_backward_lower_init",
+    "random backward independence": ("conditional modelling assumption at init — the CLT size of W0^T g needs the "
+        "backward signal's dependence on W0 neither to cancel it nor to exceed it by more than a constant. Lean "
+        "bounds each vector of a program whose forward uses of W0 precede its transposed ones (never across steps, nor "
+        "with a tied embedding or checkpointing), with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / "
+        "eps^2 or more (P51 Theorem 1A), no realistic width, which does not discharge it"),
+    "summed backward noncancellation": ("conditional modelling assumption, not proved — the Z-dot parts of the W0^T g "
+        "vectors a stored gradient sums (batch, positions, shared and depth-tied uses) neither cancel the summed CLT "
+        "parts nor add coherently past a constant; stated with every random backward reading it sums (task 129's "
+        "sum lemma, P51 Theorem 1B)"),
+    "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
+    "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
+    "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
+                              "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
+                              "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
+                              "1 + rho (tests/test_backward_chronology.py)"),
+    "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
+                                    "uncorrelated copies; read where a random weight or data separates them and "
+                                    "a readout reads them (`provenance.copy_sums`); identical copies are derived "
+                                    "coherent"),
     "update-input alignment": ("conditional modelling assumption — the muP LLN reading (recipe step 3): an aligned "
                                "update acts on its tested input with gain fan_in; Lean proves the exact rank-one "
                                "action and, under a tight nonzero alignment law, the readout exponent 1/2"),
@@ -457,7 +483,7 @@ ASSUMPTION_DISPOSITIONS = {
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",
     "bounded radial share": "checked at init on the sampled statistics of the base build (`validate.bounded_radial_share`) — what follows a norm may read only its output's magnitude",
-    "bounded radial share beyond the sample": "conditional modelling assumption — the radial component depends on the current input and update, along the scaling axes and in training",
+    "bounded radial share beyond the sample": "conditional modelling assumption — the radial component depends on the current input and update, along the scaling axes and in training; at init, ordered consumers, P39 (unverified) bounds it in the width limit by 1 - prod_w (1 + rho_w)^-1, and it can be Theta(1) (measured); Lean has only the algebraic core",
     "bounded centred share": "conditional modelling assumption — a centred norm's backward annihilates the constant direction and shrinks the output's to its eps scale (layer_norm_backward); the cotangent's share there depends on the consumers and the current input, at init it is ~2/n for a pairwise uncorrelated cotangent (layer_norm_backward_lower_init)",
     "crossed-fan inits held": "decided, never stated (`Derivation.decided`) — bounded: a held crossed-fan init is an `assumptions.NotMaximal` below its joint stable bound (`solve._crossed_init_held`), failed where not below it",
     "grown update operator": "decided, never stated (`Derivation.decided`) — derived where a grown map's tested gain reaches the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) or its transform's history-wide operator bound is within it, failed where its gain is below the floor; otherwise stated per structure (the grown update operator: sign, independent, fractional coherence readings)",
@@ -469,7 +495,7 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed; held by `score_clip.ScoreClip.assumes`, reported with every graph using it",
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
-    "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities' and the route's score gradients, carried by the parameters upstream (`provenance.backward_regimes`)",
+    "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities', the route's score and a depth read's weight gradients, carried by the parameters upstream (`provenance.backward_regimes`)",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "coupled rules sampled": (
         "conditional modelling assumption — a coupled rule is read off sampled rays by finite differences where no "
@@ -766,6 +792,10 @@ ASSUMPTION_DISPOSITIONS = {
     "common part of copy sum at " + PREFIX_MARK: ("conditional modelling assumption — a structural, necessary but "
                                                   "not sufficient criterion (`provenance.copy_common`) reads a sum "
                                                   "over copies as coherent; the common part's size is not derived"),
+    "coherent copies at " + PREFIX_MARK: ("upper bound or user declaration — a sum over copies not derived identical "
+                                          "read coherent: where neither identical nor mean-zero copies are "
+                                          "derived, or given (`Assumptions.init_coherent`; "
+                                          "`provenance.coherent_copies_stated`)"),
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
@@ -903,7 +933,8 @@ RESEARCH_AREA_REASONS = {
     "ProgramsModes": "TP3's mean, conditional-mean and distributional modes of the NETSOR⊤ limit, not a shipped rule",
     "AdamNet": "Tensor Programs limits of Adam-trained networks (generic IR), not a shipped rule",
     "TransformerAdam": "the pre-norm transformer's limit and feature learning at the engine's exponents, not a shipped rule",
-    "Positivity": "nondegeneracy research, not an exponent computation",
+    "Positivity": ("nondegeneracy lower bounds cited by `positivity.ATTAINS` behind a \"lower\" status; the solver reads "
+                   "the status only (`claims.attainment.attained`), never the claim's constants: a table citation"),
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",
@@ -957,6 +988,12 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
+    "TransposeBounds": ("Hilbert-space cores of the P39 ordered transposed-use and radial-share bounds, the ordered "
+                        "sandwich for VardimReal's limit row map (which reaches no engine graph) and P51 Theorem 1A on "
+                        "GenX programs (per-vector bounds with probability >= 1 - delta at d_w >= 64 ln 9 (1 + rho) cap "
+                        "/ eps^2 or more, no realistic width; research toward task 129's sum lemma), behind the stated "
+                        "random backward independence and bounded radial share beyond the sample; the unordered bounds "
+                        "are the triangle inequality, evidence for neither; not a shipped rule"),
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),

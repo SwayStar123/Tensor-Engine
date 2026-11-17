@@ -49,7 +49,7 @@ from .init_law import InitLaw
 from .linear_filter import Filter
 from .linear_lag import SLOPE_TOLERANCE
 from .lipschitz import layout_of
-from .onset import forward_sweep, onset
+from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -57,7 +57,7 @@ from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
-from .provenance import scoped, zero_set
+from .provenance import backward_regimes_at, scoped, zero_set
 from .response_correction import response_conditions
 from .sde import TrainingScale, parameter_schedules
 from .solve import Derivation, derive_for, evaluate_resolved
@@ -412,6 +412,13 @@ DEFAULT_RATIOS = (1, 2, 4)
 STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 blocks (`module_conformance`)
 # a measurement's sequences per step and positions per sequence at the base, unless given
 BATCH, SEQ = 4, 16
+
+
+def _finite_reading(value: float, quantity: str) -> float:
+    """``value``, or a refusal naming ``quantity``: a measurement never returns NaN or infinity."""
+    if not math.isfinite(value):
+        raise UnsupportedMeasurementError(f"{quantity} measured {value}")
+    return value
 
 
 def _rms(xs, likes=None) -> float:
@@ -927,11 +934,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
+    gradient_regimes = ()
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
+            gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -947,7 +956,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if len({len(v) for v in seeds}) != 1:
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
-            raise ValueError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
+            raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
         ys = [float(np.mean(v)) for v in seeds]
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
@@ -959,8 +968,6 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
                                               f"{seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1))
-        if not math.isfinite(f.slope):
-            raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
@@ -991,7 +998,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated))
+        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
+                            stated=tuple(dict.fromkeys(stated))))
     return checks
 
 
@@ -1427,14 +1436,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
     Stream starts stand for a typical layer in onset, but are recorded literally: a frozen stream input
     can therefore be expected to change yet have zero measured delta, making conformance fail loudly.
     """
-    def tracked(op, flags):
-        cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
-        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
-                or (op.param is not None and op.param.trainable and param_zero is False))
-
-    tracks = forward_sweep(
-        graph, tracked, lambda name: False,
-        lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
+    tracks = gradient_tracked(graph)
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}
@@ -1489,7 +1491,7 @@ def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
             model.eval()
             _, rec = model(None, record=True, inputs=inputs)
             names = list(rec) if names is None else list(names)
-            signal = {n: [x.double().pow(2).mean().item() for x in rec[n]] for n in names}
+            signal = {n: [_rms([x]) ** 2 for x in rec[n]] for n in names}
             model.train()
             noise = {n: [0.0] * len(rec[n]) for n in names}
             for _ in range(pairs):
@@ -1497,10 +1499,12 @@ def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
                 _, b = model(None, record=True, inputs=inputs)
                 for n in names:
                     for layer, (x, y) in enumerate(zip(a[n], b[n])):
-                        noise[n][layer] += (x - y).double().pow(2).mean().item() / 2 / pairs
+                        noise[n][layer] += _rms([x - y], [x]) ** 2 / 2 / pairs
     finally:
         model.train(was_training)
-    return {n: [(math.sqrt(v), math.sqrt(s)) for v, s in zip(noise[n], signal[n])] for n in names}
+    return {n: [(math.sqrt(_finite_reading(v, f"{n}'s noise mean square")),
+                 math.sqrt(_finite_reading(s, f"{n}'s signal mean square"))) for v, s in zip(noise[n], signal[n])]
+            for n in names}
 
 
 def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
@@ -3767,6 +3771,8 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
         flat = x.detach().reshape(batch * seq, -1)
         if flat.shape[0] < flat.shape[1]:
             return None
+        if not bool(torch.isfinite(flat).all()):
+            raise UnsupportedMeasurementError("the spectral probe's features are non-finite")
         return (torch.linalg.svdvals(flat) ** 2 / flat.shape[0]).numpy()
     forward, backward = {}, {}
     for name, values in rec.items():
@@ -3826,13 +3832,20 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     aligned, rms = {}, {}
     before = logits.detach()
     dl_norm = float(dl.norm())
+    _finite_reading(dl_norm, "the loss gradient's norm")
+    if groups and dl_norm == 0:
+        raise UnsupportedMeasurementError("the first step's aligned change is undefined at a zero loss gradient")
     for name, params in (groups or {}).items():
         active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
         _, after = step(active)
         df = (after - before) / eta
         aligned[name] = float(-(df * dl).sum()) / dl_norm
         rms[name] = float(df.pow(2).mean().sqrt())
-    return StepMeasure(gain, l1, f2, fro, aligned, rms, float(dl.pow(2).mean()))
+    for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
+                            (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
+        for key, value in table.items():
+            _finite_reading(value, f"the first step's {quantity} of {key}")
+    return StepMeasure(gain, l1, f2, fro, aligned, rms, _finite_reading(float(dl.pow(2).mean()), "the loss gradient"))
 
 
 def _ratios_of(ratios: Mapping) -> dict:

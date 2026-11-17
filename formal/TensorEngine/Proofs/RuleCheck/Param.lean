@@ -121,18 +121,33 @@ theorem upper_pick (hr : ∀ a, 0 ≤ r a) {u0 u1 qm : ℝ → ℝ} {t0 t1 : Exp
   | none => exact upper_of_single h1 1 (fun N hN => by simp [(hm : ∀ N : ℝ, 1 ≤ N → qm N = 0) N hN]) n1
   | some mm => exact upper_max2 hr (upper_mul h0 hm n0 nm) h1 (fun N _ => le_refl _)
 
-/-- A bias broadcast over n = N^copies copies: its gradient sums the copies (claims.BROADCAST_BACKWARD_SUM), with the
-    coherent term carrying the use's mean (`broadcastMeanOf`). -/
+/-- A broadcast parameter's gradient where its copies are identical (`initCoherent`): the output gradient times the
+    copies' coherent term, the n² branch shared by the bias, gain, norm and lerp rules. -/
+theorem upper_identical_copies {q qg qc : ℝ → ℝ} {g c : Exp} (hg : Upper A r qg g) (hc : Upper A r qc c)
+    (h0 : Nonneg qg) (nc : Nonneg qc) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qc N)) :
+    Upper A r q (g.add c) :=
+  upper_of_single (upper_mul hg hc h0 nc) K hid (nonneg_mul h0 nc)
+
+/-- A bias broadcast over n = N^copies copies: its gradient sums the copies (claims.BROADCAST_BACKWARD_SUM): n² qg where
+    they are identical (`initCoherent`), else with the coherent term carrying the use's mean (`broadcastMeanOf`). -/
 theorem param_activation_bias_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "bias") (a : Assumptions) (xs : List Exp) (g f : Exp) (s : Effects) (m : Exp)
     (s' : Effects) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
     (h : (paramActivation op xs a f).run s = .ok (m, s')) (q qg n qm : ℝ → ℝ) (hg : Upper A r qg g)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub op.paramFanOut)) (hqm : OptScale A r qm mean)
-    (h0 : Nonneg qg ∧ Nonneg qm) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * (n N ^ 2 * qm N + n N))) :
+    (h0 : Nonneg qg ∧ Nonneg qm) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * if initCoherent op a = true then n N ^ 2 else n N ^ 2 * qm N + n N)) :
     Upper A r q (g.add m) := by
   have nn : Nonneg n := count_nonneg hn
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
   have nb : Nonneg (fun N => n N ^ 2 * qm N + n N) := fun N hN => add_nonneg (mul_nonneg (nn2 N hN) (h0.2 N hN)) (nn N hN)
-  simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM,
+  by_cases hi : initCoherent op a = true
+  · simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM,
+      Gen.paramActivationRules, maxList] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    exact upper_identical_copies hg (upper_of_val_eq (upper_count hn) (by simp)) h0.1 nn2 K
+      (fun N hN => by simpa [hi] using hid N hN)
+  replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * (n N ^ 2 * qm N + n N)) := fun N hN => by simpa [hi] using hid N hN
+  simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM,
     Gen.paramActivationRules, maxList] at h
   cases mean with
   | none =>
@@ -146,21 +161,31 @@ theorem param_activation_bias_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     exact upper_of_single (upper_mul hg (upper_pick hr (upper_of_val_eq (upper_count hn) (by simp))
       (upper_of_val_eq (upper_count_half hn) (by simp)) hqm nn2 h0.2 nn) h0.1 nb) K hid (nonneg_mul h0.1 nb)
 
-/-- A gain broadcast over n copies: its gradient Σ_c dy_c x_c (claims.GAIN_PARAM_GRADIENT), x the gain's input. -/
+/-- A gain broadcast over n copies: its gradient Σ_c dy_c x_c (claims.GAIN_PARAM_GRADIENT), x the gain's input; n² of
+    one copy's where the copies are identical (`initCoherent`). -/
 theorem param_activation_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "gain") (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)
     (s' : Effects) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
     (h : (paramActivation op (x :: xr) a f).run s = .ok (m, s'))
     (q qg qx n qm : ℝ → ℝ) (hg : Upper A r qg g) (hqx : Upper A r qx x)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub op.paramFanOut)) (hqm : OptScale A r qm mean)
     (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg qm) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N))) : Upper A r q (g.add m) := by
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((if initCoherent op a = true then n N ^ 2 else n N ^ 2 * qm N + n N) *
+      qx N))) : Upper A r q (g.add m) := by
   have nn : Nonneg n := count_nonneg hn
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
   have nu0 : Nonneg (fun N => n N ^ 2 * qx N) := nonneg_mul nn2 h0.2.1
   have nu1 : Nonneg (fun N => n N * qx N) := nonneg_mul nn h0.2.1
   have nb : Nonneg (fun N => n N ^ 2 * qx N * qm N + n N * qx N) :=
     fun N hN => add_nonneg (mul_nonneg (nu0 N hN) (h0.2.2 N hN)) (nu1 N hN)
-  simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+  by_cases hi : initCoherent op a = true
+  · simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+      Gen.paramActivationRules, maxList] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    exact upper_identical_copies hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0
+      K (fun N hN => by simpa [hi] using hid N hN)
+  replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N)) := fun N hN => by
+    simpa [hi] using hid N hN
+  simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
     Gen.paramActivationRules, maxList] at h
   cases mean with
   | none =>
@@ -177,21 +202,31 @@ theorem param_activation_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
       (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
 
 /-- A norm's gain broadcast over n copies: its gradient Σ_c dy_c x̂_c (claims.GAIN_PARAM_GRADIENT), x̂ the normalised
-    input (the model's l2 shift: unit for RMS, D^-1/2 for unit-L2; `hl2`). -/
+    input (the model's l2 shift: unit for RMS, D^-1/2 for unit-L2; `hl2`); n² of one copy's where the copies are
+    identical (`initCoherent`). -/
 theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (a : Assumptions) (xact : Exp) (hl2 : l2Shift op = pure xact) (xs : List Exp)
     (g f : Exp) (s : Effects) (m : Exp) (s' : Effects) (mean : Option Exp) (hm : broadcastMeanOf op a = pure mean)
     (h : (paramActivation op xs a f).run s = .ok (m, s'))
     (q qg qx n qm : ℝ → ℝ) (hg : Upper A r qg g) (hqx : Upper A r qx xact)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub op.paramFanOut)) (hqm : OptScale A r qm mean)
     (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg qm) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N))) : Upper A r q (g.add m) := by
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((if initCoherent op a = true then n N ^ 2 else n N ^ 2 * qm N + n N) *
+      qx N))) : Upper A r q (g.add m) := by
   have nn : Nonneg n := count_nonneg hn
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
   have nu0 : Nonneg (fun N => n N ^ 2 * qx N) := nonneg_mul nn2 h0.2.1
   have nu1 : Nonneg (fun N => n N * qx N) := nonneg_mul nn h0.2.1
   have nb : Nonneg (fun N => n N ^ 2 * qx N * qm N + n N * qx N) :=
     fun N hN => add_nonneg (mul_nonneg (nu0 N hN) (h0.2.2 N hN)) (nu1 N hN)
-  simp [paramActivation, hk, hm, hl2, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+  by_cases hi : initCoherent op a = true
+  · simp [paramActivation, hk, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+      Gen.paramActivationRules, maxList] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    exact upper_identical_copies hg (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp)) h0.1 nu0
+      K (fun N hN => by simpa [hi] using hid N hN)
+  replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * qx N)) := fun N hN => by
+    simpa [hi] using hid N hN
+  simp [paramActivation, hk, hm, hl2, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
     Gen.paramActivationRules, maxList] at h
   cases mean with
   | none =>
@@ -217,8 +252,8 @@ theorem param_activation_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     (q qg qa qb qf n qm : ℝ → ℝ) (hg : Upper A r qg g) (ha : Upper A r qa x) (hb : Upper A r qb y)
     (hf : Upper A r qf f) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub op.paramFanOut))
     (hqm : OptScale A r qm mean) (h0 : Nonneg qg ∧ Nonneg qa ∧ Nonneg qb ∧ Nonneg qf ∧ Nonneg qm) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * (qa N + qb N)) *
-      if op.kind = "residual" then qf N else 1)) : Upper A r q (g.add m) := by
+    (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((if initCoherent op a = true then n N ^ 2 else n N ^ 2 * qm N + n N) *
+      (qa N + qb N)) * if op.kind = "residual" then qf N else 1)) : Upper A r q (g.add m) := by
   have nn : Nonneg n := count_nonneg hn
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
   have hab : Upper A r (fun N => qa N + qb N) (x.max y) := upper_max2 hr ha hb (fun N _ => le_refl _)
@@ -228,12 +263,25 @@ theorem param_activation_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
   have nb : Nonneg (fun N => n N ^ 2 * (qa N + qb N) * qm N + n N * (qa N + qb N)) :=
     fun N hN => add_nonneg (mul_nonneg (nu0 N hN) (h0.2.2.2.2 N hN)) (nu1 N hN)
   have nL : Nonneg (fun N => qg N * (n N ^ 2 * (qa N + qb N) * qm N + n N * (qa N + qb N))) := nonneg_mul h0.1 nb
-  have hid' : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * (n N ^ 2 * (qa N + qb N) * qm N + n N * (qa N + qb N)) *
-      if op.kind = "residual" then qf N else 1) := fun N hN => (hid N hN).trans_eq (by ring_nf)
   have hpn := upper_mul (upper_count_half hn) hab nn nab
   have hpc := upper_mul (upper_count hn) hab nn2 nab
+  by_cases hi : initCoherent op a = true
+  · rcases hk with hk | hk <;>
+    simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+      Gen.paramActivationRules, maxList] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    · exact upper_identical_copies hg (upper_of_val_eq hpc (by simp)) h0.1 nu0 K
+        (fun N hN => by simpa [hi, hk] using hid N hN)
+    · exact upper_of_single (upper_of_val_eq (upper_mul (upper_mul hg (upper_of_val_eq
+        (f := ((one.add (op.outputSize.sub op.paramFanOut)).add (x.max y)).add one) hpc (by simp)) h0.1 nu0) hf
+        (nonneg_mul h0.1 nu0) h0.2.2.2.1) (by simp; ring)) K (fun N hN => by simpa [hi, hk] using hid N hN)
+        (nonneg_mul (nonneg_mul h0.1 nu0) h0.2.2.2.1)
+  replace hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * ((n N ^ 2 * qm N + n N) * (qa N + qb N)) *
+      if op.kind = "residual" then qf N else 1) := fun N hN => by simpa [hi] using hid N hN
+  have hid' : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * (n N ^ 2 * (qa N + qb N) * qm N + n N * (qa N + qb N)) *
+      if op.kind = "residual" then qf N else 1) := fun N hN => (hid N hN).trans_eq (by ring_nf)
   rcases hk with hk | hk <;>
-  simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
+  simp [paramActivation, hk, hm, hi, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
     Gen.paramActivationRules, maxList] at h
   · cases mean with
     | none =>

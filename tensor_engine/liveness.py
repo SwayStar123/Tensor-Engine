@@ -286,16 +286,31 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
              seq: int | None = None):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every
-    input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim ``size``
+    input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim its exact
+    extent, else what its op's contract fixes (a concatenation's sum, `Primitive.derived_extents`), else ``size``
     (``sizes``: per-dim overrides, e.g. a trace's `Traced.base_sizes`), each stream ``depth`` blocks, ``seq`` positions
     where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
     fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
                         role=None, plain_step=True, status=Status.STEPPED if p.trainable else Status.FROZEN)
              for name, p in graph.params.items()}
-    sizes = dict(sizes or {})
-    shape = Shape({d: sizes.get(d, size) for d in graph.dims}, dict.fromkeys(graph.scaling_axes, 1.0),
-                  {s: depth for s in roles.blocks(graph)})
+    given = dict(sizes or {})
+    derived: dict[str, int] = {}
+    known = lambda dim: given.get(dim.name, dim.extent or derived.get(dim.name, size))     # noqa: E731
+    for _ in range(len(graph.ops) + 1):     # to a fixpoint: a concatenation may read a dim a later one fixes
+        pairs = [(name, extent) for op in graph.ops for name, extent in of(op).derived_extents(op, known).items()
+                 if name not in given]
+        found = dict(pairs)
+        if found == derived:
+            conflicts = sorted({name for name, extent in pairs if found[name] != extent})
+            if conflicts:
+                raise Unexecuted(f"the dims {conflicts} are fixed to different extents by different ops")
+            break
+        derived = found
+    else:
+        raise Unexecuted(f"the dims {sorted(derived)} fix each other's extents without end")
+    sizes = {d.name: known(d) for d in graph.dims.values()} | given
+    shape = Shape(sizes, dict.fromkeys(graph.scaling_axes, 1.0), {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
     seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1

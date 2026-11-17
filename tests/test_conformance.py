@@ -35,7 +35,7 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
@@ -1203,6 +1203,9 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
                          batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
+    assert RANDOM_BACKWARD_INDEPENDENCE not in shipped.stated
+    assert all(RANDOM_BACKWARD_INDEPENDENCE in c.stated for c in checks if c.quantity in ("grad", "param"))
 
     def slope(m):
         return float(np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0])
@@ -1229,12 +1232,14 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     monkeypatch.setattr(validate, "measure", measure)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, 0.0])
-def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
-    """A NaN, infinite, negative or (unpredicted) zero RMS used to drop its check silently, and the tests'
-    ``>= 25`` count let it pass."""
+@pytest.mark.parametrize("value, error", [(float("nan"), UnsupportedMeasurementError),
+                                          (float("inf"), UnsupportedMeasurementError),
+                                          (-1.0, UnsupportedMeasurementError), (0.0, ValueError)])
+def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value, error):
+    """A NaN, infinite, negative (a typed refusal) or (unpredicted) zero RMS used to drop its check silently, and the
+    tests' ``>= 25`` count let it pass."""
     poisoned(monkeypatch, value)
-    with pytest.raises(ValueError, match="forward h0"):
+    with pytest.raises(error, match="forward h0"):
         conformance(mlp(), ADAM, "width", **MLP)
 
 

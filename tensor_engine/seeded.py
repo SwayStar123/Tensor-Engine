@@ -8,7 +8,7 @@ pair's structure and gives the exponents of its blocks, of lambda and of the see
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import math
 from typing import Mapping
 
@@ -19,6 +19,8 @@ from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
 from .primitives import of
+from .primitives.base import backward_cuts
+from .provenance import backward_regimes_at
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
 from .tp.spaces import index_spaces, param_spaces
@@ -90,7 +92,7 @@ def _use(graph: Graph, name: str) -> Op:
 
 def _between(op: Op, i: int) -> str | None:
     """Why ``op`` cannot sit between a pair's factors on its input ``i`` (None: it can)."""
-    if of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0][i]:
+    if backward_cuts(op)[0][i]:
         return "stops the gradient"
     if of(op).stream_role is not None:
         return "enters the depth-repeated stream, whose other blocks feed back into the mode"
@@ -335,6 +337,7 @@ class EscapeScaling:
     momentum: Mono = ONE
     decay: Mono | None = None
     curvature: Mono | None = None
+    gradient_regimes: tuple[Stated, ...] = field(kw_only=True)
 
     def __post_init__(self):
         _dominated(self.coupling, self.curvature)
@@ -350,7 +353,8 @@ class EscapeScaling:
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        return (PAIR_SADDLE, ROUNDING_POSITION) + ((PATH_CURVATURE,) if self.curvature is not None else ())
+        return tuple(dict.fromkeys((PAIR_SADDLE, ROUNDING_POSITION)
+                                   + ((PATH_CURVATURE,) if self.curvature is not None else ()) + self.gradient_regimes))
 
     @property
     def growth(self) -> Scale:
@@ -394,4 +398,6 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
     if len(momentum) > 1 or len(decay) > 1:
         raise DerivationError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
     cross, curvature = blocks(d, optimizer, left, right, rules)
-    return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature)
+    regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
+    return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
+                         gradient_regimes=regimes.flat)

@@ -6,7 +6,8 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, measurable, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, RANDOM_FORWARD_INDEPENDENCE,
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
+                           RANDOM_FORWARD_INDEPENDENCE,
                            TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -21,8 +22,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap,
-                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along,
-                   passes, per_entry_support, rescaled, stored_std, weight_gradient, weight_std)
+                   Primitive, Sums, Tail, bounded, derived_factor, gradient_formed, param_along, passes,
+                   per_entry_support, rescaled, sign_symmetric_draw, stored_std, weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, UnsupportedMeasurementError
 
@@ -306,8 +307,7 @@ class Linear(Primitive):
         # at every size for a product of three or more Gaussians (W3 W2 W1 x). Bounded
         # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
         # is read Gaussian. A pretrained, constant or kept W is not that law
-        if (op.param.pretrained is not None or op.param.tied
-                or op.param.init_law not in (None, "normal") and not op.param.zero_init):
+        if op.param.pretrained is not None or op.param.tied or not (op.param.zero_init or sign_symmetric_draw(op)):
             return None
         p = op.param          # untied, so used as declared: a transposed use is a shared one
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if bounded(tails[0]) else None
@@ -358,13 +358,17 @@ class Linear(Primitive):
         # Z-dot term of a matrix whose sides grow, an O(fixed side / n)^1/2 correlation at a fixed side). An output
         # axis that is its input's and not the weight's (`axis_links`) reads the same weight entries at every index:
         # sum_h W x_h = W sum_h x_h, so they are copies along it where the input's entries along it correlate
-        # (`provenance.correlated_along`) and read as distinct ones (uncorrelated, though dependent) where they do not
-        p, other = op.param, (op.param.name, not op.attrs.get("transpose"))
+        # (`provenance.correlated`) and read as distinct ones (uncorrelated, though dependent) where they do not
+        p, other, t = op.param, (op.param.name, not op.attrs.get("transpose")), op.inputs[0]
         links = [{end[0]: end[-1] for end in link} for link in self.axis_links(op)]
         carried = {link["out"]: link["in"] for link in links if "out" in link and "param" not in link}
-        along = tuple(k for k in range(len(op.output.dims)) if k not in carried
-                      or not provenance.correlated_along(op.inputs[0], carried[k], sweep.out))
-        x = provenance.without_sources(sweep.out.parity[op.inputs[0].name], sweep.out.pretrained)
+        x = provenance.without_sources(sweep.out.parity[t.name], sweep.out.pretrained)
+        summed = provenance.summed_parity(x, sweep.out)
+
+        def correlated(axis):
+            (shared,) = provenance.repeated_axes(sweep.out.lineage[t.name], t, (axis,))
+            return provenance.correlated(t, summed, shared, sweep.out)
+        along = tuple(k for k in range(len(op.output.dims)) if k not in carried or not correlated(carried[k]))
         grows = provenance.grows(summed_side(op))
         via = frozenset(x.items()) if grows and p.name not in sweep.out.pretrained else None
         read = [lineage.source(p.name, op.output.dims, via, along)]
@@ -615,9 +619,14 @@ class Linear(Primitive):
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
+            if selects:
+                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),)
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0) if selects else
-                    mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in, orthogonal_rows),)
+            formed = mixed_gaussian(sc, op.inputs[0], g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
+                                    orthogonal_rows)
+            if sc.reads(op.inputs[0], formed):
+                sc.state(BACKWARD_CLT_CONSTANT)
+            return (formed,)
 
         def gradient(g):
             uses = sc.uses(op, x)

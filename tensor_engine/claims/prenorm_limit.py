@@ -240,7 +240,7 @@ PRENORM_T_STEPS_LIMIT = Claim(
         "any pivot / rank / nondegeneracy condition, any relation between the η's, any value of c, γ, L, T, s0, σv, ε. "
         "Then (1) every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) of the G-vars, K = `tK L T`, converges in "
         "probability to its Gaussian expectation under the limit row map `Programs.GenX.zG` (a pseudo-Lipschitz map of a standard "
-        "Gaussian with the Ż coefficients; not jointly Gaussian), (2) every moment m_b (the norm moments M(l,t), the Gram moments, "
+        "Gaussian with the Ż coefficients; in general not jointly Gaussian), (2) every moment m_b (the norm moments M(l,t), the Gram moments, "
         "the outputs f_t, the radial moments τ(l,t)) converges in probability to `momStar`, (3) for every t ≤ T the executed output after "
         "t SGD steps converges in probability to the limit moment `momStar … (iO t)`, (4) for every t ≤ T and l < L the mean square of "
         "the executed stream x_l^t, the norm's input, converges to `momStar … (iM l t)` =: M*(l,t), and (5) the executed norm's output a_l^t has mean "

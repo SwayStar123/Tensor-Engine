@@ -214,6 +214,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tensor_engine.claims.coefficient_certificates --write`
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py derivation --update [--only SHARD ...]`, only when every diff line is explained.
+- **Setup.** Run `tools/bootstrap.sh` first (`--lean` for Lean); it ends with `BOOTSTRAP OK`.
 - **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
   build only through `python tools/lean_cache.py build [targets]` (Mathlib cache, the shared module cache on R2, `lake
   build`, upload; a fresh VM restores the full build in ~4 min). Then:

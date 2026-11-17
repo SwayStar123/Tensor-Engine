@@ -16,10 +16,11 @@ from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule
                                parameterize)
 from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, Exposure, ResponseStatus, TrainingScale, Undetermined
-from .errors import CertificateValidationError, DerivationError
-from .provenance import across_overlaps, averages, init_coherence, memoized
+from .errors import BoundedCopySum, CertificateValidationError, DerivationError
+from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
-from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, resolve_assumptions
+from .param_geometry import param_geometry
+from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 
 SCHEMA_VERSION = 21
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -207,7 +208,7 @@ def _ablations(derivation: Derivation):
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
     from .primitives import of
     structural_items = {
-        "init_coherent": tuple((graph.tensors[c.op], tuple(d.name for d in c.over)) for c in init_coherence(graph)),
+        "init_coherent": tuple((graph.tensors[name], dims) for name, dims in coherent_at_init(graph, every=True).items()),
         "coherent_averages": averages(graph),
         "across_overlaps": across_overlaps(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
@@ -352,6 +353,13 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
             ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
+        except BoundedCopySum as error:         # the bounded coherent reading the gradients rest on: a dependency
+            geometry = param_geometry(derivation.graph)
+            for name in error.params & rules.keys():
+                for coefficient in gradient_coefficients(derivation, optimizer, geometry, name):
+                    if (dependency := ":".join(label.split(":")[:2])) not in result[name][coefficient]:
+                        result[name][coefficient].append(dependency)
+            continue
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
             continue

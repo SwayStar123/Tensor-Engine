@@ -953,7 +953,7 @@ def test_completep_s_squared_relu_derives_exponents_and_reads_its_init_moment_as
     from tensor_engine.model_zoo.models import completep_transformer
     graph = completep_transformer()
     found, stated = correlated_operands(graph)
-    assert [str(c) for c in found] == [_correlated("act_squared", "mul", "act", "act", "W_up")]
+    assert [str(c) for c in found] == [_correlated("act_squared", "mul", "act", "act", "W_up", "b_up")]
     assert stated == (noncancelling(found), GAUSSIAN_SOURCE)
     derivation = derive_for(graph, ADAM)
     assert noncancelling(found) in derivation.stated
@@ -1613,6 +1613,14 @@ def _scaled_pair(g, x, c):
     return g.contract(g.mul(s, q, "sq"), g.mul(t, k, "tk"), over=(c,), name="summed"), q.name
 
 
+def _scaled_sum(g, x, c):
+    """S[a] = sum_c s[a] q[a, c] (s copied along c, q independent and centred): a CLT sum."""
+    a = g.dim("a", width=1)
+    s = g.expand(g.linear(x, a, "W_s"), (a, c), "s", new=(1,))
+    q = g.linear(x, (a, c), "W_q")
+    return g.feature_reduce(g.mul(s, q, "sq"), (c,), (a,), "summed", "sum", (3,), False), q.name
+
+
 def _repeated_self(g, x, c):
     """S[a] = sum_c s[a] k[a, c]^2 (s's size-1 axis repeated along c): odd in s alone, coherent."""
     a, one = g.dim("a", width=1), g.dim("one", base_size=1)
@@ -1632,7 +1640,7 @@ def _copied_and_repeated(g, x, c):
 @pytest.mark.parametrize("build, coherent", [
     (_contracted_copies, True), (_normed_copies, True), (_rotated_normed_copies, True),
     (_rotated_normed_heads, False), (_rotated_self, True), (_tied_scaled_heads, True), (_broadcast_bias, True),
-    (_scaled_self, True), (_scaled_pair, False), (_repeated_self, True),
+    (_scaled_self, True), (_scaled_pair, False), (_scaled_sum, False), (_repeated_self, True),
     (_copied_and_repeated, True)])
 def test_a_sum_over_a_copy_axis_is_read_at_its_executed_size(build, coherent):
     """A sum over an axis its terms repeat one source entry along (copies contracted, copies through a fixed-head norm,
@@ -1831,6 +1839,24 @@ def test_a_clt_verdict_resting_on_a_diluted_read_states_it():
     assert labels(graph, Assumptions(init_coherent=((graph.tensors["matmul_2"], (dim.name,)),))) == []
     plain = _attention_rereading_its_key(False).graph
     assert all(not r.diluted for r in provenance.init_coherence(plain)) and labels(plain) == []
+
+
+def test_a_supplied_reading_differs_from_a_diluted_verdict_by_how_often_it_names_a_repeated_dim(monkeypatch):
+    """A mix over (n, n) read coherent along one n axis and CLT (diluted) along the other: a supplied init_coherent
+    naming n twice is the user's reading (no `DILUTED_READS`), naming it once is the derived one (stated)."""
+    from tensor_engine import solve
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.graph import Graph
+
+    g = Graph()
+    one, n = g.dim("one", base_size=1), g.dim("n", width=1)
+    x = g.input("x", one, encoding="dense")
+    s = g.mix(*(g.linear(x, (n, n), w) for w in ("Wa", "Wb")), (n, n), "s")
+    g.loss(s)
+    verdict = provenance.Contraction("s", "mix", (n, n), (n,), (n,), "", diluted=(n,))
+    monkeypatch.setattr(solve, "init_coherence", lambda graph: [verdict])
+    assert solve._diluted_reads(g, Assumptions(init_coherent=((s, ("n", "n")),))) == ()
+    assert solve._diluted_reads(g, Assumptions(init_coherent=((s, ("n",)),)))
 
 
 def test_a_mix_read_clt_only_through_a_diluted_read_states_it():
@@ -2307,7 +2333,8 @@ def test_attention_with_a_zero_init_operand_meets_nothing_at_init(zero):
 
 def test_copies_along_a_fixed_contracted_dim_are_stated():
     """q, k copied twice along a fixed dim and contracted over it: the score's moment is 2x the CLT reading, which lineage
-    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, dims and sources."""
+    cannot tell from a rotation (RoPE's q, k read alike): stated, naming the operands, the copied dim (not half, whose
+    coordinates the copies keep) and sources."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, half, two = g.dim("vocab"), g.dim("d", width=1), g.dim("half"), g.dim("two")
@@ -2325,6 +2352,37 @@ def test_copies_along_a_fixed_contracted_dim_are_stated():
                        Shape({"vocab": 256, "d": 256, "half": 8, "two": 2}, {"width": 1.0}, {})).double()
     ratio = _measured_rms(model, batch=64)["scores"][0] / model.predicted_rms(8)["scores"][0]
     assert abs(ratio ** 2 / 2 - 1) < 0.15, ratio
+
+
+def test_copies_along_a_fixed_contracted_dim_held_free_too_are_stated():
+    """As above with the free axis holding the contracted dim too (q: (two, two), contracted over its second axis,
+    copied along it): the copies are read along the contracted axis, not the first one holding the dim."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, two = g.dim("vocab"), g.dim("d", width=1), g.dim("two")
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k = (g.expand(g.linear(x, two, f"W_{n}"), (two, two), n, new=(1,)) for n in "qk")
+    scores = g.contract(q, k, over=(two,), name="scores")
+    g.loss(g.linear(g.attend(g.softmax(scores, "probs"), g.linear(x, (two, d), "W_v"), "attn"), vocab, "head"))
+    found, stated = correlated_operands(g)
+    assert found == [] and [s.name for s in stated] == [UNCORRELATED_COORDINATES.name]
+    assert stated[0].statement.startswith("scores (q along two: 'W_q'), scores (k along two: 'W_k'): ")
+
+
+def test_a_fixed_reduction_over_a_repeated_axis_is_recorded_where_it_is_summed():
+    """h_ij = (W x)_i copied along j, summed over j (fixed, the free axis holding the same dim): its entries along the
+    summed axis read one W entry, recorded by `correlated_operands`' read of the reduction, not by its `init_parity`
+    (no growing sum)."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    one, two = g.dim("one", base_size=1), g.dim("two")
+    h = g.expand(g.linear(g.input("x", one, encoding="dense"), two, "W"), (two, two), "h", new=(1,))
+    g.loss(g.feature_reduce(h, (two,), (two,), "s", "sum", (3,), False))
+    assert not [c for c in provenance.init_provenance(g).contractions if c.op == "s"]
+    found, _ = correlated_operands(g)
+    assert [(c.op, c.reason, c.sources) for c in found] == [
+        ("s", "reads the entries of h along two as uncorrelated at init, but they read 'W' at more than one "
+              "coordinate along it", ("W",))]
 
 
 def _on_width_input(body):

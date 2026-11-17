@@ -4,8 +4,10 @@ import math
 import pytest
 
 from tensor_engine import Assumptions, Mono, activations, primitives
-from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION,
-                                       VANISHING_Z_DOT, declared_positions)
+from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN_COHERENCE,
+                                       SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
+                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, GradientScale,
+                                       declared_positions)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
@@ -255,7 +257,8 @@ def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
     assert all(RANDOM_FORWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero",
                                                                   "activation"))
     # each layer reads a graph input: no trained parameter's gradient passes through its backward
-    assert all(RANDOM_BACKWARD_INDEPENDENCE not in stated(kind) for kind in ("dense", "conv", "lookup", "zero"))
+    assert all(s not in stated(kind) for kind in ("dense", "conv", "lookup", "zero")
+               for s in (RANDOM_BACKWARD_INDEPENDENCE, SUMMED_BACKWARD_NONCANCELLATION))
 
 
 def test_alignment_assumptions_reach_the_derivation_where_a_growing_sum_reads_them():
@@ -300,10 +303,17 @@ def test_coherent_tied_linear_use_reports_the_clt_forward_assumption_of_its_rema
         VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))
 
 
-def _carriers(graph, stated=RANDOM_BACKWARD_INDEPENDENCE, optimizer=None, assumptions=Assumptions()):
-    """The parameters `derive_for` attaches ``stated`` to (default Adam), after checking the graph-level report."""
+def _carriers(graph, stated=None, optimizer=None, assumptions=Assumptions()):
+    """The parameters `derive_for` attaches ``stated`` to (default Adam; default the random backward reading at the
+    gradient scale), after checking the graph-level report."""
     from tensor_engine import ADAM, derive_for
-    return _carried(derive_for(graph, optimizer or ADAM, assumptions), stated)
+    return _carried(derive_for(graph, optimizer or ADAM, assumptions), stated or _random_backward(assumptions))
+
+
+def _random_backward(assumptions):
+    """The random backward reading at ``assumptions``' gradient scale (`Stated.trained`)."""
+    init = assumptions.gradient_scale == GradientScale.INIT
+    return RANDOM_BACKWARD_INDEPENDENCE if init else TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 
 
 def _carried(derivation, stated):
@@ -332,26 +342,37 @@ def _readout_chain(cut=None, out_width=0, zero_init=True):
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_random_backward_independence_rests_on_the_parameters_upstream_of_the_reading(gradient_scale):
     """Only V's gradient passes through W^T g; W's and R's do not (the use's own parameter is not upstream of it), and
-    a zero-init R reads no random backward. Nothing structural exempts it: at init too."""
-    assert _carriers(_readout_chain(), assumptions=Assumptions(gradient_scale=gradient_scale)) == {"V"}
+    a zero-init R reads no random backward. Each scale states its own reading, and the other's on V: Adam's eps onset
+    reading (`solve.eps_damped`) decides V's damped step at the other scale. V's gradient, summing those vectors,
+    states their sums' noncancellation at both."""
+    from tensor_engine import ADAM, derive_for
+
+    assumptions = Assumptions(gradient_scale=gradient_scale)
+    d = derive_for(_readout_chain(), ADAM, assumptions)
+    assert _carried(d, _random_backward(assumptions)) == {"V"}
+    assert _carried(d, SUMMED_BACKWARD_NONCANCELLATION) == {"V"}
+    other = TRAINED_RANDOM_BACKWARD_INDEPENDENCE if gradient_scale == "init" else RANDOM_BACKWARD_INDEPENDENCE
+    assert _carried(d, other) == {"V"}
 
 
 def test_derive_reports_the_backward_regimes_without_an_optimizer():
     """`derive` (no optimizer) states the regimes a trained gradient's backward readings rest on."""
     from tensor_engine import derive
     d = derive(_readout_chain())
-    assert RANDOM_BACKWARD_INDEPENDENCE in d.stated
-    assert {name for name, found in d.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in found} == {"V"}
+    assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in d.stated
+    assert {name for name, found in d.param_stated.items() if TRAINED_RANDOM_BACKWARD_INDEPENDENCE in found} == {"V"}
 
 
 @pytest.mark.parametrize("cut", ["frozen", "stop_gradient"])
 def test_random_backward_independence_is_not_stated_where_no_trained_gradient_passes(cut):
     assert _carriers(_readout_chain(cut)) == set()
+    assert _carriers(_readout_chain(cut), SUMMED_BACKWARD_NONCANCELLATION) == set()
 
 
 def test_random_backward_independence_passes_a_frozen_parameter():
     """A frozen W still reads W^T g on V's gradient path; it carries nothing itself."""
     assert _carriers(_readout_chain("frozen W")) == {"V"}
+    assert _carriers(_readout_chain("frozen W"), SUMMED_BACKWARD_NONCANCELLATION) == {"V"}
 
 
 @pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True), ("MUON", False)])
@@ -396,17 +417,21 @@ def test_backward_regimes_are_read_from_the_claims(monkeypatch):
 
 @pytest.mark.parametrize("out_width, carriers", [(0, {"V"}), (1, {"V", "W"})])
 def test_a_regime_about_a_growing_sum_is_stated_only_where_the_sum_grows(out_width, carriers):
-    """A random R: its random backward (claims.LINEAR_BACKWARD_RANDOM, gated by `Claim.over`) and its grown part's
-    (`rulelang.Under` over the swapped fan-in, with the tested-use conditions) sum over R's fan-out, so W rests on them
-    only when it grows; V always does, through W's own (its fan-out grows)."""
+    """A random R: its grown part's backward (`rulelang.Under` over the swapped fan-in, with the tested-use conditions)
+    sums over R's fan-out, so W rests on it only when it grows; V always does, through W's own (its fan-out grows). Its
+    random backward rests on g's dependence on R0, not on a growing sum (claims.LINEAR_BACKWARD_RANDOM has no
+    `Claim.over`): both rest on it at any fan-out."""
     from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.provenance import backward_regimes
     graph = _readout_chain(out_width=out_width, zero_init=False)
     d = derive_for(graph, ADAM)
     regimes = backward_regimes(graph, d.assumptions, d.scales)
-    for stated in (RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION):
+    for stated in (BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION):
         assert {name for name, found in regimes.items() if stated in found} == carriers, stated.name
+    random = {name for name, found in regimes.items() if TRAINED_RANDOM_BACKWARD_INDEPENDENCE in found}
+    assert random == {"V", "W"}
+    assert {name for name, found in regimes.items() if SUMMED_BACKWARD_NONCANCELLATION in found} == random
 
 
 @pytest.mark.parametrize("grows", [True, False], ids=["growing_fan_in", "fixed_fan_in"])
@@ -505,25 +530,31 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     assert _carriers(g) == set()
 
 
-def test_backward_regimes_fail_closed_on_a_parameter_reading_an_unstated_regime(monkeypatch):
-    """A parameter's own gradient reading (`rules.param_activation`) may rest only on regimes its op's `stated` gives the
-    parameter: a linear whose reading rests on another makes `backward_regimes` raise instead of dropping it."""
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_a_parameters_own_gradient_uses_its_regimes_trained_reading(monkeypatch, gradient_scale):
+    """A regime on the parameter's own reading follows the same scale switch as a backward-path regime."""
     from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import Stated
     from tensor_engine.claims.core import read_under
     from tensor_engine.primitives.linear import Linear
-    from tensor_engine.provenance import backward_regimes
+    from tensor_engine.provenance import _gradient_flow
+
     graph = _readout_chain()
-    d = derive_for(graph, ADAM)
-    backward_regimes(graph, d.assumptions, d.scales)                     # the shipped readings pass
-    other, original = Stated("unstated reading", "a regime no op states"), Linear.param_activation
+    d = derive_for(graph, ADAM, Assumptions(gradient_scale=gradient_scale))
+    trained = Stated("trained own reading", "a trained parameter-gradient premise")
+    init = Stated("init own reading", "an init parameter-gradient premise", trained=trained)
+    original, stated = Linear.param_activation, Linear.stated
 
     def reading(self, op, xs, a, factor=ONE):
-        read_under(other)
+        read_under(init)
         return original(self, op, xs, a, factor)
+
     monkeypatch.setattr(Linear, "param_activation", reading)
-    with pytest.raises(RuntimeError, match=r"V's gradient reading at .* rests on \['unstated reading'\]"):
-        backward_regimes(graph, d.assumptions, d.scales)
+    monkeypatch.setattr(Linear, "stated", lambda self, op, a: stated(self, op, a) + (init,))
+    _, own, _, _, _ = _gradient_flow(graph, d.assumptions, d.scales)
+    expected, other = (init, trained) if gradient_scale == "init" else (trained, init)
+    assert own
+    assert all(expected in regimes and other not in regimes for regimes in own.values())
 
 
 @pytest.mark.parametrize("graph", [M.deep_transformer(), M.deep_transformer(stream="normalized"), M.hdit_graph()],
@@ -579,26 +610,24 @@ def test_random_backward_independence_reaches_a_repeated_block_through_its_strea
 
 
 def test_tied_transformer_states_random_backward_independence_at_init():
-    """The tied head's embed^T g sums over the fixed vocabulary, a fixed number of terms whatever g's dependence on
-    embed (`Claim.over`): ln_f, upstream of the head only, rests on no random backward; every other trained parameter's
-    gradient passes one over a growing fan-out."""
+    """The tied head's embed^T g over the fixed vocabulary rests on g's dependence on embed like any random backward
+    (embed, tied, is never certified): ln_f, upstream of the head only, rests on it with every other trained
+    parameter."""
     g = M.deep_transformer(tied=True)
     trained = {name for name, p in g.params.items() if p.trainable}
-    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == trained - {"ln_f"}
+    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == trained
 
 
 @pytest.mark.parametrize("vocab_grows", [True, False], ids=["growing_vocab", "fixed_vocab"])
-def test_a_tied_head_states_random_backward_independence_over_a_growing_vocabulary(vocab_grows):
-    """embed -> W -> relu -> ln_f -> the tied head embed^T: the head's backward sums over the vocabulary, so ln_f and W
-    (upstream of the head only) rest on its random backward exactly when the vocabulary grows; embed always does
-    (through W^T, a sum over the growing width)."""
+def test_a_tied_head_states_random_backward_independence_at_any_vocabulary(vocab_grows):
+    """embed -> W -> relu -> ln_f -> the tied head embed^T: ln_f, W and embed rest on the head's random backward at a
+    growing or fixed vocabulary alike."""
     from tensor_engine import Graph
     g = Graph()
     vocab, d = g.dim("vocab", **({"width": 1} if vocab_grows else {})), g.dim("d_model", width=1)
     h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W"), "relu", "a")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
-    expected = {"embed", "W", "ln_f"} if vocab_grows else {"embed"}
-    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == expected
+    assert _carriers(g, assumptions=Assumptions(gradient_scale="init")) == {"embed", "W", "ln_f"}
 
 
 @pytest.mark.parametrize("taps", [0, 1], ids=["fixed_kernel", "growing_kernel"])
@@ -606,7 +635,8 @@ def test_a_tied_head_states_random_backward_independence_over_a_growing_vocabula
 def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
     """Random taps read their transposed convolution under tap independence, grown taps aligned with g: V's gradient
     passes the one the taps have, S's own gradient neither; both are about the sum over the taps, so a fixed kernel
-    (every real one) states neither. At the init gradient scale, so the random readout R's grown part does not act."""
+    (every real one) states neither. At the init gradient scale, so the random readout R's grown part does not act;
+    Adam's eps onset reading at the training scale (`solve.eps_damped`) states its alignment on V too."""
     from tensor_engine import Graph
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
@@ -617,7 +647,7 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
     init = Assumptions(gradient_scale="init")
     reached = {"V"} if taps else set()
     assert _carriers(g, TAP_INDEPENDENCE, assumptions=init) == (set() if zero_init else reached)
-    assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == (reached if zero_init else set())
+    assert _carriers(g, BACKWARD_ALIGNMENT, assumptions=init) == reached
 
 
 class _ShortConvContext:
@@ -1108,10 +1138,11 @@ def _routed_experts(cut=None):
 def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut, expected):
     """claims.SPARSE_ALIGNED_SUM's regime: the routed router's and the broadcast experts' grown blocks summed over the
     active ones (A, B), not the batched experts' input (expert: C sums no members) or the readouts; at the init
-    gradient scale the grown parts are not read, so nothing rests on it."""
+    gradient scale only Adam's eps onset reading at the training scale (`solve.eps_damped`) reads the grown parts, so
+    the same parameters rest on it."""
     from tensor_engine.assumptions import ALIGNED_MEMBERS
     assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS) == expected
-    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == set()
+    assert _carriers(_routed_experts(cut), ALIGNED_MEMBERS, assumptions=Assumptions(gradient_scale="init")) == expected
 
 
 @pytest.mark.parametrize("experts_axes,top_axes,per_block,aligned", [

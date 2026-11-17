@@ -196,32 +196,32 @@ class UndeclaredSums(DerivationError):
 
 @dataclass(frozen=True)
 class Dependence:
-    """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature dim
-    (``along``: (input, dim)) or over its stream's layers (``layers``: input indices); ``averaged``: how the count they
-    are averaged over grows (None: a sum or a product), an average of dependent terms keeping its exponent only over a
-    fixed count (over a growing one it is read coherent, which the op's forward reads: `rules.average_coherence`);
-    ``weights``: the parameter whose zero init makes it that average (random: a convex bound); ``sum``:
-    its init moment adds its pairs' second moments, which needs only their cross moments to vanish; ``given_input``: its
-    rules read the pairs given the input they share, so a dependence only through that input's norm (`lineage.normed`)
-    is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed count: over a
-    growing one their cross moment at each position does not average down); ``uncorrelated``:
-    the entries of an input along a fixed dim it reads as uncorrelated where lineage cannot tell (a rotation and a copy
-    read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the averaged
-    positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
-    both reading one graph input, they meet across positions through its Gram even where lineage has them apart
-    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
+    """What a primitive's init rules read as independent: input ``pairs``; the entries of an input along a feature axis
+    (``along``: (input, axis), `attr_axes`) or over its stream's layers (``layers``: input indices); ``averaged``: how
+    the count they are averaged over grows (None: a sum or a product), an average of dependent terms keeping its
+    exponent only over a fixed count (over a growing one it is read coherent, which the op's forward reads:
+    `rules.average_coherence`); ``weights``: the parameter whose zero init makes it that average (random: a convex
+    bound); ``sum``: its init moment adds its pairs' second moments, which needs only their cross moments to vanish;
+    ``given_input``: its rules read the pairs given the input they share, so a dependence only through that input's norm
+    (`lineage.normed`) is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed
+    count: over a growing one their cross moment at each position does not average down); ``uncorrelated``: the entries
+    of an input along a fixed-size axis ((input, axis)) it reads as uncorrelated where lineage cannot tell (a rotation
+    and a copy read alike): stated where they repeat a source; ``across``: input pairs whose covariances across the
+    averaged positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of
+    products): both reading one graph input, they meet across positions through its Gram even where lineage has them
+    apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
     correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule."""
     pairs: tuple[tuple[int, int], ...] = ()
-    along: tuple[tuple[int, "Dim"], ...] = ()
+    along: tuple[tuple[int, int], ...] = ()
     layers: tuple[int, ...] = ()
     averaged: Mono | None = None
     weights: str | None = None
     sum: bool = False
     given_input: bool = False
-    uncorrelated: tuple[tuple[int, "Dim"], ...] = ()
+    uncorrelated: tuple[tuple[int, int], ...] = ()
     across: tuple[tuple[int, int], ...] = ()
     logits: Tensor | None = None
     across_moment: bool = False
@@ -455,6 +455,11 @@ class Primitive:
         upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
         differ in attainment returns fewer."""
         return frozenset(range(max(1, len(op.inputs))))
+
+    def derived_extents(self, op, size) -> dict[str, int]:
+        """The extents of the output's dims that the op's execution contract fixes from its inputs' (``size``: a dim's
+        extent), by dim name: what `validate_shape` demands where none is declared. Default: none."""
+        return {}
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
@@ -1444,6 +1449,17 @@ def draw(op: Op, shape, std: float, ctx):
     return torch.randn(shape) * std
 
 
+def sign_symmetric_draw(op: Op) -> bool:
+    """Whether op's parameter is a zero-mean random draw at init, so flipping its sign is a symmetry of its law: not
+    zero, constant or pretrained, and either a traced base read zero-mean ("normal": `init_law.base_law`, redrawn by
+    `Traced.init_`) or, with no traced law, the primitive's own `draw` (every engine law is sign symmetric) rather than
+    its `constant_start` (``constant_param``)."""
+    from . import of
+    p = op.param
+    return (p.pretrained is None and not p.zero_init
+            and (p.init_law == "normal" if p.init_law is not None else not of(op).constant_param))
+
+
 def unknown_value(op: Op) -> str | None:
     """What leaves the value of ``op``'s parameter unknown at init (its sign, its mean): a random draw, a traced init
     law, a pretrained value; None: known (zero, constant, or a constant parameter's ones)."""
@@ -1453,7 +1469,7 @@ def unknown_value(op: Op) -> str | None:
         return "pretrained value"
     if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
         return None
-    return "random draw" if p.init_law in (None, "normal") else f"{p.init_law} init"
+    return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
 
 
 def refuse_unknown_gain(op: Op) -> None:
@@ -1757,17 +1773,18 @@ def _reached(t, gradient: bool = True):
             yield op, shown
             continue
         passed = primitive.pair_inputs(op)
-        stopped = _stopped(op) if gradient and passed else [False] * len(op.inputs)
+        stopped = backward_cuts(op)[0] if gradient and passed else [False] * len(op.inputs)
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
         stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
 
 
-def _stopped(op) -> list[bool]:
-    """Which of ``op``'s inputs it sends no gradient to (`Primitive.backward_zero`)."""
+def backward_cuts(op) -> tuple[list[bool], bool | None]:
+    """Which of ``op``'s inputs it sends no gradient to, and whether its parameter gets none, with every input and the
+    parameter nonzero (`Primitive.backward_zero`)."""
     from . import of
-    return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)[0]
+    return of(op).backward_zero(op, [False] * len(op.inputs), None if op.param is None else False)
 
 
 def own_counts(op) -> PairCounts:
@@ -1792,7 +1809,7 @@ def read_by(op) -> None:
     from . import of
     if of(op).pair_inputs(op):
         return
-    for x, stopped in zip(op.inputs, _stopped(op)):
+    for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
         if not stopped:
             read_pairs(x)
 
@@ -1876,6 +1893,24 @@ def linked_slots(op: Op, groups) -> dict:
     return {slot: members[union.find(slot)] for slot in union.parent}
 
 
+def attr_axes(prim: "Primitive", op: Op, i: int | None, key: str) -> tuple[int, ...]:
+    """The axis linked to each entry of attribute ``key``'s dims, in order (`Primitive.axis_links`): input ``i``'s, or
+    the output's (None); empty where no entry is linked (a grouped softmax normalises over a position axis)."""
+    linked = linked_slots(op, prim.axis_links(op))
+    side = ("out",) if i is None else ("in", i)
+    entries = sorted(slot for slot in linked if slot[:2] == ("attr", key))
+    axes = [[s[-1] for s in linked[entry] if s[:-1] == side] for entry in entries]
+    if not all(axes):
+        raise DerivationError(f"{op.output.name}: {' '.join(map(str, side))} has no axis linked to every entry of {key!r}")
+    return tuple(a[0] for a in axes)
+
+
+def grown_attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, ...]:
+    """`attr_axes` of input ``i`` whose dims grow."""
+    t = op.inputs[i]
+    return tuple(k for k in attr_axes(prim, op, i, key) if provenance.grows((t.dims[k],)))
+
+
 def same_axes(op: Op, inputs) -> list[list]:
     """Output axis k with axis k of each of ``inputs``."""
     return [[("out", k), *(("in", i, k) for i in inputs)] for k in range(len(op.output.dims))]
@@ -1891,10 +1926,14 @@ def param_axes(op: Op, side: str) -> list:
 
 
 def feature_axis(layout, dims: tuple, physical: int) -> int:
-    """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``, whose feature entries are ``dims`` in
-    order; refused for another layout (which feature axis it is is not recorded)."""
+    """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
+    in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
+    feature axis it is is not recorded)."""
     from ..graph import Dim
+    physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
-    if [layout[i] for i in features] != list(dims) or physical % len(layout) not in features:
-        raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} in dims order")
-    return features.index(physical % len(layout))
+    if physical in features and list(dims).count(layout[physical]) == 1:
+        return dims.index(layout[physical])
+    if physical in features and [layout[i] for i in features] == list(dims):
+        return features.index(physical)
+    raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} determined")

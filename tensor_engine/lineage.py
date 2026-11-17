@@ -6,9 +6,10 @@ by its primitive's rule (`Primitive.lineage`). This module is the coordinate alg
 
 A tensor reads a source through pieces of its feature coordinates, read in a `Frame` of the source's entries: an own
 piece maps each entry of a box to one source entry, axis by axis (a regrouping, a slice, a concatenation; the same
-entry along an axis it copies, `Piece.axes`: one weight applied along an axis of its input); a spread
-piece lets every entry of its box read any entry of a box of the source (a contraction, a broadcast). Positions are not
-tracked: entries of one source at different positions are never taken as independent.
+entry along an axis it copies, `Piece.axes`: one weight applied along an axis of its input; any row of a table read at
+fixed rows, `Frame.gathered`); a spread piece lets every entry of its box read any entry of a box of the source (a
+contraction, a broadcast). Positions are not tracked: entries of one source at different positions are never taken as
+independent.
 """
 from __future__ import annotations
 
@@ -17,6 +18,8 @@ from dataclasses import dataclass, replace
 from enum import IntEnum
 from fractions import Fraction
 from itertools import combinations
+
+from .exponents import ONE
 
 
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
@@ -32,9 +35,11 @@ class Coupling(IntEnum):
 
 @dataclass(frozen=True)
 class Frame:
-    """A contiguous block of a source's entries (row-major, in fractions of them all), laid out as ``dims``."""
+    """A contiguous block of a source's entries (row-major, in fractions of them all), laid out as ``dims``, or as
+    rows of ``dims`` along its leading stored axes ``gathered``, read at untracked rows (a table read at fixed rows)."""
     dims: tuple
     block: tuple = WHOLE
+    gathered: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -57,14 +62,16 @@ def whole(dims) -> tuple:
     return (WHOLE,) * len(dims)
 
 
-def source(name: str, dims, via: frozenset | None = None, along: tuple | None = None, block: tuple = WHOLE) -> dict:
+def source(name: str, dims, via: frozenset | None = None, along: tuple | None = None, block: tuple = WHOLE,
+           gathered: tuple = ()) -> dict:
     """The lineage of a source's output: each entry reads itself. ``along``: the output axes the source's entries are
-    laid out on (None: all), the others copies of them; ``block``: the entries read (`Frame.block`)."""
+    laid out on (None: all), the others copies of them; ``block``, ``gathered``: the entries read (`Frame`)."""
     dims = tuple(dims)
     along = tuple(range(len(dims))) if along is None else tuple(along)
     frame = tuple(dims[k] for k in along)
-    axes = None if len(along) == len(dims) else along
-    return {name: frozenset({Piece(Frame(frame, tuple(block)), whole(dims), whole(frame), True, via, axes=axes)})}
+    axes = None if along == tuple(range(len(dims))) else along
+    return {name: frozenset({Piece(Frame(frame, tuple(block), tuple(gathered)), whole(dims), whole(frame), True, via,
+                                   axes=axes)})}
 
 
 def merged(lineages) -> dict:
@@ -135,10 +142,10 @@ def onto(lineage: dict, dims, out_dims) -> dict:
 
 def regrouped(lineage: dict, before, after) -> dict:
     """The feature dims ``before`` regrouped row-major into ``after``. An own piece covering the tensor and reading a
-    contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``) reads each
-    entry at its own flat offset, so it is read alike in that block laid out as ``after``. A whole one with copy axes
-    keeps them where the regrouping leaves them and the axes it reads after them alone (its frame's trailing axes
-    regrouped alike); any other piece (a repeat's too) is spread."""
+    contiguous block of its frame (partial on the leading axis only, the others laid out as ``before``; whole in a
+    gathered frame, whose rows are not contiguous) reads each entry at its own flat offset, so it is read alike in that
+    block laid out as ``after``. A whole one with copy axes keeps them where the regrouping leaves them and the axes it
+    reads after them alone (its frame's trailing axes regrouped alike); any other piece (a repeat's too) is spread."""
     kept = next((k for k, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
     moved = tuple(range(kept, len(before)))
 
@@ -146,13 +153,14 @@ def regrouped(lineage: dict, before, after) -> dict:
         (i0, i1), (b0, b1) = p.image[0] if p.image else WHOLE, p.frame.block
         own = p.own and not p.repeats
         if (own and p.axes is None and p.region == whole(before) and p.image[1:] == whole(before[1:])
-                and p.frame.dims[1:] == tuple(before[1:])):
+                and p.frame.dims[1:] == tuple(before[1:]) and (not p.frame.gathered or (i0, i1) == WHOLE)):
             block = (b0 + i0 * (b1 - b0), b0 + i1 * (b1 - b0))
-            return replace(p, frame=Frame(tuple(after), block), region=whole(after), image=whole(after))
+            frame = Frame(tuple(after), block, p.frame.gathered)
+            return replace(p, frame=frame, region=whole(after), image=whole(after))
         if (own and p.axes is not None and moved and p.axes[-len(moved):] == moved and p.region == whole(before)
                 and p.image == whole(p.frame.dims) and p.frame.dims[-len(moved):] == tuple(before[kept:])):
             frame = p.frame.dims[:-len(moved)] + tuple(after[kept:])
-            return replace(p, frame=Frame(frame, p.frame.block), region=whole(after), image=whole(frame),
+            return replace(p, frame=replace(p.frame, dims=frame), region=whole(after), image=whole(frame),
                            axes=p.axes[:-len(moved)] + tuple(range(kept, len(after))))
         return replace(p, region=whole(after), own=False, axes=None, repeats=frozenset(), image=read_entries(p))
     return {name: frozenset(map(regroup, pieces)) for name, pieces in lineage.items()}
@@ -260,6 +268,16 @@ def meet(p: Piece, q: Piece) -> bool:
     if not p.own:
         p, q = q, p
     return all(_axis_meets(p, q, axis, lo, hi) for axis, (lo, hi) in enumerate(common))
+
+
+def copied_along(lineage: dict, axis: int) -> frozenset:
+    """The sources a tensor reads only as copies along feature ``axis``: every piece own, one entry at all its
+    coordinates along it, or a repeat of a fixed-size frame axis (a fixed number of entries each read at a growing
+    number of coordinates along a growing ``axis``)."""
+    def copies(p):
+        f = _frame_axis(p, axis)
+        return p.own and (f is None or axis in p.repeats and p.frame.dims[f].size == ONE)
+    return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
 
 
 def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int, ...] = ()) -> list[str]:

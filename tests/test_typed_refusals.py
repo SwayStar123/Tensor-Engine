@@ -445,3 +445,19 @@ def test_a_seeded_factor_used_twice_is_refused_and_an_unused_name_is_bad_input()
         pair_path(_twice_used_pair(), "W_1", "W_2")
     with pytest.raises(ValueError, match="nosuch: no op uses this parameter"):
         pair_path(_twice_used_pair(), "nosuch", "W_2")
+
+
+def test_an_exhausted_built_search_never_escapes_a_public_entry_point_untyped(monkeypatch):
+    """`SearchExhausted` (an internal signal, not a refusal) is caught where `provenance.built_parts` sets its step
+    budget: with none left, every public entry point (`derive_for`, `parameterize`, `lint`, `export_rules`) still
+    returns, and the exhausted search is stated by name (`Derivation.capped_shares`) instead of escaping."""
+    from tensor_engine import export_rules, lint, provenance
+    monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", 0)
+    graph = models.hourglass()
+    assert refusal_or_none(graph, ADAM) is None
+    d = derive_for(graph, ADAM)
+    assert d.capped_shares and all("normal-form searches took more than 0 steps" in why
+                                   for why in d.capped_shares.values())
+    rules = parameterize(d, ADAM)
+    lint(graph, ADAM, derivation=d)
+    export_rules(d, rules, optimizer=ADAM, base_sizes=dict.fromkeys(graph.scaling_axes, 8))
