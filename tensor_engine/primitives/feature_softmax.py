@@ -15,7 +15,6 @@ from __future__ import annotations
 import math
 from functools import cache
 
-
 from .. import provenance, rulelang
 from ..assumptions import Stated
 from ..errors import DerivationError, LimitRefusal
