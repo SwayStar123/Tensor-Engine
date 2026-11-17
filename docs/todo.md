@@ -87,8 +87,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
     (a) Softmax row moments, `mean_sum_p2`, `member_overlap`, `cross_entropy_gradient_ms` (20 000 fixed-seed draws, rare
     moments 24 % off): Gamma identity 1/Zᵐ → a 2-D certified integral; top-k `Visibility.mask` → hypergeometric weights.
-    (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
-    agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
+    (b) Matrix first steps: done (`equivalents`, no seeded draw). Open: the Stein ratio's fluctuation term (read at
+    its mean, a lower bound 4-29% short at K <= cols), Newton-Schulz of Sign(G) on several uses (AdaMuon refused),
+    a column / entry post-moment's action ratio, non-Gaussian signals in the mean field (Adafactor's readout +18%),
+    proved finite-size bounds (pro prompt answer pending); #235's routed draw → order-statistic integrals.
     (c) Scalar constants: `act_abs` ignores its `act_abs_mean` claim; derivatives by central difference; nested `quad`
     for the correlation map (Mehler / Price → 1-D); `gamma_root` 7 % high (exact via the Laplace transform);
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
@@ -470,8 +472,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.11 Reference-audit follow-ups.** 11.1 paper references, 11.3 gain lr, post-filter SDE transfer validation,
   11.6 Adam feature learning, the Power Lines decay conflict, the SDE limit after a momentum filter.
   → `research/reference_audit.md`
-- **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
-  `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+- **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), AdaMuon / NorMuon, capture on a
+  manifold. → `research/optimizer_calculus.md`
   - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,

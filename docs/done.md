@@ -1960,3 +1960,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
+- **O17(b) deterministic equivalents (2026-11-17).** No seeded draw on the first-step path: spectral steps on the
+  double-scattering equivalent of the gradient's singular values, row / column steps exact, factored and Sinkhorn in
+  the mean field, post-step moments on Haar frames, the Stein ratio at its mean's equivalent (`equivalents`;
+  validated against executed Monte Carlo in tests/test_equivalents.py). `DRAWN_STEP` and its 2^24-entry cap are gone.

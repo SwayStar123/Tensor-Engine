@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — First steps by deterministic equivalents: within 1-3% of Monte Carlo; the Stein ratio's mean is short
+
+Replacing the seeded draw (todo O17(b)), each equivalent was checked against the executed transforms' mean over
+Gaussian draws of the law (tests/test_equivalents.py: K from 4 to 256 at 16-96 rows and columns, correlated uses, a
+shared spike, probe spectra, lookups). Muon, polar, NorMuon's rows and the entry moment's sign agreement: within 1.5%
+(the spectral equivalent); row and column steps: exact; Adafactor and Sinkhorn: within 1.5%, their action ratios
+within 3.5% (mean field, 1 / rows + 1 / cols). The Stein ratio's mean term matches, but S_D's fluctuation is not small:
+the mean alone is 4-10% short at K / cols <= 1/4 and 29% at K = cols; Wick over the singular directions overshoots
+2.3x (they span Y's columns and are not independent), a linear response in the Wishart fluctuations lands -19% to +5%:
+neither is a bound, so the mean (a proved lower bound) ships, `STEIN_MEAN`. Adafactor's 10-row readout reads 18% high
+against the executed MLP (mean field +2% against its Gaussian law): the softmax residuals' tails, pinned with W_h1.
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's

@@ -201,7 +201,7 @@ class SingularLaw:
 
 # relative tolerance of the quadrature against its exact mass and first moment; a larger deviation is refused
 QUADRATURE_TOLERANCE = 1e-3
-_LEVELS = np.geomspace(1.0, 1e-13, 27)          # the relative imaginary parts the solve continues through to the axis
+_LEVELS = np.geomspace(1.0, 1e-13, 14)          # the relative imaginary parts the solve continues through to the axis
 
 
 def singular_law(law: Separable) -> SingularLaw:
@@ -258,15 +258,30 @@ def _edge(law: Separable, outside: float, inside: float) -> float:
 
 
 def _density(law: Separable, x: np.ndarray) -> np.ndarray:
-    """The equivalent's density of G G^T's eigenvalues at x > 0 (normalised profiles): Im tr(kappa R - z)^-1 / pi."""
+    """The equivalent's density of G G^T's nonzero eigenvalues at x > 0 (normalised profiles): Im tr(kappa R - z)^-1 /
+    pi, less the zero atom."""
     r = law.rows
     kappa = _solve(law, x)[0]
     z = x * (1 + 1j * _LEVELS[-1])
-    trace = (r.counts / (kappa[:, None] * r.values - z[:, None])).sum(axis=1) + (r.size - law.rank) / z   # less the zero atom
+    step = max(1, _CHUNK // r.values.size)
+    trace = np.concatenate([(r.counts / (kappa[i:i + step, None] * r.values - z[i:i + step, None])).sum(axis=1)
+                            for i in range(0, x.size, step)]) + (r.size - law.rank) / z
     return np.clip(trace.imag / math.pi, 0.0, None)
 
 
+# the most (point, profile class) pairs one solve holds: chunks of the points keep its arrays to ~64 MB
+_CHUNK = 1 << 21
+
+
 def _solve(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """`_solve_chunk` over chunks of the points."""
+    classes = law.rows.values.size + law.cols.values.size + (0 if law.uses is None else law.uses.values.size)
+    step = max(1, _CHUNK // classes)
+    parts = [_solve_chunk(law, x[i:i + step]) for i in range(0, x.size, step)]
+    return tuple(np.concatenate(p) for p in zip(*parts))
+
+
+def _solve_chunk(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(kappa, delta, delta2) at z = x (1 + i eta), continued from eta = 1 to `_LEVELS`' last by Newton's method.
 
     G G^T = Sum_k b_k y_k y_k^T, y_k ~ N(0, R), b the eigenvalues of B (the column-and-use side): its resolvent is
@@ -280,16 +295,17 @@ def _solve(law: Separable, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
     delta2 = delta.copy()
     for level in _LEVELS:
         z = x * (1 + 1j * level)
+        tolerance = 1e-13 if level == _LEVELS[-1] else 1e-6        # the path's levels only seed the next one
         for _ in range(40):
             f, j = _residual(r, c, s, z, delta, delta2)
             if s is None:
-                step1, step2 = f[0] / j[0][0], 0.0
+                step1, step2 = f[0] / j[0][0], np.zeros_like(delta)
             else:
                 det = j[0][0] * j[1][1] - j[0][1] * j[1][0]
                 step1 = (f[0] * j[1][1] - f[1] * j[0][1]) / det
                 step2 = (j[0][0] * f[1] - j[1][0] * f[0]) / det
             delta, delta2 = delta - step1, delta2 - step2
-            if np.all(np.abs(step1) <= 1e-13 * np.abs(delta)) and np.all(np.abs(step2) <= 1e-13 * np.abs(delta2) + 1e-300):
+            if np.all(np.abs(step1) <= tolerance * np.abs(delta)) and np.all(np.abs(step2) <= tolerance * np.abs(delta2)):
                 break
     return _kappa(c, s, delta, delta2)[0], delta, delta2
 

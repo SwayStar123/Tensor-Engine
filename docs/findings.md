@@ -11,6 +11,10 @@ Unknown: LLN contractions without a covariance certificate introduce Unknown, pr
 Numeric error bounds, including unconditional activation Lipschitz multipliers, are not certified
 ([log](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)).
 
+Several-use first steps read deterministic equivalents of the Gaussian law, within 1-3% of Monte Carlo; the Stein
+ratio's mean alone is 4-29% short of its ratio of expectations (fluctuation term underived)
+([log](findings_log.md#2026-11-17--first-steps-by-deterministic-equivalents-within-1-3-of-monte-carlo-the-stein-ratios-mean-is-short)).
+
 Two particle counts cannot bound the particle-noise diagnostic's remainder or establish its seed law. Its flags
 remain unresolved at every count; 128 particles per unit is no supported boundary
 ([log](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)).
@@ -624,6 +628,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [First steps by deterministic equivalents: within 1-3% of Monte Carlo; the Stein ratio's mean is short](findings_log.md#2026-11-17--first-steps-by-deterministic-equivalents-within-1-3-of-monte-carlo-the-stein-ratios-mean-is-short)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
 - [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
 - [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)
