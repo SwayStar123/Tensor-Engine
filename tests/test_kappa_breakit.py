@@ -71,12 +71,6 @@ def measured_order(graph: Graph, name: str) -> tuple[float, float]:
     return order(recorded[name][0].norm(dim=-1).flatten(), 0.1, 2.0)
 
 
-def gradient_refused(limit: LimitModel, name: str) -> bool:
-    """Whether the gradient through tensor ``name`` reads its tail guard's refusal (`Tape.refuse_gradient`)."""
-    return any("the gradient through it" in r for (t, _), node in limit.values.items() if t == name
-               for r in node.grad_refused)
-
-
 def limit_of(graph: Graph) -> LimitModel:
     d = derive_for(graph, ADAM)
     limit = LimitModel(graph, d, parameterize(d, ADAM), ADAM, {**BASE, "hv_out": 32}, virtual=8, sample=32, seed=0)
@@ -93,6 +87,12 @@ DERIVED = {"gated": None, "gated_sum": None, "gated_reshape": None, "delta_act":
            "delta_reshape": 1}
 
 
+def _refused_by_on(limit: LimitModel) -> bool:
+    """Whether the normaliser "on" refused a gradient (`norm._tail_guard`: through it, or through its input's
+    producer's non-radial inputs, `Tape.refuse_gradient`)."""
+    return any(why.startswith("on@0: ") for node in limit.values.values() for why in node.grad_refused)
+
+
 @pytest.mark.parametrize("variant, kind, clamp", CASES, ids=[f"{v}-{k}{'-clamp' if c else ''}" for v, k, c in CASES])
 def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_normaliser(variant, kind, clamp):
     """`NORMALISER_TAIL` (a bounded input density near 0 over the 8 entries) fails here: the input is a scalar score
@@ -104,7 +104,7 @@ def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_
     assert k + 3 * se <= 4, (k, se)
     assert Orders(None).of(graph.tensors[name], 8) == DERIVED[variant]
     limit = limit_of(graph)
-    assert gradient_refused(limit, "on"), (limit.refusals, [s.name for _, s in limit.stated])
+    assert _refused_by_on(limit), (limit.refusals, [s.name for _, s in limit.stated])
 
 
 def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
@@ -147,4 +147,4 @@ def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     assert Orders(limit.ctx).of(y, 8) == 4
     tokens, _, inputs = data(positions=4, dense=8)
     limit.forward(tokens, inputs=inputs)
-    assert gradient_refused(limit, "on")
+    assert _refused_by_on(limit)

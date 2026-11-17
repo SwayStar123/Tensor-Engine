@@ -41,10 +41,12 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import hashlib
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+import numpy
 import torch
 import torch.nn.functional as F
 
@@ -297,10 +299,11 @@ class GroupedMatrix:
     sphere). Members read the shared input (broadcast) or each its own slice of the input (batched)."""
 
     def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, columns, scale: Scalar | None,
-                 hyper: Hyper, gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+                 hyper: Hyper, stream, dtype, sample: int, resolution: Resolution | None = None):
+        """``stream``: a member's key -> its random stream (`LimitModel.stream`)."""
         self.out_dims = out_dims
-        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, columns, scale, hyper, gen, dtype, sample,
-                                    resolution)
+        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, columns, scale, hyper,
+                                    stream(f"{key}[{g}]"), dtype, sample, resolution)
                         for g in range(math.prod(layout.vsize(d) for d in group_dims))]
 
     def discard(self) -> None:
@@ -371,7 +374,7 @@ class LimitModel:
         self.dtype, self.sample = dtype, sample
         self.buffers = dict(buffers or {})
         self._buffer_values: dict = {}
-        self.gen = torch.Generator().manual_seed(seed)
+        self.seed, self._streams = seed, {}
         self.betas, self.window = betas, window
         self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)
@@ -432,6 +435,17 @@ class LimitModel:
         self.update_refused: dict = {}          # the last `step`'s undetermined explicit updates' refusals
 
     # ----- setup ----------------------------------------------------------------------------
+    def stream(self, name: str) -> torch.Generator:
+        """The random stream of the source ``name`` ("param <key>", "op <output>", "objective <loss input>") at this
+        run's seed, continued across calls: two runs at one seed draw alike from a source they share while its draws
+        coincide (common random numbers across architectures, `tp.kappa`; a matrix's noise is drawn per product, so
+        it desynchronises once the products' columns differ)."""
+        if name not in self._streams:
+            digest = int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "little")
+            state = numpy.random.SeedSequence([self.seed, digest]).generate_state(1, numpy.uint64)[0]
+            self._streams[name] = torch.Generator().manual_seed(int(state))
+        return self._streams[name]
+
     def blocks_of(self, stream: str) -> int:
         """Blocks of a stream: its base depth scaled by its own depth axis (`Shape.blocks`)."""
         return self.shape.blocks(self.graph, stream)
@@ -470,10 +484,11 @@ class LimitModel:
                        for t in (*o.inputs, o.output) for d in t.dims if self.layout.grows(d)}
             columns = tuple(columns - set(out_dims) - set(p.in_dims))
             if group and not stacked:
-                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, columns, scale, h, self.gen,
-                                     self.dtype, self.sample, self.update_resolution)
-            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, columns, scale, h, self.gen, self.dtype,
-                                 self.sample, self.update_resolution)
+                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, columns, scale, h,
+                                     lambda member: self.stream(f"param {member}"), self.dtype, self.sample,
+                                     self.update_resolution)
+            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, columns, scale, h, self.stream(f"param {key}"),
+                                 self.dtype, self.sample, self.update_resolution)
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
             return matrix
@@ -483,7 +498,7 @@ class LimitModel:
             shape = tuple(self.layout.vsize(d) for d in axes)
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
-        seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
+        seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(f"param {key}")))
         value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
@@ -547,9 +562,9 @@ class LimitModel:
         encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
-        self.values = {}                # the previous pass's arrays are released before this one's are built
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
+        self.values = values            # this pass's, as it is built: the previous pass's arrays are released first
         given = dict(inputs or {})
         self._runtime_shapes = {}
         self.drawn = set()      # the keys a fresh draw (`Primitive.noise_channel`) reaches in this pass
@@ -589,7 +604,6 @@ class LimitModel:
                 done.update(block)
             else:
                 self._run(op, values, 0, None)
-        self.values = values
         return values
 
     def _on_init_batch(self) -> bool:
@@ -607,6 +621,11 @@ class LimitModel:
         return self._runtime_shapes[name][axis]
 
     # ----- what a primitive's `limit` uses ---------------------------------------------------------------
+    def refuse_gradient_of(self, t: Tensor, consumer: Op, layer: int, message: str) -> None:
+        """Refuse the gradient pulled back through ``t`` as ``consumer`` reads it at ``layer`` in this pass
+        (`Tape.refuse_gradient`)."""
+        self.tape.refuse_gradient(self.values[self._key(t, layer, self.in_block.get(consumer))], message)
+
     def buffer(self, name: str, op: Op | None = None):
         """Resolve a fixed array or a declared family at this program's ordered virtual coordinates."""
         family = None if op is None else self.declared_family(op)
@@ -1134,7 +1153,7 @@ class LimitModel:
         visible_rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
         live = visible_rows.any(1, keepdim=True)
         chosen = torch.multinomial(torch.where(live, visible_rows, torch.ones_like(visible_rows)).to(self.dtype), 1,
-                                   generator=self.gen)
+                                   generator=self.stream(f"objective {node.name}"))
         target = F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live
         shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
 
