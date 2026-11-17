@@ -610,23 +610,72 @@ def test_a_declaration_or_an_estimate_the_batches_reject_is_not_used():
     assert _kronecker((g - g.mean(0)).T / math.sqrt(31), 31, (24, 24)) is None
 
 
-def test_the_family_wise_rate_holds_under_the_null():
-    """A null step, S(G) = <G, u>^2 u (J = 2 E<G, u> u u^T = 0, the quotients symmetric with nonzero spread), on nine
-    units of five probes each, decided as `mean_susceptibility` does (`_unit_margin` at each unit's ERROR_RATE / 9):
-    over 300 replicates the share with any unit decided (margin outside +-1) is within ERROR_RATE plus two binomial
-    standard errors."""
+def _levels(monkeypatch, name: str, position: int) -> list:
+    """Record, per call of `validate.<name>`, its first argument and the error rate it is handed at ``position`` (None:
+    its default); the call still runs."""
+    import tensor_engine.validate as validate
+    seen, original = [], getattr(validate, name)
+
+    def spy(*args, **kwargs):
+        seen.append((args[0], kwargs.get("error_rate", args[position] if len(args) > position else None)))
+        return original(*args, **kwargs)
+    monkeypatch.setattr(validate, name, spy)
+    return seen
+
+
+def test_the_family_wise_rate_holds_under_the_null(monkeypatch):
+    """`mean_susceptibility` hands every unit ERROR_RATE / U, U its matrices times its seeds (three and three on the
+    MLP: nine). At that level, a null step S(G) = <G, u>^2 u (J = 2 E<G, u> u u^T = 0, the quotients symmetric with
+    nonzero spread) on its nine units of five probes each, decided by the same `_unit_margin`: over 300 replicates
+    the share with any unit decided (margin outside +-1) is within ERROR_RATE plus two binomial standard errors."""
+    seen = _levels(monkeypatch, "_unit_margin", 1)
+    found = mean_susceptibility(_drawn(4, torch.eye(16, dtype=torch.float64)), seeds=3, pilot=8, draws=50,
+                                iterations=16)
+    units = 3 * len(found.participation)
+    assert len(seen) == units and {level for _, level in seen} == {ERROR_RATE / units}
+    assert math.isclose(found.family, ERROR_RATE)
+    level = seen[0][1]
     u = torch.randn(3, 4, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     u = u / u.norm()
     step = lambda g: (g * u).sum() ** 2 * u
-    law, units, decided = Law(torch.eye(12, dtype=torch.float64)), 9, 0
+    law, decided = Law(torch.eye(12, dtype=torch.float64)), 0
     for replicate in range(300):
         generator = torch.Generator().manual_seed(1000 + replicate)
         margins = [_unit_margin(susceptibility(step, law, {f"p{i}": torch.randn(3, 4, generator=generator,
                                                                                 dtype=torch.float64)
                                                            for i in range(5)}, draws=200, generator=generator),
-                                ERROR_RATE / units)[0] for _ in range(units)]
+                                level)[0] for _ in range(units)]
         decided += any(not -1 < margin < 1 for margin in margins)
     assert decided / 300 <= ERROR_RATE + 2 * math.sqrt(ERROR_RATE * (1 - ERROR_RATE) / 300)
+
+
+def test_a_correct_declaration_is_refused_only_at_its_units_share_through_the_check(monkeypatch):
+    """A correct (isotropic) declaration on an isotropic 4 x 4 W_h1 over 60 seeds: `mean_susceptibility` tests it at
+    its unit's level ERROR_RATE / U (U = 180) and refuses it on none (each seed read per entry, at 200 draws
+    undecided); at ERROR_RATE per unit about 3 of the 60 would be refused."""
+    seen = _levels(monkeypatch, "_rejected", 3)
+    found = mean_susceptibility(_drawn(4, torch.eye(16, dtype=torch.float64)), seeds=60, pilot=8, draws=50,
+                                iterations=16, entries=200, kronecker={"W_h1": Kronecker(torch.ones(4, 4,
+                                                                                         dtype=torch.float64))})
+    assert {level for law, level in seen if not law.estimated} == {ERROR_RATE / (60 * len(found.participation))}
+    assert "refused" not in found.unmeasured.get("W_h1", "") and len(found.entrywise["W_h1"]) == 60
+
+
+def test_non_gaussian_batches_are_sampled_not_proved():
+    """At eps = 1e5 every matrix's eps_0 is far above the universal damping, but W_h1's batches have one draw carrying
+    an entry's spread: they fail the Gaussian gate the proof's trace bound needs, so W_h1 is sampled, the others
+    proved."""
+    @dataclass(frozen=True)
+    class Spiked(_Drawn):
+        def minibatch_gradients(self, seed, batches, eps):
+            groups, gradients = super().minibatch_gradients(seed, batches, eps)
+            gradients[self.group].flatten(1)[0, 0] += 20.0
+            return groups, gradients
+    base = _drawn(4, torch.eye(16, dtype=torch.float64))
+    found = mean_susceptibility(Spiked(**{f.name: getattr(base, f.name) for f in dataclasses.fields(base)}), seeds=1,
+                                eps=1e5, pilot=8, draws=50, iterations=16)
+    assert all(eps0 > 1000 for eps0 in found.damping["W_h1"])
+    assert "W_h1" not in found.proved and "W_h1" in found.spectra and {"W_in", "W_out"} <= set(found.proved)
 
 
 def test_a_correct_declaration_is_refused_at_most_at_its_units_share():
