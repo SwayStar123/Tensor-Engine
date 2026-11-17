@@ -55,7 +55,8 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
                                   *(s for capture in d.capture.values() for s in capture.stated),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
-    assert analysed["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in d.decided]
+    decided = dict.fromkeys((*d.decided, *(o for rules in rules_list for rule in rules.values() for o in rule.decided)))
+    assert analysed["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]
     # every assumption but a declared irreducible fact or one whose check ran here and confirmed is unchecked, and
     # each failure not stated besides
     run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])

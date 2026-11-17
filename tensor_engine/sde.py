@@ -990,14 +990,18 @@ def clock_bound_record(betas: tuple[float, float], eps: float) -> Decided:
                    f"eps {eps} > 0")
 
 
-FILTERED_DOMINANCE = "filtered-state dominance"
+FILTERED_DOMINANCE = Stated(
+    "filtered-state dominance",
+    "Whether a fixed-memory readout is read at its filtered mean or on its noise is decided at the base ratio times "
+    "the declared momentum filter's mean-to-noise amplification (`Filter.amplification`, c / sqrt(v) for Nesterov); "
+    "the executed filter must be the one it was read on (`filter_mismatch`).")
 
 
 def dominance_record(filt: Filter) -> Decided:
     """`schedule`'s read of a filtered state's dominance at the factor of ``filt`` (`_filter_constant`): the declared
     momentum filter at the base betas, or at symbolic ones where none were given (the read then holds over every
     beta, not over the transform's other settings). The executed filter must be it (`filter_mismatch`)."""
-    return Decided(FILTERED_DOMINANCE, Decision.DERIVED,
+    return Decided(FILTERED_DOMINANCE.name, Decision.DERIVED,
                    f"the filtered state's mean-to-noise factor read on the momentum filter {filt}")
 
 

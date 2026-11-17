@@ -361,6 +361,8 @@ ASSUMPTION_DISPOSITIONS = {
     "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
+    "filtered-state dominance": ("computed decision, not an assumption — the regime read at the base ratio times the "
+                                 "declared momentum filter's amplification, bound to the executed filter"),
     "fixed-memory mean-dominated response": ("conditional transfer regime — the delta method at a dominant filtered "
                                              "mean, an exponent reading over the stated dominance range; not proved; "
                                              "per-entry dominance checked by `validate.mean_dominance`"),

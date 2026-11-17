@@ -73,7 +73,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
-        read_on = tuple(o.reason for o in rule.decided if o.name == FILTERED_DOMINANCE)
+        read_on = tuple(o.reason for o in rule.decided if o.name == FILTERED_DOMINANCE.name)
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
