@@ -1,0 +1,2085 @@
+**The Jensen-floor approach gives a rigorous, sequence-length-independent remainder. It also admits a useful \(O(T^2)\) bound that avoids computing the high-order central moment explicitly.** The depth certificate then follows from a local forward-and-adjoint error recursion.
+
+There are three qualifications that materially affect the engine:
+
+1. **The moment calculation must be conditional on the queries, with a certified query-tail treatment.** At \(d_h=8\), even a sixth-order denominator expansion can have an infinite unconditional remainder for a valid repeated-token prefix.
+2. **The denominator expansion is a different approximation from \(\Omega_0+\theta^2\Omega_2\).** To certify your existing closure, one must enclose the difference between that closure and the denominator approximation.
+3. **Causality alone does not make the exact high-order contractions cheap.** Block 0 has a fast factorization over tokens; a general later-layer covariance does not inherit it.
+
+I give the exact remainder, a cheaper majorant, optimal finite-moment brackets, an explicit indeterminacy obstruction, block-0 constructions, and the validated tube below. The mathematical results are labeled **Proved**; numerical evaluations and implementation judgments are identified separately.
+
+---
+
+# 1. Notation and the conditional Gaussian law
+
+There is a small bookkeeping distinction needed for pre-norm networks. Write \(S^\ell\) for the residual-stream covariance and
+
+\[
+C^\ell=\mathcal N_\epsilon(S^\ell),\qquad
+\mathcal N_\epsilon(S)_{ij}
+=
+\frac{S_{ij}}
+{\sqrt{(S_{ii}+\epsilon)(S_{jj}+\epsilon)}}.
+\]
+
+Then, with output/value scale factors absorbed into \(\Phi_\ell\),
+
+\[
+S^{\ell+1}
+=
+S^\ell+\alpha_\ell^2\Phi_\ell(C^\ell).
+\]
+
+This avoids using the same \(C\) for both the residual covariance and the covariance after normalization.
+
+For a row with weights \(a_i\ge0\), \(\sum_i a_i=1\), define
+
+\[
+h_i=g_i-\sum_j a_jg_j,\qquad
+y_i=e^{h_i},\qquad
+Z=\sum_i a_i y_i.
+\]
+
+Thus
+
+\[
+\sum_i a_i h_i=0,\qquad Z\ge1,\qquad
+p_i=\frac{a_i y_i}{Z}.
+\]
+
+All moment formulas in Sections 2–5 are initially **conditional on the query variables**.
+
+Without RoPE, if \(H_t\) is the centering map for row \(t\), the joint centered score covariance for rows \(t,s\) is
+
+\[
+\operatorname{Cov}(h_t,h_s\mid q_t,q_s)
+=
+\frac{\theta^2\sigma^2}{d_h^2}
+(q_t^\top q_s)\,H_t C H_s^\top.
+\]
+
+Consequently, a same-row integral depends on one query norm, while a two-row integral depends on the \(2\times2\) query Gram matrix. Correlation through shared keys is fully retained.
+
+---
+
+# 2. The exact Jensen-floor remainder
+
+## 2.1 General reciprocal powers
+
+**Proved.** Let \(r\ge1\) be an integer, \(n\ge2\) be even, and \(m\ge1\). Define the polynomial with \(n\) terms
+
+\[
+S_{r,n}(z;m)
+=
+m^{-r}
+\sum_{j=0}^{n-1}
+\binom{r+j-1}{j}
+\left(1-\frac zm\right)^j.
+\]
+
+Here “order \(n\)” means truncation after degree \(n-1\), with a remainder involving the \(n\)-th central moment.
+
+For every \(z>0\),
+
+\[
+\boxed{
+z^{-r}-S_{r,n}(z;m)
+=
+\left(1-\frac zm\right)^n
+\sum_{j=0}^{r-1}
+\binom{n+j-1}{j}m^{-j}z^{j-r}.
+}
+\tag{2.1}
+\]
+
+For \(z\ge1\), set
+
+\[
+A_{r,n}(m)
+=
+\sum_{j=0}^{r-1}
+\binom{n+j-1}{j}m^{-j}.
+\]
+
+Then
+
+\[
+\boxed{
+0\le z^{-r}-S_{r,n}(z;m)
+\le
+A_{r,n}(m)\left(1-\frac zm\right)^n.
+}
+\tag{2.2}
+\]
+
+Moreover,
+
+\[
+A_{r,n}(m)\le
+\binom{n+r-1}{r-1}.
+\]
+
+**Proof.** Multiply (2.1) by \(z^r\) and substitute \(x=1-z/m\). The resulting finite polynomial identity follows from the truncated negative-binomial series. Since \(n\) is even, its remainder has nonnegative sign. Each \(z^{j-r}\), \(0\le j\le r-1\), is at most one on \(z\ge1\). The final bound is the hockey-stick binomial identity. ∎
+
+No convergence of an infinite power series is being assumed: **(2.1) is a finite algebraic identity valid even when \(|1-z/m|>1\).**
+
+## 2.2 Same-row degree-two monomials
+
+For \(r=2\), the identity simplifies considerably:
+
+\[
+\boxed{
+z^{-2}-S_{2,n}(z;m)
+=
+\left(1-\frac zm\right)^n
+\left(\frac1{z^2}+\frac n{mz}\right).
+}
+\tag{2.3}
+\]
+
+Hence, for \(X\ge0\),
+
+\[
+\begin{aligned}
+\mathbb E[X S_{2,n}(Z;m)]
+&\le \mathbb E[X/Z^2]\\
+&\le
+\mathbb E[X S_{2,n}(Z;m)]
++
+\left(1+\frac nm\right)
+\mathbb E\!\left[X(1-Z/m)^n\right].
+\end{aligned}
+\tag{2.4}
+\]
+
+Taking \(X=a_u a_v y_u y_v\) gives the requested certificate.
+
+**This improves your proposed coefficient:** the factor is
+
+\[
+\boxed{1+n/m\le n+1,}
+\]
+
+rather than \((n+1)m^n\).
+
+The choice \(m=\mathbb EZ\) is convenient, but is not required by the theorem. Any certified \(m\ge1\) is valid. For a positive weighted numerator, choosing \(m\) near \(\mathbb E[XZ]/\mathbb EX\) can improve the bound.
+
+## 2.3 Degree four and signed observables
+
+For four factors in one row,
+
+\[
+A_{4,n}(m)
+=
+1+\frac nm+\frac{n(n+1)}{2m^2}
++\frac{n(n+1)(n+2)}{6m^3}.
+\]
+
+In particular,
+
+\[
+A_{4,6}(m)\le84.
+\]
+
+For a signed numerator \(X\), choose a positive envelope \(W\ge |X|\). Then
+
+\[
+\boxed{
+\left|
+\mathbb E[X/Z^r]
+-
+\mathbb E[X S_{r,n}(Z;m)]
+\right|
+\le
+A_{r,n}(m)\,
+\mathbb E[W(1-Z/m)^n].
+}
+\tag{2.5}
+\]
+
+Softmax derivatives are finite signed combinations of softmax monomials, starting with
+
+\[
+\partial_{g_j}p_i=\delta_{ij}p_i-p_ip_j.
+\]
+
+Thus (2.5) applies termwise, or to a contracted positive envelope. The latter can be substantially tighter.
+
+## 2.4 The moment is explicitly computable
+
+Let \(h\sim N(0,\Sigma)\) conditionally on the queries, and \(X=e^{\beta^\top h}\). Then
+
+\[
+\boxed{
+\mathbb E[XZ^j]
+=
+\sum_{i_1,\ldots,i_j}
+a_{i_1}\cdots a_{i_j}
+\exp\!\left[
+\frac12
+\left(\beta+\sum_{\ell=1}^j e_{i_\ell}\right)^\top
+\Sigma
+\left(\beta+\sum_{\ell=1}^j e_{i_\ell}\right)
+\right].
+}
+\tag{2.6}
+\]
+
+Therefore
+
+\[
+\mathbb E[X(1-Z/m)^n]
+=
+\sum_{j=0}^n
+(-1)^j\binom njm^{-j}\mathbb E[XZ^j].
+\tag{2.7}
+\]
+
+**Numerical requirement.** Equation (2.7) may involve severe cancellation. A floating-point value with a small residual is not a certificate; use directed rounding, interval moments, and sufficient precision.
+
+---
+
+# 3. A cheaper \(O(T^2)\) remainder bound
+
+The exact central moment in (2.7) is not always worth contracting. There is a useful bound based entirely on pairwise covariances.
+
+## 3.1 A Gaussian hypercontractive bound
+
+Define
+
+\[
+m=\mathbb EZ=\sum_i a_i e^{\Sigma_{ii}/2},
+\qquad
+b_i=\frac{a_i e^{\Sigma_{ii}/2}}m,
+\]
+
+so \(\sum_i b_i=1\), and define
+
+\[
+D_p
+=
+\sum_{i,j}b_ib_j\bigl(e^{p\Sigma_{ij}}-1\bigr).
+\tag{3.1}
+\]
+
+The exponential here is entrywise. Mathematically \(D_p\ge0\).
+
+**Proved.** For every \(q\ge2\),
+
+\[
+\boxed{
+\left\|Z/m-1\right\|_{L^q}
+\le \sqrt{D_{q-1}}.
+}
+\tag{3.2}
+\]
+
+This uses the standard Gaussian Ornstein–Uhlenbeck hypercontractivity inequality. Its precise dimension-free \(L^p\)-to-\(L^q\) form is stated in Hariya’s paper. [arxiv.org](https://arxiv.org/html/1707.03163v2?utm_source=chatgpt.com)
+
+**Proof.** Put
+
+\[
+W_i(c)=\exp\!\left(c h_i-\frac{c^2\Sigma_{ii}}2\right).
+\]
+
+For the Ornstein–Uhlenbeck operator \(U_\rho\),
+
+\[
+U_\rho W_i(c)=W_i(\rho c).
+\]
+
+Thus
+
+\[
+Z/m-1
+=
+U_{1/\sqrt{q-1}}
+\left[
+\sum_i b_i W_i(\sqrt{q-1})-1
+\right].
+\]
+
+Hypercontractivity bounds its \(L^q\) norm by the \(L^2\) norm of the bracket. Squaring and using the Gaussian exponential formula gives exactly \(D_{q-1}\). Singular \(\Sigma\) is allowed by realizing \(h\) as a linear image of a standard Gaussian. ∎
+
+## 3.2 An inexpensive bound for covariance numerators
+
+Suppose
+
+\[
+|X|\le K Z^2.
+\]
+
+This applies to
+
+\[
+X=(a\odot y)^\top R(a\odot y),
+\qquad
+K=\max_{i,j}|R_{ij}|,
+\]
+
+because \(X/Z^2=p^\top Rp\) and \(p\) is a probability vector.
+
+**Proved.** For even \(n\),
+
+\[
+\boxed{
+\left|
+\mathbb E[X/Z^2]
+-
+\mathbb E[X S_{2,n}(Z;m)]
+\right|
+\le
+K\left[
+(n+1)D_{n-1}^{n/2}
++nD_n^{(n+1)/2}
+\right].
+}
+\tag{3.3}
+\]
+
+**Proof.** Write \(d=1-Z/m\). From (2.3),
+
+\[
+|X|\bigl(Z^{-2}-S_{2,n}(Z;m)\bigr)
+\le
+K|d|^n(1+nZ/m).
+\]
+
+Since \(Z/m=1-d\),
+
+\[
+|d|^n(1+nZ/m)
+\le
+(n+1)|d|^n+n|d|^{n+1}.
+\]
+
+Apply (3.2) at \(q=n,n+1\). ∎
+
+The bound requires two \(T\times T\) entrywise exponential matrices and two quadratic sums: **\(O(T^2)\) work per conditional row**, independently of \(n\), apart from scalar exponentiation.
+
+This avoids the high-order contraction **for the remainder bound**. Computing the polynomial approximation itself may still require higher moments.
+
+## 3.3 A marked-numerator version
+
+For \(X=e^{\beta^\top h}\), define
+
+\[
+c_i
+=
+\frac{a_i
+e^{(\Sigma\beta)_i+\Sigma_{ii}/2}}m,
+\qquad s=\sum_i c_i.
+\]
+
+**Proved.**
+
+\[
+\boxed{
+\begin{aligned}
+&\mathbb E\!\left[
+e^{\beta^\top h}|1-Z/m|^n
+\right]\\
+&\quad\le
+e^{\beta^\top\Sigma\beta/2}
+\left[
+(s-1)^2+
+\sum_{i,j}c_ic_j
+\bigl(e^{(n-1)\Sigma_{ij}}-1\bigr)
+\right]^{n/2}.
+\end{aligned}
+}
+\tag{3.4}
+\]
+
+**Proof.** Gaussian exponential tilting shifts the mean of \(h\) to \(\Sigma\beta\). Apply the same Ornstein–Uhlenbeck argument to the shifted exponential sum, retaining the constant term \(s-1\). ∎
+
+This is useful for individual degree-four monomials and for the cross-row construction below.
+
+## 3.4 Explicit dependence on \(T\)
+
+**Proved.** If the uncentered scores are conditionally independent with variance \(v_0\), then
+
+\[
+\Sigma=v_0\left(I-\frac{\mathbf1\mathbf1^\top}{T}\right),
+\qquad b_i=1/T,
+\]
+
+and
+
+\[
+\boxed{
+D_p=
+\frac1T e^{pv_0(1-1/T)}
++
+\left(1-\frac1T\right)e^{-pv_0/T}
+-1
+\le
+\frac{e^{pv_0}-1-pv_0}{T}.
+}
+\tag{3.5}
+\]
+
+The equality follows by separating diagonal and off-diagonal terms. For the inequality, put \(a=pv_0\) and use
+
+\[
+e^{-a/T}\left(1+\frac{e^a-1}{T}\right)
+\le
+1+\frac{e^a-1-a}{T}.
+\]
+
+Thus (3.3) decreases at least as fast as an explicit sum of \(T^{-n/2}\) and \(T^{-(n+1)/2}\) terms in this geometry.
+
+**Numerical illustration, conditional on \(v_0=1/8\).** Evaluating (3.3) gives:
+
+| \(T\) | \(n=4\), bound divided by \(K\) | \(n=6\), bound divided by \(K\) |
+|---:|---:|---:|
+| 32 | \(3.42\times10^{-5}\) | \(3.51\times10^{-6}\) |
+| 256 | \(5.16\times10^{-7}\) | \(6.56\times10^{-9}\) |
+
+These illustrate the constants; they are **not** certificates for the unconditional \(d_h=8\) head law.
+
+For arbitrary covariance geometry with \(\max_i\Sigma_{ii}\le v\), every conditional exponential moment of total nonnegative degree \(d\) is at most
+
+\[
+e^{d^2v/2}.
+\]
+
+Consequently, (2.4) has a bound independent of \(T\). However, that generic bound can be loose. Fixed marginal variance alone does not imply concentration of \(Z\): repeating two opposite Gaussian scores arbitrarily many times leaves \(Z=\cosh H\), with no improvement as \(T\) increases.
+
+Also, entrywise \(T\)-independence does not automatically yield an equally good matrix-norm certificate. If \(|E_{ij}|\le D_{ij}\), use, for example,
+
+\[
+\|E\|_2\le \sqrt{\|D\|_1\|D\|_\infty},
+\]
+
+and count that assembly cost and norm conversion.
+
+---
+
+# 4. Cross rows and degree-four adjoint monomials
+
+## 4.1 Two denominators become one denominator
+
+**Proved.** For \(z,w>0\) and integers \(r,s\ge1\),
+
+\[
+\boxed{
+z^{-r}w^{-s}
+=
+\mathbb E_{U\sim\operatorname{Beta}(r,s)}
+\left[
+(Uz+(1-U)w)^{-(r+s)}
+\right].
+}
+\tag{4.1}
+\]
+
+**Proof.** Apply the Gamma integral to each reciprocal and substitute
+
+\[
+\lambda=\tau U,\qquad \eta=\tau(1-U).
+\]
+
+The Jacobian is \(\tau\); integrating \(\tau\) gives (4.1). ∎
+
+For two centered score rows, set
+
+\[
+Z_U=UZ_t+(1-U)Z_s,\qquad
+m_U=Um_t+(1-U)m_s.
+\]
+
+Both are at least one. Apply Section 2 with reciprocal power \(r+s\).
+
+This uses mixed moments
+
+\[
+\mathbb E[XZ_t^iZ_s^j],\qquad i+j\le n,
+\]
+
+rather than a rectangular tensor expansion requiring powers as high as \(n\) in each denominator.
+
+Examples:
+
+- \(p_{tu}p_{sv}\): \(r=s=1\), hence \(U\) is uniform.
+- \(p_{tu}p_{tv}p_{sw}p_{sx}\): \(r=s=2\), hence \(U\sim\operatorname{Beta}(2,2)\).
+- Three factors from one row and one from another: \(U\sim\operatorname{Beta}(3,1)\).
+
+For more rows, the identical construction uses a Dirichlet variable:
+
+\[
+\prod_{i=1}^J Z_i^{-r_i}
+=
+\mathbb E_{U\sim\operatorname{Dirichlet}(r_1,\ldots,r_J)}
+\left[
+\left(\sum_i U_iZ_i\right)^{-\sum_i r_i}
+\right].
+\]
+
+All shared-key correlations remain in the joint Gaussian moments.
+
+The marked bound (3.4) applies to the combined Gaussian vector and combined weights \(Ua_t,(1-U)a_s\). The simplified bound (3.3) should only be used if its numerator envelope is verified for the combined denominator.
+
+## 4.2 Signed cross-row contractions from a PSD block
+
+Suppose
+
+\[
+\mathcal R=
+\begin{pmatrix}
+R_{tt}&R_{ts}\\
+R_{st}&R_{ss}
+\end{pmatrix}\succeq0.
+\]
+
+Let \(u=a_t\odot y_t\), \(v=a_s\odot y_s\), and \(N=u^\top R_{ts}v\). Define
+
+\[
+Q_\pm=
+\begin{pmatrix}u\\ \pm v\end{pmatrix}^{\!\top}
+\mathcal R
+\begin{pmatrix}u\\ \pm v\end{pmatrix}
+\ge0.
+\]
+
+Then
+
+\[
+N=\frac{Q_+-Q_-}{4}.
+\]
+
+**Proved.** If positive-measure methods give intervals \([L_\pm,U_\pm]\) for the two quantities with their common denominator, then the cross quantity lies in
+
+\[
+\boxed{
+\left[
+\frac{L_+-U_-}{4},
+\frac{U_+-L_-}{4}
+\right].
+}
+\tag{4.2}
+\]
+
+Alternatively, the PSD block gives
+
+\[
+|N|
+\le
+\frac12\left(
+\lambda u^\top R_{tt}u+
+\lambda^{-1}v^\top R_{ss}v
+\right),\qquad \lambda>0.
+\tag{4.3}
+\]
+
+Use this as the positive remainder envelope in (2.5).
+
+**Marginal quadrature rules cannot be tensorized as if the rows were independent.** The mixed moments, or an equivalent joint-law construction, are necessary.
+
+---
+
+# 5. Gauss–Radau brackets, convergence, and indeterminacy
+
+## 5.1 Two-sided finite-moment bounds
+
+Let \(\mu\) be a positive measure on \([1,\infty)\), with finite moments
+
+\[
+M_j=\int z^j\,\mu(dz).
+\]
+
+For a same-row PSD numerator, take
+
+\[
+\mu(dz)=\mathbb E[X;\,Z\in dz],
+\qquad X=(a\odot y)^\top R(a\odot y)\ge0.
+\]
+
+**Proved.**
+
+- The \(k\)-node Gauss rule \(G_k\), constructed from \(M_0,\ldots,M_{2k-1}\), satisfies
+  \[
+  G_k(z^{-r})\le\int z^{-r}\,d\mu.
+  \]
+- The \((k+1)\)-node Gauss–Radau rule \(R_{k+1}\), with fixed node \(1\), constructed from \(M_0,\ldots,M_{2k}\), satisfies
+  \[
+  \int z^{-r}\,d\mu\le R_{k+1}(z^{-r}).
+  \]
+
+These are the classical derivative-sign quadrature bounds; the relevant Gauss and Radau error formulas are also described in the cited quadrature paper. [doi.org](https://doi.org/10.1016/j.cam.2021.113604?utm_source=chatgpt.com)
+
+**Proof.** The Hermite interpolating polynomial at the Gauss nodes has remainder with sign
+
+\[
+f^{(2k)}(\xi)\prod_i(z-\xi_i)^2\ge0
+\]
+
+for \(f(z)=z^{-r}\). For Radau, interpolation at \(1\), with double interpolation at the remaining nodes, has remainder with sign
+
+\[
+f^{(2k+1)}(\xi)(z-1)\prod_i(z-\xi_i)^2\le0.
+\]
+
+Integrate the respective polynomial inequalities and use polynomial exactness. ∎
+
+A convenient Radau construction uses
+
+\[
+\nu(dz)=(z-1)\mu(dz),
+\qquad
+\nu_j=M_{j+1}-M_j.
+\]
+
+If \((\xi_i,\widehat w_i)\) is its \(k\)-node Gauss rule, then
+
+\[
+w_i=\frac{\widehat w_i}{\xi_i-1},
+\qquad
+w_0=M_0-\sum_iw_i
+\]
+
+give the Radau rule. Degenerate finite-support cases should be detected and solved directly.
+
+## 5.2 Gauss–Radau dominates the floor bracket at equal moment order
+
+**Proved.** Let \(n=2k\). Using moments through \(M_n\), the Gauss–Radau interval is contained in the Jensen-floor interval.
+
+Indeed, \(S_{r,n}\) is a lower polynomial of degree \(n-1\). Positive Gauss weights and exactness imply
+
+\[
+G_k(z^{-r})\ge \int S_{r,n}\,d\mu.
+\]
+
+Likewise,
+
+\[
+S_{r,n}(z;m)+A_{r,n}(m)(1-z/m)^n
+\]
+
+is an upper polynomial of degree \(n\), so positive Radau weights and exactness imply
+
+\[
+R_{k+1}(z^{-r})
+\le
+\int\left[S_{r,n}+A_{r,n}(m)(1-z/m)^n\right]d\mu.
+\]
+
+Thus:
+
+> **When the exact moments are already available, Gauss–Radau is at least as tight as this Jensen-floor bracket at the same maximum moment order.**
+
+The floor bound remains attractive when its central moment is bounded cheaply by Section 3.
+
+## 5.3 Validation without trusting numerical quadrature nodes
+
+There is a particularly simple algebraic certificate.
+
+**Proved.** Choose positive rational nodes \(\xi_1,\ldots,\xi_k\), and set
+
+\[
+Q(z)=\prod_{i=1}^k(1-z/\xi_i)^2.
+\]
+
+Let \(B(z)\) be the Taylor polynomial through degree \(r-1\) of \(1/Q(z)\) at zero. Its coefficients are nonnegative. Then
+
+\[
+L(z)=\frac{1-Q(z)B(z)}{z^r}
+\]
+
+is a polynomial of degree \(2k-1\), and
+
+\[
+z^{-r}-L(z)=\frac{Q(z)B(z)}{z^r}\ge0.
+\]
+
+For an upper polynomial use
+
+\[
+Q_R(z)=(1-z)\prod_i(1-z/\xi_i)^2
+\]
+
+and the corresponding Taylor polynomial \(B_R\). Then
+
+\[
+U(z)=\frac{1-Q_R(z)B_R(z)}{z^r}
+\]
+
+has degree \(2k\) and satisfies \(U(z)\ge z^{-r}\) for \(z\ge1\).
+
+For \(r=2\),
+
+\[
+B(z)=1+2z\sum_i\xi_i^{-1},
+\qquad
+B_R(z)=1+z\left(1+2\sum_i\xi_i^{-1}\right).
+\]
+
+An implementation can therefore:
+
+1. Compute approximate optimal nodes.
+2. Round them to rationals.
+3. Construct \(L,U\) exactly.
+4. Integrate these polynomials using interval moments.
+
+The node calculation controls tightness, while the certificate relies only on polynomial algebra and interval moments. This is well suited to later formalization.
+
+## 5.4 What the brackets converge to
+
+**Proved.** The Gauss lower bounds increase and the Radau upper bounds decrease. Their limits are the minimum and maximum of \(\int z^{-r}\,d\nu\) over all positive measures on \([1,\infty)\) sharing the entire moment sequence.
+
+For each finite order, the interpolation polynomial proves the corresponding extremal bound, and the quadrature measure attains it. For convergence, the fixed first moment gives tightness; higher fixed moments give uniform integrability of every lower power. Subsequence limits therefore retain every moment. Since \(z^{-r}\) is bounded and continuous on \([1,\infty)\), its integrals converge.
+
+If the moment problem is determinate, the interval shrinks to a point. Otherwise it can retain positive width.
+
+Lognormal moment indeterminacy is classical, but it should not simply be assumed for every centered denominator and numerator. [academic.oup.com](https://academic.oup.com/jrsssb/article/25/2/392/7035281?utm_source=chatgpt.com) The following example proves the obstruction directly in a centered softmax row.
+
+## 5.5 An explicit unavoidable gap as a function of variance
+
+**Proved.** Let
+
+\[
+H\sim N(0,v),\qquad
+Z=\cosh H,\qquad
+X=\cosh(2H).
+\]
+
+This is a centered two-score row \(h=(H,-H)\), with a PSD numerator \(X=y^\top(I/2)y\).
+
+Define
+
+\[
+c=e^{-2\pi^2/v},
+\qquad
+h_*(H)=
+\frac{\cos(2\pi H/v)-c}{1+c}.
+\]
+
+The positive measures
+
+\[
+\mu_\pm(dz)
+=
+\mathbb E[X(1\pm h_*(H));\,Z\in dz]
+\]
+
+have exactly the same moments of every nonnegative integer order. Nevertheless, their inverse-square integrals differ by
+
+\[
+\boxed{
+\frac{2D_v}{1+e^{-2\pi^2/v}},
+}
+\tag{5.1}
+\]
+
+where
+
+\[
+\boxed{
+D_v=
+\frac{\pi^2}{v\sqrt{2\pi v}}
+\left[
+e^{-15\pi^2/(8v)}
++
+3e^{-7\pi^2/(8v)}
+\right]>0.
+}
+\tag{5.2}
+\]
+
+**Proof of moment equality.** For every integer \(j\),
+
+\[
+\mathbb E[e^{jH}\cos(2\pi H/v)]
+=
+e^{-2\pi^2/v}\mathbb E[e^{jH}].
+\]
+
+Since \(XZ^k\) is a Laurent polynomial in \(e^H\), its expectation against \(h_*\) vanishes.
+
+For the inverse-square integral, use
+
+\[
+X/Z^2=2-\operatorname{sech}^2H.
+\]
+
+Completing the square in the Gaussian Fourier integral and shifting the contour by \(-2\pi i\) crosses the two double poles of \(\operatorname{sech}^2z\) at \(-i\pi/2\) and \(-3i\pi/2\). Their residues give (5.2). Thus
+
+\[
+\int z^{-2}\,d\mu_\pm
+=
+2-\mathbb E[\operatorname{sech}^2H]
+\mp \frac{D_v}{1+c}.
+\]
+∎
+
+**Numerical evaluations of the proved lower bound (5.1):**
+
+| \(v\) | Unavoidable width for any moments-only bracket |
+|---:|---:|
+| \(1/8\) | \(5.29\times10^{-28}\) |
+| \(1/4\) | \(1.88\times10^{-13}\) |
+| \(1/2\) | \(2.11\times10^{-6}\) |
+| \(1\) | \(4.20\times10^{-3}\) |
+| \(2\) | \(1.12\times10^{-1}\) |
+
+These are **lower bounds on the limiting ambiguity**, not the actual Gauss–Radau gaps or convergence rates.
+
+There is no universal stall formula depending only on one marginal variance: covariance geometry, multiplicities, numerator, and additional structural information all matter. In particular, the known Gaussian density contains information that the integer moments alone discard.
+
+---
+
+# 6. The necessary query-tail treatment
+
+## 6.1 Why unconditional high moments can fail
+
+Conditional scores are Gaussian. Unconditional dot-product scores at fixed head dimension are not Gaussian.
+
+**Proved.** For a single row, let
+
+\[
+K=HCH^\top
+\]
+
+be the centered key covariance. With independent Gaussian query and key projections,
+
+\[
+\boxed{
+\mathbb E e^{\beta^\top h}
+=
+\left(
+1-
+\frac{\theta^2\sigma^4 C_{tt}}{d_h^2}
+\beta^\top K\beta
+\right)^{-d_h/2},
+}
+\tag{6.1}
+\]
+
+provided the expression in parentheses is strictly positive. Otherwise the expectation is infinite.
+
+**Proof.** Conditional on \(q_t\),
+
+\[
+\beta^\top h
+\sim
+N\!\left(
+0,
+\frac{\theta^2\sigma^2}{d_h^2}
+\|q_t\|^2\beta^\top K\beta
+\right).
+\]
+
+Integrating its exponential reduces to the moment-generating function of a scaled \(\chi^2_{d_h}\) variable. ∎
+
+Thus “closed-form conditional lognormal moments followed by \(\chi\)-quadrature” does not establish that the outer integral exists.
+
+## 6.2 Even the normalized sixth-order remainder can be infinite
+
+The problem is stronger than divergent raw moments.
+
+**Proved counterexample.** In unit head-law variance, take \(d_h=8\), \(\theta=1\), and a first-block prefix consisting of \(T-1\) copies of token \(A\), followed by token \(B\). Query at \(B\).
+
+The centered rare-token score has conditional variance
+
+\[
+v_B(q)=
+\frac{2(1-1/T)^2\|q\|^2}{64}.
+\]
+
+Let \(X=y_B^2\), \(m(q)=\mathbb E[Z\mid q]\). For the exact remainder in (2.3), Gaussian tilting gives, for sufficiently large \(v_B\),
+
+\[
+\mathbb E[X R_{2,n}(Z;m(q))\mid q]
+\ge
+n\,T^{-(n-1)}2^{-n-1}
+e^{n(n+1)v_B/2}.
+\tag{6.2}
+\]
+
+To see this, use \(m(q)\le e^{v_B/2}\) and restrict to
+
+\[
+h_B\ge \log(2T)+v_B/2.
+\]
+
+There \(Z\ge2m\), so
+
+\[
+R_{2,n}\ge
+\frac{nZ^{n-1}}{2^n m^{n+1}}.
+\]
+
+Exponential tilting of \(h_B\) makes the restricted Gaussian probability at least \(1/2\) once
+
+\[
+v_B\ge \frac{\log(2T)}{n+1/2},
+\]
+
+which proves (6.2).
+
+The outer \(\chi^2_8\) integral diverges whenever
+
+\[
+n(n+1)\,2(1-1/T)^2\ge64.
+\]
+
+At \(n=6,T=8\),
+
+\[
+42\cdot2\cdot(7/8)^2=64.3125>64.
+\]
+
+So the exact sixth-order remainder has infinite expectation, while \(p_B^2\le1\). The corresponding polynomial approximation has expectation \(-\infty\).
+
+If the initial RMSNorm contributes a scale \(\gamma<1\), include the corresponding variance factors in this criterion. The counterexample persists for sufficiently small positive \(\epsilon\), or equivalent allowed projection scaling.
+
+## 6.3 Correct deterministic construction
+
+**Proved construction.**
+
+1. Condition on query norms or query Gram variables.
+2. Compute a conditional bracket.
+3. Intersect it with the physical range:
+   \[
+   0\le \mathbb E[\text{probability monomial}\mid q]\le1,
+   \]
+   or
+   \[
+   0\le \mathbb E[p^\top Cp\mid q]\le \max_i C_{ii}
+   \quad(C\succeq0).
+   \]
+4. Integrate on a bounded query region using validated quadrature.
+5. Bound the omitted exact observable using its physical envelope.
+
+For \(R=\|q\|/\sqrt{\sigma^2C_{tt}}\sim\chi_8\),
+
+\[
+\Pr(R>r)
+=
+e^{-r^2/2}
+\left(
+1+\frac{r^2}{2}+\frac{r^4}{8}+\frac{r^6}{48}
+\right).
+\]
+
+For example,
+
+\[
+\Pr(R>8)<7.61\times10^{-11}.
+\]
+
+A bounded observable \(|F|\le K\) therefore incurs at most \(7.61\times10^{-11}K\) from that one-query tail, or twice this by a two-query union bound.
+
+For derivative observables with polynomial query factors,
+
+\[
+\boxed{
+\mathbb E[R^p\mathbf1_{\{R>r\}}]
+=
+2^{p/2}
+\frac{\Gamma((8+p)/2,r^2/2)}{\Gamma(4)}.
+}
+\tag{6.3}
+\]
+
+These are deterministic expectation-error bounds. They are not confidence statements.
+
+---
+
+# 7. Exact contractions and their actual costs
+
+## 7.1 General covariance: a finite exact algorithm
+
+For \(h\sim N(0,\Sigma)\), \(y_i=e^{h_i}\), \(Z=\sum_i a_i y_i\), let \(D=k+2\).
+
+**Proved.**
+
+\[
+\boxed{
+\begin{aligned}
+&\mathbb E\left[
+(a\odot y)(a\odot y)^\top Z^k
+\right]\\
+&\quad=
+k!
+\sum_{\substack{r\in\mathbb N^T\\|r|=D}}
+\frac{a^r}{r!}
+e^{r^\top\Sigma r/2}
+\left(rr^\top-\operatorname{diag}r\right).
+\end{aligned}
+}
+\tag{7.1}
+\]
+
+This follows by expanding the multinomial and counting the two marked numerator occurrences. A contraction with \(R\) replaces the matrix factor by
+
+\[
+r^\top Rr-\sum_iR_{ii}r_i.
+\]
+
+Only at most \(D\) coordinates of \(r\) are nonzero, so this scalar contraction takes \(O(D^2)\) work per occupancy state.
+
+The state count is
+
+\[
+\binom{T+D-1}{D}.
+\]
+
+Higher-degree numerators use higher falling-multiplicity tensors.
+
+**Exact combinatorial counts, per full row and conditional query point:**
+
+| Total exponential degree \(D\) | \(T=32\) | \(T=256\) |
+|---:|---:|---:|
+| 4 | 52,360 | 183,181,376 |
+| 6 | 2,324,784 | 414,356,272,512 |
+| 8 | 61,523,748 | 509,850,594,887,712 |
+| 10 | 1,121,099,408 | 396,323,862,426,048,128 |
+
+An order-six floor calculation for a quadratic numerator reaches degree eight. For a degree-four numerator it reaches degree ten.
+
+Recomputing over every causal prefix gives
+
+\[
+\sum_{t=1}^T\binom{t+D-1}{D}
+=
+\binom{T+D}{D+1}.
+\]
+
+At \(D=8\), this is
+
+\[
+273{,}438{,}880 \quad(T=32),
+\]
+
+and
+
+\[
+14{,}955{,}617{,}450{,}039{,}552 \quad(T=256),
+\]
+
+per sequence, before query quadrature and cross-row quantities.
+
+These are counts for a transparent exact algorithm, **not lower bounds against all possible algorithms**. Tensor contractions or algebraic structure can improve them.
+
+## 7.2 Why “causal and Toeplitz-like” is insufficient
+
+**Proved counterexample to Toeplitz invariance.** Already at \(\theta=0\), with distinct tokens and \(C^0=I\),
+
+\[
+\Omega_{0,ts}=a_t^\top a_s=\frac1{\max(t,s)}.
+\]
+
+This is not Toeplitz. Normalization introduces additional position dependence.
+
+An exact low-cost algorithm can follow from proved independence, block independence, exchangeability, low-dimensional latent structure, or a suitable finite-state representation. None follows from causal masking alone.
+
+Accordingly, there is **no justified universal moment order or runtime for \(10^{-3}\|\Omega\|\)** from \(T,B,d_h\) alone. The supplied toy order-six result does not establish such a theorem.
+
+A relative-error stopping rule itself needs a certified scale. If an approximation \(\widehat\Omega\) has absolute error at most \(e\), then
+
+\[
+e\le \frac{\tau}{1+\tau}\|\widehat\Omega\|
+\]
+
+is sufficient for \(e\le\tau\|\Omega\|\).
+
+## 7.3 Block 0 has a fast exact moment contraction
+
+Let \(w_c=m_c/t\) be token multiplicities divided by prefix length. Conditional on the query norm, let the distinct-token scores \(G_c\) be independent \(N(0,s^2)\). Set
+
+\[
+\bar G=\sum_cw_cG_c,\qquad
+Y_c=e^{G_c-\bar G},\qquad
+Z=\sum_cw_cY_c.
+\]
+
+For a marked numerator \(Y^\beta\), put \(r=\sum_c\beta_c\), \(D=k+r\).
+
+**Proved.**
+
+\[
+\boxed{
+\mathbb E[Y^\beta Z^k\mid q]
+=
+k!\,[z^k]
+\prod_c
+\left[
+\sum_{j=0}^k
+\frac{w_c^j}{j!}
+\exp\!\left(
+\frac{s^2}{2}(j+\beta_c-Dw_c)^2
+\right)z^j
+\right].
+}
+\tag{7.2}
+\]
+
+**Proof.** Expand
+
+\[
+Y^\beta Z^k
+=
+e^{\sum_c(\beta_c-Dw_c)G_c}
+\left(\sum_cw_ce^{G_c}\right)^k
+\]
+
+and apply independence. ∎
+
+Truncated polynomial multiplication costs
+
+\[
+O(D_{\rm tok}k^2)
+\]
+
+for one moment and one marked numerator. Computing all orders through \(n\) this way costs \(O(D_{\rm tok}n^3)\).
+
+For the forward numerator \(\sum_c w_c^2Y_c^2\), maintain two polynomials: an unmarked product and a product with exactly one marked token. This retains the same asymptotic cost.
+
+For two rows, use bivariate generating polynomials with per-token exponent
+
+\[
+\frac12\eta_c^\top S\eta_c,\qquad
+\eta_{ic}=j_i+\beta_{ic}-(k_i+r_i)w_{ic}.
+\]
+
+A specified mixed moment costs
+
+\[
+O\!\left(
+D_{\rm tok}(k_1+1)^2(k_2+1)^2
+\right)
+\]
+
+by direct bivariate convolution.
+
+For orientation, at \(n=6,B=4\), computing all same-row prefix moments for a fixed marked numerator requires at most approximately
+
+\[
+1.77\times10^5\quad(T=32),
+\qquad
+1.11\times10^7\quad(T=256)
+\]
+
+polynomial multiply-add terms per conditional query point, excluding exponentials and additional marking states.
+
+An arbitrary adjoint contraction with arbitrary coefficients over token quadruples need not admit the same linear-in-token reduction. Explicitly outputting every fourth-order monomial already has quartic output size; the engine should compile the contractions it actually needs.
+
+---
+
+# 8. Block 0 exactly by Gamma–Laplace integration
+
+The Laplace construction uses the known Gaussian density and therefore avoids the indeterminacy of integer moments.
+
+## 8.1 No RoPE: token factorization
+
+For one or two query rows, condition on their queries. For each distinct key token \(c\), let
+
+\[
+G_c=(G_{1c},\ldots,G_{Jc})\sim N(0,S),
+\qquad J\le2,
+\]
+
+independently across tokens, with
+
+\[
+S_{ij}
+=
+\frac{\theta^2\sigma^2}{d_h^2}q_i^\top q_j.
+\]
+
+Use normalized denominators
+
+\[
+D_i=\sum_c w_{ic}e^{G_{ic}},
+\qquad w_{ic}=m_{ic}/t_i.
+\]
+
+Define
+
+\[
+L_c(\lambda;\beta_c,S)
+=
+\mathbb E
+\exp\!\left(
+\beta_c^\top G_c
+-
+\sum_i\lambda_iw_{ic}e^{G_{ic}}
+\right).
+\]
+
+**Proved.** For row degrees \(r_i\ge1\),
+
+\[
+\boxed{
+\begin{aligned}
+&\mathbb E\left[
+\frac{\exp(\sum_c\beta_c^\top G_c)}
+{\prod_iD_i^{r_i}}
+\;\middle|\;q
+\right]\\
+&=
+\left(\prod_i\frac1{\Gamma(r_i)}\right)
+\int_{(0,\infty)^J}
+\left(\prod_i\lambda_i^{r_i-1}\right)
+\prod_cL_c(\lambda;\beta_c,S)\,d\lambda.
+\end{aligned}
+}
+\tag{8.1}
+\]
+
+Multiply by \(t_i^{-r_i}\) for individual occurrence weights, or by the appropriate \(w_{ic}\) factors for token masses.
+
+**Proof.** Apply the Gamma representation to each denominator. Tonelli applies because the integrand is nonnegative. Independence across distinct key tokens gives the product. ∎
+
+This covers all degree-four monomials. Polynomial key factors from derivatives can be handled by Gaussian tilting and Wick moments.
+
+## 8.2 Forward covariance
+
+Let
+
+\[
+\pi_{ic}=\frac{w_{ic}e^{G_{ic}}}{D_i}
+\]
+
+be attention mass on token \(c\). For the token-identity value Gram,
+
+\[
+\Omega_{ij}=\mathbb E\sum_c\pi_{ic}\pi_{jc}.
+\]
+
+Hence
+
+\[
+\boxed{
+\Omega_{ii}
+=
+\mathbb E_q
+\int_0^\infty
+\lambda
+\sum_c w_{ic}^2
+L_c(\lambda;2,S)
+\prod_{b\ne c}L_b(\lambda;0,S)\,d\lambda,
+}
+\tag{8.2}
+\]
+
+and
+
+\[
+\boxed{
+\begin{aligned}
+\Omega_{ij}
+=
+\mathbb E_{q_i,q_j}
+\int_0^\infty\!\!\int_0^\infty
+\sum_c w_{ic}w_{jc}
+L_c(\lambda;(1,1),S)
+\prod_{b\ne c}L_b(\lambda;(0,0),S)
+\,d\lambda_i\,d\lambda_j.
+\end{aligned}
+}
+\tag{8.3}
+\]
+
+Known normalization and value-variance factors multiply these formulas as appropriate.
+
+## 8.3 Outer query dimensions
+
+Without RoPE:
+
+- One row: one \(\chi_8\) variable.
+- Two rows with the same query token: still one \(\chi_8\) variable.
+- Two rows with distinct query tokens: three Wishart variables.
+
+For the last case, a useful parameterization is
+
+\[
+\begin{pmatrix}
+R_1^2&R_1Z\\
+R_1Z&Z^2+R_2^2
+\end{pmatrix},
+\]
+
+where independently
+
+\[
+R_1\sim\chi_8,\qquad Z\sim N(0,1),\qquad R_2\sim\chi_7.
+\]
+
+This avoids coordinate singularities in a direct Wishart density.
+
+## 8.4 Explicit quadrature errors
+
+Suppose the exact nonnegative observable is bounded by \(K\), and retained query values give conditional score variances at most \(s_{\max}^2\).
+
+For denominator degree \(r\), define
+
+\[
+Q(r,x)=e^{-x}\sum_{j=0}^{r-1}\frac{x^j}{j!}.
+\]
+
+**Proved lower Laplace-tail bound.** Omitting \(0<\lambda<\tau\) costs at most
+
+\[
+\boxed{
+K\frac{\tau^r}{r!}e^{r^2s_{\max}^2/2}.
+}
+\tag{8.4}
+\]
+
+This follows from the incomplete Gamma fraction bound
+\((\tau D)^r/r!\) and
+
+\[
+\mathbb ED^r
+\le\sum_cw_c\mathbb Ee^{rG_c}
+\le e^{r^2s_{\max}^2/2}.
+\]
+
+**Proved upper Laplace-tail bound.** For any \(0<z_0<1\), omitting \(\lambda>U\) costs at most
+
+\[
+\boxed{
+K\left[
+Q(r,Uz_0)
++
+\Phi\!\left(\frac{\log z_0}{\sqrt{v_{\rm av}}}\right)
+\right],
+}
+\tag{8.5}
+\]
+
+where
+
+\[
+v_{\rm av}
+=
+\operatorname{Var}\left(\sum_cw_cG_c\mid q\right).
+\]
+
+Indeed,
+
+\[
+\log D\ge\sum_cw_cG_c,
+\]
+
+and the omitted Gamma fraction is \(Q(r,UD)\). Split according to \(D\ge z_0\). If \(v_{\rm av}=0\), the lower-tail term is zero.
+
+For multiple denominator axes, sum the corresponding tail bounds.
+
+For each inner token factor, Gaussian tilting gives
+
+\[
+L_c
+=
+e^{\beta_c^\top S\beta_c/2}
+\mathbb E_{H\sim N(S\beta_c,S)}
+\exp\!\left(-\sum_i\lambda_iw_{ic}e^{H_i}\right).
+\]
+
+The remaining integrand lies in \([0,1]\). If the Gaussian factor has rank \(r_g\), truncating its standard coordinates to \([-A,A]\) costs at most
+
+\[
+2r_g e^{\beta_c^\top S\beta_c/2}\Phi(-A).
+\]
+
+On compact domains, use interval quadrature. For example, a \(q\)-node Gauss–Legendre rule on \([a,b]\) has the explicit bound
+
+\[
+\frac{(b-a)^{2q+1}(q!)^4}
+{(2q+1)((2q)!)^3}
+\sup_{[a,b]}|f^{(2q)}|.
+\]
+
+Interval derivative evaluation and subdivision make this a complete, convergent deterministic construction.
+
+**Cost.** With actual quadrature-node counts denoted by \(Q_\chi,Q_W,Q_\lambda,Q_g\), a scalar same-row contraction costs approximately
+
+\[
+O(Q_\chi Q_\lambda D_{\rm tok}Q_g),
+\]
+
+and a scalar cross-row contraction
+
+\[
+O(Q_W Q_\lambda^2D_{\rm tok}Q_g^2).
+\]
+
+Identical multiplicity/mark patterns can be combined as powers. A guaranteed node count still depends on the actual variances and tolerance.
+
+## 8.5 RoPE
+
+Write
+
+\[
+G_{iu}
+=
+\frac{\theta}{d_h}
+q_i^\top R_i^\top R_u k_{c_u}.
+\]
+
+Distinct key tokens remain independent conditional on the queries. Repeated occurrences are no longer generally identical.
+
+For one row,
+
+\[
+\operatorname{Cov}(G_{iu},G_{iv}\mid q_i)
+=
+\frac{\theta^2\sigma^2}{d_h^2}
+\sum_{j=1}^{d_h/2}
+\|q_{i,j}\|^2\cos(\omega_j(u-v))
+\]
+
+when \(u,v\) contain the same token.
+
+At \(d_h=8\), the four plane norms suffice for a single row. For two distinct query tokens, each plane requires two radii and their relative angle.
+
+**Proved dimension count for this direct invariant-based construction:**
+
+| Case | Outer query variables without RoPE | With RoPE | Maximum key-factor rank without / with RoPE |
+|---|---:|---:|---:|
+| One row | 1 | 4 | \(1/8\) |
+| Two rows, same query token | 1 | 4 | \(1/8\) |
+| Two rows, distinct query tokens | 3 | 12 | \(2/8\) |
+
+Thus RoPE adds three outer dimensions for a repeated-token same-row calculation, and generically nine for a distinct-query cross-row calculation. These are construction dimensions, not lower bounds against every possible analytic reduction.
+
+For a token \(c\), define
+
+\[
+S_{ic}(k_c)=
+\sum_{u:c_u=c}a_{iu}e^{G_{iu}(k_c)}.
+\]
+
+Its Laplace factor is now
+
+\[
+L_c(\lambda;\beta)
+=
+\mathbb E_{k_c}
+\exp\!\left(
+\sum_{i,u:c_u=c}\beta_{iu}G_{iu}(k_c)
+-\sum_i\lambda_iS_{ic}(k_c)
+\right).
+\]
+
+The product over distinct tokens and the Gamma integrals are unchanged. Forward numerators can be inserted through
+
+\[
+\partial_{\lambda_i}\partial_{\lambda_j}L_c
+=
+\mathbb E[
+S_{ic}S_{jc}e^{-\sum_\ell\lambda_\ell S_{\ell c}}
+].
+\]
+
+The preceding tail certificates continue to hold.
+
+If all tokens are distinct, rotation invariance removes the extra same-row cost. For distinct query tokens and no repeated key tokens, it also recovers the ordinary two-query Wishart construction. The additional dimensions arise from repeated tokens at different rotary positions.
+
+---
+
+# 9. The validated tube through depth
+
+## 9.1 Forward recurrence
+
+Let \(F_\ell\) be the exact layer covariance map and \(c_\ell\) the computed closure trajectory. Use explicitly chosen norms, possibly different at each layer.
+
+Suppose
+
+\[
+\|F_\ell(c_\ell)-c_{\ell+1}\|
+\le\delta_\ell,
+\qquad
+\|DF_\ell(c_\ell)\|\le a_\ell,
+\]
+
+and on the feasible PSD tube of radius \(r_\ell\),
+
+\[
+\|D^2F_\ell(C)\|\le H_\ell(r_\ell).
+\]
+
+**Proved.** If the initial error is at most \(r_0\) and
+
+\[
+\boxed{
+r_{\ell+1}
+\ge
+\delta_\ell+a_\ell r_\ell
++\frac12H_\ell(r_\ell)r_\ell^2,
+}
+\tag{9.1}
+\]
+
+then
+
+\[
+\|S^\ell-c_\ell\|\le r_\ell
+\]
+
+at every layer.
+
+**Proof.** Apply Taylor’s formula with integral remainder on the segment from \(c_\ell\) to \(S^\ell\), then induct. ∎
+
+No contraction condition is required: the network is an explicit finite recurrence.
+
+If only a Lipschitz bound on the entire tube is available, use
+
+\[
+r_{\ell+1}\ge\delta_\ell+L_\ell(r_\ell)r_\ell.
+\]
+
+If \(h_{\ell,0}\) bounds the center Hessian and \(K_\ell(r)\) bounds the third derivative on the tube, the sharper cubic form is
+
+\[
+\boxed{
+r_{\ell+1}\ge
+\delta_\ell+a_\ell r_\ell
++\frac12h_{\ell,0}r_\ell^2
++\frac16K_\ell(r_\ell)r_\ell^3.
+}
+\tag{9.2}
+\]
+
+A pointwise center Hessian alone is not a bound over a ball.
+
+The componentwise version replaces \(a_\ell r_\ell\) by a nonnegative matrix majorant and the quadratic term by a nonnegative bilinear majorant. This is often preferable for diagonal, off-diagonal, train/held-out, and token-class blocks.
+
+## 9.2 Newton–Kantorovich form
+
+Stack the trajectory into \(z\), and define
+
+\[
+G_\ell(z)=z_{\ell+1}-F_\ell(z_\ell).
+\]
+
+Let \(A=DG(c)\), and choose a verified approximate inverse \(K\). Define
+
+\[
+Y\ge\|KG(c)\|,
+\qquad Z_0\ge\|I-KA\|,
+\]
+
+and suppose
+
+\[
+\|K(DG(z)-A)\|\le Z_2r
+\quad\text{on }\|z-c\|\le r.
+\]
+
+**Proved.** The conditions
+
+\[
+\boxed{
+Y+Z_0r+\tfrac12Z_2r^2\le r,
+\qquad
+Z_0+Z_2r<1
+}
+\tag{9.3}
+\]
+
+give an invariant contraction ball and a unique zero there.
+
+For \(Z_0=0\), \(2Z_2Y<1\) is sufficient, with
+
+\[
+r=\frac{2Y}{1+\sqrt{1-2Z_2Y}}.
+\]
+
+The Jacobian is block lower bidiagonal, so applying its linearized inverse is a forward solve. For a feedforward network, (9.1) is generally the simpler certificate; the all-at-once form can better retain signed linear propagation.
+
+## 9.3 Explicit local RMSNorm constants
+
+At a PSD center \(c\), put
+
+\[
+d_i^0=c_{ii}+\epsilon,
+\qquad
+\|E\|_c=
+\max_{ij}\frac{|E_{ij}|}{\sqrt{d_i^0d_j^0}}.
+\]
+
+**Proved.** On the feasible PSD tube \(\|C-c\|_c\le r<1\),
+
+\[
+\boxed{
+\|D\mathcal N_\epsilon(C)\|\le\frac2{1-r},
+\quad
+\|D^2\mathcal N_\epsilon(C)\|\le\frac4{(1-r)^2},
+\quad
+\|D^3\mathcal N_\epsilon(C)\|\le\frac{12}{(1-r)^3}.
+}
+\tag{9.4}
+\]
+
+The input norm is the center-weighted norm and the output norm is entrywise maximum.
+
+For example, with \(d_i=C_{ii}+\epsilon\),
+
+\[
+D\mathcal N(C)[E]_{ij}
+=
+\frac{E_{ij}}{\sqrt{d_id_j}}
+-
+\frac12\mathcal N(C)_{ij}
+\left(\frac{E_{ii}}{d_i}+\frac{E_{jj}}{d_j}\right).
+\]
+
+Since \(d_i\ge(1-r)d_i^0\) and \(|\mathcal N(C)_{ij}|\le1\), the first bound follows. Repeated product differentiation gives, more generally, the bound \(2k!/(1-r)^k\).
+
+These constants avoid both the smallest eigenvalue and global powers of \(1/\epsilon\).
+
+For
+
+\[
+F(C)=C+\alpha^2\Phi(\mathcal N(C)),
+\]
+
+use the actual composition:
+
+\[
+DF[E]=E+\alpha^2D\Phi[D\mathcal N[E]],
+\]
+
+\[
+D^2F[E,F]
+=
+\alpha^2\left(
+D^2\Phi[D\mathcal N[E],D\mathcal N[F]]
++
+D\Phi[D^2\mathcal N[E,F]]
+\right).
+\tag{9.5}
+\]
+
+Evaluating contracted versions of these expressions can be tighter than separately multiplying worst-case norms.
+
+## 9.4 Head-map derivatives without covariance inverses
+
+Use Gaussian covariance differentiation rather than differentiating a Cholesky factor. The underlying result is Price’s theorem; a rigorous general version is given by Voigtlaender. [arxiv.org](https://arxiv.org/abs/1710.03576?utm_source=chatgpt.com)
+
+Let
+
+\[
+H(C)=\mathbb E[\phi(C,X_C)],
+\qquad X_C\sim N(0,\Gamma(C)),
+\]
+
+with \(\Gamma\) linear. Define
+
+\[
+\mathcal D_E
+=
+\frac12\Gamma[E]:\partial_{XX}.
+\]
+
+**Proved under integrable derivative envelopes.**
+
+\[
+DH(C)[E]
+=
+\mathbb E[\phi_C[E]+\mathcal D_E\phi],
+\tag{9.6}
+\]
+
+\[
+\boxed{
+D^2H(C)[E,F]
+=
+\mathbb E[
+\phi_{CC}[E,F]
++\mathcal D_E\phi_C[F]
++\mathcal D_F\phi_C[E]
++\mathcal D_E\mathcal D_F\phi
+].
+}
+\tag{9.7}
+\]
+
+For value-integrated attention,
+
+\[
+\phi(C,q,k)=p_t(q,k)^\top C p_s(q,k),
+\]
+
+so \(\phi_{CC}=0\).
+
+Spatial derivatives are softmax polynomials times polynomial factors in \(q,k\). They have polynomial Gaussian envelopes. Regularizing \(\Gamma\) by \(\eta I\) and passing to the limit establishes the formulas along feasible PSD segments, including singular covariances.
+
+This gives a concrete local-constant procedure:
+
+1. Compile contracted versions of (9.6)–(9.7), and the required third derivative.
+2. Certify those expectations using the same conditional moment/Laplace machinery.
+3. Validate their variation over the actual covariance tube.
+4. Use local diagonal bounds and (9.4).
+5. Bound Gaussian tails with polynomial tail moments such as (6.3).
+
+A local Hessian certificate may require higher-degree softmax observables than the degree-four adjoint kernel. That additional cost must be included.
+
+The covariance state has \(M(M+1)/2\) entries. Materializing its dense Jacobian would require \(O(M^4)\) storage. Practical validation therefore needs contracted derivative actions, block majorants, or another verified matrix-free operator bound. An estimated largest singular value from power iteration is not by itself an upper certificate.
+
+## 9.5 The adjoint tube
+
+Write the exact linear adjoint as
+
+\[
+P^\ell
+=
+A_\ell(S^\ell)P^{\ell+1}+s_\ell(S^\ell),
+\qquad
+P^L=\psi(S^L).
+\]
+
+Do not automatically identify \(A_\ell\) with \(DF_\ell^\ast\); use the operator specified by the engine’s adjoint theorem.
+
+At the centers, certify a **separate adjoint defect**
+
+\[
+\eta_\ell
+\ge
+\|p_\ell-A_\ell(c_\ell)p_{\ell+1}-s_\ell(c_\ell)\|.
+\]
+
+Let
+
+\[
+a_\ell^P\ge\|A_\ell(c_\ell)\|,
+\]
+
+\[
+\beta_\ell(r)
+\ge
+\sup_{\|C-c_\ell\|\le r}
+\|A_\ell(C)-A_\ell(c_\ell)\|,
+\]
+
+\[
+\gamma_\ell(r)
+\ge
+\sup_{\|C-c_\ell\|\le r}
+\|s_\ell(C)-s_\ell(c_\ell)\|.
+\]
+
+**Proved.** If \(e_{\ell+1}\) bounds the next adjoint error,
+
+\[
+\boxed{
+e_\ell
+\le
+\eta_\ell+
+\bigl(a_\ell^P+\beta_\ell(r_\ell)\bigr)e_{\ell+1}
++
+\beta_\ell(r_\ell)\|p_{\ell+1}\|
++
+\gamma_\ell(r_\ell).
+}
+\tag{9.8}
+\]
+
+Initialize with
+
+\[
+e_L\le
+\eta_L^\psi+\|D\psi(c_L)\|r_L
++\tfrac12H_\psi(r_L)r_L^2.
+\]
+
+For instance,
+
+\[
+\beta_\ell(r)
+=
+\|DA_\ell(c_\ell)\|r+\tfrac12H_{A_\ell}(r)r^2.
+\]
+
+If \(A_\ell=DF_\ell^\ast\), the simpler bound
+\(\beta_\ell(r)\le H_{F_\ell}(r)r\) is valid.
+
+**Why the separate defect is essential.** The function
+
+\[
+f_\varepsilon(x)=\varepsilon\sin(x/\varepsilon^2)
+\]
+
+has uniformly small amplitude but derivative \(f_\varepsilon'(0)=1/\varepsilon\). A forward remainder does not certify a derivative remainder.
+
+---
+
+# 10. From the tube to every group’s \(\kappa_h\)
+
+## 10.1 The complete state must be specified
+
+Let \(z\) denote the state in a proved reduction
+
+\[
+A_h(z)=\mathbb E a_h,\qquad
+B_h(z)=\mathbb E b_h.
+\]
+
+The tube theorem applies to every named parameter group once that reduction is available.
+
+There is, however, an important distinction between a gain reduction and a curvature reduction. For a frozen first-step direction,
+
+\[
+\boxed{
+b_h
+=
+\mathbb E\left[
+\dot f_h^\top\nabla^2\ell(f)\dot f_h
++
+\nabla\ell(f)\cdot\ddot f_h
+\right].
+}
+\tag{10.1}
+\]
+
+Thus the required state can include train/held-out mixed laws, first tangents, and second tangents. Ordinary forward covariances and a first-order adjoint are sufficient only if an existing closure theorem proves that they determine these quantities.
+
+**Proved counterexample to a general first-order-state sufficiency claim.** At \(\theta=0\), the maps
+
+\[
+f_c(\theta)=\theta+c\theta^2
+\]
+
+have the same output and first derivative. With loss \((f-1)^2/2\), their curvature is \(1-2c\). First-order information alone cannot recover it.
+
+For this transformer, the necessary state should be recorded explicitly:
+
+| Group | Quantities the final certificate must cover |
+|---|---|
+| \(W_q,W_k\) | Score derivatives, attention monomials, and the mixed/tangent laws induced by the update |
+| \(W_v,W_o\) | Value/output contractions and propagation through downstream nonlinearities |
+| MLP/SwiGLU parameters | Their branch laws evaluated on the certified attention-dependent state |
+| Embeddings | Shared-token structure and all affected forward/mixed/tangent states |
+| Readout | Final normalization, class/loss contractions, and the stated readout/update scaling |
+
+This is a certification interface, not a new proof that \(C,P\) alone close every row of the table.
+
+## 10.2 Gain and curvature intervals
+
+Suppose state block \(i\) has radius \(r_i\), and center evaluations have certified quadrature errors \(\epsilon_{A,h},\epsilon_{B,h}\).
+
+**Proved.** A valid gain error is
+
+\[
+e_{A,h}
+=
+\epsilon_{A,h}
++\sum_i\|D_iA_h(\tilde z)\|r_i
++\frac12\sum_{i,j}H^A_{h,ij}r_ir_j,
+\tag{10.2}
+\]
+
+and similarly for \(B_h\). Direct interval evaluation can replace this derivative estimate.
+
+Set
+
+\[
+[A_-,A_+]=[\tilde A_h-e_{A,h},\tilde A_h+e_{A,h}],
+\]
+
+\[
+[B_-,B_+]=[\tilde B_h-e_{B,h},\tilde B_h+e_{B,h}].
+\]
+
+If \(A_->0\), then
+
+\[
+\boxed{
+\kappa_h\in
+\left[
+\min_{\substack{a\in\{A_-,A_+\}\\b\in\{B_-,B_+\}}}\frac ba,
+\quad
+\max_{\substack{a\in\{A_-,A_+\}\\b\in\{B_-,B_+\}}}\frac ba
+\right].
+}
+\tag{10.3}
+\]
+
+Equivalently,
+
+\[
+\left|
+\kappa_h-\frac{\tilde B_h}{\tilde A_h}
+\right|
+\le
+\frac{
+e_{B,h}
++
+|\tilde B_h/\tilde A_h|e_{A,h}
+}{
+|\tilde A_h|-e_{A,h}
+}.
+\tag{10.4}
+\]
+
+A sharper approach is to choose \(\kappa_0\) and directly certify
+
+\[
+|B_h-\kappa_0A_h|\le e_{R,h}.
+\]
+
+Then
+
+\[
+\boxed{
+|\kappa_h-\kappa_0|\le e_{R,h}/A_-.
+}
+\tag{10.5}
+\]
+
+This preserves cancellations when numerator and denominator move together.
+
+Do not impose \(B_h\ge0\) without justification: the second term in (10.1) can have either sign.
+
+Nor can positive gain be guaranteed for every group. If every value in a sequence is the same token value, attention output is independent of the attention weights. Then the \(W_q,W_k\) gradients vanish and their ratio can be \(0/0\).
+
+## 10.3 SGD, damped Adam, and sign descent
+
+The validated state-and-ratio construction is optimizer-independent. The optimizer changes the final expectation maps and their regularity.
+
+For centered jointly Gaussian training gradient \(G\) and held-out gradient \(H\), let
+
+\[
+v=\operatorname{Var}(G)>0,\qquad c=\operatorname{Cov}(H,G).
+\]
+
+**Proved.**
+
+\[
+\mathbb E[H\,u(G)]
+=
+\frac cv\mathbb E[G\,u(G)].
+\]
+
+Therefore
+
+\[
+\text{SGD:}\qquad \mathbb E[HG]=c,
+\]
+
+\[
+\text{sign:}\qquad
+\mathbb E[H\operatorname{sign}G]
+=
+c\sqrt{\frac2{\pi v}}.
+\tag{10.6}
+\]
+
+Your already-certified one-dimensional integral can be used directly on interval covariance inputs.
+
+For sign descent, smooth covariance bounds fail at degeneracies:
+
+\[
+\mathbb E|G|=\sqrt{2v/\pi}
+\]
+
+is not Lipschitz at \(v=0\), and
+
+\[
+\mathbb E[\operatorname{sign}G_1\operatorname{sign}G_2]
+=
+\frac2\pi\arcsin\rho
+\]
+
+has unbounded derivative as \(|\rho|\to1\). A valid endpoint modulus is
+
+\[
+\left|
+\frac2\pi\arcsin\rho-
+\frac2\pi\arcsin\tilde\rho
+\right|
+\le\sqrt{2|\rho-\tilde\rho|}.
+\]
+
+Thus use fixed structural quotients for exact degeneracies, certified variance/correlation margins where smooth bounds are used, or interval/Hölder bounds at the final integral.
+
+“Damped Adam” also needs its exact convention. For standard first-step Adam,
+
+\[
+u_\epsilon(g)=\frac g{|g|+\epsilon},
+\]
+
+the same-gradient gain obeys
+
+\[
+\begin{aligned}
+\frac v\epsilon
+-\frac{2\sqrt2}{\sqrt\pi}\frac{v^{3/2}}{\epsilon^2}
+&\le
+\mathbb E\frac{G^2}{|G|+\epsilon}\\
+&\le
+\frac v\epsilon
+-\frac{2\sqrt2}{\sqrt\pi}\frac{v^{3/2}}{\epsilon^2}
++\frac{3v^2}{\epsilon^3}.
+\end{aligned}
+\tag{10.7}
+\]
+
+This follows from an exact finite expansion of \(1/(\epsilon+|G|)\). Its covariance Hessian is singular at \(v=0\). Smooth damping \(g/\sqrt{g^2+\epsilon^2}\) has different regularity. The safest interface is to use the stated one-dimensional certified integral without silently assuming a globally bounded covariance Hessian.
+
+---
+
+# 11. The resulting engine rule
+
+## Deterministically certified by the construction
+
+**Proved, conditional on successful verification of the displayed inequalities:**
+
+- Same-row, cross-row, and degree-four head expectations have finite-order floor certificates.
+- Positive numerators have Gauss–Radau brackets that improve the floor bracket at equal exact-moment order.
+- The remainder admits an \(O(T^2)\) conditional majorant based on pairwise Gaussian covariances.
+- Block 0 has exact token-factorized moment and Gamma–Laplace constructions, with explicit deterministic truncation errors.
+- Singular forward covariances can be handled through feasible-PSD Price differentiation.
+- Per-layer forward and adjoint defects propagate to certified state tubes at any finite depth.
+- Every group with a proved gain/curvature reduction and a gain interval excluding zero obtains a certified \(\kappa_h\) interval.
+
+## What the engine must actually compute
+
+For your existing second-order closure, the per-layer forward defect should be constructed as
+
+\[
+\boxed{
+\delta_\ell
+\ge
+\left\|
+\Phi_\ell(C_\ell)
+-
+\bigl(\Phi_{\ell,0}(C_\ell)+\theta^2\Phi_{\ell,2}(C_\ell)\bigr)
+\right\|,
+}
+\]
+
+using a certified interval for the full head expectation. A small denominator-series remainder alone does not establish this difference.
+
+The practical sequence is:
+
+1. Keep the existing second-order trajectory as the center.
+2. Compute conditional head brackets, starting with inexpensive floor/hypercontractive bounds.
+3. Use exact moment brackets where contractions are affordable.
+4. Clip conditional brackets to physical ranges and certify query tails.
+5. Certify forward and adjoint defects separately.
+6. Propagate componentwise local tubes using (9.1) and (9.8).
+7. Evaluate \(A_h,B_h\), preferably also \(B_h-\kappa_0A_h\), on the resulting state enclosure.
+8. Emit a finite ratio interval only when the denominator is separated from zero.
+
+## What remains an assumption or a computational limitation
+
+Your numerical observation that the closure is accurate through four blocks is evidence about approximation quality. It does not supply the missing local constants, mixed-state closure, or contraction structure needed to certify all \(T\le256\), \(B\le4\), and depths up to twelve.
+
+The following must remain explicit until checked on the actual trajectory:
+
+- The complete state closure for curvature.
+- The loss, train/held-out joint law, and per-group width/update scalings.
+- Local derivative bounds over the full tube.
+- Separate adjoint defects.
+- Positive gain margins.
+- The exact structural reductions used to make later-layer moments affordable.
+
+**Implementation judgment.** The strongest immediate improvement is to use the \(O(T^2)\) bound (3.3) as the first remainder test, then reserve exact high-order moments for cases where they materially tighten the certificate. For block 0, use the token dynamic program or Laplace factorization.
+
+The unbiased multilevel estimator remains useful when later-layer deterministic contractions exceed the computational budget or finite-moment brackets are too wide. It provides an unbiased estimate, not the deterministic certificate requested here. There is no mathematical necessity to use randomness—bounded finite-dimensional Gaussian integrals can be enclosed deterministically—but the unrestricted deterministic cost can be prohibitive.
+
+**The theorem you can now implement is an a posteriori certificate for the actual network trajectory. A blanket “order six certifies \(T=256\), depth twelve, every group” claim is false under the stated assumptions.**

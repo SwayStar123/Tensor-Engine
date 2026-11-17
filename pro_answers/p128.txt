@@ -1,0 +1,2014 @@
+## Main result
+
+**[Proved, under the hypotheses stated below.]** There is an exact, finite-dimensional transfer operator for the **raw delta-rule scan** when the complete key-and-gate innovation is independent across time. It remains useful after SiLU: with exchangeable channels, its forward covariance reduces to **two scalars**.
+
+For the complete block you specified, two additional objects are needed:
+
+- The causal convolution introduces a **continuous window state**.
+- Per-head RMS requires the **distribution of a conditional covariance**, rather than only its expectation.
+
+Both admit exact transfer-operator formulations and certified deterministic approximations. However, the assumptions in the question do **not** imply a small deterministic computation for the complete block. In particular, the generic factor integral has dimension \(10r\) for GDN and \(17r\) for KDA at \(d_k=8\), before some optional branches, and the straightforward width-four key-window operator has \(24\) continuous state variables.
+
+I will derive the finite transfer, the reductions that actually survive preprocessing, the exact replacements for convolution and RMS, and an explicit error certificate. No numerical integral values or measured runtimes are claimed.
+
+---
+
+# 1. Conventions and hypotheses
+
+Write
+
+\[
+d=d_k,\qquad p=d_v,\qquad
+k_t=\widehat k_t,\qquad q_t=\widehat q_t.
+\]
+
+Reindex time as \(t=1,\dots,T\), with \(S_0=0\).
+
+## 1.1 A necessary KDA orientation correction
+
+Your state has shape \(S_t\in\mathbb R^{p\times d}\). With this convention, **key-channel decay** is
+
+\[
+\boxed{
+S_t=S_{t-1}\Lambda_t H_t+v_tb_t^\top,
+\quad
+H_t=I-\beta_tk_tk_t^\top,
+\quad
+b_t=\beta_tk_t,
+}
+\tag{1}
+\]
+
+where
+
+\[
+\Lambda_t=
+\begin{cases}
+\alpha_t I_d,&\text{GDN},\\
+\operatorname{diag}(\alpha_{t1},\ldots,\alpha_{td}),&\text{KDA}.
+\end{cases}
+\]
+
+This is the transpose of the KDA paper’s convention. The paper applies channelwise decay on the key dimension before the delta correction. [arxiv.org](https://arxiv.org/html/2510.26692v1?utm_source=chatgpt.com)
+
+If \(\alpha_t S_{t-1}\) in your displayed recurrence is interpreted literally as a diagonal matrix on the left, it instead decays **value channels**. At \(d=p=8\), dimensions conceal the difference. The general vectorized construction below covers that model too, but its symmetry reductions differ.
+
+For the rest of the answer I use (1), and define the column-state transition
+
+\[
+\boxed{A_t=H_t\Lambda_t.}
+\tag{2}
+\]
+
+Thus each transposed value row \(r_t^{(a)}=S_t[a,:]^\top\) satisfies
+
+\[
+r_t^{(a)}=A_t r_{t-1}^{(a)}+b_t v_t^{(a)}.
+\tag{3}
+\]
+
+## 1.2 Assumptions needed for the strongest reductions
+
+Unless stated otherwise:
+
+1. \(c>0\), \(\varepsilon>0\), \(0\le\beta_t\le1\), and \(0\preceq\Lambda_t\preceq I\).
+2. The value process is centered Gaussian, independent of the nonvalue branches, with
+   \[
+   \mathbb E[v_t v_s^\top]=R_{ts}I_p.
+   \]
+3. Query, key, and gate projection families are independent when a formula explicitly separates their expectations.
+4. Convolution coefficients and any head-specific decay parameters are fixed or conditioned upon.
+
+The general affine transfer does not require all these independence assumptions; the particularly small formulas do.
+
+The distinction concerning values matters for implementation: the published Gated DeltaNet block also applies convolution and SiLU to the value branch. Your stated Gaussian, linear-value model permits the Gaussian elimination used here; a value-side SiLU would require a different elimination. [arxiv.org](https://arxiv.org/html/2412.06464v1?utm_source=chatgpt.com)
+
+---
+
+# 2. Exact value elimination and a useful uniform bound
+
+These results require **no temporal independence of keys or gates**.
+
+## 2.1 Pathwise coefficient representation
+
+**[Proved.]** Define
+
+\[
+L_t=
+\begin{bmatrix}
+A_tA_{t-1}\cdots A_2b_1&
+A_t\cdots A_3b_2&
+\cdots&
+b_t
+\end{bmatrix}
+\in\mathbb R^{d\times t}.
+\tag{4}
+\]
+
+Then
+
+\[
+r_t^{(a)}=L_t(v_1^{(a)},\ldots,v_t^{(a)})^\top.
+\]
+
+Pad
+
+\[
+\ell_t=L_t^\top q_t
+\]
+
+with zeros to a vector in \(\mathbb R^T\). Conditional on all nonvalue variables,
+
+\[
+\boxed{
+\mathbb E_v[o_t o_s^\top]
+=\Gamma_{ts}I_p,
+\qquad
+\Gamma_{ts}=\ell_t^\top R\ell_s.
+}
+\tag{5}
+\]
+
+The entire conditional output process is Gaussian with covariance
+\(\Gamma\otimes I_p\).
+
+**Proof.** Expand (3), then apply the covariance formula for a linear transformation of the Gaussian value process. ∎
+
+## 2.2 The scan is a contraction from value history to state
+
+**[Proved.]**
+
+\[
+\boxed{A_tA_t^\top+b_tb_t^\top\preceq I.}
+\tag{6}
+\]
+
+Indeed,
+
+\[
+\begin{aligned}
+A_tA_t^\top+b_tb_t^\top
+&=H_t\Lambda_t^2H_t+\beta_t^2k_tk_t^\top\\
+&\preceq H_t^2+\beta_t^2k_tk_t^\top\\
+&=I-\beta_t\left[2-\beta_t(1+\|k_t\|^2)\right]k_tk_t^\top\\
+&\preceq I,
+\end{aligned}
+\]
+
+because \(\|k_t\|\le1\) and \(\beta_t\le1\).
+
+Since
+
+\[
+L_tL_t^\top
+=A_tL_{t-1}L_{t-1}^\top A_t^\top+b_tb_t^\top,
+\]
+
+induction gives
+
+\[
+\boxed{
+L_tL_t^\top\preceq I,\qquad
+\|\ell_t\|\le1,\qquad
+|\Gamma_{ts}|\le \|R\|_{\mathrm{op}}.
+}
+\tag{7}
+\]
+
+For independent variance-\(\tau^2\) values,
+
+\[
+\boxed{|\Gamma_{ts}|\le\tau^2}
+\tag{8}
+\]
+
+uniformly in sequence length.
+
+This bound is useful for certification: raw value-integrated forward observables are bounded without bounding individual Gaussian values.
+
+---
+
+# 3. The exact finite transfer under temporal independence
+
+The correct independence condition concerns \((A_t,b_t)\), not just \(k_t\).
+
+## 3.1 A transfer that also handles temporally correlated values
+
+**Theorem — exact raw forward transfer. [Proved.]**
+
+Assume the packets \((A_t,b_t)\) are independent across \(t\), and independent of the entire value process. The values may have arbitrary temporal covariance \(R\).
+
+Define
+
+\[
+\bar A_t=\mathbb E A_t,\qquad
+\bar b_t=\mathbb E b_t,
+\]
+
+\[
+\mathcal T_t(X)=\mathbb E[A_tXA_t^\top],
+\qquad
+\mathcal M_t(h)=\mathbb E[A_thb_t^\top],
+\qquad
+Q_t=\mathbb E[b_tb_t^\top].
+\tag{9}
+\]
+
+For one value coordinate, set
+
+\[
+h_{t,u}=\mathbb E[r_t v_u],\qquad
+K_t=\mathbb E[r_tr_t^\top],\qquad
+K_{t,s}=\mathbb E[r_tr_s^\top].
+\]
+
+Starting from zero,
+
+\[
+\boxed{
+h_{t,u}
+=\bar A_t h_{t-1,u}+R_{tu}\bar b_t,
+}
+\tag{10}
+\]
+
+\[
+\boxed{
+K_t
+=\mathcal T_t(K_{t-1})
++\mathcal M_t(h_{t-1,t})
++\mathcal M_t(h_{t-1,t})^\top
++R_{tt}Q_t,
+}
+\tag{11}
+\]
+
+and, for \(t>s\),
+
+\[
+\boxed{
+K_{t,s}
+=\bar A_tK_{t-1,s}
++\bar b_t h_{s,t}^\top.
+}
+\tag{12}
+\]
+
+Also,
+
+\[
+\mathbb E[S_{t,ai}S_{s,bj}]
+=\delta_{ab}(K_{t,s})_{ij}.
+\tag{13}
+\]
+
+**Proof.** Expand (3). The fresh packet can be averaged independently of the previous state and the entire value sequence. The two mixed terms in the square of (3) give \(\mathcal M_t(h_{t-1,t})\) and its transpose. ∎
+
+A useful consequence is that **you need not condition on value factors** merely to compute raw second moments. Equations (10)–(12) retain their correlations exactly.
+
+For temporally independent values, \(h_{t-1,t}=0\), and (11) becomes the usual affine covariance recursion.
+
+## 3.2 Queries and cross-position outputs
+
+If the complete query process is independent of the scan, let
+
+\[
+Q^{(q)}_{ts}=\mathbb E[q_tq_s^\top].
+\]
+
+Then
+
+\[
+\boxed{
+\mathbb E[o_to_s^\top]
+=
+\operatorname{tr}\!\left(K_{t,s}(Q^{(q)}_{ts})^\top\right)I_p.
+}
+\tag{14}
+\]
+
+Query dependence across time is allowed. In particular, a query convolution can be handled through its pair law without adding a query window to this **raw-forward** transfer.
+
+If queries and keys share projections or otherwise have nonzero cross-covariance, (14) must be replaced by mixed output insertions in the joint transfer.
+
+## 3.3 General affine transfer, including local branch correlations
+
+**[Proved.]** Vectorize \(S_t\) and append a constant:
+
+\[
+u_t=
+\begin{pmatrix}\operatorname{vec}S_t\\1\end{pmatrix},
+\qquad
+u_t=\mathscr R_tu_{t-1},
+\]
+
+\[
+\mathscr R_t=
+\begin{pmatrix}
+A_t\otimes I_p&b_t\otimes v_t\\
+0&1
+\end{pmatrix}.
+\tag{15}
+\]
+
+When the complete local packet is independent of \(u_{t-1}\),
+
+\[
+\boxed{
+U_t=\mathbb E[\mathscr R_tU_{t-1}\mathscr R_t^\top],
+\qquad U_t=\mathbb E[u_tu_t^\top].
+}
+\tag{16}
+\]
+
+Equivalently, the vectorized transfer is
+\(\mathbb E[\mathscr R_t\otimes\mathscr R_t]\).
+
+Write \(o_t=\mathscr D_tu_{t-1}\), where
+
+\[
+\mathscr D_t
+=(q_t^\top\otimes I_p)
+\begin{bmatrix}A_t\otimes I_p&b_t\otimes v_t\end{bmatrix}.
+\]
+
+Then
+
+\[
+\mathbb E[o_to_t^\top]
+=\mathbb E[\mathscr D_tU_{t-1}\mathscr D_t^\top].
+\]
+
+For cross-time outputs, propagate
+\(\mathbb E[u_to_s^\top]\) with \(\mathbb E\mathscr R_t\). This handles arbitrary **within-time** correlations and nonzero conditional means.
+
+## 3.4 Why independent keys alone are insufficient
+
+**Counterexample. [Proved.]**
+
+Take scalar keys independently across time, a fixed \(\beta\in(0,1)\), independent variance-one values, and a single nondegenerate decay \(\alpha\in(0,1)\) shared by all times.
+
+Put
+
+\[
+a_H=\mathbb E(1-\beta k^2)^2>0,\qquad
+q_b=\mathbb E[\beta^2k^2]>0.
+\]
+
+Conditional on \(\alpha\), the variance after three steps is
+
+\[
+q_b(1+a_H\alpha^2+a_H^2\alpha^4).
+\]
+
+Its expectation contains \(a_H^2\mathbb E\alpha^4\). A naive unconditional one-step recursion instead produces
+\(a_H^2(\mathbb E\alpha^2)^2\). Their difference is
+
+\[
+\boxed{q_ba_H^2\operatorname{Var}(\alpha^2)>0.}
+\]
+
+Conditioning only key factors while leaving temporally correlated gate factors unconditioned makes exactly this kind of mistake.
+
+---
+
+# 4. Explicit GDN and KDA coefficients
+
+## 4.1 GDN
+
+Assume \(k\) is independent of the joint scalar gates \((\alpha,\beta)\). Define
+
+\[
+M_2=\mathbb E[kk^\top],
+\qquad
+\mathcal K_4(X)=\mathbb E[kk^\top Xkk^\top],
+\]
+
+\[
+g_j=\mathbb E[\alpha^2\beta^j],\qquad j=0,1,2.
+\]
+
+**[Proved.]**
+
+\[
+\boxed{
+\mathcal T(X)
+=g_0X-g_1(M_2X+XM_2)+g_2\mathcal K_4(X).
+}
+\tag{17}
+\]
+
+The remaining coefficients are
+
+\[
+\bar A=\mathbb E\alpha\,I-\mathbb E[\alpha\beta]M_2,
+\qquad
+\bar b=\mathbb E\beta\,\mathbb E k,
+\tag{18}
+\]
+
+\[
+Q=\mathbb E\beta^2\,M_2,
+\tag{19}
+\]
+
+\[
+\boxed{
+\mathcal M(h)
+=\mathbb E[\alpha\beta]h(\mathbb E k)^\top
+-\mathbb E[\alpha\beta^2]\,
+\mathbb E[kk^\top(k^\top h)].
+}
+\tag{20}
+\]
+
+Thus the raw transfer needs key moments only through degree four. Degree-one and degree-three moments matter when values are temporally correlated and the key law has nonzero odd moments.
+
+## 4.2 KDA
+
+Assume \(k\) is independent of the joint gates \((\beta,\Lambda)\). Define
+
+\[
+B_j(X)=\mathbb E[\beta^j\Lambda X\Lambda],
+\qquad j=0,1,2.
+\]
+
+**[Proved.]**
+
+\[
+\boxed{
+\mathcal T(X)
+=
+B_0(X)-M_2B_1(X)-B_1(X)M_2
++\mathcal K_4(B_2(X)).
+}
+\tag{21}
+\]
+
+For arbitrary diagonal gate statistics,
+
+\[
+B_j(X)=G_j\odot X,
+\qquad
+(G_j)_{ab}=\mathbb E[\beta^j\alpha_a\alpha_b].
+\tag{22}
+\]
+
+This is already a substantial reduction: KDA requires three gate-moment matrices, rather than an unrestricted fourth-order transition tensor.
+
+**Proof of (17) and (21).** Expand
+\((I-\beta kk^\top)\Lambda X\Lambda(I-\beta kk^\top)\)
+and use the stated independence. ∎
+
+---
+
+# 5. What symmetry actually gives
+
+There are three different symmetry regimes.
+
+## 5.1 Radial Gaussian preprocessing: the one-scalar trajectory
+
+This subsection applies to
+
+\[
+k=\frac{z}{\max(\|z\|,c)},\qquad
+z\sim N(0,\sigma^2I_d),
+\tag{23}
+\]
+
+**without coordinatewise SiLU**.
+
+Set
+
+\[
+\rho_j=\mathbb E\min(\|z\|/c,1)^j,
+\qquad
+u=\frac{\rho_2}{d},
+\qquad
+v=\frac{\rho_4}{d(d+2)}.
+\]
+
+**[Proved.]** Spherical symmetry gives
+
+\[
+M_2=uI,
+\qquad
+\mathcal K_4(X)
+=v\bigl(\operatorname{tr}(X)I+X+X^\top\bigr).
+\tag{24}
+\]
+
+Consequently, GDN has the following three transfer eigenvalues:
+
+| Sector | Eigenvalue |
+|---|---:|
+| \(\mathbb RI\) | \(g_0-2ug_1+(d+2)vg_2\) |
+| Symmetric traceless | \(g_0-2ug_1+2vg_2\) |
+| Skew-symmetric | \(g_0-2ug_1\) |
+
+Starting from zero with isotropic values,
+
+\[
+K_t=s_tI,
+\]
+
+and
+
+\[
+\boxed{
+s_t=\lambda_{I,t}s_{t-1}
++R_{tt}\mathbb E\beta_t^2\,\frac{\rho_{2,t}}d.
+}
+\tag{25}
+\]
+
+Odd key moments vanish, so \(h_{t,u}=0\), even for correlated values. For \(t>s\),
+
+\[
+K_{t,s}
+=
+s_s
+\prod_{j=s+1}^t
+\left(
+\mathbb E\alpha_j
+-\mathbb E[\alpha_j\beta_j]\frac{\rho_{2,j}}d
+\right)I.
+\tag{26}
+\]
+
+The radial moments are explicit one-dimensional integrals. With
+\(x=c^2/(2\sigma^2)\),
+
+\[
+\boxed{
+\rho_j=
+\frac{2^{j/2}\sigma^j}{c^j}
+\frac{\gamma((d+j)/2,x)}{\Gamma(d/2)}
++
+\frac{\Gamma(d/2,x)}{\Gamma(d/2)}.
+}
+\tag{27}
+\]
+
+Here \(\gamma\) and \(\Gamma(\cdot,x)\) denote lower and upper incomplete gamma functions.
+
+For a noncentral isotropic Gaussian, align one axis with its mean. The required moments reduce to one longitudinal Gaussian variable and one transverse chi radius: **two dimensions**.
+
+### Radial KDA
+
+Assume exchangeable diagonal gates, and let, for \(i\ne j\),
+
+\[
+d_\ell=\mathbb E[\beta^\ell\alpha_i^2],
+\qquad
+e_\ell=\mathbb E[\beta^\ell\alpha_i\alpha_j].
+\]
+
+**[Proved.]** The KDA sectors and eigenvalues are
+
+| Sector | Eigenvalue |
+|---|---:|
+| \(\mathbb RI\) | \(d_0-2ud_1+(d+2)vd_2\) |
+| Diagonal traceless | \(d_0-2ud_1+2vd_2\) |
+| Symmetric off-diagonal | \(e_0-2ue_1+2ve_2\) |
+| Skew-symmetric | \(e_0-2ue_1\) |
+
+The covariance trajectory from zero still uses only the first sector.
+
+## 5.2 Actual SiLU preprocessing: two scalars under exchangeability
+
+**[Proved.]** Coordinatewise SiLU destroys both rotational symmetry and coordinatewise sign symmetry.
+
+For \(x>0\),
+
+\[
+\operatorname{SiLU}(x)=x\sigma(x),\qquad
+\operatorname{SiLU}(-x)=-x\sigma(-x),
+\]
+
+and the positive magnitude is larger. Holding the other coordinates fixed, the map
+
+\[
+a\longmapsto \frac{a}{\max(\sqrt{a^2+R},c)}
+\]
+
+is odd and nondecreasing. Pairing positive and negative Gaussian inputs therefore produces a positive coordinate mean; for \(d\ge2\) and nondegenerate coordinates it is strictly positive. A rotation-invariant vector law must have zero mean.
+
+Nevertheless, **permutation symmetry survives** when channels have identical laws. Let \(J=\mathbf1\mathbf1^\top\). Every permutation-invariant covariance has the form
+
+\[
+\boxed{K=xI+yJ.}
+\tag{28}
+\]
+
+Under independent time packets, this is an exact two-scalar recursion for both GDN and exchangeable KDA.
+
+Only five key invariants are needed for its homogeneous second-moment operator. Define
+
+\[
+R_k=\|k\|^2,\qquad Z_k=\mathbf1^\top k,
+\]
+
+\[
+u_1=\mathbb ER_k,\quad
+u_2=\mathbb EZ_k^2,\quad
+u_3=\mathbb ER_k^2,\quad
+u_4=\mathbb E[R_kZ_k^2],\quad
+u_5=\mathbb EZ_k^4.
+\]
+
+Then:
+
+| Matrix | Diagonal entry | Off-diagonal entry |
+|---|---:|---:|
+| \(M_2\) | \(u_1/d\) | \((u_2-u_1)/(d(d-1))\) |
+| \(\mathcal K_4(I)\) | \(u_3/d\) | \((u_4-u_3)/(d(d-1))\) |
+| \(\mathcal K_4(J)\) | \(u_4/d\) | \((u_5-u_4)/(d(d-1))\) |
+
+**Proof.** Sum the diagonal entries and then all entries of each matrix. Exchangeability makes the individual diagonal and off-diagonal entries equal. ∎
+
+For GDN,
+
+\[
+\mathcal T(I)=g_0I-2g_1M_2+g_2\mathcal K_4(I),
+\]
+
+\[
+\mathcal T(J)
+=\left(g_0-\frac{2g_1u_2}{d}\right)J
++g_2\mathcal K_4(J).
+\tag{29}
+\]
+
+Express these two matrices in the basis \((I,J)\). Their coordinates are the columns of the desired \(2\times2\) transfer matrix.
+
+For KDA,
+
+\[
+\boxed{
+B_\ell(xI+yJ)
+=
+[d_\ell x+(d_\ell-e_\ell)y]I+e_\ell yJ,
+}
+\tag{30}
+\]
+
+which, inserted into (21), gives its \(2\times2\) recursion.
+
+For correlated values, \(h_{t,u}=z_{t,u}\mathbf1\). Three additional invariants suffice:
+
+\[
+\mathbb EZ_k,\qquad
+\mathbb E[R_kZ_k],\qquad
+\mathbb EZ_k^3.
+\tag{31}
+\]
+
+Thus **eight scalar key moments** suffice for the complete exchangeable raw-forward recursion with arbitrary \(R\).
+
+This statement concerns closure under independent time packets. Even if unconditional channel exchangeability survives a convolution, it does not make the two unconditional state moments evolve autonomously.
+
+## 5.3 Stabilizer dimensions
+
+The continuous stabilizer reduction applies to radial preprocessing and compatible gates.
+
+Let \(U\subset\mathbb R^d\) be fixed pointwise, with \(\dim U=r\), and let \(h=d-r>0\). The remaining symmetry is \(O(h)\).
+
+**[Proved.]** The fixed key matrices have the form
+
+\[
+\begin{pmatrix}
+X_U&0\\
+0&xI_h
+\end{pmatrix}.
+\]
+
+Therefore:
+
+| Object | Invariant dimension |
+|---|---:|
+| Mixed key covariance | \(r^2+1\) |
+| Symmetric key covariance | \(r(r+1)/2+1\) |
+| Mixed state covariance, without value symmetry | \(p^2(r^2+1)\) |
+| Symmetric state covariance, without value symmetry | \(\frac{pr(pr+1)}2+\frac{p(p+1)}2\) |
+
+With isotropic value symmetry, the state covariance is
+\(\delta_{ab}K_{ij}\), so the key dimensions alone suffice.
+
+If \(r=d\), remove the orthogonal-complement block: the key dimensions become \(d^2\) and \(d(d+1)/2\).
+
+The dimension of the **operator commutant** is different from the dimension of the invariant state. For \(h\ge2\),
+
+\[
+\boxed{
+\dim\operatorname{End}_{O(h)}(\operatorname{Mat}_d)
+=(r^2+1)^2+4r^2+2,
+}
+\tag{32}
+\]
+
+and
+
+\[
+\boxed{
+\dim\operatorname{End}_{O(h)}(\operatorname{Sym}_d)
+=
+\left(\frac{r(r+1)}2+1\right)^2+r^2+1.
+}
+\tag{33}
+\]
+
+**Proof.** Decompose
+
+\[
+\operatorname{Mat}_d
+\simeq
+\mathbf1^{\,r^2+1}
+\oplus \operatorname{Std}^{\,2r}
+\oplus\operatorname{Sym}_0(\mathbb R^h)
+\oplus\Lambda^2(\mathbb R^h),
+\]
+
+and sum squared multiplicities. The symmetric-matrix decomposition has trivial multiplicity \(r(r+1)/2+1\), standard multiplicity \(r\), and one traceless-symmetric sector. For \(h=1\), remove the last nonexisting sectors. ∎
+
+**The corresponding target is false for generic SiLU/KDA conditioning.** Rank \(r\) alone does not determine the remaining symmetry. A rank-one mean vector with all coordinates equal preserves every permutation; a generic rank-one mean vector with distinct coordinates preserves none.
+
+---
+
+# 6. Certified local moments after SiLU
+
+The radial chi formulas do not apply after SiLU. There is, however, an exact construction using one-dimensional measures.
+
+## 6.1 One-dimensional convolution of squared-coordinate measures
+
+Let independent Gaussian coordinates \(G_i\) produce
+\(Y_i=\operatorname{SiLU}(G_i)\). For an integer \(a\ge0\), define the signed measure
+
+\[
+\mu_{i,a}(ds)
+=
+\mathbb E\!\left[Y_i^a\mathbf1_{\{Y_i^2\in ds\}}\right].
+\]
+
+For nonnegative integers \(a_i\), put \(m=\sum_i a_i\).
+
+**[Proved.]**
+
+\[
+\boxed{
+\mathbb E\prod_i k_i^{a_i}
+=
+\int_0^\infty
+\max(s,c^2)^{-m/2}\,
+d(\mu_{1,a_1}*\cdots *\mu_{d,a_d})(s).
+}
+\tag{34}
+\]
+
+**Proof.** The denominator depends only on
+\(\sum_iY_i^2\). Independence makes the weighted distribution of this sum the displayed convolution. ∎
+
+Each measure is constructed through a one-dimensional Gaussian integral. The remaining operations are one-dimensional convolutions and a final one-dimensional integral. This is a genuine deterministic reduction, although it is not the elementary radial integral proposed in the question.
+
+At \(d=8\), there are only
+
+\[
+\binom{d+3}{4}=330
+\]
+
+distinct fourth-degree monomials before symmetry reductions.
+
+For query pair moments, use two-dimensional measures of
+
+\[
+(Y_{t,i}^2,Y_{s,i}^2).
+\]
+
+Different channels remain independent, so two-dimensional convolution handles the two normalizers. Thus query convolution does not itself force a \(2d\)-dimensional cubature for raw query pair moments.
+
+## 6.2 Explicit elementary error bound
+
+**[Proved.]** Truncate each raw Gaussian to a certified interval. Since a normalized monomial has absolute value at most one, its discarded contribution is bounded by the probability of leaving those intervals.
+
+Now bin each \(Y_i^2\) with width at most \(\Delta\). Since
+
+\[
+\operatorname{Lip}\left(\max(s,c^2)^{-m/2}\right)
+\le \frac{m}{2c^{m+2}},
+\]
+
+the error from replacing each squared coordinate by a bin representative is at most
+
+\[
+\boxed{
+\frac{md\Delta}{2c^{m+2}}
+\prod_i\mathbb E|Y_i|^{a_i}.
+}
+\tag{35}
+\]
+
+The moments on the right are one-dimensional Gaussian integrals.
+
+This global bound can be poor for tiny \(c\). A tighter certificate evaluates the normalizer as an interval on each sum-bin and propagates signed mass intervals. Both approaches are rigorous.
+
+## 6.3 Clamp-Jacobian moments fit the same construction
+
+Let \(N_c(y)=y/\max(\|y\|,c)\). Almost everywhere,
+
+\[
+J_{N_c}(y)=
+\begin{cases}
+I/c,&\|y\|<c,\\[1mm]
+(I-uu^\top)/\|y\|,&\|y\|>c,\quad u=y/\|y\|.
+\end{cases}
+\tag{36}
+\]
+
+For coordinatewise independent preactivations, replace \(\mu_{i,a}\) by measures carrying weights such as
+
+\[
+Y_i^a\operatorname{SiLU}'(G_i)^b.
+\]
+
+Products of Jacobian entries are sums of such weighted monomials multiplied by functions of \(\sum_iY_i^2\), including the indicators below and above \(c^2\). Equation (34) therefore extends to these local derivative moments.
+
+A bin intersecting \(c^2\) is bounded using its certified mass and the uniform Jacobian bound. No smoothing is required.
+
+---
+
+# 7. Low-rank conditioning and a certified covariance remainder
+
+## 7.1 Exact conditioning
+
+For one scalar projection channel, suppose
+
+\[
+C_0=D+FF^\top,\qquad D\succeq0\text{ diagonal},\quad F\in\mathbb R^{T\times r}.
+\]
+
+Then
+
+\[
+z_t=F_{t,:}h+\sqrt{D_{tt}}\,\xi_t,
+\tag{37}
+\]
+
+with independent standard Gaussian \(h\in\mathbb R^r\) and \(\xi_t\).
+
+**[Proved.]** Conditional on all factor variables, the raw time packets are independent. Every finite-transfer formula above then applies conditionally, provided the convolution is absent or handled by its window operator.
+
+But each independent projection channel has its own \(r\)-vector of factors. After eliminating independent queries and values for raw forward moments, the retained factor dimensions are
+
+\[
+\boxed{
+r(d+2)=10r\quad\text{for GDN},
+}
+\]
+
+\[
+\boxed{
+r(2d+1)=17r\quad\text{for KDA}.
+}
+\tag{38}
+\]
+
+These count keys, the beta logit, and the decay logits.
+
+Shared random convolution coefficients, decay parameters, or biases require additional conditioning or integration. In particular, disjoint convolution windows need not be independent after averaging over a shared random convolution kernel.
+
+### Exceptional rotational quotient
+
+For radial GDN and a rotationally invariant scalar observable, the key-factor matrix \(Z\in\mathbb R^{r\times d}\) matters only through \(ZZ^\top\).
+
+**[Proved.]** Its continuous dimension reduces to
+
+\[
+\begin{cases}
+r(r+1)/2,&r\le d,\\
+rd-d(d-1)/2,&r\ge d.
+\end{cases}
+\tag{39}
+\]
+
+Add \(2r\) scalar gate factors. At \(r=1\), this really is a three-dimensional outer integral. SiLU and generic diagonal KDA do not admit this continuous quotient.
+
+## 7.2 A nonzero \(E\) does not restore exact independence
+
+If
+
+\[
+C=C_0+E,
+\]
+
+then the independent model is the law with covariance \(C_0\). The true conditional residual remains correlated. Moreover, a literal decomposition using the same independent factor \(Fh\) requires \(D+E\succeq0\), which need not hold.
+
+The following perturbation formula works directly with the two unconditional Gaussian laws and avoids that issue.
+
+## 7.3 Price expansion valid for the actual clamp
+
+Differentiating the Gaussian density is especially useful here: it remains valid for bounded measurable functions, including discontinuous clamp-Jacobian observables. The generalized Price theorem interprets function-side derivatives distributionally; ordinary pointwise Hessians can miss boundary terms. [arxiv.org](https://arxiv.org/abs/1710.03576?utm_source=chatgpt.com)
+
+**Theorem — first correction and explicit second-order remainder. [Proved.]**
+
+Assume \(C_0,C=C_0+E\succ0\). Set
+
+\[
+H=C_0^{-1/2}EC_0^{-1/2}.
+\]
+
+Suppose \(m_g\) independent Gaussian driver channels use this position covariance, and let \(f\) be a fixed measurable observable with \(|f|\le F_*\). Then
+
+\[
+\boxed{
+\mathbb E_C f
+=\mathbb E_{C_0}f+L_E+R_2,
+}
+\tag{40}
+\]
+
+where
+
+\[
+\boxed{
+L_E=
+\frac12\mathbb E_0\!\left[
+f\left(
+\sum_{a=1}^{m_g}
+z_a^\top C_0^{-1}EC_0^{-1}z_a
+-m_g\operatorname{tr}(C_0^{-1}E)
+\right)
+\right].
+}
+\tag{41}
+\]
+
+Let \(h_i\) be the eigenvalues of \(H\), all greater than \(-1\). A directly certifiable one-dimensional remainder bound is
+
+\[
+\boxed{
+\begin{aligned}
+|R_2|
+\le F_*\int_0^1(1-\theta)
+\bigg[
+&\frac{m_g^2}{2}
+\left(\sum_i\frac{h_i^2}{(1+\theta h_i)^2}\right)^2\\
+&+m_g\sum_i\frac{h_i^4}{(1+\theta h_i)^4}
+\bigg]^{1/2}d\theta.
+\end{aligned}
+}
+\tag{42}
+\]
+
+For a closed bound, define
+
+\[
+\nu=\max(0,-\lambda_{\min}H)<1,
+\]
+
+\[
+K_{m_g}(H)
+=
+\left[
+\frac{m_g^2}{2}(\operatorname{tr}H^2)^2
++m_g\operatorname{tr}H^4
+\right]^{1/2},
+\]
+
+\[
+J(\nu)=
+\begin{cases}
+[-\log(1-\nu)-\nu]/\nu^2,&\nu>0,\\
+1/2,&\nu=0.
+\end{cases}
+\]
+
+Then
+
+\[
+\boxed{|R_2|\le F_*K_{m_g}(H)J(\nu).}
+\tag{43}
+\]
+
+No assumption \(\|H\|_{\mathrm{op}}<1\) is necessary.
+
+### Proof and constants
+
+Whiten the base law, so the covariance path is
+\(I+\theta A\), with \(A=H\otimes I_{m_g}\). At a fixed \(\theta\), put
+
+\[
+B=(I+\theta A)^{-1/2}A(I+\theta A)^{-1/2}.
+\]
+
+The first and second density scores are
+
+\[
+s_1=\frac12(Z^\top BZ-\operatorname{tr}B),
+\]
+
+\[
+s_2=
+\frac14(Z^\top BZ-\operatorname{tr}B)^2
+-Z^\top B^2Z+\frac12\operatorname{tr}B^2.
+\]
+
+If \(b_i\) are the eigenvalues of \(B\),
+
+\[
+s_2=
+\frac14\sum_i b_i^2\operatorname{He}_4(Z_i)
++\frac12\sum_{i<j}b_ib_j
+\operatorname{He}_2(Z_i)\operatorname{He}_2(Z_j).
+\]
+
+Orthogonality and
+\(\mathbb E\operatorname{He}_4^2=24\),
+\(\mathbb E\operatorname{He}_2^2=2\) give
+
+\[
+\boxed{
+\mathbb E s_2^2
+=\frac12(\operatorname{tr}B^2)^2+\operatorname{tr}B^4.
+}
+\tag{44}
+\]
+
+Taylor’s integral remainder and Cauchy–Schwarz give (42). Bounding denominators below by \(1-\theta\nu\) and integrating gives (43). ∎
+
+For raw value-integrated covariance, (7) permits \(F_*=\|R\|_{\mathrm{op}}\). For RMS-normalized trace covariance,
+
+\[
+f=\frac1p y_t^\top y_s,
+\qquad
+y_t=\frac{o_t}{\sqrt{\varepsilon+\|o_t\|^2/p}},
+\]
+
+one has \(|f|\le1\), so
+
+\[
+\boxed{F_*=1.}
+\tag{45}
+\]
+
+For unbounded observables, replace \(F_*\) in the proof by a certified
+\(\sup_{\theta\in[0,1]}\|f\|_{L^2(P_\theta)}\).
+
+### Computing the correction
+
+The score in (41) is quadratic in raw Gaussian coordinates. Therefore \(L_E\) is a finite sum of transfer calculations with one or two marked time packets, weighted by a raw coordinate or a product of raw coordinates. This avoids differentiating through the clamp.
+
+The uncompressed sum has \(O(m_gT^2)\) marked terms. Rank or sparsity of \(C_0^{-1}EC_0^{-1}\) can reduce it.
+
+One may retain the **true** value and query covariances in analytically eliminated branches and perturb only the retained key/gate driver law. Otherwise, the explicit covariance dependence of the eliminated kernel must also be differentiated.
+
+## 7.4 Singular covariances
+
+**[Proved.]** If \(C\) and \(C_0\) have the same support, restrict the theorem to that support.
+
+For different supports, the density expansion at a singular endpoint does not apply. A forward Lipschitz observable still has the coupling bound
+
+\[
+\boxed{
+|\mathbb Ef(Z)-\mathbb Ef(Z_0)|
+\le L_f\sqrt{m_g}\,
+\|C^{1/2}-C_0^{1/2}\|_F.
+}
+\tag{46}
+\]
+
+This follows by coupling both laws with the same standard Gaussian.
+
+A comparable uniform statement for discontinuous Jacobian observables is false. For example, a deterministic preactivation on \(\|z\|=c\) acquires a mixture of the two one-sided clamp derivatives under arbitrarily small Gaussian perturbations. Common-support reduction or explicit boundary-mass control is necessary.
+
+---
+
+# 8. Exact treatment of the causal convolution
+
+## 8.1 The continuous window operator
+
+Condition on factors and fixed convolution coefficients. Retain the raw key window
+
+\[
+W_t=(z_{t-w+2},\ldots,z_t)
+\in\mathbb R^{(w-1)d}.
+\tag{47}
+\]
+
+The next fresh Gaussian packet enters, the oldest leaves, and the convolved key is a deterministic function of the resulting width-\(w\) window.
+
+**[Proved.]** The exact second-moment transfer acts on matrix-valued functions or measures of \(W_t\).
+
+For example, retain
+
+\[
+\mu_t^{(j)}(D)
+=
+\mathbb E\!\left[
+(\operatorname{vec}S_t)^{\otimes j}
+\mathbf1_{\{W_t\in D\}}
+\right],
+\qquad j=0,1,2.
+\tag{48}
+\]
+
+The scan is affine in \(S_{t-1}\), so updating these three measures is linear. The window transition provides the integration kernel.
+
+This is an exact linear transfer, but generally an **infinite-dimensional linear operator**. Marginalizing the window after every step loses its correlation with the scan state.
+
+Correlated values can be handled by analogous window-indexed versions of \(h_{t,u}\), or by a factor representation of their covariance.
+
+## 8.2 Cost of the direct tensor discretization
+
+With \(n\) quadrature nodes per scalar raw key coordinate,
+
+\[
+\boxed{
+N_{\mathrm{window}}=n^{(w-1)d},
+\qquad
+N_{\mathrm{transition/time}}=n^{wd}.
+}
+\tag{49}
+\]
+
+At \(w=4,d=8\), these become \(n^{24}\) and \(n^{32}\).
+
+Gates with independent residual innovations can usually be integrated locally; they need not enlarge the retained convolution window. Their factors still contribute to the outer integral.
+
+## 8.3 A stronger reduction for the ideal radial model
+
+**[Proved under radial preprocessing, scalar convolution taps, scalar GDN decay, and compatible isotropic sources.]**
+
+A width-\((w-1)\) raw-key window can be represented by its Gram matrix. For \(d\ge w-1\), that matrix has
+
+\[
+\frac{w(w-1)}2
+\]
+
+coordinates. An equivariant symmetric conditional covariance has the form
+
+\[
+a(G)I+ZB(G)Z^\top.
+\tag{50}
+\]
+
+At \(w=4,d=8\), this gives:
+
+- six Gram coordinates;
+- seven scalar coefficient functions;
+- a four-dimensional fresh-vector integral: three longitudinal coordinates and one transverse chi radius.
+
+A tensor representation then has \(n^{10}\)-type state-times-transition cost rather than \(n^{32}\).
+
+This reduction does not survive the actual coordinatewise SiLU or generic diagonal KDA.
+
+---
+
+# 9. Exact RMS moments and the obstruction to second-moment closure
+
+## 9.1 Exact two-dimensional conditional integral
+
+Let
+
+\[
+a=\Gamma_{tt},\qquad b=\Gamma_{ss},\qquad z=\Gamma_{ts}.
+\]
+
+Conditional on nonvalue variables,
+
+\[
+(o_t,o_s)\sim
+N\!\left(
+0,
+\begin{pmatrix}a&z\\z&b\end{pmatrix}\otimes I_p
+\right).
+\]
+
+**[Proved.]**
+
+\[
+\boxed{
+\mathbb E_v[y_ty_s^\top]
+=\Phi_\varepsilon(a,b,z)I_p,
+}
+\tag{51}
+\]
+
+where
+
+\[
+\boxed{
+\Phi_\varepsilon(a,b,z)
+=
+\frac z\pi
+\int_0^\infty\!\!\int_0^\infty
+(uv)^{-1/2}e^{-\varepsilon(u+v)}
+\Delta(u,v)^{-p/2-1}\,du\,dv,
+}
+\tag{52}
+\]
+
+\[
+\Delta(u,v)
+=
+1+\frac{2au}{p}+\frac{2bv}{p}
++\frac{4(ab-z^2)uv}{p^2}.
+\tag{53}
+\]
+
+The formula includes singular pair covariances by continuity.
+
+**Proof.** Apply
+
+\[
+x^{-1/2}
+=\frac1{\sqrt\pi}\int_0^\infty u^{-1/2}e^{-ux}\,du.
+\]
+
+The quadratic Gaussian tilt has normalizing factor \(\Delta^{-p/2}\), and the tilted corresponding-coordinate cross moment is \(z/\Delta\). Multiplication gives (52). ∎
+
+## 9.2 Why the raw transfer is insufficient
+
+**Counterexample. [Proved.]**
+
+At equal times,
+
+\[
+\Phi_\varepsilon(a,a,a)
+=
+\mathbb E\frac{a\chi_p^2}{p\varepsilon+a\chi_p^2}.
+\tag{54}
+\]
+
+This is strictly concave in \(a>0\). Compare:
+
+- deterministic conditional variance \(a=1\);
+- conditional variance \(a=0\) or \(2\), each with probability \(1/2\).
+
+Both have \(\mathbb Ea=1\), hence identical raw second moments. Their RMS-normalized second moments differ strictly.
+
+Therefore
+
+\[
+\boxed{
+\mathbb E\Phi_\varepsilon(\Gamma_{tt},\Gamma_{ss},\Gamma_{ts})
+\text{ is not determined by }
+\mathbb E\Gamma.
+}
+\tag{55}
+\]
+
+The exact replacement is a transfer for the distribution of sufficient conditional-covariance variables.
+
+## 9.3 An exact continuous state after eliminating values
+
+Suppose the value covariance is exactly
+
+\[
+R=D_v+F_vF_v^\top,
+\qquad \operatorname{rank}F_v=r_v.
+\]
+
+Maintain
+
+\[
+V_t=A_tV_{t-1}A_t^\top+D_{v,tt}b_tb_t^\top,
+\]
+
+\[
+L_t=A_tL_{t-1}+b_tF_{v,t,:},
+\tag{56}
+\]
+
+where now \(L_t\in\mathbb R^{d\times r_v}\). The total conditional state covariance is
+
+\[
+P_t=V_t+L_tL_t^\top.
+\]
+
+For a fixed reference time \(s\), initialize
+
+\[
+h_s=V_sq_s,\qquad
+l_s=L_s^\top q_s,\qquad
+b_s=q_s^\top P_sq_s,
+\]
+
+and propagate \(h_t=A_th_{t-1}\). Then
+
+\[
+\boxed{
+a_t=q_t^\top P_tq_t,
+\qquad
+z_{ts}=q_t^\top h_t+(L_t^\top q_t)^\top l_s.
+}
+\tag{57}
+\]
+
+These are exactly the arguments required by (52).
+
+**[Proved.]** The continuous state dimension for this fixed-pair construction is
+
+\[
+\boxed{
+\frac{d(d+1)}2+dr_v+d+r_v+1
+=45+9r_v
+\quad(d=8).
+}
+\tag{58}
+\]
+
+Adding the key-convolution window gives \(69+9r_v\) coordinates. Queries can be integrated as an endpoint pair because their branch is independent of the scan. A straightforward implementation that instead retains both query and key windows has \(93+9r_v\) coordinates.
+
+These are finite-dimensional **state spaces**, not finite-dimensional spaces of closed moments.
+
+## 9.4 A certified Laplace truncation
+
+**[Proved.]** Truncate both integrals in (52) to \([0,U]\). Then
+
+\[
+\boxed{
+|\Phi_\varepsilon-\Phi_{\varepsilon,U}|
+\le 2\,\operatorname{erfc}\sqrt{\varepsilon U}.
+}
+\tag{59}
+\]
+
+To see this, the truncated inverse-square-root factor equals the exact one multiplied by
+\(\operatorname{erf}\sqrt{U(\varepsilon+\|o\|^2/p)}\).
+The lost factor is at most
+\(2\operatorname{erfc}\sqrt{\varepsilon U}\), and the conditional absolute corresponding-coordinate product has expectation at most one.
+
+Thus
+
+\[
+U=\varepsilon^{-1}\log(2/\eta)
+\]
+
+suffices for truncation error at most \(\eta\). The substitution \(u=x^2,v=y^2\) removes the endpoint singularities before interval quadrature.
+
+## 9.5 Additional exact result at \(\varepsilon=0\)
+
+**[Proved, when both conditional variances are positive.]** Let
+\(\rho=z/\sqrt{ab}\). At zero epsilon,
+
+\[
+\Phi_0(a,b,z)=\psi_p(\rho),
+\]
+
+\[
+\psi_p(\rho)
+=
+\frac{2\Gamma((p+1)/2)^2}{p\Gamma(p/2)^2}
+\rho\,
+{}_2F_1\!\left(\frac12,\frac12;\frac p2+1;\rho^2\right).
+\tag{60}
+\]
+
+It follows by expanding the determinant term in (52) and evaluating the resulting beta integrals.
+
+For \(p=8\),
+
+\[
+\boxed{
+\psi_8(\rho)
+=
+\frac{1225\pi}{4096}\rho
+\sum_{n=0}^\infty
+\frac{(1/2)_n^2}{(5)_n n!}\rho^{2n}.
+}
+\tag{61}
+\]
+
+The uniform tail after \(n=N\) satisfies
+
+\[
+\boxed{
+\sup_{|\rho|\le1}|\text{tail}|
+\le \frac6{(N+1)^4}.
+}
+\tag{62}
+\]
+
+Indeed,
+
+\[
+\frac{(1/2)_n^2}{(5)_n n!}
+=
+\frac{24}{(n+1)(n+2)(n+3)(n+4)}
+\left[\frac{\binom{2n}{n}}{4^n}\right]^2
+\le\frac{24}{(n+1)^5}.
+\]
+
+This simplifies conditional RMS evaluation, but still requires the distribution of the pathwise correlation \(\rho\).
+
+An \(\varepsilon=0\) approximation can also be certified. For
+\(0<q\le1\), \(q<p/2\),
+
+\[
+1-\mathbb E[y_{t,i}^2]
+\le
+\left(\frac{\varepsilon p}{2}\right)^q
+\frac{\Gamma(p/2-q)}{\Gamma(p/2)}
+\mathbb E[\Gamma_{tt}^{-q}],
+\tag{63}
+\]
+
+when the negative moment is finite. Pair error is bounded by the sum of the two diagonal deficits.
+
+The negative moment must be established. At early scan steps, squared query-key inner products can make assumptions such as
+\(\mathbb E\Gamma_{tt}^{-1}<\infty\) false.
+
+---
+
+# 10. The adjoint and expected Jacobian products
+
+## 10.1 Exact reverse scan
+
+Let \(G_t=\partial L/\partial S_t\), including the output injection, and let \(g_t=\partial L/\partial o_t\). Put
+
+\[
+Y=S_{t-1},\qquad U=Y\Lambda_t,\qquad e=v_t-Uk_t.
+\]
+
+**[Proved, without independence assumptions.]**
+
+\[
+G_t=G_t^{\mathrm{future}}+g_tq_t^\top,
+\]
+
+\[
+\boxed{
+\begin{aligned}
+\overline S_{t-1}&=G_tH_t\Lambda_t,\\
+\overline v_t&=\beta_tG_tk_t,\\
+\overline\beta_t&=e^\top G_tk_t,\\
+\overline k_t&=\beta_tG_t^\top e-\beta_tU^\top G_tk_t,\\
+\overline q_t&=S_t^\top g_t,\\
+\overline\alpha_{tj}&=(Y^\top G_tH_t)_{jj}.
+\end{aligned}
+}
+\tag{64}
+\]
+
+For scalar GDN,
+
+\[
+\overline\alpha_t=\langle G_t,YH_t\rangle_F.
+\]
+
+These follow by taking the differential of (1) and collecting coefficients.
+
+## 10.2 Primitive derivative bounds
+
+**[Proved.]**
+
+\[
+\|J_{N_c}\|_{\mathrm{op}}\le c^{-1}.
+\]
+
+Also,
+
+\[
+|\operatorname{SiLU}'(x)|\le\frac54.
+\tag{65}
+\]
+
+Indeed,
+
+\[
+|x|\sigma(x)(1-\sigma(x))
+=\frac{|x|}{2+2\cosh x}
+\le \frac{|x|}{4+x^2}\le\frac14.
+\]
+
+Therefore
+
+\[
+\boxed{
+\|D(N_c\circ\operatorname{SiLU})\|_{\mathrm{op}}
+\le\frac5{4c}.
+}
+\tag{66}
+\]
+
+For the gates,
+
+\[
+0\le\beta'(b)\le\frac14,
+\]
+
+\[
+\alpha'(a)=-A\sigma(a)\alpha(a),
+\]
+
+\[
+\boxed{
+\sup_a|\alpha'(a)|
+=\left(\frac A{A+1}\right)^{A+1}
+\le e^{-1}.
+}
+\tag{67}
+\]
+
+A depthwise convolution with coefficient matrices \(W_j\) has sequence operator norm at most
+
+\[
+\sum_{j=0}^{w-1}\|W_j\|_{\mathrm{op}}.
+\tag{68}
+\]
+
+These bounds give explicit envelopes for local Jacobian-product quadrature.
+
+For the radial Gaussian special case, let
+
+\[
+p_c=\Pr(\|z\|<c),\qquad
+h_c=\mathbb E[\|z\|^{-2}\mathbf1_{\{\|z\|>c\}}].
+\]
+
+Then
+
+\[
+\boxed{
+\mathbb E[J_{N_c}(z)XJ_{N_c}(z)]
+=
+\left[\frac{p_c}{c^2}+\left(1-\frac2d\right)h_c\right]X
++
+\frac{h_c}{d(d+2)}
+\bigl(X+X^\top+\operatorname{tr}(X)I\bigr).
+}
+\tag{69}
+\]
+
+Both coefficients are one-dimensional chi integrals.
+
+## 10.3 The homogeneous reverse transfer
+
+For an independent terminal cotangent, the homogeneous reverse covariance uses the dual map
+
+\[
+\boxed{
+\mathcal T_t^*(X)=\mathbb E[A_t^\top XA_t].
+}
+\tag{70}
+\]
+
+This is exact when the cotangent at that step depends only on future independent innovations.
+
+The full block adjoint has local source terms, and after RMS those terms depend on \(S_t\). Simply applying (70) and adding an independently averaged source is generally incorrect.
+
+## 10.4 A finite exact tangent lift before RMS
+
+**Theorem — tangent transfer. [Proved.]**
+
+Write the vectorized raw scan as
+
+\[
+x_t=L_tx_{t-1}+b_t.
+\]
+
+For a fixed perturbation direction,
+
+\[
+\dot x_t=L_t\dot x_{t-1}+\dot L_tx_{t-1}+\dot b_t.
+\]
+
+Therefore
+
+\[
+\begin{pmatrix}x_t\\\dot x_t\\1\end{pmatrix}
+=
+\underbrace{
+\begin{pmatrix}
+L_t&0&b_t\\
+\dot L_t&L_t&\dot b_t\\
+0&0&1
+\end{pmatrix}
+}_{\mathscr L_t}
+\begin{pmatrix}x_{t-1}\\\dot x_{t-1}\\1\end{pmatrix}.
+\tag{71}
+\]
+
+Under fresh local innovations,
+
+\[
+\boxed{
+\mathbb E[\xi_t\xi_t^\top]
+=
+\mathbb E[\mathscr L_t
+\,\mathbb E(\xi_{t-1}\xi_{t-1}^\top)
+\,\mathscr L_t^\top].
+}
+\tag{72}
+\]
+
+Two directions can be stacked to obtain their cross products. This avoids assuming independence between a reverse adjoint and the forward state.
+
+At \(pd=64\):
+
+- one tangent lift has dimension \(129\), with \(8{,}385\) symmetric second-moment entries;
+- two tangent lifts have dimension \(193\), with \(18{,}721\) entries.
+
+These are unreduced counts. Value and channel symmetries can reduce them.
+
+With convolution, replace the finite matrix transfer by its window-indexed version.
+
+## 10.5 RMS Jacobian and exact Gaussian integration of tangent products
+
+For
+
+\[
+f_\varepsilon(x)=\frac{x}{r(x)},
+\qquad
+r(x)=\sqrt{\varepsilon+\|x\|^2/p},
+\]
+
+\[
+\boxed{
+J_\varepsilon(x)
+=\frac I{r(x)}
+-\frac{xx^\top}{p\,r(x)^3},
+\qquad
+\|J_\varepsilon(x)\|_{\mathrm{op}}\le\varepsilon^{-1/2}.
+}
+\tag{73}
+\]
+
+A convenient construction for nonvalue directions uses two parameter copies sharing the same values:
+
+\[
+K(\theta,\theta')
+=
+\mathbb E_v[
+f_\varepsilon(o_t(\theta))
+f_\varepsilon(o_s(\theta'))^\top].
+\]
+
+When the directions preserve scalar coefficients shared across value coordinates,
+
+\[
+K(\theta,\theta')
+=
+\Phi_\varepsilon(a(\theta),b(\theta'),z(\theta,\theta'))I_p.
+\]
+
+**[Proved.]**
+
+\[
+\boxed{
+\partial_\theta\partial_{\theta'}K
+=
+\mathbb E_v[
+(\partial_\theta f_\varepsilon(o_t))
+(\partial_{\theta'}f_\varepsilon(o_s))^\top].
+}
+\tag{74}
+\]
+
+Its scalar coefficient is
+
+\[
+\boxed{
+\begin{aligned}
+&\Phi_{ab}a_\theta b_{\theta'}
++\Phi_{az}a_\theta z_{\theta'}
++\Phi_{bz}z_\theta b_{\theta'}\\
+&\qquad
++\Phi_{zz}z_\theta z_{\theta'}
++\Phi_z z_{\theta\theta'}.
+\end{aligned}
+}
+\tag{75}
+\]
+
+All derivatives of \(\Phi\) are explicit two-dimensional Laplace integrals. Sensitivities of (56)–(57) supply the remaining quantities.
+
+For individual value-coordinate directions, or gates that act differently on value coordinates, use Gaussian tilted moments directly. For centered Gaussian \(Z\) with covariance \(\Sigma\),
+
+\[
+\mathbb E e^{-Z^\top DZ}
+=\det(I+2\Sigma D)^{-1/2},
+\]
+
+and its tilted covariance is
+
+\[
+\Sigma_D=(I+2\Sigma D)^{-1}\Sigma.
+\tag{76}
+\]
+
+Wick’s formula supplies every polynomial numerator. A normalized tangent is a sum of a linear value polynomial divided by \(r\) and a cubic polynomial divided by \(r^3\); a pair therefore needs numerator moments only through degree six.
+
+This gives an exact construction for normalized Jacobian products after eliminating Gaussian values.
+
+### Laplace tails for RMS Jacobian products
+
+Put
+
+\[
+q(x)
+=
+2\operatorname{erfc}\sqrt x
++\frac{2\sqrt x}{\sqrt\pi}e^{-x}.
+\]
+
+Truncating the Laplace representations of \(r^{-1}\) and \(r^{-3}\) at \(U\) gives
+
+\[
+\|J_\varepsilon-J_{\varepsilon,U}\|
+\le \varepsilon^{-1/2}q(\varepsilon U).
+\]
+
+Consequently, for a fixed middle matrix \(P\),
+
+\[
+\boxed{
+\left\|
+\mathbb E[J_tPJ_s]
+-\mathbb E[J_{t,U}PJ_{s,U}]
+\right\|
+\le
+\frac{\|P\|}{\varepsilon}
+\left[2q(\varepsilon U)+q(\varepsilon U)^2\right].
+}
+\tag{77}
+\]
+
+Tangent numerators add explicit Gaussian polynomial moments to the same incomplete-gamma tail calculation.
+
+## 10.6 Exact backward transfer on functions
+
+Let the full Markov state, including convolution memory, satisfy
+
+\[
+X_t=f_t(X_{t-1},\zeta_t),\qquad
+y_t=g_t(X_{t-1},\zeta_t).
+\]
+
+Assume external cotangents are independent of the head law, centered, and independent across time, with covariance \(P_t\).
+
+**[Proved.]** If \(W_t(x)\) is the conditional covariance of the state cotangent contributed by later outputs, then
+
+\[
+\boxed{
+W_{t-1}(x)
+=
+\mathbb E_{\zeta_t}\!\left[
+D_xf_t^\top W_t(f_t(x,\zeta_t))D_xf_t
++
+D_xg_t^\top P_tD_xg_t
+\right].
+}
+\tag{78}
+\]
+
+This is linear in the matrix-valued function \(W_t\), and exactly includes the state dependence of RMS.
+
+For temporally correlated external cotangents, retain pair-output terms or augment a shared external seed vector. Dropping those cross terms is invalid.
+
+More generally, if \(J_{t,u}\) is the block’s input-output Jacobian and the external covariance \(P_{ts}\) is independent of the head law, the requested pullback is
+
+\[
+\boxed{
+\sum_{t,s}\mathbb E[J_{t,u}^\top P_{ts}J_{s,v}].
+}
+\tag{79}
+\]
+
+If the external adjoint is correlated with the head law, its joint law is required. The position covariance \(C\) alone does not specify that joint law.
+
+---
+
+# 11. Certification of the clamp and the full calculation
+
+## 11.1 Boundary handling
+
+**[Proved.]** Under nondegenerate Gaussian preactivations,
+
+\[
+\sum_i\operatorname{SiLU}(z_i)^2=c^2
+\]
+
+has probability zero: it is the zero set of a nonconstant real analytic function.
+
+A certified quadrature may therefore:
+
+1. truncate standardized Gaussian variables to a box;
+2. subdivide the box;
+3. classify cells as inside, outside, or intersecting the clamp boundary;
+4. integrate the appropriate smooth expression on classified cells;
+5. bound unresolved cells by their Gaussian mass times the integrand envelope.
+
+For a bounded integrand of norm at most \(F\), over \(N\) independent standardized Gaussian coordinates truncated to \([-R,R]^N\),
+
+\[
+\boxed{
+\Delta_{\mathrm{tail}}
+\le FN\,\operatorname{erfc}(R/\sqrt2)
+\le 2FN e^{-R^2/2}.
+}
+\tag{80}
+\]
+
+The unresolved-boundary contribution is at most \(F\) times the certified unresolved mass. This converges as the cells shrink when the boundary has probability zero.
+
+## 11.2 Transfer defects propagate without hidden asymptotics
+
+**Theorem — residual certificate. [Proved.]**
+
+Suppose
+
+\[
+x_t=\mathcal T_tx_{t-1}+b_t,
+\]
+
+and a computed representation satisfies
+
+\[
+\|\widehat x_t-\mathcal T_t\widehat x_{t-1}-b_t\|
+\le\delta_t,\qquad
+\|\mathcal T_t\|\le a_t.
+\]
+
+Then
+
+\[
+\boxed{
+\|x_t-\widehat x_t\|
+\le
+\delta_0\prod_{j=1}^t a_j
++\sum_{i=1}^t\delta_i\prod_{j=i+1}^t a_j.
+}
+\tag{81}
+\]
+
+This follows by induction from the triangle inequality.
+
+For the homogeneous scan covariance operator, \(\|A_t\|\le1\), so \(a_t\le1\). Certified defects therefore add.
+
+For the correlated-value recursion, a convenient error propagation is
+
+\[
+e_h(t)\le e_h(t-1)+\delta_{h,t},
+\]
+
+\[
+e_K(t)\le e_K(t-1)+2e_h(t-1)+\delta_{K,t}.
+\]
+
+Uniform defects give
+
+\[
+\boxed{
+e_K(T)\le T\delta_K+T(T-1)\delta_h.
+}
+\tag{82}
+\]
+
+For the full RMS law, backward Markov value functions have a norm-one Markov operator, so certified function residuals again add.
+
+A discrete quadrature measure is not close to a Gaussian measure in total variation. The certificate must bound its action on the relevant function class, for example through interval cell enclosures.
+
+## 11.3 Total error
+
+For the first-order corrected approximation
+
+\[
+\widehat I=\widehat I_0+\widehat L_E,
+\]
+
+a valid total budget is
+
+\[
+\boxed{
+\begin{aligned}
+|I-\widehat I|
+\le{}&
+\Delta_{\mathrm{local\ moments}}
++\Delta_{\mathrm{transfer\ representation}}\\
+&+\Delta_{\mathrm{outer\ quadrature}}
++\Delta_{\mathrm{Gaussian\ tails}}\\
+&+\Delta_{\mathrm{RMS/Laplace}}
++\Delta_{\mathrm{Price},2}
++\Delta_{\mathrm{roundoff}}.
+\end{aligned}
+}
+\tag{83}
+\]
+
+Each term has a construction above.
+
+If a latent truncation event has discarded probability at most \(\delta\), then the base expectation plus first-correction tail can be bounded by
+
+\[
+\boxed{
+F_*\delta+
+F_*\sqrt{\frac{m_g}{2}\operatorname{tr}H^2}\sqrt{\delta}.
+}
+\tag{84}
+\]
+
+The second term follows from Cauchy–Schwarz and the first score’s exact variance.
+
+There is no scan-series remainder at finite \(T\). A series error arises only if you deliberately introduce a series, such as (61), or a polynomial/tensor approximation. Its truncation must appear separately in (83).
+
+Output gates and \(W_o\) are then contracted using their specified laws. Independent bounded gates multiply the corresponding error bounds by their magnitude bounds; independent Gaussian output projections contribute their known variance scaling. An unbounded SiLU gate needs its Gaussian moment or tail bound instead.
+
+---
+
+# 12. Costs at the requested shapes
+
+These are **proved arithmetic and dimension counts**, not empirical runtimes or accuracy claims.
+
+## 12.1 Independent-time raw scan
+
+After local coefficients are available:
+
+| Quantity | \(T=32,\ B=4\) | \(T=256,\ B=2\) |
+|---|---:|---:|
+| Scan steps \(BT\) | 128 | 512 |
+| Within-sequence pairs, including diagonal | 2,112 | 65,792 |
+| Ordered within-sequence pairs \(BT^2\) | 4,096 | 131,072 |
+| Dense \(36\times36\) covariance-transfer multiply-adds | 165,888 | 663,552 |
+| \(d^3\) per pair scale for generic cross-matrix propagation | 1,081,344 | 33,685,504 |
+
+With fresh exchangeable channels, both GDN and KDA use the two-scalar recursion, so the algebra is \(O(BT^2)\) with a small constant. Correlated values add the \(h_{t,u}\) propagation.
+
+These counts exclude coefficient quadrature, factor integration, convolution, RMS-law propagation, and adjoint lifts.
+
+## 12.2 Outer factors
+
+At \(d=8\), a direct tensor rule with \(n_f\) nodes per factor coordinate multiplies the conditional cost by
+
+\[
+\boxed{
+n_f^{10r}\quad\text{for GDN},\qquad
+n_f^{17r}\quad\text{for KDA}.
+}
+\tag{85}
+\]
+
+This is why a low rank must be small in an absolute sense, and why the relative residual \(C_0^{-1/2}EC_0^{-1/2}\) should be checked before investing in this route.
+
+For block-diagonal sequence covariance, work sequence by sequence; use the rank within each block rather than unnecessarily coupling all \(M=BT\) positions.
+
+## 12.3 Width-four convolution
+
+For \(d=8,w=4\), even the illustrative choice of four nodes per scalar key coordinate gives:
+
+| Quantity | Count |
+|---|---:|
+| Window nodes | \(4^{24}=281{,}474{,}976{,}710{,}656\) |
+| Storage for 36 float64 covariance entries per node | \(81.06\) PB |
+| Window transitions per time | \(4^{32}\approx1.8447\times10^{19}\) |
+| Transitions for \(T=32,B=4\) | \(2.3612\times10^{21}\) |
+| Transitions for \(T=256,B=2\) | \(9.4447\times10^{21}\) |
+
+Both GDN and KDA have the same key-window exponent. KDA adds more gate statistics and generally a larger outer factor integral.
+
+Four nodes per coordinate carry **no claimed accuracy guarantee**. These counts show that the direct tensor implementation of the exact operator does not provide a usable calculation for your demo.
+
+The RMS continuous-state construction is larger still. Its value elimination is valuable, but it does not by itself make deterministic cubature inexpensive.
+
+---
+
+# 13. What this gives the engine
+
+The mathematically justified implementation has several distinct levels.
+
+### Exact small transfer
+
+**[Proved.]** Use the finite transfer directly when the complete time packets are independent and the requested observable is a raw second moment or a raw tangent second moment.
+
+For exchangeable SiLU channels:
+
+- five key invariants determine the homogeneous forward covariance transfer;
+- eight suffice when temporally correlated values are retained;
+- GDN and exchangeable KDA both have a two-scalar forward covariance trajectory.
+
+This is an exact replacement for Monte Carlo in that regime.
+
+### Exact operator, certified approximation
+
+**[Proved construction.]** With convolution or RMS, use the window/covariance-state operator and certify the approximation through residuals, Gaussian tails, local moment enclosures, and Laplace tails.
+
+For a low-rank covariance approximation, add the first correction (41) and certify its remainder using (42) or (43). The density-score formulation handles the actual clamp.
+
+### Possible acceleration requiring validation
+
+**[Heuristic.]** Sparse grids, tensor-train representations, adaptive low-rank bases, and polynomial approximations of conditional covariance functions may make selected instances tractable. The supplied hypotheses do not establish the ranks or approximation rates needed to certify such a method cheaply.
+
+Those methods become certified only after their residuals are bounded in the relevant operator/function norm.
+
+### What must remain explicitly stated or sampled
+
+For the full specified GDN/KDA block, a small deterministic answer has not followed from the assumptions alone. The remaining hard integrations are over:
+
+- conditioned key/gate factors;
+- the convolution window;
+- the distribution of the conditional covariance entering RMS;
+- the corresponding state-dependent tangent or adjoint observables.
+
+They can be sampled with your unbiased estimator, or approximated deterministically with an explicit certificate. Replacing their distributions by second moments would introduce an additional closure assumption.
+
+**The strongest exact reduction for your actual block is therefore: analytically eliminate values; use the finite raw transfer wherever independence applies; evaluate RMS and normalized Jacobian products through two-dimensional Laplace/Wick kernels; and carry the remaining temporal dependence in a continuous-state transfer operator.** The construction is exact. Its compression into a computationally small deterministic representation is the unresolved step for generic dense \(C\), SiLU, width-four convolution, and per-head RMS.
