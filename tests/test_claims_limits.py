@@ -113,7 +113,7 @@ class _Ctx:
 def test_claim_coefficients_drive_the_linear_forward_rule(monkeypatch):
     """The composed reading is the engine's: changing linear_init_forward's fan_in coefficient changes the
     rule's output for a hidden layer (the GP claim shares that object, so its Lean reading changes with it)."""
-    graph = mlp(depth=2)
+    graph = mlp(depth=2, biases=False)          # a zero-init bias's grown change reaches W_h1 through W_h1^T
     op = _hidden_linears(graph)[1]
     n = Mono.of(width=1)
     p = rules.ParamScales(-(n / 2), None)
