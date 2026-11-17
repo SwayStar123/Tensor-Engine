@@ -119,7 +119,6 @@ theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
       _ ≤ K * qs N * (kk N * qg N) * qx N :=
           le_mul_of_one_le_right (mul_nonneg hKs (mul_nonneg (h0.2.2.1 N hN) (h0.1 N hN))) (hx1 N hN)
       _ = K * (qg N * qx N * kk N * qs N) := by ring
-  -- the executed lookup has no prefix: the rule's prefix factor n² qm + n is at least one
   have hn1 : 1 ≤ n N := by rw [hn N hN]; exact Real.one_le_rpow hN hv
   have hf : 1 ≤ n N ^ 2 * qm N + n N := le_add_of_nonneg_of_le (mul_nonneg (sq_nonneg _) (hqm0 N hN)) hn1
   have hb0 : 0 ≤ K * (qg N * qx N * kk N * qs N) := by
@@ -179,17 +178,9 @@ theorem param_activation_bias_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   have nb : Nonneg (fun N => n N ^ 2 * qm N + n N) := fun N hN => add_nonneg (mul_nonneg (nn2 N hN) (h0.2 N hN)) (nn N hN)
   simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM,
     Gen.paramActivationRules, maxList] at h
-  cases mean with
-  | none =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_pick hr (upper_count hn)
-      (upper_of_val_eq (upper_count_half hn) (by simp)) hqm nn2 h0.2 nn) h0.1 nb) K hid (nonneg_mul h0.1 nb)
-  | some mm =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_pick hr (upper_of_val_eq (upper_count hn) (by simp))
-      (upper_of_val_eq (upper_count_half hn) (by simp)) hqm nn2 h0.2 nn) h0.1 nb) K hid (nonneg_mul h0.1 nb)
+  have hc := upper_of_val_eq (f := (one.add (op.outputSize.sub op.paramFanOut)).add one) (upper_count hn) (by simp)
+  cases mean <;> simp at h <;> obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upper_of_single (upper_mul hg
+    (upper_pick hr hc (upper_of_val_eq (upper_count_half hn) (by simp)) hqm nn2 h0.2 nn) h0.1 nb) K hid (nonneg_mul h0.1 nb)
 
 /-- A gain broadcast over n copies: its gradient Σ_c dy_c x_c (claims.GAIN_PARAM_GRADIENT), x the gain's input. -/
 theorem param_activation_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "gain") (a : Assumptions) (x : Exp) (xr : List Exp) (g f : Exp) (s : Effects) (m : Exp)
@@ -207,19 +198,11 @@ theorem param_activation_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     fun N hN => add_nonneg (mul_nonneg (nu0 N hN) (h0.2.2 N hN)) (nu1 N hN)
   simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
     Gen.paramActivationRules, maxList] at h
-  cases mean with
-  | none =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_pick hr (upper_mul (upper_count hn) hqx nn2 h0.2.1)
-      (upper_of_val_eq (upper_mul (upper_count_half hn) hqx nn h0.2.1) (by simp)) hqm nu0 h0.2.2 nu1) h0.1 nb) K
-      (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
-  | some mm =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_pick hr (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp))
-      (upper_of_val_eq (upper_mul (upper_count_half hn) hqx nn h0.2.1) (by simp)) hqm nu0 h0.2.2 nu1) h0.1 nb) K
-      (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
+  have hc := upper_of_val_eq (f := ((one.add (op.outputSize.sub op.paramFanOut)).add x).add one) (upper_mul (upper_count hn) hqx nn2 h0.2.1)
+    (by simp)
+  cases mean <;> simp at h <;> obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upper_of_single (upper_mul hg
+    (upper_pick hr hc (upper_of_val_eq (upper_mul (upper_count_half hn) hqx nn h0.2.1) (by simp)) hqm nu0 h0.2.2 nu1)
+    h0.1 nb) K (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
 
 /-- A norm's gain broadcast over n copies: its gradient Σ_c dy_c x̂_c (claims.GAIN_PARAM_GRADIENT), x̂ the normalised
     input (the model's l2 shift: unit for RMS, D^-1/2 for unit-L2; `hl2`). -/
@@ -238,20 +221,11 @@ theorem param_activation_norm_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     fun N hN => add_nonneg (mul_nonneg (nu0 N hN) (h0.2.2 N hN)) (nu1 N hN)
   simp [paramActivation, hk, hm, hl2, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
     Gen.paramActivationRules, maxList] at h
-  cases mean with
-  | none =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_pick hr (upper_mul (upper_count hn) hqx nn2 h0.2.1)
-      (upper_of_val_eq (upper_mul (upper_count_half hn) hqx nn h0.2.1) (by simp)) hqm nu0 h0.2.2 nu1) h0.1 nb) K
-      (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
-  | some mm =>
-    simp at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    exact upper_of_single (upper_mul hg (upper_pick hr (upper_of_val_eq (upper_mul (upper_count hn) hqx nn2 h0.2.1) (by simp))
-      (upper_of_val_eq (upper_mul (upper_count_half hn) hqx nn h0.2.1) (by simp)) hqm nu0 h0.2.2 nu1) h0.1 nb) K
-      (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
-
+  have hc := upper_of_val_eq (f := ((one.add (op.outputSize.sub op.paramFanOut)).add xact).add one) (upper_mul (upper_count hn) hqx nn2 h0.2.1)
+    (by simp)
+  cases mean <;> simp at h <;> obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upper_of_single (upper_mul hg
+    (upper_pick hr hc (upper_of_val_eq (upper_mul (upper_count_half hn) hqx nn h0.2.1) (by simp)) hqm nu0 h0.2.2 nu1)
+    h0.1 nb) K (fun N hN => (hid N hN).trans_eq (by ring)) (nonneg_mul h0.1 nb)
 
 /-- A lerp weight or a normalised residual's step: its gradient is the residual factor times Σ_c dy_c (b_c - a_c)
     (the factor is one for lerp; claims.GAIN_PARAM_GRADIENT with x = max(a, b): ms(b - a) ≤ 2 (ms a + ms b)). -/
@@ -277,33 +251,14 @@ theorem param_activation_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
       if op.kind = "residual" then qf N else 1) := fun N hN => (hid N hN).trans_eq (by ring_nf)
   have hpn := upper_mul (upper_count_half hn) hab nn nab
   have hpc := upper_mul (upper_count hn) hab nn2 nab
-  rcases hk with hk | hk <;>
-  simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue, GAIN_PARAM_GRADIENT,
-    Gen.paramActivationRules, maxList] at h
-  · cases mean with
-    | none =>
-      simp at h
-      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-      exact upper_of_single (upper_mul hg (upper_pick hr hpc (upper_of_val_eq hpn (by simp)) hqm nu0 h0.2.2.2.2 nu1)
-        h0.1 nb) K (fun N hN => (hid' N hN).trans_eq (by simp [hk])) nL
-    | some mm =>
-      simp at h
-      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-      exact upper_of_single (upper_mul hg (upper_pick hr (upper_of_val_eq hpc (by simp))
-        (upper_of_val_eq hpn (by simp)) hqm nu0 h0.2.2.2.2 nu1) h0.1 nb) K
-        (fun N hN => (hid' N hN).trans_eq (by simp [hk])) nL
-  · cases mean with
-    | none =>
-      simp at h
-      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-      exact upper_of_single (upper_of_val_eq (upper_mul (upper_mul hg (upper_pick hr hpc
-        (upper_of_val_eq (f := ((one.add (smul 2⁻¹ (op.outputSize.sub op.paramFanOut))).add (x.max y)).add one) hpn (by simp)) hqm nu0 h0.2.2.2.2 nu1) h0.1 nb) hf nL h0.2.2.2.1) (by simp; ring)) K
-        (fun N hN => (hid' N hN).trans_eq (by simp [hk])) (nonneg_mul nL h0.2.2.2.1)
-    | some mm =>
-      simp at h
-      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-      exact upper_of_single (upper_of_val_eq (upper_mul (upper_mul hg (upper_pick hr (upper_of_val_eq (f := ((one.add (op.outputSize.sub op.paramFanOut)).add (x.max y)).add one) hpc (by simp))
-        (upper_of_val_eq (f := ((one.add (smul 2⁻¹ (op.outputSize.sub op.paramFanOut))).add (x.max y)).add one) hpn (by simp)) hqm nu0 h0.2.2.2.2 nu1) h0.1 nb) hf nL h0.2.2.2.1) (by simp; ring)) K
-        (fun N hN => (hid' N hN).trans_eq (by simp [hk])) (nonneg_mul nL h0.2.2.2.1)
+  have hpc' := upper_of_val_eq (f := ((one.add (op.outputSize.sub op.paramFanOut)).add (x.max y)).add one) hpc (by simp)
+  have hpn' := upper_of_val_eq (f := ((one.add (smul 2⁻¹ (op.outputSize.sub op.paramFanOut))).add (x.max y)).add one) hpn (by simp)
+  have hp := upper_mul hg (upper_pick hr hpc' hpn' hqm nu0 h0.2.2.2.2 nu1) h0.1 nb
+  rcases hk with hk | hk <;> simp [paramActivation, hk, hm, nth, need, Claim.exponent, Claim.termValue,
+    GAIN_PARAM_GRADIENT, Gen.paramActivationRules, maxList] at h <;> cases mean <;> simp at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+  iterate 2 exact upper_of_single hp K (fun N hN => (hid' N hN).trans_eq (by simp [hk])) nL
+  all_goals exact upper_of_single (upper_of_val_eq (upper_mul hp hf nL h0.2.2.2.1) (by simp; ring)) K
+                (fun N hN => (hid' N hN).trans_eq (by simp [hk])) (nonneg_mul nL h0.2.2.2.1)
 
 end TensorEngine.Rules
