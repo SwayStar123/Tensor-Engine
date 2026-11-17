@@ -186,6 +186,26 @@ def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
         solve._solve_memo.reset(token)
 
 
+def test_case_split_keeps_no_node_certificate_and_its_memo_keys_share_their_parts():
+    """`desiderata.enforce` inside a certifying `derive`: every completed node's certificate is checked and dropped
+    (`_certify_branches` certifies a returned search), and the nodes' memo keys hold one variables, order and pins
+    tuple between them (`_shared`): a split's memory does not grow with copies of what its nodes repeat."""
+    from tensor_engine.desiderata import Desideratum, enforce
+    rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0)])
+    either = Desideratum("non_lazy", (Affine(Mono.of(width=F(1, 2)), ((B, F(-1)),)),
+                                      Affine(Mono.of(width=F(0)), ((A, F(1)),))), "b >= 1/2 or a <= 0")
+    memo, certificates = {}, []
+    memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
+    try:
+        assert enforce(rows, [A, B], [A, B], "width", {}, (either,)) == {A: F(1, 2), B: F(1, 2)}
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+    keys = [key[1] for key in memo if key[0] == "lexmax"]
+    assert certificates == [] and len(keys) == 3       # the root and both pieces
+    assert all(key[i] is keys[0][i] for key in keys for i in (1, 2, 4))
+
+
 def _lexmax_fresh(*args):
     """`_lexicographic_max` outside any memo: (solution, last solve's values, certificates)."""
     point, certificates = [], []
@@ -199,7 +219,8 @@ def _lexmax_fresh(*args):
 
 def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
     """Inside `derive`'s memo an equal LP returns what a fresh solve does (solution, ``point``, certificate) in
-    containers of its own; a change of any input the solve reads is a new entry, again equal to a fresh solve."""
+    containers of its own, the read-only row forms and duals inside them shared (`_fresh_certificate`); a change of any
+    input the solve reads is a new entry, again equal to a fresh solve."""
     rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0), ({C: 1, A: -1}, 2), ({C: -1}, 0)])
     base = (rows, [A, B, C], [A, B, C], "width", {})
     variants = [
@@ -216,6 +237,7 @@ def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
     ]
     memo, certificates = {}, []
     memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
+    base_forms = []
     try:
         for args in [base, base, *variants, *variants]:
             fresh = _lexmax_fresh(*args)
@@ -223,11 +245,15 @@ def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
             solution = solve._lexicographic_max(*args, point)
             assert (solution, point, certificates[-1:]) == fresh
             assert type(solution[A]) is type(fresh[0][A])
+            certificate = certificates[-1]
+            if args is base:
+                base_forms.append(certificate.rows[0][0])
             solution[A] += 1                     # a caller's changes reach neither the memo nor a later hit
-            certificates[-1].point[0] += 1
-            certificates[-1].rows[0][0][0] += 1
-            certificates[-1].steps[0][1].clear()
+            certificate.point[0] += 1
+            certificate.rows[0] = ({}, F(0))
+            certificate.steps[0] = (0, {})
         assert len([key for key in memo if key[0] == "lexmax"]) == 1 + len(variants)
+        assert base_forms[0] is base_forms[1]       # a hit holds the solve's row forms, not copies
         solve._solve_certificates.set(None)         # (reset with ``token``)
         assert solve._lexicographic_max(*base) == _lexmax_fresh(*base)[0]      # not certifying: an entry of its own
         assert len([key for key in memo if key[0] == "lexmax"]) == 2 + len(variants)

@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo
+
+The K3 prereg rows, last regenerated 2026-10-16 and checked only by a slow-tier run that was OOM-killed, froze
+`issues: []` (Adam) and the routers' degenerate reads (Muon). The reduced replica, bisected over master's engine
+commits: ed320f8b (Task 110) holds the routers' crossed inits (the coupled rules' evaluation does not settle: the
+stream's gradients grow every sweep) and, under Muon, refuses each route's flat upstream update (`route._unsplit`);
+#190 refutes the experts' w_in / w_gate sign-update gain (`solve._grown_operator_issues`). #251 changes none of them.
+The memory: one desiderata case split (4659 LPs of ~5400 rows on a coupled ray of `kimi_k3_residual/adam`) kept every
+node's memo key and certificate with private copies of rows, names and pins (~1 MB, plus 2 MB per certificate copy),
+and every completed leaf's certificate, which its caller then discards. Shared, read-only row data bounds it: peak
+over 12 GB (killed at 11.7 GB after 30 min) -> 4.5 GB in 60 min, no rule changed.
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
