@@ -285,25 +285,13 @@ class Pool(Primitive):
                                  [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        # a parameter whose gradient reaches the loss only through a pool's logits reads p_j (v_j - out) g, centred
-        # over each block: at init its mean over the P_eff = T / r blocks is noise, +1/2 along compression. The logits'
-        # maps reach it from below (their block sum is coherent through Cov(h, v) of the input h they share with the
-        # values, an incoherent part competing up to n ~ rank(h), 16 feats): the default span (1, 2, 4) sees +0.24
-        graph = conformance_graph()
-        offsets = {name: float(-self.gradient_positions(op, graph).get("compression") / 2)
-                   for op in graph.ops if op.kind == self.kind for name in _through_logits(graph, op)}
-        pooled = ("a gradient through the logits, p_j (v_j - out) g, is centred over each block: at init its mean over "
-                  "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
-                  "(`rules.param_activation`); the logits' maps approach it from below (measured +0.3 to +0.4, the "
-                  "bias +0.6 to +0.7)")
+        # the logits' maps reach their init-noise floor (`init_gradient`, +1/2 along compression) from below: their
+        # within-block sum competes with an incoherent part up to r ~ rank(h), 16 feats; a span of 16 sees it
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
-                                       ("seeds", 14)),
-                               deviations=lambda: tuple(
-                                   Deviation("param", name, "lower", pooled, axis="compression", offset=offset)
-                                   for name, offset in offsets.items()))
+                                       ("seeds", 14)))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
@@ -357,28 +345,6 @@ def conformance_graph() -> Graph:
                         overlap=True, out=(d,))
     g.loss(g.linear(g.add(plain, overlapped, "pooled_sum"), g.dim("classes"), "W_out"))
     return g
-
-
-def _through_logits(graph: Graph, op) -> list[str]:
-    """The trainable parameters every path of whose gradient to the loss passes through pool ``op``'s logits: its bias
-    and the logits' own maps (upstream of the logits, not of the values, reaching no loss input but through ``op``).
-    Not every parameter with the init-noise deviation: with random logits or a bias after the pool others carry it
-    too (docs/todo.md)."""
-    values, losses = set(Graph.upstream_ops(op.inputs[:1])), set(graph.loss_inputs)
-
-    def bypasses(t) -> bool:
-        seen, todo = set(), [t]
-        while todo:
-            x = todo.pop()
-            if x in losses:
-                return True
-            if x not in seen:
-                seen.add(x)
-                todo += [o.output for o in graph.ops if o is not op and x in o.inputs]
-        return False
-    maps = [p.param.name for p in Graph.upstream_ops(op.inputs[1:2])
-            if p.param is not None and p.param.trainable and p not in values and not bypasses(p.output)]
-    return maps + ([op.param.name] if op.param is not None and op.param.trainable else [])
 
 
 def _slots(op, step):

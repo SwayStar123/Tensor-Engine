@@ -37,7 +37,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from . import roles
+from . import init_gradient, roles
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
                           UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
@@ -189,6 +189,7 @@ class Check:
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
+    noise_floor: bool = False           # ``engine`` is the gradient's init loss-noise floor (`init_gradient`)
 
     @property
     def error(self) -> float:
@@ -289,6 +290,8 @@ class Check:
             side = f" ({dev.side} deviation{size})"
         elif self.bound is not None:
             side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")
+        elif self.noise_floor:
+            side = " (init-noise floor)"
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
                 f"se {self.se:.3f}{side}" + (f" (uncalibrated: {self.uncalibrated})" if self.uncalibrated else ""))
 
@@ -944,6 +947,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
+    # a step-1 parameter gradient is measured at init: its loss-noise floor where that dominates (`init_gradient`)
+    floors = init_gradient.floor(d) if step == 1 else {}
     grads = d
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
@@ -1004,12 +1009,19 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 f"{'; '.join(map(str, crossed[key]))}")))
             continue
         engine = engine_slope(m, axis, ratios)
-        bound, floor = one_sided.get(key), None
+        bound, floor, noise = one_sided.get(key), None, None
+        if quantity == "param" and name in floors:
+            noise = engine_slope(rules[name].multiplier + floors[name], axis, ratios)
+            if noise > engine and not math.isclose(noise, engine, abs_tol=1e-9):     # exact exponents, fitted
+                engine, bound = noise, None     # the floor leads: the measurement is it, two-sided
+            else:
+                noise = None
         if bound is not None and bound.floor is not None:
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated))
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated,
+                            noise_floor=noise is not None))
     return checks
 
 

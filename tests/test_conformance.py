@@ -1529,34 +1529,34 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
 
 
-def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, a
-    deviation offset by its derived +1/2 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+def test_a_gradient_read_at_its_init_floor_fires_beyond_it():
+    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, compared
+    two-sided at its init-noise floor (`init_gradient`), rises beyond it, which fails."""
     case = _cases()["pool"]
-    checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
-                                edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
-                    case.deviations(), "compression")
-    fired = _fired(checks, case.allowance, "param   pooled_bias ")
-    assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
+    checks = conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
+                         edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression"))
+    (bias,) = [c for c in checks if (c.quantity, c.name) == ("param", "pooled_bias")]
+    assert bias.noise_floor and bias.side is None, bias
+    assert _fired(checks, case.allowance, "param   pooled_bias "), validate.fired(checks, case.allowance)
 
 
-@pytest.mark.parametrize("bias, skip, expected", [(False, False, ["W_z"]), (True, False, ["W_z", "p_bias"]),
-                                                  (False, True, []), (True, True, ["p_bias"])])
-def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_through_its_logits(bias, skip,
-                                                                                                   expected):
-    """The logits' map and the bias carry it, with or without a bias; a map whose output is also read out (a skip)
-    and the shared input map (upstream of the values too) do not."""
+def test_a_bias_after_a_pool_is_measured_at_its_init_floor():
+    """A bias on a pool's output: one use per loss position, each the loss's mean-zero gradient at init, so the
+    measured mean over the shrinking B T / r loss positions is its noise (`init_gradient`), which the check reads."""
     from tensor_engine.graph import DENSE
-    from tensor_engine.primitives.pool import _through_logits
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
-    z = g.linear(h, d, "W_z")
-    out = g.pool(g.linear(h, d, "W_v"), z, g.dim("block", compression=1), "p", bias=bias)
-    g.loss(g.linear(out, g.dim("classes"), "W_out"))
-    if skip:
-        g.loss(g.linear(z, g.dim("skip"), "W_skip"))
-    assert _through_logits(g, out.producer) == expected
+
+    def graph():
+        g = Graph()
+        h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), g.dim("d", width=1), "W_in")
+        out = g.pool(g.linear(h, h.dims[0], "W_v"), g.linear(h, h.dims[0], "W_z", zero_init=True),
+                     g.dim("block", compression=1), "pooled")
+        g.loss(g.linear(g.bias(out, "b_out"), g.dim("classes"), "W_out"))
+        return g
+    case = _cases()["pool"]
+    kwargs = {**dict(case.kwargs), "base": {"feats": 16, "d": 32, "block": 2, "classes": 8}}
+    params = [c for c in conformance(graph(), ADAM, "compression", **kwargs) if c.quantity == "param"]
+    (bias,) = [c for c in params if c.name == "b_out"]
+    assert bias.noise_floor and off(params, case.allowance) == [], [str(c) for c in params]
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():

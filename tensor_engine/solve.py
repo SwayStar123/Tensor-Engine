@@ -94,7 +94,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carri
                         swept, sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Unsolved, least_fixed_point, substituted
 from .grades import rescaled
-from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
+from .counts import CountAnalysis, Positions, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -3366,20 +3366,25 @@ def mean_shares(graph: Graph) -> dict[str, Mono | None]:
     """Each parameter use's (by output) positions per example over its loss's (`counts.position_counts`). Each loss
     input is its own mean over its positions (its O(1) seed, `_backward`), so the step's gradient is the mean over the
     use's positions (`rules.param_activation`) times this, e.g. r before an r-fold pool. None (`USE_POSITIONS`) where
-    not derived: a count not derived; losses it reaches at different counts (the share then differs by path); a
-    pairwise use (N_q N_k entries, not its queries' count); a use at a count an op keeping positions broadcasts over
-    another (its per-use gradient is then per broadcast position). Once per derivation
-    (`rule_memo.once`)."""
-    return rule_memo.once(("mean shares", graph), graph, lambda: _mean_shares(graph))
+    not derived (`use_loss_counts`)."""
+    return {name: None if pair is None else pair[0].scale - pair[1].scale for name, pair in use_loss_counts(graph).items()}
 
 
-def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
+def use_loss_counts(graph: Graph) -> dict[str, tuple[Positions, Positions] | None]:
+    """Each parameter use's (by output) absolute position count and its loss's, of one source. None where not derived:
+    a count not derived; losses it reaches at different counts (the share then differs by path); a pairwise use (N_q N_k
+    entries, not its queries' count); a use at a count an op keeping positions broadcasts over another (its per-use
+    gradient is then per broadcast position). Once per derivation (`rule_memo.once`)."""
+    return rule_memo.once(("use loss counts", graph), graph, lambda: _use_loss_counts(graph))
+
+
+def _use_loss_counts(graph: Graph) -> dict[str, tuple[Positions, Positions] | None]:
     counts = position_counts(graph)
     # counts an op keeping its inputs' positions broadcasts over another: a use there is per broadcast position
     broadcast = {c for op in graph.ops if primitives.of(op).position_map(op).keeps
                  and len(ins := {counts[x.name] for x in op.inputs}) > 1 for c in ins if c != counts[op.output.name]}
     upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
-    shares = {}
+    out = {}
     for op in graph.ops:
         if op.param is None:
             continue
@@ -3388,8 +3393,8 @@ def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
         known = (len(losses) == 1 and None not in losses and use is not None
                  and not pairwise_contractions(op.output) and use not in broadcast)
         loss, use = (losses.pop(), absolute(use)) if known else (None, None)
-        shares[op.output.name] = use.scale - loss.scale if known and use.source == loss.source else None
-    return shares
+        out[op.output.name] = (use, loss) if known and use.source == loss.source else None
+    return out
 
 
 def _use_positions_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
@@ -6391,15 +6396,29 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
     under ``a``. ``scales``: each parameter's accumulated update as its grown part, the update being taken as mu (None:
     none; a zero-init parameter with neither is exactly zero). ``forward``: the state's forward scales (default
     ``d``'s; `onset.orders` passes each step's, `forward_scales`)."""
+    change, grad, uses = _state(d, scales, a, forward)
+    return change, grad, {name: mono_max(values.values()) for name, values in uses.items()}
+
+
+def use_gradients(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
+                  forward: dict[str, Mono] | None = None) -> dict[str, dict[str, Mono]]:
+    """`state`'s parameter gradients by use (`_param_uses`), at the copies' deviations (`_copy_symmetry`): a use zero at
+    their symmetric point is absent."""
+    return _state(d, scales, a, forward, symmetric=True)[2]
+
+
+def _state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None,
+           symmetric: bool = False):
     forward = d.forward if forward is None else forward
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward)
     acts = _activations(a, fwd, change)
-    grad, _ = _backward(d.graph, acts, scales, ctx)
-    param_grads = _param_grads(d.graph, grad, acts, ctx)
+    symmetry = _copy_symmetry(d.graph, ctx, fwd, scales, a) if symmetric else None
+    grad, _ = _backward(d.graph, acts, scales, ctx, symmetry=symmetry)
+    uses = _param_uses(d.graph, grad, acts, ctx)
     if ctx.issues:
         raise InvalidState("invalid training state: " + "; ".join(ctx.issues))
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
-            {t.name: v for t, v in grad.items()}, param_grads)
+            {t.name: v for t, v in grad.items()}, uses)
 
 
 def forward_scales(d: Derivation, scales: dict[str, ParamScales],

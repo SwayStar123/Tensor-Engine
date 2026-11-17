@@ -158,12 +158,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then.
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
-- **Init-noise deviation along a shrinking loss count** (findings 2026-11-17). Init-measured parameter gradients are
-  their mean's noise, P_eff^-1/2 above the engine's coherent reading (exact in training: flat under a mean-building
-  loss); along compression P_eff = B T / r shrinks. The pool case documents it by path (`pool._through_logits`);
-  break-it shows more carriers (a bias after the pool +0.51, W_in / W_v / W_out with random logits up to +0.4, the
-  values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
-  part and P_eff) and gate every case by it.
+- **Init coherent part below the engine's reading** (findings 2026-11-17). The init-noise floor is derived
+  (`init_gradient`); where it does not lead (large B T), the measured init gradient is its coherent part, below the
+  engine's reading (the pool's values' maps −0.47 at B T = 4096) and not derived.
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
   and V4 open in task 81) and fuzzer calibration (band 0.23 not reproduced: `calibrate` selects 0.32 on the O7 base, 0.16 with the pool fix, where the held-out rate fails its ceiling, 2 of 23 runs, upper 0.28; findings 2026-11-17).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its

@@ -726,16 +726,21 @@ def zero_init_params(derivation) -> frozenset[str]:
 
 
 def init_forward(derivation) -> dict[str, Scale | None]:
-    """The forward at init (`_forward_at` with every `zero_init_params` one zero); None where a tensor is exactly zero
-    there (`zero_at_init`). Raises `DerivationError` where the zeta limit has none."""
-    graph = derivation.graph
+    """The forward at init (`init_state`'s); None where a tensor is exactly zero there (`zero_at_init`)."""
+    _, exact = zero_at_init(derivation.graph, zero_init_params(derivation))
+    return {t: None if exact[t] else v for t, v in init_state(derivation)[2].items()}
+
+
+def init_state(derivation) -> tuple[dict, Assumptions, dict[str, Scale]]:
+    """The state at init: every trained parameter at its init part (no update, nothing grown), the init gradient
+    scale, and the forward there (`_forward_at` with every `zero_init_params` one zero). Raises `DerivationError`
+    where the zeta limit has none."""
     zero = zero_init_params(derivation)
     trained = derivation.stepped
-    _, exact = zero_at_init(graph, zero)
+    _, exact = zero_at_init(derivation.graph, zero)
     now = {p: replace(s, mu=None, grown=None) if p in trained else s for p, s in derivation.scales.items()}
     a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
-    forward = _forward_at(derivation, now, a, set(zero), {t for t, z in exact.items() if not z})
-    return {t: None if exact[t] else v for t, v in forward.items()}
+    return now, a, _forward_at(derivation, now, a, set(zero), {t for t, z in exact.items() if not z})
 
 
 def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
