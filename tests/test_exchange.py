@@ -30,7 +30,7 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.update_norms import NORMUON_STEP, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
-from tensor_engine.validate import _classes, _inputs, _mean_loss, _ratios
+from tensor_engine.validate import _classes, _inputs, mean_loss, _ratios
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.test_op_order import pair
 
@@ -78,7 +78,7 @@ def losses(d, rules, optimizer, shape, steps=6, scale=1.0, degree=1):
             inputs = _inputs(d.graph, shape, 2, 4)
             targets = torch.randint(0, _classes(d.graph, shape), (2, 4))
             opt.zero_grad()
-            loss = _mean_loss(d.graph, model(None, inputs=inputs)[0], targets, 2)
+            loss = mean_loss(d.graph, model(None, inputs=inputs)[0], targets, 2)
             (loss * scale).backward()
             opt.step()
             out.append(loss.item())

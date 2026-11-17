@@ -293,12 +293,12 @@ def _gaussian_pair(f, r: float, rho: float, kinks) -> float:
 
 def _measured_rms(model, batch: int = 512, positions: int = 8) -> dict[str, list[float]]:
     """The executed module's RMS of every tensor at init (per layer), over a random batch."""
-    from tensor_engine.validate import _draw_inputs
+    from tensor_engine.validate import draw_inputs
     model.tape = []
     with torch.no_grad():
         model(torch.randint(0, model.shape.size(model.graph, "vocab"), (batch, positions))
               if "vocab" in model.graph.dims else None, inputs=None if "vocab" in model.graph.dims else
-              _draw_inputs(model, batch, positions))
+              draw_inputs(model, batch, positions))
     out = {}
     for op, _, _, value in model.tape:
         out.setdefault(op.output.name, []).append(value.double().pow(2).mean().sqrt().item())
@@ -446,7 +446,7 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     its first-step kurtosis and use mixing read the summands as independent (`step_constants.sum_kurtosis`,
     `mix_uses`), so its first-step constants reject."""
     from tensor_engine.graph import Graph
-    from tensor_engine.validate import _draw_inputs
+    from tensor_engine.validate import draw_inputs
     g = Graph()
     width, head, classes = g.dim("width", width=1), g.dim("head", width=1), g.dim("classes")
     x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb")
@@ -465,7 +465,7 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     assert predicted["sum"][0] ** 2 == pytest.approx(predicted["attended"][0] ** 2 + predicted["attended2"][0] ** 2)
     model.tape = []
     with torch.no_grad():
-        model(None, inputs=_draw_inputs(model, 256, 8))
+        model(None, inputs=draw_inputs(model, 256, 8))
     ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
     assert ms["sum"] == pytest.approx(ms["attended"] + ms["attended2"], rel=0.01)     # no cross moment
     with pytest.raises(DerivationError) as error:
@@ -1113,7 +1113,7 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
     the visible pairs (executed, mean over 3 seeds), and two queries share an entry at a key only where both read one
     row (1 of the 20 visible pairs: q = 3, 4 at k = 0)."""
     from tensor_engine.primitives.score_bias import conformance_graph, shared_row
-    from tensor_engine.validate import _draw_inputs
+    from tensor_engine.validate import draw_inputs
     g = conformance_graph()
     index = g.tensors["biased"].producer.attrs["index_table"]
     assert correlated_operands(g)[0] == []
@@ -1131,7 +1131,7 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
         assert predicted["biased"][0] == pytest.approx(math.hypot(predicted["scores"][0], table), rel=1e-12)
         model.tape = []
         with torch.no_grad():
-            model(None, inputs=_draw_inputs(model, 256, 5))
+            model(None, inputs=draw_inputs(model, 256, 5))
         measured.append({op.output.name: value[:, visible].pow(2).mean().item() for op, _, _, value in model.tape
                          if op.output.name in ("scores", "biased")})
     assert table == 1.0

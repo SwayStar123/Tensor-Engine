@@ -53,6 +53,10 @@ def reraise_prefixed(error: Exception, prefix: str) -> NoReturn:
     raise error
 
 
+class FirstStepRefused(DerivationError):
+    """A graph, op, parameter use or transform the first-step constants (`step_constants`) do not compose."""
+
+
 # What the library raises where the theory or engine does not reach, one per layer: a refusal carries its reason; any
 # other error escaping a public call is a bug.
 REFUSALS = (DerivationError, LimitRefusal, FrontendError, UnsupportedMeasurementError)

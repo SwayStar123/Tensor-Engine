@@ -31,6 +31,7 @@ _EXPORTS = {
     "rules_data": ("LoadedRules", "export_rules", "load_rules"),
     "exponents": ("Envelope", "Mono"),
     "sde": ("NO_JOINT_DRIFT_DIFFUSION_SCALING", "EpsilonResponse", "Exposure", "TrainingScale", "Undetermined"),
+    "cross_arch": ("ArchitecturePart", "GroupPart", "SourceMatch", "architecture_part"),
     "solve": ("Derivation", "DerivationError", "ParamResult", "derive", "derive_for"),
     "step_damping": ("damping",),
     "frontend": ("trace", "Traced"),

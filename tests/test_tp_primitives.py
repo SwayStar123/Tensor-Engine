@@ -17,6 +17,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import NORMALISER_TAIL
 from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives.rope import rotary
 
@@ -1477,7 +1478,7 @@ def test_compressed_attention_limit():
     assert not {"far", "scores", "probs", "attended", "W_out"} & {name for _, (name, _) in cmp.rows}
     assert {t for t, _ in cmp.rows} == {0}
     assert_matches(cmp, 32, names={"near", "values", "kv_pooled", "scores_near", "scores_far"}, at_least=5,
-                   refusals=(UNTRACKED,))
+                   stated=(NORMALISER_TAIL,), refusals=(UNTRACKED,))
 
 
 def test_attnres_limit():
@@ -1488,7 +1489,7 @@ def test_attnres_limit():
     cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, base_depth={"stack": 2},
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
-                   at_least=8, refusals=(UNDETERMINED,))
+                   at_least=8, stated=(NORMALISER_TAIL,), refusals=(UNDETERMINED,))      # its per-head qk norms
     # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
     # r = 8, 32, 128) but cancels above its floor (the TP limit cannot prove it: a one-entry softmax's zero derivative
     # is not a parity fact), and Adam steps it by an unknown O(lr)
@@ -1694,7 +1695,8 @@ def test_default_rope_records_the_assumed_frequency_law():
     model, op = _buffer_limit_model("rope", {})
     x = Node(Series.of(torch.ones(2, 3, 6, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 6))
     of(op).limit(op, model, [x], 0, "mapped")
-    assert any("assumed joint buffer law: rotary frequencies 10000.0**(-u)" in issue for issue in model.issues)
+    law = "assumed joint buffer law: rotary frequencies 10000.0**(-u)"
+    assert any(law in stated.statement for _, stated in model.stated)
 
 
 @pytest.mark.parametrize("kind", ["scale", "offset"])
@@ -1744,7 +1746,7 @@ def test_coupled_buffer_profile_preserves_coordinate_order(kind):
     model.tape.backward([(actual, Series.of(torch.ones_like(value)))])
     torch.testing.assert_close(series_at(x.grad, 1), torch.ones_like(value) if kind == "offset"
                                else (table * 1.7).expand_as(value))
-    assert any(family.law in issue for issue in model.issues)
+    assert any(family.law in stated.statement for _, stated in model.stated)
 
 
 def test_generated_frequency_family_joint_position_covariance():
@@ -2247,8 +2249,8 @@ def test_feature_reduce_without_fluctuations_records_its_growing_clt_sum_and_car
         carried = of(op).limit_fluctuation(op, lln, 0, hidden.lead, hidden.rms()[hidden.lead])
         assert carried[0] == exponent
         assert carried[1] == pytest.approx(coef, rel=1e-9)
-    assert sorted(lln.issues) == sorted(f"{name}: {INDEPENDENT_COORDINATES.statement}"
-                                        for name in ("mean@0", "sum@0", "mean", "sum"))
+    assert sorted(name for name, _ in lln.stated) == sorted(("mean@0", "sum@0", "mean", "sum"))
+    assert {s for _, s in lln.stated} == {INDEPENDENT_COORDINATES} and lln.refusals == []
 
 
 def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent_sum():
@@ -2269,7 +2271,7 @@ def test_feature_reduce_carries_a_zero_limit_input_fluctuation_as_an_independent
     carried = model(False)
     assert carried.forward(tokens, inputs=inputs)[("mean", 0)].value.is_zero
     exponent, coef = carried.fluctuations["mean@0"]
-    assert f"mean: {INDEPENDENT_COORDINATES.statement}" in carried.issues
+    assert ("mean", INDEPENDENT_COORDINATES) in carried.stated
     full = [model(True, seed).forward(tokens, inputs=inputs)[("mean", 0)].value for seed in range(8)]
     assert {value.lead for value in full} == {exponent}
     rms = (sum(value.rms()[exponent] ** 2 for value in full) / len(full)) ** 0.5
@@ -2294,7 +2296,7 @@ def test_feature_reduce_of_a_centred_normalised_tensor_is_exactly_zero():
         values = model.forward(tokens, inputs=inputs)
         assert not values[("ln", 0)].value.is_zero
         assert values[("mean", 0)].value.is_zero
-        assert "mean@0" not in model.fluctuations and model.issues == []
+        assert "mean@0" not in model.fluctuations and model.refusals == model.stated == []
         assert model.resolution.roundoff["mean@0"] == values[("mean", 0)].shape[0] * values[("mean", 0)].shape[1]
 
 
@@ -2451,7 +2453,7 @@ def _fixed_map_model(graph, base):
     model.layout = Layout(graph, base, 1)
     model.tape = Tape(model.layout, torch.float64)
     model.ctx = None
-    model.issues = []
+    model.stated = []
     return model
 
 
@@ -2534,8 +2536,7 @@ def test_unfold_keeps_its_other_hooks_refusals():
     calls = {
         "predict": (lambda: rule.predict(op, [], None),
                     f"{op.output.name}: unfold moment statistics are not implemented"),
-        "first_step": (lambda: rule.first_step(op, [], None, None),
-                       f"{op.output.name}: unfold requires first-step gradient statistics"),
+        "first_step": (lambda: rule.first_step(op, [], None, None), "unfold requires first-step gradient statistics"),
         "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
                               f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
     }
@@ -2821,7 +2822,7 @@ def test_spatial_max_pool_tp_tied_leading_winner_matches_torch(kind):
     tape = model.tape
 
     actual = of(pooled.producer).limit(pooled.producer, model, [node], 0, "pool@0")
-    assert not model.issues      # the lower order separates the tie
+    assert not model.stated      # the lower order separates the tie
     torch.testing.assert_close(actual.value.coef(0), torch.ones(1, 1, 1, 1, dtype=torch.float64))
     torch.testing.assert_close(actual.value.coef(-1), torch.full((1, 1, 1, 1), 4., dtype=torch.float64))
     tape.backward([(actual, Series.of(torch.ones(actual.shape, dtype=torch.float64)))])
@@ -3337,7 +3338,7 @@ def _max_pool_limit(coefficients, noise=None):
 ], ids=["one-order", "two-orders"])
 def test_spatial_max_pool_tie_through_every_kept_order_is_refused(coefficients):
     model, node, actual = _max_pool_limit(coefficients)
-    assert any("selection ties" in r for r in model.refusals) and not model.issues
+    assert any("selection ties" in r for r in model.refusals) and not model.stated
     assert actual.refused
 
 
@@ -3464,7 +3465,7 @@ def test_alibi_position_pair_statistics_converge_within_the_quadrature_bound(vir
         exact = distance ** power * (1 - 2.0 ** (-8 * power)) / (8 * power * ln2)
         error = ((table.abs() ** power).mean(-1) - exact).abs()
         assert (error <= bound + 1e-12).all()
-    assert any("ALiBi slopes" in issue for issue in model.issues)
+    assert any("ALiBi slopes" in stated.statement for _, stated in model.stated)
 
 
 def test_alibi_family_refusals():

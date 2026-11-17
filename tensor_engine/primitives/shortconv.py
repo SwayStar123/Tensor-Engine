@@ -85,6 +85,10 @@ class ShortConv(Primitive):
     def position_map(self, op):
         return PositionMap(keeps=True)        # a causal window per position
 
+    def vanishing_order(self, op, orders, n):
+        """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
+        return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
+
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # the weight (*x.dims, kernel)
         return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]

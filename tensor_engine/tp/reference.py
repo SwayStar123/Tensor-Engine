@@ -22,7 +22,7 @@ from ..torch_ops import ENCODINGS
 from ..validate import at_measurement
 from . import BASE_EPS
 from .compare import OPEN_KINDS, Row, check_robust, compare, rank_regime_mismatches
-from .program import transform_of
+from .program import LogitsGrow, transform_of
 from .tape import check_regroups
 
 BATCH, POSITIONS = 2, 4     # the limit's fixed batch: its updates' rank is at most steps * BATCH * POSITIONS
@@ -164,8 +164,6 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
                        buffers=buffers, **compare_kwargs)
     except LimitRefusal as e:
         return Reference(out_of_reach=[_refusal(e)])
-    except RuntimeError as e:
-        if not str(e).startswith("logits ") or "grow like" not in str(e):
-            raise
+    except LogitsGrow as e:
         return Reference([Row("limit", "logits", 0, None, None, 0.0, f"{DIVERGES}: {e}", kind="real")])
     return Reference(rows)

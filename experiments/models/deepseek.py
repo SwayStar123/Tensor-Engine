@@ -77,6 +77,22 @@ class HyperConnection(nn.Module):
         return pre, post, sinkhorn(res)
 
 
+@torch.compiler.disable
+def sparse_swiglu_route(x, scores, k, w_gate, w_up, w_down, scale=1.0, bias=None):
+    """`route` (normalised) over SwiGLU experts w_down silu(w_gate x) * (w_up x), computing only the selected ones."""
+    selected = (scores if bias is None else scores + bias).detach().topk(k, dim=-1).indices
+    weights = scores.gather(-1, selected)
+    weights = (weights / weights.sum(-1, keepdim=True) * scale).reshape(-1, k)
+    flat, selected = x.reshape(-1, x.shape[-1]), selected.reshape(-1, k)
+    out = torch.zeros_like(flat)
+    for expert in range(w_gate.shape[0]):
+        token, slot = torch.where(selected == expert)
+        member = flat.index_select(0, token)
+        value = F.linear(F.silu(F.linear(member, w_gate[expert])) * F.linear(member, w_up[expert]), w_down[expert])
+        out.index_add_(0, token, (value * weights[token, slot, None]).to(out.dtype))
+    return out.view_as(x)
+
+
 class MoE(nn.Module):
     """DeepSeekMoE: sqrt(softplus) router, top-k normalised x route_scale, SwiGLU experts, one shared expert."""
 
@@ -106,29 +122,14 @@ class MoE(nn.Module):
     def forward(self, x):
         scores = sqrt_softplus(self.router(x))
         if self.sparse_moe:
-            routed = self._sparse(x, scores)
+            routed = sparse_swiglu_route(x, scores, self.k, self.w_gate, self.w_up, self.w_down, self.scale,
+                                         self.balance)
             return routed + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
         hidden = F.silu(grouped_linear(x, self.w_gate)) * grouped_linear(x, self.w_up)
         routed = route(scores, grouped_linear(hidden, self.w_down, batched=True), self.k, normalize=True,
                        scale=self.scale, bias=self.balance)
         return routed + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
 
-    @torch.compiler.disable
-    def _sparse(self, x, scores):
-        selected = (scores + self.balance).detach().topk(self.k, dim=-1).indices
-        weights = scores.gather(-1, selected)
-        weights = weights / weights.sum(dim=-1, keepdim=True) * self.scale
-        flat_x = x.reshape(-1, x.shape[-1])
-        flat_selected = selected.reshape(-1, self.k)
-        flat_weights = weights.reshape(-1, self.k)
-        output = torch.zeros_like(flat_x)
-        for expert in range(self.w_gate.shape[0]):
-            token, slot = torch.where(flat_selected == expert)
-            expert_x = flat_x.index_select(0, token)
-            hidden = F.silu(F.linear(expert_x, self.w_gate[expert])) * F.linear(expert_x, self.w_up[expert])
-            value = F.linear(hidden, self.w_down[expert]) * flat_weights[token, slot, None]
-            output.index_add_(0, token, value.to(output.dtype))
-        return output.view_as(x)
 
 
 class GroupedOutput(nn.Module):

@@ -40,7 +40,7 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp.finite import finite_trace
-from tensor_engine.validate import _mean_loss, _ratios_of, measure_first_step
+from tensor_engine.validate import mean_loss, _ratios_of, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
 
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON, "hyperp": HYPERP}
@@ -111,9 +111,9 @@ class Gpt:
         return self.inputs(draw(data.tokens)), draw(data.targets)
 
     def loss(self, model, inputs, targets, batch):
-        """The mean loss over the batch and positions (`validate._mean_loss`, as `validate.measure`, `step_constants`)."""
+        """The mean loss over the batch and positions (`validate.mean_loss`, as `validate.measure`, `step_constants`)."""
         logits, _ = model(None, inputs=inputs)
-        return _mean_loss(self.graph, logits, targets, batch)
+        return mean_loss(self.graph, logits, targets, batch)
 
     def step_class(self, model, names, lr):
         """One optimizer step of the classes' parameters ``names`` alone at base lr ``lr`` from the current gradients (kept in
@@ -266,7 +266,7 @@ def coherence_table(optimizer, widths, seeds, vocab, seq, batch, base_width):
             model = setup.model(seed)
             inputs, targets = setup.random_batch(batch)
             (logits,), rec = model(None, inputs=inputs, record=True, retain_grad=True)
-            _mean_loss(setup.graph, [logits], targets, batch).backward()
+            mean_loss(setup.graph, [logits], targets, batch).backward()
             dl = rec[setup.graph.loss_inputs[0].name][0].grad.detach()
             before = logits.detach().clone()
             for cls, names in setup.groups.items():

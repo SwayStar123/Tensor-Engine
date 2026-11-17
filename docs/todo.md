@@ -8,9 +8,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 ## Focus: the open-source release (owner, 2026-11-12)
 
 The goal is a few paths fully working, not breadth. Everything below this section waits unless it blocks an item here.
-- **R1 Ablation-transfer demos (tasks 131–133).** Zero-shot lr transfer along width on one Llama skeleton, Engine vs
-  SP vs μP, with predictions generated from rule dumps: QK-norm on / off (the null control), Gated DeltaNet vs Kimi
-  Delta Attention, and MoE granularity g. GPU runs on the owner's vast.ai credit. → `cloud_leads/131.md`–`133.md`
+- **R1 Cross-architecture transfer demos (tasks 131–133).** The base lr tuned once on dense Llama at the proxy,
+  zero-shot across width and to 3:1 Gated DeltaNet / Kimi Delta Attention hybrids on their engine rules, Engine vs SP
+  and μP tuned per condition; predictions generated and frozen, gate 2.1's seeds in group-sequential looks. GPU runs on the
+  owner's vast.ai credit. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
   Task 133 opens:
   - A weight reading a feature concat whose parts' scales differ states `eps-damped onset`: read its column blocks'
     gradients instead (derive, don't state).
@@ -23,8 +24,35 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     ([log](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)).
     Deriving the key's rank (a span-preserving chain from a fixed-size input) would only lift refusals: low priority.
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
-- **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
-  exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
+- **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
+  - κ comes from the TP limit (`tp.kappa`, held-out, bounded). Open: the bound is dominated by the particle bias
+    (V ≥ 64 and ≥ 32 replicas needed); paired replicas across the two models would shrink a ratio's scatter.
+  - Arm (d)'s export is not regenerated: at the proxy's vocabulary `LimitModel._slices` holds one masked init copy
+    per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
+    replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
+    copies) and logits chunked by row, or a smaller stated proxy vocabulary.
+  - GDN / KDA: every group whose gradient crosses a delta mixer's output norm is refused (order-1 tail, ε-dominated);
+    the mixer's own projections read it per particle only (refused conservatively). Closing it needs the ε-scale tail
+    in closed form over the stated law.
+  - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
+    d-init edit confirmed for now (re-registers once exact κ lands).
+  - The demo arm (d) needs a per-group lr field in the runner.
+  - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
+    (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
+  - attend's softmax weights are not `gated` under μP: executed, the attention output's row mean square at a fixed
+    sequence concentrates over inits (CV 0.43 → 0.15 → 0.06 at width ratio 1, 8, 64) both with heads growing (an
+    independent factor per head) and with head_dim growing (1/d scores vanish). A gate is needed only for Θ(1) score
+    fluctuations shared along a growing value dim (1/√d scores, head_dim growing): the closed form's context has no
+    width exponents to see it (open). κ itself comes from the TP limit, which runs attention exactly.
+  - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
+    measured. `tp.kappa` gets it right (eps .3, width 256: a 0.573 vs 0.566 ± 0.047 Adam, 0.0238 vs 0.0223 ± 0.0018
+    SGD), so κ ratios no longer read it; the step constants still over-state.
+  - Refused: a norm statistic that does not concentrate (`Norm._concentrates`; exact laws open, e.g. mHC's gates),
+    at most two Gaussian entries below eps = E m; sigmoid stream mixing; sink attention over keys or values
+    correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several signal parts'
+    joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
+    coordinates of unequal profile.
+  - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G1 and G6 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G5a, G7–G10 (math refereed,
   P67–P76), G1 and G6 remainders, the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
@@ -123,6 +151,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
+- **TP soundness, #233 remerge break-it (pre-existing on master).** (a) Adam on an explicit parameter steps only the
+  gradient's lead order (`AdamEntrywise.explicit_step`): an entry led by a lower order or a floor reads a 0 step, not
+  O(lr) (a silent wrong value; no graph known to reach it). (b) `_summed_map`'s floor drops its support (`_sum_floor`
+  never applies the map): a concat part's decided gradient is refused for another part's floor (too broad).
+- **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
+  entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
+  the slots' input law (a linear map of d data features: at most d, less what centring removes).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by
@@ -207,6 +242,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+- **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
+  pool, or a pool's bias: templates at different position extents need both on the loss's positions); a shared input
+  is derived at uniform weights through Gaussian maps only (random logits and normed streams refused), and
+  `expected_l1`'s one-use kurtosis is open (findings 2026-11-12, 2026-11-14).
 - **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain

@@ -17,7 +17,7 @@ from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.solve import _in_stream
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _inputs, _mean_loss
+from tensor_engine.validate import BASE_EPS, _inputs, mean_loss
 
 BASE = {"vocab": 128, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 64}
 DEPTHS = (4, 16, 64, 256)
@@ -140,7 +140,7 @@ def train(graph, derivation, depth: int, seed: int, steps: int, base_weight_deca
         optimizer.zero_grad()
         logits, _ = model(None, inputs=inputs)
         if step < steps:
-            _mean_loss(graph, logits, targets, 1).backward()
+            mean_loss(graph, logits, targets, 1).backward()
             optimizer.step()
     return logits[0].detach()
 

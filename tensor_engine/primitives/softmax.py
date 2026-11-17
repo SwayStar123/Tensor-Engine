@@ -4,7 +4,7 @@ from __future__ import annotations
 import itertools
 import math
 import string
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from typing import Literal, get_args
 
@@ -186,27 +186,11 @@ class Softmax(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
-        from dataclasses import replace
-
-        from ..step_constants import StepRule, mixed_gaussian
-        score_rms, mask = sc.ctx.notes[op.output]
-        visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
-        classes = xs[0].score_classes
-        row_rms, constant = classified(op, classes, score_rms, visible)
-        rows = build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, constant)
-        rows = None if rows is None else replace(rows, classes=classes)
-
-        def backward(gp):
-            # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
-            # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores, at the values' covariance); every row
-            # of it sums to zero along the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax
-            # unchanged)
-            if rows is None:
-                return (replace(mixed_gaussian(sc, op.inputs[0], gp, 0.0), score_rows=None),)
-            valued = replace(rows, values=gp.key_uses)
-            return (replace(mixed_gaussian(sc, op.inputs[0], gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
-        return StepRule(backward, classes=classes)          # the attend reads its weights at these classes
+        rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
+        # the attend reads its weights at these classes
+        return StepRule(score_backward(sc, op.inputs[0], rows), classes=xs[0].score_classes)
 
     limit_masked = True
 
@@ -229,6 +213,31 @@ class Softmax(Primitive):
 
 def _mask(op) -> str:
     return op.attrs.get("mask", "causal")
+
+
+def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
+    """The `ScoreRows` of a softmax-like op's first step at its scores' classes and the visibility it noted (with its
+    sink, if any); ``row_energy``: the claim's row energy of fixed weights."""
+    score_rms, mask = sc.ctx.notes[op.output]
+    visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
+    classes = xs[0].score_classes
+    row_rms, constant = classified(op, classes, score_rms, visible)
+    rows = build_score_rows(visible, row_rms, row_energy, constant, mask.sink)
+    return None if rows is None else replace(rows, classes=classes)
+
+
+def score_backward(sc, scores, rows: ScoreRows | None):
+    """The weights' gradient -> the gradient formed for ``scores``: its mean square per entry -> the score gradient's
+    row-summed mean square (the claim's row energy averaged over the row law, at the values' covariance), carrying
+    ``rows``."""
+    from ..step_constants import mixed_gaussian
+
+    def backward(gp):
+        if rows is None:
+            return (replace(mixed_gaussian(sc, scores, gp, 0.0), score_rows=None),)
+        valued = replace(rows, values=gp.key_uses)
+        return (replace(mixed_gaussian(sc, scores, gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
+    return backward
 
 
 def softmax_sums(keys: Mono, d, backward: bool) -> tuple[Accumulation, ...]:
@@ -393,9 +402,9 @@ def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, degree
 
 
 @lru_cache(maxsize=None)
-def _mean_row_energy(gaussian: int, constant: int, score_rms: float, row_energy) -> float:
+def _mean_row_energy(gaussian: int, constant: int, score_rms: float, sink: float | None, row_energy) -> float:
     """``row_energy`` (the claim's E Sum dS^2 of fixed weights) averaged over the row law."""
-    return float(row_energy(softmax_draws(gaussian, score_rms, constant)).mean())
+    return float(row_energy(softmax_draws(gaussian, score_rms, constant, sink)).mean())
 
 
 def mean_sum_p2(keys: int, score_rms: float, samples: int = SAMPLES) -> float:
@@ -580,14 +589,21 @@ class ScoreRows:
         v = np.eye(self.visible.shape[1]) if self.values is None else self.values
         return self._across(v, [(weights, "tu")], "ij") + self._within(v, [(weights, "tu")], "ij")
 
+    def between(self, weights: np.ndarray, values: np.ndarray) -> np.ndarray:
+        """Sum_tu weights_tu E[A_t] V E[A_u] on the key axis: two sequences' rows, drawn independently, at the values'
+        between-sequence covariance V = ``values``."""
+        return sum(sign * self.law.expect((("t", a), ("u", b)), [(values, s), (weights, "tu")], "ij")
+                   for sign, a, b, s in _SANDWICH)
 
-def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.ndarray | None = None) -> ScoreRows | None:
-    """The `ScoreRows` of `row_law`'s rows (``row_energy``: the claim's row energy of fixed weights); None if no row has
-    two visible keys."""
-    law = row_law(visible, score_rms, DEGREE, constant)
-    if not (law.visible.sum(axis=1) > 1).any():
+
+def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.ndarray | None = None,
+                     sink: float | None = None) -> ScoreRows | None:
+    """The `ScoreRows` of `row_law`'s rows (``row_energy``: the claim's row energy of fixed weights); None if no row's
+    weights move with its scores (two visible keys, or one beside a sink)."""
+    law = row_law(visible, score_rms, DEGREE, constant, sink)
+    if not (law.visible.sum(axis=1) > (0 if sink is not None else 1)).any():
         return None
-    return ScoreRows(law, float(np.mean([_mean_row_energy(*row, row_energy) for row in law.compositions])))
+    return ScoreRows(law, float(np.mean([_mean_row_energy(*row, sink, row_energy) for row in law.compositions])))
 
 
 @dataclass(frozen=True, eq=False)
@@ -656,7 +672,7 @@ def classified(op, classes: ScoreClasses | None, score_rms: float, visible: np.n
 
 def first_step_visibility(op, mask: Visibility, queries: int, keys: int, seq_len: int) -> np.ndarray:
     """The (queries, keys) visible-key matrix of a single-part fixed mask whose every query row sees a key (the score-row
-    law, `SCORE_ROWS`); a sink is rejected by `sink_softmax` before."""
+    law, `SCORE_ROWS`)."""
     # reachable only when the other parts carry zero energy (position concat rejects a joint mask over energetic parts)
     if mask.mode == "joint":
         raise UnsupportedFirstStepError(op.kind, op, "scores joined along keys from several parts need each part's score "
