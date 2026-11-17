@@ -409,7 +409,7 @@ def fires(gate: Gate, stats: Iterable[SlopeStat]) -> bool:
 
 
 # `calibrate` on every run of the calibration half (`split`), re-selected by tests/test_fuzz_gate.py.
-CALIBRATED = Gate(0.23, ALPHA, f"calibrate() on all runs of split()[0] at seeds 0..{LOOKS[-1] - 1}",
+CALIBRATED = Gate(0.32, ALPHA, f"calibrate() on all runs of split()[0] at seeds 0..{LOOKS[-1] - 1}",
                   frozenset({"compression", "depth", "experts", "groups", "width"}),
                   optimizers=frozenset({"adam", "muon"}))
 

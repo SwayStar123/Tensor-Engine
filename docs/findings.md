@@ -410,7 +410,8 @@ before they are relied on.
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
     step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
-    fuzzer's calibration band is 0.23: the AttnRes case's narrowed deviations entered its null, not a measurement
+    fuzzer's two-sided band is 0.32, set by the pool's W_z2 gradient along compression, newly derived flat (findings
+    log 2026-11-17); its under / over bands are 0.24 / 0.13. Before, 0.23: the AttnRes case's narrowed deviations
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
@@ -635,6 +636,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The pool's W_z2 gradient along compression is derived flat and measured growing: the fuzzer's band is 0.32](findings_log.md#2026-11-17--the-pools-w_z2-gradient-along-compression-is-derived-flat-and-measured-growing-the-fuzzers-band-is-032)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)

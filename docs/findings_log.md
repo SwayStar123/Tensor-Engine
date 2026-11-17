@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-17 — The pool's W_z2 gradient along compression is derived flat and measured growing: the fuzzer's band is 0.32
+
+Re-selected on train 1121 (`gate.calibrate`, `understate.reselect`): the two-sided band 0.23 → 0.32, under 0.24 (kept),
+over 0.19 → 0.13. The two-sided band is set by `pool/compression/{adam,muon}`, `param W_z2`, excess 0.313: since #267's
+per-tensor position counts the engine derives W_z2's gradient flat (before, the row was not checked); its measured
+RMS rises convexly, log 0, 0.15, 0.35, 0.64, 1.09 at ratios 1-16 (master's excess for the run: 0.141). The rise sits
+at the window's edge, where the pool's block nears the sequence (delta there falls by 0.30 too), so a finite-size
+edge is likely; not shown. The under band is still `depth_stack` / `depth_push` `param read_out` (0.231): #287's
+first-entry fix did not move it. Open: decide W_z2's gradient on a window clear of the edge.
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
