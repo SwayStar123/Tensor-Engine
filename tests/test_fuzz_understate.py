@@ -552,7 +552,7 @@ def known(seed: int, mechanism: str, *entries) -> dict:
     return {(seed, *entry, "adam", "width"): mechanism for entry in entries}
 
 
-ALONG, OVER, ALIKE = MECHANISMS
+ALONG, OVER, _ = MECHANISMS        # copies read alike: no live entry (seed 35 W3 fixed by 82ffe0997)
 KNOWN_FAST = known(175, ALONG, ("delta", "W11", 1), ("delta", "W11", 3), ("delta", "sum12", 1), ("delta", "sum12", 3),
                    ("param", "W11", 1))
 KNOWN_OPS = {
@@ -561,7 +561,6 @@ KNOWN_OPS = {
             ("param", "W7", 1)),
     **known(28, ALONG, ("param", "W7", 1)),
     **known(32, ALONG, ("delta", "copies17", 1), ("delta", "ln16", 1), ("param", "W11", 1)),
-    **known(35, ALIKE, ("grad", "W3", 1), ("param", "W3", 1)),
 }
 KNOWN_ARCH = {}         # the six smallest `arch` recipes confirm nothing
 
