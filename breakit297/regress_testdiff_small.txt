@@ -1,0 +1,233 @@
+diff --git a/tests/test_claims_step_constants.py b/tests/test_claims_step_constants.py
+index 433d78f..e8dbb87 100644
+--- a/tests/test_claims_step_constants.py
++++ b/tests/test_claims_step_constants.py
+@@ -21,6 +21,7 @@ import torch
+ 
+ from tensor_engine import step_constants as sc
+ from tensor_engine.torch_optim import DEFAULT_BETAS
++from tests.divergence_reference import spectral_divergence
+ from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
+                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
+ from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, Exact
+@@ -383,12 +384,12 @@ def test_the_logit_moment_of_a_readout_reads_its_claim(monkeypatch):
+ 
+ @pytest.mark.parametrize("shape", [(6, 4), (4, 6), (5, 5)])
+ def test_the_partial_divergence_of_the_executed_quintic(shape):
+-    """`spectral_divergence` (Daleckii-Krein) equals autograd's D_jl = Sum_i dF_ij / dG_il of the executed Newton-Schulz map."""
++    """`divergence_reference.spectral_divergence` (Daleckii-Krein) equals autograd's D_jl = Sum_i dF_ij / dG_il of the executed Newton-Schulz map."""
+     import torch
+     from tensor_engine.newton_schulz import orthogonalise
+     rng = np.random.default_rng(1)
+     g = rng.standard_normal(shape)
+-    v, c = sc.spectral_divergence(g, lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t]),
++    v, c = spectral_divergence(g, lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t]),
+                                   lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t]), normalised=True)
+     jac = torch.autograd.functional.jacobian(lambda x: orthogonalise(x, eps=0.0), torch.tensor(g)).numpy()
+     m, n = shape
+@@ -400,7 +401,7 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
+     def power(x):
+         u, s, vt = np.linalg.svd(x, full_matrices=False)
+         return u @ np.diag(s ** q) @ vt
+-    v, c = sc.spectral_divergence(g, lambda t: t ** q, lambda t: q * t ** (q - 1), normalised=False)
++    v, c = spectral_divergence(g, lambda t: t ** q, lambda t: q * t ** (q - 1), normalised=False)
+     eps, numeric = 1e-6, np.zeros((n, n))
+     for i in range(m):
+         for l in range(n):
+@@ -457,7 +458,7 @@ def test_divergence_has_the_repeated_singular_value_limit():
+     """A generic cubic spectral map uses the continuous weight at a nondegenerate repeated spectrum."""
+     g = np.diag([2.0, 2.0, 1.0])
+     power, derivative = (lambda x: x ** 3), (lambda x: 3 * x ** 2)
+-    v, c = sc.spectral_divergence(g, power, derivative, normalised=False)
++    v, c = spectral_divergence(g, power, derivative, normalised=False)
+     jac = torch.autograd.functional.jacobian(
+         lambda x: x @ (x.T @ x), torch.tensor(g)).numpy()
+     assert np.allclose(v @ np.diag(c) @ v.T, np.einsum("ijil->jl", jac), rtol=1e-14, atol=1e-14)
+@@ -466,7 +467,7 @@ def test_divergence_has_the_repeated_singular_value_limit():
+ def test_divergence_rejects_a_nonzero_map_at_a_zero_singular_value():
+     """A rank-deficient spectral map is differentiable only when its scalar map vanishes at zero."""
+     with pytest.raises(ValueError, match=r"spectral_divergence requires f\(0\) = 0"):
+-        sc.spectral_divergence(np.diag([1.0, 0.0]), lambda x: np.ones_like(x),
++        spectral_divergence(np.diag([1.0, 0.0]), lambda x: np.ones_like(x),
+                                lambda x: np.zeros_like(x), normalised=False)
+ 
+ 
+@@ -479,7 +480,7 @@ def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
+     df = lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t])
+ 
+     def error():
+-        v, c = sc.spectral_divergence(g, f, df, normalised=True,
++        v, c = spectral_divergence(g, f, df, normalised=True,
+                                       divided_difference=lambda s, t: sc.ns_divided_difference(5, s, t))
+         jac = torch.autograd.functional.jacobian(
+             lambda x: orthogonalise(x, eps=0.0), torch.tensor(g)).numpy()
+diff --git a/tests/test_orthogonaliser.py b/tests/test_orthogonaliser.py
+index 7fdc41a..404e04a 100644
+--- a/tests/test_orthogonaliser.py
++++ b/tests/test_orthogonaliser.py
+@@ -166,15 +166,16 @@ def test_engine_optimizer_runs_the_chosen_orthogonaliser():
+ 
+ 
+ def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
+-    """The exact polar factor maps every nonzero singular value to 1: its lag responses are 1, its first step is its
+-    executed step on the gradient's draw; it states its own spectrum and an uncertified capture (with attainment) in
++    """The exact polar factor maps every nonzero singular value to 1: its lag responses are 1, its first step is the
++    nuclear norm and sqrt(rank) over the singular-value equivalent (`spectral_response` at power 0); it states its own spectrum and an uncertified capture (with attainment) in
+     place of the claims about `Ops.orthogonalise`, has no first-step coefficient form, and refuses the linear branch."""
+-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
++    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, gradient_spectrum
+     exact, shipped = Orthogonal(orthogonaliser="exact_polar"), Orthogonal()
+     assert np.array_equal(exact.lag_response(6, 2.0), np.ones(6))
+     law = GradientLaw(16, dense_columns(16, 8, Stat(1.0)), 1.0, Stat(0.1), 8.0, True, Stat(1.0))
+-    step, drawn = exact.first_step(law, (0.9, 0.99)), drawn_step(law, exact, (0.9, 0.99))
+-    assert (step.gain, step.fro) == (pytest.approx(drawn.gain, rel=1e-9), pytest.approx(drawn.fro, rel=1e-9))
++    step, spectrum = exact.first_step(law, (0.9, 0.99)), gradient_spectrum(law)
++    nuclear = math.sqrt(law.grad_f2()) * float(spectrum.weights @ spectrum.values)
++    assert (step.gain, step.fro) == (pytest.approx(nuclear, rel=1e-12), pytest.approx(math.sqrt(8), rel=1e-12))
+     assert exact.assumes == (EXACT_POLAR_SPECTRUM, UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
+     assert ORTHOGONAL_INPUT_CAPTURE in shipped.assumes
+     assert exact.step_form is None and shipped.step_form is not None
+diff --git a/tests/test_second_moment.py b/tests/test_second_moment.py
+index 63e3d02..186af23 100644
+--- a/tests/test_second_moment.py
++++ b/tests/test_second_moment.py
+@@ -17,7 +17,7 @@ from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT,
+ from tensor_engine.model_zoo.models import deep_transformer, mlp
+ from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
+ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+-from tensor_engine.step_constants import drawn_step, step_constants
++from tensor_engine.step_constants import block_step, factored_step, step_constants
+ from tensor_engine.torch_bridge import _stored_update_config
+ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+ from tensor_engine.relative import Relative, started_matrices
+@@ -274,8 +274,8 @@ def test_rules_keep_adams_exponents():
+ 
+ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
+     """A gain vector in one block steps by g / RMS(g), whose gain sqrt(numel) ||g|| and size sqrt(numel) are closed form
+-    (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses have none, so each is the drawn step
+-    of its own transform (`step_constants.drawn_step`; accuracy against the executed step: tests/test_step_constants_3.py)."""
++    (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses read their equivalents
++    (`step_constants.block_step`, `factored_step`; against the executed step: tests/test_equivalents.py)."""
+     graph = deep_transformer(modern=True)
+     mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
+     steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4, betas=DEFAULT_BETAS).params
+@@ -289,12 +289,13 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
+     variants = {t.name: t for t in executed_transforms()}
+     for optimizer in (ADAM_MINI, ADAFACTOR):
+         steps = step_constants(_model(build(), optimizer, base), optimizer, batch=2, seq_len=4, betas=DEFAULT_BETAS).params.values()
+-        drawn = [step for step in steps if step.law.matrix and step.law.uses > 1]
+-        assert drawn, optimizer.name
+-        for step in drawn:
++        several = [step for step in steps if step.law.matrix and step.law.uses > 1]
++        assert several, optimizer.name
++        for step in several:
+             transform = variants[step.transform]
+             clip = transform.d if isinstance(transform, Clipped) else math.inf      # Adafactor clips at RMS d
+-            inner = drawn_step(step.law, transform.inner if clip < math.inf else transform, (0.9, 0.999))
++            inner = (factored_step(step.law) if clip < math.inf
++                     else block_step(step.law, transform.moment.value))
+             factor = min(1.0, clip / (inner.fro / math.sqrt(step.law.numel)))
+             assert (step.response.gain, step.response.fro) == pytest.approx((factor * inner.gain, factor * inner.fro),
+                                                                             rel=1e-12)
+diff --git a/tests/test_step_constants_1.py b/tests/test_step_constants_1.py
+index 18aa6a5..e89004a 100644
+--- a/tests/test_step_constants_1.py
++++ b/tests/test_step_constants_1.py
+@@ -52,7 +52,7 @@ from tests.step_constants_cases import (
+     test_sink_attention_rejects_missing_joint_attention_mass_law,
+     test_pool_first_step_rejects_unknown_position_count_nonuniform_and_overlap_moments,
+     test_an_excluded_primitive_raises_with_its_reason,
+-    test_transform_first_steps_are_spectral_functions_of_one_draw,
++    test_transform_first_steps_are_spectral_functions_of_the_gradients_spectrum,
+     test_transforms_without_a_first_step_say_why,
+     test_mlp_gains_match_the_measured_first_step,
+     test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics,
+diff --git a/tests/test_step_constants_3.py b/tests/test_step_constants_3.py
+index b5e4bbb..56cb522 100644
+--- a/tests/test_step_constants_3.py
++++ b/tests/test_step_constants_3.py
+@@ -1,14 +1,14 @@
+ import pytest
+ 
+ from tests.step_constants_cases import (
+-    test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw,
+-    test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw,
+-    test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step,
++    test_an_equivalent_is_stated_where_a_transform_reads_one,
++    test_an_equivalent_is_stated_exactly_where_a_transform_reads_one,
++    test_newton_schulz_of_sign_on_several_uses_is_refused,
+     test_the_rank_cap_range_reads_the_claims_constants,
+     test_the_rank_cap_range_counts_the_executed_normalisation_and_steps,
+     test_a_spectral_probe_corrects_muons_gain_for_many_uses,
+     test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified,
+-    test_large_correlated_gradient_draw_keeps_rank_one,
++    test_a_part_all_uses_share_is_rank_one,
+     test_op_scales_are_composed_in_forward_and_backward_constants,
+     test_dense_input_default_is_gaussian_and_can_be_stated_explicitly,
+     test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it,
+@@ -24,8 +24,7 @@ from tests.step_constants_cases import (
+     test_input_report_identifies_default_gaussian_law,
+     test_input_reports_identify_supplied_correlations,
+     test_mixed_use_correlations_absorb_rounding_only,
+-    test_drawn_steps_execute_the_transform_on_the_gradients_draw,
+-    test_block_and_factored_first_steps_are_their_maps_on_the_draw,
++    test_block_and_factored_first_steps_on_one_use_are_closed_forms,
+     test_sign_orthogonal_takes_the_sign_outer_product_on_one_use,
+     test_post_second_moment_first_step_is_each_block_at_unit_rms,
+     test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement,
+@@ -37,8 +36,7 @@ from tests.step_constants_cases import (
+     test_keeps_sign_is_what_the_executed_step_does,
+     test_keeps_sign_mis_declarations_fail_the_check,
+     test_a_post_moment_first_step_on_one_use_is_its_closed_form,
+-    test_a_population_mean_reads_the_draw,
+-    test_drawn_steps_refuse_what_they_cannot_read,
++    test_a_population_mean_on_a_matrix_is_refused,
+     test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms,
+     test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps,
+     test_shipped_optimizers_take_a_first_step_on_a_multi_position_model,
+diff --git a/tests/test_update_norms.py b/tests/test_update_norms.py
+index b22659d..6b740cb 100644
+--- a/tests/test_update_norms.py
++++ b/tests/test_update_norms.py
+@@ -24,7 +24,7 @@ from tensor_engine.graph import Graph
+ from tensor_engine.linear_filter import Filter
+ from tensor_engine.param_geometry import param_geometry
+ from tensor_engine.sde import schedule
+-from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
++from tensor_engine.step_constants import GradientLaw, Stat, balanced_step, dense_columns
+ from tensor_engine.torch_optim import DEFAULT_EPS
+ from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
+                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
+@@ -321,7 +321,7 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
+     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
+                 without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
+     assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
+-    assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
++    assert Balanced().first_step(one_use, BETAS) == balanced_step(one_use, 11, rows_last=True)
+     assert Balanced(tau=0).one_use_direction is None
+     patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
+                 without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
+@@ -1253,14 +1253,19 @@ def test_bare_unit_rms_is_off_on_the_embedding_and_head():
+     assert any(f.startswith("delta   embed ") for f in fired(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES))
+ 
+ 
+-def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():
+-    """D Q is not U f(S) V^T, and its action ratio is not the inner's: it is read on the gradient's draw."""
+-    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_action
++def test_post_second_moment_is_not_spectral_and_its_action_is_its_frames():
++    """D Q is not U f(S) V^T, and its action ratio is not the inner's: a row block's is read on Haar frames
++    (`step_constants.frame_action_ratio`; against the executed step: tests/test_equivalents.py), a column block's is not
++    derived."""
++    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, frame_action_ratio
+     t = PostSecondMoment(Orthogonal(), "rows")
+     assert Orthogonal().spectral and not t.spectral
+     x = Stat(1.0)
+     law = GradientLaw(16, dense_columns(24, 4, x), 1.0, Stat(0.1), 4.0, True, x)
+-    assert t.action_ratio(law, BETAS) == drawn_action(law, t, BETAS) != Orthogonal().action_ratio(law, BETAS)
++    ratio = t.action_ratio(law, BETAS)
++    assert ratio == frame_action_ratio(law, Orthogonal().singular_map()) != Orthogonal().action_ratio(law, BETAS)
++    with pytest.raises(DerivationError, match="not derived"):
++        PostSecondMoment(Orthogonal(), "columns").action_ratio(law, BETAS)
+ 
+ 
+ def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():
