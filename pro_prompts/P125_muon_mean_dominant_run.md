@@ -156,6 +156,19 @@ floor, its local exponent in B/D, and a condition, readable from (ρ₀, the con
 the run to stay in one regime. Note also that the quintic's Φ̄ is not monotone in ρ for a rank-one mean
 (q(θ/‖X‖_F) → q(1) ≈ 0.70 as ρ → ∞, above 1 at moderate ρ).
 
+## The same rule on the sphere (HyperP)
+
+On the sphere the step is retracted: W ← r·(W − ηU)/‖W − ηU‖_F, with U the orthogonalised step and r the fixed radius.
+At a small angle to the target, the retraction is the identity to first order and the tangent projection removes the
+radial direction. The flat model then applies on an (nm − 1)-dimensional space, with the curvature rescaled by the
+radius. From a large starting angle θ₀, the force goes like sin θ, so the mean-and-covariance recursion does not close
+as it does on the flat quadratic. The noise floor that sets the arrival point is also reached under the retraction's
+own curvature. Wanted:
+- the large-angle theory: a deterministic angle ODE with a fluctuation expansion and an explicit error bound, or a new
+  closure;
+- the batch / duration rule it implies for the learning rate at which the run first reaches the minimum;
+- the crossover between the small-angle and large-angle readings, as a function of θ₀, B, D, μ and the declared spectra.
+
 ## Scope
 
 Give the complete theory, as far as it goes. Be ambitious: prove general theorems and go beyond these targets wherever the mathematics leads, including the in-run crossover from mean-dominant to noise-dominant as the iterate converges. Label every claim **proved**, **heuristic** or **numerical**, with explicit hypotheses and constants. For any target that is false, give the counterexample and the strongest true replacement. Write everything in your reply, not in attached files.

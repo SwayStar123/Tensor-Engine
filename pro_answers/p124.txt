@@ -1,0 +1,1923 @@
+Several parts admit useful exact solutions, but I cannot give the requested fully certified package for all five targets. The main unresolved part is a practical, general finite-size certificate for \(V_X+V_\Delta\) under arbitrary correlated PSD covariances. The practical finite-size Sign-to-surrogate replacement theorem is also not established below.
+
+There are, however, substantial exact replacements:
+
+- The polar boundary expectation reduces to one-dimensional integrals, with explicit quadrature certificates.
+- The conditional NS5 moments have an exact polynomial construction, and \(V_\Delta\) has a useful structural bound that avoids a global Lipschitz constant.
+- Negative integer powers can be computed exactly by small linear systems. At gaps at least \(8\), powers through \(-4\) require at most \(105\) coefficients.
+- Fixed-\(K\) AdaMuon has an explicit spherical-harmonic construction, including a practical finite-size obstruction.
+
+Three corrections to the premises matter:
+
+1. The stated pseudoinverse Stein identity needs support projections or explicit transverse-derivative corrections.
+2. The finite jump term \(2vv^\top\delta\) applies to polar, not to negative spectral powers.
+3. Fixed NS5 with Frobenius normalization eventually becomes linear in the proportional-width limit. That ultimate limit is far from the practical regime \(m,n\le10^4\).
+
+I label exact results **Proved**, proposed finite-shape approximations without the requested error theorem **Heuristic**, and evaluated quantities **Numerical**. Proofs and limitations follow each construction.
+
+---
+
+# 1. Conditional mean: exact identities and the anisotropic equivalent
+
+Write
+\[
+A=X\Gamma X^\top,\qquad Q=XMX^\top,
+\]
+and
+\[
+\overline D(X)=\mathbb E[D\mid X],\qquad
+\overline H(X)=M^{1/2}X^\top\overline D(X)XM^{1/2}.
+\]
+
+## 1.1 General row covariance changes the Stein contraction
+
+**Proved.** Suppose first that \(R,A\succ0\), and the relevant derivatives are integrable. Conditional on \(X\),
+\[
+G\overset d=R^{1/2}ZA^{1/2},
+\]
+with \(Z\) standard Gaussian. Then
+\[
+\boxed{
+\overline D(X)A
+=
+\mathbb E[F(G)^\top R^{-1}G\mid X].
+}
+\tag{1}
+\]
+
+Consequently,
+\[
+\boxed{
+\overline D(X)
+=
+\mathbb E[F(G)^\top R^{-1}G\mid X]A^{-1}.
+}
+\tag{2}
+\]
+
+In contrast, define the row-weighted contraction
+\[
+(D_R)_{jl}
+=
+\sum_{i,k}R_{ik}
+\frac{\partial F_{ij}}{\partial G_{kl}}.
+\]
+Then
+\[
+\boxed{
+\mathbb E[F^\top G\mid X]
+=
+\mathbb E[D_R\mid X]A.
+}
+\tag{3}
+\]
+
+Thus \(\mathbb E[F^\top G\mid X]\) alone supplies the wrong contraction when \(R\ne I\).
+
+**Proof.** Gaussian integration by parts gives
+\[
+\mathbb E[G_{kl}F_{ij}\mid X]
+=
+\sum_{a,b}R_{ka}A_{lb}
+\mathbb E\frac{\partial F_{ij}}{\partial G_{ab}}.
+\]
+Multiply by \((R^{-1})_{ik}\), sum over \(i,k\), and use
+\(\sum_k(R^{-1})_{ik}R_{ka}=\delta_{ia}\). This gives (1). Summing without \(R^{-1}\) gives (3). ∎
+
+### Singular supports cannot be silently discarded
+
+**Proved.** If \(A\) is singular, (1) identifies only
+\[
+\overline D P_A
+=
+\mathbb E[F^\top R^{-1}G\mid X]A^+.
+\tag{4}
+\]
+It does not identify \(\overline D\) on \(\ker A\).
+
+For example, take \(R=I\), \(m\ge3\), \(n=2\), and
+\[
+A=\operatorname{diag}(1,0),\qquad G=(g,0).
+\]
+For your NS5 map,
+\[
+\boxed{
+D_{22}
+=
+\frac{(m-1)p'(0)+p(1)}{\|g\|}>0,
+}
+\tag{5}
+\]
+whereas
+\[
+\bigl(\mathbb E[F^\top G]A^+\bigr)_{22}=0.
+\]
+
+Therefore the supplied “known” identity is correct on the active column space, but is false as an identity for the full ambient \(D\) when \(A\) is singular.
+
+There is an exact repair. Set
+\[
+B=G^\top G,\quad t=\operatorname{tr}B,\quad T=B/t,
+\qquad p(s)=s\,h(s^2),
+\]
+and let \(a_0=h(0)=p'(0)\). If \(r_A=\operatorname{rank}A\), then
+\[
+\boxed{
+\overline D
+=
+\mathbb E[F^\top R^{-1}G\mid X]A^+
++\eta_0(I-P_A),
+}
+\tag{6}
+\]
+where
+\[
+\eta_0=
+\mathbb E\!\left[
+t^{-1/2}
+\left(
+(m-r_A)a_0+
+\operatorname{tr}h(T|_{\operatorname{ran}A})
+\right)
+\middle|X
+\right].
+\tag{7}
+\]
+
+If \(R\) is singular, \(R^+\) similarly identifies a contraction over active rows. With \(r_R=\operatorname{rank}R\),
+\[
+\boxed{
+D_{\rm ambient}
+=
+D_{\rm active}
++(m-r_R)t^{-1/2}h(T).
+}
+\tag{8}
+\]
+
+These formulas follow from the polynomial divergence formula in §2. Every inactive zero row contributes \(t^{-1/2}h(T)\) under an ambient perturbation.
+
+A sufficient condition for the column-null term to disappear from \(H\) is
+\[
+M\preceq c\Gamma
+\]
+for a finite \(c\), because then \(Q\preceq cA\). This inclusion is not automatic for arbitrary PSD \(M,\Gamma\).
+
+## 1.2 The exact conditional mean is a matrix function of \(A\)
+
+**Proved.** For fixed \(R\), both
+\[
+\Phi_R(A):=\mathbb E[F^\top G\mid X],
+\qquad
+\overline D_R(A)
+\]
+commute with \(A\). They depend on \(X\) only through \(A\).
+
+Here “matrix function” means a spectral function whose scalar values can depend on the entire spectrum of \(A\), not a universal scalar function independent of that spectrum.
+
+**Proof.** If an orthogonal \(O\) commutes with \(A\), then \(GO\) has the same conditional distribution as \(G\). Right equivariance gives
+\[
+F(GO)=F(G)O.
+\]
+Hence the expectations commute with every such \(O\), including arbitrary rotations within repeated-eigenvalue spaces. ∎
+
+## 1.3 The anisotropic resolvent construction
+
+The following is the appropriate finite-shape candidate. Its algebra is exact at the deterministic-equivalent level; the requested finite-size error certificate is not established here.
+
+**Heuristic for finite-size use.** Put
+\[
+Y=G/\sqrt m,\qquad B_0=Y^\top Y,\qquad
+\tau=\mathbb E[\operatorname{tr}B_0\mid X]
+=\frac{\operatorname{tr}R\,\operatorname{tr}A}{m}.
+\]
+
+Use the resolvent convention \((B_0-zI)^{-1}\). Solve
+\[
+\begin{aligned}
+\Pi(z)&=-[z(I+\widetilde\delta(z)A)]^{-1},\\
+\widetilde\Pi(z)&=-[z(I+\delta(z)R)]^{-1},\\
+\delta(z)&=\frac1m\operatorname{tr}(A\Pi(z)),\\
+\widetilde\delta(z)&=\frac1m\operatorname{tr}(R\widetilde\Pi(z)).
+\end{aligned}
+\tag{9}
+\]
+
+These are the separable-covariance resolvent equations. Anisotropic local-law results justify this framework in regular asymptotic regimes, but their asymptotic error notation does not itself give a practical numerical certificate at dimension \(16\). [arxiv.org](https://arxiv.org/pdf/1809.04572?utm_source=chatgpt.com)
+
+Define
+\[
+b(z)=\frac1m\operatorname{tr}(I+\delta(z)R)^{-1}.
+\tag{10}
+\]
+The required mixed insertion is
+\[
+\boxed{
+\mathbb E\!\left[
+(B_0-zI)^{-1}Y^\top R^{-1}Y
+\middle|X
+\right]
+\ \approx\ b(z)\Pi(z)A.
+}
+\tag{11}
+\]
+
+A row-removal derivation explains the factor \(b\): row \(i\), with covariance \(r_iA/m\), contributes a denominator \(1+r_i\delta\); multiplication by \(R^{-1}\) cancels the numerator \(r_i\).
+
+For a positively oriented contour around the deterministic spectrum, the resulting formulas are
+\[
+\boxed{
+\Phi_{\rm DE}(A)
+=
+-\frac{\sqrt{m/\tau}}{2\pi i}
+\oint z\,h(z/\tau)\Pi(z)\,dz,
+}
+\tag{12}
+\]
+and
+\[
+\boxed{
+\overline D_{\rm DE}(A)
+=
+-\frac{\sqrt{m/\tau}}{2\pi i}
+\oint h(z/\tau)b(z)\Pi(z)\,dz.
+}
+\tag{13}
+\]
+
+For \(R=I\),
+\[
+b(z)\Pi(z)A=I+z\Pi(z),
+\]
+so these reduce consistently to
+\(\overline D_{\rm DE}=\Phi_{\rm DE}A^{-1}\).
+
+After diagonalizing \(A,R\), each fixed-point iteration costs \(O(m+n)\) per spectral node. Thus \(J\) contour nodes and \(L\) iterations cost
+\[
+O(JL(m+n)),
+\]
+apart from eigendecompositions.
+
+### Why dimension alone cannot certify the radial replacement
+
+**Proved.**
+\[
+\boxed{
+\frac{\operatorname{Var}(\|G\|_F^2\mid X)}
+     {(\mathbb E[\|G\|_F^2\mid X])^2}
+=
+\frac{2}{r_{\rm eff}(R)\,r_{\rm eff}(A)},
+\qquad
+r_{\rm eff}(T)=\frac{(\operatorname{tr}T)^2}{\operatorname{tr}T^2}.
+}
+\tag{14}
+\]
+
+This follows by diagonalizing \(R,A\), so that \(\|G\|_F^2\) is a weighted sum of independent \(\chi_1^2\) variables.
+
+Both effective ranks can remain bounded while \(m,n\to\infty\). Therefore replacing \(\operatorname{tr}B_0\) by \(\tau\) need not become accurate under the stated unrestricted PSD hypotheses. Covariance-dependent assumptions are essential.
+
+## 1.4 Exact reduction of \(V_X\)
+
+**Proved.**
+\[
+\boxed{
+V_X
+=
+\mathbb E_X\operatorname{tr}
+\bigl(\overline D(A)Q\overline D(A)Q\bigr)
+-
+\left\|
+\mathbb E_X
+[M^{1/2}X^\top\overline D(A)XM^{1/2}]
+\right\|_F^2.
+}
+\tag{15}
+\]
+
+This is the correct reduction through the conditional mean. It is a joint statistic of \(A,Q\), not a statistic of the eigenvalue law of \(A\) alone.
+
+For example, even deterministic matrices
+\[
+A=\operatorname{diag}(a_1,a_2),\qquad
+Q=\operatorname{diag}(q_1,q_2)
+\]
+and the matrix obtained by swapping \(q_1,q_2\) have identical marginal eigenvalue laws. Nevertheless,
+\[
+\operatorname{tr}(\overline DQ\overline DQ)
+\]
+changes unless the relevant eigenvalues coincide.
+
+### A useful exact flat specialization
+
+**Proved.** If
+\[
+R=C=\Gamma=S=M=I
+\]
+and \(X\) is \(n\times K\), let
+\[
+\Phi(A)=\mathbb E[F^\top G\mid X].
+\]
+Then, including \(K<n\) through active supports,
+\[
+\boxed{
+V_X
+=
+\mathbb E\operatorname{tr}\Phi(A)^2
+-
+\frac{(\mathbb E\operatorname{tr}\Phi(A))^2}{K}.
+}
+\tag{16}
+\]
+
+Indeed,
+\[
+\overline H=X^\top\Phi(A)A^+X,
+\]
+so
+\[
+\operatorname{tr}\overline H=\operatorname{tr}\Phi,
+\qquad
+\operatorname{tr}\overline H^2=\operatorname{tr}\Phi^2.
+\]
+Right orthogonal invariance of \(X\) makes \(\mathbb E\overline H\) scalar on \(\mathbb R^K\).
+
+Equation (16) is a substantial simplification, but replacing its two expectations by free integrals still needs an error theorem. I do not have an informative general one at the requested sizes.
+
+---
+
+# 2. \(V_\Delta\): exact polynomial construction and a structural bound
+
+## 2.1 An exact polynomial formula for the partial divergence
+
+Your polynomial has degree \(3125\). Write
+\[
+p(s)=s h(s^2),\qquad
+h(x)=\sum_{k=0}^{1562}a_kx^k.
+\]
+
+**Proved.** For \(t=\operatorname{tr}(G^\top G)>0\) and \(T=G^\top G/t\),
+\[
+\boxed{
+D=t^{-1/2}\mathcal D_h(T),
+}
+\tag{17}
+\]
+where
+\[
+\boxed{
+\mathcal D_h(T)=
+\sum_{k=0}^{1562}a_k
+\left[
+(m+k)T^k
++\sum_{j=1}^{k}\operatorname{tr}(T^j)T^{k-j}
+-(2k+1)T^{k+1}
+\right].
+}
+\tag{18}
+\]
+
+**Proof.** Direct differentiation gives
+\[
+\sum_i
+\frac{\partial(GB^k)_{ij}}{\partial G_{il}}
+=
+(m+k)(B^k)_{jl}
++\sum_{a=1}^k\operatorname{tr}(B^a)(B^{k-a})_{jl}.
+\]
+Differentiating \(t^{-k-1/2}\) contributes
+\[
+-(2k+1)t^{-k-3/2}(B^{k+1})_{jl}.
+\]
+Summing the polynomial terms proves the formula. ∎
+
+For stable evaluation, if \(x_i\) are the eigenvalues of \(T\),
+\[
+D=t^{-1/2}V\operatorname{diag}(d_i)V^\top,
+\]
+with
+\[
+\boxed{
+d_i=(m-n)h(x_i)+(1-x_i)p'(\sqrt{x_i})
++\sum_{j\ne i}
+\frac{\sqrt{x_i}p(\sqrt{x_i})
+-\sqrt{x_j}p(\sqrt{x_j})}{x_i-x_j}.
+}
+\tag{19}
+\]
+Repeated eigenvalues use the continuous divided difference. Evaluate \(p,p'\) through the five compositions, rather than expanding enormous alternating monomial coefficients.
+
+## 2.2 A variance bound that avoids a Lipschitz constant
+
+Define the conditional matrix variance
+\[
+C_D(A)=\mathbb E[D^2\mid X]-\overline D(A)^2
+=\mathbb E[(D-\overline D)^2\mid X]\succeq0.
+\]
+
+**Proved.**
+\[
+\boxed{
+V_{\Delta\mid X}
+\le \operatorname{tr}(Q^2C_D(A)).
+}
+\tag{20}
+\]
+
+More precisely,
+\[
+\boxed{
+\operatorname{tr}(Q^2C_D)-V_{\Delta\mid X}
+=
+\frac12
+\mathbb E\|[D-\overline D,Q]\|_F^2.
+}
+\tag{21}
+\]
+
+**Proof.** For symmetric \(E,Q\),
+\[
+\operatorname{tr}(E^2Q^2)-\operatorname{tr}(EQEQ)
+=\frac12\|EQ-QE\|_F^2.
+\]
+Apply this to \(E=D-\overline D\). ∎
+
+This bound uses the actual NS5 polynomial moments. It does not introduce \(L_h\).
+
+It is exact whenever \(Q\) commutes with the fluctuations of \(D\), in particular when \(Q=qI\). Also,
+\[
+\boxed{
+\lambda_{\min}(Q)^2\operatorname{tr}C_D
+\le V_{\Delta\mid X}
+\le \lambda_{\max}(Q)^2\operatorname{tr}C_D.
+}
+\tag{22}
+\]
+Thus when \(Q\) is close to a scalar matrix, the bound has a controlled multiplicative width.
+
+The unresolved computational issue is obtaining \(C_D(A)\) cheaply and accurately for general \(A,R\). A one-resolvent approximation for \(\overline D\) does not supply it.
+
+## 2.3 Exact finite-size integration of the polynomial moments
+
+**Proved.** Let \(g\sim N(0,\Sigma)\) on its active space, and let \(P\) be a polynomial. Whenever the left side is absolutely integrable,
+\[
+\boxed{
+\begin{aligned}
+\mathbb E\frac{P(g)}{\|g\|^{2s}}
+={}&\frac1{\Gamma(s)}
+\int_0^\infty u^{s-1}
+\det(I+2u\Sigma)^{-1/2}\\
+&\qquad\cdot
+\mathbb E_{g_u\sim N(0,\Sigma_u)}P(g_u)\,du,
+\\
+\Sigma_u={}&(\Sigma^{-1}+2uI)^{-1}.
+\end{aligned}
+}
+\tag{23}
+\]
+
+**Proof.** Insert
+\[
+x^{-s}=\Gamma(s)^{-1}\int_0^\infty u^{s-1}e^{-ux}\,du
+\]
+and complete the square in the Gaussian density. ∎
+
+Apply this with
+\[
+\Sigma=A\otimes R
+\]
+on its active space and with the polynomials from (18). Every inner expectation is an exact Wick contraction.
+
+After diagonalizing \(R,A\), the tilted entries are independent with variances
+\[
+\frac{r_i a_j}{1+2u r_i a_j},
+\]
+and the determinant factor is
+\[
+\prod_{i,j}(1+2u r_i a_j)^{-1/2}.
+\]
+
+This gives an exact finite-size construction for
+\[
+\overline D,\qquad \mathbb E[D^2\mid X],
+\qquad \mathbb E\operatorname{tr}(DQDQ\mid X).
+\]
+
+**Computational limitation.** Direct NS5 expansion is not a practical algorithm: the highest numerator degree for second moments is \(6252\), and naive Wick enumeration includes up to \((6251)!!\) pairings. The construction proves computability and provides a reference specification; it does not solve the practical complexity requirement.
+
+### A certified polynomial approximation error
+
+There is a way to avoid bounding the map itself by its large Lipschitz constant.
+
+**Proved.** Suppose a polynomial \(\widetilde h\) satisfies
+\[
+\sup_{[0,1]}|h-\widetilde h|\le\epsilon_0,\qquad
+\sup_{[0,1]}|h'-\widetilde h'|\le\epsilon_1.
+\]
+Then
+\[
+\boxed{
+\|D_h-D_{\widetilde h}\|_{\rm op}
+\le
+\frac{m\epsilon_0+2\epsilon_1}{\|G\|_F}.
+}
+\tag{24}
+\]
+
+To see this, an equivalent eigenvalue expression for \(\mathcal D_h\) is
+\[
+(m-x)h(x)+x(1-2x)h'(x)
++\sum_jx_j h^{[1]}(x,x_j).
+\]
+Use \(\sum_jx_j=1\), \(|x(1-2x)|\le1\), and the derivative bound for divided differences.
+
+Consequently,
+\[
+\boxed{
+\mathbb E[\|H_h-H_{\widetilde h}\|_F^2\mid X]
+\le
+(m\epsilon_0+2\epsilon_1)^2
+\operatorname{tr}(Q^2)\,
+\mathbb E[\|G\|_F^{-2}\mid X].
+}
+\tag{25}
+\]
+The remaining expectation is only
+\[
+\boxed{
+\mathbb E[\|G\|_F^{-2}\mid X]
+=
+\int_0^\infty
+\prod_{i,j}(1+2u r_i a_j)^{-1/2}\,du.
+}
+\tag{26}
+\]
+
+This is an approximation-error certificate involving the error of the approximation, not a global derivative bound for NS5. Whether a sufficiently low-degree approximation makes the subsequent moment computation practical must be checked for the particular spectral regime.
+
+## 2.4 Exact radial separation and replica identities
+
+**Proved.** Let \(N=\operatorname{rank}R\,\operatorname{rank}A>2\). Write the active standard Gaussian vector as
+\[
+z=\rho u,\qquad \rho\sim\chi_N,\quad u\sim{\rm Unif}(S^{N-1}),
+\]
+independently. Homogeneity gives
+\[
+H=\rho^{-1}J_X(u).
+\]
+Set
+\[
+c_1=2^{-1/2}\frac{\Gamma((N-1)/2)}{\Gamma(N/2)},
+\qquad c_2=\frac1{N-2}.
+\]
+Then
+\[
+\boxed{
+V_{\Delta\mid X}
+=
+c_2\mathbb E_u\|J_X-\mathbb E_uJ_X\|_F^2
++(c_2-c_1^2)\|\mathbb E_uJ_X\|_F^2.
+}
+\tag{27}
+\]
+
+This integrates the radial singularity exactly and separates it from the angular fluctuation. It also explains why a small radial correction does not imply a small \(V_\Delta\).
+
+For two independent signals conditional on the same \(X\),
+\[
+\boxed{
+V_\Delta=\frac12\mathbb E\|H_1-H_2\|_F^2,
+\qquad
+\mathbb E\|\overline H\|_F^2
+=\mathbb E\operatorname{tr}(H_1H_2).
+}
+\tag{28}
+\]
+
+These provide unbiased finite-size numerical constructions. They should not be described as deterministic-equivalent error theorems.
+
+## 2.5 How a genuine error certificate propagates to the ratio
+
+**Proved.** Suppose an approximation \(\widetilde H(X)\) has a certified error
+\[
+\mathbb E\|\overline H-\widetilde H\|_F^2\le\epsilon^2,
+\]
+and an approximation \(\widetilde V_\Delta\) satisfies
+\[
+|V_\Delta-\widetilde V_\Delta|\le\eta.
+\]
+
+Define
+\[
+\widehat\mu=\mathbb E\operatorname{tr}\widetilde H,
+\qquad
+\widehat N=\mathbb E\|\widetilde H\|_F^2+\widetilde V_\Delta.
+\]
+Then
+\[
+|\mu-\widehat\mu|\le e_\mu:=\sqrt K\,\epsilon,
+\]
+and
+\[
+|N-\widehat N|
+\le e_N:=
+2\epsilon\sqrt{\mathbb E\|\widetilde H\|_F^2}
++\epsilon^2+\eta.
+\]
+If \(\widehat\mu>e_\mu\),
+\[
+\boxed{
+K\frac{\max(0,\widehat N-e_N)}{(\widehat\mu+e_\mu)^2}
+\le
+K\frac{N}{\mu^2}
+\le
+K\frac{\widehat N+e_N}{(\widehat\mu-e_\mu)^2}.
+}
+\tag{29}
+\]
+
+This is the combined certificate the engine can use. What remains missing is a generally practical way to certify \(\epsilon,\eta\) for (13) and a corresponding approximation to \(C_D\).
+
+---
+
+# 3. Square maps: the exact polar boundary and finite alternatives
+
+This section initially assumes a full square active space:
+\[
+G=R^{1/2}ZA^{1/2}\in\mathbb R^{n\times n},
+\qquad R,A\succ0.
+\]
+
+## 3.1 Polar and negative powers have different singularities
+
+Define the surface delta by
+\[
+\int\phi(G)\delta_\Sigma(G)\,dG
+=
+\int_{\operatorname{rank}G=n-1}\phi(G)\,d\mathcal H^{n^2-1}(G).
+\]
+Locally,
+\[
+\delta_\Sigma
+=
+\lim_{\epsilon\downarrow0}
+\frac{\mathbf1_{\{s_{\min}<\epsilon\}}}{2\epsilon}.
+\]
+
+This convention resolves the factor-of-two ambiguity in writing \(\delta(s_{\min})\) for a nonnegative singular value.
+
+**Proved, polar.**
+\[
+\boxed{
+D_{\rm dist}=D_{\rm ae}+2vv^\top\delta_\Sigma.
+}
+\tag{30}
+\]
+Along the signed normal coordinate \(t\), the singular component of polar is
+\(\operatorname{sign}(t)uv^\top\). Its distributional derivative is
+\(2uv^\top\delta(t)\); contracting rows gives (30).
+
+**Proved, counterexample for negative powers.** Already in one dimension,
+\[
+F_p(t)=\operatorname{sign}(t)|t|^p.
+\]
+For \(-1<p<0\),
+\[
+\boxed{
+\langle F_p',\phi\rangle
+=
+\lim_{\epsilon\downarrow0}
+\left[
+p\int_{|t|>\epsilon}|t|^{p-1}\phi(t)\,dt
++\epsilon^p(\phi(\epsilon)+\phi(-\epsilon))
+\right].
+}
+\tag{31}
+\]
+The two terms diverge separately and cancel. This is a finite-part distribution, not an ordinary derivative plus a finite \(2\delta\) jump.
+
+For \(p\le-1\), \(F_p\) is not locally integrable at the crossing; a distributional extension must be specified first.
+
+Thus the proposed common boundary formula for polar and all negative powers is false.
+
+## 3.2 Exact finite-size expected polar boundary
+
+Define
+\[
+c_n=\sqrt2\,\frac{\Gamma((n+1)/2)}{\Gamma(n/2)},
+\qquad
+a(R)=\mathbb E_{u\sim S^{n-1}}\sqrt{u^\top R^{-1}u}.
+\]
+
+**Proved.**
+\[
+\boxed{
+\begin{aligned}
+B(R,A)
+&:=\mathbb E[2vv^\top\delta_\Sigma(G)]\\
+&=
+c_na(R)A^{-1/2}
+\mathbb E_{v\sim S^{n-1}}
+\left[
+\frac{vv^\top}{\sqrt{v^\top A^{-1}v}}
+\right]
+A^{-1/2}.
+\end{aligned}
+}
+\tag{32}
+\]
+
+In particular,
+\[
+B(I,I)=\frac{c_n}{n}I.
+\]
+Your iid discrepancies \(0.798,1.25,1.88,\ldots\) are values of the exact gamma ratio \(c_n\).
+
+### Proof
+
+Under \(Z\mapsto R^{1/2}ZA^{1/2}\), hypersurface area acquires the factor
+\[
+|\det\mathcal L|
+\sqrt{u^\top R^{-1}u}\sqrt{v^\top A^{-1}v}.
+\]
+The density Jacobian cancels \(|\det\mathcal L|\). The right null projector becomes
+\[
+\frac{A^{-1/2}vv^\top A^{-1/2}}{v^\top A^{-1}v}.
+\]
+On the iid Gaussian rank-deficient surface, the two null lines are independently uniform.
+
+For completeness, the iid surface mass is
+\[
+2\mathbb E\delta_\Sigma(Z)=c_n.
+\]
+Take the first \(n-1\) rows \(B_0\), and write the last row as
+\[
+g=B_0^\top c+t v.
+\]
+Then \(t\sim N(0,1)\), and the surface delta contributes
+\(\sqrt{1+\|c\|^2}\delta(t)\). Integrating the Gaussian regression covariance gives density
+\[
+\frac{\Gamma((n+1)/2)}{\pi^{(n-1)/2}}
+(1+\|c\|^2)^{-(n+1)/2}
+\]
+for \(c\). Its radial integral yields the stated gamma ratio. ∎
+
+## 3.3 A practical one-dimensional integral with certified error
+
+Let \(a_i\) be the eigenvalues of \(A\).
+
+**Proved.** The eigenvalues of \(B(R,A)\) are
+\[
+\boxed{
+b_i=
+\frac{a(R)}{\sqrt\pi\,a_i}
+\int_0^\infty
+t^{-1/2}
+\frac{\prod_j(1+2t/a_j)^{-1/2}}{1+2t/a_i}\,dt.
+}
+\tag{33}
+\]
+
+This follows by writing a standard Gaussian vector as radius times uniform direction and using the Laplace representation of \(x^{-1/2}\).
+
+After \(t=u^2\),
+\[
+b_i=
+\frac{2a(R)}{\sqrt\pi a_i}
+\int_0^\infty
+\frac{\prod_j(1+2u^2/a_j)^{-1/2}}
+     {1+2u^2/a_i}\,du.
+\tag{34}
+\]
+
+The integrand is positive and decreasing. Therefore upper and lower rectangle sums give rigorous brackets without derivative estimates. With maximum grid step \(h\), the truncated-integral bracket width is at most
+\[
+\frac{2a(R)}{\sqrt\pi a_i}h.
+\]
+The tail beyond \(U\) is bounded by
+\[
+\boxed{
+\operatorname{tail}(b_i)
+\le
+\frac{a(R)\sqrt{\det A}}
+{\sqrt\pi\,2^{n/2}(n+1)}U^{-(n+1)}.
+}
+\tag{35}
+\]
+
+The row factor also has a one-dimensional representation:
+\[
+a(R)=
+\frac1{2\sqrt\pi c_n}
+\int_0^\infty
+\left[1-\det(I+2tR^{-1})^{-1/2}\right]t^{-3/2}\,dt.
+\tag{36}
+\]
+
+After eigendecomposition, \(J\) quadrature nodes cost \(O(nJ)\). Evaluate determinant products in log space and rescale the spectra first.
+
+### An informative boundary equivalent
+
+**Proved.** Set
+\[
+T_A=A^{-1},\quad
+\mu=\frac{\operatorname{tr}T_A}{n},\quad
+\mathcal E=\operatorname{tr}(T_A-\mu I)^2,\quad
+t_-=\lambda_{\min}(T_A),
+\]
+and let \(t_i=\lambda_i(T_A)\). Define
+\[
+(B_0)_{ii}=\frac{c_na(R)t_i}{n\sqrt\mu}.
+\]
+Then
+\[
+\boxed{
+b_i=(B_0)_{ii}
+\left[
+1-\frac{t_i-\mu}{(n+2)\mu}+\epsilon_i
+\right],
+}
+\tag{37}
+\]
+with
+\[
+\boxed{
+0\le\epsilon_i\le
+\frac{3[\mathcal E+4(t_i-\mu)^2]}
+{4(n+2)(n+4)\mu^2}
+\left(\frac{\mu}{t_-}\right)^{5/2}.
+}
+\tag{38}
+\]
+
+**Proof.** Under the probability measure tilted by \(nv_i^2\), the quadratic form \(V=v^\top T_Av\) has
+\[
+\mathbb E_iV-\mu=\frac{2(t_i-\mu)}{n+2},
+\]
+\[
+\mathbb E_i(V-\mu)^2
+=\frac{2\mathcal E+8(t_i-\mu)^2}{(n+2)(n+4)}.
+\]
+Taylor-expand \(V^{-1/2}\); its second derivative is \(3/(4V^{5/2})\). Convexity gives the lower sign of the remainder. ∎
+
+If \(t_i\in[\mu/2,3\mu/2]\), the remainder bound is at most \(5.9\%\) at \(n=16\), and \(0.106\%\) at \(n=1000\). If \(t_-\) is small, the bound can be vacuous; use (33) instead.
+
+## 3.4 Incorporating \(X,\Gamma,S,M\)
+
+**Proved.**
+\[
+\boxed{
+\mathbb E[X^\top 2vv^\top\delta_\Sigma(G)X]
+=
+\mathbb E_X[X^\top B(R,X\Gamma X^\top)X].
+}
+\tag{39}
+\]
+The \(M\)-weighted version is its sandwich by \(M^{1/2}\).
+
+Equation (39) exactly integrates out the signals. For arbitrary block-form inputs, it still leaves an outer Gaussian expectation; I do not claim a general practical one-dimensional reduction of that outer expectation.
+
+There is a fully integrated nontrivial family. Suppose
+\[
+X=C^{1/2}Z,\qquad \Gamma=\gamma I_K,\qquad K\ge n.
+\]
+Then
+\[
+\boxed{
+\mathbb E[X^\top B(R,\gamma XX^\top)X]
+=
+\frac{c_na(R)c_{K-n+1}}{K\sqrt\gamma}
+\mathbb E_{v\sim S^{n-1}}(v^\top C^{-1}v)^{-1/2}\,I_K.
+}
+\tag{40}
+\]
+
+Right orthogonal invariance makes the expectation scalar. Its trace follows from
+\[
+v^\top(\gamma C^{1/2}ZZ^\top C^{1/2})^{-1}v
+\overset d=
+\frac{v^\top C^{-1}v}{\gamma\chi^2_{K-n+1}},
+\]
+which is the Gaussian regression Schur complement.
+
+More generally, for the block-form family \(S=\eta\Gamma^{-1}\),
+\[
+\boxed{
+\mathbb E[X^\top B(R,X\Gamma X^\top)X]
+=
+\frac{\sqrt\eta\,c_na(R)c_{K-n+1}}K
+\mathbb E_v(v^\top C^{-1}v)^{-1/2}\,\Gamma^{-1}.
+}
+\tag{41}
+\]
+
+These remain valid at \(K=n\).
+
+## 3.5 What “infinite ratio” should mean
+
+The product \(\delta_\Sigma^2\) is undefined. The precise statement is that natural smooth regularizations have divergent second moments.
+
+**Proved.** Take
+\[
+F_\epsilon(G)=G(G^\top G+\epsilon^2I)^{-1/2}.
+\]
+The normal scalar derivative is
+\[
+\phi_\epsilon'(t)=\frac{\epsilon^2}{(t^2+\epsilon^2)^{3/2}},
+\]
+and
+\[
+\int_{\mathbb R}\phi_\epsilon'(t)^2dt=\frac{3\pi}{8\epsilon}.
+\]
+Consequently,
+\[
+\boxed{
+\liminf_{\epsilon\downarrow0}
+\epsilon\,\mathbb E[\operatorname{tr}H_\epsilon^2\mid X]
+\ge
+\frac{3\pi}{8}
+\mathbb E[(v^\top Qv)^2\delta_\Sigma(G)\mid X].
+}
+\tag{42}
+\]
+The right side is positive for nonzero \(Q\) under nonsingular conditional Gaussian covariance. This follows by local coarea and positivity of the regularized polar Hessian.
+
+### A finite conditional-mean ratio exists, but is a different observable
+
+**Proved.** For polar, if \(M\preceq c\Gamma\),
+\[
+\boxed{
+\mathbb E\operatorname{tr}\overline H^2
+\le c^2\operatorname{tr}(R^{-1})\,
+\mathbb E\operatorname{tr}A.
+}
+\tag{43}
+\]
+
+Indeed, \(Q\preceq cA\), \(\overline D\) commutes with \(A\), and
+\[
+\|\overline DA\|_F^2
+\le\mathbb E\|F^\top R^{-1}G\|_F^2
+=\operatorname{tr}(R^{-1})\operatorname{tr}A.
+\]
+
+Without compatibility, even this may diverge. For \(m=n=1,K=2\),
+\[
+\Gamma=\operatorname{diag}(1,0),\quad
+M=\operatorname{diag}(0,1),\quad X=(x_1,x_2),
+\]
+one obtains
+\[
+\operatorname{tr}\overline H
+=\sqrt{\frac2\pi}\frac{x_2^2}{|x_1|},
+\]
+whose mean is infinite.
+
+Nor does conditioning recover the discarded update energy. For a standard Gaussian \(g\), the linear Stein projection of \(\operatorname{sign}g\) has energy \(2/\pi\), while the actual update has energy \(1\).
+
+### An exact finite ratio for the actual function-space update
+
+If the intended quantity concerns
+\[
+Y=F(G)XM^{1/2},
+\]
+use its Gram matrix
+\[
+J=M^{1/2}X^\top F^\top FXM^{1/2}.
+\]
+
+**Proved.** For full-column polar, \(F^\top F=I\). Let
+\[
+T_S=S^{1/2}MS^{1/2}.
+\]
+Then
+\[
+\mathbb E\operatorname{tr}J
+=(\operatorname{tr}C)(\operatorname{tr}T_S),
+\]
+and Wick’s formula gives
+\[
+\mathbb E\operatorname{tr}J^2
+=
+(\operatorname{tr}C^2)(\operatorname{tr}T_S)^2
++\bigl[(\operatorname{tr}C)^2+\operatorname{tr}C^2\bigr]
+\operatorname{tr}T_S^2.
+\]
+Thus
+\[
+\boxed{
+K\frac{\mathbb E\operatorname{tr}J^2}
+ {(\mathbb E\operatorname{tr}J)^2}
+=
+K\left[
+\frac{\operatorname{tr}C^2}{(\operatorname{tr}C)^2}
++
+\left(1+\frac{\operatorname{tr}C^2}{(\operatorname{tr}C)^2}\right)
+\frac{\operatorname{tr}T_S^2}{(\operatorname{tr}T_S)^2}
+\right].
+}
+\tag{44}
+\]
+
+This is finite and directly measures coherence of the actual output update. It is not equal to the Jacobian-based Stein ratio.
+
+---
+
+# 4. AdaMuon at proportional and fixed \(K\)
+
+## 4.1 The flat surrogate reduces to an ordinary covariance model
+
+Let
+\[
+G=UV^\top,\qquad
+W=\frac{\alpha G/\sqrt K+\beta E}{\sqrt n},
+\]
+with standard independent Gaussian factors, \(\alpha=\sqrt{2/\pi}\), and \(\beta^2=1-\alpha^2\).
+
+**Proved.** Conditional on \(U\), define
+\[
+A_0=UU^\top/K,\qquad T=\beta^2I+\alpha^2A_0.
+\]
+The columns of \(W\) are independent \(N(0,T/n)\). Moreover,
+\[
+\boxed{
+\mathbb E[G\mid W,U]
+=\alpha\sqrt{nK}\,A_0T^{-1}W.
+}
+\tag{45}
+\]
+This is ordinary Gaussian regression.
+
+With \(B=WW^\top\),
+\[
+\boxed{
+\mathbb E\langle G,F(W)\rangle
+=
+\alpha\sqrt{nK}\,
+\mathbb E\operatorname{tr}
+\left[
+A_0T^{-1}B^{1/2}
+p\!\left(B^{1/2}/\sqrt{\operatorname{tr}B}\right)
+\right].
+}
+\tag{46}
+\]
+Thus the overlap needs a weighted spectral measure, not explicit singular-vector differentiation.
+
+### Finite-shape free formulas
+
+**Heuristic as a practical finite-size approximation.** Put
+\[
+c=m/n,\qquad d=m/K.
+\]
+Let \(H_T\) be the pushforward of \(\mathrm{MP}_d\) under
+\(x\mapsto\beta^2+\alpha^2x\), and
+\[
+\mu=H_T\boxtimes\mathrm{MP}_c.
+\]
+
+Its companion transform satisfies
+\[
+m_\mu(z)=\int\frac{-1}{z(1+t\underline m(z))}\,H_T(dt),
+\qquad
+\underline m(z)=-\frac{1-c}{z}+cm_\mu(z).
+\]
+Define
+\[
+w(t)=\frac{t-\beta^2}{\alpha^2t},
+\qquad
+m_{\nu_w}(z)=
+\int\frac{-w(t)}{z(1+t\underline m(z))}\,H_T(dt).
+\]
+Then the appropriate formulas are
+\[
+\boxed{
+\mathcal S_{\rm free}
+=m\int p(\sqrt{\lambda/m})^2\,\mu(d\lambda),
+}
+\tag{47}
+\]
+\[
+\boxed{
+\mathcal G_{\rm free}
+=\alpha\sqrt{nK}\,m
+\int\sqrt\lambda\,p(\sqrt{\lambda/m})\,\nu_w(d\lambda).
+}
+\tag{48}
+\]
+
+They retain the actual polynomial and finite aspect ratios. Numerical quadrature accuracy for these integrals must be kept separate from finite-size model error and Sign-replacement error.
+
+## 4.2 The ultimate fixed-NS5 limit is linear
+
+Set
+\[
+L=3.4445^5=484.876287100183\ldots,
+\]
+and
+\[
+B_*=\frac{4.775}{3.4445}
+\sum_{j=0}^4 3.4445^{2j}
+=29998.1365954\ldots.
+\]
+
+**Proved.** On \(0\le t\le1\),
+\[
+\boxed{
+0\le Lt-p(t)\le LB_*t^3.
+}
+\tag{49}
+\]
+
+To prove this, check from the two critical points of \(q\) that
+\[
+q([0,1.203])\subset[0,1.203].
+\]
+On that interval,
+\[
+0\le ay-q(y)\le by^3,
+\qquad a=3.4445,\quad b=4.775.
+\]
+Telescoping the five compositions and using \(q^{\circ j}(t)\le a^jt\) gives (49).
+
+For \(\|Z\|_F=1\), put
+\[
+\eta(Z)=\operatorname{tr}(ZZ^\top)^2.
+\]
+Then
+\[
+\boxed{
+0\le L^2-\|F(Z)\|_F^2
+\le2L^2B_*\eta(Z),
+}
+\tag{50}
+\]
+and
+\[
+\boxed{
+\|F(Z)-LZ\|_F^2\le L^2B_*\eta(Z).
+}
+\tag{51}
+\]
+
+Thus delocalized normalized spectra imply
+\[
+\|F(Z)\|_F^2\longrightarrow L^2
+=235105.013792\ldots.
+\]
+
+**Practical consequence, proved.** Every finite realization also satisfies
+\[
+\|F(Z)\|_F^2\le1.203^2\operatorname{rank}Z.
+\]
+At rank at most \(10^4\), the size is therefore at most about \(6.2\%\) of this ultimate limit. The eventual linear limit cannot describe the practical saturated NS5 regime.
+
+## 4.3 Same ultimate limits for Sign and surrogate, with explicit rates
+
+Let
+\[
+S_{ij}=\operatorname{sign}(u_i^\top v_j),\qquad
+Z_S=S/\sqrt{mn}.
+\]
+For independent uniform directions on \(S^{K-1}\), let \(\rho\) be their inner product and define
+\[
+\kappa_K=\frac4{\pi^2}\mathbb E(\arcsin\rho)^2.
+\]
+
+**Proved.**
+\[
+\boxed{
+\eta_S:=\mathbb E\eta(Z_S)
+=
+\frac1m+\frac1n-\frac1{mn}
++\left(1-\frac1m\right)\left(1-\frac1n\right)\kappa_K,
+}
+\tag{52}
+\]
+and
+\[
+\kappa_K\le\frac1K.
+\]
+
+Expand the four-entry rectangular cycle. Distinct row and column indices contribute \(\kappa_K\); repeated indices give the other terms. The bound follows from
+\(|\arcsin x|\le(\pi/2)|x|\) and \(\mathbb E\rho^2=1/K\).
+
+For the surrogate, exact conditional Wishart moments give
+\[
+v:=\frac{\operatorname{Var}\|W\|_F^2}{m^2}
+=
+\frac2{mn}
++\frac{2\alpha^4(m+1)}{mnK}
++\frac{2\alpha^4}{mK},
+\]
+\[
+b_2:=\frac{\mathbb E\operatorname{tr}(WW^\top)^2}{m^2}
+=
+\frac1m\left[
+1+\frac{m+1}{n}
++\alpha^4\left(\frac{m+1}{K}+\frac{m+3}{nK}\right)
+\right].
+\]
+Splitting on \(\|W\|_F^2\ge m/2\) yields
+\[
+\boxed{
+\eta_W:=\mathbb E\eta(W/\|W\|_F)
+\le\min(1,4b_2+4v).
+}
+\tag{53}
+\]
+
+Combining these with (50) proves that both expected sizes converge to \(L^2\) when \(m,n,K\) grow proportionally.
+
+For gain, define
+\[
+\mu_K=\frac{\mathbb E\chi_K}{\sqrt K}
+=\sqrt{\frac2K}\frac{\Gamma((K+1)/2)}{\Gamma(K/2)}.
+\]
+Then
+\[
+\boxed{
+\left|
+\frac{\mathbb E\langle G,F(S)\rangle}{\sqrt{mnK}}
+-L\alpha\mu_K
+\right|
+\le L\sqrt{B_*\eta_S},
+}
+\tag{54}
+\]
+and
+\[
+\boxed{
+\left|
+\frac{\mathbb E\langle G,F(W)\rangle}{\sqrt{mnK}}
+-L\alpha
+\right|
+\le L\left(\sqrt v+\sqrt{B_*\eta_W}\right).
+}
+\tag{55}
+\]
+
+The linear Sign gain is exact because
+\(\mathbb E|u^\top v|=\alpha\mathbb E\chi_K\). The remaining bounds follow from Cauchy–Schwarz and (51).
+
+These establish the same ultimate gain limit \(L\alpha\), with explicit rates.
+
+**The rates are generally vacuous at the requested practical shapes.** Their relative size bound contains approximately \(60000\,\eta\). They do not certify the observed sub-percent accuracy of the nonlinear finite-shape formulas (47)–(48).
+
+## 4.4 Row spikes: an exact correction and a counterexample
+
+### Diagonal row covariance
+
+**Proved.** If \(R=\operatorname{diag}(r_i)\succ0\),
+\[
+\operatorname{sign}(R^{1/2}G_0)=\operatorname{sign}(G_0).
+\]
+Therefore the corrected surrogate is
+\[
+\boxed{
+W_{\rm corr}
+=
+\frac{\alpha R^{-1/2}G/\sqrt K+\beta E}{\sqrt n}.
+}
+\tag{56}
+\]
+The sign-side spectral law is exactly independent of the diagonal spike.
+
+By row exchangeability,
+\[
+\boxed{
+\mathbb E\langle R^{1/2}G_0,F(W_{\rm corr})\rangle
+=
+\frac{\sum_i\sqrt{r_i}}m
+\mathbb E\langle G_0,F(W_0)\rangle.
+}
+\tag{57}
+\]
+
+### Dense spikes require more than row-dependent variances
+
+**Proved.** Take
+\[
+R=(1-\theta)I+\theta\mathbf1\mathbf1^\top.
+\]
+All diagonal variances equal one, yet distinct rows satisfy
+\[
+\mathbb E[S_{ij}S_{\ell j}]
+=\frac2\pi\arcsin\theta.
+\]
+This produces a macroscopic sign singular component. A diagonal matrix with the same eigenvalues has exactly flat Sign behavior. Hence the eigenvalue law of \(R\), or its diagonal alone, cannot determine the answer.
+
+An extreme allowed PSD counterexample is \(R=\mathbf1\mathbf1^\top\). Actual Sign has rank one:
+\[
+\boxed{\|F(S)\|_F^2=p(1)^2.}
+\tag{58}
+\]
+The uncorrected independent-noise surrogate instead has one normalized singular value tending to \(\alpha\), with diffuse energy \(\beta^2\), giving
+\[
+\boxed{
+\|F(W)\|_F^2\longrightarrow p(\alpha)^2+L^2\beta^2.
+}
+\tag{59}
+\]
+These values are radically different.
+
+### The exact Bussgang correction
+
+**Proved.** For a standardized jointly Gaussian vector \(z\) with correlation matrix \(\Sigma\),
+\[
+s=\operatorname{sign}z=\alpha z+\varepsilon,
+\]
+where
+\[
+\mathbb E[\varepsilon z^\top]=0,
+\qquad
+\boxed{
+\operatorname{Cov}\varepsilon
+=\alpha^2(\arcsin[\Sigma]-\Sigma).
+}
+\tag{60}
+\]
+
+For the conditional matrix model,
+\[
+\Sigma=\operatorname{Corr}(A)\otimes\operatorname{Corr}(R).
+\]
+An independent Gaussian residual with this full covariance matches second moments and cross-covariance exactly. It does not establish spectral or overlap equivalence. In particular, independent scalar residual noises miss the dense-spike residual correlations.
+
+## 4.5 Fixed small \(K\): exact limit and a useful finite-size obstruction
+
+Consider the spherical integral operator with kernel
+\[
+k(u,v)=\operatorname{sign}(u^\top v).
+\]
+
+**Proved.** Its nonzero harmonic eigenvalues are
+\[
+\boxed{
+\lambda_{2r+1}
+=
+\lambda_1(-1)^r
+\frac{(1/2)_r}{((K+1)/2)_r},
+\qquad
+\lambda_1=
+\frac{\Gamma(K/2)}
+{\sqrt\pi\,\Gamma((K+1)/2)}.
+}
+\tag{61}
+\]
+Even-degree eigenvalues vanish. For \(K\ge3\), multiplicities are
+\[
+d_\ell=
+\frac{(2\ell+K-2)(\ell+K-3)!}{\ell!(K-2)!}.
+\]
+For \(K=2\),
+\[
+d_{2r+1}=2,\qquad
+\lambda_{2r+1}=\frac{2(-1)^r}{\pi(2r+1)}.
+\]
+
+These follow by applying the spherical harmonic integral formula to the odd kernel and integrating the Gegenbauer derivative identity.
+
+The fixed-\(K\) size and gain limits are
+\[
+\boxed{
+L_K=\sum_{\ell\ {\rm odd}}d_\ell p(|\lambda_\ell|)^2,
+}
+\tag{62}
+\]
+\[
+\boxed{
+\lim_{m,n\to\infty}
+\frac{\mathbb E\langle G,F(S)\rangle}{\sqrt{mn}}
+=
+(\mathbb E\chi_K)^2p(\lambda_1).
+}
+\tag{63}
+\]
+Only the degree-one harmonic contributes to the gain.
+
+A certified tail follows directly from (49). If
+\[
+\tau_L=1-\sum_{\ell\le L}d_\ell\lambda_\ell^2
+\]
+and \(\lambda_{\rm next}\) is the first omitted magnitude, then
+\[
+\boxed{
+L^2\tau_L-2L^2B_*\lambda_{\rm next}^2\tau_L
+\le
+\sum_{\ell>L}d_\ell p(|\lambda_\ell|)^2
+\le L^2\tau_L.
+}
+\tag{64}
+\]
+
+**Numerical, certified.** For \(K=3\), exact rational eigenvalues and integer interval arithmetic give, summing odd degrees through \(1201\),
+\[
+4012.749520
+<
+\sum_{\ell\le1201}d_\ell p(|\lambda_\ell|)^2
+<
+4012.749521.
+\]
+Hence \(L_3>4000\). At \(m=n=2048\),
+\[
+\boxed{
+\frac{\mathbb E\|F(S)\|_F^2}{L_3}
+<
+\frac{2048(1.203)^2}{4000}
+=0.740971008.
+}
+\tag{65}
+\]
+
+This is a useful finite-size statement: that shape cannot reach even \(75\%\) of the fixed-\(K=3\) limit.
+
+At \(K=1\), the size is exactly \(p(1)^2\) at every \(m,n\).
+
+A general finite-size moment construction is also available. If
+\[
+M_j(m,n)=\mathbb E\operatorname{tr}(Z_SZ_S^\top)^j,
+\qquad
+\mu_j=\sum_\ell d_\ell\lambda_\ell^{2j},
+\]
+then identifying repeated vertices in the cycle expansion gives
+\[
+\boxed{
+|M_j-\mu_j|
+\le
+j(j-1)\left(\frac1m+\frac1n\right).
+}
+\tag{66}
+\]
+This is proved by bounding the probability of row or column collisions and using that every cycle integrand has absolute value at most one.
+
+Applying absolute coefficient bounds through all degrees of NS5 is again generally vacuous. Equation (66) is not a practical full-NS5 remainder certificate.
+
+---
+
+# 5. Negative powers: exact finite-size methods before asymptotic corrections
+
+The normalization in the question is unspecified. Here I use
+\[
+Z=\frac{\text{positive squared-singular-value matrix of }G}{ef}.
+\]
+For a different deterministic normalization \(N_0\), multiply the formulas by \((ef/N_0)^p\). Random Frobenius normalization requires additional joint moments.
+
+## 5.1 Exact two-Wishart representation
+
+**Proved.** In the flat case, let
+\[
+d=\min(m,n,K),
+\]
+and let \(e,f\) be the other two dimensions. The positive spectrum is represented by
+\[
+Z=\frac1{ef}W_e^{1/2}W_fW_e^{1/2},
+\]
+where \(W_e,W_f\) are independent real \(d\times d\) Wisharts with \(e,f\) degrees of freedom.
+
+For correlated uses, assume \(R=C=I\) and
+\[
+T=\Gamma^{1/2}S^{1/2}
+\]
+has rank \(d\le\min(m,n)\). Let \(D_0\) contain its positive squared singular values. Then
+\[
+\boxed{
+Z\overset{\rm spec}=
+\frac1{ef}W_e^{1/2}D_0^{1/2}W_fD_0^{1/2}W_e^{1/2},
+\qquad e=m,\ f=n.
+}
+\tag{67}
+\]
+
+This follows by taking the SVD of \(T\), using Gaussian orthogonal invariance, and taking a thin polar decomposition of one Gaussian factor.
+
+The arbitrary-inner-covariance extension below is for this use-rank-bottleneck regime. It does not automatically cover an external dimension smaller than \(\operatorname{rank}T\).
+
+Set
+\[
+g_e=e-d,\quad g_f=f-d,\qquad
+\Lambda=D_0^{-1},
+\]
+\[
+t_1=\frac1d\operatorname{tr}\Lambda,\qquad
+t_2=\frac1d\operatorname{tr}\Lambda^2.
+\]
+
+## 5.2 Exact \(-1\) and \(-2\) moments
+
+**Proved.** For \(g_e,g_f>1\),
+\[
+\boxed{
+\mathbb E\frac1d\operatorname{tr}Z^{-1}
+=
+\frac{ef}{(g_e-1)(g_f-1)}t_1.
+}
+\tag{68}
+\]
+The free value is \(ef\,t_1/(g_eg_f)\), so the supplied correction remains exact for arbitrary positive \(D_0\):
+\[
+\boxed{
+\frac{\mu_{-1}^{\rm exact}}{\mu_{-1}^{\rm free}}
+=
+\frac1{(1-1/g_e)(1-1/g_f)}.
+}
+\tag{69}
+\]
+
+For \(g_e,g_f>3\), define
+\[
+b_g=\frac1{g(g-1)(g-3)}.
+\]
+Then
+\[
+\boxed{
+\mu_{-2}^{\rm exact}
+=
+(ef)^2b_{g_e}b_{g_f}
+\left(
+[(g_e-1)(g_f-1)+2]t_2
++(g_e+g_f-3)d\,t_1^2
+\right).
+}
+\tag{70}
+\]
+The free value is
+\[
+\boxed{
+\mu_{-2}^{\rm free}
+=
+\frac{(ef)^2}{g_e^3g_f^3}
+\left[g_eg_ft_2+d(g_e+g_f)t_1^2\right].
+}
+\tag{71}
+\]
+
+### Proof of the finite formulas
+
+For \(U=W^{-1}\), \(W\sim W_d(e,I)\), \(g=e-d>3\),
+\[
+\mathbb EU_{ij}=\frac{\delta_{ij}}{g-1},
+\]
+\[
+\boxed{
+\mathbb E[U_{ij}U_{kl}]
+=
+\frac{(g-2)\delta_{ij}\delta_{kl}
++\delta_{ik}\delta_{jl}+\delta_{il}\delta_{jk}}
+{g(g-1)(g-3)}.
+}
+\tag{72}
+\]
+
+Orthogonal invariance leaves two tensor coefficients. Gaussian regression gives
+\(U_{11}=1/s\), \(s\sim\chi^2_{g+1}\), and
+\[
+\mathbb EU_{11}^2=\frac1{(g-1)(g-3)},\qquad
+\mathbb EU_{12}^2=\frac1{g(g-1)(g-3)}.
+\]
+These determine (72). Contracting once gives (68), and contracting the second tensors of the two independent factors gives (70). General inverse-Wishart moment formulas provide a broader version of this construction. [arxiv.org](https://arxiv.org/pdf/1004.4717?utm_source=chatgpt.com)
+
+### A closed correction involving only an effective rank
+
+Set
+\[
+\theta=\frac{(\operatorname{tr}\Lambda)^2}
+{\operatorname{tr}\Lambda^2}\in[1,d].
+\]
+Then
+\[
+\boxed{
+\frac{\mu_{-2}^{\rm exact}}{\mu_{-2}^{\rm free}}
+=
+\frac{
+1-\dfrac{g_e+g_f+3\theta-3}
+{g_eg_f+\theta(g_e+g_f)}
+}{
+(1-1/g_e)(1-3/g_e)(1-1/g_f)(1-3/g_f)
+}.
+}
+\tag{73}
+\]
+
+For flat uses, \(\theta=d\).
+
+An explicit leading expansion is available. Put
+\[
+t=g_e^{-1}+g_f^{-1},\qquad
+a_0=\frac{g_e+g_f+3\theta}
+{g_eg_f+\theta(g_e+g_f)}.
+\]
+For \(g_e,g_f\ge8\),
+\[
+\boxed{
+0\le
+\frac{\mu_{-2}^{\rm exact}}{\mu_{-2}^{\rm free}}
+-\left(1+4t-a_0\right)
+\le23t^2.
+}
+\tag{74}
+\]
+
+One proof expands
+\[
+[(1-x)(1-3x)]^{-1}
+=
+1+4x+x^2\frac{13-12x}{(1-x)(1-3x)}
+\]
+for \(x\le1/8\), bounds the two-factor second-order remainder by
+\(22(x+y)^2\), and accounts for the omitted \(3\) in the numerator.
+
+**Practical assessment.** At gaps \(8\), the bound in (74) can be \(1.4375\); it is not a useful precision certificate. Use the exact rational expression (73).
+
+For example, with \(g_e=g_f=8\) and flat uses, the exact/free ratio approaches
+\[
+2.7167346938\ldots
+\]
+as \(d\) grows. A leading correction is inadequate there.
+
+## 5.3 Every admissible negative integer power has a small exact algorithm
+
+This is the strongest practical finite-size result here.
+
+**Proved.** For \(U=W^{-1}\), \(W\sim W_d(e,I)\), \(g=e-d\), and \(g>2k-1\),
+\[
+\begin{aligned}
+&(g-1)\,
+\mathbb E\!\left[U_{ij}\prod_{r=1}^{k-1}U_{a_rb_r}\right]\\
+&=
+\delta_{ij}\mathbb E\prod_{r=1}^{k-1}U_{a_rb_r}\\
+&\quad+
+\sum_{r=1}^{k-1}
+\mathbb E\!\left[
+(U_{ia_r}U_{jb_r}+U_{ib_r}U_{ja_r})
+\prod_{s\ne r}U_{a_sb_s}
+\right].
+\end{aligned}
+\tag{75}
+\]
+
+**Proof.** Integrate by parts in independent symmetric coordinates of the Wishart density
+\[
+f(W)\propto(\det W)^{(g-1)/2}e^{-\operatorname{tr}W/2},
+\]
+and use
+\[
+dW^{-1}=-W^{-1}(dW)W^{-1}.
+\]
+The moment condition permits cutoff removal. ∎
+
+Represent the order-\(k\) tensor by Kronecker-delta pairings. There are
+\[
+N_k=(2k-1)!!
+\]
+such pairings. Equation (75) becomes
+\[
+\boxed{
+[(g-1)I-T_k]c_k=b_k(c_{k-1}),
+}
+\tag{76}
+\]
+where \(T_k\) is a sum of \(2(k-1)\) permutation matrices on pairings. Therefore
+\[
+\|T_k\|_\infty=2(k-1),
+\]
+and
+\[
+\boxed{
+\kappa_\infty
+\le
+\frac{g-1+2(k-1)}{g-1-2(k-1)}.
+}
+\tag{77}
+\]
+
+A certified Neumann solve has remainder
+\[
+\boxed{
+\|{\rm error}_N\|_\infty
+\le
+\frac{\|b_k\|_\infty}{g-2k+1}
+\left(\frac{2(k-1)}{g-1}\right)^N.
+}
+\tag{78}
+\]
+
+Contract the two inverse-Wishart tensors with the covariance insertions. The result uses only
+\[
+\operatorname{tr}\Lambda,\ldots,\operatorname{tr}\Lambda^k.
+\]
+A straightforward cost is
+\[
+O\!\left(N_k^3+N_k^2\operatorname{poly}(k)+dk\right)
+\]
+after obtaining the inner spectrum.
+
+At \(g_e,g_f\ge8\), all \(k\le4\) exist:
+\[
+\boxed{N_4=105,\qquad \kappa_\infty\le13.}
+\tag{79}
+\]
+
+Thus exact moments through \(-4\) are practical even at \(d=10^4\). There is no reason to approximate these by a first-order free correction.
+
+## 5.4 Certified fractional-power bounds from the exact moments
+
+**Proved construction.** Suppose
+\[
+\mu_j=\mathbb E\frac1d\operatorname{tr}Z^{-j},
+\qquad j=0,\ldots,L,
+\]
+are known exactly. For rational \(s=-p=a/b\in(0,L)\), find polynomials
+\[
+P_\pm(y)=\sum_{j=0}^L c_j^\pm y^j
+\]
+such that
+\[
+P_-(y)\le y^s\le P_+(y),\qquad y\ge0.
+\]
+Then
+\[
+\boxed{
+\sum_jc_j^-\mu_j
+\le
+\mathbb E\frac1d\operatorname{tr}Z^{-s}
+\le
+\sum_jc_j^+\mu_j.
+}
+\tag{80}
+\]
+
+Substitute \(y=t^b\). The inequalities become polynomial nonnegativity on \(t\ge0\), certifiable through
+\[
+\sigma_0(t)+t\sigma_1(t)
+\]
+with sum-of-squares polynomials \(\sigma_0,\sigma_1\). Optimize the bounds by a small SDP and verify the resulting Gram matrices and coefficients with rational or interval arithmetic.
+
+The SDP dimension is \(O(bL)\), independent of \(d\). At gaps \(8\), \(L=4\) covers the common half and quarter powers with \(0<s<4\).
+
+The interval width is the certificate. It may still be too wide; there is no universal precision promise. Powers \(4\le s<4.5\) at gap \(8\) need additional tail information because the available fourth moment cannot majorize \(y^s\) at infinity.
+
+## 5.5 General-\(p\) leading correction: an explicit candidate, without the requested remainder
+
+**Heuristic.** For flat factors, let
+\[
+c_1=d/e,\qquad c_2=d/f,
+\]
+bounded away from \(1\), and let \(H=\mathrm{MP}_{c_1}\). Define
+\[
+z=-\frac1u+c_2\int\frac{t}{1+tu}\,H(dt),
+\]
+\[
+J(z)=1-c_2u^2\int\frac{t^2}{(1+tu)^2}\,H(dt).
+\]
+The conditional real-Gaussian sample-covariance mean-bias transform is
+\[
+b_B(z)=
+\frac{c_2u^3\displaystyle\int
+t^2(1+tu)^{-3}\,H(dt)}
+{J(z)^2}.
+\tag{81}
+\]
+
+For the first MP factor, put
+\[
+a=(1-\sqrt{c_1})^2,\qquad b=(1+\sqrt{c_1})^2,
+\]
+\[
+\omega_A=\frac14(\delta_a+\delta_b)
+-\frac12\,\mathrm{Arcsine}[a,b],
+\qquad
+b_A(w)=\int(t-w)^{-1}\omega_A(dt).
+\]
+These are the real-Gaussian mean-bias ingredients from the sample-covariance linear-statistic CLT. [jack.math.ncsu.edu](https://jack.math.ncsu.edu/cltfix.pdf?utm_source=chatgpt.com)
+
+The composed candidate is
+\[
+\boxed{
+b_{\rm product}(z)
+=
+b_B(z)+\frac{b_A(-1/u(z))}{J(z)}.
+}
+\tag{82}
+\]
+The proposed first correction is
+\[
+\boxed{
+B_p=-\frac1{2\pi i}\oint z^p b_{\rm product}(z)\,dz,
+\qquad
+\mu_p^{\rm corrected}
+=\mu_p^{\rm free}+\frac{B_p}{d}.
+}
+\tag{83}
+\]
+
+The propagation factor can be derived directly. A mass-zero perturbation \(\delta H\) gives
+\[
+\delta u
+=
+-\frac{c_2u^2}{J}
+\int\frac{t}{1+tu}\,\delta H(dt),
+\]
+and hence the propagated resolvent bias is \(b_A(-1/u)/J\).
+
+This candidate reproduces the exact first-order corrections for \(-1\) and \(-2\). For deterministic inner covariance, replace the first MP layer and its bias by the corresponding population-covariance layer.
+
+**I have not established an explicit finite remainder useful at \(g\ge8\).** Fixed regular aspect ratios and a fixed gap of \(8\) at \(d=10^4\) are very different regimes. Equation (83) should therefore remain an uncertified approximation in the engine.
+
+## 5.6 Why no uniform small correction exists over the whole admissible interval
+
+**Proved.** Even at \(d=1\),
+\[
+Z=(\chi_e^2/e)(\chi_f^2/f),
+\]
+so
+\[
+\boxed{
+\mathbb EZ^p
+=
+\left(\frac4{ef}\right)^p
+\frac{\Gamma(e/2+p)\Gamma(f/2+p)}
+{\Gamma(e/2)\Gamma(f/2)}.
+}
+\tag{84}
+\]
+This has a pole as \(p\downarrow-\min(e,f)/2\).
+
+At fixed strictly rectangular aspects, the free law has support away from zero, so its moment stays finite at that finite-size threshold. Thus no uniformly small first correction can cover every
+\[
+p\in(-\nu/2,0).
+\]
+A valid theorem must track distance to the moment threshold.
+
+Population eigenvalues also matter. Set
+\[
+K=d,\quad m=n=2d,\quad R=C=S=I,
+\qquad
+\Gamma=\operatorname{diag}(d^{-3},1,\ldots,1).
+\]
+Its limiting population law is \(\delta_1\), yet
+\[
+\mathbb E\frac1d\operatorname{tr}
+\left(\frac{GG^\top}{4d^2}\right)^{-1}
+=
+\frac{4d^2}{(d-1)^2}\frac{d-1+d^3}{d}
+\sim4d^2.
+\]
+The free law built from the limiting population measure predicts \(4\).
+
+The finite empirical-population free law retains the small eigenvalue and captures the correct order. This counterexample rules out limiting-law or gap-only certificates without spectral regularity, not covariance-aware finite-empirical-spectrum theorems.
+
+## 5.7 Block-form implementation
+
+**Proved.** The sequence-space projectors
+\[
+P_\parallel=\mathbf1\mathbf1^\top/B,\qquad
+P_\perp=I-P_\parallel
+\]
+simultaneously reduce the block structures. The positive spectrum of
+\(\Gamma^{1/2}S\Gamma^{1/2}\) consists of \(B-1\) copies of the positive spectrum of
+\[
+D_\perp=E_\Gamma^{1/2}E_S E_\Gamma^{1/2}
+\]
+and one copy of that of
+\[
+D_\parallel=
+(E_\Gamma+BF_\Gamma)^{1/2}
+(E_S+BF_S)
+(E_\Gamma+BF_\Gamma)^{1/2}.
+\]
+Therefore
+\[
+\boxed{
+\operatorname{tr}\Lambda^j
+=
+(B-1)\operatorname{tr}\bigl((D_\perp^+)^j\bigr)
++
+\operatorname{tr}\bigl((D_\parallel^+)^j\bigr).
+}
+\tag{85}
+\]
+
+No commutation between the within-sequence matrices is required. Two within-sequence eigendecompositions, followed by the small systems (76), give exact integer moments and the fractional bounds (80).
+
+---
+
+# 6. What is ready for a certified engine
+
+The results support the following separation.
+
+| Quantity | Construction justified here | Remaining limitation |
+|---|---|---|
+| General-\(R\) conditional Stein mean | Exact identities (1)–(8) | Ambient versus active derivatives must be explicit |
+| Anisotropic conditional mean equivalent | Resolvent formulas (9)–(13) | No practical general finite-size error supplied |
+| \(V_X\) | Exact joint reduction (15), flat simplification (16) | General mixed-law error remains unresolved |
+| \(V_\Delta\) | Exact polynomial moments, bound (20), radial/replica formulas | General scalable certified moment evaluation remains unresolved |
+| Square polar boundary | Exact one-dimensional integrals and finite certificates | Arbitrary outer \(X\)-integration still needed |
+| Actual polar output coherence | Exact formula (44) | It is a different observable from the Stein ratio |
+| Flat AdaMuon surrogate | Weighted free integrals (47)–(48) | Practical nonlinear Sign-replacement rate remains unresolved |
+| Fixed-\(K\) AdaMuon | Harmonic series and certified tails | General finite-size convergence bound for full NS5 remains weak |
+| Negative integer powers | Exact small linear systems | General correlated extension stated only in the specified bottleneck regime |
+| Fractional negative powers | Certified moment-envelope bounds | Report their width; they need not be tight |
+| General-\(p\) first bias | Contour candidate (83) | No usable gap-\(8\) remainder proved |
+
+The most useful immediate changes are to repair the support handling, use the exact polar boundary integrals, and replace negative-integer free approximations by the finite Wishart moment systems. For NS5 coherence and practical AdaMuon universality, the missing error analysis should remain explicit rather than being hidden behind a very small quadrature tolerance.
