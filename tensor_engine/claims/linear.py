@@ -216,9 +216,8 @@ LINEAR_BACKWARD_RANDOM = Claim(
                "uncorrelated with mean zero), second moment s^2; the incoming gradient g_i random in L^2, and "
                "the column vector (W_ij)_i independent of the gradient vector (g_i)_i (the proof uses only the "
                "factorisation E[W_ij W_i'j g_i g_i'] = E[W_ij W_i'j] E[g_i g_i'] that this implies). That last "
-               "hypothesis is the standard gradient-independence assumption, now explicit: in a real network g is computed "
-               "from a forward pass that used W, so it holds only approximately (exact in the wide limit, an "
-               "assumption at finite size); it is the init statement, the training case is the aligned claim. "
+               "hypothesis is the standard gradient-independence assumption, now explicit "
+               "(`RANDOM_BACKWARD_INDEPENDENCE`); it is the init statement, the training case is the aligned claim. "
                "A fixed g (the round-1 statement, with independent mean-zero W_ij: the corollary "
                "`linear_backward_random_independent`) is the special case. Then E[(linearT k W g)_j^2] = "
                "k^2 s^2 sum_i E[g_i^2]. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and "
@@ -239,8 +238,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ γ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_out} * f + {c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
-    regime=RANDOM_BACKWARD_INDEPENDENCE,
-    over="fan_out",
+    regime=RANDOM_BACKWARD_INDEPENDENCE,     # about g's dependence on W0, not a growing sum: no `over`, any fan-out
 )
 
 LINEAR_BACKWARD_ALIGNED = Claim(

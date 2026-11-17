@@ -3,8 +3,8 @@
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
 claim attained. Three such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
-    (`Derivation.attained_delta`) and a gradient no attained backward path reaches (`solve.unattained_gradients`) are
-    upper bounds;
+    (`Derivation.attained_delta`) and a gradient no attained backward path reaches at its order
+    (`Derivation.unattained_grads`) are upper bounds;
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
@@ -20,10 +20,11 @@ from fractions import Fraction
 
 from . import primitives, roles
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated, Structure
+from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import ONE, Mono
 from .rules import Channel, update_gains
 from .sde import Undetermined
-from .solve import unattained_below, unattained_gradients
+from .solve import unattained_below
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -52,20 +53,21 @@ def _merged(key, a: Bound, b: Bound) -> Bound:
     """One bound from two on the same side, their reasons joined; opposite sides, or two different assumptions or
     floors, raise."""
     if a.side != b.side:
-        raise ValueError(f"{key}: bounded on both sides ({a.why}; {b.why})")
+        raise DerivationError(f"{key}: bounded on both sides ({a.why}; {b.why})")
     for field in ("stated", "floor"):
         if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
-            raise ValueError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
+            raise DerivationError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
     return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
                  a.floor if a.floor is not None else b.floor)
 
 
 def _gradients(d) -> dict[tuple[str, str], Bound]:
-    zero = {n for n, p in d.graph.params.items() if p.zero_init}
-    weak, tensors = unattained_gradients(d.graph, d.assumptions, zero)
-    why = ("no attained backward path reaches it: each path rests on an unattained claim (`Claim.unattained`) or "
-           "passes a weight that is exactly zero at init")
-    return ({("grad", t.name): Bound(UPPER, why) for t in tensors}
+    weak, tensors = d.unattained_grads      # one set for every axis: unattained along one, upper along all (todo.md)
+    why = ("no attained backward path reaches its order (`solve._attained_by_order`): each path of it rests on an "
+           "unattained claim (`Claim.unattained`), a sum over copies read coherent as a bound "
+           "(`provenance.coherent_copy_sums`) or passes a weight that is exactly zero at init, or the attained part's "
+           "envelope is incomparable with it (read unattained)")
+    return ({("grad", name): Bound(UPPER, why) for name in tensors}
             | {("param", name): Bound(UPPER, why) for name in weak})
 
 
@@ -137,10 +139,10 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
         if one is None:
             try:
                 lift = _lift(name, r, optimizer, axis)
-            except ValueError as error:
-                raise ValueError(f"{unknown} ({error})") from error
+            except UnsupportedMeasurementError as error:
+                raise UnsupportedMeasurementError(f"{unknown} ({error})") from error
             if lift is not None:
-                raise ValueError(unknown)
+                raise UnsupportedMeasurementError(unknown)
             continue
         lift = _lift(name, r, optimizer, axis)
         if lift is None:
@@ -148,7 +150,7 @@ def rank_one_lifts(d, axis: str, optimizer) -> dict[str, Fraction]:
         uses = [op for op in d.graph.ops if op.param is not None and op.param.name == name
                 and not op.attrs.get("parameter_detached")]
         if len(uses) != 1 or not primitives.of(uses[0]).gradient_outer_product(uses[0]):
-            raise ValueError(f"{name}: its gradient has no primitive-declared single outer-product certificate; "
+            raise UnsupportedMeasurementError(f"{name}: its gradient has no primitive-declared single outer-product certificate; "
                              "keep its stated step assumptions")
         lifted[name] = lift
     return lifted
@@ -183,25 +185,25 @@ def _lift(name: str, r, optimizer, axis: str) -> Fraction | None:
         return None         # the same action and entry: the rules already read the first step's rank
     manifold = optimizer.manifold_for(r.param, r.geometry)
     if manifold is not None and not manifold.rank_one_gain_from(optimizer.transform_for(r.param, r.geometry)):
-        raise ValueError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
+        raise UnsupportedMeasurementError(f"{name}: its {manifold.step} constrained step has no transform-derived first-step "
                          "rank-one gain certificate, and its rules read another rank; keep its stated step "
                          "assumptions")
 
     def gain(opt, how, rank):
         lr = opt.lr(r, ONE)     # the gauge's multiplier and a relative step's weight scale cancel in the difference
         if isinstance(lr, Undetermined):
-            raise ValueError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
+            raise UnsupportedMeasurementError(f"{name}: its lr is not derived ({lr}), so neither is its rank-one lift")
         return max(g.get(axis) for g in update_gains(fi, fo, how, rank=rank)) - lr.get(axis)
     lift = gain(*readings[0]) - gain(*readings[1])
     if lift == 0 and damping is None and not sign_change:
         return None
     if damping is not None:
-        raise ValueError(damping)
+        raise UnsupportedMeasurementError(damping)
     if sign_change:
-        raise ValueError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
+        raise UnsupportedMeasurementError(f"{name}: a rank-one step changes its structure to or from sign, whose action reads the "
                          "use's P_eff; its first-step lift is not derived")
     if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-        raise ValueError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
+        raise UnsupportedMeasurementError(f"{name}: coupled-l2-rank: gradient-coupled L2 can add a full-rank weight to the data "
                          "gradient; its first-step rank-one lift is not derived")
     return lift
 
@@ -239,7 +241,7 @@ def _rank_one_lift(d, axis: str, optimizer) -> dict[tuple[str, str], Bound]:
     for name, marks in forward_reach(d.graph, lift).items():
         sides = {LOWER if value > 0 else UPPER for _, value in marks}
         if len(sides) != 1:
-            raise ValueError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
+            raise UnsupportedMeasurementError(f"{name}: rank-one steps shift its upstream gains in opposite directions along {axis}")
         readings = (optimizer.rank_reading(d.params[p].param, d.params[p].geometry) for p, _ in marks)
         premises = next((reading.premises for reading in readings if reading is not None and reading.premises), ())
         found["delta", name] = Bound(

@@ -109,6 +109,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
   (`git commit -- <paths>`), squash-merge to master, push freely (never force-push).
+  `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
+  `findings.md` are edited in place, never union-merged.
 
 ## Experiment protocol
 

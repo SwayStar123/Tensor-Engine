@@ -8,10 +8,11 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
+from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
+                           Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
-from ..errors import UnsupportedMeasurementError
+from ..errors import DerivationError, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
@@ -20,8 +21,8 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums, undeclared,
-                   weight_gradient, param_axes, same_axes, suffix_axes)
+                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums,
+                   undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -113,7 +114,7 @@ class Residual(Primitive):
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
         # the learned step of a normalised residual
         param_activation=Sum(K, broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(STREAM, BRANCH)),
-                                                   mean=ONE_, noise=ONE_))))
+                                                     mean=ONE_, noise=ONE_), (UNCORRELATED_COPY_GRADIENTS,))))
     claims = rule_set.claims()
 
     builders = ("residual",)
@@ -400,7 +401,7 @@ class Residual(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, mix_uses, scaled, sum_kurtosis
         if _normalized(op):
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
+            raise DerivationError(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
         energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
         uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None

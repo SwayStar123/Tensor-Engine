@@ -7,6 +7,7 @@ import pytest
 import torch
 from scipy import stats
 
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
@@ -387,6 +388,22 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
         GraphModel(g, None, {}, shape)
 
 
+def test_a_feature_concat_joins_its_linked_axis_where_the_output_repeats_its_dim():
+    """Two (n, h) parts joined into (n, n) along the second axis: run, shape check and lineage read the joined axis
+    from `Concat.axis_links`, not the first axis holding n."""
+    g = Graph()
+    one, n, h = g.dim("one", base_size=1), g.dim("n", width=1), g.dim("h", width=1)
+    x = g.input("x", one, encoding="dense")
+    parts = [g.linear(x, (n, h), f"W{i}") for i in range(2)]
+    g.loss(g.concat(parts, (n, n), "joined"))
+    d = derive_for(g, SGD)
+    model = GraphModel(g, d, parameterize(d, SGD), Shape({"one": 1, "n": 8, "h": 4}, {"width": 2.0}, {})).double()
+    _, recorded = model(None, record=True, inputs={"x": torch.ones(1, 1, 1, dtype=torch.float64)})
+    joined = recorded["joined"][0]
+    assert joined.shape[-2:] == (16, 16)
+    torch.testing.assert_close(joined, torch.cat([recorded["W0"][0], recorded["W1"][0]], dim=-1))
+
+
 _TIED_BASE = {"heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 
 
@@ -688,7 +705,7 @@ def test_a_tied_head_notes_no_crossover_where_its_coherent_term_is_not_above_the
 def test_a_tied_head_s_moment_needs_its_input_s_history():
     refusal, model = _refusal(_tied_head(_normed), _BASE)
     assert refusal is None
-    with pytest.raises(NotImplementedError, match=r"^head: its init moment reads its input's own component"):
+    with pytest.raises(DerivationError, match=r"^head: its init moment reads its input's own component"):
         model.predicted_rms(4, unit_inputs=True)
 
 
@@ -697,14 +714,14 @@ def test_a_tied_head_s_first_step_constants_refuse_naming_the_two_uses():
     gradient law."""
     from tensor_engine.step_constants import step_constants
     _, model = _refusal(_tied_head(_normed), _BASE)
-    with pytest.raises(NotImplementedError) as error:
+    with pytest.raises(DerivationError) as error:
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == (
         "first-step constants of head: it reads embed's own rows (`own_rows`); its init moment is derived, and neither "
         "the first step's joint gradient law of embed's two uses (whose sum this use's input correlates with the rows) "
         "nor its backward through them is: untie embed for first-step constants")
     _, model = _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)
-    with pytest.raises(NotImplementedError, match=r"its init moment is not derived \(its input carries embed through"):
+    with pytest.raises(DerivationError, match=r"its init moment is not derived \(its input carries embed through"):
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
@@ -717,7 +734,7 @@ def test_a_size_changing_slice_is_not_executed():
     part = g.slice(g.input("x", a, encoding="dense"), (b,), "part")
     sizes = {"a": 6, "b": 2}
     ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name])})()
-    with pytest.raises(NotImplementedError, match="changes the number of features"):
+    with pytest.raises(UnsupportedMeasurementError, match="changes the number of features"):
         of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx)
     sizes["b"] = 6
     assert of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx).shape == (2, 3, 6)
@@ -767,7 +784,7 @@ def test_a_convolution_is_not_executed():
     from tensor_engine.primitives import of
     g = Graph()
     out = g.conv(g.input("x", g.dim("c"), encoding="dense"), g.dim("d", width=1), g.dim("k"), "conv")
-    with pytest.raises(NotImplementedError, match="convolution"):
+    with pytest.raises(UnsupportedMeasurementError, match="convolution"):
         of(out.producer).run(out.producer, [torch.randn(2, 3, 4)], torch.randn(5, 4, 3), None)
 
 
@@ -837,7 +854,7 @@ _EMBED_SHAPE = Shape({"vocab": 4, "d": 4}, {"width": 1.0}, {})
 
 
 def test_a_trainable_parameter_without_a_rule_is_refused_at_init():
-    with pytest.raises(ValueError, match="missing rule for trainable parameter 'embed'"):
+    with pytest.raises(DerivationError, match="missing rule for trainable parameter 'embed'"):
         GraphModel(_embed_graph(), None, {}, _EMBED_SHAPE)
 
 
@@ -846,5 +863,5 @@ def test_a_trainable_parameter_without_a_rule_has_no_multiplier():
     d = derive_for(graph, ADAM)
     model = GraphModel(graph, d, parameterize(d, ADAM), _EMBED_SHAPE)
     model.rules = {}
-    with pytest.raises(ValueError, match="missing rule for trainable parameter 'embed'"):
+    with pytest.raises(DerivationError, match="missing rule for trainable parameter 'embed'"):
         model.multiplier("embed")

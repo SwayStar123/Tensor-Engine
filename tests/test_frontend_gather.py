@@ -1,6 +1,7 @@
 """Fixed maps over a position axis (a graph's gather, segment sum and dense adjacency: `PositionReduce`'s table), and
 position pads and crops whose amounts are computed from runtime extents. Every trace runs the graph-equals-model
 check."""
+import math
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -10,7 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format_table, parameterize, structural
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.lipschitz import Measured, const
 from tensor_engine.primitives import of
@@ -128,7 +129,7 @@ def test_a_gather_at_indices_computed_from_the_input_is_refused():
     (lambda self, h: h.new_zeros(NODES, 2 * h.shape[-1]).scatter_add(
         0, self.edges[1][:, None].expand(-1, h.shape[-1]), h[self.edges[0]])[:, :h.shape[-1]],
      "scatter_add into zeros whose shape off axis 0 is not its source's"),
-    (lambda self, h: (self.adjacency - 0.1) @ h, "a position table needs finite nonnegative entries"),
+    (lambda self, h: (self.adjacency - 0.1) @ h, "a position table needs nonnegative entries"),
 ])
 def test_maps_outside_the_fixed_table_rule_are_refused(body, message):
     """A segment sum accumulates into fresh zeros of the source's extent off the summed axis, at one index per source
@@ -439,11 +440,16 @@ def test_a_table_bounds_entries_by_its_largest_row_mass():
     assert bound.reads == ("max",) and bound.inputs[0].value == 2.0 and bound.size.value == pytest.approx(6.0)
 
 
-@pytest.mark.parametrize("table, message", [([[1.0, -1.0]], "nonnegative"), ([[0.0, 0.0]], "not all zero"),
+@pytest.mark.parametrize("table, message", [([[0.0, 0.0]], "not all zero"), ([[1.0, math.inf]], "finite"),
                                             ([[1.0], [1.0, 1.0]], "rectangular")])
-def test_the_table_builder_refuses_malformed_tables(table, message):
+def test_the_table_builder_rejects_malformed_tables(table, message):
     with pytest.raises(ValueError, match=message):
         _table_op(table)
+
+
+def test_the_table_builder_refuses_a_signed_table():
+    with pytest.raises(DerivationError, match="nonnegative entries"):
+        _table_op([[1.0, -1.0]])
 
 
 class Conv(nn.Module):

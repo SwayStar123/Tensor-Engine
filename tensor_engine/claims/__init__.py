@@ -81,6 +81,7 @@ from . import adam_sde_limit
 from . import adam_sde_variants
 from . import uniform_in_time
 from . import stream_transport
+from . import transpose_bounds
 from . import clt
 from . import block_depth_two
 from . import vardim
@@ -181,6 +182,7 @@ from .adam_sde_limit import *  # noqa: F401,F403
 from .adam_sde_variants import *  # noqa: F401,F403
 from .uniform_in_time import *  # noqa: F401,F403
 from .stream_transport import *  # noqa: F401,F403
+from .transpose_bounds import *  # noqa: F401,F403
 from .clt import *  # noqa: F401,F403
 from .block_depth_two import *  # noqa: F401,F403
 from .vardim import *  # noqa: F401,F403
@@ -223,7 +225,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              lr_transfer, precision, vardim_poincare, vardim_uniform, vardim_pl, absint,
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
-                             step_share, sign_stein, grown_map, gate_level, attention_scale)}
+                             step_share, sign_stein, transpose_bounds,
+                             grown_map, gate_level, attention_scale)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

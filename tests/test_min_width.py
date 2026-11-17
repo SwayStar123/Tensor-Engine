@@ -14,6 +14,7 @@ import pytest
 import torch
 from scipy import stats
 
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, SGD, constants, derive_for, min_width, parameterize
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
@@ -712,7 +713,7 @@ def test_a_matrix_tied_across_depth_has_no_init_prediction():
     `predicted_rms`, not a fact about the embedding)."""
     refusal = ("res_add: residual reads res and W as independent at init, but both read 'W' at the same coordinates: "
                "its init moment has no rule for correlated operands")
-    with pytest.raises(NotImplementedError, match=refusal):
+    with pytest.raises(DerivationError, match=refusal):
         stream_model(4, tie=True).predicted_rms(1)
     embed = min_width.min_widths(stream_model(4, tie=True), 2.0, 0.25)["embed"]["init"]
     assert isinstance(embed, Undetermined) and refusal in embed.reason

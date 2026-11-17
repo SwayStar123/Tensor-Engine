@@ -8,7 +8,8 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence)
+                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN,
+                           UNCORRELATED_COPY_GRADIENTS, Coherence)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -22,6 +23,7 @@ from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dep
                    Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
                    passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
                    suffix_axes)
+from ..errors import DerivationError, LimitRefusal
 
 
 def _per_statistic(op, t, reduce):
@@ -128,8 +130,8 @@ class Norm(Primitive):
                      If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
                         claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)))),),
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
-                                              x=L2_SHIFT, mean=ONE_, noise=ONE_)))
+        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=L2_SHIFT, mean=ONE_, noise=ONE_),
+                                        (UNCORRELATED_COPY_GRADIENTS,)))
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
 
     builders = ("norm",)
@@ -429,7 +431,7 @@ class Norm(Primitive):
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
         if kind != "l2" and (why := _not_feature_statistics(op)):
-            raise NotImplementedError(why)
+            raise DerivationError(why)
         n = reduction_count(op, ctx)
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=xs[0][0] ** 2, n=n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
@@ -456,9 +458,9 @@ class Norm(Primitive):
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
+            raise DerivationError(f"first-step coefficients of {op.output.name}: an L2 norm")
         if why := _not_feature_statistics(op):
-            raise NotImplementedError(why)
+            raise DerivationError(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
@@ -476,7 +478,8 @@ class Norm(Primitive):
         # y includes epsilon attenuation.  The input Jacobian needs the gains,
         # not that attenuation a second time.
         gain = fixed_gain * mapped_gain
-        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`),
+        # RMSNorm removes r(2-r)/n of an uncorrelated gradient's energy (claim `rms_norm_backward_lower_init`, under
+        # step_constants' gradient independence; a gradient built from W y can remove Theta(1), `radial_share_bound`),
         # LayerNorm also the constant direction: (1 + r(2-r))/n (claim `layer_norm_backward_lower_init`).
         # r = ms/(ms+eps) and 1/sqrt(ms+eps) take the expected (centred) ms: a concentration step, O(1/sqrt n) at
         # fixed width.
@@ -506,8 +509,8 @@ class Norm(Primitive):
         lead = xs[0].value.lead
         grouped = next((d for d in over if isinstance(d, Dim)), None) if reduction.groups > 1 else None
         if grouped is not None and model.layout.vsize(grouped) % reduction.groups:
-            raise ValueError(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
-                             f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
+            raise LimitRefusal(f"{name}: {reduction.groups} groups of {grouped.name} (particle width "
+                               f"{model.layout.vsize(grouped)}): the group count must divide the particle width")
 
         def normalise(a):
             return _normalise(op, a, None, model.ctx)

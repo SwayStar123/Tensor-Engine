@@ -11,7 +11,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Mono, TrainingScale, derive_for, parameterize, validate
 from tensor_engine.assumptions import IN_BATCH_SCORES
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 
 IMAGES = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
@@ -182,7 +182,7 @@ def test_in_batch_scores_state_the_coupling_and_refuse_batch_rules():
     assert IN_BATCH_SCORES in d.stated
     assert list(traced.loss_roles.values()) == [("batch", "key")]
     for training in (TrainingScale(), TrainingScale.weak_force()):
-        with pytest.raises(ValueError, match="batch and duration rules are not derived, even at the identity"):
+        with pytest.raises(DerivationError, match="batch and duration rules are not derived, even at the identity"):
             parameterize(d, ADAM, training=training)
 
 

@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import provenance
+from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
 
@@ -192,7 +193,7 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
         return {}                                       # nothing sliced reaches it and its parameter is no flip
     try:
         links = linked_slots(op, prim.axis_links(op))
-    except NotImplementedError:                         # positions not derived (an unrecorded layout): no slice facts
+    except DerivationError:                            # positions not derived (an unrecorded layout): no slice facts
         return {}
     odd = set(prim.odd_slots(op))
     nonzero = [i for i, s in enumerate(ins) if s is not None] + ([PARAM] if w is not None else [])
@@ -241,10 +242,13 @@ def summed(xs: list[Mapping | None], w: Mapping | None) -> Parity:
 
 # ----- per-use readings (`Primitive.certificates`) -------------------------------------------------------------------
 def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
-    """``op``'s stated readings (`Primitive.stated`) without those its certificates discharge at this use."""
+    """``op``'s stated readings (`Primitive.stated`, and given ``assumptions`` its trained parameter's own gradient
+    reading's, `provenance.own_reading`) without those its certificates discharge at this use."""
     from .primitives import of
     found = {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
-    return tuple(s for s in of(op).stated(op, assumptions) if s not in found)
+    trained = assumptions is not None and op.param is not None and op.param.trainable
+    own = provenance.own_reading(op, assumptions)[1] if trained else ()
+    return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found)
 
 
 def decided(op: Op, facts: Facts, assumptions=None) -> tuple:

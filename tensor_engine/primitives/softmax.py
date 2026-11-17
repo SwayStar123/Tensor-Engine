@@ -196,9 +196,9 @@ class Softmax(Primitive):
             # of it sums to zero along the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax
             # unchanged)
             if rows is None:
-                return (replace(mixed_gaussian(gp, 0.0), score_rows=None),)
+                return (replace(mixed_gaussian(sc, op.inputs[0], gp, 0.0), score_rows=None),)
             valued = replace(rows, values=gp.key_uses)
-            return (replace(mixed_gaussian(gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
+            return (replace(mixed_gaussian(sc, op.inputs[0], gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
         return StepRule(backward, classes=classes)          # the attend reads its weights at these classes
 
     limit_masked = True
@@ -251,7 +251,7 @@ def pairs_of(graph: Graph, t: Tensor, keys: Mono | None, queries: Mono | None, h
     weights read from masked logits (-inf, not 0, at the hidden pairs)."""
     restriction = visible_keys(t)
     if hidden == ZERO and restriction is not None and restriction.hidden == MASKED:
-        raise ValueError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "
+        raise DerivationError(f"{t.name}: masked logits read as attention weights hold -inf, not 0, at their hidden pairs, "
                          "so the pairs an attend sums over are not derivable")
     shown = visible_counts(t, hidden) or PairCounts(graph.seq, graph.seq)
     return PairCounts(shown.keys if keys is None else keys, shown.queries if queries is None else queries)

@@ -35,7 +35,7 @@ from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate, measured, off,
                                     powered_seeds, stale)
 from tensor_engine.frontend import trace
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import (UNIFORM_IDS, GradientScale, bounded_input_range, positive_input_floor,
                                        subgaussian_input)
@@ -526,7 +526,7 @@ def test_an_uncounted_use_refuses_only_a_read_rank():
     g, base = _pairwise_mix(_SEQ)
     _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
     assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
-    with pytest.raises(ValueError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
+    with pytest.raises(DerivationError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
         validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
 
 
@@ -648,7 +648,7 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
     checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt())
     assert off(checks, MLP_SIZES) == []
-    with pytest.raises(ValueError, match="no positive floor for its input"):
+    with pytest.raises(DerivationError, match="no positive floor for its input"):
         mlp(act="sqrt")
 
 
@@ -715,7 +715,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
 def test_exp_of_an_exp_is_refused():
     """The second exp of an exp MLP reads W exp(W' x): given exp(W' x) a Gaussian of variance ~ |exp(W' x)|^2 / n,
     unconditionally a Gaussian mixture of lognormal variance (E e^(2y) infinite), which no rule reads."""
-    with pytest.raises(ValueError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
+    with pytest.raises(DerivationError, match="h1: exp is Lipschitz and bounded only on a bounded input range"):
         mlp(act="exp")
 
 
@@ -1203,6 +1203,9 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
                          batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
+    assert RANDOM_BACKWARD_INDEPENDENCE not in shipped.stated
+    assert all(RANDOM_BACKWARD_INDEPENDENCE in c.stated for c in checks if c.quantity in ("grad", "param"))
 
     def slope(m):
         return float(np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0])
@@ -1229,12 +1232,14 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     monkeypatch.setattr(validate, "measure", measure)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, 0.0])
-def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
-    """A NaN, infinite, negative or (unpredicted) zero RMS used to drop its check silently, and the tests'
-    ``>= 25`` count let it pass."""
+@pytest.mark.parametrize("value, error", [(float("nan"), UnsupportedMeasurementError),
+                                          (float("inf"), UnsupportedMeasurementError),
+                                          (-1.0, UnsupportedMeasurementError), (0.0, ValueError)])
+def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value, error):
+    """A NaN, infinite, negative (a typed refusal) or (unpredicted) zero RMS used to drop its check silently, and the
+    tests' ``>= 25`` count let it pass."""
     poisoned(monkeypatch, value)
-    with pytest.raises(ValueError, match="forward h0"):
+    with pytest.raises(error, match="forward h0"):
         conformance(mlp(), ADAM, "width", **MLP)
 
 
@@ -1402,9 +1407,9 @@ def test_bounds_merge_one_side_and_refuse_two():
     from tensor_engine.bounds import _merged
     merged = _merged("k", Bound(UPPER, "a"), Bound(UPPER, "b", floor=Mono()))
     assert merged == Bound(UPPER, "a; b", floor=Mono())
-    with pytest.raises(ValueError, match="both sides"):
+    with pytest.raises(DerivationError, match="both sides"):
         _merged("k", Bound(UPPER, "a"), Bound(LOWER, "b"))
-    with pytest.raises(ValueError, match="floors"):
+    with pytest.raises(DerivationError, match="floors"):
         _merged("k", Bound(UPPER, "a", floor=Mono()), Bound(UPPER, "b", floor=Mono.of(width=-1)))
 
 

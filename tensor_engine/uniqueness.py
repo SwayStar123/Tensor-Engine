@@ -59,6 +59,7 @@ from fractions import Fraction
 
 from . import solve
 from .claims import solver_certificates as sc
+from .errors import DerivationError
 from .exponents import Mono, Var
 from .lp import Polyhedron, Row, rational, solve_exact
 
@@ -217,7 +218,7 @@ class Space:
     def _prove(self, form, fixed, limit, added: list[Row], done: frozenset, exact: bool):
         self.lps += 1
         if self.lps > MAX_LPS:
-            raise ValueError("the proof search over the desiderata's alternatives is too large")
+            raise DerivationError("the proof search over the desiderata's alternatives is too large")
         objective = {i: float(c) for i, c in form.items()}
         result = self.poly.maximize(objective, fixed, added)
         if result.status == "infeasible":

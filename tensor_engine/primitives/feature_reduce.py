@@ -5,7 +5,7 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import provenance
+from .. import provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
@@ -14,13 +14,23 @@ from ..rulelang import Var, linear_reduction
 from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
-                   bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail, feature_axis)
+                   attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
+                   feature_axis, grown_attr_axes)
+from ..errors import DerivationError
 
 
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; its init sum's coherence is derived, `FeatureReduce.init_parity`)",
+    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)",
+    consequence=("equicorrelated_sum",))
+
+
+INIT_MEAN_READING = Stated(
+    "feature-reduction init mean",
+    "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
+    "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
+    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)",
     consequence=("equicorrelated_sum",))
 
 
@@ -47,8 +57,12 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
-    # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
+    # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
+
+    def own_stated(self, op, assumptions=None):
+        coherent = assumptions is None or rules.init_coherent(op, assumptions)
+        return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
 
     def axis_links(self, op):
         x = op.inputs[0]
@@ -175,7 +189,7 @@ class FeatureReduce(Primitive):
         return ()
 
     def dependence(self, op):
-        return Dependence(along=tuple((0, dim) for dim in op.attrs["over"]))     # `predict`'s CLT sum
+        return Dependence(along=tuple((0, axis) for axis in attr_axes(self, op, 0, "over")))   # `predict`'s CLT sum
 
     def invariance(self, op, out, copies):
         return [passes(out)]
@@ -190,19 +204,23 @@ class FeatureReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
-        # per growing summed dim: coherent (an LLN sum) where entries differing along it read one source entry, every
-        # dim where the entries may share a nonzero mean (`provenance.mean_sources`)
+        # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
+        # it (`provenance.correlated`): read one source entry at several coordinates, or may share a mean; independent
+        # odd entries are a CLT sum
         x = op.inputs[0]
-        grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
-        if grown:
-            repeated = provenance.repeated_dims(sweep.out.lineage[x.name], x, grown)
+        axes = grown_attr_axes(self, op, 0, "over")
+        if axes:
+            grown = tuple(x.dims[k] for k in axes)
+            repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
+            parity = provenance.summed_parity(xs[0], sweep.out)
+            along = [provenance.correlated(x, parity, shared, sweep.out) for shared in repeated]
+            coherent = tuple(d for d, on in zip(grown, along) if on)
             even = provenance.mean_sources(x, sweep.out)
-            coherent = grown if even else tuple(d for d in grown if repeated[d])
-            read = sorted(set().union(*(repeated[d] for d in coherent)))
-            along = "" if coherent == grown else " along " + ", ".join(d.name for d in coherent)
+            read = sorted(set().union(*(shared for shared, on in zip(repeated, along) if on)))
+            names = "" if coherent == grown else " along " + ", ".join(dict.fromkeys(d.name for d in coherent))
             odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
-            reason = (f"its entries read {', '.join(read)} at several coordinates{along}" if read else
-                      f"no flip of {', '.join(even)} makes its entries odd" if even else
+            reason = (f"its entries read {', '.join(read)} at several coordinates{names}" if read else
+                      f"no flip of {', '.join(even)} makes its entries odd" if coherent else
                       f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
                                                                  reason, lineage=True, operands=(0,)))
@@ -232,7 +250,7 @@ class FeatureReduce(Primitive):
         return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
     def first_step(self, op, xs, y, sc):
-        raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
+        raise DerivationError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
         # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s

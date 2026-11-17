@@ -39,10 +39,19 @@ from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
-from .provenance import correlated_operands, init_provenance
+from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
+from .errors import DerivationError
+
+
+class MissingBaseDepth(KeyError):
+    """A stream the caller gave no base block count for (``base_depth``)."""
+
+    def __init__(self, stream: str):
+        super().__init__(stream)
+        self.stream = stream
 
 
 class AxisRatios(dict):
@@ -71,7 +80,12 @@ class Shape:
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
         start = graph.tensors[stream].producer
         depth = of(start).stream_depth(start)
-        return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
+        return max(1, round(self.base_blocks(stream) * depth.value(self.ratios)))
+
+    def base_blocks(self, stream: str) -> int:
+        if stream not in self.base_depth:
+            raise MissingBaseDepth(stream)
+        return self.base_depth[stream]
 
 
 class _Params(torch.nn.ParameterDict):
@@ -152,6 +166,9 @@ class GraphModel(torch.nn.Module):
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
         self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
+        # the sums read coherent at init (`Assumptions.init_coherent`; unsupplied, the graph's default, as solve fills it)
+        supplied = None if derivation is None else derivation.assumptions.init_coherent
+        self.init_coherent = frozenset(coherent_at_init(graph) if supplied is None else (t.name for t, _ in supplied))
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -231,7 +248,7 @@ class GraphModel(torch.nn.Module):
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
-        return self.blocks[stream].residuals * self.shape.base_depth[stream]
+        return self.blocks[stream].residuals * self.shape.base_blocks(stream)
 
     # ----- init-time scale theory ---------------------------------------------------------------
     @cached_property
@@ -307,13 +324,13 @@ class GraphModel(torch.nn.Module):
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
             if op.output.name in self.unpredicted:
-                raise NotImplementedError(self.unpredicted[op.output.name])
+                raise DerivationError(self.unpredicted[op.output.name])
             row = self.own_rows.get(op.output.name)
             scalar = self.scalar_maps.get(op.output.name)
             if row is not None:
                 if unit_inputs:
-                    raise NotImplementedError(f"{op.output.name}: its init moment reads its input's own component "
-                                              "(`own_rows`), which unit inputs do not carry")
+                    raise DerivationError(f"{op.output.name}: its init moment reads its input's own component "
+                                          "(`own_rows`), which unit inputs do not carry")
                 c = own.get(op.inputs[0], {}).get(row.source, 0.0)
                 y = row.moments(xs[0], c, state[row.source.inputs[0]], self.init_law, ctx)
             elif scalar is None or not self._dependent(op):
@@ -429,7 +446,7 @@ class GraphModel(torch.nn.Module):
         rule = self.rules.get(op.param.name)
         if rule is None:
             if op.param.trainable:
-                raise ValueError(f"missing rule for trainable parameter {op.param.name!r}")
+                raise DerivationError(f"missing rule for trainable parameter {op.param.name!r}")
             multiplier = 1.0
         else:
             multiplier = rule.multiplier.value(self.shape.ratios)

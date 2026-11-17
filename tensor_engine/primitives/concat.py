@@ -9,14 +9,14 @@ import numpy as np
 from .. import lineage, provenance, rulelang
 from ..assumptions import CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
-                   PositionMap, Primitive, Sums, UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes,
-                   rescaled, union_restrictions, visible_keys, same_axes)
+                   PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
+                   passes, rescaled, union_restrictions, visible_keys, same_axes)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -46,11 +46,11 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
     `Primitive.axis_links`, tie that axis to a parameter's and to no output axis), whose random and grown parts mix the
     rows: a reader passing it through leaves each part's slice to the downstream rows' gradients."""
     from . import of
-    joined = op.output.dims.index(op.attrs["axis"])
+    (joined,) = attr_axes(of(op), op, None, "axis")
     for r in readers:
         try:
             groups = of(r).axis_links(r)
-        except NotImplementedError:
+        except DerivationError:
             return False
         linked = [slot for i, t in enumerate(r.inputs) if t is op.output
                   for group in groups if ("in", i, joined) in group for slot in group]
@@ -138,7 +138,7 @@ class Concat(Gather, Primitive):
                        and all(i == axis or x.dims[i] == dims[i] for i in range(len(dims)))
                        and x.dims[axis] != dims[axis] for x in xs)]
         if len(axes) != 1:
-            raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
+            raise DerivationError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
         # the joined extent is the parts' sum, whose leading order the axis must carry
         axis, parts = dims[axes[0]], [x.dims[axes[0]].size for x in xs]
         if axis.size != (lead := leading(parts, f"concat {name}")):
@@ -208,24 +208,30 @@ class Concat(Gather, Primitive):
 
     def lineage(self, op, ins, sweep):
         """Along features each part sits at its fraction of the axis (from the parts' traced extents); else spread."""
-        dims = op.output.dims
-        axes = [a for a, d in enumerate(dims) if d == op.attrs.get("axis")] if op.attrs["along"] == "features" else []
-        extents = [t.dims[axes[0]].base_size for t in op.inputs] if len(axes) == 1 else [None]
+        if op.attrs["along"] != "features":
+            return super().lineage(op, ins, sweep)
+        (axis,) = attr_axes(self, op, None, "axis")
+        extents = [t.dims[axis].base_size for t in op.inputs]
         if None in extents:
             return super().lineage(op, ins, sweep)
         starts = np.cumsum([0, *extents]).tolist()
-        return lineage.merged(lineage.placed(l, axes[0], (Fraction(s, starts[-1]), Fraction(s + n, starts[-1])))
+        return lineage.merged(lineage.placed(l, axis, (Fraction(s, starts[-1]), Fraction(s + n, starts[-1])))
                               for l, s, n in zip(ins, starts, extents))
+
+    def derived_extents(self, op, size):
+        if op.attrs.get("along") == "positions":
+            return {}
+        (axis,) = attr_axes(self, op, None, "axis")
+        return {op.attrs["axis"].name: sum(size(x.dims[axis]) for x in op.inputs)}
 
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("along") == "positions":
             return
-        axis = op.output.dims.index(op.attrs["axis"])
-        output_extent = ctx.size(op.output.dims[axis])
-        input_extent = sum(ctx.size(x.dims[axis]) for x in op.inputs)
-        if output_extent != input_extent:
+        output = op.attrs["axis"]
+        input_extent = self.derived_extents(op, ctx.size)[output.name]
+        if ctx.size(output) != input_extent:
             raise ValueError(
-                f"concat {op.output.name}: output feature extent {output_extent} does not equal "
+                f"concat {op.output.name}: output feature extent {ctx.size(output)} does not equal "
                 f"the sum of input extents {input_extent}"
             )
 
@@ -283,7 +289,7 @@ class Concat(Gather, Primitive):
             # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
             return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
         lead = xs[0].dim() - len(op.inputs[0].dims)
-        return torch.cat(xs, dim=lead + op.output.dims.index(op.attrs["axis"]))
+        return torch.cat(xs, dim=lead + attr_axes(self, op, None, "axis")[0])
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole

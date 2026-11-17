@@ -20,6 +20,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, MUON, NORMUON, SGD, Graph,
                            Mono, derive_for, parameterize)
 from tensor_engine.assumptions import DataLaw
@@ -89,7 +90,7 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     assert _draw_inputs(wide, batch=2, T=3)["source"].shape[1] == 10
     traced.graph.position_extents[("source", 1)] = (3, Mono())
-    with pytest.raises(ValueError, match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
+    with pytest.raises(UnsupportedMeasurementError, match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
         _draw_inputs(model, batch=2, T=3)
 
 
@@ -103,7 +104,7 @@ def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_co
     source = graph.input("source_positions", vocabulary, encoding="position_index")
     context = Context(size=lambda d: 10, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
                       base_residuals=None, base_std={}, seq_len=3, position_extents={(source.name, 2): (5, Mono())})
-    sc = StepContext(context, batch=2, seq_len=3)
+    sc = StepContext(context, batch=2, seq_len=3, tracked=frozenset())
     input_stat = _input_stat(source, sc)
     assert input_stat.rho_across == pytest.approx(1 / 5)
     columns = sc.lookup_columns(source, uses=10, delta=Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5))
@@ -291,7 +292,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
     model = GraphModel(g, d, parameterize(d, ADAM), Shape({"source": 4, "head": 4, "classes": 3}, {}, {}))
     logits, _ = model(None, inputs={"x": torch.randn(2, 3, 4)})
     assert logits[0].shape == (2, 3, 3)
-    with pytest.raises(NotImplementedError, match="concat.*joint cross-part-use law.*changed position count"):
+    with pytest.raises(DerivationError, match="concat.*joint cross-part-use law.*changed position count"):
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
@@ -325,7 +326,7 @@ KEYMASK_BASE = {"positions": 4, "feats": 8, "width": 8, "head_dim": 4, "classes"
 def test_topk_rejects_and_a_fixed_window_has_first_step_constants():
     """A random top-k selection needs the selector-covariance law; a fixed window is one visibility matrix of the score-row
     law: its W_k gradient's covariance is the rows' (key 0, seen by the first two rows only, differs from the others)."""
-    with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
+    with pytest.raises(DerivationError, match=r"top-k needs the selector-covariance law"):
         predict(_keymasked_attention("topk", count=2), ADAM, KEYMASK_BASE, {"width": 1}, 2, 4)
     from tensor_engine.primitives.softmax import SCORE_ROWS
     window = predict(_keymasked_attention("window", count=2), ADAM, KEYMASK_BASE, {"width": 1}, 2, 4)
@@ -342,7 +343,7 @@ def test_topk_rejects_and_a_fixed_window_has_first_step_constants():
 def test_a_query_row_without_a_visible_key_is_rejected():
     """Block causality leaves the first block's queries without a key: their softmax row is undefined, so no first step."""
     g = _keymasked_attention("blocks")
-    with pytest.raises(NotImplementedError, match=r"query row 0 sees no key"):
+    with pytest.raises(DerivationError, match=r"query row 0 sees no key"):
         predict(g, ADAM, {**KEYMASK_BASE, "block": 2}, {"width": 1}, 2, 4)
 
 
@@ -360,7 +361,7 @@ def test_a_query_row_seeing_only_zero_values_is_rejected():
     zero_first = Stat(1.0, uses=Uses(np.diag([0.0, 4 / 3, 4 / 3, 4 / 3]), 0.0))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with pytest.raises(NotImplementedError, match=r"'attend'.*query row 0 sees only zero-value positions"):
+        with pytest.raises(DerivationError, match=r"'attend'.*query row 0 sees only zero-value positions"):
             step_constants(model, ADAM, batch=4, seq_len=4, input_stats={"x": zero_first}, betas=DEFAULT_BETAS)
 
 
@@ -377,7 +378,7 @@ def test_scores_joined_along_keys_are_rejected():
     values = g.concat([g.linear(h, head, f"W_v{i}", zero_init=i == 1) for i in range(2)], (head,), "values",
                       along="positions")
     g.loss(g.linear(g.attend(probs, values, "attended"), classes, "W_out"))
-    with pytest.raises(NotImplementedError, match=r"scores joined along keys from several parts"):
+    with pytest.raises(DerivationError, match=r"scores joined along keys from several parts"):
         predict(g, ADAM, {"positions": 4, "width": 8, "head": 4, "classes": 3}, {"width": 1}, 2, 4)
 
 
@@ -405,7 +406,7 @@ def test_a_capped_score_needs_equal_query_and_key_extents():
     unequal ones is rejected; over equal ones the query and key projections (inputs of one law, same init) get equal
     gradients."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(NotImplementedError, match=r"4 queries and 12 keys.*per-key profile is not derived"):
+    with pytest.raises(DerivationError, match=r"4 queries and 12 keys.*per-key profile is not derived"):
         predict(_rectangular_attention(cap=True, keys=12), ADAM, base, {}, 4, 4)
     backward = predict(_rectangular_attention(cap=True, keys=4), ADAM, base, {}, 4, 4).backward
     assert backward["W_k"][-1] > 0 and backward["W_k"][-1] == pytest.approx(backward["W_q"][-1], rel=1e-12)
@@ -414,13 +415,13 @@ def test_a_capped_score_needs_equal_query_and_key_extents():
 def test_attention_queries_at_another_extent_than_the_loss_length_are_rejected():
     """The forward moments are taken at the loss length: queries of another extent have no first step."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(NotImplementedError, match=r"query count from the loss length \(4\), so 6 queries have no forward moments"):
+    with pytest.raises(DerivationError, match=r"query count from the loss length \(4\), so 6 queries have no forward moments"):
         predict(_rectangular_attention(query_extent=6, keys=4), ADAM, base, {}, 4, 4)
 
 
 def test_sink_attention_has_no_first_step():
     from tensor_engine.primitives.sink_softmax import conformance_graph
-    with pytest.raises(NotImplementedError, match=r"sink attention needs the joint per-key attention-mass moments"):
+    with pytest.raises(DerivationError, match=r"sink attention needs the joint per-key attention-mass moments"):
         predict(conformance_graph(), ADAM, {"feats": 8, "d": 8, "heads": 2, "head_dim": 4, "classes": 3}, {"width": 1},
                 2, 4)
 
@@ -1067,7 +1068,7 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
         g.loss(g.add(*read, "summed"))
         return g
     assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
-    with pytest.raises(NotImplementedError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
+    with pytest.raises(DerivationError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
         predict(graph(True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
 
 
@@ -1264,7 +1265,7 @@ def test_pair_correlation_uses_the_tensor_position_extent():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses, equicorrelated
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     x = Stat(1.0, uses=Uses(equicorrelated(5, 0.4), 0.1), positions=5)
     assert sc.pair_correlation(x) == pytest.approx((4 * 0.4 + 5 * 0.1) / 9)
 
@@ -1291,7 +1292,7 @@ def test_coherence_refuses_a_gradient_without_a_loss_kernel():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     op = SimpleNamespace(kind="linear", attrs={})
     x = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
     with pytest.raises(UnsupportedFirstStepError, match="linear.*carries no loss kernel"):
@@ -1305,7 +1306,7 @@ def test_add_mixes_source_axis_spreads_at_the_source_extent():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     source_spread = np.diag([1.0, 2.0, 3.0, 4.0, 5.0])
     a = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
     b = Stat(1.0, uses=Uses(np.eye(5), 0.0, source_spread), positions=5)
@@ -1339,7 +1340,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         base_std={},
         unit=True,
     )
-    sc = StepContext(ctx, batch=2, seq_len=3)
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset())
     within = equicorrelated(5, 0.25)
     across = np.full((5, 5), 0.1)
     source_uses = Uses(within, across)
@@ -1369,7 +1370,7 @@ def test_zero_backward_stats_keep_the_source_position_extent():
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
-    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, tracked=frozenset())
     gradient = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
     for kind in ("zero", "stop_gradient"):
         rule = PRIMITIVES[kind].first_step(None, [gradient], None, sc)
@@ -1401,7 +1402,7 @@ def test_merged_gradients_preserve_and_validate_the_position_extent():
 
 def test_sink_attention_rejects_missing_joint_attention_mass_law():
     assert "joint per-key attention-mass moments" in PRIMITIVES["sink_softmax"].first_step_excluded
-    with pytest.raises(NotImplementedError, match=r"sink_softmax.*joint per-key attention-mass moments"):
+    with pytest.raises(DerivationError, match=r"sink_softmax.*joint per-key attention-mass moments"):
         PRIMITIVES["sink_softmax"].first_step(None, [], None, None)
 
 
@@ -1412,7 +1413,7 @@ def test_pool_first_step_rejects_unknown_position_count_nonuniform_and_overlap_m
     assert "batch * seq_len" in reason
     assert "logits and positional bias laws" in reason
     assert "boundary block" in reason
-    with pytest.raises(NotImplementedError, match="pool"):
+    with pytest.raises(DerivationError, match="pool"):
         primitive.first_step(None, [], None, None)
 
 
@@ -1468,7 +1469,7 @@ def test_transforms_without_a_first_step_say_why():
     from tensor_engine.update_norms import Balanced
     law = _law()
     for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False, rank="one")):
-        with pytest.raises(NotImplementedError):
+        with pytest.raises(DerivationError):
             transform.first_step(law, DEFAULT_BETAS)
     one = _law(uses=1)                                                      # one use: rank one, a sign outer product
     sign = Balanced().first_step(one, DEFAULT_BETAS)
@@ -1526,7 +1527,7 @@ def test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw(t
     """`DRAWN_STEP` is stated in the law's step context (`GradientLaw.context`) by every transform step read on the
     gradient's draw (`_gradient_draw`), and not by those with a closed form over the law."""
     from tensor_engine.step_constants import DRAWN_STEP, StepContext
-    sc = StepContext(None, 1, 1)
+    sc = StepContext(None, 1, 1, tracked=frozenset())
     getattr(transform, method)(dataclasses.replace(_law(uses), context=sc), DEFAULT_BETAS)
     assert (DRAWN_STEP in sc.stated) == reads
 
@@ -1537,7 +1538,7 @@ def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
     R = 1): no draw is assumed. Several uses read the draw; a drawn entry read (`gradient_matrix`) always does."""
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.step_constants import DRAWN_STEP, StepContext, gradient_matrix
-    sc = StepContext(None, 1, 1)
+    sc = StepContext(None, 1, 1, tracked=frozenset())
     law = dataclasses.replace(_law(uses), context=sc)
     Orthogonal().first_step(law, DEFAULT_BETAS)
     assert (DRAWN_STEP not in sc.stated) == exact
@@ -1831,14 +1832,14 @@ def test_drawn_steps_refuse_what_they_cannot_read():
                                               drawn_step, gradient_matrix)
     x = Stat(1.0)
     side = math.isqrt(DRAWN_ENTRIES) + 1
-    with pytest.raises(NotImplementedError, match="exceed the draw's cap"):
+    with pytest.raises(DerivationError, match="exceed the draw's cap"):
         drawn_step(GradientLaw(side, dense_columns(side, 1, x), 1.0, Stat(0.1), 1.0, True, x), None, DEFAULT_BETAS)
     law = _law(8, rows=16, cols=24)
     infinite = SimpleNamespace(name="inf", execute=lambda g, state, t, betas, eps: g / 0.0)
-    with pytest.raises(ValueError, match="non-finite"):
+    with pytest.raises(DerivationError, match="non-finite"):
         drawn_step(law, infinite, DEFAULT_BETAS)
     zero = SimpleNamespace(name="zero", execute=lambda g, state, t, betas, eps: 0.0 * g)
-    with pytest.raises(ValueError, match="zero first step"):
+    with pytest.raises(DerivationError, match="zero first step"):
         drawn_action(law, zero, DEFAULT_BETAS)
     lookup = GradientLaw(4, (Column(3, 1.0, 1.0), Column(5, 0.0, 0.0, 0.0)), 1.0, Stat(0.1), 3.0, True, None)
     columns = SimpleNamespace(name="columns", execute=lambda g, state, t, betas, eps: g / g.abs().sum(0, keepdim=True))
@@ -1974,7 +1975,7 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     step, sign = LAMB.transform.first_step(law, DEFAULT_BETAS), LAMB.transform.inner.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(0.3 * sign.gain), pytest.approx(0.3 * math.sqrt(law.numel)))
     for unscaled in (dataclasses.replace(law, stored_std=0.0), dataclasses.replace(law, matrix=False, stored_std=0.0)):
-        with pytest.raises(NotImplementedError, match="no init scale"):
+        with pytest.raises(DerivationError, match="no init scale"):
             LAMB.transform.first_step(unscaled, DEFAULT_BETAS)
 
 
@@ -2033,7 +2034,7 @@ def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
         assert all(math.isfinite(p.gain) and math.isfinite(p.response.fro) for p in sc.params.values()), optimizer.name
         assert all(p.gain > 0 for p in sc.params.values()), optimizer.name
     for optimizer in (LAMB, LARS):
-        with pytest.raises(ValueError, match="weight-relative step from a zero init"):
+        with pytest.raises(DerivationError, match="weight-relative step from a zero init"):
             predict(graph, optimizer, base, {"width": 1.0}, 2, 8)
 
 
@@ -2578,6 +2579,184 @@ def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
     assert any(s.name == "input law override" for s in specified.stated)
 
 
+def _chain(cut=False, detached=False):
+    """x -> W_in (``detached``: a detached parameter use) -> tanh -> (``cut``: stop_gradient) -> W_out."""
+    g = Graph()
+    pre = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W_in")
+    if detached:
+        pre.producer.attrs["parameter_detached"] = True
+    h = g.act(pre, "tanh", "h")
+    g.loss(g.linear(g.stop_gradient(h, "cut") if cut else h, g.dim("out"), "W_out"))
+    return g
+
+
+def _expanded():
+    """tok -> E -> copies along width -> tanh -> W_out."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.expand(g.linear(g.input("tok", g.dim("vocab")), n, "E"), (g.dim("copies", width=1), n), "x_c", new=(0,))
+    g.loss(g.linear(g.act(x, "tanh", "t"), g.dim("out"), "W_out"))
+    return g
+
+
+def _rotated():
+    g = Graph()
+    hd = g.dim("hd", width=1)
+    g.loss(g.linear(g.rope(g.linear(g.input("x", g.dim("in")), hd, "W_q"), "q_rope", over=hd), g.dim("out"), "W_out"))
+    return g
+
+
+def _convolved():
+    g = Graph(seq=Mono.of(width=0))
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.shortconv(g.linear(g.input("x", g.dim("in")), d, "W_in"), g.dim("kernel", base_size=3), "conv"),
+                    g.dim("out"), "W_out"))
+    return g
+
+
+def _mixed():
+    g = Graph()
+    n, d = g.dim("n"), g.dim("d", width=1)
+    x = g.input("x", d)
+    g.loss(g.linear(g.mix(g.linear(x, n, "W_w"), g.linear(x, (n, d), "W_v"), n, "mixed"), g.dim("out"), "W_out"))
+    return g
+
+
+ATTENTION_READS = ("attended", "probs", "W_v", "scores", "W_q", "W_k")
+# name -> (graph, frozen, base sizes, positions, {the tensor whose formed gradient a rule reads as Gaussian: read})
+GAUSSIAN_READS = {
+    "linear": (_chain, (), {"in": 8, "hidden": 16, "out": 4}, 1, {"h": True}),
+    "linear_cut": (lambda: _chain(cut=True), (), {"in": 8, "hidden": 16, "out": 4}, 1, {"cut": False}),
+    "linear_parameter_detached": (lambda: _chain(detached=True), (), {"in": 8, "hidden": 16, "out": 4}, 1,
+                                  {"h": False}),
+    "attention": (_attention_graph, (), ATTENTION_BASE, 4, {**dict.fromkeys(ATTENTION_READS, True), "x": False}),
+    "attention_frozen": (_attention_graph, ("W_q", "W_k", "W_v"), ATTENTION_BASE, 4,
+                         dict.fromkeys((*ATTENTION_READS, "x"), False)),
+    "expand": (_expanded, (), {"vocab": 8, "n": 16, "copies": 2, "out": 4}, 1, {"E": True, "t": True}),
+    "expand_frozen": (_expanded, ("E",), {"vocab": 8, "n": 16, "copies": 2, "out": 4}, 1, {"E": False, "t": False}),
+    "rope": (_rotated, (), {"in": 8, "hd": 16, "out": 4}, 4, {"W_q": True, "q_rope": True}),
+    "shortconv": (_convolved, (), {"in": 8, "d": 16, "kernel": 3, "out": 4}, 4, {"W_in": True, "conv": True}),
+    "mix": (_mixed, (), {"n": 3, "d": 16, "out": 4}, 1, {"mixed": True, "W_w": True}),
+}
+
+
+@pytest.mark.parametrize("case", GAUSSIAN_READS)
+def test_a_gradient_read_as_a_gaussian_law_is_stated_where_a_trained_parameter_reads_it(monkeypatch, case):
+    """The listed chains' Gaussian-read sites and gates match ``GAUSSIAN_READS``; their Gaussian-law statement and
+    expand's copy-sum statement follow those gates."""
+    from tensor_engine import step_constants as module
+    from tensor_engine.assumptions import GAUSSIAN_BACKWARD_LAW, UNCORRELATED_COPY_GRADIENTS
+    build, frozen, base, seq, expected = GAUSSIAN_READS[case]
+    read, reads = module.gaussian_read, {}
+
+    def spy(sc, to, g):
+        reads[to.name] = reads.get(to.name, False) or sc.reads(to, g)
+        return read(sc, to, g)
+    monkeypatch.setattr(module, "gaussian_read", spy)
+    graph = build()
+    if frozen:
+        graph.freeze(*frozen)
+    derivation = derive_for(graph, SGD)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape(base, {"width": 1.0}, {}))
+    stated = step_constants(model, SGD, betas=DEFAULT_BETAS, seq_len=seq).stated
+    assert reads == expected
+    assert (GAUSSIAN_BACKWARD_LAW in stated) is any(expected.values())
+    assert (UNCORRELATED_COPY_GRADIENTS in stated) is expected.get("E", False)
+
+
+@pytest.mark.parametrize("cut, detached", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_first_step_random_map_states_its_exact_clt_constant(cut, detached, gradient_scale):
+    """The head's transposed read states its exact CLT mean square only when W_in's gradient reads it."""
+    from tensor_engine.assumptions import BACKWARD_CLT_CONSTANT, Assumptions
+
+    graph = _chain(cut=cut, detached=detached)
+    d = derive_for(graph, ADAM, Assumptions(gradient_scale=gradient_scale))
+    model = GraphModel(graph, d, parameterize(d, ADAM),
+                       Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
+    stated = step_constants(model, ADAM, betas=DEFAULT_BETAS).stated
+    assert (BACKWARD_CLT_CONSTANT in stated) is (not cut and not detached)
+
+
+@pytest.mark.parametrize("tracked, ms", [(True, 4.0), (False, 4.0), (True, 0.0)])
+def test_a_gaussian_sum_states_only_its_gaussian_law_where_it_is_read(tracked, ms):
+    """`mixed_gaussian` is a general Gaussian sum: it states the Gaussian law at its read gate and no random-map
+    constant (that is the linear map's own statement)."""
+    from types import SimpleNamespace
+
+    from tensor_engine.assumptions import GAUSSIAN_BACKWARD_LAW
+    from tensor_engine.step_constants import Stat, StepContext, mixed_gaussian
+
+    sc = StepContext(None, 1, 1, tracked=frozenset({"x"}) if tracked else frozenset())
+    formed = mixed_gaussian(sc, SimpleNamespace(name="x"), Stat(1.0), ms)
+    assert formed.rms ** 2 == pytest.approx(ms)
+    assert set(sc.stated) == ({GAUSSIAN_BACKWARD_LAW} if tracked and ms > 0 else set())
+
+
+def _self_attention_on_input():
+    """Dense x -> W_q, W_k -> scores -> causal softmax -> attend(probs, x): the only trained reads of a formed gradient
+    are attend's and softmax's backward, neither a random linear map's."""
+    g = Graph()
+    width, head = g.dim("width", width=1), g.dim("head", width=1)
+    x = g.input("x", width, encoding="dense")
+    scores = g.contract(g.linear(x, head, "W_q"), g.linear(x, head, "W_k"), over=head, name="scores")
+    g.loss(g.attend(g.softmax(scores, "probs", mask="causal"), x, "attended"))
+    return g
+
+
+def _tanh_stack(layers):
+    """Dense x -> W_1 -> tanh (-> W_2 -> tanh): only the second layer's W_2^T g is a random map's read by W_1."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.input("x", g.dim("in"), encoding="dense")
+    for i in range(1, layers + 1):
+        h = g.act(g.linear(h, width, f"W_{i}"), "tanh", f"h{i}")
+    g.loss(h)
+    return g
+
+
+@pytest.mark.parametrize("build, clt, gaussian", [(_self_attention_on_input, False, True),
+                                                  (lambda: _tanh_stack(1), False, False),
+                                                  (lambda: _tanh_stack(2), True, True)],
+                         ids=["attention", "tanh", "tanh_tanh"])
+def test_the_clt_constant_is_stated_by_a_random_linear_maps_read_only(build, clt, gaussian):
+    """Attend's and softmax's backward sums state the Gaussian law, not the random map's exact CLT constant."""
+    from tensor_engine.assumptions import BACKWARD_CLT_CONSTANT, GAUSSIAN_BACKWARD_LAW
+
+    graph = build()
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"in": 8, "width": 16, "head": 16}, {"width": 1.0}, {}))
+    stated = step_constants(model, ADAM, betas=DEFAULT_BETAS, seq_len=4).stated
+    assert (BACKWARD_CLT_CONSTANT in stated) is clt
+    assert (GAUSSIAN_BACKWARD_LAW in stated) is gaussian
+
+
+def _contract_head(readout=False):
+    """Dense x -> W_a, W_b -> contract over head -> tanh: a pairwise (query, key) loss input; ``readout``: a readout of
+    x to ``out`` instead."""
+    g = Graph()
+    head = g.dim("head", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    if readout:
+        g.loss(g.linear(x, g.dim("out"), "W_out"))
+        return g
+    g.loss(g.act(g.contract(g.linear(x, head, "W_a"), g.linear(x, head, "W_b"), over=head, name="s"), "tanh", "t"))
+    return g
+
+
+def test_a_loss_without_a_first_step_law_is_refused():
+    """A pairwise loss input's cross-entropy runs over the keys (not derived); one class has an identically zero
+    gradient."""
+    for graph, base, error, match in [(_contract_head(), {"in": 8, "head": 16}, DerivationError,
+                                       r"pairwise \(query, key\) loss input t: its cross-entropy over the keys"),
+                                      (_contract_head(readout=True), {"in": 8, "head": 16, "out": 1}, DerivationError,
+                                       r"loss input .*: cross-entropy over one class has an identically zero gradient")]:
+        d = derive_for(graph, ADAM, init_independent_of=("depth",))
+        model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+        with pytest.raises(error, match=match):
+            step_constants(model, ADAM, betas=DEFAULT_BETAS, seq_len=4)
+
+
 def test_probe_group_constants_use_unprobed_theory():
     from tensor_engine.assumptions import SpectralProbe
     model = _small_model(MUON)
@@ -2599,7 +2778,7 @@ def test_depth_tied_constants_raise_before_any_uses_are_dropped():
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
                        Shape({"in": 4, "d_model": 4, "d_ff": 8, "out": 3},
                              {"width": 1, "depth": 1}, {"stream": 3}))
-    with pytest.raises(NotImplementedError, match="aggregation"):
+    with pytest.raises(DerivationError, match="aggregation"):
         step_constants(model, ADAM, betas=DEFAULT_BETAS)
 
 
@@ -2618,7 +2797,7 @@ def test_scaled_attention_metadata_is_explicitly_unsupported():
     model.op_scale[(op, 0)] = 2
     _, after = model(tokens, record=True)
     torch.testing.assert_close(after["attn0"][0], 2 * before["attn0"][0])
-    with pytest.raises(NotImplementedError, match="probs0.*metadata"):
+    with pytest.raises(DerivationError, match="probs0.*metadata"):
         step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
@@ -2684,7 +2863,7 @@ def test_mixed_use_correlations_absorb_rounding_only():
     500 unit-correlation terms); a correlation outside [-1, 1] or a NaN fails loudly."""
     from tensor_engine.step_constants import StepContext, Stat, mix_uses
     from tensor_engine.use_kernels import Uses
-    sc = StepContext(None, batch=1, seq_len=2)
+    sc = StepContext(None, batch=1, seq_len=2, tracked=frozenset())
     unit = Stat(1.0, uses=Uses(np.ones((2, 2)), 1.0), positions=2)
     energies = [1000.0] + [0.3] * 499         # small weights added to a large partial sum: each rounds the same way
     total = sum(energies)

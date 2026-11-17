@@ -9,6 +9,7 @@ constants at the traced length (they are not a law over a growing position axis)
 """
 from __future__ import annotations
 
+from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
@@ -44,12 +45,12 @@ class ScoreBias(Bias):
         by every dim). ``rows`` is a fixed dim; the queries and keys are fixed counts (a table over growing positions
         needs its row-exposure law) in the canonical (batch, query, key, *dims) layout."""
         if graph.seq.powers or graph.positions.powers:
-            raise ValueError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
-                             f"queries, {graph.seq} keys) needs its row-exposure law")
+            raise DerivationError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
+                                  f"queries, {graph.seq} keys) needs its row-exposure law")
         if x.physical_layout is not None:
-            raise ValueError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
+            raise DerivationError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:
-            raise ValueError(f"score bias {name}: its rows {rows} must be a fixed count, not scale")
+            raise DerivationError(f"score bias {name}: its rows {rows} must be a fixed count, not scale")
         if not index or not index[0]:
             raise ValueError(f"score bias {name}: an empty index table")
         read = {row for keys in index for row in keys}
@@ -113,7 +114,7 @@ class ScoreBias(Bias):
         parameter = model.param(op, layer)
         scores = xs[0]
         if scores.axes[:3] != ("B", "P", "K"):
-            raise ValueError(f"{name}: score_bias needs pairwise (B, P, K) scores, got axes {scores.axes}")
+            raise LimitRefusal(f"{name}: score_bias needs pairwise (B, P, K) scores, got axes {scores.axes}")
         copies = tuple(axis for axis in scores.axes if isinstance(axis, Dim) and axis not in parameter.axes)
         gathered = model.fixed_map(
             parameter, lambda table: torch_ops.indexed_bias(scores.zeros(model.dtype), table, op.attrs["index_table"]),

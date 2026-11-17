@@ -5,6 +5,7 @@ import math
 
 from .. import lineage, rulelang
 from ..capture import Law
+from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
@@ -53,7 +54,7 @@ class Rope(Primitive):
             positions = [index for index, axis in enumerate(x.physical_layout)
                          if axis != "batch" and not isinstance(axis, Dim)]
             if len(positions) != 1:
-                raise ValueError(f"{name}: rope requires exactly one verified position axis, got {positions}")
+                raise DerivationError(f"{name}: rope requires exactly one verified position axis, got {positions}")
             attrs["position_axis"] = positions[0]
         if inverse:
             attrs["inverse"] = True
@@ -184,9 +185,9 @@ class Rope(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, gaussian_read
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
-        return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
+        return StepRule(lambda g: (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),))
 
     def limit(self, op, model, xs, layer, name):
         frequencies = _frequencies(op, model.context(op))

@@ -2,13 +2,16 @@
 the copies' gradients that they share, a CLT sum otherwise (todo P0.7.1).
 
 The reading is derived per expand op from the graph (`provenance.copy_common`: a trainable weight, not upstream of the expand,
-on or after a consumer of its copies) and applies at the training gradient scale only; at init the copies' gradients are
-independent mean-zero, so the sum is CLT whatever is trainable. Checked against (1) the Tensor Programs limit of the same
-graph (`tp.program`, which the engine's reading did not enter) and (2) finite-width execution
-(`experiments/copy_gradient.py`: the gradient at the shared value's output along width over independent seed sets
-(`tests/slope_null.py`), Adam and SGD).
+on or after a consumer of its copies) and applies at the training gradient scale only; at init the sum is read CLT,
+under the stated `uncorrelated copy gradients`, where a random source separates the copies and a readout reads them;
+copies nothing separates are identical, a coherent sum at either scale; others read coherent, a stated upper bound
+(`provenance.copy_sums`). Checked against (1) the Tensor Programs limit of the same graph (`tp.program`, which the
+engine's reading did not enter) and
+(2) finite-width execution (`experiments/copy_gradient.py`: the gradient at the shared value's output along width over
+independent seed sets (`tests/slope_null.py`), Adam and SGD).
 """
 import gc
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -16,12 +19,16 @@ import pytest
 import torch
 
 from experiments.copy_gradient import CASES, mean_fractions
-from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
+from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance
+from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import total_size
+from tensor_engine.bounds import bounds
 from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tests.cached import copied
 from tests.slope_null import SETS, Mean, log_slope
@@ -33,12 +40,389 @@ def test_copy_common_is_derived_from_which_weights_train():
     assert provenance.copy_common(M.copy_sum(trainable=False)) == []
     assert provenance.copy_common(M.deep_transformer(kv_groups=True)) == ["k_rep", "v_rep"]       # grouped-query attention
     assert provenance.copy_common(M.deep_transformer()) == []                                       # no expand at all
+    # GQA's copies (and the norms' gains over heads): separated and read out, CLT at init (executed, untied and tied:
+    # the v_rep copies' mean fraction falls as r^-0.52, r^-0.49, experiments/copy_gradient.py)
+    for tied in (False, True):      # a tied head reads them as an independent one does (`test_any_readout_...`)
+        sums = {c.site: (c.identical, c.bound, c.mean)
+                for c in provenance.copy_sums(M.deep_transformer(kv_groups=True, tied=tied))}
+        assert {"k_rep", "v_rep"} <= sums.keys() and set(sums.values()) == {(False, None, False)}, sums
 
 
 def _grads(trainable: bool, optimizer, **assumptions):
     """The shared value's gradient at the training scale and at init (where every sum is CLT)."""
     return tuple(derive_for(M.copy_sum(trainable), optimizer, Assumptions(gradient_scale=scale, **assumptions))
                  .params["V"].grad for scale in ("training", "init"))
+
+
+SEPARATIONS = ("readout", "readout_tanh", "readout_norm")
+
+
+def _identical_copies(growing: bool = True, shared: str | None = None, separated: str | None = None) -> Graph:
+    """tok -> E -> expand into copies (``growing``: with width) -> (``shared``: a primitive whose parameter w over the
+    features the copies share) -> tanh -> loss; ``separated``: -> W_c, a per-copy random weight (the copies among its in
+    dims) -> tanh -> loss ("direct"), or -> a random readout W_out (then a tanh or a norm over its fixed outputs) ->
+    loss (`SEPARATIONS`)."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    copies = g.dim("copies", width=1, base_size=2) if growing else g.dim("copies", base_size=2)
+    x = g.expand(g.linear(g.input("tok", vocab), n, "E"), (copies, n), "x_c", new=(0,))
+    if shared is not None:
+        x = {"bias": lambda: g.bias(x, "w", (n,)), "gain": lambda: g.gain(x, "w", (n,)),
+             "norm": lambda: g.norm(x, "w", over=(n,), gain_dims=(n,)),
+             "lerp": lambda: g.lerp(x, g.act(x, "tanh", "t"), "lerp", "w", dims=(n,))}[shared]()
+    if separated is not None:
+        x = g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh")
+    if separated in SEPARATIONS:
+        x = g.linear(x, g.dim("out", base_size=8), "W_out")
+        x = {"readout": lambda: x, "readout_tanh": lambda: g.act(x, "tanh"),
+             "readout_norm": lambda: g.norm(x, "ln", gain=False)}[separated]()
+    g.loss(x if separated is not None else g.act(x, "tanh"))
+    return g
+
+
+def _differing_copies(readout: bool) -> Graph:
+    """tok -> E -> W_c (out: heads growing x n, a per-copy random projection) -> gain w over n -> tanh -> (``readout``:
+    W_out ->) loss: w's gradient sums over copies apart in the forward."""
+    g = Graph()
+    n = g.dim("n", base_size=16)
+    copies = g.dim("copies", width=1, base_size=2)
+    x = g.linear(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "W_c")
+    x = g.act(g.gain(x, "w", (n,)), "tanh")
+    g.loss(g.linear(x, g.dim("out", base_size=8), "W_out") if readout else x)
+    return g
+
+
+def _executed_growth(graph: Graph, at: Assumptions | None, rules=None, target: bool = True, of: str = "E") -> float:
+    """The width slope of the gradient RMS of ``of`` (E: at its output; a broadcast parameter: its own; GraphModel
+    float64; loss |y - t|^2 / 2 summed over the loss inputs, t a fixed Gaussian target over y's last dim, alike in
+    every copy, or zero; a dense input "d" standard Gaussian) between ratios 4 and 64, the RMS over four seeds at each;
+    run at the derivation under ``at``, or with ``rules`` and no derivation."""
+    d = None if rules is not None else derive_for(graph, SGD, at)
+    rules = rules if rules is not None else parameterize(d, SGD)
+    base = {"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}
+    rms = []
+    for ratio in (4, 64):
+        runs = []
+        for seed in range(4):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, rules, Shape(base, {"width": ratio}, {})).double()
+            data = {"d": torch.randn(1, 1, *(base[k.name] * ratio ** int(k.size.get("width")) for k in
+                                             graph.tensors["d"].dims), dtype=torch.float64)} if "d" in graph.tensors else {}
+            ys, rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True, inputs=data)
+            sum((y - torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype) * target)
+                .pow(2).sum() / 2 for y in ys).backward()
+            grad = rec[of][0].grad if of == "E" else dict(model.named_parameters())[f"params.{of}__0"].grad
+            runs.append(float(grad.pow(2).mean()))
+        rms.append(np.sqrt(np.mean(runs)))
+    return float(np.log(rms[1] / rms[0]) / np.log(16))
+
+
+@pytest.mark.parametrize("separated", [None, *SEPARATIONS])
+def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(separated):
+    """Nothing after the expand separates the copies: their gradients are identical (tanh(x) tanh'(x) in each), so E's
+    gradient sums them coherently (`provenance.copy_sums`, read through `Assumptions.init_coherent`), at either
+    gradient scale, with `uncorrelated copy gradients` not stated. A per-copy random weight after the expand separates
+    them where a readout (then a tanh or a norm over its fixed outputs) reads them: a CLT sum, the assumption stated.
+    E's executed gradient grows with width at the engine's exponent (measured 1.00 against 1; -0.51, -0.47 against
+    -1/2; 0.03 against 0), half an order away from the other reading's (the copies' sum read the other way)."""
+    g = _identical_copies(separated=separated)
+    for scale in ("init", "training"):
+        d = derive_for(g, SGD, Assumptions(gradient_scale=scale))
+        assert ("x_c" in {t.name for t, _ in d.assumptions.init_coherent}) is (separated is None)
+        assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is (separated is not None)
+    at = Assumptions(gradient_scale="init")
+    engine = derive_for(g, SGD, at)
+    other = derive_for(g, SGD, replace(at, init_coherent=() if separated is None else (
+        (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
+    expected, competing = (float(x.grad["E"].get("width")) for x in (engine, other))
+    assert abs(expected - competing) == 0.5
+    assert ("coherent copies at x_c" in {s.name for s in other.stated}) is (separated is not None)
+    shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
+    rules = parameterize(engine, SGD)
+    assert GraphModel(g, None, rules, shape).init_coherent == GraphModel(g, engine, rules, shape).init_coherent
+    measured = _executed_growth(g, at)
+    assert measured == pytest.approx(expected, abs=0.1), (measured, expected)
+
+
+def _readout_by(weight: str, residual: bool = False) -> Graph:
+    """tok -> E -> expand into copies -> W_c (a per-copy weight) -> loss, read out by ``weight``: "W_c" (into fixed
+    outputs, the separating weight its own readout), or "E" (-> into fixed h -> tanh -> W_b -> (``residual``: + E's
+    output) -> a head tied to E, the weight the copies read; with the residual a coherent contraction, reading E's own
+    column)."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", width=1, base_size=16)
+    e = g.linear(g.input("tok", vocab), n, "E")
+    x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
+    if weight == "W_c":
+        g.loss(g.linear(x, g.dim("out", base_size=8), "W_c"))
+        return g
+    b = g.linear(g.act(g.linear(x, g.dim("h", base_size=16), "W_c"), "tanh"), n, "W_b")
+    g.loss(g.linear(g.add(e, b, "s") if residual else b, vocab, "head", shared="E", scale=None, free_axes=("width",)))
+    return g
+
+
+@pytest.mark.parametrize("weight, residual", [("W_c", False), ("E", False), ("E", True)])
+def test_any_readout_reads_separated_copies_as_mean_zero_executed(weight, residual):
+    """A readout whose weight is not independent of the copies (the separating weight itself; a tied head the copies
+    read, coherent through the residual) still reads them mean-zero: the Stein term through it carries the weight's
+    variance. The engine reads the sum CLT (its RMS K^1/2 times a copy's), against K for a coherent sum; executed, the
+    ratio's slope in K (Gaussian target, four seeds, K = 8 to 128) is 1/2 (measured 0.50, 0.49, 0.51)."""
+    g = _readout_by(weight, residual)
+    d = derive_for(g, SGD, Assumptions(gradient_scale="init"))
+    assert "x_c" not in {t.name for t, _ in d.assumptions.init_coherent}
+    assert UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]
+    rules = parameterize(d, SGD)
+    ratios = []
+    for ratio in (4, 64):
+        sums = copies = 0.0
+        for seed in range(4):
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, rules, Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8},
+                                                  {"width": ratio}, {})).double()
+            (y,), rec = model.forward(torch.tensor([[3]]), record=True, retain_grad=True)
+            t = torch.randn(y.shape[-1], generator=torch.Generator().manual_seed(seed), dtype=y.dtype)
+            ((y - t).pow(2).sum() / 2).backward()
+            grad = rec["x_c"][0].grad
+            sums, copies = sums + float(grad.sum(-2).pow(2).mean()), copies + float(grad.pow(2).mean())
+        ratios.append(np.sqrt(sums / copies))
+    assert np.log(ratios[1] / ratios[0]) / np.log(16) == pytest.approx(0.5, abs=0.1)
+
+
+def test_a_readout_mixed_with_a_separating_weights_other_use_is_read_coherent():
+    """A fixed-size loss input adding a readout of the copies to the separating weight W_c's use on other copies: the
+    Stein term in W_c reaches the loss beside the copies, not derived mean-zero: read coherent, a stated upper bound;
+    a given init_coherent leaving it out is refused."""
+    g = Graph()
+    vocab, n, out = g.dim("vocab", base_size=8), g.dim("n", base_size=16), g.dim("out", base_size=8)
+    copies = g.dim("copies", width=1, base_size=2)
+    tok = g.input("tok", vocab)
+    reads = [g.linear(g.expand(g.linear(tok, n, e), (copies, n), f"{e}_c", new=(0,)), out, f"W_c{e}",
+                      shared="W_cE" if e == "F" else None) for e in "EF"]
+    g.loss(g.act(g.add(*reads, "y"), "tanh"))
+    d = derive_for(g, SGD)
+    assert "E_c" in {t.name for t, _ in d.assumptions.init_coherent}
+    assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at E_c"]
+    with pytest.raises(DerivationError, match="E_c: its copies' gradients are neither identical nor of mean zero"):
+        derive_for(g, SGD, Assumptions(init_coherent=()))
+
+
+def _data_separated(readout: bool) -> Graph:
+    """tok -> E -> expand into copies -> tanh(x_c d), d a dense graph input over (copies, n), an operand read directly
+    (no op's output: `provenance.read_apart` reads it) -> (``readout``: W_out ->) loss: the copies apart only by data."""
+    g = Graph()
+    n, copies = g.dim("n", base_size=16), g.dim("copies", width=1, base_size=2)
+    x = g.expand(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "x_c", new=(0,))
+    z = g.act(g.mul(x, g.input("d", (copies, n), encoding="dense")), "tanh")
+    g.loss(g.linear(z, g.dim("out", base_size=8), "W_out") if readout else z)
+    return g
+
+
+@pytest.mark.parametrize("readout", [True, False])
+def test_copies_apart_only_by_data_are_mean_zero_only_through_a_readout_executed(readout):
+    """Data separates the copies but gives no zero mean: d tanh'(x d) tanh(x d) is even in d. Without a readout the
+    sum is read coherent, a stated upper bound (engine n^1, measured 1.01 with a zero target); a random
+    readout W_out makes each copy's gradient mean-zero, a CLT sum (engine n^0, the coherent reading n^1/2; measured
+    -0.01 with a Gaussian target)."""
+    g, at = _data_separated(readout), Assumptions(gradient_scale="init")
+    d = derive_for(g, SGD, at)
+    assert ("coherent copies at x_c" in {s.name for s in d.stated}) is not readout
+    assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is readout
+    expected = float(d.grad["E"].get("width"))
+    assert expected == (0 if readout else 1)
+    assert _executed_growth(g, at, target=readout) == pytest.approx(expected, abs=0.1)
+
+
+def _gated_copies(stopped: bool) -> Graph:
+    """``stopped``: tok -> E -> expand into copies -> W_c -> tanh -> W_out -> loss, and the copies also through a
+    stop_gradient -> tanh -> a second loss (no gradient flows back along it); else the copies weighted by a sigmoid of
+    another lookup and summed over (a mix) -> W_out -> loss."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    copies, out = g.dim("copies", width=1, base_size=2), g.dim("out", base_size=8)
+    x = g.expand(g.linear(g.input("tok", vocab), n, "E"), (copies, n), "x_c", new=(0,))
+    if stopped:
+        h = g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh")
+        g.loss(g.linear(h, out, "W_out"))
+        g.loss(g.act(g.stop_gradient(x, "sg"), "tanh"))
+    else:
+        w = g.act(g.linear(g.input("other", vocab), copies, "W"), "sigmoid", name="w")
+        g.loss(g.linear(g.mix(w, x, copies, "sum"), out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed(stopped):
+    """A loss the copies reach only through a stop_gradient reads none of their gradient: the readout W_out alone reads
+    them, a CLT sum (engine n^-1/2, measured -0.51). A mix over the copies by sigmoid weights (mean 1/2, no readout of
+    the copies' own) gives each copy w_c u, u common: the sum is coherent, read so as a stated upper bound (engine n^1,
+    measured 1.07; the CLT reading's n^1/2 under-states it), E's gradient not attained
+    (`solve.unattained_gradients`)."""
+    g, at = _gated_copies(stopped), Assumptions(gradient_scale="init")
+    d = derive_for(g, SGD, at)
+    assert ("coherent copies at x_c" in {s.name for s in d.param_stated["E"]}) is not stopped
+    assert ("E" in d.unattained_grads[0]) is not stopped
+    expected, measured = float(d.grad["E"].get("width")), _executed_growth(g, at)
+    assert measured == pytest.approx(expected, abs=0.1)
+    if not stopped:
+        assert measured - (expected - 0.5) > 0.3       # the CLT reading, half an order below, under-states it
+
+
+def test_a_bound_beside_a_lower_order_attained_path_is_not_attained_executed():
+    """E feeds copies a per-copy W_c reads straight into the loss (a bounded coherent sum, n^1) and a readout W_d (an
+    attained path of lower order): the attained path does not reach the bound's order, so E's gradient and update are
+    upper bounds (`solve._attained_by_order`), not checked two-sided. Executed, E's gradient grows below the bound
+    (0.73 with a Gaussian target, 0.80 with a zero one, against n^1)."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    e = g.linear(g.input("tok", vocab), n, "E")
+    x = g.expand(e, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    g.loss(g.linear(e, g.dim("out", base_size=8), "W_d"))
+    at = Assumptions(gradient_scale="init")
+    d = derive_for(g, SGD, at)
+    assert "E" in d.unattained_grads[0] and "E" in d.unattained_grads[1] and d.attained_delta.get("E") is None
+    assert not {"W_c", "W_d"} & d.unattained_grads[0]          # the control: their own gradients are attained
+    assert {("grad", "E"), ("param", "E"), ("delta", "E")} <= set(bounds(d, d, "width", None))
+    expected = float(d.grad["E"].get("width"))
+    for target in (True, False):
+        assert _executed_growth(g, at, target=target) < expected        # the bound holds, not attained
+
+
+def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_their_sum():
+    """x_c copies stop_gradient(E) + F, then W_c per copy -> tanh -> loss (a bounded sum): only F's gradient reads
+    it."""
+    g = Graph()
+    vocab, n = g.dim("vocab", base_size=8), g.dim("n", base_size=16)
+    tok = g.input("tok", vocab)
+    x = g.add(g.stop_gradient(g.linear(tok, n, "E"), "sg"), g.linear(tok, n, "F"), "x")
+    x = g.expand(x, (g.dim("copies", width=1, base_size=2), n), "x_c", new=(0,))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    assert provenance.copy_sum_readers(g, "x_c") == {"F"}
+    d = derive_for(g, SGD)
+    assert "coherent copies at x_c" in {s.name for s in d.param_stated["F"]}
+    assert "coherent copies at x_c" not in {s.name for s in d.param_stated.get("E", ())}
+
+
+def test_copies_partly_separated_read_coherent_as_a_bound():
+    """A path from the copies to the loss with a per-copy random weight and one without: their gradients' common part
+    is neither all nor none of them, its size not derived: read coherent, a stated upper bound, not CLT."""
+    g = Graph()
+    n, copies = g.dim("n", base_size=16), g.dim("copies", width=1, base_size=2)
+    x = g.expand(g.linear(g.input("tok", g.dim("vocab", base_size=8)), n, "E"), (copies, n), "x_c", new=(0,))
+    g.loss(g.act(x, "tanh"))
+    g.loss(g.linear(x, g.dim("h", width=1), "W_c"))
+    d = derive_for(g, SGD)
+    assert "x_c" in {t.name for t, _ in d.assumptions.init_coherent}
+    assert UNCORRELATED_COPY_GRADIENTS not in d.param_stated["E"]
+    assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at x_c"]
+
+
+def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_executed():
+    """expand -> W_c (per copy) -> tanh -> loss: each copy's gradient W_c^T f(W_c x) is even in W_c, read in the forward
+    too: its Stein term, summed over W_c's growing output, is common to the copies and coherent over them; no readout
+    follows: read coherent, a stated upper bound (n^1 for E's gradient), not CLT (n^1/2). Executed with the readout
+    control's rules for E and W_c (the same fans) and a zero target (the loss gradient all logit-dependent): E's
+    gradient grows like the coherent sum, slope 0.94 between ratios 4 and 64 (0.78 with a Gaussian target, whose
+    logit-independent part adds the CLT term a K beside the common b K^2)."""
+    control = derive_for(_identical_copies(separated="readout"), SGD, Assumptions(gradient_scale="init"))
+    rules = parameterize(control, SGD)
+    graph = _identical_copies(separated="direct")
+    d = derive_for(graph, SGD, Assumptions(gradient_scale="init"))
+    assert "coherent copies at x_c" in {s.name for s in d.stated} and d.grad["E"] == Mono.of(width=1)
+    slope = _executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False)
+    assert slope == pytest.approx(1, abs=0.1), slope
+
+
+def test_copies_apart_in_the_forward_are_mean_zero_only_through_a_readout_executed():
+    """A gain w over the features of per-copy projections (copies apart in the forward): its gradient sums
+    f(W_c x) (W_c x) over the copies, whose Stein term in W_c is common unless a readout reads them. With one: a CLT
+    sum under `uncorrelated copy gradients` (engine n^-1/2, measured -0.46); without: its mean is read at init too, a
+    stated upper bound (engine n^1, measured 0.96)."""
+    at = Assumptions(gradient_scale="init")
+    for readout in (True, False):
+        graph = _differing_copies(readout)
+        d = derive_for(graph, SGD, at)
+        stated = {s.name for s in d.param_stated["w"]}
+        assert UNCORRELATED_COPY_GRADIENTS.name in stated
+        assert ("broadcast gradient mean at w" in stated) is not readout
+        expected = float(d.params["w"].grad.get("width"))
+        assert expected == (-0.5 if readout else 1)
+        assert _executed_growth(graph, at, of="w") == pytest.approx(expected, abs=0.1)
+
+
+def test_a_sum_no_trained_gradient_reads_is_no_sum():
+    """Copies of a graph input (nothing trained upstream) or behind a stop-gradient: no trained gradient reads their
+    sum, nothing is read or refused."""
+    g = Graph()
+    n, copies = g.dim("n", width=1, base_size=16), g.dim("copies", width=1, base_size=2)
+    x = g.expand(g.input("x", n, encoding="dense"), (copies, n), "x_c", new=(0,))
+    g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"))
+    stopped = Graph()
+    n, copies = stopped.dim("n", base_size=16), stopped.dim("copies", width=1, base_size=2)
+    e = stopped.linear(stopped.input("tok", stopped.dim("vocab", base_size=8)), n, "E")
+    stopped.loss(stopped.act(stopped.stop_gradient(stopped.expand(e, (copies, n), "x_c", new=(0,)), "sg"), "tanh"))
+    stopped.loss(stopped.linear(e, stopped.dim("out", base_size=8), "W_out"))
+    for graph in (g, stopped):
+        assert provenance.copy_sums(graph) == []
+        derive_for(graph, SGD)
+
+
+def _sink(growing: bool) -> Graph:
+    """A sink softmax over keys growing (or not) with ``keys``: its sink w's gradient sums over the keys' weights."""
+    g = Graph()
+    probs = g.sink_softmax(g.input("scores", g.dim("heads", width=1)), "probs", sink="w",
+                           keys=Mono.of(keys=1) if growing else Mono(), zero_init=False)
+    g.loss(g.linear(probs, g.dim("out"), "W_out"))
+    return g
+
+
+def _depth_read(features: bool, depth: bool) -> Graph:
+    """A depth read with query w over features (growing with width, or not) of a stack (growing with depth, or not)."""
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1) if features else g.dim("d"), encoding="dense")
+    stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1) if depth else Mono())
+    g.loss(g.linear(g.depth_read(stack, "read", query="w"), g.dim("out"), "W_out"))
+    return g
+
+
+COPY_SHARED = ("bias", "gain", "norm", "lerp")
+
+
+@pytest.mark.parametrize("shared", [*COPY_SHARED, "sink_softmax"])
+@pytest.mark.parametrize("growing", [True, False])
+def test_a_parameter_shared_by_growing_separated_copies_states_their_gradients_uncorrelated(shared, growing):
+    """Its gradient sums over its copies (claims.BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT, CONVEX_MEAN_PLUS_NOISE),
+    read CLT under `uncorrelated copy gradients` where they grow and a random source separates them (a per-copy weight
+    after the copies; a sink's keys, a count no axis of its output carries), at either gradient scale."""
+    graph = _sink(growing) if shared == "sink_softmax" else _identical_copies(growing, shared, separated="readout")
+    for scale in ("init", "training"):
+        stated = derive_for(graph, SGD, Assumptions(gradient_scale=scale)).param_stated["w"]
+        assert (UNCORRELATED_COPY_GRADIENTS in stated) is growing, scale
+
+
+@pytest.mark.parametrize("shared", COPY_SHARED)
+def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
+    """Nothing separates the copies: the parameter's gradient is their coherent sum at either gradient scale, nothing
+    stated about it, K^1/2 above the CLT reading of mean-zero copies (given: not coherent, an exactly zero mean)."""
+    graph = _identical_copies(shared=shared)
+    use = next(op for op in graph.ops if op.param is not None and op.param.name == "w").output
+    for scale in ("init", "training"):
+        at = Assumptions(gradient_scale=scale)
+        d = derive_for(graph, SGD, at)
+        assert use in {t for t, _ in d.assumptions.init_coherent} and UNCORRELATED_COPY_GRADIENTS not in d.param_stated["w"]
+        assert EXACT_COPIES in d.stated     # copies computed from copies stay exact (`provenance.read_apart`)
+        clt = derive_for(graph, SGD, replace(at, init_coherent=(), broadcast_means=((use.name, BroadcastMean(None)),)))
+        assert UNCORRELATED_COPY_GRADIENTS in clt.param_stated["w"]
+        assert d.params["w"].grad - clt.params["w"].grad == Mono.of(width=Fraction(1, 2)), scale
+
+
+@pytest.mark.parametrize("features, depth", [(True, True), (True, False), (False, True)])
+def test_a_depth_reads_query_gradient_states_each_growing_sum(features, depth):
+    """sum_s alpha_s (g . (v_s - h)) u_s: alpha_s's gradient over the features (`coefficient-gradient independence`),
+    then over the sources, the query's copies (`uncorrelated copy gradients`), each stated where its count grows."""
+    stated = derive_for(_depth_read(features, depth), SGD, Assumptions(gradient_scale="init")).param_stated["w"]
+    assert (COEFFICIENT_GRADIENT_INDEPENDENCE in stated) is features
+    assert (UNCORRELATED_COPY_GRADIENTS in stated) is depth
 
 
 # a coherent sum over the copies against a CLT one, read from the engine's sum rule (`rules.sum_gains`)

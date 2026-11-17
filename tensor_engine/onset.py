@@ -25,14 +25,15 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, ZERO_PRODUCTS, Assumptions, GradientScale, Propagation,
-                          Stated)
+from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
+                          GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY, FEATURES, KEYS, LOCAL, PARAM, gets_gradient, pairwise_contractions, passes
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, backward_cuts, gets_gradient, pairwise_contractions,
+                              passes)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
@@ -148,6 +149,17 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
             return flags
         previous = dict(flags)
     raise RuntimeError("onset: stream fixed point not reached")
+
+
+def gradient_tracked(graph: Graph) -> dict[str, bool]:
+    """Whether autograd forms each tensor's gradient: a trainable parameter reaches it along inputs its ops send a
+    gradient to (`Primitive.backward_zero`), so that parameter's gradient reads it."""
+    def tracked(op, flags):
+        cuts, param_zero = backward_cuts(op)
+        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
+                or (gets_gradient(op, param_zero) and op.param.trainable))
+    return forward_sweep(graph, tracked, lambda name: False,
+                         lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
 def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
@@ -743,8 +755,10 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
-    stated (`Orders.stated`, "unsettled built shares"). The orders whose fixed point the training-scale reading sets
-    are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`); memoised on the derivation (`Derivation.orders_memo`)."""
+    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`) and
+    the nested-share premise of those below 1. The
+    orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
+    memoised on the derivation (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
             derivation.evaluated_factors, optimizer, reading)
     key = (*map(id, read), damping)
@@ -778,10 +792,10 @@ def _orders(derivation, optimizer, damping: bool, reading) -> Orders:
 
 
 def _start(derivation, optimizer, reading) -> tuple:
-    """(the assumptions the steps are read under, their unsettled-share statements, the training state's change, tensor
+    """(the assumptions the steps are read under, their built-share statements, the training state's change, tensor
     gradient and parameter gradient, the init-scale parameter gradient or None): what `_recurrence` starts from."""
     scales, a = derivation.scales, derivation.assumptions
-    unsettled = ()
+    shares = ()
     if reading is None:
         read = a
     else:
@@ -790,14 +804,16 @@ def _start(derivation, optimizer, reading) -> tuple:
         if not evaluated.settled:       # no orders are read off an unsettled evaluation (`solve.Unsettled`)
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
-        unsettled = tuple(Stated("unsettled built shares", issue) for issue in evaluated.issues
-                          if issue.startswith(UNSETTLED_SHARES))
+        shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
+                  *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
+                    if note.kind is Checked.BOUNDED),
+                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
     training = state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
     # the init-scale reading (`ParamResult.grad_init`: a state at no one time) sizes only steps growing with gradients
     geometry = param_geometry(derivation.graph)
     peak = any(optimizer.sized_by_peak(r.param, geometry[p]) for p, r in derivation.params.items() if r.mu is not None)
     at_init = state(derivation, scales, replace(a, gradient_scale=GradientScale.INIT))[2] if peak else None
-    return read, unsettled, *training, at_init
+    return read, shares, *training, at_init
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], aligned: bool) -> Orders:
@@ -811,7 +827,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)
     scales = derivation.scales
-    read, unsettled, change, tensor_grad, training, at_init = start()
+    read, shares, change, tensor_grad, training, at_init = start()
     prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
@@ -821,7 +837,13 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *unsettled))
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares))
+    readings = [(derivation.assumptions, GradientScale.TRAINING), (read, GradientScale.INIT)]
+    if aligned:
+        readings.append((read, GradientScale.TRAINING))
+    for assumptions, scale in readings:
+        regimes = provenance.backward_regimes_at(graph, assumptions, scales, scale, trained)
+        out.stated = regimes.added_to(out.stated)
     last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
     fixed_start = max(1, last)
     round_limit = len(graph.tensors) + len(trained)

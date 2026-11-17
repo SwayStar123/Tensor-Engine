@@ -7,6 +7,7 @@ import copy
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from functools import partial
 
 from . import lineage, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
@@ -15,7 +16,7 @@ from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, is_mono
 from .graph import Graph, Op, Tensor
 from .primitives import of
-from .provenance import init_provenance, scoped, zero_set
+from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
 
 
 @dataclass(frozen=True)
@@ -135,7 +136,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
     if shared:
         _state(steps, ROW_BLOCK_SPECTRA, shared)
-    for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}):
+    for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}, steps):
         r, transform = d.params[name], steps_of[name]
         gradients = [g for g, _ in by_reader.values()]
         if len(set(gradients)) == 1:
@@ -175,20 +176,33 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
 
 
 def row_steps_mismatch(d, optimizer) -> str | None:
-    """Why ``d``'s row-block steps (`Derivation.row_steps`) are not ``optimizer``'s, if they differ."""
+    """Why rendering ``d`` under ``optimizer`` would differ from deriving with it (moves, eps, issues or premises)."""
     if d.row_steps is not None and d.row_steps[0] is optimizer:
         return None
     with scoped(zero_set(d)):
         steps = row_block_steps(d, optimizer)
     held = RowBlockSteps() if d.row_steps is None else d.row_steps[1]
-    if steps == held:
+    same = (steps.shifts, steps.eps_gradients, steps.issues) == (held.shifts, held.eps_gradients, held.issues)
+    if same and _premises_kept(d, steps, held):
         return None
     by = "no optimizer" if d.row_steps is None else d.row_steps[0].name
     found = [f"{name} moves its slices {shift}" for name, shift in steps.shifts.items()]
     found += [f"{name}'s eps sized at {g}" for name, g in steps.eps_gradients.items()]
-    found += list(steps.issues) + [s.name for s in steps.stated]
+    found += list(steps.issues) + sorted({s.name for name, items in steps.param_stated.items() for s in items
+                                          if s not in d.param_stated.get(name, ())})
+    found += sorted({f"{by}'s {s.name}" for name, items in held.param_stated.items() for s in items
+                     if s not in steps.param_stated.get(name, ())})
     return (f"derived with {by}, whose step over its sliced parameters' row slices is not {optimizer.name}'s"
             f"{': ' + '; '.join(found) if found else ''}")
+
+
+def _premises_kept(d, steps: RowBlockSteps, held: RowBlockSteps) -> bool:
+    """Whether rendering ``d`` under ``steps`` states exactly its premises: each already on ``d`` for its parameter,
+    and none of ``held``'s left over (``d`` does not say which of them only ``held`` added)."""
+    if not set(held.stated) <= set(steps.stated) <= set(d.stated):
+        return False
+    return all(set(held.param_stated.get(name, ())) <= set(steps.param_stated.get(name, ()))
+               <= set(d.param_stated.get(name, ())) for name in {*steps.param_stated, *held.param_stated})
 
 
 def _accepted(steps: RowBlockSteps, name: str, shift: dict) -> str | None:
@@ -201,43 +215,67 @@ def _accepted(steps: RowBlockSteps, name: str, shift: dict) -> str | None:
 
 
 def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
-    steps.stated += (statement,)
+    steps.stated = tuple(dict.fromkeys(steps.stated + (statement,)))
     for name in dict.fromkeys(params):
-        steps.param_stated[name] = steps.param_stated.get(name, ()) + (statement,)
+        steps.param_stated[name] = tuple(dict.fromkeys(steps.param_stated.get(name, ()) + (statement,)))
 
 
 def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:
     """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where it is
     identically zero (no gradient reaches it). Refused (`solve.Unsettled`) where the split graph's evaluation does not
     settle."""
-    if slices.graph is None:
-        return {}
-    at = solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
-                              gradient_scale)
+    return {} if slices.graph is None else _by_slice(slices, _split_evaluation(d, slices, gradient_scale))
+
+
+def _split_evaluation(d, slices: Slices, gradient_scale: GradientScale | None) -> solve.Derivation:
+    """``d``'s point on the split graph, each name followed by its copies (at ``gradient_scale`` if given)."""
+    return solve.evaluated_copy(d, slices.graph, _aliased(d.assumptions, slices.copies, originals=False), slices.copies,
+                                gradient_scale)
+
+
+def _by_slice(slices: Slices, at: solve.Derivation) -> dict[str, Mono | None]:
+    """Each slice's gradient in ``at``; None where no gradient reaches it."""
     return {name: at.params[name].grad if name in at.params else None for name in slices.parts}
 
 
-def slice_gradients(d, gradient_scale: GradientScale | None = None,
-                    slices: Slices | None = None) -> dict[str, list[Mono | None]]:
-    """Each sliced parameter's slices' gradients (`_gradients_by_slice`)."""
+def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None):
+    """Each sliced parameter's slices' gradients (`_gradients_by_slice`), and ``regimes(params)``: the backward regimes
+    the slices of ``params`` rest on (`_split_regimes`)."""
     slices = slices or slices_of(d.graph)
+    if slices.graph is None:
+        return {}, None
+    evaluated = _split_evaluation(d, slices, gradient_scale)
     found: dict[str, list[Mono | None]] = {}
-    for name, grad in _gradients_by_slice(d, slices, gradient_scale).items():
+    for name, grad in _by_slice(slices, evaluated).items():
         if (param := slices.parts[name].param) in d.params:
             found.setdefault(param, []).append(grad)
-    return found
+    return found, partial(_split_regimes, slices, evaluated)
 
 
-def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str]):
+def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadRegimes:
+    """The backward regimes of the slices of ``params`` in the split evaluation ``evaluated``, each on its parameter."""
+    owner = {name: part.param for name, part in slices.parts.items()}
+    return backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales,
+                               evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
+
+
+def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: RowBlockSteps):
     """(parameter, {slice: (its gradient, its rows)}) of the ``coupled`` split parameters, at ``d``'s point on the
-    split graph, a slice without a gradient left out; a step sized by the run's largest gradient (`Optimizer.sized_by_peak`) reads each slice's largest,
-    init or training scale. Refused (`solve.Unsettled`) where the split graph's evaluation does not settle."""
+    split graph, a slice without a gradient left out; a step sized by the run's largest gradient
+    (`Optimizer.sized_by_peak`) reads each slice's largest, init or training scale. Refused (`solve.Unsettled`) where
+    the split graph's evaluation does not settle."""
     if not coupled:
         return []
-    at = _gradients_by_slice(d, slices, None)
     peaked = {name for name in coupled if optimizer.sized_by_peak(d.params[name].param, d.params[name].geometry)}
-    at_init = (_gradients_by_slice(d, slices, GradientScale.INIT)
-               if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING else None)
+    readings = [(_split_evaluation(d, slices, None), coupled)]
+    if peaked and d.assumptions.gradient_scale is GradientScale.TRAINING:
+        readings.append((_split_evaluation(d, slices, GradientScale.INIT), peaked))
+    for evaluated, params in readings:      # each split evaluation read rests on its own backward regimes
+        regimes = _split_regimes(slices, evaluated, params)
+        steps.stated = regimes.added_to(steps.stated)
+        steps.param_stated = regimes.merged(steps.param_stated)
+    at = _by_slice(slices, readings[0][0])
+    at_init = _by_slice(slices, readings[1][0]) if len(readings) > 1 else None
     roots = {s.param: d.graph.ops[s.root].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():

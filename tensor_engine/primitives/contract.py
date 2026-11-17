@@ -16,8 +16,9 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, count_attrs,
-                   derived_factor, first_step_keys, passes, rescaled, same_axes, unknown_value)
+from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
+                   unknown_value)
 from . import softmax
 from .softmax import ScoreClasses
 
@@ -190,8 +191,10 @@ class Contract(Primitive):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
         # growing dim is its own record, `init_parity`), given the block's input as claims.CONTRACT_INIT_FORWARD reads
         # it; each operand's coordinates along a fixed ``over`` dim as uncorrelated
-        fixed = [dim for dim in op.attrs["over"] if not provenance.grows((dim,))]
-        return Dependence(((0, 1),), given_input=True, uncorrelated=tuple((i, dim) for i in (0, 1) for dim in fixed))
+        return Dependence(((0, 1),), given_input=True,
+                          uncorrelated=tuple((i, axis) for i, t in enumerate(op.inputs)
+                                             for axis in attr_axes(self, op, i, "over")
+                                             if not provenance.grows((t.dims[axis],))))
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
@@ -216,18 +219,20 @@ class Contract(Primitive):
             return provenance.par_mul(xs[0], xs[1])
         # per growing contracted dim, CLT where the product is odd under a source no two terms differing along it share
         # (`provenance.product_coherence`): sources read at distinct coordinates flipped apart; a pretrained weight's
-        # sign is no symmetry of its law
-        grown = tuple(d for d in op.attrs["over"] if provenance.grows((d,)))
+        # sign is no symmetry of its law. The operands share one layout (`axis_links`): a's summed axes are b's
+        axes = [(a.dims[k], k) for k in grown_attr_axes(self, op, 0, "over")]
+        grown = tuple(d for d, _ in axes)
         apart = provenance.apart(a, b, xs[1], sweep.out)
         pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
         laid = [sweep.out.lineage[a.name], provenance.apart_read(a, b, sweep.out)]
-        coherent, shared, unread, diluted = provenance.product_coherence((a, b), laid, (pa, pb),
-                                                                         {d: a.dims.index(d) for d in grown}, sweep.out)
+        along, shared, unread, thin = provenance.product_coherence((a, b), laid, (pa, pb), axes, sweep.out)
+        coherent, diluted = (tuple(d for d, on in zip(grown, flags) if on) for flags in (along, thin))
         if a is b:
             reason = "an operand with itself"
         elif coherent and provenance.odd_product(pa, pb):
-            read = sorted(set().union(*(shared[d] for d in coherent)))
-            reason = (f"odd only under sources terms differing along {', '.join(d.name for d in coherent)} share"
+            read = sorted(set().union(*(s for s, on in zip(shared, along) if on)))
+            dims = ", ".join(dict.fromkeys(d.name for d in coherent))
+            reason = (f"odd only under sources terms differing along {dims} share"
                       + f" ({', '.join(read)})" * bool(read)
                       + f" or the operands do not read entrywise ({', '.join(sorted(unread))})" * bool(unread))
         elif coherent:
@@ -285,7 +290,7 @@ class Contract(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule, wishart_inv_width
+        from ..step_constants import StepRule, gaussian_read, wishart_inv_width
         from ..use_kernels import Uses, equicorrelated
         f = sc.ctx.factor(op)
         # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
@@ -302,13 +307,12 @@ class Contract(Primitive):
         # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
         sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
 
-        def passed(g, other, uses, fan_in):
-            return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean,
-                           rho_across=uses.across_mean,
-                           uses=uses, mixed=True, inv_width=wishart_inv_width(g.inv_width, fan_in),
-                           positions=uses.seq, score_rows=None)
+        def passed(g, i, other, uses, fan_in):
+            return gaussian_read(sc, op.inputs[i], replace(
+                g, rms=abs(f) * other.rms * g.rms, rho=uses.mean, rho_across=uses.across_mean, uses=uses, mixed=True,
+                inv_width=wishart_inv_width(g.inv_width, fan_in), positions=uses.seq, score_rows=None))
 
-        def through_rows(g, other, transport, fan_in):
+        def through_rows(g, i, other, transport, fan_in):
             # a score gradient's rows (`softmax.ScoreRows`) carry its query-row correlations (signals, loss kernel) to an
             # operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
             raw = transport(sc.uses_of(g).within)
@@ -317,7 +321,7 @@ class Contract(Primitive):
                 raise UnsupportedFirstStepError(op.kind, op,
                                                 "a score gradient with energy carries no covariance to an operand")
             kernel = None if g.loss_kernel is None else Uses(transport(g.loss_kernel.within) / scale, 0.0)
-            out = passed(g, other, Uses(raw / scale, 0.0), fan_in)
+            out = passed(g, i, other, Uses(raw / scale, 0.0), fan_in)
             return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), loss_kernel=kernel)
 
         def backward(g):
@@ -326,8 +330,8 @@ class Contract(Primitive):
                 if g.rms > 0:           # else dS = 0 (every row sees one key): dq = dk = 0, nothing read
                     _require_independent_rows(op, classes, queries, keys)
                     sc.state(INDEPENDENT_ROWS)
-                return (passed(g, b, query_independent, sizes[0]),
-                        replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
+                return (passed(g, 0, b, query_independent, sizes[0]),
+                        replace(passed(g, 1, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments (`softmax.ScoreRows`; the key
             # side against the queries' position covariance Q); no between-sequence part
             if rows.visible.shape != (queries, keys):
@@ -340,8 +344,8 @@ class Contract(Primitive):
             for statement in (rows.stated, *rows.unconfirmed):
                 sc.state(statement)
             q = sc.uses_of(a).within
-            return (through_rows(g, b, rows.query, sizes[0]),
-                    through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
+            return (through_rows(g, 0, b, rows.query, sizes[0]),
+                    through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
         return StepRule(backward, positions=queries, classes=classes)
 
     def limit(self, op, model, xs, layer, name):

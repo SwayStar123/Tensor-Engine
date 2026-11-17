@@ -161,8 +161,9 @@ def test_a_falling_step_is_sized_by_the_training_gradient():
 def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compares_the_init_gradient(monkeypatch):
     """A regime the readout's backward reads at the init gradient scale only reaches the parameters upstream whose SGD
     step is sized by the peak max(training, init gradient): those whose init gradient exceeds the training one (embed,
-    ln, W_r) and ln_r, whose equal peak rests on the init reading too; not unembed (not upstream of its own backward),
-    nor any parameter under a normalised step (Adam)."""
+    ln, W_r) and ln_r, whose equal peak rests on the init reading too; not unembed (not upstream of its own backward).
+    Under Adam the same parameters carry it: the eps onset reading (`solve.eps_damped`) decides each damped step at
+    the init scale."""
     probe = Stated("init-only probe", "read by the readout's backward at the init gradient scale only")
     backward = rules.backward
 
@@ -177,7 +178,8 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compar
     assert {name for name, stated in d.param_stated.items() if probe in stated} == {"embed", "ln", "W_r", "ln_r"}
     assert probe in d.stated
     adam = derive_for(normalised_projection(), ADAM)
-    assert probe not in adam.stated and not any(probe in stated for stated in adam.param_stated.values())
+    assert {name for name, stated in adam.param_stated.items() if probe in stated} == {"embed", "ln", "W_r", "ln_r"}
+    assert probe in adam.stated
 
 
 def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=SEEDS_PER_SET, positions=4,

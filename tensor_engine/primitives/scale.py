@@ -5,7 +5,7 @@ import math
 
 from .. import rulelang
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
@@ -169,13 +169,13 @@ class Scale(Primitive):
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise DerivationError(f"scale {op.output.name}: fixed table statistics are not implemented")
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            raise DerivationError(f"scale {op.output.name}: fixed table statistics are not implemented")
         from ..step_constants import StepRule, scaled
         f = sc.ctx.factor(op)
         return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True)

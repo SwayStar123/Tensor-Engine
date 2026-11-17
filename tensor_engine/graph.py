@@ -24,6 +24,7 @@ from fractions import Fraction
 from typing import Any, Union
 
 from .assumptions import Stated
+from .errors import DerivationError
 from .exponents import ONE, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
 
@@ -201,7 +202,6 @@ class Param:
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
-    depth_tied: bool = False        # read at every layer of its block (`Graph.tie_depth`)
 
     @property
     def is_matrix(self) -> bool:
@@ -412,7 +412,7 @@ class Graph:
             raise ValueError(f"unknown parameters {unknown}")
         self.depth_tied |= set(names)
         for name in names:
-            self.params[name].tied = self.params[name].depth_tied = True
+            self.params[name].tied = True
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
@@ -514,7 +514,7 @@ class Graph:
             if not any(op.param is param for op in self.ops):
                 del self.params[param.name]
             reduced = ", ".join(reductions)
-            raise ValueError(
+            raise DerivationError(
                 f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
                 "downstream parameter-gradient position counts are not represented"
             )

@@ -188,7 +188,7 @@ class ShortConv(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, sign_mean
+        from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, gaussian_read, sign_mean
         from .base import weight_std
         ctx, x = sc.ctx, xs[0]
         taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch
@@ -201,8 +201,9 @@ class ShortConv(Primitive):
         scale = s * math.sqrt(taps)
         abs_factor, kurt = sign_mean() * s * chi_mean(taps), 3.0 * (1.0 + 2.0 / taps)
 
-        def backward(g):
-            return (replace(g, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0),)
+        def backward(g):    # the same window law read off a Gaussian g given the taps
+            read = gaussian_read(sc, op.inputs[0], g)
+            return (replace(read, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0),)
 
         def gradient(g):
             # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel

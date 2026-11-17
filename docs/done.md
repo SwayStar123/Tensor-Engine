@@ -1,4 +1,13 @@
 # Done
+- **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
+  scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
+  others read coherent as a stated upper bound, or (broadcast parameters) with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).
+- **Summed terms read from linked axes (#189, 2026-11-16).** Mix, contract, feature_reduce/softmax and concat read
+  their summed or joined axes from `axis_links`, `product_coherence` included, per axis (a dim held by several axes
+  counts once per axis: a mix over (n, n) with a bias repeated along one reads n^3/2, executed); `provenance.correlated`
+  decides whether a single sum's terms correlate (a repeated source or a mean, unless odd under the own values of a
+  source read at distinct coordinates), with a broadcast drawn bias mixing its input's own-values keys. A copy times an
+  independent centred factor now reads CLT, as executed.
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
@@ -24,6 +33,19 @@
   read LLN; `Assumptions.init_coherent` per output), its size coherent part × √(CLT part): a feature_reduce, contract
   or mix over a copy axis and a CLT axis reads C√B, executed. A contract through a weight applied along a copy axis no
   longer under-states (0 → ½). Rule model and protocol carry `coherentSize`; Lean: `contract_coherent_forward_reads`.
+- **Typed refusals (O15, 2026-11-16).** Every refusal raise is typed (`errors.REFUSALS`): `DerivationError`,
+  `LimitRefusal`, `FrontendError`, `UnsupportedMeasurementError`. 115 `NotImplementedError` sites (65 derivation, 11
+  executor, 3 bug guards, 36 abstract stubs kept) and 807 `ValueError` / `KeyError` sites (560 input, 180 bug, 67
+  refusals converted) classified per site. `tests/test_typed_refusals.py` runs the zoo and 40 fuzz graphs through
+  `derive_for` + `parameterize` and fails on any untyped error, plus one test per reachable converted site.
+- **Task 131's Llama-MoE derives at depth 4 (2026-11-16).** moe1 / moe4 (seq 16, width and granularity) derive with
+  nothing unresolved or capped (98 s / 87 s): each block's w1 / w3 is pinned `built shares bounded` and every rule is
+  qualified. Master refused both (a reduced scale of 41 monomials, more than `MAX_MONOMIALS` 32).
+- **Bounded built shares owned and qualifying (2026-11-15).** A built share read at an upper bound, a use pinned at the
+  scale cap included (no longer an untyped issue), is a `Checked.BOUNDED` premise of the rules around its weight (every
+  parameter and multiplier upstream or downstream of any of its uses: `provenance.share_owners`), reaching
+  `Rule.qualified_by` (was `product_kept`), the JSON's "qualified" status and codegen's `QUALIFIED_BY`. The nested-share
+  premise is stated on every path reading a share below 1, for the same owners.
 - **Generated aggregates out of PR diffs (O12, 2026-11-15).** The formalization map is written only by an integration
   train (`--write`, stamped with its commit; the release runs `--check`); task-PR tests check the generator's inputs,
   never the published map, and no doc copies its figures (`test_no_doc_copies_the_formalization_maps_claim_counts`).
@@ -59,6 +81,12 @@
   Not done: Adam's ε, sized at the trained gradient, leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed
   step in the TP limit; it is only stated (`eps-damped onset`, per parameter), and fixing ε sizing at its root is a
   follow-up task.
+- **P51 Theorem 1A in Lean; three unstated readings stated (task 123, PR #208).**
+  `event_program` bounds each ordered transposed vector of a GenX program with probability ≥ 1 − δ, only at
+  d_w ≥ 64 ln 9 (1 + ρ) cap / ε² or more (no realistic width): research toward task 129,
+  since every stored parameter gradient sums those vectors and keeps RBI (the per-use guard is on
+  `cl-208-chronology`). Trained reading split out; copy sums, fixed-fan-out backward products and Gaussian gradient
+  laws now stated.
 - **MoE granularity, route part (task 132, 2026-11-12).** The routed sum's coherence moves no coefficient along g
   (test_routed_sum_coherence_moves_no_coefficient_along_granularity); a sqrt(k) reading of dw·dv was refuted (slope 0.15
   against 0, null 0 on random signs; `route.PRODUCT`, mutation-checked) and reverted. `tools/axis_rule_diff.py` diffs
@@ -68,6 +96,11 @@
 - **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
   -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
   descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.
+- **P39 sandwich on VardimReal's limit map (task 121, 2026-11-10).** `transpose_sandwich_limit`: on
+  `VardimReal.Spec.stage` a transposed use after its matrix's forward uses is H + r Σ⟨ξ, X⟩ dir with the sandwich's
+  hypotheses (zero pivots allowed); at finite width `VardimReal.execute`'s energies leave the band widened additively by any ε > 0 with probability → 0; strict
+  witnesses at k = 1, 2, 3. Reaches no engine graph (moment-free, all classes growing); the engine route is task 123.
+  P51 Theorem 1A's deterministic step (`transpose_event_core`), with a witness.
 - **Measurable dependence and sign-flip symmetry (task 113, 2026-11-09).** `measurable`: per tensor at init the atoms it
   may depend on, exact parity per certified flip (`Primitive.flip_parity`) and slice-wise oddness; init-only readings
   discharged per use (`Primitive.certificates`). Symmetric activation input 123 → 13 models, spread routing 20 → 22 (the
@@ -187,6 +220,10 @@
   (S-3); a rule sampled on joint rays states it on its rule (S-2); a desideratum is stated only where it bound
   (A2-5, `Derivation.enforced` by desideratum); LP rows and rule calls are logged on emission, no `mock.patch` (A2-7).
   S-1 left open as a record.
+- **P39 transposed-use bounds (task 114a, 2026-11-10).** Random backward independence, the norm's radial share and
+  the limits' non-Gaussianity corrected to the reconciled statements (findings 2026-11-10); Lean cores of the ordered
+  sandwich, the unordered bounds (the triangle inequality) and the radial product bound (`claims.transpose_bounds`); executed counterexamples
+  in `tests/test_transpose_bounds.py`.
 - **Exact lack of fit and per-seed drift (task 96, 2026-11-07).** Gate 1a.1's low side: Hotelling distance to the
   remainder's null set (`coord.low_side`, `mix_null`, `null_distance`), simulated power rule, `pilot_seeds`,
   `seed_options`; calibrated on Llama's measured covariance. Gate 2.1: exact bounds on the drift of the spline argmins

@@ -5,6 +5,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, factor, least
@@ -160,7 +161,7 @@ class HyperResidual(Primitive):
             raise ValueError(f"hyper_residual {name}: the stream needs a leading stream dim")
         n = stream.dims[0]
         if n.size != ONE:
-            raise ValueError(
+            raise DerivationError(
                 f"hyper_residual {name}: growing stream axis {n.name} makes the sqrt(k) product bound one-sided, "
                 "so its scale coefficient is undetermined")
         if mixing.dims != (n, n):
@@ -175,16 +176,17 @@ class HyperResidual(Primitive):
         producer = mixing.producer
         bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
         if bound is None:
-            raise ValueError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds the "
-                             "executed matrix as a stream mixing over its source axis (`Primitive.mixing_bound`, e.g. "
-                             "sinkhorn): an unconstrained mixing's products grow geometrically in depth")
+            raise DerivationError(f"hyper_residual {name}: the mixing {mixing.name} must come from an op that bounds "
+                                  "the executed matrix as a stream mixing over its source axis "
+                                  "(`Primitive.mixing_bound`, e.g. sinkhorn): an unconstrained mixing's products grow "
+                                  "geometrically in depth")
         from .. import copies
         copy_start = 0 in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
         noncancelling_write = (write_producer is not None
                                and of(write_producer).noncancelling(write_producer))
         if not copy_start and not noncancelling_write:
-            raise ValueError(
+            raise DerivationError(
                 f"hyper_residual {name}: the forward scale coefficient is undetermined because stream "
                 f"{start.name} is not copy-constant along {n.name} and write {write.name} is not structurally "
                 "non-cancelling")

@@ -34,14 +34,15 @@ import functools
 import math
 
 from .. import provenance, rulelang, rules
-from ..assumptions import NORM_EPS_DOMINANCE, TRAINED_GAIN_READING, Coherence, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, NORM_EPS_DOMINANCE, TRAINED_GAIN_READING,
+                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
                         Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
-                        Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
+                        Under, Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
@@ -109,14 +110,19 @@ DELTA = Let(
                    init=(1,), grown=(2,), decorrelates=True))))
 
 
-def source_read(how: str) -> Expr:
-    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s sums over the features, then over the n sources
-    with weight 1/n, both as ``how``."""
-    return Sum(MaxOf(Each(Item("input"))), Term(SumGains(Var("output_size"), how), 0, 1),
+FEATURES = Var("output_size")
+
+
+def source_read(how: str, stated: tuple[Stated, ...] = ()) -> Expr:
+    """The query's gradient sum_s alpha_s (g . (v_s - h)) u_s: g . v_s (alpha_s's gradient) sums over the features,
+    under ``stated``, then over the n sources (the query's copies) with weight 1/n, both as ``how``."""
+    features = Term(SumGains(FEATURES, how), 0, 1)
+    return Sum(MaxOf(Each(Item("input"))), Under(stated, features, FEATURES) if stated else features,
                Term(SumGains(SOURCES, how), 0, 1), WEIGHT)
 
 
-GRADIENT = Cat(source_read("aligned"), source_read("independent"))      # coherent in training, independent at init
+# coherent in training, independent at init
+GRADIENT = Cat(source_read("aligned"), source_read("independent", (COEFFICIENT_GRADIENT_INDEPENDENCE,)))
 
 
 def _partial(op) -> bool:
@@ -137,7 +143,7 @@ class DepthRead(Primitive):
 
     rule_set = rulelang.RuleSet(
         "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
-        param_activation=broadcast_pick(GRADIENT))
+        param_activation=broadcast_pick(GRADIENT, (UNCORRELATED_COPY_GRADIENTS,), SOURCES))
     claims = rule_set.claims()
 
     builders = ("depth_read",)

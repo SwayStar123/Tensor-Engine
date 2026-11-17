@@ -12,6 +12,7 @@ from tensor_engine import ADAM, SGD, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import SHAMPOO2, Chain, Elementwise, Orthogonal, Sphere
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.update_norms import PostSecondMoment
+from tensor_engine.errors import DerivationError
 from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, ema_step,
                                        exponents, flush_gradient, flushed_fraction, freezes, onsets, ratchet_path,
                                        residual_deviation, rise_band, rounded_mean, update_bias,
@@ -134,7 +135,7 @@ def test_rise_band_brackets_the_first_rise(execution):
         first = next(r for r in ratios if ema_step(x, r * x, decay, gain, store, FP32, execution) > x)
         assert lo < first <= hi + Fraction(1, 1000)
         assert all(ema_step(x, r * x, decay, gain, store, FP32, execution) == x for r in ratios if r <= lo)
-    with pytest.raises(ValueError):
+    with pytest.raises(DerivationError):
         rise_band(f32(0.99), f32(0.01), store.unit_roundoff, execution)
 
 
@@ -376,7 +377,7 @@ def test_a_damped_statistic_has_no_undamped_flush_fraction():
     assert not plain_statistic.damped
     assert flushed_fraction(rms, gain, store.min_subnormal, plain_statistic) == 1.0
     assert flushed_fraction(rms, gain, store.min_subnormal) == 1.0
-    with pytest.raises(ValueError, match="damped-statistic"):
+    with pytest.raises(DerivationError, match="damped-statistic"):
         flushed_fraction(rms, gain, store.min_subnormal, statistic)
 
 
@@ -444,7 +445,7 @@ def test_a_fixed_block_flush_law_refuses_intermediate_rounding(features, decay):
     assert all(isinstance(found[key]["width"], Undetermined) for key in ("flush", "eps"))
     assert e.statistic is None
     (statistic,) = transform.second_moment_statistics(d.params["W_in"].geometry)
-    with pytest.raises(ValueError, match="intermediate-rounding"):
+    with pytest.raises(DerivationError, match="intermediate-rounding"):
         flushed_fraction(base.gradient_rms, decay, store.min_subnormal, statistic)
 
 
@@ -514,3 +515,47 @@ def test_the_flush_and_eps_onsets_read_m_over_eps_only_where_it_executes():
     e = exponents(derive_for(gpt(), SHAMPOO), SHAMPOO)["W_q0"]
     assert e.freeze is not None and isinstance(e.flush, Undetermined) and isinstance(e.eps, Undetermined)
     assert "damps 2 quantities" in str(e.eps)
+
+
+def test_zero_inputs_take_their_limit_or_are_refused_not_divided_by():
+    """A zero gain never moves a state, a zero gradient flushes every entry, a zero structured step stalls (its ratio's
+    limit), and the ratios with no limit derived are refused: none divides by zero."""
+    store = FORMAT_OF[torch.float16]
+    assert flush_gradient(0, store.min_subnormal) == math.inf
+    assert flushed_fraction(0.0, Fraction(1, 100), store.min_subnormal) == 1.0
+    assert flushed_fraction(0.0, 0, store.min_subnormal) == 1.0
+    assert rise_band(1, 0, store.unit_roundoff, Execution.TWO_STEP) == (math.inf, math.inf)
+    assert update_bias(0.0, 1.0, store) == 0.0 == update_bias(1e-12, 1.0, store)
+    with pytest.raises(DerivationError, match="undetermined ratio 0 / 0"):
+        update_bias(0.0, 1.0, store, sd=0.1)
+    with pytest.raises(DerivationError, match="zero weight RMS"):
+        update_bias(0.1, 0.0, store)
+
+
+def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size():
+    """Every condition but ``accumulate`` (1 / micro-batches, not zero) reads a zero base value."""
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.weak_force())["W_q0"]
+    store = FORMAT_OF[torch.float16]
+    sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
+    out = onsets(e, Base(update=0.0, micro_batches=4, one_minus_beta2=0.0, gradient_rms=0.0, eps=0.0), sizes, store,
+                 level=0.5)
+    assert all(onset is None for name, axes in out.items() if name != "accumulate" for onset in axes.values()), out
+
+
+@pytest.mark.parametrize("base, level, message", [
+    (Base(update=1e-2, micro_batches=0), 0.5, "0 micro-batches"),
+    (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 0.0, "flush level 0.0"),
+    (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 1.0, "flush level 1.0"),
+], ids=["no-micro-batches", "level-0", "level-1"])
+def test_onsets_refuse_the_inputs_that_have_no_value(base, level, message):
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.weak_force())["W_q0"]
+    with pytest.raises(DerivationError, match=message):
+        onsets(e, base, {"width": 64.0}, FORMAT_OF[torch.float16], level=level)
+
+
+def test_an_atom_zero_at_the_base_holds_everywhere_and_leaves_the_others_to_set_the_onset():
+    from tensor_engine.compounding import _onset
+    width = Mono.of(width=1)
+    alone = _onset(((width, 0.5, 1.0),), "width", 64.0)
+    assert _onset(((width, 0.0, 1.0), (width, 0.5, 1.0)), "width", 64.0) == alone == 128.0
+    assert _onset(((width, 0.0, 1.0),), "width", 64.0) is None

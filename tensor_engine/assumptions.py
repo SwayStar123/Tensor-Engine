@@ -228,12 +228,19 @@ class Stated:
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
-    type declaring it supplies its fields, never on a module constant; never on a claim's premise."""
+    type declaring it supplies its fields, never on a module constant; never on a claim's premise.
+
+    ``trained``: what the same init reading becomes at training gradient scale (`GradientScale.TRAINING`,
+    `provenance.backward_regimes`); not part of its identity. ``summed``: for a reading of one backward vector, the
+    premise on the sums of such vectors that a stored gradient upstream reads, stated with it there
+    (`provenance._gradient_flow`); not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
+    trained: Stated | None = field(default=None, compare=False, repr=False)
+    summed: Stated | None = field(default=None, compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
     gradient_rank: bool = field(default=False, compare=False, repr=False)
     counted_rank: bool = field(default=False, compare=False, repr=False)
@@ -363,12 +370,14 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
-    mean applies at every gradient scale.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. ``bound`` marks a
+    graph-derived mean read at its largest order (an upper bound); a user-supplied one is exact and applies at every
+    gradient scale.
     """
     exponent: Mono | None
     statistic: str | None = None
     training_only: bool = False
+    bound: bool = False
 
 
 def attained_divisors(names) -> Stated:
@@ -390,15 +399,19 @@ def attained_change_uncancelled(uses) -> Stated:
 
 
 def one_sided_gradient_coefficients(readers) -> Stated:
-    """Coefficients read from a gradient that is only an upper bound (`solve.unattained_gradients`); ``readers`` maps a
-    parameter to those coefficients."""
+    """Coefficients read from a gradient that is only an upper bound (`Derivation.unattained_grads`, by order:
+    `solve._attained_by_order`); ``readers`` maps a parameter to those coefficients. The solve's desiderata read the
+    structural attainment (`solve.unattained_gradients`), the reported bounds this one."""
     listed = "; ".join(f"{name}: {', '.join(coefficients)}" for name, coefficients in sorted(readers.items()))
     return Stated("one-sided gradient coefficients",
-                  "No attained backward path reaches these parameters' gradients (each path rests on an unattained "
-                  "claim, `Claim.unattained`, or passes a weight that is exactly zero at init), so their gradients are "
+                  "No attained backward path reaches the order of these parameters' gradients (each path of that order "
+                  "rests on an unattained claim, `Claim.unattained`, a sum over copies read coherent as a bound, or a "
+                  "weight exactly zero at init; an attained path of lower order does not attain it, and envelopes "
+                  "incomparable with it read unattained: `Derivation.unattained_grads`), so their gradients are "
                   f"upper bounds and the coefficients read from them are one-sided ({listed}): where the gradient is "
-                  "below its bound, a gradient-scaled step and the decay derived from its lr are off by the shortfall "
-                  "and epsilon is larger than the gradient it tracks.")
+                  "below its bound, a gradient-scaled step and the decay derived from its lr or from the gradient "
+                  "(coupled L2) are off by the shortfall and epsilon is larger than the gradient it tracks. The solve "
+                  "counts such an update as meeting its desideratum where the graph's structure alone attains it.")
 
 
 def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
@@ -414,6 +427,8 @@ def previous_solve_fixed_point(saturations, trained, off: dict) -> Stated:
 
 
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
+# what a coefficient qualified by a premise (`solve.QUALIFYING_KINDS`) is
+MAXIMALITY_UNCHECKED = "per-axis product kept or built share bounded: maximality is not checked"
 
 
 # the statements `solve._held_stated` makes of the unexact kinds, their caveats (`joint_rule` prefixes the reasons)
@@ -430,6 +445,11 @@ CROSSED_FAN_INITS = Stated(
 PER_AXIS_PRODUCT_KEPT = Stated(
     "per-axis product kept",
     ". The joint rule is not derived: the per-axis product is returned, its joint maximality not checked")
+BUILT_SHARE_BOUNDED = Stated(
+    "built shares bounded",
+    ". Each built share is read at an upper bound (`provenance.derive_propagation`; a pin or shares that do not settle:"
+    " `solve._derived_propagation`): every size is monotone in a share, so the rules resting on it are stable; their "
+    "maximality is not checked")
 
 
 class Checked(StrEnum):
@@ -440,6 +460,7 @@ class Checked(StrEnum):
     SAMPLED = SAMPLED_COUPLED_RULES.name
     HELD = "crossed fan's init held"
     KEPT = PER_AXIS_PRODUCT_KEPT.name
+    BOUNDED = BUILT_SHARE_BOUNDED.name
 
 
 @dataclass(frozen=True)
@@ -457,13 +478,31 @@ class Verdict:
         return f"{self.reason}; {PRODUCT_KEPT}" if self.kind in (Checked.HELD, Checked.KEPT) else self.reason
 
 
-_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT}
+_JOINT_RULES = {Checked.SAMPLED: SAMPLED_COUPLED_RULES, Checked.KEPT: PER_AXIS_PRODUCT_KEPT,
+                Checked.BOUNDED: BUILT_SHARE_BOUNDED}
 
 
 def joint_rule(kind: Checked, reasons: str) -> Stated:
     """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
     caveat = _JOINT_RULES[kind]
     return replace(caveat, statement=reasons + caveat.statement)
+
+
+NESTED_SHARE = "a built part passing its use again has at most that use's share"
+
+
+NESTED_BUILT_SHARE = "nested built share"
+
+
+def nested_share(names, given: bool) -> Stated:
+    """The premise of the built shares below 1 (`solve._derived_propagation`) read by the uses of ``names``; ``given``:
+    shares the assumptions give, not derived."""
+    what = ("given (`Assumptions.propagation`, not checked against the shares they imply)" if given
+            else "fixed points, or bounds, of the shares they imply")
+    return Stated(NESTED_BUILT_SHARE,
+                  f"The built shares of the changes read by {', '.join(names)} are below 1: {what}. Those bound the "
+                  f"sizes reached from no change only where {NESTED_SHARE} (the built sweep reads it at that share, "
+                  "which is not monotone in the change: not derived).")
 
 
 READOUT_COHERENCE = "readout coherence"
@@ -573,14 +612,69 @@ UNDRAWN_INIT_READING = Stated(
     "inputs of nonzero mean.",
 )
 
+SUMMED_BACKWARD_NONCANCELLATION = Stated(
+    "summed backward noncancellation",
+    "Where a stored parameter gradient upstream of a random init matrix's backward product W0^T g sums those vectors "
+    "(batch, positions, a shared or depth-tied weight's uses), their Z-dot parts are read as neither cancelling the "
+    "summed CLT parts nor adding coherently past a constant, at init and at training gradient scale: "
+    "`random backward independence` for the sum, which claims.TRANSPOSE_EVENT_PROGRAM does not give (it bounds each "
+    "vector, with probability >= 1 - delta and only at d_w >= 64 ln 9 (1 + rho) cap / eps^2 or more; task 129, P51 "
+    "Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
+)
+
+TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
+    "trained random backward independence",
+    "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
+    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient: training correlates g with W0 (each step's "
+    "update is built from W0's own backward products), and neither its cancellation nor a growth past a constant is "
+    "excluded. Refuted in general (P48 6.4, P51 7.1): a frozen square source reused by a trained vector reaches 2/5 of "
+    "the CLT size at zero matrix drift, and SGD on -|T e|^2 / 2n lifts it to 1 + rho (1 + eta)^2t after t steps. No "
+    "per-use certificate.",
+    summed=SUMMED_BACKWARD_NONCANCELLATION,
+)
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
-    "The backward product W0^T g of a random init matrix is read at its CLT size over fan-out "
-    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from the backward signal g's dependence on W0 neither exceeds "
-    "the CLT term nor cancels it. It is proved (Gaussian init, width limit, differentiable nonlinearities) only for "
-    "a matrix used at most once forward and once transposed; elsewhere the operator norm bounds W0^T g above when "
-    "fan-out <= fan-in (claims.PROPAGATION_SPLIT).",
-    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot"),
+    "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
+    "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
+    "exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each "
+    "transposed vector, with probability >= 1 - delta, within [1 - eps, 1 + rho + eps] of the CLT size (rho = "
+    "fan_out / fan_in of the certified block, d_w its input width) only under claims.TRANSPOSE_EVENT_PROGRAM's "
+    "ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition d_w >= 64 (1 + rho) "
+    "(cap ln 9 + ln(4 |Wc| / delta)) / eps^2 (|Wc| certified matrices; cap: W0's matrix-vector uses per direction, "
+    "batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the "
+    "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
+    "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1; "
+    "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). At training gradient scale: "
+    "`trained random backward independence`.",
+    special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
+                   "transpose_sandwich_limit", "transpose_event_program"),
+    trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+    summed=SUMMED_BACKWARD_NONCANCELLATION,
+)
+
+BACKWARD_CLT_CONSTANT = Stated(
+    "backward CLT constant",
+    "At init a random linear map's transposed read has mean square exactly k^2 sigma^2 fan-out ms(g), "
+    "not merely within a constant (`Linear.first_step`). Measured, not proved (`tests/test_backward_chronology.py`): "
+    "the ratio to this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law "
+    "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
+)
+
+GAUSSIAN_BACKWARD_LAW = Stated(
+    "gaussian backward law",
+    "A formed gradient read as a Gaussian law in a step constant (a Gaussian's E|x| and kurtosis; "
+    "`step_constants.gaussian_read`): W^T g, a sum over features, keys or copies, a softmax's or a rotation's "
+    "backward. The claims give its second moment only; claims.TRANSPOSE_EVENT_PROGRAM gives no law.",
+)
+
+UNCORRELATED_COPY_GRADIENTS = Stated(
+    "uncorrelated copy gradients",
+    "Copies' gradients that a random weight or data separates, and a readout reads (their mean zero at init, "
+    "`provenance.copy_sums`), are read pairwise uncorrelated, so their sum is K s^2. Identical copies are derived "
+    "coherent, K^2 s^2 (the Cauchy-Schwarz bound, attained), and do not rest on it; separated ones no readout reads "
+    "are read coherent, a stated upper bound (an expand's), or with their mean (a broadcast parameter's).",
+    consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise"),
 )
 
 BACKWARD_ALIGNMENT = Stated(
@@ -1162,7 +1256,8 @@ USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
     "scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' "
     "sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of "
     "2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. "
-    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound.")
+    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The Z-dot parts of "
+    "summed random backward products: `summed backward noncancellation`.")
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
     "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
@@ -1558,7 +1653,13 @@ BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE = Stated(
     "bounded radial share beyond the sample",
     "the output gradient's radial share stays below a constant c < 1 along the scaling axes and in training, so the "
     "input gradient is the output gradient times the gain over the input's RMS (exact in exponent); a consumer reading "
-    "the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable")
+    "the output's magnitude at a higher order than its direction (a loss on it) breaks this: over-estimate, stable. At "
+    "init, in the width limit of a finite Gaussian-init Tensor Program (i.i.d. Gaussian matrices, pseudo-Lipschitz "
+    "nonlinearities, fixed length and fan ratios) whose output feeds a fixed set of matrices w each used forward "
+    "before transposed, P39 (unverified; Lean proves only the algebraic core `radial_share_bound`, given "
+    "orthogonalities the limit is not shown to supply) bounds the share by 1 - prod_w (1 + fan_out_w / fan_in_w)^-1; "
+    "a consumer's backward built from its own forward output (a loss on W y) can make it Theta(1), not ~1/n "
+    "(measured: tests/test_transpose_bounds.py, width 512)")
 BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
     "at init, on the statistics sampled at the base build, the output gradient times the gain is not radial: its part "
@@ -1796,14 +1897,17 @@ class Assumptions:
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
-    init_coherent: per growing contraction coherent at init along some summed dim (a linear use summing over a growing
-        side, a ``contract``, a feature reduction, a mix), its output tensor and the names of those dims: terms
-        differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be nonzero
-        because an operand carries the other's random source (weight reuse: a tied head reading its own embedding,
-        shared query / key projections), which makes every dim coherent. Its terms sum like a law of large numbers
-        over those dims and like the CLT over the rest. None (default): derived from the graph's structure by
-        `derive` (`provenance.init_coherence`); a tuple overrides it, naming dims the op sums over (`rules.summed_dims`)
-        and, for a linear use or a delta rule (one verdict), every growing one.
+    init_coherent: per growing sum coherent at init along some summed dim, its output tensor and the names of those
+        dims. A contraction (a linear use summing over a growing side, a ``contract``, a feature reduction, a mix):
+        terms differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be
+        nonzero because an operand carries the other's random source (weight reuse: a tied head reading its own
+        embedding, shared query / key projections), which makes every dim coherent. A sum over copies (an expand's
+        backward, a broadcast parameter's gradient; its copy dims, read as one): identical copies, or neither identical
+        nor mean-zero (read coherent as a stated upper bound, `provenance.CopySum.bound`). Its terms sum like a law of
+        large numbers over those dims and like the CLT over the rest. None (default): derived from the graph's
+        structure by `derive` (`provenance.coherent_at_init`); a tuple overrides it, naming dims the op sums over
+        (`rules.summed_dims`, `provenance.CopySum.over`) and, for a linear use or a delta rule (one verdict), every
+        growing one; one leaving a bounded copy sum out refuses.
     coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
         pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
         (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`

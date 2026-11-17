@@ -728,9 +728,9 @@ def test_a_weight_trained_through_differently_exposed_uses_is_refused():
     """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data."""
     d = derive_for(_tied_router(cut=False, top=2), ADAM)
     assert {"router", "router_dense"} <= d.trained_uses
-    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         parameterize(d, ADAM, training=TrainingScale())
-    with pytest.raises(ValueError, match="router: parameter uses have different data exposures"):
+    with pytest.raises(DerivationError, match="router: parameter uses have different data exposures"):
         parameter_schedules(d, ADAM, TrainingScale())
 
 
@@ -770,7 +770,7 @@ def test_a_use_zero_at_the_copies_symmetric_point_is_trained_only_where_they_may
     at_init = derive_for(_gated_copies(), ADAM, Assumptions(gradient_scale=GradientScale.INIT))
     assert at_init.grad["W_pre"] is None and {"W_pre", "router"} <= at_init.trained_uses
     assert any(i.startswith("use W_pre of a parameter is zero at the copies' symmetric point") for i in at_init.issues)
-    with pytest.raises(ValueError, match="W_pre: parameter uses have different data exposures"):
+    with pytest.raises(DerivationError, match="W_pre: parameter uses have different data exposures"):
         parameterize(at_init, ADAM, training=TrainingScale())
 
 
@@ -934,7 +934,7 @@ def test_values_reaching_two_routes_are_rejected(read):
     x = g.input("x", d, encoding="dense")
     values = g.grouped(x, experts, d, "expert")
     g.route(g.act(g.linear(x, experts, "router_a"), "sigmoid", "a"), read(g, values, "va"), experts, top, "first")
-    with pytest.raises(ValueError, match="carries the selections of routes first and second over experts: the count"):
+    with pytest.raises(DerivationError, match="carries the selections of routes first and second over experts: the count"):
         g.route(g.act(g.linear(x, experts, "router_b"), "sigmoid", "b"), read(g, values, "vb"), experts, top, "second")
 
 
@@ -943,7 +943,7 @@ def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
     dense."""
     from tensor_engine.primitives.act import Act
     monkeypatch.setattr(Act, "elementwise", False)
-    with pytest.raises(ValueError, match="does not determine whether its input 0 keeps route routed.s selection"):
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
         _minimal_routed_positions()
 
 
@@ -3258,7 +3258,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     op = g.ops[-2]
     op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
                     exposure_constant=Fraction(1, 2), support_spreads=(SPREAD_ROUTING,))
-    with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
+    with pytest.raises(DerivationError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)
 
 

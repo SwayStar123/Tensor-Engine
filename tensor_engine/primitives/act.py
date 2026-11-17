@@ -201,7 +201,7 @@ class Act(Primitive):
         fn, params = member(fn, params)     # an endpoint is the activation it equals, outside the range is refused
         name = name or f"{fn}({x.name})"
         if _ranged(fn) and _range_premises(name, fn, x) is None:
-            raise ValueError(_unranged(name, fn, x))
+            raise DerivationError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
 
     def output_layout(self, op):

@@ -159,8 +159,8 @@ class Mul(Primitive):
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
         # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|; the gradient of one factor is g times the other
-        return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=a.abs * b.abs,
-                        kurt=a.kurt * b.kurt, uses=out)
+        return StepRule(lambda g: (product_stat(sc, op.inputs[0], g, b), product_stat(sc, op.inputs[1], g, a)),
+                        abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

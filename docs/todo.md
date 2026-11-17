@@ -89,8 +89,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
     max-min-plus systems on the certified atlas terminates exactly.
-  - **O15 Typed refusals.** 131 raw `NotImplementedError` sites; a corpus-wide test that every failure is a typed
-    refusal with a reason.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
@@ -242,17 +240,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is not derived (O9); on unnormalised routes the coefficients reading it (W_down's lr) are
   conservative, not maximal, where ρ k << 1.
-- **DeepSeek / Adam's capped built shares (also task 131's moe1 / moe4).** V4.1's nine and V4's six uses' built-part
-  evaluations exceed the monomial cap (33–38 > 32) and are pinned at the operator-norm bound (task 102: the others keep
-  exact shares); the experts' inputs keep init g^-½ n^-½. A jumping built share's least fixed point jumps, so it has no
-  envelope: those streams are bounded at pre-fixed points (`cl-132-built-shares`). What still caps moe1 / moe4's w1 / w3
-  is the upstream share `through - grad` in `provenance.built_parts`: negating an envelope gradient gives 34 > 32 monomials.
-- **Per-axis built shares.** `provenance.derive_propagation` reads a share whose evaluation does not settle per axis
-  and keeps the product, checking neither joint optimality nor joint stability: the product can under-read the joint
-  share (DeepSeek-V4's experts: g^-½ per axis, 1 at n = g). Derive the joint share or bound it soundly.
-- **Premises into export and codegen.** `coefficient_premises` carries the per-axis product premises to every
-  consumer; extend it to every stated premise on a coefficient (inits held on joint rays too) and to
-  `Traced.apply_multipliers` (owner: separate task).
+- **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
+  map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
+  term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
+  built part's own built part at min(h, d), the least monotone majorant of the same-share reading (section 5.1): the
+  premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
+- **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
+  jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
+  (a no-threshold or non-monotone built stream) for a negative control.
+- **Premises into export and codegen.** `coefficient_premises` carries the qualifying premises (`QUALIFYING_KINDS`)
+  to every consumer; extend it to every stated premise on a coefficient (inits held on joint rays too; the nested-share
+  premise on a factor owner reaches no export) and to `Traced.apply_multipliers` (owner: separate task).
 - **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
   the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
   verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`
@@ -311,6 +309,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   ran is unchanged, shown by mutation checks; trains and release always run in full.
 - **Fewer assumptions (task 110).** Each `Stated` is trust the user must supply: derive it, make it unneeded, prove it
   or check it on the user's module; the rest are irreducible with a reason. Counted per model by a tool.
+  Batches #164 #167-#169 in review; general mechanisms next: attainment by dominance (task 112), dependence and
+  symmetry analysis (task 113), theorems P39-P47 (gpt-6-pro).
+  Random backward independence (tasks 121, 123): readers state each gradient scale they read; first-step random
+  maps also state `backward CLT constant` (exact init mean square, `Linear.first_step`). Lean
+  `event_program` (P51 1A) bounds each ordered transposed vector (not across steps, tied embeddings or
+  checkpointing), with probability ≥ 1 − δ, only at d_w ≳ 140 (1 + ρ) cap / ε², but every stored parameter gradient sums them (`summed
+  backward noncancellation`), so nothing is discharged until the sum lemma (task 129, P51 4.5 / 1B, under global
+  consumer ordering). The per-use guard that would read it is on `cl-208-chronology` (source identity, order, caps,
+  whole views, per-vector reads); the bridge "the pass in a topological order is a GenX program" is not in Lean.
+  Stated, not derived: `uncorrelated copy gradients` (copy sums read out after a random source separates their
+  copies, `provenance.copy_sums`; sink and depth-read sums over counts no axis carries),
+  `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
+  `Derivation.unattained_grads` is one set for all axes: a gradient attained along width but not depth loses its
+  two-sided width gate in `bounds`; make it per axis.
+  Still unstated: forward first-step sums read Gaussian (mix's and bias's kurtosis 3); the reach tool does not count
+  step-constant Stateds.
+  The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry
+  through contractions; findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
   Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
   alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
   (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
@@ -324,11 +340,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   means that cancel (`zero_mean`'s parity heuristic). A contraction odd only under sources its operands' lineages
   do not read (`Wx · Wy` of one W on inputs of odd product) is read coherent (per-axis verdict, findings 2026-11-15):
   CLT by its Gaussian rows, which the lineage does not certify.
-  - A copy times an independent centred factor (+1 vs +0.53): an `apart`-style test in `correlated_along` (t odd in a
-    source read at distinct entries along the axis: zero covariance across it) is unsound under `Bias.init_parity`'s
-    read-once convention (W x + b broadcast along c is recorded odd under W by a joint flip with b, though
-    Cov(y_c, y_c') = Var b): it needs that convention replaced first, or the guard `provenance.product_coherence`
-    now applies (an operand reading a shared source its parity omits is not read odd along that axis).
   - Under-stated (pre-existing, O16 axes re-review): two maps applied along an axis c their input carries, over a
     fixed side, contracted over c (`Linear.lineage` lays the weight's entries as distinct along c, but E[T_c T_c'] =
     σ⁴ E[(x_c·x_c')²]): 0 vs +0.45. Over-stated by `product_coherence`: shifted overlapping slices (0 → ½, executed

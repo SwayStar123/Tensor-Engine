@@ -47,7 +47,7 @@ from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
-from .onset import forward_sweep, onset
+from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
@@ -55,7 +55,7 @@ from .primitives.base import weights_logits
 from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
-from .provenance import scoped, zero_set
+from .provenance import backward_regimes_at, scoped, zero_set
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
@@ -410,6 +410,13 @@ STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 
 BATCH, SEQ = 4, 16
 
 
+def _finite_reading(value: float, quantity: str) -> float:
+    """``value``, or a refusal naming ``quantity``: a measurement never returns NaN or infinity."""
+    if not math.isfinite(value):
+        raise UnsupportedMeasurementError(f"{quantity} measured {value}")
+    return value
+
+
 def _rms(xs, likes=None) -> float:
     """RMS over a tensor's entries (block tensors: averaged over layers), leaving out the entries that are -inf in
     ``likes`` (default: the tensors themselves): a key mask's masked scores are not part of its scale (`keymask`)."""
@@ -453,7 +460,7 @@ def _classes(graph, shape: Shape) -> int:
     """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
     (logits,) = graph.loss_inputs
     if len(logits.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
+        raise UnsupportedMeasurementError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
     return shape.size(graph, logits.dims[0].name)
 
 
@@ -471,7 +478,7 @@ def _objective(t, y, targets, batch: int):
         chosen = torch.multinomial(finite.double(), 1).squeeze(1)
         return F.cross_entropy(rows, chosen, reduction="sum") / batch
     if len(t.dims) != 1:
-        raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
+        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
         targets = torch.randint(0, y.shape[-1], y.shape[:2])
     expected = y.shape[:-1]
@@ -494,8 +501,8 @@ def _mean_loss(graph, logits, targets, batch: int):
     position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
-        raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
-                                  "the count rescaling tensor gradients to the summed loss is ambiguous")
+        raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
+                                          "the count rescaling tensor gradients to the summed loss is ambiguous")
     return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
@@ -923,11 +930,13 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
+    gradient_regimes = ()
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         with scoped(zero_set(d)):
             other = replace(d.assumptions, gradient_scale=GradientScale(gradient_scale))
             grads = evaluate_resolved(graph, d.scales, other, d.evaluated_factors)
+            gradient_regimes = backward_regimes_at(graph, d.assumptions, d.scales, other.gradient_scale, d.params).flat
     d = held_reading(d)
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
@@ -943,7 +952,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if len({len(v) for v in seeds}) != 1:
             raise ValueError(f"{quantity} {name}: a different number of seeds at each ratio along {axis}")
         if not all(math.isfinite(y) and y >= 0 for v in seeds for y in v):
-            raise ValueError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
+            raise UnsupportedMeasurementError(f"{quantity} {name}: non-finite or negative RMS {seeds} along {axis}")
         ys = [float(np.mean(v)) for v in seeds]
         if any(y == 0 for y in ys):
             # only a zero the engine predicts (`onset`: zero-initialised parameters) is left out, and only if it is
@@ -952,10 +961,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                 continue
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
         if any(y == 0 for v in seeds for y in v):
-            raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
+            raise UnsupportedMeasurementError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: "
+                                              f"{seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1))
-        if not math.isfinite(f.slope):
-            raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
             if producer is not None and producer.param is not None and producer.param.zero_init:
@@ -971,8 +979,10 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
         if key in unsound:
-            raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
-                             f"{axis}, so bounds nothing: {[v.issue for v in unsound[key]]}")
+            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
+                f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
+                f"{[v.issue for v in unsound[key]]}")))
+            continue
         if key in crossed:
             checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
                 f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
@@ -984,7 +994,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, stated=d.stated))
+        stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
+                            stated=tuple(dict.fromkeys(stated))))
     return checks
 
 
@@ -1022,13 +1034,13 @@ class _ModuleRecorder(torch.fx.Interpreter):
             roles = roles_at.get(self.positions[name])
             x = self.values[name]
             if roles is None or len(roles) != x.dim():
-                raise ValueError(f"{name}: no traced axis roles for its {x.dim()} axes (pairwise scores in a recorded "
+                raise UnsupportedMeasurementError(f"{name}: no traced axis roles for its {x.dim()} axes (pairwise scores in a recorded "
                                  "executor order or with flattened keys, or a tuple / duplicate return)")
             rows.add(tuple(math.prod(size for size, r in zip(x.shape, roles) if r == role)
                            for role in ("batch", "pos")))
         if len(rows) != 1:
-            raise NotImplementedError(f"a mean loss over loss values of different (batch, positions) {sorted(rows)}: "
-                                      "the count rescaling tensor gradients to the summed loss is ambiguous")
+            raise UnsupportedMeasurementError(f"a mean loss over loss values of different (batch, positions) {sorted(rows)}: "
+                                              "the count rescaling tensor gradients to the summed loss is ambiguous")
         return rows.pop()
 
     def loss(self, roles_at):
@@ -1127,7 +1139,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
             out = node.args[0]
             items = list(out) if isinstance(out, (tuple, list)) else [out]
             if not items or not all(isinstance(n, torch.fx.Node) and n.name in self.values for n in items):
-                raise ValueError("the user's module must return a tensor or a sequence of tensors")
+                raise UnsupportedMeasurementError("the user's module must return a tensor or a sequence of tensors")
             self.returned = [n.name for n in items]
             return value
         if isinstance(value, torch.Tensor) and value.is_floating_point():
@@ -1169,7 +1181,7 @@ def _node_positions(gm, stacks):
         blocks = [(block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix]
         if blocks and any(ops != blocks[0][1] for _, ops in blocks[1:]):
             summary = {block: [op for op, _ in ops] for block, ops in blocks}
-            raise ValueError(f"stack {prefix!r}: blocks differ in node count or op sequence: {summary}")
+            raise UnsupportedMeasurementError(f"stack {prefix!r}: blocks differ in node count or op sequence: {summary}")
     return positions
 
 
@@ -1180,7 +1192,7 @@ def _recorded_nodes(recorder, name, position) -> list[str]:
         return recorder.stream_nodes(position[1])
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
     if not selected:
-        raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
+        raise UnsupportedMeasurementError(f"{name}: traced tensor has no FX node at structural position {position}")
     return selected
 
 
@@ -1190,11 +1202,11 @@ def _recorded_values(recorder, name, position, role=None):
     selected = _recorded_nodes(recorder, name, position)
     if role is not None:
         if missing := [node for node in selected if (node, role) not in recorder.values]:
-            raise ValueError(f"reference path for {missing[0]} produced no role {role}")
+            raise UnsupportedMeasurementError(f"reference path for {missing[0]} produced no role {role}")
         return [recorder.values[node, role] for node in selected]
     non_tensors = [node for node in selected if node not in recorder.values]
     if non_tensors:
-        raise ValueError(f"{name}: FX nodes {non_tensors} did not produce floating tensors")
+        raise UnsupportedMeasurementError(f"{name}: FX nodes {non_tensors} did not produce floating tensors")
     return [recorder.values[node] for node in selected]
 
 
@@ -1420,14 +1432,7 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
     Stream starts stand for a typical layer in onset, but are recorded literally: a frozen stream input
     can therefore be expected to change yet have zero measured delta, making conformance fail loudly.
     """
-    def tracked(op, flags):
-        cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
-        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
-                or (op.param is not None and op.param.trainable and param_zero is False))
-
-    tracks = forward_sweep(
-        graph, tracked, lambda name: False,
-        lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
+    tracks = gradient_tracked(graph)
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}
@@ -1482,7 +1487,7 @@ def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
             model.eval()
             _, rec = model(None, record=True, inputs=inputs)
             names = list(rec) if names is None else list(names)
-            signal = {n: [x.double().pow(2).mean().item() for x in rec[n]] for n in names}
+            signal = {n: [_rms([x]) ** 2 for x in rec[n]] for n in names}
             model.train()
             noise = {n: [0.0] * len(rec[n]) for n in names}
             for _ in range(pairs):
@@ -1490,10 +1495,12 @@ def measure_noise_layers(model: GraphModel, inputs: dict, names=None,
                 _, b = model(None, record=True, inputs=inputs)
                 for n in names:
                     for layer, (x, y) in enumerate(zip(a[n], b[n])):
-                        noise[n][layer] += (x - y).double().pow(2).mean().item() / 2 / pairs
+                        noise[n][layer] += _rms([x - y], [x]) ** 2 / 2 / pairs
     finally:
         model.train(was_training)
-    return {n: [(math.sqrt(v), math.sqrt(s)) for v, s in zip(noise[n], signal[n])] for n in names}
+    return {n: [(math.sqrt(_finite_reading(v, f"{n}'s noise mean square")),
+                 math.sqrt(_finite_reading(s, f"{n}'s signal mean square"))) for v, s in zip(noise[n], signal[n])]
+            for n in names}
 
 
 def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
@@ -1639,7 +1646,7 @@ class ShippedModel:
         model.tape = []
         try:
             run(model, inputs)
-        except NotImplementedError as error:        # an op the executor does not run
+        except UnsupportedMeasurementError as error:   # an op the executor does not run
             return f"the shipped model does not execute: {error}"
         finally:
             tape, model.tape = model.tape, None
@@ -1959,8 +1966,8 @@ def _smallest_ratio(op, executions) -> tuple[float, int, int] | str:
         except UnsupportedMeasurementError as error:
             return str(error)
         if found is None:
-            raise NotImplementedError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
-                                      "no epsilon statistic (`Primitive.eps_statistic`)")
+            raise AssertionError(f"{op.output.name}: op kind {op.kind!r} states norm eps dominance but executes "
+                                 "no epsilon statistic (`Primitive.eps_statistic`)")
         moment, eps, floor = found
         if not math.isfinite(eps):
             return f"a non-finite epsilon {eps}"
@@ -2619,7 +2626,7 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
         size = shape.size(graph, t.dims[0].name)
         extents = ctx.input_extents(t.name)
         if len(extents) > 1:
-            raise ValueError(f"{t.name}: drawn inputs have one position axis, not {len(extents)} ({extents})")
+            raise UnsupportedMeasurementError(f"{t.name}: drawn inputs have one position axis, not {len(extents)} ({extents})")
         positions = extents[0] if extents else T
         if enc.build is None:
             inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims),
@@ -2760,6 +2767,8 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
         flat = x.detach().reshape(batch * seq, -1)
         if flat.shape[0] < flat.shape[1]:
             return None
+        if not bool(torch.isfinite(flat).all()):
+            raise UnsupportedMeasurementError("the spectral probe's features are non-finite")
         return (torch.linalg.svdvals(flat) ** 2 / flat.shape[0]).numpy()
     forward, backward = {}, {}
     for name, values in rec.items():
@@ -2819,13 +2828,20 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     aligned, rms = {}, {}
     before = logits.detach()
     dl_norm = float(dl.norm())
+    _finite_reading(dl_norm, "the loss gradient's norm")
+    if groups and dl_norm == 0:
+        raise UnsupportedMeasurementError("the first step's aligned change is undefined at a zero loss gradient")
     for name, params in (groups or {}).items():
         active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
         _, after = step(active)
         df = (after - before) / eta
         aligned[name] = float(-(df * dl).sum()) / dl_norm
         rms[name] = float(df.pow(2).mean().sqrt())
-    return StepMeasure(gain, l1, f2, fro, aligned, rms, float(dl.pow(2).mean()))
+    for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
+                            (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
+        for key, value in table.items():
+            _finite_reading(value, f"the first step's {quantity} of {key}")
+    return StepMeasure(gain, l1, f2, fro, aligned, rms, _finite_reading(float(dl.pow(2).mean()), "the loss gradient"))
 
 
 def _ratios_of(ratios: Mapping) -> dict:

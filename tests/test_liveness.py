@@ -682,3 +682,69 @@ def test_a_positive_routers_unselected_member_reads_live():
     found = liveness(model, inputs=inputs)
     assert found.tensors[("scores", 0)][..., 3].all()
     assert not found.params["W_dummy__0"].any() and found.dead_slices("W_experts__0") == {"experts": [3]}
+
+
+@pytest.mark.parametrize("name, kwargs", [("topk_moe", {"growing_experts": False}), ("gated_residual", {}),
+                                          ("cat_norm", {})])
+def test_the_executed_model_takes_the_graphs_exact_extents_and_concat_sums(name, kwargs):
+    """A dim with an exact extent executes at it, a concatenation's dim at the sum of its parts' (not every dim at 4):
+    `lint` reads these graphs instead of failing `GraphModel`'s shape check."""
+    from tensor_engine import lint
+    graph = getattr(models, name)(**kwargs)
+    model, _ = executed(graph)
+    for d in graph.dims.values():
+        if d.extent is not None:
+            assert model.shape.size(graph, d.name) == d.extent
+    for op in graph.ops:
+        if op.kind == "concat":
+            axis = op.output.dims.index(op.attrs["axis"])
+            assert model.shape.size(graph, op.output.dims[axis].name) == sum(
+                model.shape.size(graph, x.dims[axis].name) for x in op.inputs) == 8
+    lint(graph)
+
+
+def test_a_concat_reading_a_dim_that_a_later_concat_fixes_sums_its_final_extent():
+    g = Graph()
+    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    h = g.linear(x, d, "W_d")
+    early = g.concat([h, g.linear(x, n, "W_n")], (e,), "early")
+    late = g.concat([g.linear(x, n, "W_a"), g.linear(x, n, "W_b")], (d,), "late")
+    g.loss(g.linear(g.add(g.add(late, h, "res"), g.linear(early, d, "W_e"), "res2"), g.dim("out"), "W_o"))
+    model, _ = executed(g)
+    size = lambda name: model.shape.size(g, name)    # noqa: E731
+    assert size("d") == 2 * size("n") and size("e") == size("d") + size("n")
+
+
+def _dim_cycle():
+    g = Graph()
+    d, e, n = g.dim("d", width=1), g.dim("e", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    y = g.concat([g.linear(x, d, "W_d"), g.linear(x, n, "W_n")], (e,), "y")
+    w = g.concat([y, g.linear(x, n, "W_m")], (d,), "w")
+    g.loss(g.linear(w, g.dim("out"), "W_o"))
+    return g
+
+
+def test_concats_that_fix_each_others_dims_without_end_are_refused_not_looped():
+    from tensor_engine import lint
+    from tensor_engine.liveness import Unexecuted
+    g = _dim_cycle()
+    with pytest.raises(Unexecuted, match="fix each other's extents without end"):
+        executed(g)
+    assert any("fix each other's extents" in str(f) for f in lint(g))
+
+
+def test_two_concats_fixing_one_dim_to_different_extents_are_refused():
+    from tensor_engine import lint
+    from tensor_engine.liveness import Unexecuted
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n", width=1)
+    x = g.input("x", g.dim("in"))
+    a, b = g.linear(x, n, "W_a"), g.linear(x, n, "W_b")
+    first = g.concat([a, b], (d,), "first")
+    second = g.concat([a, b, g.linear(x, n, "W_c")], (d,), "second")
+    g.loss(g.linear(g.add(first, second, "sum"), g.dim("out"), "W_o"))
+    with pytest.raises(Unexecuted, match="fixed to different extents"):
+        executed(g)
+    assert any("fixed to different extents" in str(f) for f in lint(g))
