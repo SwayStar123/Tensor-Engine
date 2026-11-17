@@ -237,8 +237,13 @@ def test_stiefel_rules_are_the_matrix_spheres(optimizer, step):
     for name, g in param_geometry(graph).items():
         param = graph.params[name]
         for rule in ("noise_powers", "normalises_after_filter", "second_moment_sized", "below_damping_degree",
-                     "memory_class_for", "records_for", "rule_data_for"):
+                     "memory_class_for", "records_for"):
             assert getattr(stiefel, rule)(param, g) == getattr(sphere, rule)(param, g), (name, rule)
+        # the duration-rule data is the sphere's but for the constraint it names (`run_dominance` refuses by it)
+        data = {o: o.rule_data_for(param, g) for o in (stiefel, sphere)}
+        assert replace(data[stiefel], manifold=None) == replace(data[sphere], manifold=None), name
+        assert data[stiefel].manifold == stiefel.manifold_for(param, g)
+        assert data[sphere].manifold == sphere.manifold_for(param, g)
     assert all(r.weight_decay is None for n, r in stiefel_rules.items() if graph.params[n].is_matrix)
 
 
