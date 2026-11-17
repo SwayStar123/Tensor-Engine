@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
 
 from tensor_engine import lineage, provenance
-from tensor_engine.primitives import bias, norm
+from tensor_engine.primitives import bias, feature_reduce, norm
 from tensor_engine.primitives.base import Primitive
 
 from .graphs import OPTIMIZERS, REFUSALS, Recipe, Writer, build, measure_kwargs
@@ -139,6 +139,23 @@ def _contracted_copies(w):
 
 
 # ----- a summed axis read as the first axis holding its dim (465006fc2, fdad9b5d2) --------------------------------
+
+def _first_matching_axes(prim, op, i, key):
+    """Pre-465006fc2 axes of ``key``'s dims: the first axis of input ``i`` holding each dim."""
+    return tuple(op.inputs[i].dims.index(dim) for dim in op.attrs[key])
+
+
+def _first_matching_grown(prim, op, i, key):
+    return tuple(k for k in _first_matching_axes(prim, op, i, key) if provenance.grows((op.inputs[i].dims[k],)))
+
+
+@contextmanager
+def _first_matching_axis():
+    """`feature_reduce` reads its summed axes as the first axis holding each dim, not from `axis_links`."""
+    with _replaced(feature_reduce, "attr_axes", _first_matching_axes), \
+            _replaced(feature_reduce, "grown_attr_axes", _first_matching_grown):
+        yield
+
 
 def _second_axis_copies(w):
     """s[i] = mean_j h[i, j], h[i, j] = (W x)_i copied along j: coherent; read along i (the first n), a CLT mean."""
@@ -348,7 +365,7 @@ CONTROLS = (
     # found building these: dW = sum_c g_c u_c^T = C g u^T, rows' gradient and u both copies along c
     Control("copy_axis_gradient", (), None, _recipe(_copy_axis), "adam", "width", ("param", "W"),
             weight_along_copies),
-    Control("first_matching_axis", ("465006fc2", "fdad9b5d2 (unmerged: origin/cl-114a-p39)"), None,
+    Control("first_matching_axis", ("465006fc2", "fdad9b5d2"), _first_matching_axis,
             _recipe(_second_axis_copies), "adam", "width", ("forward", "s"), repeated_dim_summed),
     # the position-axis mean of relu(data) is live on master too, but no measurable graph reaches it (a growing
     # position_reduce refuses any trainable parameter near it)

@@ -10,7 +10,7 @@ import pytest
 from experiments.fuzz import controls, understate
 from experiments.fuzz.graphs import OPTIMIZERS, Recipe, Writer, build
 from tensor_engine import lineage, provenance
-from tensor_engine.primitives import bias, norm
+from tensor_engine.primitives import bias, feature_reduce, norm
 from tests.test_fuzz_understate import SEEDS, planted_stat, verdict
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -19,7 +19,7 @@ CONTROLS = {c.name: c for c in controls.CONTROLS}
 PLANTED = sorted(name for name, c in CONTROLS.items() if c.plant is not None)
 LIVE = sorted(name for name, c in CONTROLS.items() if c.plant is None)
 SLOW = {"broadcast_bias", "fixed_norm_of_copies", "contract_of_copies"}       # 5-7 s each
-OWNERS = (provenance, lineage, bias.Bias, norm.Norm)     # where the plants patch
+OWNERS = (provenance, lineage, bias.Bias, norm.Norm, feature_reduce)     # where the plants patch
 
 
 def _marked(names):
