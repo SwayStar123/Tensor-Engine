@@ -18,8 +18,8 @@ SEEDS, STEP, WORKERS, LO, HI = (0, 1, 2), 0.5, 4, -13.0, -2.0
 L0_CENTRE = -7.5         # the L0 pilot's optimum (one seed, octave grid), only where the L0 grid starts
 CELLS = [("attnres", "engine", 4), ("prenorm", "engine", 4),
          ("attnres", "engine", 16), ("attnres", "completep", 16), ("prenorm", "mup", 16), ("prenorm", "engine", 16),
-         ("attnres", "engine", 8), ("attnres", "completep", 8), ("prenorm", "mup", 8), ("prenorm", "engine", 8),
-         ("attnres", "mup", 16)]
+         ("attnres", "engine", 8), ("attnres", "completep", 8), ("prenorm", "mup", 8), ("prenorm", "engine", 8)]
+# ("attnres", "mup", 16) was dropped for budget: on attnres mup differs from engine in eps only (REPORT.md)
 
 
 def run(out, model, arm, depth, lrs):
