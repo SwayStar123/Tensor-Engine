@@ -1,0 +1,8 @@
+dense seed 1 N=4096: 551s, risk(oracle) 6.252, risk(observed) 44.279
+dense seed 2 N=4096: 494s, risk(oracle) 6.482, risk(observed) 46.942
+gdn seed 0 N=4096: 678s, risk(oracle) 6.697, risk(observed) 44.841
+gdn seed 1 N=4096: 301s, risk(oracle) 6.415, risk(observed) 44.822
+gdn seed 2 N=4096: 311s, risk(oracle) 6.125, risk(observed) 44.126
+kda seed 0 N=4096: 1370s, risk(oracle) 6.530, risk(observed) 43.635
+kda seed 1 N=4096: 473s, risk(oracle) 6.380, risk(observed) 44.728
+kda seed 2 N=4096: 310s, risk(oracle) 6.215, risk(observed) 45.152

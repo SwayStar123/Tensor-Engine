@@ -1,0 +1,2 @@
+dense adam-v k100 oracle 8.60e-04 observed 1.25e-03 trace 61475 lmax 306.3 lmin 1.360
+gdn adam-v k100 oracle 5.57e-04 observed 8.44e-04 trace 67308 lmax 598.1 lmin 1.370

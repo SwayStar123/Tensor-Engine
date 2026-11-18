@@ -1,0 +1,294 @@
+##### dense
+== traced axes {'width': (256, 512), 'depth': (1, 2)}
+param                      shape        multiplier  init std       lr                          eps                 wd                    1-beta1  1-beta2
+-------------------------  -----------  ----------  -------------  --------------------------  ------------------  --------------------  -------  -------
+tok.weight                 n256 x f64   1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+blocks.0.attn_norm.weight  n256         1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+blocks.0.mixer.wq.weight   n256 x n256  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mixer.wk.weight   n64 x n256   1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mixer.wv.weight   n64 x n256   1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mixer.wo.weight   n256 x n256  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp_norm.weight   n256         1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+blocks.0.mlp.w1.weight     n704 x n256  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mlp.w3.weight     n704 x n256  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mlp.w2.weight     n256 x n704  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+norm.weight                n256         1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+out.weight                 f64 x n256   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2)            B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+
+== traced axes {'width': (64, 128), 'depth': (1, 2)}
+param                      shape       multiplier  init std       lr                          eps                 wd                    1-beta1  1-beta2
+-------------------------  ----------  ----------  -------------  --------------------------  ------------------  --------------------  -------  -------
+tok.weight                 n64 x f64   1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+blocks.0.attn_norm.weight  n64         1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+blocks.0.mixer.wq.weight   n64 x n64   1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mixer.wk.weight   n16 x n64   1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mixer.wv.weight   n16 x n64   1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mixer.wo.weight   n64 x n64   1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp_norm.weight   n64         1           1              B^(1/2) D^(-1/2)            B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2)      B D^-1   B D^-1
+blocks.0.mlp.w1.weight     n176 x n64  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mlp.w3.weight     n176 x n64  1           n^(-1/2)       B^(1/2) D^(-1/2) n^-1       B^(-1/2) L^-1 n^-1  B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+blocks.0.mlp.w2.weight     n64 x n176  1           L^-1 n^(-1/2)  B^(1/2) L^-1 D^(-1/2) n^-1  B^(-1/2) n^-1       B^(1/2) L D^(-1/2) n  B D^-1   B D^-1
+norm.weight                n64         1           1              B^(1/2) D^(-1/2)            B^(-1/2) n^-1       B^(1/2) D^(-1/2)      B D^-1   B D^-1
+out.weight                 f64 x n64   1           n^-1           B^(1/2) D^(-1/2) n^-1       B^(-1/2)            B^(1/2) D^(-1/2) n    B D^-1   B D^-1
+##### gdn
+== traced axes {'width': (256, 512)}
+param                         shape           multiplier  init std  lr                     eps            wd                  1-beta1  1-beta2
+----------------------------  --------------  ----------  --------  ---------------------  -------------  ------------------  -------  -------
+tok.weight                    n256 x f64      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.q_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wk.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.k_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wv.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.v_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.b_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.a_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.decay_bias     n16             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.g_proj.weight  n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.q_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wk.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.k_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wv.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.v_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.b_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.a_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.decay_bias     n16             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.g_proj.weight  n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.q_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wk.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.k_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wv.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.v_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.b_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.a_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.decay_bias     n16             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.g_proj.weight  n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wk.weight      n64 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wv.weight      n64 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+norm.weight                   n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+out.weight                    f64 x n256      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+
+== traced axes {'width': (64, 128)}
+param                         shape          multiplier  init std  lr                     eps            wd                  1-beta1  1-beta2
+----------------------------  -------------  ----------  --------  ---------------------  -------------  ------------------  -------  -------
+tok.weight                    n64 x f64      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.q_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wk.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.k_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wv.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.v_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.b_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.a_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.decay_bias     n4             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.g_proj.weight  n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.q_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wk.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.k_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wv.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.v_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.b_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.a_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.decay_bias     n4             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.g_proj.weight  n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.q_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wk.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.k_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wv.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.v_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.b_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.a_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.decay_bias     n4             1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.g_proj.weight  n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wk.weight      n16 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wv.weight      n16 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+norm.weight                   n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+out.weight                    f64 x n64      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+##### kda
+== traced axes {'width': (256, 512)}
+param                         shape           multiplier  init std  lr                     eps                wd                  1-beta1  1-beta2
+----------------------------  --------------  ----------  --------  ---------------------  -----------------  ------------------  -------  -------
+tok.weight                    n256 x f64      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.q_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wk.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.k_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wv.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.v_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.b_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.f_down.weight  f16 x n256      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.f_up.weight    n256 x f16      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.decay_bias     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.g_proj.weight  n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.q_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wk.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.k_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wv.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.v_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.b_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.f_down.weight  f16 x n256      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.f_up.weight    n256 x f16      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.decay_bias     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.g_proj.weight  n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.q_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wk.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.k_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wv.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.v_conv         n16 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.b_proj.weight  n16 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.f_down.weight  f16 x n256      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.f_up.weight    n256 x f16      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.decay_bias     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.g_proj.weight  n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.attn_norm.weight     n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mixer.wq.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wk.weight      n64 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wv.weight      n64 x n256      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wo.weight      n256 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp_norm.weight      n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mlp.w1.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w3.weight        n704 x n256     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w2.weight        n256 x n704     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+norm.weight                   n256            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+out.weight                    f64 x n256      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)           B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+
+== traced axes {'width': (64, 128)}
+param                         shape          multiplier  init std  lr                     eps                wd                  1-beta1  1-beta2
+----------------------------  -------------  ----------  --------  ---------------------  -----------------  ------------------  -------  -------
+tok.weight                    n64 x f64      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.q_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wk.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.k_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.wv.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.v_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.b_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.f_down.weight  f16 x n64      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.f_up.weight    n64 x f16      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.decay_bias     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mixer.g_proj.weight  n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.0.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.0.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.q_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wk.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.k_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.wv.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.v_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.b_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.f_down.weight  f16 x n64      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.f_up.weight    n64 x f16      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.decay_bias     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mixer.g_proj.weight  n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.1.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.1.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.q_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wk.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.k_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.wv.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.v_conv         n4 x f16 x f4  1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.b_proj.weight  n4 x n64       1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.f_down.weight  f16 x n64      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.f_up.weight    n64 x f16      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^(-3/2)  B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.decay_bias     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mixer.g_proj.weight  n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.2.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.2.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.attn_norm.weight     n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mixer.wq.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wk.weight      n16 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wv.weight      n16 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mixer.wo.weight      n64 x n64      1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp_norm.weight      n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+blocks.3.mlp.w1.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w3.weight        n176 x n64     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+blocks.3.mlp.w2.weight        n64 x n176     1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^-1      B^(1/2) D^(-1/2) n  B D^-1   B D^-1
+norm.weight                   n64            1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1      B^(1/2) D^(-1/2)    B D^-1   B D^-1
+out.weight                    f64 x n64      1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)           B^(1/2) D^(-1/2) n  B D^-1   B D^-1

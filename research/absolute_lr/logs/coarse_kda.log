@@ -1,0 +1,8 @@
+/home/user/Tensor-Engine/research/absolute_lr/lm_sweep.py:40: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  if not math.isfinite(float(loss)):
+kda 0.0003 0 0.7201231484259298 97.3
+kda 0.001 0 0.33926234291445523 97.9
+kda 0.003 0 0.25406227157961636 69.4
+kda 0.01 0 0.2762070660437277 68.0
+kda 0.03 0 0.3606377606238058 67.3

@@ -1,0 +1,20 @@
+dense seed 0 N=2048: 82s, risk(oracle) 6.405, risk(observed) 41.596
+dense seed 0 N=2048: 45s, risk(oracle) 6.394, risk(observed) 41.539
+dense seed 0 N=2048: 48s, risk(oracle) 5.838, risk(observed) 38.676
+dense seed 0 N=2048: 47s, risk(oracle) 4.298, risk(observed) 27.604
+dense proxy lr 0.0006765744491399434
+dense seed 0 N=2048: 57s, risk(oracle) 6.219, risk(observed) 40.697
+gdn seed 0 N=2048: 49s, risk(oracle) 6.841, risk(observed) 41.225
+gdn seed 0 N=2048: 54s, risk(oracle) 6.828, risk(observed) 41.167
+gdn seed 0 N=2048: 61s, risk(oracle) 6.170, risk(observed) 38.223
+gdn seed 0 N=2048: 57s, risk(oracle) 4.743, risk(observed) 28.751
+gdn proxy lr 0.0002857660481556253
+gdn seed 0 N=2048: 61s, risk(oracle) 6.774, risk(observed) 40.942
+kda seed 0 N=2048: 52s, risk(oracle) 6.612, risk(observed) 40.499
+kda seed 0 N=2048: 82s, risk(oracle) 6.599, risk(observed) 40.441
+kda seed 0 N=2048: 87s, risk(oracle) 5.995, risk(observed) 37.573
+kda seed 0 N=2048: 84s, risk(oracle) 4.687, risk(observed) 27.866
+kda proxy lr 0.00028460165337780856
+kda seed 0 N=2048: 547s, risk(oracle) 6.547, risk(observed) 40.220
+dense seed 0 N=2048: 30s, risk(oracle) 4.298, risk(observed) 27.604
+gdn seed 0 N=2048: 101s, risk(oracle) 4.743, risk(observed) 28.751
