@@ -141,7 +141,7 @@ theorem gvars_close_lip {C : ℝ} (hC : Stab.OpNormBoundC M C P)
     (hL : ∀ k u v, |φ k u - φ k v| ≤ L k * ‖u - v‖) {δ : ℝ} (hδ : ∀ k u, |φ k u - φ' k u| ≤ δ) (K : ℕ) :
     ∀ s : Fin K, Stab.MsApprox (C ^ 2 * closeθ σ L C δ s)
       (fun n Ws i => gvarsT mat tr σ φ n K Ws i s - gvarsT mat tr σ φ' n K Ws i s) P := by
-  have h := Stab.gvars_msApprox mat tr (GenX.xM σ (phiMF φ) psi0) (GenX.xM σ (phiMF φ') psi0) K hC
+  have h := Stab.gvars_msApprox mat tr (fun _ _ => GenX.xM σ (phiMF φ) psi0) (fun _ _ => GenX.xM σ (phiMF φ') psi0) K hC
     (closeθ σ L C δ) (fun k hk hs ε hε => ?_)
   · simpa only [gvarsT_eq_genX] using h
   have hcols := cols_restrict_approx mat tr (GenX.xM σ (phiMF φ) psi0) (GenX.xM σ (phiMF φ') psi0) hk.le

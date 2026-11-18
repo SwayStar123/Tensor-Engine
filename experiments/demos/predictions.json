@@ -503,7 +503,7 @@
      ],
      "rules": [
       {
-       "eps": "B^(-1/2)",
+       "eps": "B^(-1/2) n^(-1/2)",
        "init_std": "n^-1",
        "lr": "B^(1/2) D^(-1/2) n^-1",
        "multiplier": "1",
@@ -521,7 +521,7 @@
      ],
      "rules": [
       {
-       "eps": "B^(-1/2) n^-1",
+       "eps": "B^(-1/2) n^(-3/2)",
        "init_std": "1",
        "lr": "B^(1/2) D^(-1/2)",
        "multiplier": "1",
@@ -1173,6 +1173,7 @@
     "attained step magnitude",
     "backward alignment",
     "bounded radial share",
+    "bounded radial share beyond the sample",
     "canonical built part",
     "common part of copy sum at scaled_dot_product_attention_1_key_shared",
     "common part of copy sum at scaled_dot_product_attention_1_value_shared",
@@ -1186,6 +1187,7 @@
     "contraction forward moments",
     "declared P_eff",
     "dense gradient support",
+    "dense gradient support beyond the sample",
     "head-averaged scores",
     "non-lazy tensors",
     "nondegenerate reads",
@@ -1196,11 +1198,15 @@
     "random backward independence",
     "readout coherence, generic constants",
     "spread attention",
+    "spread attention beyond the sample",
+    "summed backward noncancellation",
     "tested-use noncancellation",
     "traced power laws along width",
+    "trained random backward independence",
     "uniform ids",
     "unit crossover constant",
-    "use-sum noncancellation"
+    "use-sum noncancellation",
+    "use-sum noncancellation beyond the sample"
    ]
   },
   "gdn": {
@@ -1871,6 +1877,7 @@
     "attained step magnitude",
     "backward alignment",
     "bounded radial share",
+    "bounded radial share beyond the sample",
     "canonical built part",
     "common part of copy sum at scaled_dot_product_attention_key_shared",
     "common part of copy sum at scaled_dot_product_attention_value_shared",
@@ -1878,26 +1885,33 @@
     "contraction forward moments",
     "declared P_eff",
     "dense gradient support",
+    "dense gradient support beyond the sample",
     "effective memory",
     "first-order change",
     "head-averaged scores",
+    "independent scan inputs",
     "integrable normalised read",
     "non-lazy tensors",
     "nondegenerate reads",
     "norm eps dominance",
     "norm eps dominance beyond the sample",
     "operand coordinates uncorrelated",
+    "pooled gate energy",
     "product change moments",
     "random backward independence",
     "readout coherence, generic constants",
     "spread attention",
+    "spread attention beyond the sample",
+    "summed backward noncancellation",
     "symmetric activation input",
     "tested-use noncancellation",
     "traced power laws along width",
+    "trained random backward independence",
     "uncorrelated scores",
     "uniform ids",
     "unit crossover constant",
     "use-sum noncancellation",
+    "use-sum noncancellation beyond the sample",
     "write/erasure path noncancellation"
    ]
   },
@@ -2051,7 +2065,7 @@
      "weight_decay": "B^(1/2) D^(-1/2)"
     },
     "blocks.0.mixer.f_down.weight": {
-     "eps": "B^(-1/2)",
+     "eps": "B^(-1/2) n^(-1/2)",
      "init_std": "n^-1",
      "lr": "B^(1/2) D^(-1/2) n^-1",
      "multiplier": "1",
@@ -2060,7 +2074,7 @@
      "weight_decay": "B^(1/2) D^(-1/2) n"
     },
     "blocks.0.mixer.f_up.weight": {
-     "eps": "B^(-1/2) n^-1",
+     "eps": "B^(-1/2) n^(-3/2)",
      "init_std": "1",
      "lr": "B^(1/2) D^(-1/2)",
      "multiplier": "1",
@@ -2204,7 +2218,7 @@
      "weight_decay": "B^(1/2) D^(-1/2)"
     },
     "blocks.1.mixer.f_down.weight": {
-     "eps": "B^(-1/2)",
+     "eps": "B^(-1/2) n^(-1/2)",
      "init_std": "n^-1",
      "lr": "B^(1/2) D^(-1/2) n^-1",
      "multiplier": "1",
@@ -2213,7 +2227,7 @@
      "weight_decay": "B^(1/2) D^(-1/2) n"
     },
     "blocks.1.mixer.f_up.weight": {
-     "eps": "B^(-1/2) n^-1",
+     "eps": "B^(-1/2) n^(-3/2)",
      "init_std": "1",
      "lr": "B^(1/2) D^(-1/2)",
      "multiplier": "1",
@@ -2357,7 +2371,7 @@
      "weight_decay": "B^(1/2) D^(-1/2)"
     },
     "blocks.2.mixer.f_down.weight": {
-     "eps": "B^(-1/2)",
+     "eps": "B^(-1/2) n^(-1/2)",
      "init_std": "n^-1",
      "lr": "B^(1/2) D^(-1/2) n^-1",
      "multiplier": "1",
@@ -2366,7 +2380,7 @@
      "weight_decay": "B^(1/2) D^(-1/2) n"
     },
     "blocks.2.mixer.f_up.weight": {
-     "eps": "B^(-1/2) n^-1",
+     "eps": "B^(-1/2) n^(-3/2)",
      "init_std": "1",
      "lr": "B^(1/2) D^(-1/2)",
      "multiplier": "1",
@@ -2597,6 +2611,7 @@
     "attainment step undetermined",
     "backward alignment",
     "bounded radial share",
+    "bounded radial share beyond the sample",
     "canonical built part",
     "common part of copy sum at scaled_dot_product_attention_key_shared",
     "common part of copy sum at scaled_dot_product_attention_value_shared",
@@ -2604,28 +2619,34 @@
     "contraction forward moments",
     "declared P_eff",
     "dense gradient support",
+    "dense gradient support beyond the sample",
     "effective memory",
-    "eps-damped onset",
+    "eps below the trained gradient",
     "first-order change",
     "head-averaged scores",
+    "independent scan inputs",
     "integrable normalised read",
     "non-lazy tensors",
     "nondegenerate reads",
     "norm eps dominance",
     "norm eps dominance beyond the sample",
     "operand coordinates uncorrelated",
-    "per-channel decay energy",
+    "pooled gate energy",
     "product change moments",
     "random backward independence",
     "readout coherence, generic constants",
     "spread attention",
+    "spread attention beyond the sample",
+    "summed backward noncancellation",
     "symmetric activation input",
     "tested-use noncancellation",
     "traced power laws along width",
+    "trained random backward independence",
     "uncorrelated scores",
     "uniform ids",
     "unit crossover constant",
     "use-sum noncancellation",
+    "use-sum noncancellation beyond the sample",
     "write/erasure path noncancellation"
    ]
   }

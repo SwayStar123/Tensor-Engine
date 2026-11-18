@@ -52,7 +52,7 @@ lemma pl_gaussAvg {ψ : (Fin (K0 + B) → ℝ) → ℝ} (hψ : ContDiff ℝ 1 ψ
     PseudoLipschitz (fun r : Fin K0 → ℝ => ∫ g, ψ (Fin.append r (rowS Xs g)) ∂stdPi n') C1 0 := by
   intro r r'
   have hi : ∀ r : Fin K0 → ℝ, Integrable (fun g => ψ (Fin.append r (rowS Xs g))) (stdPi n') := fun r =>
-    Integrable.of_bound ((hψ.continuous.comp ((continuous_append).comp
+    Integrable.of_bound ((hψ.continuous.comp ((Fin.continuous_append _ _).comp
       (continuous_const.prodMk (continuous_rowS Xs)))).aestronglyMeasurable) C0
       (ae_of_all _ fun g => by simpa using h0 _)
   rw [← integral_sub (hi r) (hi r')]
@@ -149,7 +149,7 @@ theorem step_smooth (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x|
     rw [abs_of_nonneg (Finset.sum_nonneg fun _ _ => by positivity)]
     exact cube_le hB hG hGq n _
   have hfm : ∀ n i, Measurable fun q : (Rest M n m → ℝ) × (Fin B → ℝ) => ψ (Fin.append (pre n q.1 i) q.2) :=
-    fun n i => hψ.continuous.measurable.comp (continuous_append.measurable.comp
+    fun n i => hψ.continuous.measurable.comp ((Fin.continuous_append _ _).measurable.comp
       (((hpre_m n i).comp measurable_fst).prodMk measurable_snd))
   have hlim : CvP (fun n => restLaw μ M n m)
       (fun n ω => (∑ i, ∫ g, ψ (Fin.append (pre n ω i) (rowS Xs g)) ∂stdPi n') / n) (stepLim mat σ φ K0 Xs ψ) :=

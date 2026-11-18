@@ -52,13 +52,14 @@ theorem variance_le_of_lipschitzWith (hf : LipschitzWith K f) : Var[f; stdGaussi
   rw [variance_eq_integral hf.continuous.aemeasurable]
   simpa using integral_centered_pow_le_of_lipschitzWith hf 1 le_rfl
 
-private lemma integrable_abs_pow (hf : LipschitzWith K f) (c : ℝ) (k : ℕ) :
+/-- Absolute moments of a Lipschitz function are integrable under `stdGaussian E`. -/
+lemma integrable_abs_pow (hf : LipschitzWith K f) (c : ℝ) (k : ℕ) :
     Integrable (fun x => |f x - c| ^ k) (stdGaussian E) :=
   (integrable_map_measure ((hf.continuous.sub continuous_const).abs.pow k).aestronglyMeasurable
     measurable_coords.aemeasurable).2 ((euclLip_comp hf).integrable_abs_pow c k)
 
 /-- `E g ≤ (A + c)^(2r)` for `0 ≤ g ≤ (|Y| + c)^(2r)` and `E |Y|^(2r) ≤ A^(2r)`, by `pow_add_le` at `c / A`. -/
-private lemma integral_le_add_pow {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
+lemma integral_le_add_pow {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
     {Y g : Ω → ℝ} {A c : ℝ} (hc : 0 ≤ c) (hA : 0 < c → 0 < A) (r : ℕ) (hr : 1 ≤ r)
     (hi : Integrable (fun x => |Y x| ^ (2 * r)) μ) (hY : ∫ x, |Y x| ^ (2 * r) ∂μ ≤ A ^ (2 * r))
     (hg0 : ∀ x, 0 ≤ g x) (hg : ∀ x, g x ≤ (|Y x| + c) ^ (2 * r)) : ∫ x, g x ∂μ ≤ (A + c) ^ (2 * r) := by
