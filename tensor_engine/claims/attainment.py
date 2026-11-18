@@ -1,6 +1,7 @@
 """Read and match the per-primitive positivity classifications."""
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -157,6 +158,43 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     if missing:
         return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
     return value
+
+
+def upper_only_reasons(op: Op, claim, direction: str, holds: Callable[[], frozenset[str]],
+                       inputs: frozenset[int] | None = None) -> tuple[str, ...]:
+    """The reasons of the table's upper_only entries (`gated` by op's structural conditions, ``holds``) for ``claim``
+    read by ``op`` in ``direction``, of op's kind and variant (`role_prefix`); with ``inputs``, a backward entry naming
+    an input ("in<name>: ") only where it flows to one of them."""
+    prefix, names = role_prefix(op), input_names(op)
+    found = []
+    for key, value in _listed().get((op.kind, direction, claim.name), ()):
+        if not key[4].startswith(prefix):
+            continue
+        named = {i for i, name in enumerate(names) if key[4][len(prefix):].startswith(f"in{name}: ")}
+        if inputs is not None and named and not named & inputs:
+            continue
+        how, detail = gated(key, value, holds)
+        if how == "upper_only":
+            found.append(detail)
+    return tuple(dict.fromkeys(found))
+
+
+def read_upper_only(claim) -> tuple[str, ...]:
+    """The reasons of the table's upper_only entries for ``claim`` where the solver reads its terms as attained
+    (`Claim.unattained` empty): what its engine reading rests on beyond its statement (`solve._upper_only_uses`)."""
+    if claim.unattained:
+        return ()
+    return tuple(dict.fromkeys(detail for entries in _listed().values() for key, (how, detail) in entries
+                               if key[2] == claim.name and how == "upper_only"))
+
+
+@functools.cache
+def _listed() -> dict[tuple[str, str, str], list]:
+    """The table's listed entries by (op kind, direction, source)."""
+    index: dict[tuple[str, str, str], list] = {}
+    for key, value in attains_table().items():
+        index.setdefault(tuple(key[:3]), []).append((key, value))
+    return index
 
 
 class InitStructure:

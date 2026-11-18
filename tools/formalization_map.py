@@ -92,6 +92,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import claim_readers
+from tensor_engine.claims.attainment import read_upper_only
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
 from tensor_engine.claims.core import TERMS_BOUNDS, History
 
@@ -676,6 +677,9 @@ ASSUMPTION_DISPOSITIONS = {
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "upper-only terms read attained": ("conditional modelling assumption — a claim term the attainment table lists "
+                                       "upper_only for the op reading it is read as attained (`solve._upper_only_uses`); "
+                                       "its claim is demoted to conditional (`attainment.read_upper_only`)"),
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
@@ -1632,10 +1636,12 @@ def stated_conditions() -> dict[str, tuple[str, ...]]:
 
 def conditions(claim) -> tuple[str, ...]:
     """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
-    draw-independent witness history, and `stated_conditions`."""
+    draw-independent witness history, its upper-only terms read attained (`attainment.read_upper_only`) and
+    `stated_conditions`."""
     degenerate = (f"a {claim.witness.value} witness history",) if claim.witness in (
         History.ZERO, History.DRAW_INDEPENDENT) else ()
-    return tuple(dict.fromkeys(claim.conditional_on + degenerate + stated_conditions().get(claim.name, ())))
+    upper = ("upper-only terms read attained",) if read_upper_only(claim) else ()
+    return tuple(dict.fromkeys(claim.conditional_on + degenerate + upper + stated_conditions().get(claim.name, ())))
 
 
 def claim_conditions() -> dict[str, tuple[str, ...]]:

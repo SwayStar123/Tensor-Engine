@@ -365,6 +365,17 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+def upper_only_attained(uses) -> Stated:
+    """Readings the solver takes as attained (`Claim.unattained` empty) of terms the attainment table lists upper_only
+    for the op reading them (`solve._upper_only_uses`); ``uses``: one line each."""
+    return Stated("upper-only terms read attained",
+                  f"{'; '.join(sorted(uses))}: each claim term is proved an upper bound only there (`positivity.ATTAINS`, "
+                  "its reason given), but the solver reads it as attained: a lower bound behind non-laziness, "
+                  "nondegeneracy, attained changes and attained gradients. Where the term falls below its bound (a "
+                  "cancellation, a flat region, a premise failing), those desiderata and the rules they bind may not "
+                  "hold.")
+
+
 def attained_change_uncancelled(uses) -> Stated:
     """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
     (`solve.unattained_below`); ``uses``: a description of each."""

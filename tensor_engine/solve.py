@@ -76,7 +76,7 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
-                                sym)
+                                sym, upper_only_reasons)
 from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA, EPS_DAMPED_ONSET,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER,
@@ -86,7 +86,7 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          previous_solve_fixed_point, readout_coherence, upper_only_attained, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
@@ -258,6 +258,7 @@ class Build:
     frozen_params: frozenset = field(compare=False)    # the parameters they bound (noise channels' rows aside)
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
+    upper_attained: dict = field(compare=False)    # its attained readings of upper_only terms (`_upper_only_uses`)
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -1105,7 +1106,7 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
 def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     """The inputs of ``op`` resting on an unattained claim among ``used``, where it fails (`Primitive.unattained_inputs`)."""
     found: set[int] = set()
-    for claim in dict.fromkeys(claim for claim in used if claim.unattained):    # (a claim's hash reads all its terms)
+    for claim in _distinct(claim for claim in used if claim.unattained):
         found |= primitives.of(op).unattained_inputs(op, claim, graph)
     return frozenset(found)
 
@@ -1119,15 +1120,26 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
     results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once per
     graph, assumptions (`rule_memo.token`) and zero set within a `rule_memo` scope."""
-    same = rule_memo.token(a)
-    weak, unattained = rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero)), same,
-                                      lambda: _unattained_gradients_of(graph, a, zero))
+    weak, unattained, _ = _gradient_attainment(graph, a, zero)
     return set(weak), set(unattained)
 
 
-def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
+def attained_backward_reads(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[tuple[Op, str, object, frozenset[int]], ...]:
+    """The (op, direction, claim, inputs) readings `unattained_gradients` takes as attained: a backward result for
+    those inputs, or (``inputs`` empty) a parameter gradient, on an attained path."""
+    return _gradient_attainment(graph, a, zero)[2]
+
+
+def _gradient_attainment(graph: Graph, a: Assumptions, zero: set[str]):
+    same = rule_memo.token(a)
+    return rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero)), same,
+                          lambda: _unattained_gradients_of(graph, a, zero))
+
+
+def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]):
     attained: set[Tensor] = set(graph.loss_inputs)
     strong: set[str] = set()
+    reads: list = []
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -1137,13 +1149,22 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]) -> tu
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
         reached = op.output in attained
         cut = _unattained_inputs(graph, op, used)
-        attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs)) if reached and i not in cut and gx is not None)
+        through = frozenset(i for i, gx in enumerate(gxs) if reached and i not in cut and gx is not None)
+        attained.update(op.inputs[i] for i in through)
+        if through:
+            reads += [(op, "backward", claim, through) for claim in _distinct(used)]
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
             if reached and not _unattained_inputs(graph, op, used):
                 strong.add(op.param.name)
-    return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}
+                reads += [(op, "param_activation", claim, frozenset()) for claim in _distinct(used)]
+    return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}, tuple(reads)
+
+
+def _distinct(used) -> list:
+    """The claims of ``used`` once each (a claim's hash reads all its terms)."""
+    return list({id(claim): claim for claim in used}.values())
 
 
 UNATTAINED_MARK = "?unattained"    # the axis prefix `_split_terms` tags an unattained claim reading's terms with
@@ -1365,6 +1386,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[Read] = []
     exempt: list[str] = []
+    attained_reads: list = []     # (op, direction, claim, None) the build takes as attained (`_upper_only_uses`)
     forward_terms_of: dict[Tensor, list] = {}
     forward_alternatives: dict[Tensor, list] = {}
     imposed_ancestors = _imposed_ancestors(graph)
@@ -1495,6 +1517,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         attained = not _unattained_inputs(graph, op, used)
         if not attained:
             exempt.append(out.name)
+        else:
+            attained_reads += [(op, direction, claim, None) for direction, part in
+                               (("forward", used[:delta_before]), ("delta", used[delta_before:]))
+                               for claim in _distinct(part)]
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
         whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
         if not whole:
@@ -1625,6 +1651,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
                             if var.kind == "F" and coefficient)
     positivity, structure = attains_table(), structure or _init_structure(graph, zero)
+    upper_attained = _upper_only_uses(attained_reads + list(attained_backward_reads(graph, a, zero)), structure)
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, claims_attained = forward_metadata[out]
@@ -1656,7 +1683,29 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
-                 capped=frozenset(ctx.capped), known_read=frozenset(known.read))
+                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), upper_attained=upper_attained)
+
+
+def _upper_only_uses(reads, structure: InitStructure) -> dict[str, str]:
+    """The ``reads`` (op, direction, claim, inputs: None for every one) of a claim the solver takes as attained where the
+    attainment table lists it upper_only for the op (`attainment.upper_only_reasons`): one line each, to its op's
+    output."""
+    uses = {}
+    for op, direction, claim, inputs in reads:
+        for reason in upper_only_reasons(op, claim, direction, lambda: structure.met(op), inputs):
+            uses[f"{op.output.name} ({op.kind} {direction}): {claim.name}: {reason}"] = op.output.name
+    return uses
+
+
+def _state_upper_only(graph: Graph, d: Derivation, uses: dict[str, str]) -> None:
+    """State `upper_only_attained` for ``uses`` (`_upper_only_uses`), on the parameters nearest each."""
+    from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
+    if not uses:
+        return
+    statement = upper_only_attained(uses)
+    d.stated += (statement,)
+    for name in sorted({p for t in set(uses.values()) for p in nearest_params(graph, t)}):
+        d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
 def _binding_reads(ctx: _LPContext) -> list[Var]:
@@ -4610,6 +4659,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
+    _state_upper_only(graph, derivation, built.upper_attained)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
