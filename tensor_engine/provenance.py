@@ -2202,7 +2202,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                 value = frozenset() if multiplied and value is not None else None
             own = [frozenset((s[1:],)) if not shared(op) else None for s in params if op.param.name == w]
             factors = [value, *(flipped(y, j, w) for y, j in ins), *own]
-            flips = [f for f in factors if f]       # one copy's slice is along one axis of w: every flip reads it
+            flips = [f for f in factors if f]       # each: w's axes one copy's slice flip negates it along; must share one
             if None not in factors and len(flips) % 2 and frozenset.intersection(*flips):
                 out.add(w)
         return frozenset(out)
