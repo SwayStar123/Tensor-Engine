@@ -38,8 +38,8 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
   obtain ⟨hcl, hm⟩ := GenX.frozen_close_stab mat tr σ (Stab.opNormBound_holds M) hφS hψS fun _ hk =>
     GenX.good_frozen mat tr σ hφS hψS hk
   have hGk := GenX.good_frozen mat tr σ hφS hψS hk.le
-  have cols := Stab.cols_restrict mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) (GenX.xM σ φ ψ) hk.le
-    fun s _ => hcl s
+  have cols := Stab.cols_restrict mat tr (fun _ _ => GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
+    (fun _ _ => GenX.xM σ φ ψ) hk.le fun s _ => hcl s
   have hmk : ∀ b ≤ k, CvP (fun n => matsLaw M n)
       (fun n Ws => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) b) (GenX.momStar mat tr σ φ ψ K b) := by
     intro b hb
@@ -53,7 +53,7 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
     (fun n Ws (c : Fin k) => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) c) cols
     fun c => hmk c c.isLt.le
   -- the executed input is close to the frozen input in mean square
-  have hd := Stab.msToZero_comm.1 (GenX.msToZero_xin_close mat tr σ hk h)
+  have hd := Stab.msToZero_comm.1 (GenX.msToZero_xin_close mat tr σ (fun _ _ => φ) (fun _ _ => ψ) hk h)
   -- the frozen input has a convergent mean square
   have hF := hGk.cvp (F := fun u => (σ k * φ k (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c) u) ^ 2)
     (GenX.plx_sq ((GenX.plx_const (σ k)).mul (hφS k hk).plx))

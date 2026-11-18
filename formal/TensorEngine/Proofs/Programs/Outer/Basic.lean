@@ -16,7 +16,8 @@
      under (hmom) (|f| ≤ C (1 + ‖·‖)²). The proof only uses f = Q(u, ·) for finitely many u and f = (1 + ‖·‖)²;
    * an outer nonlinearity Q in the class `Regular Q B L` (file `Regular.lean`): |Q(u, w)| ≤ B (1 + ‖w‖)²,
      |Q(u, w) − Q(u', w)| ≤ L ‖u − u'‖ (1 + ‖w‖)², and each Q(u, ·) pseudo-Lipschitz of degree 1. Adam's
-     accumulated update acting on a vector is in the class (`elementwise_form_regular`, transposed `elementwise_form_regular_T`).
+     accumulated update acting on a vector is in the class (`elementwise_form_regular`, transposed
+     `elementwise_form_regular_T`).
    Conclusion: with y_i = (1/n) Σ_j Q(R_i, R_j) and F = `outerLim ν Φ Q` (F(u) = ∫ Q(u, Φ ξ) dν),
      ms(y − F ∘ R) = (1/n) Σ_i (y_i − F(R_i))² → 0 in probability (`Stab.MsToZero`).
    F is bounded and globally Lipschitz (`outerLim_abs_le`, `outerLim_pl`: pseudo-Lipschitz of degree 0 with

@@ -4,6 +4,7 @@
    row (`row_mean`: rows are exchangeable, so E ψ(row_β) is the mean of the average). -/
 import TensorEngine.Proofs.ProgramsModes.Bridge
 import TensorEngine.Proofs.VardimPL.Master
+import TensorEngine.Proofs.Limits.PLMono
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
@@ -21,14 +22,6 @@ def avgT (ψ : (Fin K → ℝ) → ℝ) (n : ℕ) (Ws : Idx M n → ℝ) : ℝ :
 /-- Lean's limit E ψ(Z). -/
 def limT (ψ : (Fin K → ℝ) → ℝ) : ℝ := ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂stdPi K
 
-lemma pl_mono {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L L' : ℝ} {p p' : ℕ} (hf : Limits.PseudoLipschitz f L p)
-    (hL : |L| ≤ L') (hp : p ≤ p') : Limits.PseudoLipschitz f L' p' := fun u v => by
-  have hb : (1 : ℝ) ≤ 1 + ‖u‖ + ‖v‖ := by linarith [norm_nonneg u, norm_nonneg v]
-  calc |f u - f v| ≤ |L| * (1 + ‖u‖ + ‖v‖) ^ p * ‖u - v‖ := hf.abs_const u v
-    _ ≤ L' * (1 + ‖u‖ + ‖v‖) ^ p' * ‖u - v‖ :=
-      mul_le_mul_of_nonneg_right (mul_le_mul hL (pow_le_pow_right₀ hb hp) (by positivity)
-        ((abs_nonneg L).trans hL)) (norm_nonneg _)
-
 /-- The one-class spec of a pseudo-Lipschitz program is a `PLProgram` (common constants over the horizon). -/
 theorem plProgram (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) :
     ∃ L p, PLProgram (uSpec mat tr σ φ) K L p := by
@@ -36,10 +29,7 @@ theorem plProgram (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz 
   refine ⟨∑ k ∈ range K, |σ k| * |L k|, ∑ k ∈ range K, p k,
     ⟨sum_nonneg fun k _ => by positivity, fun _ _ _ _ _ => rfl, fun k hk => ?_⟩⟩
   have hk' : k ∈ range K := mem_range.2 hk
-  have h : Limits.PseudoLipschitz (fun u => σ k * φ k u) (|σ k| * |L k|) (p k) := fun u v => by
-    rw [← mul_sub, abs_mul, mul_assoc, mul_assoc]
-    exact mul_le_mul_of_nonneg_left (by simpa only [mul_assoc] using (hL k).abs_const u v) (abs_nonneg _)
-  exact pl_mono h ((abs_of_nonneg (by positivity)).le.trans
+  exact ((hL k).const_mul (σ k)).mono ((abs_of_nonneg (by positivity)).le.trans
     (single_le_sum (f := fun k => |σ k| * |L k|) (fun _ _ => by positivity) hk'))
     (single_le_sum (f := p) (fun _ _ => Nat.zero_le _) hk')
 
@@ -61,21 +51,21 @@ theorem master_lr (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz 
     (fun _ => one_pos) (fun m _ => m) hn
   set c := (uSpec mat tr σ φ).realLimit (fun _ => 1) () ψ
   have hav : ∀ n W, empiricalAverage (uSpec mat tr σ φ) (wd n) (execute (uSpec mat tr σ φ) (wd n) W K) () ψ =
-      avgT mat tr σ φ K ψ n (toIdx mat tr σ φ n W) := fun n W => empiricalAverage_eq mat tr σ φ n K W ψ
+      avgT mat tr σ φ K ψ n (toIdx (uSpec mat tr σ φ) n W) := fun n W => empiricalAverage_eq mat tr σ φ n K W ψ
   have hcv' : CvP (fun n => matsLaw M n) (avgT mat tr σ φ K ψ) c := fun ε hε => by
     refine (hcv ε hε).congr fun n => ?_
     simp only [hav]
-    exact (toIdx_measurePreserving mat tr σ φ n).measure_preimage_emb (toIdx_measurableEmbedding mat tr σ φ n)
+    exact (toIdx_measurePreserving (uSpec mat tr σ φ) n).measure_preimage_emb (toIdx_measurableEmbedding (uSpec mat tr σ φ) n)
       {Ws | ε ≤ |avgT mat tr σ φ K ψ n Ws - c|}
   have hlim : c = limT mat tr σ φ K ψ := CvP.unique hcv' fun ε hε =>
     netsorGen_master_free mat tr σ φ hφ K ψ Lψ pψ hψ ε hε
   rw [hlim] at hcv' hr
   refine ⟨hcv', fun r hr1 => ⟨(hr r hr1).1.mono fun n h => ?_, (hr r hr1).2.congr fun n => ?_⟩⟩
   · simp only [hav] at h
-    exact ((toIdx_measurePreserving mat tr σ φ n).integrable_comp_emb (toIdx_measurableEmbedding mat tr σ φ n)
+    exact ((toIdx_measurePreserving (uSpec mat tr σ φ) n).integrable_comp_emb (toIdx_measurableEmbedding (uSpec mat tr σ φ) n)
       (g := fun Ws => |avgT mat tr σ φ K ψ n Ws - limT mat tr σ φ K ψ| ^ r)).1 h
   · simp only [hav]
-    exact (toIdx_measurePreserving mat tr σ φ n).integral_comp (toIdx_measurableEmbedding mat tr σ φ n)
+    exact (toIdx_measurePreserving (uSpec mat tr σ φ) n).integral_comp (toIdx_measurableEmbedding (uSpec mat tr σ φ) n)
       (fun Ws => |avgT mat tr σ φ K ψ n Ws - limT mat tr σ φ K ψ| ^ r)
 
 lemma measurable_phi (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) (k : ℕ) :
