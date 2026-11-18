@@ -83,7 +83,7 @@ def _paired(variant):
 
 @lru_cache(maxsize=None)
 def _pair_part(name):
-    return architecture_part.pair_part(name, _paired, replicas=2, virtual=4)
+    return architecture_part.pair_part(name, _paired, replicas=2, virtual=16)
 
 
 @pytest.mark.slow

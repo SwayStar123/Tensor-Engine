@@ -29,7 +29,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     class space, SGD's targets integrated, particle halves for b; no K / V bias, no K-sized array); ratios are paired
     across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
     row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
-    attention / delta-rule layer statistics at finite T stay three-width extrapolated (`KAPPA_PARTICLE_BIAS`, open gap 1).
+    attention / delta-rule layer statistics at finite T stay width-extrapolated (nested Richardson, O(V⁻³) left,
+    `KAPPA_PARTICLE_BIAS`); unbiased only with the covariance-state engine's multilevel estimator (P126).
   - Arm (d)'s export is not regenerated: at the proxy's vocabulary `LimitModel._slices` holds one masked init copy
     per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
     replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no

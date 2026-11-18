@@ -42,7 +42,7 @@ def check(variant: str, widths, seeds: int, groups=None, virtual: int = VIRTUAL,
             rows[name] = {"refused": found.reason}
             print(f"{name:34s} refused: {found.reason[:160]}", flush=True)
             continue
-        row = {"kappa": found.kappa, "se": found.se, "error": found.error, "bias": found.bias,
+        row = {"kappa": found.kappa, "se": found.se, "error": found.error, "correction": found.correction,
                "step_error": found.step_error, "a_error": found.a_error, "b_error": found.b_error,
                "stated": [s.name for s in found.stated], "executed": {}}
         for r in widths:

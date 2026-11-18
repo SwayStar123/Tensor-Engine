@@ -34,7 +34,9 @@ def _stored_eps(h) -> Scalar | None:
 class LimitRule:
     """A transform's update in the limit. Grown matrices: ``grown_state`` (an extra update term to attach at
     creation, or None), ``grown_step`` (the finite-rank terms update t adds), ``grown_rms`` (the change's RMS at
-    update t). Explicit parameters: ``new_state`` and ``explicit_step`` (the change of update t)."""
+    update t). Explicit parameters: ``new_state`` and ``explicit_step`` (the change of update t). ``odd``: the update
+    is an odd map of the gradient history (negating every gradient negates it)."""
+    odd = False
 
     def grown_state(self, m):
         return None
@@ -65,6 +67,7 @@ class LimitRule:
 
 class Linear(LimitRule):
     """SGD with its momentum filter: a finite-rank sum of the past gradients' outer products."""
+    odd = True      # linear
 
     def grown_step(self, m, t):
         h, added = m.hyper, []
@@ -88,6 +91,7 @@ class Linear(LimitRule):
 class Orthogonal(LimitRule):
     """Muon: its filtered gradient, then its orthogonaliser (the Newton-Schulz quintic or the exact polar factor),
     which stays in the span of the factors."""
+    odd = True      # the polar factor and the quintic are odd in G (G G^T even)
 
     def grown_step(self, m, t):
         h = m.hyper
@@ -186,10 +190,11 @@ class Orthogonal(LimitRule):
 class AdamEntrywise(LimitRule):
     """Adam: Delta W_ij a function of the gradient history at (i, j) (`updates.AdamPairs`), its EMAs, bias
     correction and damping as executed (`updates.AdamRunning`)."""
+    odd = True      # m / (sqrt(v) + eps): m linear, v even
 
     def grown_state(self, m):
         return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen, resolution=m.resolution,
-                         name=m.key, along=m.along, grow_in=m.grow_in, grow_out=m.grow_out)
+                         name=m.key, along=m.along, grow_in=m.grow_in, grow_out=m.grow_out, leading=m.leading)
 
     def grown_step(self, m, t):
         m.own.add_step(leading_common(m.history[-1]))

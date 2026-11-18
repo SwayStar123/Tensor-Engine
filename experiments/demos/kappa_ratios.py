@@ -40,7 +40,7 @@ def _row(found) -> dict:
         return {"why": found.reason, "kappa": found.estimate.kappa, "error": found.estimate.error}
     if isinstance(found, Undetermined):
         return {"why": found.reason}
-    return {"kappa": found.kappa, "error": found.error, "se": found.se, "particle_bias": found.bias}
+    return {"kappa": found.kappa, "error": found.error, "se": found.se, "correction": found.correction}
 
 
 def _config(name: str, vocab: int | None):

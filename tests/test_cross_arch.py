@@ -26,7 +26,7 @@ from tensor_engine.validate import _ratios_of
 
 def _kappa(model) -> dict:
     """Matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`) on a skewed target law."""
-    return {"replicas": 2, "virtual": 8, "data": data_law(model)}
+    return {"replicas": 2, "virtual": 16, "data": data_law(model)}
 
 
 GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}

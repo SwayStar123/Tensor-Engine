@@ -137,13 +137,12 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
   detected beyond R3.
 - *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$, across $V$, $2V$, and across models: each random source draws from its own stream keyed by its name at the replica's seed, `LimitModel.stream`). The held-out loss integrates its target exactly (`validate.expected_loss`; the data law draws targets independently of the inputs). Replicas are adjusted by controls of mean exactly 0 under the data law (the step batch's target skew, the two batches' token overlap and dispersions), each replica's coefficients fitted on the others (leave one out, so the adjusted mean stays unbiased); every estimate is a smooth function of the adjusted means, its influence and $O(1/R)$ bias from the delta method (`tp.kappa._delta`).
-  Per stencil $\kappa_h=\bar b_h/\bar a_h$ with its delta-method influence $\psi_h$; reported at $2V$,
-  $\kappa=(4\kappa_{h/2}-\kappa_h)/3$, $\psi=(4\psi_{h/2}-\psi_h)/3$ (`FirstStep.a`, `b`: the extrapolated means).
-  Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
-  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), the $2V$ value's particle
-  bias from $V/2,V,2V$ on the same replicas: with $d_0,d_1$ the two changes, $c_1/V+c_2/V^2$ solved gives
-  $d_1-(d_0-2d_1)/3$, plus $|d_0-2d_1|/6$ for the next order (at most the $c_2$ term at $2V$, stated:
-  `KAPPA_PARTICLE_BIAS`), each with its paired $t$-quantile SE. A readout Gram read as a particle average carries
+  Each mean is extrapolated in the step, $(4\bar x_{h/2}-\bar x_h)/3$, and over the widths by nested Richardson,
+  $Q=Q_{V/2}/3-2Q_V+8Q_{2V}/3$, the three widths the leading particles of one $2V$ draw (`tp.nested`; P122 §5,
+  P126): $c_1/V$ and $c_2/V^2$ cancel, $O(V^{-3})$ stays, its constant not computable (`KAPPA_PARTICLE_BIAS`,
+  stated; $V/2\ge8$). $\kappa=\bar b/\bar a$ of the extrapolated means (`FirstStep.a`, `b`), its SE the
+  combination's own replica scatter. The bound is the sum of: $t_{R-1}$-quantile SE
+  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method). A readout Gram read as a particle average carries
   $1+K/N$ (P77b's Wishart law $\mathbb E[GJG]=(1+1/N)J+\mathrm{tr}(J)I/N$; two widths alone are not a bound,
   P79), so $K/N<\tfrac12$ at $V/2$ is required; the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas

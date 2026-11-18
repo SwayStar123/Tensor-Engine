@@ -227,11 +227,12 @@ class GrownMatrix:
         # along the growing dims ``columns`` (`Layout.along`)
         self.along = (lambda parity: layout.along(parity, in_dims, columns),
                       lambda parity: layout.along(parity, out_dims, columns))
+        self.leading = (layout.leading(in_dims), layout.leading(out_dims))    # each side's particles in the draw
         self.gauss = None
         if scale is not None:
             layout.add_source(key, tuple(out_dims) + tuple(in_dims))
             self.gauss = GaussianMatrix(key, self.c_in, self.c_out, self.base_out / self.base_in, gen, dtype,
-                                        along=self.along)
+                                        along=self.along, leading=self.leading)
         self.updates: list = []
         self.step_updates: list[list] = []        # per update: the FiniteRank terms it added
         self.pairs: list = []                     # this step's (D, X) gradient factors, column series
@@ -349,7 +350,8 @@ class LimitModel:
     ``base``: base size per dim (sizes are base * r^width_exponent, as `Shape`); ``base_depth``: blocks per
     stream; ``ratios``: other axes' ratios (depth, ...), width is the limit's variable. ``virtual``:
     particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
-    entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
+    entrywise updates; ``nest``: the virtual width whose draws its random sources are the leading particles of
+    (`nested`, `Layout.drawn`: `tp.kappa`'s widths share one draw); ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
     `docs/findings_log.md`); untested, an update sum that parity cannot prove zero keeps its sampled mean;
@@ -366,14 +368,14 @@ class LimitModel:
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
-                 seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
+                 nest: int | None = None, seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
-        self.layout = Layout(graph, base, virtual)
+        self.layout = Layout(graph, base, virtual, nest)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
@@ -504,7 +506,7 @@ class LimitModel:
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(f"param {key}")))
-        value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
+        value, again = (self._draw(op, axes, shape, init.coef, s) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
         if torch.equal(value, again):
@@ -533,11 +535,13 @@ class LimitModel:
             index = index * shape[k] + torch.arange(shape[k]).reshape([shape[k] if j == k else 1 for j in range(len(shape))])
         return Slices(value, index, count, tuple(axes[k] for k in fixed))
 
-    def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
-        """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape."""
+    def _draw(self, op: Op, axes: tuple, shape: tuple, scale: float, seed: int) -> torch.Tensor:
+        """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape (made at the nest's:
+        `Layout.drawn`)."""
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(seed)       # the CPU stream only, as the fork restores
-            return of(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
+            return self.layout.drawn(lambda full: of(op).init(op, list(full), scale, self.ctx), axes,
+                                     shape).to(self.dtype)
 
     def factor(self, op: Op) -> Scalar:
         """The op's fused multiplier: fixed, or derived times its base value (`Primitive.base_factor`)."""

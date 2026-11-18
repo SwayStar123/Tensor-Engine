@@ -657,7 +657,8 @@ KAPPA_AT_INIT = Stated(
 
 KAPPA_STEP_EXPANSION = Stated(
     "kappa step expansion",
-    "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
+    "`tp.kappa`'s step bound: kappa at step h (extrapolated over the widths) is kappa + sum_j k_j h^(2j) with "
+    "|k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
     "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
     "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
     "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
@@ -673,20 +674,25 @@ def buffer_law(law: str) -> Stated:
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
     "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
-    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
-    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
-    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
-    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
-    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
-    "refused. Not derived.")
+    "the limit's plus a power series c1 / V + c2 / V^2 + O(V^-3), which nested Richardson over V/2, V, 2V (one 2V "
+    "draw's leading particles; V/2 >= 8) cancels to O(V^-3) (P122 §5, proved for a chain with fresh samples per stage; "
+    "the particle system here carries its coordinates across depth, P122 Q5). The remaining O(V^-3) constant is not "
+    "computable at this scale (P122 (5.12), P126: B3 needs C^6 bounds through every block) and is not in the error "
+    "bound. The particle system's V x V particle-pair weights cannot host an unbiased multilevel estimator: any "
+    "coupling's level variance stays n^-1 against a cost n^2 (P126). The bias is the hidden law's population "
+    "statistics' (normalisers, attention, conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the "
+    "coefficients do not grow with the classes K. A sign-like step on particle averages, whose bias is not such a "
+    "series, is refused. Not derived.")
 
 KAPPA_LIMIT_READOUT = Stated(
     "kappa limit readout",
     "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
     "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
-    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
-    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
-    "law draws targets i.i.d., independently of the inputs.")
+    "H0 = I/K - 1 1^T/K^2 exactly; b is the full second derivative fdot^T H0 fdot + r0^T fddot, whose network "
+    "curvature r0^T fddot has zero mean (derived, `tp.kappa._odd_step`: residuals frozen at r0, the readout R untied "
+    "and drawn sign-symmetrically, the step the readout's own or odd in its gradient; R -> -R then preserves the law "
+    "and negates fddot), so E[b] is the Gauss-Newton term's; the tangent lies in the span of the step targets' "
+    "residuals. The data law draws targets i.i.d., independently of the inputs.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",

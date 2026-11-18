@@ -31,6 +31,7 @@ import torch
 from ..calculus import Transform
 from ..errors import LimitRefusal
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser, polar     # Muon's, as executed
+from .nested import Leading
 from .nulltest import Resolution
 from .claim_bridge import sum_power
 from .series import (ROUNDING, UNDETERMINED, Families, Floor, Origin, Parity, Scalar, Series, derivation_origin,
@@ -422,10 +423,12 @@ class AdamPairs:
     par_d: dict | None = None
     par_x: dict | None = None
     dependencies: Families = Families()
+    leading: tuple | None = None                 # (input, output) side's particles in a nested draw (`nested.Leading`)
 
     def __post_init__(self):
-        self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]
-        self.rows = torch.randperm(self.c_out, generator=self.gen)[:min(self.sample, self.c_out)]
+        leading = self.leading or (Leading(self.c_in), Leading(self.c_out))
+        self.cols = leading[0].permutation(self.gen)[:min(self.sample, self.c_in)]
+        self.rows = leading[1].permutation(self.gen)[:min(self.sample, self.c_out)]
         eps = self._stored_eps()
         self.on_cols = AdamRunning(self.hyper.betas, eps)       # Delta W[:, cols]
         self.on_rows = AdamRunning(self.hyper.betas, eps)       # Delta W[rows, :]
