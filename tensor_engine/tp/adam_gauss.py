@@ -1,0 +1,336 @@
+"""Gaussian readout elimination through Adam's first coordinatewise step, per head (P118 Th 2, Th 11; P119 §3-§4).
+
+With frozen residuals r_i = 1/K - e_{c_i} and a Gaussian readout, a coordinate's gradient G_p and every held-out logit
+tangent are jointly Gaussian given the hidden tape, so E[J psi_e(G)] = Cov(J, G) L_e(Var G) (Stein): psi never acts on
+a sampled readout. A projection coordinate p = (head, channel j, input coordinate x ~ N(0, C)) has Var G = x'A_j x and
+Cov = x'B x (P119 (2.3)); its input integral is one Laplace integral per eigenvalue of C^1/2 A_j C^1/2 ((3.1)-(3.2)),
+range-projected ((3.5)) so that sign descent stays finite. Gain and curvature read a head's source Q ((4.4)) through
+the tangent transport T only after the training labels are contracted (tau U = T(Q) U, (4.5)): single tau_ai diverge
+under sign. P119's alpha^2 in (2.1)-(2.9), (4.3)-(4.7) counts the residual multiplier twice (referee): it lives in T's
+injection alone.
+
+Units: covariances at the n^2 scale and the width-scale damping e (P119 §2.2). A source sums one head's channels and
+excludes the learning rate and the coordinate count: a scales linearly, b quadratically in them. Every value carries a
+certified error (the Laplace quadrature's convex bracket plus the (3.3) tail, propagated through the positive map T;
+float rounding excluded). Inputs are taken as exact: population C, P and T (the engine's head-law estimates of them
+carry the nested bias of `KAPPA_PARTICLE_BIAS`), backward isotropy (P119 (2.2)) and frozen residuals (P118 §3.1).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Callable, Sequence
+
+import numpy as np
+from scipy import special
+
+_CSTAR = 2 * np.sqrt(2) / np.pi
+_NULL = 1e-12        # a variance or eigenvalue below this share of its scale is a rounding-level (structural) zero
+_ASYMPTOTIC = 40.0   # mu: asymptotic series (12 terms) from here, sici below; relative error < 1e-11 either side
+_SERIES = [(-1) ** k * math.factorial(2 * k + 2) for k in range(12)]
+_MAX_PANELS = 1 << 18
+
+
+def mu(z: np.ndarray) -> np.ndarray:
+    """mu(z) = int_0^inf e^-w w^2 / (w^2 + z^2) dw (P119 §3.1), via mu = 1 - z f(z), f the auxiliary sine integral."""
+    z = np.asarray(z, float)
+    out = np.ones_like(z)
+    mid = (z > 0) & (z < _ASYMPTOTIC)
+    si, ci = special.sici(z[mid])
+    out[mid] = 1 - z[mid] * (ci * np.sin(z[mid]) - (si - np.pi / 2) * np.cos(z[mid]))
+    w = z[z >= _ASYMPTOTIC] ** -2
+    out[z >= _ASYMPTOTIC] = w * np.polyval(_SERIES[::-1], w)
+    return out
+
+
+def _laplace(profile: Callable[[np.ndarray], np.ndarray], e: float, s_head: float, t_tail: float,
+             rtol: float) -> tuple[np.ndarray, np.ndarray]:
+    """Centre and half-width of int_0^sqrt(t_tail) c* mu(sqrt2 e s) profile(s^2) ds, profile completely monotone in t.
+
+    In t = s^2 the integrand c* mu(sqrt(2t) e) profile(t) / (2 sqrt t) is completely monotone, hence convex: per panel
+    the midpoint rule is a lower and the trapezoid an upper bound; panels are bisected until the bracket meets rtol.
+    [0, s_head] is bracketed by monotonicity in s.
+    """
+    g = lambda t: _CSTAR * (mu(np.sqrt(2 * t) * e) / (2 * np.sqrt(t)))[:, None] * profile(t)
+    f0 = _CSTAR * profile(np.zeros(1))[0]
+    f_head = _CSTAR * mu(np.array([np.sqrt(2) * e * s_head]))[0] * profile(np.array([s_head ** 2]))[0]
+    head, head_err = s_head * (f0 + f_head) / 2, s_head * (f0 - f_head) / 2
+    edges = np.geomspace(s_head ** 2, t_tail, 32 * max(1, int(np.log10(t_tail / s_head ** 2))) + 1)
+    at_edges = g(edges)
+    while True:
+        h = np.diff(edges)
+        centre = (edges[:-1] + edges[1:]) / 2
+        at_centre = g(centre)
+        low = h[:, None] * at_centre
+        high = h[:, None] * (at_edges[:-1] + at_edges[1:]) / 2
+        width = np.abs(high - low)
+        value = head + (low + high).sum(0) / 2
+        budget = rtol * np.abs(value)
+        err = head_err + width.sum(0) / 2
+        split = (width > 2 * budget / len(h)).any(1)
+        if (err <= budget).all() or not split.any() or len(h) + split.sum() > _MAX_PANELS:
+            return value, err
+        edges = np.insert(edges, np.flatnonzero(split) + 1, centre[split])
+        at_edges = np.insert(at_edges, np.flatnonzero(split) + 1, at_centre[split], axis=0)
+
+
+def damped_gain(v: float, e: float, rtol: float = 1e-8) -> tuple[float, float]:
+    """L_e(v) = E[e / (e + sqrt(v)|Z|)^2] for v > 0 (P118 (2.3)) and its certified error, by the Laplace form (3.1)."""
+    if v <= 0:
+        raise ValueError(f"L_e needs a positive variance, got {v}")
+    if e == 0:
+        return float(np.sqrt(2 / np.pi / v)), 0.0
+    scale = 1 / np.sqrt(v)
+    lower = 1 / (e + 2 * np.sqrt(2 * v / np.pi))  # P118 (2.5)
+    tail = lambda u: _CSTAR * mu(np.array([np.sqrt(2) * e * u]))[0] * np.exp(-v * u * u) / (2 * v * u)
+    cut = scale
+    while tail(cut) > rtol * lower / 4:
+        cut *= 1.25
+    value, err = _laplace(lambda t: np.exp(-v * t)[:, None], e, scale * rtol / (10 * (1 + e * scale)), cut * cut,
+                          rtol / 2)
+    return float(value[0]), float(err[0] + tail(cut))
+
+
+@dataclass(frozen=True)
+class RangeMoment:
+    """M_A^+ = factor diag(weights) factor' = E[x+ x+' L_e(x'Ax)], x ~ N(0, C), x+ its part in A's range (P119 (3.5))."""
+
+    factor: np.ndarray   # (m, r): C^1/2 V+, V+ the eigenvectors of C^1/2 A C^1/2 with nonzero eigenvalue
+    weights: np.ndarray  # (r,) c* int mu(sqrt2 e s) det(I + 2 s^2 M)^-1/2 / (1 + 2 s^2 lambda_k) ds
+    err: np.ndarray      # (r,) certified |weights - exact|: quadrature bracket plus tail
+    tail: np.ndarray     # (r,) the (3.3) bound on the integral beyond the cutoff, included in err
+    cutoff: float        # U: the quadrature covers s in [0, U]
+
+
+def _sqrt_psd(c: np.ndarray) -> np.ndarray:
+    w, v = np.linalg.eigh((c + c.T) / 2)
+    return (v * np.sqrt(np.clip(w, 0, None))) @ v.T
+
+
+def range_moment(a: np.ndarray, gram: np.ndarray, damping: float, rtol: float = 1e-8) -> RangeMoment:
+    """The range-projected determinant integral of a PSD quadratic form A under x ~ N(0, gram)."""
+    root = _sqrt_psd(gram)
+    lam, vec = np.linalg.eigh(root @ ((a + a.T) / 2) @ root)
+    keep = lam > _NULL * max(lam.max(), 0.0)
+    lam, factor = lam[keep], root @ vec[:, keep]
+    r = len(lam)
+    if r == 0:
+        return RangeMoment(factor, np.zeros(0), np.zeros(0), np.zeros(0), 0.0)
+    log_det = lambda t: -0.5 * np.log1p(2 * np.outer(t, lam)).sum(1)
+    profile = lambda t: np.exp(log_det(t))[:, None] / (1 + 2 * np.outer(t, lam))
+    scale = 1 / np.sqrt(2 * lam.sum())
+    lower = scale * _CSTAR * mu(np.array([np.sqrt(2) * damping * scale]))[0] * profile(np.array([scale ** 2]))[0]
+    # (3.3) per eigenvalue: det^-1/2 <= prod (2 lambda_l s^2)^-1/2, resolvent <= (2 lambda_k s^2)^-1, mu decreasing
+    log_tail = np.log(_CSTAR / (r + 1)) - 0.5 * np.log(2 * lam).sum() - np.log(2 * lam)
+    cut = np.exp(np.max(log_tail - np.log(rtol * lower / 4)) / (r + 1))
+    tail = mu(np.array([np.sqrt(2) * damping * cut]))[0] * np.exp(log_tail - (r + 1) * np.log(cut))
+    value, err = _laplace(profile, damping, scale * rtol / (10 * (1 + damping * scale)), cut * cut, rtol / 2)
+    return RangeMoment(factor, value, err + tail, tail, float(cut))
+
+
+@dataclass(frozen=True)
+class Site:
+    """The covariance state where a parameter group acts; joint rows are the training and held-out positions."""
+
+    gram: np.ndarray     # C: covariance of the group's input coordinate N(x^l)_beta over joint rows
+    adjoint: np.ndarray  # P = T*(U U'): the training-label seed pulled back to the block output (P119 (4.2))
+    out_var: float       # sigma_o^2: Var(W_o) times its fan-in H d_v
+    d_h: int             # head dimension: H = n / d_h heads
+    d_v: int             # value dimension per head
+    damping: float       # e: effective Adam damping at width scale (0: sign descent)
+
+    @property
+    def head_var(self) -> float:
+        """n Var(W_o) = sigma_o^2 d_h / d_v: a head's backward isotropy constant (P119 (2.2) with W_o's fan-in H d_v)."""
+        return self.out_var * self.d_h / self.d_v
+
+
+@dataclass(frozen=True)
+class Source:
+    """A head's tangent covariance source Q at its block output, and a PSD bound E: -E <= Q - exact <= E."""
+
+    q: np.ndarray
+    err: np.ndarray
+
+
+def gradient_variance(jac: np.ndarray, site: Site) -> np.ndarray:
+    """A_j = n Var(W_o) sum_c J_c' P J_c (P119 (4.3)) per channel j; jac (d, M, M, d_v) is do_{s,c} / da_{u,j}."""
+    a = site.head_var * np.einsum("jsuc,st,jtvc->juv", jac, site.adjoint, jac, optimize=True)
+    return (a + a.transpose(0, 2, 1)) / 2
+
+
+def projection_source(jac: np.ndarray, site: Site, rtol: float = 1e-8) -> Source:
+    """Q = n Var(W_o) sum_{j,c} J_c M_{A_j}^+ J_c' (P119 (4.4)) for one head of a projection group."""
+    m = jac.shape[1]
+    q, err = np.zeros((m, m)), np.zeros((m, m))
+    for j, a in enumerate(gradient_variance(jac, site)):
+        rm = range_moment(a, site.gram, site.damping, rtol)
+        jf = np.einsum("suc,ur->scr", jac[j], rm.factor)
+        q += site.head_var * np.einsum("scr,r,tcr->st", jf, rm.weights, jf)
+        err += site.head_var * np.einsum("scr,r,tcr->st", jf, rm.err, jf)
+    return Source(q, err)
+
+
+def tangent_source(tangents: np.ndarray, weight: float, site: Site, rtol: float = 1e-8) -> Source:
+    """Q = sum_k g T_k T_k' L_e(g tr(P T_k T_k')) (P119 (4.6)-(4.7)) for coordinates with no input integral.
+
+    tangents (k, M, m): each coordinate's head tangent; g = 1 for W_o (T_k = o_c), `Site.head_var` for a per-head
+    parameter. A coordinate with zero gradient variance contributes nothing (T(T T')U = 0 when tr(P T T') = 0).
+    """
+    m = tangents.shape[1]
+    q, err = np.zeros((m, m)), np.zeros((m, m))
+    for t in tangents:
+        tt = weight * t @ t.T
+        v = float(np.sum(site.adjoint * tt))
+        if v <= _NULL * np.linalg.norm(site.adjoint, 2) * np.trace(tt):
+            continue
+        gain, gain_err = damped_gain(v, site.damping, rtol)
+        q += gain * tt
+        err += gain_err * tt
+    return Source(q, err)
+
+
+@dataclass(frozen=True)
+class Layer:
+    """A later block's step Q -> Q + alpha^2 sigma_o^2 / d_v E_head sum_{b,j,c} sigma_b^2 J (D Q D) J' (P119 (4.9))."""
+
+    jac: np.ndarray     # (V, P, M, M, d_v): sampled heads' do_{s,c} / da_u for every projection channel (b, j)
+    in_var: np.ndarray  # (P,) sigma_b^2 of each channel's projection (Var times fan-in n)
+    scale: np.ndarray   # (M,) (C_tt + eps)^-1/2: the block's input RMSNorm on its population Gram
+    alpha: float        # the block's residual multiplier
+    out_var: float      # sigma_o^2 of its W_o (Var times fan-in H d_v)
+
+    @property
+    def _coef(self) -> float:
+        return self.alpha ** 2 * self.out_var / (self.jac.shape[-1] * self.jac.shape[0])
+
+    def __call__(self, q: np.ndarray) -> np.ndarray:
+        dq = self.scale[:, None] * q * self.scale[None, :]
+        return q + self._coef * np.einsum("hpsuc,p,uv,hptvc->st", self.jac, self.in_var, dq, self.jac, optimize=True)
+
+    def adjoint(self, x: np.ndarray) -> np.ndarray:
+        back = np.einsum("hpsuc,p,st,hptvc->uv", self.jac, self.in_var, x, self.jac, optimize=True)
+        return x + self._coef * self.scale[:, None] * back * self.scale[None, :]
+
+
+@dataclass(frozen=True)
+class Transport:
+    """T: a tangent covariance injected at a block's output (y before alpha) -> the final normalised stream (P119 (4.1)).
+
+    It never forms Pi. Any object with `__call__` (T) and `adjoint` (T*) serves in its place, e.g. an explicit Pi.
+    """
+
+    alpha: float               # the injecting block's residual multiplier
+    layers: tuple[Layer, ...]  # the later blocks, in forward order
+    scale: np.ndarray          # (M,) (C^L_tt + eps)^-1/2: the final RMSNorm (P119 (4.8))
+
+    def __call__(self, q: np.ndarray) -> np.ndarray:
+        q = self.alpha ** 2 * q
+        for layer in self.layers:
+            q = layer(q)
+        return self.scale[:, None] * q * self.scale[None, :]
+
+    def adjoint(self, x: np.ndarray) -> np.ndarray:
+        x = self.scale[:, None] * x * self.scale[None, :]
+        for layer in reversed(self.layers):
+            x = layer.adjoint(x)
+        return self.alpha ** 2 * x
+
+
+@dataclass(frozen=True)
+class Readout:
+    """Frozen-residual labels of one sampled training-label pattern (sampling the pattern is unbiased, P118 §7)."""
+
+    rows: int                 # M, the joint rows
+    train: np.ndarray         # (N_T,) joint-row indices of the training loss rows
+    held: np.ndarray          # (N_H,) joint-row indices of the held-out loss rows
+    train_weight: np.ndarray  # (N_T,) loss weights w_i
+    held_weight: np.ndarray   # (N_H,) loss weights omega_a
+    train_class: np.ndarray   # (N_T,) the sampled training labels
+    held_prob: np.ndarray     # (N_H, len(classes)): P(held label = classes[c]); the rest falls on unseen classes
+    vocab: int                # K
+
+    def __post_init__(self):
+        if np.intersect1d(self.train, self.held).size:
+            raise ValueError("training and held-out loss rows must be distinct")
+
+    @property
+    def classes(self) -> np.ndarray:
+        return np.unique(self.train_class)
+
+    def class_sum(self) -> np.ndarray:
+        """(N_T, classes): w_i on its class's column, so z = T(Q)[held, train] @ this (P119 (4.10))."""
+        return self.train_weight[:, None] * (self.train_class[:, None] == self.classes[None, :])
+
+    def _embed(self, rows: np.ndarray, cols: np.ndarray, block: np.ndarray) -> np.ndarray:
+        out = np.zeros((self.rows, self.rows))
+        out[np.ix_(rows, cols)] = block
+        return out
+
+    def seed(self) -> np.ndarray:
+        """U U': w_i w_j (delta_{c_i c_j} - 1/K) on the training rows (P119 (4.2))."""
+        same = self.train_class[:, None] == self.train_class[None, :]
+        return self._embed(self.train, self.train, np.outer(self.train_weight, self.train_weight) * (same - 1 / self.vocab))
+
+    def gain_form(self) -> np.ndarray:
+        """Symmetric X with a = tr(T(Q) X): omega_a w_i (P(c_a = c_i) - 1/K) / 2 on held x train (P118 (2.4))."""
+        prob = self.held_prob[:, np.searchsorted(self.classes, self.train_class)]
+        y = np.outer(self.held_weight, self.train_weight) * (prob - 1 / self.vocab) / 2
+        return self._embed(self.held, self.train, y) + self._embed(self.train, self.held, y.T)
+
+
+def gain(sources: Sequence[Source], transport, readout: Readout) -> tuple[float, float]:
+    """E a over the heads' law (the sources' mean; unbiased for sampled heads) and its certified error.
+
+    |tr(T(E) X)| <= tr(T(err) |X|) for -err <= E <= err, T a positive map.
+    """
+    x = readout.gain_form()
+    w, v = np.linalg.eigh(x)
+    t = transport(np.mean([s.q for s in sources], 0))
+    bound = transport(np.mean([s.err for s in sources], 0))
+    return float(np.sum(t * x)), float(np.sum(bound * ((v * np.abs(w)) @ v.T)))
+
+
+@dataclass(frozen=True)
+class ClassTangent:
+    """z_ac = sum_{i: c_i = c} w_i T(Q)_ai of one head (P119 (4.10)), with ||z_a - exact|| <= err_a."""
+
+    z: np.ndarray  # (N_H, len(classes))
+    err: np.ndarray  # (N_H,)
+    readout: Readout
+
+
+def class_tangent(source: Source, transport, readout: Readout) -> ClassTangent:
+    """Contract a head's source with the training labels (tau U, P119 (4.5)); never one label at a time.
+
+    For -F <= E' <= F: |e_a' E' g| <= sqrt(F_aa g'F g), so ||dz_a||^2 <= F_aa tr(F sum_c g_c g_c').
+    """
+    t = transport(source.q)
+    bound = transport(source.err)
+    sums = readout.class_sum()
+    z = t[np.ix_(readout.held, readout.train)] @ sums
+    spread = np.sum(bound[np.ix_(readout.train, readout.train)] * (sums @ sums.T))
+    return ClassTangent(z, np.sqrt(np.clip(np.diag(bound)[readout.held] * spread, 0, None)), readout)
+
+
+def curvature(tangents: Sequence[ClassTangent]) -> tuple[float, float]:
+    """E b by the distinct-head U-statistic (P118 Th 11) of b(z, z') = sum_a omega_a z_a' H0 z'_a, and its error.
+
+    Unbiased for i.i.d. heads given exact P and T; all copies share one label pattern (P118 §7.2). |x'H0 y| <=
+    ||x|| ||y|| / K bounds the error.
+    """
+    readout = tangents[0].readout
+    if len(tangents) < 2 or any(t.readout is not readout for t in tangents):
+        raise ValueError("the U-statistic needs at least two heads on one label pattern")
+    k, omega = readout.vocab, readout.held_weight
+    pair = lambda x, y: np.sum(omega * ((x * y).sum(1) - x.sum(1) * y.sum(1) / k)) / k
+    total, acc = 0.0, np.zeros_like(tangents[0].z)
+    for t in tangents:
+        total += 2 * pair(t.z, acc)
+        acc = acc + t.z
+    norm = np.array([np.linalg.norm(t.z, axis=1) for t in tangents])
+    err = np.array([t.err for t in tangents])
+    cross = lambda x, y: x.sum(0) * y.sum(0) - (x * y).sum(0)
+    bound = np.sum(omega * (2 * cross(err, norm) + cross(err, err))) / k
+    pairs = len(tangents) * (len(tangents) - 1)
+    return total / pairs, float(bound / pairs)
