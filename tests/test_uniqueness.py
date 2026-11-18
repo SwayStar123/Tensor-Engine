@@ -225,7 +225,7 @@ def test_certified_forward_rule_mutation_fails_shape_check(monkeypatch, kind, th
     def changed(op, xs, p, ctx):
         return [Mono()]
 
-    monkeypatch.setattr(primitive, "forward", changed)
+    monkeypatch.setitem(vars(primitive), "forward", changed)     # undo deletes it (`mutants.planted` reads vars)
     with pytest.raises(
             RuntimeError,
             match=rf"^{kind} out: forward rule is inconsistent with {theorem}$"):
@@ -242,7 +242,7 @@ def test_certified_forward_rule_mutation_fails_effect_check(monkeypatch):
         ctx.effects.append(xs[0].get("width"))
         return [xs[0]]
 
-    monkeypatch.setattr(primitive, "forward", changed)
+    monkeypatch.setitem(vars(primitive), "forward", changed)     # undo deletes it (`mutants.planted` reads vars)
     ctx = uq.solve._EvalContext(graph, Assumptions(), {})
     ctx.effects = []
     with pytest.raises(

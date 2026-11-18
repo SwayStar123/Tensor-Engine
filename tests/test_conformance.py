@@ -1839,7 +1839,7 @@ def _rules_of(kind, graph):
 
 
 def _shifted_rule(patch, primitive, rule, shift):
-    """Monkeypatch ``primitive`` (the registry's instance: its class keeps `Primitive.runs_rule_set`) so its ``rule``
+    """Patch ``primitive`` (the registry's instance: its class keeps `Primitive.runs_rule_set`) so its ``rule``
     returns every term raised by ``shift``; terms a rule sends to another channel with ``ctx.emit`` are not shifted."""
     original = getattr(primitive, rule)
 
@@ -1849,7 +1849,18 @@ def _shifted_rule(patch, primitive, rule, shift):
             return [None if term is None else term + shift for term in terms]
         return terms + shift
 
-    patch.setattr(primitive, rule, shifted)
+    patch.setitem(vars(primitive), rule, shifted)       # undo deletes it: no bound method left on the instance
+
+
+def test_a_shifted_rule_leaves_no_rule_on_the_instance():
+    """Undoing `_shifted_rule` deletes the patch: a bound method written back on the registry's instance would read as
+    a planted mutant to `experiments.fuzz.mutants.planted` in a later test on the same worker."""
+    primitive = PRIMITIVES["act"]
+    assert "forward" not in vars(primitive)
+    with pytest.MonkeyPatch.context() as patch:
+        _shifted_rule(patch, primitive, "forward", Mono.of(width=1))
+        assert "forward" in vars(primitive)
+    assert "forward" not in vars(primitive)
 
 
 def _observed(d):
