@@ -1,0 +1,15 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/wt-p131/pro_answers/verify/p131_checks/demo_proxy27.py:44: RuntimeWarning: overflow encountered in matmul
+  S = A @ S @ A.transpose(0, 2, 1) + u[:, :, None] * u[:, None, :]
+/home/user/wt-p131/pro_answers/verify/p131_checks/demo_proxy27.py:44: RuntimeWarning: invalid value encountered in matmul
+  S = A @ S @ A.transpose(0, 2, 1) + u[:, :, None] * u[:, None, :]
+/home/user/wt-p131/pro_answers/verify/p131_checks/demo_proxy27.py:51: RuntimeWarning: overflow encountered in square
+  bias = np.sum(w * (phi + 0.5 * lam * phi ** 2))
+/home/user/wt-p131/pro_answers/verify/p131_checks/demo_proxy27.py:41: RuntimeWarning: overflow encountered in multiply
+  m_new = b * m + (1 - b) * (1 + lam * y)
+/home/user/wt-p131/pro_answers/verify/p131_checks/demo_proxy27.py:41: RuntimeWarning: invalid value encountered in add
+  m_new = b * m + (1 - b) * (1 + lam * y)
+/home/user/wt-p131/pro_answers/verify/p131_checks/demo_proxy27.py:51: RuntimeWarning: overflow encountered in multiply
+  bias = np.sum(w * (phi + 0.5 * lam * phi ** 2))
+{"arch": "kda", "seed": 1, "pilot": 64, "K": 200, "NZ": 4, "q": 104.54411425737442, "lam_max": 4559.439267420017, "c27": 0.0078125, "log2_c27": -7.0, "risk27": -23.821593932538683, "Droot": 0.05380213987788318, "edge_gd": 0.000438650431049981, "edge_momentum": 0.0008334358189949639, "curve": {"-14.000": [-2.831636466739599, -2.8326521895060917, 0.00101572276649277], "-13.500": [-3.5865395548446513, -3.588157410074846, 0.0016178552301947529], "-13.000": [-4.4760921609615965, -4.47862176398275, 0.0025296030211539025], "-12.500": [-5.502563306871551, -5.506445435186992, 0.0038821283154408318], "-12.000": [-6.66179264711369, -6.6676390989756955, 0.005846451862005381], "-11.500": [-7.944004274731704, -7.952644757031773, 0.008640482300069056], "-11.000": [-9.336507698413781, -9.349046789645493, 0.01253909123171271], "-10.500": [-10.827901181557879, -10.845791517416686, 0.017890335858806262], "-10.000": [-12.411752464633375, -12.436893737910093, 0.025141273276718758], "-9.500": [-14.087271998361528, -14.122145663740255, 0.03487366537872731], "-9.000": [-15.856383257017159, -15.904233361622968, 0.047850104605809476], "-8.500": [-17.719849318184167, -17.784924567592373, 0.06507524940820601], "-8.000": [-19.67503076205159, -19.76290982473719, 0.08787906268559761], "-7.500": [-21.714118574730342, -21.832150974148206, 0.11803239941786185], "-7.000": [-23.821593932538683, -23.9795114809286, 0.15791754838991925], "-6.500": [1.0731615393228558e+99, 6.836846293429843e+98, 3.8947690997987154e+98], "-6.000": [1.3248624725413394e+226, 9.010615534779718e+225, 4.2380091906336766e+225], "-5.500": [NaN, Infinity, NaN], "-5.000": [NaN, Infinity, NaN], "-4.500": [NaN, NaN, NaN], "-4.000": [NaN, NaN, NaN], "-3.500": [NaN, NaN, NaN], "-3.000": [NaN, NaN, NaN], "-2.500": [NaN, NaN, NaN], "-2.000": [NaN, NaN, NaN]}, "secs": 1017.5761060714722, "log2_Droot": -4.216192635397737}

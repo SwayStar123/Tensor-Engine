@@ -1,0 +1,3 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+{"arch": "dense", "seed": 1, "pilot": 64, "Heff": 220.55, "q": 51.76800189771936, "Droot_k25": 0.009867579376037338, "Droot_k50": 0.03169639590506261, "Droot_k100": 0.0721695400512669, "Droot_k200": 0.0816963377916955, "Droot": 0.0816963377916955, "lam_max": 592.5959520275313, "lam_min_node": 0.008762922209402755, "onestep": 0.10752943243620663, "A1": 295.73624420166016, "Q1": 22002.254638671875, "secs": 187.46849250793457}
