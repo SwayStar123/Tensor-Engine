@@ -230,8 +230,10 @@ def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
     from . import of            # cycle: the registry imports this module
     x = op.inputs[0]
     while (p := x.producer) is not None and not of(p).applies_matrix:
+        if not of(p).keeps_span:
+            return None
         linked = linked_slots(p, of(p).axis_links(p))
-        if not of(p).keeps_span or any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
+        if any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
             return None     # a parameter (or its slice) indexing a prefix axis maps each coordinate apart
         x = p.inputs[0]
     if p is None or p.param is None or len(p.inputs) != 1:
