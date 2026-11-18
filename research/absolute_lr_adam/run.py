@@ -9,6 +9,8 @@ kinds:
         gradient (state-carrying through m_hat), the minibatch-noise variance s0^2 is frozen at init (README.md, (R))
   PD<m> the deterministic (noise-free) frozen-feature dynamics on a fixed pilot of m sequences, full-batch, with the
         same response (s0 from training-batch noise): the mean-field ODE of F2B, discretised by the same schedule
+  F3B   F2B with the CE replaced by its GGN quadratic at init (the referee's F3 with the bounded response); read out
+        on the quadratic (val_quad, the referee's F3 metric) and on the true CE (val)
   EK    the network in the engine arm (engine init, per-group rules, `engine_arm.py`), group constants c_g = D/kappa_g,
         D = lr * KAPPA_UNIT (so that lr is the dense reference's tok.weight lr): predictor (b)
   ER    the engine arm with every c_g = lr (the engine's per-group rules at one shared base): (b)'s fallback
@@ -23,6 +25,7 @@ import time
 import torch
 
 from common import BATCH, BETAS, EPS, STEPS, WD, Frozen, batch, ce, lr_at, make_model, pilot_set, val_set
+from demo_run import quad_loss  # noqa: E402  (on the path through common)
 
 KAPPA_UNIT = 43.7548   # the dense reference's tok.weight kappa (results/engine_table.json): EK's lr unit
 NOISE_BATCHES = 128   # init minibatches estimating the per-coordinate gradient mean and noise variance
@@ -119,7 +122,7 @@ def run(kind, variant, lr, seed):
     d = {n: torch.zeros_like(p, requires_grad=True) for n, p in fz.p0.items()}
     P = frozen_precond(model, seed) if kind == "F2" else None
     S2 = None
-    if kind == "F2B" or kind[:2] in ("PD", "PG"):
+    if kind in ("F2B", "F3B") or kind[:2] in ("PD", "PG"):
         S2, out["unhit"] = noise_var(model, seed)
     pilot = pilot_set(int(kind[2:])) if kind[:2] in ("PD", "PG") else None
     t_setup = time.time() - t0
@@ -129,7 +132,7 @@ def run(kind, variant, lr, seed):
     for s in range(STEPS):
         x, y = pilot if pilot is not None else batch(gen, BATCH)
         f0, t = fz.logits(d, x)
-        loss = ce(f0 + t, y)
+        loss = quad_loss(f0, t, y) if kind == "F3B" else ce(f0 + t, y)
         if not torch.isfinite(loss):
             return dict(out, val=float("inf"), diverged=True, step=s)
         grads = torch.autograd.grad(loss, list(d.values()))
@@ -154,11 +157,14 @@ def run(kind, variant, lr, seed):
                 p.sub_(eta * WD * (fz.p0[n] + p))
                 p.sub_(eta * upd)
     with torch.no_grad():
-        vals = []
+        vals, quads = [], []
         for i in range(0, len(xv), 64):
             f0, t = fz.logits({n: p.detach() for n, p in d.items()}, xv[i:i + 64])
             vals.append(ce(f0 + t, yv[i:i + 64]).item())
+            quads.append(quad_loss(f0, t, yv[i:i + 64]).item())
     out.update(val=sum(vals) / len(vals), secs=time.time() - t0, setup_secs=t_setup)
+    if kind == "F3B":
+        out["val_quad"] = sum(quads) / len(quads)
     if sat:
         out["saturated"] = {k: round(a / b, 5) for k, (a, b) in sorted(sat.items())}
     if not math.isfinite(out["val"]):

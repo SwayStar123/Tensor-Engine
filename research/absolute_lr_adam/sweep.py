@@ -25,7 +25,7 @@ def done():
 
 
 def metric(r):
-    v = r["val"]
+    v = r.get("val_quad", r["val"]) if KIND == "F3B" else r["val"]
     return v if v is not None and math.isfinite(v) and not r.get("diverged") else float("inf")
 
 

@@ -18,7 +18,7 @@ def load(kind):
         if not line.strip():
             continue
         r = json.loads(line)
-        v = r["val"]
+        v = r.get("val_quad", r["val"]) if kind == "F3B" else r["val"]
         ok = v is not None and math.isfinite(v) and not r.get("diverged")
         d[r["arch"]][round(2 * math.log2(r["lr"]))][r["seed"]] = v if ok else float("inf")
     return d
