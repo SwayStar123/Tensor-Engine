@@ -782,11 +782,13 @@ def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
 
 @pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
 def test_lerp_upper_only_alternative_does_not_poison_an_attained_envelope(weight_scale):
-    """A dormant or tied upper-only alternative does not make the selected lerp scale unattained."""
+    """A dormant or tied upper-only alternative does not make the selected lerp scale unattained (orthogonal ends:
+    each odd in its own fresh weight, as lerp_lower needs)."""
     g = Graph()
     x = g.input("x", g.dim("fixed"))
-    small = g.scale(x, -N, "small")
-    mixed = g.lerp(x, small, "mixed", "weight", dims=())
+    h = g.dim("h", width=1)
+    small = g.scale(g.linear(x, h, "W_small"), -N, "small")
+    mixed = g.lerp(g.linear(x, h, "W_big"), small, "mixed", "weight", dims=())
     g.loss(g.norm(mixed, "read_divisor", gain=False))
 
     derivation = derive_for(g, ADAM, init={"weight": weight_scale})

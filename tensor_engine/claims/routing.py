@@ -440,8 +440,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("route", "backward", "equicorrelated_sum", 1, "in0: factor+g+gain-x0+x1"):
         ("upper_only: |v_e - u| is bounded by the values' scale, not below: with k = 1 the normalised weight is 1 and "
          "the score's gradient exactly 0"),
-    ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain-x0+x1"):
-        "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
+    # the support identity is exact; its argument's upper reading is carried by route_weight_change and
+    # equicorrelated_sum (factors of the same terms)
+    ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain-x0+x1"): "exact",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     **{("route", "delta", "route_weights_split", i, role): _ROUTE_WEIGHTS if i == 0 else _TIES
@@ -474,8 +475,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
     ("route", "backward", "equicorrelated_sum", 1, "in0: factor+g+gain+x1"):
         "upper_only: |v_e - u| is bounded by the values' scale, not below (v_e = u cancels it)",
-    ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain+x1"):
-        "upper_only: the selected member's term c <g, v_e - u> is an upper bound (v_e = u cancels it)",
+    ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain+x1"): "exact",       # its argument: equicorrelated_sum
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES

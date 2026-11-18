@@ -4,10 +4,10 @@ import re
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, derive_for, primitives, torch_ops
+from tensor_engine import ADAM, Graph, derive, derive_for, primitives, torch_ops
 from tensor_engine.claims import CLAIMS, attainment
 from tensor_engine.findings import nearest_params
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import gpt, mlp, multi_stream, topk_moe
 from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.lerp import Lerp
@@ -18,47 +18,115 @@ from tools.formalization_map import conditions
 STATEMENT = "upper-only terms read attained"
 
 
-def table_upper_only(name: str) -> bool:
-    return any(key[2] == name and how == "upper_only" for key, (how, _) in attainment.attains_table().items())
+def lines(d) -> set[str]:
+    return {line for s in d.stated if s.name == STATEMENT for line in re.findall(r"\w+ \(\w+ reads \w+\)", s.statement)}
 
 
-def stated(d) -> list:
-    return [s for s in d.stated if s.name == STATEMENT]
+def carriers(d, line: str) -> set[str]:
+    """The parameters whose own statement lists ``line``."""
+    return {name for name, found in d.param_stated.items()
+            if any(s.name == STATEMENT and line in s.statement for s in found)}
+
+
+def ancestors(graph, tensors) -> set[str]:
+    """The trained parameters forward-upstream of ``tensors`` (a graph walk)."""
+    found, todo = set(), list(tensors)
+    while todo:
+        op = todo.pop().producer
+        if op is not None:
+            found |= {op.param.name} if op.param is not None and op.param.trainable else set()
+            todo += op.inputs
+    return found
 
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "gelu", "identity"])
-def test_act_lipschitz_read_is_stated_exactly_where_the_table_lists_it_upper_only(act):
+def test_act_lipschitz_read_is_stated_where_the_function_has_a_flat_or_saturating_region(act):
+    """relu's inactive half, tanh's and gelu's saturation (`test_act_lipschitz_inactive_half`) leave the change below
+    its Lipschitz bound; identity attains it."""
     graph = mlp(act=act)
     d = derive_for(graph, ADAM)
-    claim = CLAIMS["act_lipschitz"]
-    acts = [op for op in graph.ops if op.kind == "act"]
-    lines = {}
-    for op in acts:
-        listed = attainment.upper_only_reasons(op, claim, "delta", lambda: frozenset())
-        lines[op.output.name] = bool(listed)
-    assert all(lines.values()) == (act != "identity")
-    text = " ".join(s.statement for s in stated(d))
-    named = set(re.findall(r"(\w+) \(delta reads act_lipschitz\)", text))
-    assert named == {name for name, upper in lines.items() if upper}
-    for op in acts:
-        near = nearest_params(graph, op.output.name)
-        assert near
-        for name in near:
-            on_param = any(s.name == STATEMENT and f"{op.output.name} (delta reads act_lipschitz)" in s.statement
-                           for s in d.param_stated.get(name, ()))
-            assert on_param == lines[op.output.name]
+    acts = [op.output.name for op in graph.ops if op.kind == "act"]
+    expected = {f"{name} (delta reads act_lipschitz)" for name in acts} if act != "identity" else set()
+    assert {line for line in lines(d) if "act_lipschitz" in line} == expected
+    for name in acts:
+        line = f"{name} (delta reads act_lipschitz)"
+        assert carriers(d, line) == (set(nearest_params(graph, name)) if act != "identity" else set())
 
 
-def test_identity_table_entry_is_exact():
-    assert attainment.attains_table()[("act", "delta", "act_lipschitz", 0, "identity: dx0")][0] == "exact"
+def test_a_partly_unattained_op_states_the_reads_of_its_attained_part():
+    """routed reads route_flip unattained (exempt), yet its attained change is read through its other claims; its
+    backward reading is given to every parameter whose gradient passes it."""
+    graph = topk_moe(True)
+    d = derive_for(graph, ADAM)
+    assert "routed" in d.exempt and d.attained_delta["routed"] is not None
+    delta = {line for line in lines(d) if line.startswith("routed (delta reads ")}
+    assert delta and all(carriers(d, line) == set(nearest_params(graph, "routed")) for line in delta)
+    routed = next(op for op in graph.ops if op.output.name == "routed")
+    assert carriers(d, "routed (backward reads equicorrelated_sum)") == ancestors(graph, routed.inputs)
 
 
-def test_read_upper_only_matches_the_table_for_every_claim():
-    for claim in CLAIMS.values():
-        expected = not claim.unattained and table_upper_only(claim.name)
-        assert bool(attainment.read_upper_only(claim)) == expected, claim.name
-        assert (STATEMENT in conditions(claim)) == expected, claim.name
-    assert any(attainment.read_upper_only(c) for c in CLAIMS.values())
+def test_a_parameter_gradient_read_is_stated_on_that_parameter():
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W1"), "tanh", name="h")
+    g.loss(g.linear(g.gain(h, "G", (n,)), d_out, "W_out"))
+    d = derive(g)
+    assert carriers(d, "G (param_activation reads gain_param_gradient)") == {"G"}
+
+
+def test_a_backward_entry_naming_an_input_counts_only_where_the_gradient_reaches_it():
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    g.lerp(g.input("a", n), g.input("b", n), "y", "w")
+    op = next(o for o in g.ops if o.kind == "lerp")
+    reasons = {inputs: set(attainment.upper_only_reasons(op, CLAIMS["lerp_backward"], "backward", frozenset, inputs))
+               for inputs in (frozenset({0}), frozenset({1}), None)}
+    assert reasons[frozenset({0})] and reasons[frozenset({1})]
+    assert not reasons[frozenset({0})] & reasons[frozenset({1})]
+    assert reasons[None] == reasons[frozenset({0})] | reasons[frozenset({1})]
+
+
+@pytest.mark.parametrize("name, demoted", [("act_lipschitz", True), ("normalized_residual_forward", True),
+                                           ("coefficient_gradient", True), ("gain_forward", False)])
+def test_claims_read_upper_only_somewhere_are_demoted(name, demoted):
+    """act_lipschitz has upper_only entries; normalized_residual_forward's lower entry reads upper_only where its
+    structural conditions fail; coefficient_gradient is unattained only where an op's `unattained_inputs` cuts it
+    (below); gain_forward is exact."""
+    assert bool(attainment.read_upper_only(CLAIMS[name])) == demoted
+    assert (STATEMENT in conditions(CLAIMS[name])) == demoted
+
+
+def test_a_claim_unattained_at_some_uses_is_demoted_where_it_is_read_attained():
+    """coefficient_gradient carries `Claim.unattained`, yet multi_stream's mixing ops read it attained (their
+    `unattained_inputs` is empty): its upper-only reads are stated and the map demotes it."""
+    graph = multi_stream(blocks=2)
+    d = derive_for(graph, ADAM)
+    read = {line.split(" ")[0] for line in lines(d) if "reads coefficient_gradient" in line}
+    assert CLAIMS["coefficient_gradient"].unattained and read
+    assert all(not primitives.of(op).unattained_inputs(op, CLAIMS["coefficient_gradient"], graph)
+               for op in graph.ops if op.output.name in read)
+    assert STATEMENT in conditions(CLAIMS["coefficient_gradient"])
+
+
+@pytest.mark.parametrize("make", [gpt, lambda: multi_stream(blocks=2), lambda: topk_moe(True), mlp])
+def test_each_statement_is_stated_once(make):
+    """Per-parameter parts of a statement (`solve._state_each`) stay on their parameters: one statement per name."""
+    names = [s.name for s in derive_for(make(), ADAM).stated]
+    assert len(names) == len(set(names))
+
+
+@pytest.mark.parametrize("trained", [False, True])
+def test_a_path_sum_is_stated_where_a_trained_gradient_passes(trained):
+    """x, read by two linears, sums two gradient paths: stated where x is a trained layer's output, not where it is a
+    data input no trained parameter's gradient passes."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.act(g.linear(g.input("data", d_in), n, "W0"), "tanh", name="x") if trained else g.input("x", d_in)
+    a, b = (g.act(g.linear(x, n, w), "tanh", name=w.lower()) for w in ("A", "B"))
+    g.loss(g.linear(g.add(a, b, name="s"), d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    sums = [s.statement for s in d.stated if s.name == "path-sum noncancellation"]
+    assert any("tensor x: 2 paths" in s for s in sums) == trained
 
 
 F64 = dict(dtype=torch.float64)

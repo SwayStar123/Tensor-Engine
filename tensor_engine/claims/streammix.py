@@ -474,10 +474,14 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x_values+x_weights"): "exact",
     **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
-                    "dx_values+factor+gain+x_weights")},
+                    "dx_values+factor+gain+x_weights", "dev_values+dx_weights+factor+gain")},
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
-                    "dx_values+factor+gain+x_weights")},
+                    "dx_values+factor+gain+x_weights", "dev_values+dx_weights+factor+gain")},
+    # fixed column sums on copies: the weights' change acts on the values' deviation only (`mix.annihilated`)
+    ("mix", "delta", "fixed_sum_annihilation", 0, "dev_values+dx_weights+factor+gain"):
+        "upper_only: the weights' zero-sum change on the values' deviation: bounded by it, cancelling for a change "
+        "acting on equal deviations; " + _TIES,
     # the summand: the product's change (mul_delta) under the sum's gain
     **{("mix", "delta", "mul_delta", term, role): "upper_only: " + ("second-order term; " if term == 2 else "") + _TIES
        for term, role in ((0, "dx_weights+factor+gain+x_values"), (1, "dx_values+factor+gain+x_weights"),

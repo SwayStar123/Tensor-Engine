@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — The audit: 22 credited claims were read beyond their Lean statements
+
+Every credited claim's engine reads were checked against its Lean statement. Beyond the upper-only terms read as
+attained (stated now as `upper-only terms read attained`; 18 claims), silent premises: a gradient summed over several
+paths read attained (y = h + (-1)h has a zero gradient), a broadcast gradient's sqrt(K) term (a common part gives
+26x the reading), K = D/B steps at B > D (one executed step), swamping bounds read at RMS sizes (bf16 absorbs 31% of
+terms 4x below the read crossing), rope read for variants `Ops.rope` lacks. Three table entries were wrong:
+keymask_restriction's forward (a mask dropping a self-contraction's diagonal leaves scores n^-1/2, executed: the
+derived score factor is off by n^1/2), depthmix_mean's (zero-init sources), lerp_lower ungated (lerp(a, -a)). No
+exponent changed; 165 derivation cases state more.
+
 ## 2026-11-17 — The solver reads upper-only terms as attained without stating it
 
 The solver takes a rule term's lower side from `Claim.unattained` (empty: attained); only forward divisors consult

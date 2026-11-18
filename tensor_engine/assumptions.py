@@ -357,6 +357,13 @@ class BroadcastMean:
     training_only: bool = False
 
 
+def with_parts(stated: tuple[Stated, ...], parts) -> tuple[Stated, ...]:
+    """``stated`` and the per-parameter statements ``parts`` none of it names: a derivation-wide statement covers its
+    per-parameter parts (`solve._state_each`)."""
+    named = {s.name for s in stated}
+    return tuple(dict.fromkeys(stated + tuple(s for s in parts if s.name not in named)))
+
+
 def attained_divisors(names) -> Stated:
     """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`)."""
     return Stated("attained divisors",
@@ -384,7 +391,8 @@ def path_sum_noncancellation(sums) -> Stated:
                   f"{'; '.join(sorted(sums))}: a gradient summed over several attained paths (a tensor's consumers, a "
                   "parameter's uses) is read attained where one path is: the paths are assumed not to cancel at "
                   "leading order. Paths meeting again with opposite signs (y = h + (-1) h) or through tied weights can "
-                  "cancel it exactly; then the attained updates, non-laziness and nondegeneracy resting on it may fail.")
+                  "cancel it exactly; then the attained updates, non-laziness and nondegeneracy resting on it may "
+                  "fail.")
 
 
 def attained_change_uncancelled(uses) -> Stated:
@@ -1170,12 +1178,13 @@ TESTED_USE_NONCANCELLATION = Stated(
 
 BROADCAST_COPIES_UNCORRELATED = Stated(
     "broadcast copies uncorrelated",
-    "A broadcast parameter's gradient read with no mean over its copies (exactly zero, or one only training builds, at "
-    "the init gradient scale: `rules.broadcast_mean`) is read as its independent term, sqrt(K) x s for K growing copies "
-    "(`rulelang.broadcast_pick`): the copies' contributions xi_c pairwise uncorrelated, of mean zero and independent of "
-    "the x they multiply, the hypothesis of the claim it reads. Nothing in the graph decides it: a part common to the "
-    "copies (a loss or data statistic at init) on an x that does not cancel over them adds coherently, up to sqrt(K) "
-    "above the reading.",
+    "A broadcast parameter's gradient over K growing copies is read through its independent term, sqrt(K) x s "
+    "(`rulelang.broadcast_pick`): alone where no mean over the copies is known (exactly zero, or one only training "
+    "builds, at the init gradient scale: `rules.broadcast_mean`), else beside the coherent term shifted by that mean. "
+    "Both rest on the copies' deviations xi_c being pairwise uncorrelated, of mean zero and independent of the x they "
+    "multiply, the hypothesis of the claim it reads. Nothing in the graph decides it: a part common to the copies (a "
+    "loss or data statistic at init, a correlated block) on an x that does not cancel over them adds coherently, up to "
+    "sqrt(K) above the independent term, above the reading wherever s exceeds the mean.",
     consequence=("gain_param_gradient", "broadcast_backward_sum", "convex_mean_plus_noise"))
 
 USE_SUM_NONCANCELLATION = Stated(

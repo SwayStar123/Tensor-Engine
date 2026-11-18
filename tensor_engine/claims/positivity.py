@@ -629,6 +629,12 @@ def _renormalised_inputs(op, init) -> bool:
     return all(init.renormalised(t) for t in op.inputs[:2])
 
 
+def _orthogonal_ends(op, init) -> bool:
+    """E[a b] = 0 exactly at init (`measurable.orthogonal_operands`)."""
+    from .. import measurable  # Import cycle: measurable -> provenance -> claims.
+    return measurable.orthogonal_operands(init.facts, op)
+
+
 # Lower entries whose side conditions are structural: condition name -> predicate (op, `attainment.InitStructure`);
 # where one fails the entry reads as upper_only for that op. READINGS: what an attained entry rests on, stated where an
 # op of its kind (and activation) meets its structural conditions.
@@ -645,6 +651,8 @@ STRUCTURAL = {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
+    **{('lerp', 'forward', 'lerp_forward', term, role): {"orthogonal ends": _orthogonal_ends}
+       for term, role in ((0, 'x0'), (1, 'sigma+x1'))},
 }
 
 CLAIMS: tuple[Claim, ...] = (
@@ -970,6 +978,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: coherent term needs sum_c x_c not to cancel (assumption)',
     ('gain', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
     # ----- lerp -----
+    # lerp_lower needs orthogonal ends (STRUCTURAL): lerp(a, -a, 1/2) = 0
     ('lerp', 'forward', 'lerp_forward', 0, 'x0'): 'lower: lerp_lower',
     ('lerp', 'forward', 'lerp_forward', 1, 'sigma+x1'): 'lower: lerp_lower',
     ('lerp', 'forward', 'lerp_forward', 2, 'sigma+x0'):

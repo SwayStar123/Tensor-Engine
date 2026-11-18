@@ -158,8 +158,11 @@ ATTAINS_ENTRIES = {
         ("upper_only: a read with a random query is at most its largest source; attained when the sources agree, "
          "n^-1/2 smaller for uncorrelated sources at weights independent of them"),
     ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x1'): 'exact',
-    ('depth_read', 'forward', 'depthmix_mean', 0, 'x0'): 'exact',
-    ('depth_read', 'forward', 'depthmix_mean', 1, 'x1'): 'exact',
+    # the stack's scale is its largest entry's: n of them at it only for comparable sources
+    # (zero-init blocks: embed / n)
+    ('depth_read', 'forward', 'depthmix_mean', 0, 'x0'):
+        "upper_only: n sources each at most the stack's scale; attained only where they are comparable to it",
+    ('depth_read', 'forward', 'depthmix_mean', 1, 'x1'): 'exact',      # one summand of the identity
     ('depth_read', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
     **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)

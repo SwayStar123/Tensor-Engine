@@ -423,11 +423,11 @@ def pick(e: Expr, also: Cond | None = None) -> If:
 
 def broadcast_pick(e: Expr) -> If:
     """Of a broadcast sum's coherent and independent terms, the independent one when the use's mean vanishes (or is
-    not yet built, at init), resting on `BROADCAST_COPIES_UNCORRELATED` over growing copies, else the larger of it and
-    the coherent one shifted by that mean."""
+    not yet built, at init), else the larger of it and the coherent one shifted by that mean; both read the independent
+    term under `BROADCAST_COPIES_UNCORRELATED` over growing copies."""
     mean = Var("broadcast_mean")
-    return If(Absent(mean), Under((BROADCAST_COPIES_UNCORRELATED,), Term(e, 1), over=COPIES),
-              MaxOf(Cat(Sum(Term(e, 0), mean), Term(e, 1))))
+    return Under((BROADCAST_COPIES_UNCORRELATED,), If(Absent(mean), Term(e, 1), MaxOf(Cat(Sum(Term(e, 0), mean),
+                                                                                           Term(e, 1)))), over=COPIES)
 
 
 def common_part(size: Expr, how) -> Expr:

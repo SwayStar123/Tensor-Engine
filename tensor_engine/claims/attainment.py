@@ -180,12 +180,13 @@ def upper_only_reasons(op: Op, claim, direction: str, holds: Callable[[], frozen
 
 
 def read_upper_only(claim) -> tuple[str, ...]:
-    """The reasons of the table's upper_only entries for ``claim`` where the solver reads its terms as attained
-    (`Claim.unattained` empty): what its engine reading rests on beyond its statement (`solve._upper_only_uses`)."""
-    if claim.unattained:
-        return ()
-    return tuple(dict.fromkeys(detail for entries in _listed().values() for key, (how, detail) in entries
-                               if key[2] == claim.name and how == "upper_only"))
+    """The reasons of the table's entries for ``claim`` that read upper_only for some op, its structural conditions
+    failing included (`gated`): what its engine reading may rest on beyond its statement where the solver reads it
+    attained (`solve._upper_only_uses`). `Claim.unattained` does not exempt it: an op's `unattained_inputs` narrows it
+    per use."""
+    return tuple(dict.fromkeys(detail for entries in _listed().values() for key, value in entries
+                               if key[2] == claim.name
+                               for how, detail in (gated(key, value, frozenset),) if how == "upper_only"))
 
 
 @functools.cache
@@ -227,6 +228,11 @@ class InitStructure:
             failing = {o for o in graph.ops if o in self._renormalising
                        and not all(holds(o, self) for holds in self._conditions(o).values())}
             self._renormalising -= failing
+
+    @functools.cached_property
+    def facts(self) -> measurable.Facts:
+        """The graph's measurable facts at init (`measurable.analyse`)."""
+        return measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
 
     def fresh(self, param) -> bool:
         """Randomly or constantly initialised: neither zero at init nor pretrained."""
@@ -271,12 +277,12 @@ class InitStructure:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
         prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
         (`positivity.SYMMETRIC_READS`)."""
-        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
             if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
                    and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
+                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(self.facts, o))
+                   for o in self.graph.ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

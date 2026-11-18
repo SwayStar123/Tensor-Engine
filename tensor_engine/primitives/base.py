@@ -459,8 +459,9 @@ class Primitive:
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
-        or fewer or more when they depend on the op's attributes (a variant of the kind), and `count_rate_stated`."""
-        return self.assumes + coupled_examples(op) + count_rate_stated(op)
+        or fewer or more when they depend on the op's attributes (a variant of the kind), `count_rate_stated` and
+        `gradient_reading_stated`."""
+        return self.assumes + coupled_examples(op) + count_rate_stated(op) + gradient_reading_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
         """The obligations this op's rules decide in place of stating them (`Derivation.decided`)."""
@@ -1203,6 +1204,21 @@ def count_rate_stated(op: Op) -> tuple[Stated, ...]:
     count, logits = normalises
     read = range(len(op.inputs)) if logits is None else logits
     return (KEY_COUNT_SCORE_RATE,) if semantics.quantity(count, op).powers and trains(op, read) else ()
+
+
+def gradient_reading_stated(op: Op) -> tuple[Stated, ...]:
+    """The regimes a trained parameter's gradient reading (its rule set's param_activation) declares (`rulelang.Under`)
+    over a count growing at ``op``: what `provenance._gradient_flow` requires `Primitive.stated` to list."""
+    from ..claims.core import growing
+    from ..rulelang import Under, walk
+    from . import of
+    rule = None if of(op).rule_set is None else of(op).rule_set.param_activation
+    if rule is None or op.param is None or not op.param.trainable:
+        return ()
+    return tuple(dict.fromkeys(
+        r for n in walk(rule)
+        if isinstance(n, Under) and growing(None if n.over is None else semantics.quantity(n.over, op))
+        for r in n.stated))
 
 
 def undeclared(kind: str, sums: str):

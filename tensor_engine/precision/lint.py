@@ -330,8 +330,9 @@ def _accumulation(d, fmt: Format, upstream) -> list[tuple]:
     for e in errors:
         if not _along(e.sum.length, 1):
             continue
-        swamps = (f"round to nearest may swamp a typical term from K = 2^{_swamped(t, 'move', e.rho)}, and, for RMS-size terms "
-                  f"and sums, from 2^{_swamped(t, 'stall', e.rho)}" if e.rho is not None else f"swamping: {e.why}")
+        swamps = (f"round to nearest may swamp a typical term from K = 2^{_swamped(t, 'move', e.rho)} and stalls an "
+                  f"RMS-size term on an RMS-size sum from 2^{_swamped(t, 'stall', e.rho)}" if e.rho is not None
+                  else f"swamping: {e.why}")
         items.append(("accumulation", upstream(e.op),
                       f"{e.sum.what} sums of K terms in a {fmt.name} accumulator (u = 2^-{t}): relative error "
                       f"u K^(1/2) rms, u K worst; {swamps}",

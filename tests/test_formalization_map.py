@@ -409,7 +409,7 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
 def test_a_claim_is_credited_via_use_only_when_better_roots_use_all_its_proof():
     from types import SimpleNamespace
     claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: ["A.t", "A.s"],   # research
-                            conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False)
+                            conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False, unattained="")
     areas = {"P": "A", "Q": "A", "C": "Common"}
 
     def credit(theorems, applies=None):
@@ -723,7 +723,7 @@ def test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_ar
 
     def bridge(holds):
         claim = SimpleNamespace(name="fake", used_by="nothing", theorems=lambda: [f"Rules.{holds}"],
-                                conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False)
+                                conditional_on=(), witness=None, bounds=Bounds.EXACT, one_sided=False, unattained="")
         return fm.claim_bridge(claim, "Fixtures", set(), set(), uses, total=NO_TOTAL)
     assert bridge("classifier_holds_used") == ("rule model", True)
     assert bridge("classifier_holds_unused") == ("research", False)      # the shared step alone does not credit it

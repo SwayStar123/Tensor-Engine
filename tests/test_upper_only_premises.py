@@ -22,15 +22,19 @@ def _gain_gradient(x: torch.Tensor, dy: torch.Tensor) -> torch.Tensor:
     return w.grad
 
 
-def test_a_common_part_over_the_copies_breaks_the_independent_reading():
-    """dw = sum_c x_c xi_c over K copies: uncorrelated xi_c give the read sqrt(K) x s; a xi common to the copies on an x
-    that does not cancel (|x|, a ReLU's sign) gives K x s, sqrt(K) above the reading: its upper side fails."""
+@pytest.mark.parametrize("mean", [0.0, 1 / 256])
+def test_a_common_part_over_the_copies_breaks_the_independent_reading(mean):
+    """dw = sum_c x_c (m + xi_c) over K copies, read as max(K E|x| m, sqrt(K) x s) (`rulelang.broadcast_pick`, its mean
+    branch for m > 0): uncorrelated xi_c attain it; a xi common to the copies on an x that does not cancel (|x|, a
+    ReLU's sign) gives K x s, far above it wherever s exceeds m: its upper side fails in both branches."""
     torch.manual_seed(0)
     k, trials = 4096, 256
     x = torch.randn(trials, k, dtype=torch.float64).abs()
-    reading = k ** 0.5 * _rms(x)
-    uncorrelated = torch.stack([_gain_gradient(x[i], torch.randn(k, dtype=torch.float64)) for i in range(trials)])
-    common = torch.stack([_gain_gradient(x[i], torch.randn((), dtype=torch.float64).expand(k)) for i in range(trials)])
+    reading = max(k * mean * float(x.mean()), k ** 0.5 * _rms(x))
+    uncorrelated = torch.stack([_gain_gradient(x[i], mean + torch.randn(k, dtype=torch.float64))
+                                for i in range(trials)])
+    common = torch.stack([_gain_gradient(x[i], mean + torch.randn((), dtype=torch.float64).expand(k))
+                          for i in range(trials)])
     assert 0.8 < _rms(uncorrelated) / reading < 1.25
     assert _rms(common) / reading > k ** 0.5 / 2      # K E|x| s against sqrt(K) rms(x) s: sqrt(2 K / pi) times it
 
@@ -45,32 +49,37 @@ def _broadcast(kind: str = "gain", copies: bool = True) -> Graph:
     return g
 
 
-def _carriers(d, stated) -> set[str]:
-    return {name for name, found in d.param_stated.items() if stated in found}
+def _carriers(d, name: str) -> set[str]:
+    return {param for param, found in d.param_stated.items() if any(s.name == name for s in found)}
 
 
 @pytest.mark.parametrize("kind", ["gain", "bias"])
 def test_the_init_reading_of_a_broadcast_gradient_states_its_copies_uncorrelated(kind):
     d = derive(_broadcast(kind), Assumptions(gradient_scale="init"))
     assert BROADCAST_COPIES_UNCORRELATED in d.stated
-    assert _carriers(d, BROADCAST_COPIES_UNCORRELATED) == {"g"}
+    assert _carriers(d, BROADCAST_COPIES_UNCORRELATED.name) == {"g"}
 
 
 def test_an_sgd_step_sized_at_the_init_gradient_states_it_in_training():
     """SGD's step is sized by the larger of its two gradients (`SGD_PEAK`): the init-scale reading is used."""
-    assert _carriers(derive_for(_broadcast(), SGD), BROADCAST_COPIES_UNCORRELATED) == {"g"}
+    assert _carriers(derive_for(_broadcast(), SGD), BROADCAST_COPIES_UNCORRELATED.name) == {"g"}
 
 
-@pytest.mark.parametrize("case", ["training mean", "supplied mean", "no copies"])
-def test_a_decided_mean_or_no_copies_states_nothing(case):
-    """The training scale reads the coherent term under its stated mean; a supplied mean holds at init too; a gain per
-    entry sums no broadcast copies."""
-    a = {"training mean": Assumptions(),
-         "supplied mean": Assumptions(gradient_scale="init", broadcast_means=(("g", BroadcastMean(Mono())),)),
-         "no copies": Assumptions(gradient_scale="init")}[case]
-    d = derive(_broadcast(copies=case != "no copies"), a)
+@pytest.mark.parametrize("a", [Assumptions(), Assumptions(gradient_scale="init",
+                                                          broadcast_means=(("g", BroadcastMean(Mono())),))],
+                         ids=["training mean", "supplied mean"])
+def test_a_decided_mean_still_states_it_over_growing_copies(a):
+    """The reading beside a mean still takes the independent term over the copies (`rulelang.broadcast_pick`)."""
+    d = derive(_broadcast(), a)
+    assert BROADCAST_COPIES_UNCORRELATED in d.stated
+    assert _carriers(d, BROADCAST_COPIES_UNCORRELATED.name) == {"g"}
+
+
+def test_no_copies_states_nothing():
+    """A gain per entry sums no broadcast copies."""
+    d = derive(_broadcast(copies=False), Assumptions(gradient_scale="init"))
     assert BROADCAST_COPIES_UNCORRELATED not in d.stated
-    assert _carriers(d, BROADCAST_COPIES_UNCORRELATED) == set()
+    assert _carriers(d, BROADCAST_COPIES_UNCORRELATED.name) == set()
 
 
 def test_the_claims_read_under_it_are_demoted_to_conditional():
@@ -112,11 +121,25 @@ def test_paths_meeting_with_opposite_signs_cancel_the_summed_gradient():
 
 
 def test_a_gradient_summed_over_attained_paths_states_their_noncancellation():
+    """Every parameter the cancellation zeroes (`test_paths_meeting_with_opposite_signs_cancel_the_summed_gradient`:
+    W_in's and W_h's) carries it."""
     d = derive(_paths(-1.0))
     stated = next(s for s in d.stated if s.name == "path-sum noncancellation")
     assert stated.statement.startswith("tensor W_h: 2 paths: ")      # (the linear's output is named W_h)
-    assert _carriers(d, stated) == {"W_h"}
-    assert d.grad["W_h"] is not None        # read attained, resting on it
+    assert _carriers(d, stated.name) == {"W_h", "W_in"}
+    assert _executed_gradient(-1.0)["W_in"] == 0.0
+
+
+def test_a_path_sum_is_stated_on_every_parameter_upstream_of_it():
+    """x -> W1 -> tanh -> gain G -> {A, B} -> add: G's output sums two paths, which W1's and G's gradients pass."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    u = g.gain(g.act(g.linear(g.input("x", d_in), n, "W1"), "tanh", name="h"), "G", (n,))
+    s = g.add(*(g.act(g.linear(u, n, w), "tanh", name=w.lower()) for w in ("A", "B")), name="s")
+    g.loss(g.linear(s, d_out, "W_out"))
+    d = derive(g)
+    assert next(s for s in d.stated if s.name == "path-sum noncancellation").statement.startswith("tensor G: 2 paths")
+    assert _carriers(d, "path-sum noncancellation") == {"W1", "G"}
 
 
 def test_a_single_path_states_no_path_sum():
