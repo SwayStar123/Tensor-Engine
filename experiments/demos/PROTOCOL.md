@@ -380,3 +380,5 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   only on the data's `verdicts.NoOptimum`; every verdict reads the loss through `plan.loss`; arm (d)'s block one line per
   pair; the rejected seed options' code removed; a seed-1 block under 3 points is a FAIL decided without the test
   (`verdicts.NoOptimum` in the gate).
+- 2026-11-18, before any run: predictions and arm (d)'s inputs regenerated on train 1123 (#283's ε sizing, #277's
+  κ particle-bias refusal, #259's gates): KDA's `f_down` / `f_up` ε exponents and the stated sets move; no pair fires.

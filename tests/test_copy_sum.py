@@ -514,8 +514,9 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x
     (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x.
     The law-of-large-numbers coefficient with a fixed slot within three standard errors of its seeds' difference (its
-    per-seed spread is 11% at 128 particles, 6% at 1024)."""
-    seeds = 3 if grow_slot else 6       # six for the law-of-large-numbers coefficient's standard error
+    per-seed spread is 11% at 128 particles, 6% at 1024; ten seeds' means 0.0207 and 0.0193, a 1.7-sigma gap, possibly
+    a finite-particle share of the CLT part, not derived). Six seeds give the standard error few degrees of freedom."""
+    seeds = 3 if grow_slot else 6
     series = {v: [_series(True, optimizer, lr, v, seed, grow_slot)[0] for seed in range(seeds)] for v in virtuals}
     coarse, fine = virtuals
     clt = series[coarse][0].lead - Fraction(1, 2)
