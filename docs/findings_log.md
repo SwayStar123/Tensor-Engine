@@ -7,10 +7,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 #204 (task 122) reworked onto the current code. Grids of slice flips through norms, head splits and RoPE's rotation of
 alike pairs certify q, k uncorrelated along head_dim; each break-it counterexample of #204 (same-dim axis swap,
-transpose before a regroup, duplicated-dim copy, regrouped l2 norm, feature roll, max pool) is pinned executed.
-On master a roll of a feature axis kept its lineage in place, hiding y + roll(y)'s repeated source (nothing stated). The shared-mean trigger (7b706361) also stated a zero-init (deterministic) query
-operand; a contraction reads only the other operand's moments there. Training symmetries: the loss has no flip
-negating one routed member (trained members correlate) or one LayerNorm coordinate, so `measurable` stays init only.
+transpose before a regroup, duplicated-dim copy, regrouped l2 norm, feature roll, max pool) is pinned executed. On
+master a roll of a feature axis kept its lineage in place, hiding y + roll(y)'s repeated source (nothing stated). The
+shared-mean trigger (7b706361) also stated a zero-init (deterministic) query operand; a contraction reads only the other
+operand's moments there. Training symmetries: the loss has no flip negating one routed member (trained members
+correlate) or one LayerNorm coordinate, so `measurable` stays init only.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 

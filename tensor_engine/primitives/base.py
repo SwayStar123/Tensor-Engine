@@ -1075,8 +1075,8 @@ class Primitive:
 
     def entry_maps(self, op: Op) -> tuple[bool, frozenset[int]]:
         """How input 0's entries reach the output's, for uncorrelatedness (`measurable`): whether each output entry is
-        one of them unchanged (a rearrangement, selection or repeat), and the output axes along which fixed pairs of
-        entries are rotated. Default: neither."""
+        one of them unchanged (a rearrangement, selection or repeat), and the axes (input 0's, kept in place) along
+        which fixed pairs of entries are rotated. Default: neither."""
         return False, frozenset()
 
     def links(self, op: Op) -> dict | None:

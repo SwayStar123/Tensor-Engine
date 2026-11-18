@@ -34,7 +34,6 @@ nothing here sets a coefficient.
 """
 from __future__ import annotations
 
-import itertools
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -228,7 +227,8 @@ def _uncorrelated(facts: Facts, op: Op, prim, found: dict) -> frozenset[int]:
 def _carry(op: Op, prim, links: dict, slot: int, axes: tuple) -> list[tuple[tuple, bool]]:
     """The output axes, in unravel order, (and whether a regroup moved them) of an input grid's axes: each kept in place
     (linked and local) keeps its place, a regrouped block whose input axes run in ``axes`` in their order becomes its
-    output axes there (row-major composes); none where an axis is neither or a block is not such a run."""
+    output axes there (row-major composes); none where an axis is neither, links to several output axes (its slice
+    then reaches entries along each) or a block is not such a run."""
     parts, k = [], 0
     blocks = {b[0][0]: b for b in prim.regroups(op) if set(b[0]) & set(axes)}
     if any(first not in axes or axes[axes.index(first):axes.index(first) + len(into)] != into
@@ -237,14 +237,16 @@ def _carry(op: Op, prim, links: dict, slot: int, axes: tuple) -> list[tuple[tupl
     while k < len(axes):
         if axes[k] in blocks:
             into, outs = blocks[axes[k]]
-            parts.append([outs])
+            parts.append(outs)
             k += len(into)
         else:
-            local = prim.flip_local(op, op.inputs[slot].dims[axes[k]], slot) is True
-            parts.append([(s[1],) for s in links.get(("in", slot, axes[k]), ()) if s[0] == "out"] if local else [])
+            outs = [s[1] for s in links.get(("in", slot, axes[k]), ()) if s[0] == "out"]
+            if len(outs) != 1 or prim.flip_local(op, op.inputs[slot].dims[axes[k]], slot) is not True:
+                return []
+            parts.append((outs[0],))
             k += 1
-    return [(to, bool(blocks)) for chosen in itertools.product(*parts)
-            if len(set(to := sum(chosen, ()))) == len(to)]
+    to = sum(parts, ())
+    return [(to, bool(blocks))] if len(set(to)) == len(to) else []
 
 
 def _grids(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool, flips: frozenset) -> dict:
