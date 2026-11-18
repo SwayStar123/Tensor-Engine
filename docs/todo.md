@@ -492,6 +492,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - entailment (task 118): prove `unit_row_moment` => attained step magnitude in Lean, and restate
+    `orthogonal_flat_spectrum` as the reading ||O||_F^2 ~ r it feeds, proved from the saturated branch.
   - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,

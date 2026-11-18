@@ -18,7 +18,8 @@ def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability(replica_
     import re
 
     from tensor_engine import export_rules, load_rules
-    from tensor_engine.capture import DICTIONARY_GAP, NORMALISATION_FLOOR, Law, Outcome
+    from tensor_engine.assumptions import NORMALISATION_FLOOR
+    from tensor_engine.capture import DICTIONARY_GAP, Law, Outcome
 
     names = list(traced("deepseek_v4", replica_tier).graph.params)
     feedback = tuple(name for name in names if name.endswith(".hc.fn.weight"))

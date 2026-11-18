@@ -476,7 +476,7 @@ def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
     source = '''
 PREFIX = "mean at "
 TOP = Stated("top", "s", consequence=("c1",))
-ANNOTATED: Stated = Stated("annotated", "s")
+ANNOTATED: Stated = Stated("annotated", "s", entails=((TOP, "c5"),))
 REFERENCED = Stated("referenced", "s", consequence=("c3",), references=("c4",))
 class P:
     assumes = (Stated("held", "s", special_cases=("c2",)),)
@@ -490,20 +490,29 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), ()), (["annotated"], "m.ANNOTATED", (), ()),
-                             (["referenced"], "m.REFERENCED", ("c3",), ()),
-                             (["held"], "m.P.assumes", (), ("c2",)),
-                             (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ()),
-                             (["mean at "], "m.P.rule", (), ())]
+    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), ()), (["annotated"], "m.ANNOTATED", (), (), ("c5",)),
+                             (["referenced"], "m.REFERENCED", ("c3",), (), ()),
+                             (["held"], "m.P.assumes", (), ("c2",), ()),
+                             (["inline"], "m.P.rule", (), (), ()), (["x", "y"], "m.P.rule", (), (), ()),
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), ()),
+                             (["mean at "], "m.P.rule", (), (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 
 def test_stated_links_name_claims():
     from tensor_engine.claims import CLAIMS
     sites, _ = fm.stated_sites()
-    linked = {n for info in sites.values() for n in info["consequence"] + info["special_cases"]}
+    linked = {n for info in sites.values() for n in info["consequence"] + info["special_cases"] + info["entails"]}
     assert linked and linked <= set(CLAIMS), linked - set(CLAIMS)
+
+
+def test_an_entailment_claim_is_read_by_the_deduplication():
+    from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
+    from tensor_engine.claims import CLAIMS
+    for _, name in ATTAINED_STEP_MAGNITUDE.entails:
+        reads = fm.claim_reads()[name]
+        assert "assumptions.Stated.deduplicates" in reads
+        assert fm.claim_category(CLAIMS[name], "Capture", reads, total=frozenset({name})) == "rule"
 
 
 def test_every_symbol_a_disposition_names_exists():
@@ -722,7 +731,7 @@ class P:
     sites = {}
     visitor = fm._StatedCalls("m", {})
     visitor.visit(tree)
-    for names, site, _, _ in visitor.calls:
+    for names, site, *_ in visitor.calls:
         for name in names:
             sites.setdefault(name, {"sites": []})["sites"].append(site)
     assert fm.decided_only_in([tree], sites) == {"only decided"}

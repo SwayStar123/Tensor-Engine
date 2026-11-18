@@ -442,7 +442,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 21
+    assert data["schema_version"] == 22
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -959,4 +959,52 @@ def test_a_malformed_crossover_ratio_is_rejected():
                                               base_sizes={"width": 32})))
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
     with pytest.raises(ValueError, match="malformed ratio"):
+        load_rules(data)
+
+
+def _muon_export():
+    derivation = derive_for(mlp(depth=1), MUON)
+    rules = parameterize(derivation, MUON)
+    return derivation, rules, json.loads(json.dumps(export_rules(derivation, rules, optimizer=MUON,
+                                                                 base_sizes={"width": 32})))
+
+
+def test_deduplicated_records_round_trip_with_their_parent_and_claim():
+    derivation, rules, data = _muon_export()
+    assert derivation.deduplicated
+    loaded = load_rules(data).rules
+    assert loaded == rules
+    for name, records in derivation.deduplicated.items():
+        assert loaded[name].deduplicated == records
+        exported = data["parameters"][name]["deduplicated"]
+        assert [(r["child"]["name"], r["parent"]["name"], r["claim"]) for r in exported] == [
+            (r.child.name, r.parent.name, r.claim) for r in records]
+        assert loaded[name].capture.stated == rules[name].capture.stated
+        assert {r.child for r in records} & set(loaded[name].capture.stated) == set()
+
+
+@pytest.mark.parametrize("tamper,message", [
+    (lambda record, parameter: parameter["rests_on"].remove(record["parent"]), "not in the parameter's rests_on"),
+    (lambda record, parameter: record.update(claim="capture_frame"), "does not declare"),
+    (lambda record, parameter: record.update(claim="no_such_claim"), "does not declare"),
+    (lambda record, parameter: record["child"].update(name="another assumption"), "does not declare"),
+    (lambda record, parameter: parameter["rests_on"].append(record["child"]), "yet in the parameter's rests_on"),
+])
+def test_a_tampered_deduplicated_record_is_refused(tamper, message):
+    derivation, _, data = _muon_export()
+    parameter = data["parameters"][next(iter(derivation.deduplicated))]
+    tamper(parameter["deduplicated"][0], parameter)
+    with pytest.raises(ValueError, match=message):
+        load_rules(data)
+
+
+@pytest.mark.parametrize("evidence", [{"references": ["capture_frame"]}, {"check": "norm_eps_dominance"}])
+def test_a_parent_whose_evidence_leaves_the_child_unreported_is_refused(evidence):
+    """`Stated.covers`: a parent with evidence that does not discharge the dropped child would orphan it."""
+    derivation, _, data = _muon_export()
+    parameter = data["parameters"][next(iter(derivation.deduplicated))]
+    record = parameter["deduplicated"][0]
+    for parent in (next(item for item in parameter["rests_on"] if item == record["parent"]), record["parent"]):
+        parent.update(evidence)
+    with pytest.raises(ValueError, match="orphaned"):
         load_rules(data)

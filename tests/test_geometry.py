@@ -4,7 +4,8 @@ import torch
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
-from tensor_engine.capture import CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, NORMALISATION_FLOOR, Law
+from tensor_engine.assumptions import NORMALISATION_FLOOR
+from tensor_engine.capture import CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, Law
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer

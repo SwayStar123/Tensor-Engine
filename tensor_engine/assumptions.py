@@ -9,7 +9,8 @@ selecting another branch.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from fractions import Fraction
@@ -208,6 +209,22 @@ def supplied(source, stated: "Stated") -> "Stated":
     return stated
 
 
+_UNREGISTERED: list[Stated] = []     # entailing assumptions built before the claims registry
+
+
+def register_entailments(claims: Mapping) -> None:
+    """Check the entailments built before ``claims`` (the registry, once complete) existed (`Stated._check_entails`)."""
+    while _UNREGISTERED:
+        _UNREGISTERED.pop()._check_entails(claims)
+
+
+class Deduplicated(NamedTuple):
+    """A stated assumption dropped beside one that provably implies it at the same use (`calculus.deduplicated`)."""
+    child: Stated
+    parent: Stated
+    claim: str
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -217,8 +234,8 @@ class Stated:
     ``consequence``: claims (`Claim.name`) whose engine reading rests on this assumption (as a hypothesis, or as the
     value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
-    `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
-    says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
+    `tools/formalization_map.py` reports both with the flag. ``entails``: (child, claim) pairs, the claim declaring it
+    proves this implies the child (`deduplicates`); not part of its identity. ``rise``: for a finite-size factor the
     rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
     ``gradient_rank``: it is a premise on the gradient's rank or spectrum (what a flat update's operator reads,
     `solve._descriptor_operators`); not part of its identity. ``counted_rank``: it premises the gradient's counted
@@ -238,7 +255,7 @@ class Stated:
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
-    entails: tuple = field(default=(), compare=False, repr=False)
+    entails: tuple[tuple[Stated, str], ...] = field(default=(), compare=False, repr=False)
     trained: Stated | None = field(default=None, compare=False, repr=False)
     summed: Stated | None = field(default=None, compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
@@ -259,6 +276,19 @@ class Stated:
                 raise ValueError(f"{self.name}: the record's values are not the fields deciding it")
         if sum(map(bool, (self.references, self.check, self.irreducible))) > 1:
             raise ValueError(f"{self.name}: one kind of evidence (references, a check or irreducible), not several")
+        if self.entails:
+            claims = getattr(sys.modules.get("tensor_engine.claims"), "CLAIMS", None)
+            if claims is None:      # built while the claims load: `register_entailments` checks it
+                _UNREGISTERED.append(self)
+            else:
+                self._check_entails(claims)
+
+    def _check_entails(self, claims: Mapping) -> None:
+        """Each entailment names a registered claim declaring the pair (`Claim.entails`)."""
+        for child, name in self.entails:
+            if name not in claims or (self.name, child.name) not in claims[name].entails:
+                raise ValueError(f"{self.name}: entailment of {child.name!r} names {name!r}, not a registered claim "
+                                 "declaring that it proves the pair")
 
     def _validate_evidence(self) -> None:
         from .claims import CLAIMS
@@ -272,6 +302,23 @@ class Stated:
                              "assumption")
         if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
             raise ValueError(f"{self.name}: a premise of the readings of {', '.join(readers)} is not irreducible")
+
+    def entailment(self, child: Stated) -> str | None:
+        """The claim proving this implies ``child`` (`entails`); None: none does."""
+        return next((name for entailed, name in self.entails if entailed == child), None)
+
+    def deduplicates(self, child: Stated) -> bool:
+        """Whether ``child``, stated beside this at one use, need not be: this provably implies it (`entails`) and
+        `covers` it."""
+        return self.entailment(child) is not None and self.covers(child)
+
+    def covers(self, child: Stated) -> bool:
+        """Whether an implied ``child`` dropped beside this stays reported: this is itself stated (rung STATED), or
+        referenced by claims that also discharge the child (else the child would be orphaned: reported nowhere)."""
+        if self.references:
+            from .claims import CLAIMS
+            return any(child.name in CLAIMS[name].discharges for name in self.references)
+        return not (self.check or self.irreducible)
 
     @property
     def rung(self) -> Rung:
@@ -1148,13 +1195,23 @@ RUN_WITHIN_STEPS = Stated(
     "unbounded past them when b2 <= b1^2. Neither the schedule nor the rendered groups can check it.",
 )
 
+NORMALISATION_FLOOR = Stated(
+    "damped normalisation floor",
+    "The gradient Y Newton-Schulz normalises, through any linear filter (taps and tails: MARS's correction), keeps "
+    "||Y||_F / (||Y||_F + eps) >= v0 with v0 bounded below: the Newton-Schulz damping part of `attained step "
+    "magnitude`, which implies it (claim `attained_damping_floor`), and which every capture bound carries (claim `capture_frame`). With eps = e c_n, e > 0, on the scale "
+    "c_n of Y's relative Frobenius scale s = lim ||Y||_F / c_n (if that limit exists), it holds exactly when s > 0 "
+    "(eventually v0 = s / (s + 2 e); at s = 0 the ratio tends to 0; claim `damping_floor_limit`; zero damping has no "
+    "such converse); it says nothing of the frame, filter or overlap premises.",
+    consequence=("capture_frame",), special_cases=("damping_floor_limit",))
+
 ATTAINED_STEP_MAGNITUDE = Stated(
     "attained step magnitude",
     "A damped or gradient-free (sign, normalised) update's derived change reads its step bound as attained: writing "
     "the update over its normalisation basis (entries, a column's or row's norm, eigen- or singular-vector pairs "
     "q p^T), on elements carrying a fixed share of the input energy they act on (x_j^2 for an entry or column j, "
-    "(p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), the damped quantity is not "
-    "below its damping and the numerator keeps a fixed share of it (a coefficient-level `momentum numerator "
+    "(p.x)^2 for a pair; uniform where only the update's norm is used, as in a graft), the damped quantity is nonzero "
+    "(an attained step is Theta(its bound) > 0) and not below its damping and the numerator keeps a fixed share of it (a coefficient-level `momentum numerator "
     "noncancellation`); a sign or normalised argument is not below a fixed share of its scale (no cancellation to "
     "zero). A normalised step (sphere, update RMS) has an exact total size but needs the same share. Otherwise the "
     "derived change is an upper bound only (`docs/research/gain_cotangent_nondegeneracy.md`). At step one (G_ij = "
@@ -1168,7 +1225,8 @@ ATTAINED_STEP_MAGNITUDE = Stated(
     "(P40's reconciliation). A share eta of entries with |g| >= c rms(G), eps <= d rms(G), gives the damped magnitude "
     "eta (c / (c + d))^2 (`damped_entry_share`).",
     consequence=("adam_step_bound",),
-    special_cases=("entry_attainment_criterion", "damped_entry_share"))
+    special_cases=("entry_attainment_criterion", "damped_entry_share"),
+    entails=((NORMALISATION_FLOOR, "attained_damping_floor"),))
 
 DECAY_EQUILIBRIUM = Stated(
     "decay equilibrium",
@@ -1337,7 +1395,7 @@ ROUTER_OWN_DESCENT = Stated(
     "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
     "router updates read the same exponents as a bound (`summed router update`, `fixed-count router update`) or not "
     "at all (their coefficients not derived)",
-    consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
+    consequence=("route_weights_split",))
 
 # decided, never stated (`Derivation.decided`): the flip term's lower sides, which no rule reads
 ROUTE_CROSSING = Stated(

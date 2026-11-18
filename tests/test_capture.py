@@ -10,11 +10,11 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, derive_for, export_rules, parameterize
-from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
+from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE, NORMALISATION_FLOOR
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
                                    DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW,
-                                   KEY_CONTRAST, MOMENTUM_LEDGER, NORMALISATION_FLOOR, ROW_SPACE_SHARE, Law,
+                                   KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law,
                                    Outcome, input_laws)
 from tensor_engine.claims import capture as capture_claims
 from tensor_engine.claims.capture import KEY_POSITION_NULL, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION

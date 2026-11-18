@@ -4,7 +4,8 @@ headline is the count still unchecked: every status but checked or irreducible, 
 or bounded one is counted beside it and never lowers it); computed, never hand-kept. A check counts only where it ran
 on the model and confirmed (`run_check`): grid and rank models on the shipped model, corpus models on their module.
 A coefficient whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`,
-as `derivation_rests_on` exports); it is reported undetermined instead.
+as `derivation_rests_on` exports); it is reported undetermined instead. What a parameter drops beside a parent
+(`Derivation.deduplicated`) is reported deduplicated, per family, apart from the rungs: not a discharge.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -153,7 +154,19 @@ def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dic
         if o.outcome is not Decision.FAILED and o.name not in decided_only():
             family(o.name)
     return {"stated": describe(rests_on(derivation, rules_list), model, runs),
-            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]}
+            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided],
+            "deduplicated": deduplicated(derivation)}
+
+
+def deduplicated(derivation) -> dict[str, dict]:
+    """Child name -> its family, the sorted parameters it was dropped at and the parents that implied it there."""
+    found: dict[str, dict] = {}
+    for param, records in derivation.deduplicated.items():
+        for child, parent, _ in records:
+            entry = found.setdefault(child.name, {"family": family(child.name), "params": set(), "parents": set()})
+            entry["params"].add(param)
+            entry["parents"].add(parent.name)
+    return {name: {**e, "params": sorted(e["params"]), "parents": sorted(e["parents"])} for name, e in found.items()}
 
 
 @cache
@@ -250,6 +263,18 @@ def family_reach(dump: dict[str, dict]) -> dict[str, dict]:
     return {name: {**e, "params": len(e["pairs"])} for name, e in reach.items()}
 
 
+def deduplicated_reach(dump: dict[str, dict]) -> dict[str, dict]:
+    """Family -> the models, (model, parameter) instances and parents of its deduplicated children."""
+    reach: dict[str, dict] = {}
+    for model, data in dump.items():
+        for a in data["deduplicated"].values():
+            entry = reach.setdefault(a["family"], {"models": set(), "pairs": set(), "parents": set()})
+            entry["models"].add(model)
+            entry["pairs"].update((model, param) for param in a["params"])
+            entry["parents"].update(a["parents"])
+    return reach
+
+
 def label(name: str) -> str:
     return name if name in inventory() else f"{name} (removed from the inventory)"
 
@@ -258,12 +283,19 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     out = ["# Assumption reach", "",
            "corpus: skipped (--golden-only)" if golden_only else "corpus: included", ""]
     out += [f"- {k}: {v:.2f}" if isinstance(v, float) else f"- {k}: {v}" for k, v in headline(dump).items()]
-    reach = family_reach(dump)
+    reach, dropped = family_reach(dump), deduplicated_reach(dump)
     rows = sorted(reach.items(), key=lambda kv: (-len(kv[1]["models"]), -kv[1]["params"], kv[0]))
     out += ["", "## Families", "", "params: distinct (model, parameter) pairs resting on it "
-            "(derivation-level statements count 0); every inventory family is listed, unexercised ones included.", ""]
+            "(derivation-level statements count 0); every inventory family is listed, unexercised ones included; "
+            "deduplicated: dropped at some use (below).", ""]
+    seen = {f: [*(r for r in RUNGS if r in e["rungs"]), *(["deduplicated"] if f in dropped else [])] for f, e in rows}
     out += _table(["family", "rung(s) seen", "models", "params"],
-                  [[label(f), ", ".join(r for r in RUNGS if r in e["rungs"]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+                  [[label(f), ", ".join(seen[f]) or "unexercised", len(e["models"]), e["params"]] for f, e in rows])
+    out += ["", "## Deduplicated", "", "dropped beside a parent that provably implies it at the same use "
+            "(`Stated.deduplicates`); not a discharge.", ""]
+    out += _table(["family", "models", "params", "parents"],
+                  [[f, len(e["models"]), len(e["pairs"]), ", ".join(sorted(e["parents"]))]
+                   for f, e in sorted(dropped.items())])
     decided: dict[tuple, int] = defaultdict(int)
     for data in dump.values():
         for o in data["decided"]:
@@ -300,6 +332,11 @@ def compare(before: dict[str, dict], after: dict[str, dict]) -> str:
     out += _table(["family", "before", "after"],
                   [[label(f), len(f0[f]["models"]) if f in f0 else "-", len(f1[f]["models"]) if f in f1 else "-"]
                    for f in sorted(set(f0) | set(f1))])
+    d0, d1 = deduplicated_reach(before), deduplicated_reach(after)
+    out += ["", "## Deduplicated (models, params)", ""]
+    out += _table(["family", "before", "after"],
+                  [[f, *(f"{len(d[f]['models'])}, {len(d[f]['pairs'])}" if f in d else "-" for d in (d0, d1))]
+                   for f in sorted(set(d0) | set(d1))])
     moved = removals(before, after)
     columns = ["removed", *(f"removed, {d.value} record" for d in Decision), "removed, no record", "added"]
     out += ["", "## Instances (models in both dumps)", "", "removed: an assumption a model states before and not after, "

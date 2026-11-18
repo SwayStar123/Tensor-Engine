@@ -67,7 +67,7 @@ def rank_fraction_spread_identity : Prop :=
     (Finset.univ.filter (fun k : Fin P => δ ^ 2 / P ≤ (if (k : ℕ) = 0 then 1 else ((P : ℝ) ^ 3)⁻¹) / ∑ l : Fin P, (if (l : ℕ) = 0 then 1 else ((P : ℝ) ^ 3)⁻¹))).card = 1)
 
 /-- Relative-scale damping floor, over real sequences: with F_n = ||G_n||_F >= 0, a reference scale c_n = a_n sqrt(N M) > 0, F_n / c_n -> s >= 0 and damping eps_n = eps c_n (eps > 0), F_n / (F_n + eps_n) -> s / (s + eps); for s > 0 it is eventually >= v0 = s / (s + 2 eps), for s = 0 it tends to 0 (no floor). The unscaled scale may vanish: F_n = c_n = 1 / (n + 1) gives the ratio 1 / (1 + eps) at every n.
-    Used by: capture.NORMALISATION_FLOOR (a special case: the floor from a positive relative Frobenius scale under a damping on the same scale). -/
+    Used by: assumptions.NORMALISATION_FLOOR (a special case: the floor from a positive relative Frobenius scale under a damping on the same scale). -/
 def damping_floor_limit_identity : Prop :=
   (∀ (F c : ℕ → ℝ) (s ε : ℝ), (∀ n, 0 ≤ F n) → (∀ n, 0 < c n) → 0 ≤ s → 0 < ε →
     Filter.Tendsto (fun n => F n / c n) Filter.atTop (nhds s) →
