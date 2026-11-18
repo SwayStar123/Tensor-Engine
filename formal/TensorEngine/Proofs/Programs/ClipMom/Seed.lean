@@ -1,5 +1,5 @@
 /- Clipping moments of NETSOR⊤ programs with an abstract input map (`GenX.gvarsT`), the seed: the matrices are read
-   from the one-class VarDim seed (`ProgramsModes.toIdx`), so the operator event, its tails and the Poincaré bounds
+   from the one-class VarDim seed (`toIdx`), so the operator event, its tails and the Poincaré bounds
    of `VardimReal` apply. The executed op is linear in its input (`act_sub`), bounded by `opMax` in both
    orientations (`vn_act_le`) and by the Frobenius norm of the seed (`vn_act_sub_le`); the program is row-equivariant
    when its input map is (`gvarsT_perm`). -/
@@ -21,16 +21,16 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
 abbrev S0 : Spec Unit := ProgramsModes.uSpec mat tr 0 fun _ _ => 0
 
 /-- Seeds at width n. -/
-abbrev Seed (n : ℕ) : Type := WIdx (S0 mat tr) (ProgramsModes.wd n) → ℝ
+abbrev Seed (n : ℕ) : Type := WIdx (S0 mat tr) (wd n) → ℝ
 
 /-- The seed law. -/
-abbrev sLaw (n : ℕ) : Measure (Seed mat tr n) := law (S0 mat tr) (ProgramsModes.wd n)
+abbrev sLaw (n : ℕ) : Measure (Seed mat tr n) := law (S0 mat tr) (wd n)
 
 /-- The matrices of a seed. -/
-abbrev mats {n : ℕ} (W : Seed mat tr n) : Idx M n → ℝ := ProgramsModes.toIdx mat tr 0 (fun _ _ => 0) n W
+abbrev mats {n : ℕ} (W : Seed mat tr n) : Idx M n → ℝ := toIdx (S0 mat tr) n W
 
 /-- The largest operator norm of the seed's normalised matrices. -/
-abbrev opMax {n : ℕ} (W : Seed mat tr n) : ℝ := opNormMax (S0 mat tr) (ProgramsModes.wd n) W
+abbrev opMax {n : ℕ} (W : Seed mat tr n) : ℝ := opNormMax (S0 mat tr) (wd n) W
 
 /-- Euclidean norm of a vector. -/
 def vn {n : ℕ} (x : Fin n → ℝ) : ℝ := ‖(WithLp.toLp 2 x : EuclideanSpace ℝ (Fin n))‖
@@ -128,21 +128,21 @@ lemma act_mats_sub {n : ℕ} (W W' : Seed mat tr n) (k : ℕ) (x : Fin n → ℝ
     act mat tr (mats mat tr W) k x - act mat tr (mats mat tr W') k x = act mat tr (mats mat tr (W - W')) k x := by
   funext i
   unfold act
-  split_ifs <;> simp only [Ops.linear_apply, Ops.linearT_apply, Pi.sub_apply, blk, ProgramsModes.toIdx] <;>
+  split_ifs <;> simp only [Ops.linear_apply, Ops.linearT_apply, Pi.sub_apply, blk, mats, toIdx] <;>
     rw [← sub_mul, ← sum_sub_distrib] <;> exact congrArg (· * _) (sum_congr rfl fun j _ => by ring)
 
 /-- The normalised forward op of a seed matrix is bounded by `opMax`. -/
 lemma linearE_le_opMax {n : ℕ} (W : Seed mat tr n) (w : Fin M) (v : Vec n) :
     ‖linearE (1 / Real.sqrt n) (blk (mats mat tr W) w) v‖ ≤ opMax mat tr W * ‖v‖ := by
-  have hm : matrixNorm (S0 mat tr) (ProgramsModes.wd n) W w ≤ opMax mat tr W :=
+  have hm : matrixNorm (S0 mat tr) (wd n) W w ≤ opMax mat tr W :=
     (opNormMax_le_iff _ _ (opNormMax_nonneg _ _ W)).1 le_rfl w
   rw [linearE_eq_smul, norm_smul, Real.norm_of_nonneg (by positivity)]
   calc 1 / Real.sqrt n * ‖Comp3.rectCLM (blk (mats mat tr W) w) v‖
       ≤ 1 / Real.sqrt n * (‖Comp3.rectCLM (blk (mats mat tr W) w)‖ * ‖v‖) := by
         gcongr
         exact ContinuousLinearMap.le_opNorm _ _
-    _ = matrixNorm (S0 mat tr) (ProgramsModes.wd n) W w * ‖v‖ := by
-        show _ = factor (S0 mat tr) (ProgramsModes.wd n) w * ‖Comp3.rectCLM (matrix (S0 mat tr) W w)‖ * ‖v‖
+    _ = matrixNorm (S0 mat tr) (wd n) W w * ‖v‖ := by
+        show _ = factor (S0 mat tr) (wd n) w * ‖Comp3.rectCLM (matrix (S0 mat tr) W w)‖ * ‖v‖
         rw [mul_assoc]
         rfl
     _ ≤ _ := by gcongr

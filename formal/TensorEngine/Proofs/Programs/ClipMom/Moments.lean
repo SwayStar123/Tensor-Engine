@@ -124,7 +124,7 @@ theorem momBdd_of_clippable (h : Clippable X Xc T Λ P) :
   refine tight_of_lintegral (B := B) (fun n => ?_) ((eventually_ge_atTop 1).mono fun n hn => ?_)
   · exact (Finset.measurable_sum _ fun i _ => ((measurable_pi_apply k).comp ((measurable_pi_apply i).comp
       (measurable_gvarsT h.meas T))).abs.pow_const _).div_const _
-  · have hT := ProgramsModes.toIdx_measurePreserving mat tr 0 (fun _ _ => 0) n
+  · have hT := toIdx_measurePreserving (S0 mat tr) n
     have hF : Measurable fun Ws : Idx M n → ℝ =>
         ENNReal.ofReal (StableDeg.mom (2 * (q + 1)) fun i => GenX.gvarsT mat tr X n T Ws i k) :=
       ENNReal.measurable_ofReal.comp ((Finset.measurable_sum _ fun i _ => ((measurable_pi_apply k).comp

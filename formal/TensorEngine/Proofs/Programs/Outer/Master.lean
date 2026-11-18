@@ -159,8 +159,8 @@ theorem master_of_momBdd (hψ : KernPL r ψ) {K : ℕ} (hB : NoRank.MomBdd fun n
       exact hcol (Fin.castLE hck s)
     exact reg_close hψ (hck.trans hk) (hBc c (hck.trans hk))
       (rows_close hcolc fun d hd => ih d hd (hd.le.trans hck))
-  have hcol := Stab.gvars_msClose (Stab.opNormBound_holds M) mat tr (GenX.xM σ (phiFz mat tr σ r ψ K) psi0)
-    (xO r ψ σ) K fun k hk hs => by
+  have hcol := Stab.gvars_msClose (Stab.opNormBound_holds M) mat tr (fun _ _ => GenX.xM σ (phiFz mat tr σ r ψ K) psi0)
+    (fun _ _ => xO r ψ σ) K fun k hk hs => by
       have hcolk : ∀ s : Fin k, Stab.MsToZero fun n Ws α =>
           frG mat tr σ r ψ K n k Ws α s - exG mat tr σ r ψ n k Ws α s := fun s => by
         show Stab.MsToZero fun n Ws α => GenX.gvarsT mat tr (GenX.xM σ (phiFz mat tr σ r ψ K) psi0) n k Ws α s

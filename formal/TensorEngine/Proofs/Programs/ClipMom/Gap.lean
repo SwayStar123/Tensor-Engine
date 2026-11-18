@@ -196,12 +196,12 @@ variable (mat tr) in
 lemma lintegral_opMax_pow_le {n : ℕ} (hn : 1 ≤ n) (k : ℕ) :
     ∫⁻ W, ENNReal.ofReal ((1 + opMax mat tr W) ^ (4 * (k + 1))) ∂sLaw mat tr n ≤
       ENNReal.ofReal ((1 + Kstar 1 (M + 1) + 2 * Real.sqrt (2 * (2 * (k + 1) : ℕ))) ^ (4 * (k + 1))) := by
-  have hB : Balanced (ProgramsModes.wd n) 1 n := Balanced.const hn
+  have hB : Balanced (wd n) 1 n := Balanced.const hn
   have hJ : ((S0 mat tr).M : ℝ) ≤ M + 1 := by
     show (M : ℝ) ≤ M + 1
     linarith
   have hJ1 : (1 : ℝ) ≤ M + 1 := by linarith [Nat.cast_nonneg (α := ℝ) M]
-  have h := eLpNorm_add_opNormMax_le (S0 mat tr) (ProgramsModes.wd n) hB hJ hJ1 (a := 2 * (k + 1)) (by omega)
+  have h := eLpNorm_add_opNormMax_le (S0 mat tr) (wd n) hB hJ hJ1 (a := 2 * (k + 1)) (by omega)
     zero_le_one
   have h2 := lintegral_enorm_pow_le (P := sLaw mat tr n) (measurable_const.add (measurable_opNormMax _ _))
     (by omega : 2 * (2 * (k + 1)) ≠ 0) h
@@ -209,7 +209,7 @@ lemma lintegral_opMax_pow_le {n : ℕ} (hn : 1 ≤ n) (k : ℕ) :
   have hKs := Kstar_nonneg 1 (M + 1)
   rw [e, ← ENNReal.ofReal_pow (by positivity)] at h2
   refine (lintegral_congr fun W => ?_).trans_le h2
-  have hV : 0 ≤ 1 + opMax mat tr W := by linarith [opNormMax_nonneg (S0 mat tr) (ProgramsModes.wd n) W]
+  have hV : 0 ≤ 1 + opMax mat tr W := by linarith [opNormMax_nonneg (S0 mat tr) (wd n) W]
   rw [Pi.add_apply, Real.enorm_eq_ofReal hV, ENNReal.ofReal_pow hV]
 
 /-- **P71 Lemma 8**: once the G-vars before k have width-uniform moment tables, the mean-square clipping gap of

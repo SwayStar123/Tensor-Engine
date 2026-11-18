@@ -63,7 +63,7 @@ lemma measurable_col {Y : GenX.InMap} (hY : GenX.Meas Y) {n : ℕ} (k : ℕ) (i 
     Measurable fun W : Seed mat tr n => col mat tr Y n W k i :=
   (measurable_pi_apply _).comp ((measurable_pi_apply i).comp
     ((measurable_gvarsT (mat := mat) (tr := tr) hY (k + 1)).comp
-      (ProgramsModes.toIdx_measurableEmbedding mat tr 0 (fun _ _ => 0) n).measurable))
+      (toIdx_measurableEmbedding (S0 mat tr) n).measurable))
 
 /-- The sum of the column gaps of two stage-k arrays is the sum of the G-var gaps. -/
 lemma sum_stage_gap (Y Y' : GenX.InMap) {n k : ℕ} (W W' : Seed mat tr n) :
@@ -123,7 +123,7 @@ lemma vn_col_le (hY : BLip Y T ℓ β) {n : ℕ} (W : Seed mat tr n) {k : ℕ} (
 
 variable (mat tr) in
 /-- The operator event of the seed. -/
-abbrev ev (n : ℕ) (K : ℝ) : Set (Seed mat tr n) := operatorEvent (S0 mat tr) (ProgramsModes.wd n) K
+abbrev ev (n : ℕ) (K : ℝ) : Set (Seed mat tr n) := operatorEvent (S0 mat tr) (wd n) K
 
 /-- Relabelling the seed relabels every G-var. -/
 lemma col_permute (hY : Equivariant Y) {n : ℕ} (π : Equiv.Perm (Fin n)) (W : Seed mat tr n) (k : ℕ) (i : Fin n) :
@@ -133,8 +133,8 @@ lemma col_permute (hY : Equivariant Y) {n : ℕ} (π : Equiv.Perm (Fin n)) (W : 
 
 /-- The event means of the coordinates of a G-var all agree (exchangeability). -/
 lemma eventMean_col_eq (hY : BLip Y T ℓ β) {n : ℕ} (K : ℝ) (k : ℕ) (i j : Fin n) :
-    eventMean (S0 mat tr) (ProgramsModes.wd n) K (fun W => col mat tr Y n W k i) =
-      eventMean (S0 mat tr) (ProgramsModes.wd n) K (fun W => col mat tr Y n W k j) := by
+    eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i) =
+      eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k j) := by
   unfold eventMean
   congr 1
   rw [← setIntegral_permute (S0 mat tr) (fun _ => Equiv.swap i j) K (measurable_col hY.meas k i)]
@@ -142,13 +142,13 @@ lemma eventMean_col_eq (hY : BLip Y T ℓ β) {n : ℕ} (K : ℝ) (k : ℕ) (i j
 
 /-- **Coordinate means on the event**: |E[g_i | E]| ≤ K β. -/
 lemma abs_eventMean_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {K : ℝ} (hK : 0 ≤ K) {k : ℕ} (hk : k < T)
-    (i : Fin n) : |eventMean (S0 mat tr) (ProgramsModes.wd n) K (fun W => col mat tr Y n W k i)| ≤ K * β := by
+    (i : Fin n) : |eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i)| ≤ K * β := by
   set E := ev mat tr n K
   set μ := sLaw mat tr n
   have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
   have hKβ : 0 ≤ K * β := mul_nonneg hK hY.β_nonneg
   have hbd : ∀ W ∈ E, ∀ j, |col mat tr Y n W k j| ≤ K * β * Real.sqrt n := fun W hW j => by
-    have hW' := (mem_operatorEvent_iff (S0 mat tr) (ProgramsModes.wd n) hK).1 hW
+    have hW' := (mem_operatorEvent_iff (S0 mat tr) (wd n) hK).1 hW
     refine (abs_le_vn _ j).trans ((vn_col_le hY W hk).trans ?_)
     rw [mul_assoc]
     exact mul_le_mul_of_nonneg_right hW' (mul_nonneg hY.β_nonneg (Real.sqrt_nonneg _))
@@ -157,7 +157,7 @@ lemma abs_eventMean_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {K : 
   have hsum : ∀ W ∈ E, ‖∑ j, col mat tr Y n W k j‖ ≤ n * (K * β) := fun W hW => by
     rw [Real.norm_eq_abs]
     refine (abs_sum_le_sum_abs _ _).trans ((sum_abs_le_vn _).trans ?_)
-    have hW' := (mem_operatorEvent_iff (S0 mat tr) (ProgramsModes.wd n) hK).1 hW
+    have hW' := (mem_operatorEvent_iff (S0 mat tr) (wd n) hK).1 hW
     calc Real.sqrt n * vn (col mat tr Y n W k) ≤ Real.sqrt n * (K * (β * Real.sqrt n)) :=
           mul_le_mul_of_nonneg_left ((vn_col_le hY W hk).trans
             (mul_le_mul_of_nonneg_right hW' (mul_nonneg hY.β_nonneg (Real.sqrt_nonneg _)))) (Real.sqrt_nonneg _)
@@ -165,20 +165,20 @@ lemma abs_eventMean_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {K : 
       _ = n * (K * β) := by rw [Real.mul_self_sqrt hn0.le]
   have hI := norm_setIntegral_le_of_norm_le_const (μ := μ) (s := E) (measure_lt_top _ _) hsum
   rw [integral_finsetSum _ fun j _ => hint j] at hI
-  have hall : (n : ℝ) * eventMean (S0 mat tr) (ProgramsModes.wd n) K (fun W => col mat tr Y n W k i) =
+  have hall : (n : ℝ) * eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i) =
       (∑ j, ∫ W in E, col mat tr Y n W k j ∂μ) / (μ E).toReal := by
     rw [sum_div]
     have e : ∀ j, (∫ W in E, col mat tr Y n W k j ∂μ) / (μ E).toReal =
-        eventMean (S0 mat tr) (ProgramsModes.wd n) K (fun W => col mat tr Y n W k i) := fun j =>
+        eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i) := fun j =>
       (eventMean_col_eq hY K k i j).symm
     simp only [e, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
   rcases (ENNReal.toReal_nonneg (a := μ E)).eq_or_lt with h0 | hpos
-  · have : eventMean (S0 mat tr) (ProgramsModes.wd n) K (fun W => col mat tr Y n W k i) = 0 := by
+  · have : eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i) = 0 := by
       unfold eventMean
       rw [← h0, div_zero]
     rw [this, abs_zero]
     exact hKβ
-  · have h2 : |(n : ℝ) * eventMean (S0 mat tr) (ProgramsModes.wd n) K (fun W => col mat tr Y n W k i)| ≤
+  · have h2 : |(n : ℝ) * eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i)| ≤
         n * (K * β) := by
       rw [hall, abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
       simpa [Measure.real] using hI
@@ -199,7 +199,7 @@ lemma lipM_nonneg (M : ℕ) {ℓ β : ℝ} (hℓ : 0 ≤ ℓ) (hβ : 0 ≤ β) (
 theorem eLpNorm_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {k : ℕ} (hk : k < T) {a : ℕ} (ha : 1 ≤ a)
     (i : Fin n) :
     eLpNorm (fun W => col mat tr Y n W k i) (2 * a : ℕ) (sLaw mat tr n) ≤ ENNReal.ofReal (lipM M ℓ β k a) := by
-  have hB : Balanced (ProgramsModes.wd n) 1 n := Balanced.const hn
+  have hB : Balanced (wd n) 1 n := Balanced.const hn
   have hJ : ((S0 mat tr).M : ℝ) ≤ M + 1 := by
     show (M : ℝ) ≤ M + 1
     linarith
@@ -210,7 +210,7 @@ theorem eLpNorm_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {k : ℕ}
   set K := Kstar 1 (M + 1)
   set A := ev mat tr n K
   set f : Seed mat tr n → ℝ := fun W => col mat tr Y n W k i
-  set μ := eventMean (S0 mat tr) (ProgramsModes.wd n) K f
+  set μ := eventMean (S0 mat tr) (wd n) K f
   have hAm : MeasurableSet A := measurableSet_operatorEvent _ _ K
   have hf : Measurable f := measurable_col hY.meas k i
   have hp : (1 : ℝ≥0∞) ≤ (2 * a : ℕ) := by exact_mod_cast (show 1 ≤ 2 * a by omega)
@@ -219,7 +219,7 @@ theorem eLpNorm_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {k : ℕ}
     by_cases hW : W ∈ A <;> simp [hW]
   have h1 := eLpNorm_event_centered_le (S0 mat tr) hB hJ hJ1 (f := f) (D := β * (1 + K * ℓ) ^ k)
     (by positivity) (fun W hW W' _ => by
-      have hW' := (mem_operatorEvent_iff (S0 mat tr) (ProgramsModes.wd n) hK).1 hW
+      have hW' := (mem_operatorEvent_iff (S0 mat tr) (wd n) hK).1 hW
       refine (abs_le_vn (col mat tr Y n W k - col mat tr Y n W' k) i).trans ?_
       refine (vn_col_sub_le hY hK hW' hk).trans (le_of_eq ?_)
       ring) a ha
@@ -236,7 +236,7 @@ theorem eLpNorm_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {k : ℕ}
     (fun W => by
       rw [mul_one, pow_one, one_mul]
       refine (abs_le_vn _ i).trans ((vn_col_le hY W hk).trans ?_)
-      have := opNormMax_nonneg (S0 mat tr) (ProgramsModes.wd n) W
+      have := opNormMax_nonneg (S0 mat tr) (wd n) W
       have := Real.sqrt_nonneg n
       nlinarith)
     (eLpNorm_add_opNormMax_le _ _ hB hJ hJ1 (a := 1 * (2 * a)) (by omega) zero_le_one)
