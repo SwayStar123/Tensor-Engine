@@ -347,8 +347,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   step-constant Stateds.
   The norm backward is conditional on its stated share at init everywhere (init parities are no exact symmetry
   through contractions; findings 2026-11-11); the coefficient certificate and first-step constant still read an uncorrelated gradient.
-  Dependence and sign-flip symmetry (task 113, `measurable`) are init only and discharge only readings read at init
-  alone. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
+  Dependence and sign-flip symmetry (tasks 113, 122, `measurable`) are init only and discharge only readings read at
+  init alone (no loss symmetry carries them to trained readings). A hand-written rotate_half (no rope op) and a
+  LayerNorm before RoPE keep rotated operands stated. Open: uncorrelated selected members and LayerNorm uncorrelated coordinates are also read at trained scale
   (split each into an init reading the facts discharge and a trained one); trained and cotangent dependence; per-position
   atoms; slices through a chunking reshape (fused gate/up: Mixtral, Qwen3-MoE) and joint flips of W h + b (a random
   bias: the UNet); the 26 Z-dot uses read a tied, depth-tied or pretrained weight (genuine); relu6 needs a Gaussian.
