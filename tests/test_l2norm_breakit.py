@@ -65,8 +65,8 @@ def test_a_one_entry_norm_feeding_an_activation_misses_the_readout_gain(optimize
     forward is now derived, and W is the only refused use. The tanh after it reads its input as Gaussian of that RMS
     (E tanh(z)^2 = 0.394 at z ~ N(0, 1)) where it is +-1 (tanh(1)^2 = 0.580), and no statement says so: the readout's
     gain was ~21% low under Adam, ~35% under SGD (at 4 entries 15% under SGD). A norm over Gaussian rows marks its
-    entries as a direction's coordinates (`Stat.direction`): an activation refuses them over at most 2 degrees of
-    freedom and states its Gaussian reading's O(1/n) error above; the norm alone, read by the readout, stays derived."""
+    entries as a direction's coordinates (`Stat.direction`): a rule reading them as Gaussian refuses them over at most
+    2 degrees of freedom and states its O(1/n) error above; the norm alone, read by the readout, stays derived."""
     graph = heads({"kind": "rms", "eps": 1e-12}, act_after="tanh")
     with pytest.raises(UnsupportedFirstStepError, match=r"coordinates of a uniform direction over 1 degrees"):
         predict(graph, optimizer, {**BASE, "head": 1, "heads": 32, "d": 32}, {"width": 1.0}, BATCH, SEQ)
@@ -77,16 +77,18 @@ def test_a_one_entry_norm_feeding_an_activation_misses_the_readout_gain(optimize
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_a_fixed_group_norm_feeding_an_activation_is_refused(optimizer):
-    """Over a fixed head of 8 the coordinates' gap from a Gaussian stays at every width: refused."""
+def test_a_fixed_group_norm_feeding_an_activation_is_stated(optimizer):
+    """Over a fixed head of 8 the coordinates' gap from a Gaussian is a constant factor at every width, O(1/8): read as
+    Gaussian and stated, every use derived."""
     g = Graph()
     feats, heads_, head = g.dim("feats"), g.dim("heads", width=1), g.dim("head")
     d, out = g.dim("d", width=1), g.dim("out")
     q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads_, head), "W")
     q = g.act(g.norm(q, "head_norm", over=(head,), gain=False), "tanh", "after")
     g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
-    with pytest.raises(UnsupportedFirstStepError, match=r"over 8 degrees of freedom \(`Stat.direction`\), a fixed"):
-        predict(g, optimizer, {**BASE, "heads": 4, "head": 8, "d": 32}, {"width": 1.0}, BATCH, SEQ)
+    constants = predict(g, optimizer, {**BASE, "heads": 4, "head": 8, "d": 32}, {"width": 1.0}, BATCH, SEQ)
+    assert NORMALISED_COORDINATES in constants.stated and not constants.refused
+    assert set(constants.params) == {("W", 0), ("readout", 0)}
 
 
 def qk_normalised(head_grows):
@@ -104,13 +106,11 @@ def qk_normalised(head_grows):
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_scores_of_normalised_q_k_over_a_fixed_head_are_refused(optimizer):
-    """q . k over a fixed head of 8 normalised coordinates is not Gaussian at any width: the scores' rule (which reads
-    its operands' entries as Gaussian) refuses, and with the logits reading it every use is refused. Over a growing
-    head the reading is stated (O(1/n)) and every use derived."""
+def test_scores_of_normalised_q_k_are_stated(optimizer):
+    """q . k over a head of 8 normalised coordinates (fixed, GDN's form) or a growing one is not Gaussian: the scores'
+    rule reads it as Gaussian and states so (`NORMALISED_COORDINATES`); every use is derived."""
     base = {"vocab": 64, "d": 32, "heads": 4, "head": 8}
-    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'contract'.*over 8 degrees of freedom .*a fixed"):
-        predict(qk_normalised(False), optimizer, base, {"width": 1.0}, 2, 4)
-    constants = predict(qk_normalised(True), optimizer, base, {"width": 1.0}, 2, 4)
-    assert NORMALISED_COORDINATES in constants.stated and not constants.refused
-    assert set(constants.params) == {(n, 0) for n in ("embed", "W_q", "W_k", "W_v", "readout")}
+    for head_grows in (False, True):
+        constants = predict(qk_normalised(head_grows), optimizer, base, {"width": 1.0}, 2, 4)
+        assert NORMALISED_COORDINATES in constants.stated and not constants.refused
+        assert set(constants.params) == {(n, 0) for n in ("embed", "W_q", "W_k", "W_v", "readout")}

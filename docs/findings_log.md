@@ -12,7 +12,10 @@ The row law is kept while E (1 - t)^2 <= FIXED_EPS^2: a norm over one entry at e
 (executed spread ~1e-3). The executed output scale now scales a rule's own `rms` (it was dropped: add, attend, concat,
 hyper_residual, mix, offset, sinkhorn, norm). Clamped L2 (`F.normalize`) is the RMS rule per mean square with the
 clamp's divisor and a linear branch; non-Gaussian rows with the clamp within 1/FIXED_EPS of E m are refused. A first-step
-refusal now refuses only the uses whose input law or gradient reads it (`StepConstants.refused`).
+refusal now refuses only the uses whose input law or gradient reads it (`StepConstants.refused`). A norm over Gaussian
+rows marks its output's entries as a direction's coordinates (`Stat.direction`); a rule reading an entry law as Gaussian
+(not `Primitive.reads_moments`) refuses them at n <= 2 and states `NORMALISED_COORDINATES` otherwise, fixed group or
+not (a tanh after a norm over n = 4: readout SGD gain 0.85 of measured; QK-norm scores over a fixed head of 8: stated).
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

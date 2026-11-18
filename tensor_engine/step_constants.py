@@ -119,24 +119,11 @@ def raised(x: "Stat", floor: float) -> dict:
 NORMALISED_COORDINATES = Stated(
     "normalised coordinates read as Gaussian",
     "a first-step rule that reads its input entries' law as Gaussian (any but `Primitive.reads_moments`) reads the "
-    "entries of a normalisation over a growing group of n > 2 Gaussian degrees of freedom (coordinates of a uniform "
-    "direction times its length: kurtosis 3n / (n + 2), not 3) as Gaussian of their RMS; its moments err by O(1/n) at "
-    "the shape (`Stat.direction`). At n <= 2 the coordinate has atoms (n = 1) or an unbounded density (n = 2), and over "
-    "a fixed group (or a dot product over one) the gap stays at every width: both refused")
-
-
-@dataclass(frozen=True)
-class Direction:
-    """A tensor's entries as coordinates of a uniform direction over ``dof`` Gaussian degrees of freedom (a
-    normalisation's output), over a ``fixed`` group (not Gaussian at any width) or a growing one (Gaussian to O(1/dof))."""
-    dof: float
-    fixed: bool
-
-    @staticmethod
-    def of(directions) -> Direction | None:
-        """The mark an entrywise reader of these inputs' marks takes: the fewest degrees of freedom, fixed if any is."""
-        marks = [d for d in directions if d is not None]
-        return Direction(min(d.dof for d in marks), any(d.fixed for d in marks)) if marks else None
+    "entries of a normalisation over n > 2 Gaussian degrees of freedom, growing or fixed (coordinates of a uniform "
+    "direction times its length: kurtosis 3n / (n + 2), not 3), or a dot product of them, as Gaussian of their RMS "
+    "(`Stat.direction`): its coefficients err by O(1/n) at the actual n, a constant factor over a fixed group (measured: "
+    "a tanh after a norm over n = 4 puts the readout's SGD gain at 0.85 of the executed step). At n <= 2 the coordinate "
+    "has atoms (n = 1) or an unbounded density (n = 2): refused")
 
 
 @dataclass(frozen=True)
@@ -206,10 +193,9 @@ class Stat:
     # row of a linear map, of a variance that row's `GAUSSIAN_ROWS` mean square scales), or a frozenset of dims over
     # whose groups m is fixed (a normalised or one-hot row); None: not derived
     row: object = field(default=None, compare=False, repr=False)
-    # forward tensors only: a normalisation's output over a group of Gaussian rows (or read from one entrywise): each
-    # entry a coordinate of a uniform direction times its length (`Direction`), not Gaussian; None: not marked (a sum
-    # over a growing fan-in clears it)
-    direction: Direction | None = None
+    # forward tensors only: the degrees of freedom of a normalisation over Gaussian rows it is (or is read from
+    # entrywise): each entry a coordinate of a uniform direction times its length, not Gaussian; None: not marked
+    direction: float | None = None
     # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
     # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them
     removed: tuple | None = field(default=None, compare=False, repr=False)
@@ -793,6 +779,11 @@ class StepResponse:
 INHERITED = object()        # a `StepRule` atom its output takes from its inputs (`inherited_atoms`)
 
 
+def fewest_dof(xs: Sequence[Stat]) -> float | None:
+    """The fewest degrees of freedom of the inputs' `Stat.direction` marks (None: none marked)."""
+    return min((x.direction for x in xs if x.direction is not None), default=None)
+
+
 def inherited_atoms(xs: Sequence[Stat]) -> dict:
     """An op's output atoms by default: each kind where an input has one, at their union mass with floor 0."""
     def kind(name):
@@ -826,7 +817,7 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
-    direction: Direction | None | object = INHERITED    # its output's `Stat.direction` (`INHERITED`: `Direction.of`)
+    direction: float | None | object = INHERITED    # its output's `Stat.direction` (`INHERITED`: `fewest_dof`)
 
 
 @dataclass
@@ -1772,12 +1763,11 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
-    if not of(op).reads_moments and (direction := Direction.of([x.direction for x in xs])) is not None:
-        if direction.fixed or direction.dof <= 2:
-            group = ", a fixed group" if direction.fixed else ""
+    if not of(op).reads_moments and (dof := fewest_dof(xs)) is not None:
+        if dof <= 2:
             raise UnsupportedFirstStepError(op.kind, op, "an input whose entries are coordinates of a uniform direction "
-                                            f"over {direction.dof:g} degrees of freedom (`Stat.direction`){group}, "
-                                            "read as Gaussian: its law is not derived (`NORMALISED_COORDINATES`)")
+                                            f"over {dof:g} degrees of freedom (`Stat.direction`), read as "
+                                            "Gaussian: its law is not derived (`NORMALISED_COORDINATES`)")
         sc.state(NORMALISED_COORDINATES)
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
@@ -1804,7 +1794,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors
         atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
-    direction = Direction.of([x.direction for x in xs]) if rule.direction is INHERITED else rule.direction
+    direction = fewest_dof(xs) if rule.direction is INHERITED else rule.direction
     stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                             positions=positions, score_classes=classes, along=along,
