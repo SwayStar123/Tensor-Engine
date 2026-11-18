@@ -7,7 +7,8 @@
            h = P^1/2 g, D(c) = H_eff <h, exp(-2 c H_eff C) h> by Lanczos from h, noise q = tr(P Sigma_B)/4 at init (25),
            root D(c) = q. H_eff = sum of the schedule's lr factors (my reading of "horizon" under a schedule).
   additive model (Q)'s additive group risk: argmin_c sum_g R_g(c), each R_g from its own group alone (issue 3 control).
-Usage: python demo_proxies.py SEED [ARCH...]  -> results/proxies.jsonl
+Usage: python demo_proxies.py SEED PILOT KS GROUPS ARCH...  (KS comma-separated Lanczos depths; GROUPS 0/1)
+  -> results/proxies.jsonl
 """
 import json
 import math
@@ -66,23 +67,27 @@ class GGN:
 
 
 def lanczos(mv, h, k):
-    """k-step Lanczos with full reorthogonalisation from h: returns (nodes, weights) of the Gauss rule for <h, f(C) h>."""
+    """k-step Lanczos with full reorthogonalisation from h. Returns rule(j): (nodes, weights) of the j-node Gauss rule
+    for <h, f(C) h>, for every prefix j <= the steps taken."""
     Q = [h / h.norm()]
     a, b = [], []
     for j in range(k):
         w = mv(Q[-1])
         a.append(float(w @ Q[-1]))
-        for q in Q:
-            w = w - (w @ q) * q
-        for q in Q:
-            w = w - (w @ q) * q
+        for _ in range(2):
+            for q in Q:
+                w = w - (w @ q) * q
         bj = float(w.norm())
         if j == k - 1 or bj < 1e-12 * abs(a[0]):
             break
         b.append(bj)
         Q.append(w / bj)
-    lam, U = eigh_tridiagonal(np.array(a), np.array(b))
-    return np.clip(lam, 0, None), float(h @ h) * U[0] ** 2
+
+    def rule(j):
+        j = min(j, len(a))
+        lam, U = eigh_tridiagonal(np.array(a[:j]), np.array(b[:j - 1]))
+        return np.clip(lam, 0, None), float(h @ h) * U[0] ** 2
+    return rule
 
 
 def droot(lam, wt, q, Heff):
@@ -152,27 +157,29 @@ def groups(model):
 
 
 def main():
-    seed = int(sys.argv[1])
-    archs = [a for a in sys.argv[2:] if not a.isdigit()] or ["dense", "gdn", "kda"]
+    seed, pilot, ks, do_groups = int(sys.argv[1]), int(sys.argv[2]), [int(k) for k in sys.argv[3].split(",")], sys.argv[4] == "1"
+    archs = sys.argv[5:]
     Heff = sum(lr_at(s, 1.0) for s in range(STEPS))
     for arch in archs:
         t0 = time.time()
         model = make_model(arch, seed)
         P = frozen_precond(model, seed)
         Pf = flat(P.values())
-        xp, yp = pilot_set(256)
+        xp, yp = pilot_set(pilot)
         op = GGN(model, xp, yp)
         g = op.grad()
         q = noise_trace(model, P, seed)
         sq = Pf.sqrt()
         mv = lambda v: sq * op.mv(sq * v)
-        rec = dict(arch=arch, seed=seed, Heff=Heff, q=q)
-        for k in (30, 60):
-            lam, wt = lanczos(mv, sq * g, k)
-            rec[f"Droot_k{k}"] = droot(lam, wt, q, Heff)
-        rec["Droot"] = rec["Droot_k60"]
+        rec = dict(arch=arch, seed=seed, pilot=pilot, Heff=Heff, q=q)
+        rule = lanczos(mv, sq * g, max(ks))
+        for k in ks:
+            rec[f"Droot_k{k}"] = droot(*rule(k), q, Heff)
+        lam, wt = rule(max(ks))
+        rec["Droot"] = rec[f"Droot_k{max(ks)}"]
+        rec["lam_max"], rec["lam_min_node"] = float(lam.max()), float(lam.min())
         rec["onestep"], rec["A1"], rec["Q1"] = onestep(model, seed)
-        if seed == 1:
+        if do_groups:
             gs, rg = groups(model), {}
             idx, i = {}, 0
             for n, p in model.named_parameters():
@@ -182,12 +189,11 @@ def main():
                 mask = torch.zeros_like(Pf)
                 for n in members:
                     mask[idx[n][0]:idx[n][1]] = 1
-                lam_g, wt_g = lanczos(lambda v: mask * sq * op.mv(sq * mask * v), mask * sq * g, 25)
+                lam_g, wt_g = lanczos(lambda v: mask * sq * op.mv(sq * mask * v), mask * sq * g, max(ks))(max(ks))
                 q_g = noise_trace_masked(model, P, seed, mask)
                 rg[name] = (lam_g, wt_g, q_g)
                 rec[f"alone_{name}"] = droot(lam_g, wt_g, q_g, Heff)
             tot = lambda c: sum(bias(l, w, c, Heff) + c * qq for l, w, qq in rg.values())
-            lam, wt = lanczos(mv, sq * g, 60)
             joint = lambda c: bias(lam, wt, c, Heff) + c * q
             grid = 2.0 ** np.arange(-16, 0.01, 0.125)
             rec["additive_Q"] = float(grid[int(np.argmin([tot(c) for c in grid]))])

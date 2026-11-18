@@ -1,0 +1,5 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+dense lambda_max 584.5 out.weight:0.13 blocks.0.mlp.w2.weight:0.07 blocks.2.mlp.w2.weight:0.06 blocks.1.mlp.w2.weight:0.05 blocks.3.mlp.w2.weight:0.05 blocks.0.mixer.wo.weight:0.05
+gdn lambda_max 4819.4 blocks.0.mixer.wk.weight:0.36 blocks.0.mixer.wq.weight:0.31 blocks.1.mixer.wk.weight:0.16 blocks.1.mixer.wq.weight:0.06 tok.weight:0.04 blocks.0.mixer.wo.weight:0.02
+kda lambda_max 4559.4 blocks.0.mixer.wq.weight:0.60 blocks.0.mixer.wk.weight:0.30 blocks.1.mixer.wk.weight:0.03 blocks.0.mlp.w2.weight:0.01 blocks.0.mixer.k_conv:0.01 tok.weight:0.01

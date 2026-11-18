@@ -1,0 +1,33 @@
+{"kind": "F3", "arch": "dense", "lr": 0.000244140625, "seed": 1, "secs": 45.9320855140686, "val": 6.708508610725403, "val_quad": 0.21693754196166992}
+{"kind": "F3", "arch": "dense", "lr": 0.0009765625, "seed": 1, "secs": 46.45315456390381, "val": 10.48305082321167, "val_quad": -1.3531734943389893}
+{"kind": "F3", "arch": "dense", "lr": 0.00048828125, "seed": 1, "secs": 47.958951234817505, "val": 8.762351989746094, "val_quad": -0.6716946363449097}
+{"kind": "F3", "arch": "dense", "lr": 0.00390625, "seed": 1, "secs": 46.49021029472351, "val": 12.341776609420776, "val_quad": -2.1596981287002563}
+{"kind": "F3", "arch": "dense", "lr": 0.001953125, "seed": 1, "secs": 47.83015275001526, "val": 11.643653154373169, "val_quad": -1.8303847312927246}
+{"kind": "F3", "arch": "dense", "lr": 0.0078125, "seed": 1, "secs": 47.26819562911987, "val": 12.703577756881714, "val_quad": -2.3891961574554443}
+{"kind": "F3", "arch": "dense", "lr": 0.015625, "seed": 1, "secs": 46.70004057884216, "val": 12.86975359916687, "val_quad": -2.540759563446045}
+{"kind": "F3", "arch": "dense", "lr": 0.0625, "seed": 1, "secs": 46.710147857666016, "val": 54211556352.0, "val_quad": 2.671757048461268e+20}
+{"kind": "F3", "arch": "dense", "lr": 0.03125, "seed": 1, "secs": 48.6921226978302, "val": 12.906121492385864, "val_quad": -2.609386682510376}
+{"kind": "F3", "arch": "gdn", "lr": 0.000244140625, "seed": 1, "secs": 75.88379240036011, "val": 5.4057711362838745, "val_quad": 0.6325768828392029}
+{"kind": "F3", "arch": "gdn", "lr": 0.00048828125, "seed": 1, "secs": 76.56687307357788, "val": 7.3267881870269775, "val_quad": -0.3293255567550659}
+{"kind": "F3", "arch": "gdn", "lr": 0.0009765625, "seed": 1, "secs": 76.85213470458984, "val": 41.730112075805664, "val_quad": 274.3511505126953}
+{"kind": "F3", "arch": "gdn", "lr": 0.0078125, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "gdn", "lr": 0.00390625, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "gdn", "lr": 0.015625, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "gdn", "lr": 0.03125, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "gdn", "lr": 0.0625, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "gdn", "lr": 0.001953125, "seed": 1, "secs": 79.13306927680969, "val": 4822459547648.0, "val_quad": 1.0832511721742121e+26}
+{"kind": "F3", "arch": "kda", "lr": 0.000244140625, "seed": 1, "secs": 88.70656824111938, "val": 5.13180685043335, "val_quad": 0.6904714107513428}
+{"kind": "F3", "arch": "kda", "lr": 0.00048828125, "seed": 1, "secs": 88.14572429656982, "val": 7.052076101303101, "val_quad": -0.3533409833908081}
+{"kind": "F3", "arch": "kda", "lr": 0.0009765625, "seed": 1, "secs": 87.23891401290894, "val": 439.02999114990234, "val_quad": 29170.8642578125}
+{"kind": "F3", "arch": "kda", "lr": 0.00390625, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "kda", "lr": 0.001953125, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "kda", "lr": 0.0078125, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "kda", "lr": 0.015625, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "kda", "lr": 0.0625, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "kda", "lr": 0.03125, "seed": 1, "val": Infinity, "diverged": true}
+{"kind": "F3", "arch": "dense", "lr": 0.02209708691207961, "seed": 1, "secs": 46.66789650917053, "val": 12.893688440322876, "val_quad": -2.5911002159118652}
+{"kind": "F3", "arch": "dense", "lr": 0.04419417382415922, "seed": 1, "secs": 47.91839623451233, "val": 13.094292402267456, "val_quad": -1.8238518238067627}
+{"kind": "F3", "arch": "gdn", "lr": 0.00034526698300124393, "seed": 1, "secs": 78.18726754188538, "val": 6.337625622749329, "val_quad": 0.13570046424865723}
+{"kind": "F3", "arch": "gdn", "lr": 0.0006905339660024879, "seed": 1, "secs": 80.99188733100891, "val": 8.299729585647583, "val_quad": -0.7349421977996826}
+{"kind": "F3", "arch": "kda", "lr": 0.00034526698300124393, "seed": 1, "secs": 83.05561923980713, "val": 6.0580058097839355, "val_quad": 0.15402328968048096}
+{"kind": "F3", "arch": "kda", "lr": 0.0006905339660024879, "seed": 1, "secs": 82.69508528709412, "val": 8.500997543334961, "val_quad": 3.7550809383392334}
