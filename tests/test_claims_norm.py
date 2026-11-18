@@ -176,9 +176,10 @@ def test_norm_backward_radial_share_form():
 def test_norm_regimes_share_the_stated_assumption():
     from dataclasses import replace
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Stated
-    from tensor_engine.claims import GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD
-    for claim in (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD,
-                  L2_NORM_OUTPUT, L2_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD):
+    from tensor_engine.claims import (GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
+                                      NORMALIZED_RESIDUAL_STREAM_BACKWARD)
+    for claim in (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, L2_NORM_OUTPUT, L2_NORM_BACKWARD,
+                  NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_STREAM_BACKWARD):
         assert claim.regime is NORM_EPS_DOMINANCE
         assert f"Conditional: {NORM_EPS_DOMINANCE.statement}" in claim.lean()
         changed = replace(claim, regime=Stated("test", "changed condition"))

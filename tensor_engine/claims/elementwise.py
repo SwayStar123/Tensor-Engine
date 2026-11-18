@@ -573,6 +573,9 @@ ACT_LIPSCHITZ_CONSTANTS = (
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
+    unattained=("a change is removed where act' vanishes (relu on an input shifted negative, saturated tanh): only "
+                "identity attains [dx]"),
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the "
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
@@ -812,7 +815,7 @@ ADD_BOUND = Claim(
 
 ADD_BACKWARD = Claim(
     name="add_backward",
-    used_by="rules.backward (bias / add / offset, and the stream input of a residual: [g])",
+    used_by="rules.backward (bias / add / offset, and the stream input of a plain residual: [g])",
     statement=("The backward map of a sum as executed (`Ops.biasAdd`) passes the gradient through unchanged to "
                "both summands: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i + y_i) is sum_i dy_i v_i, "
                "and likewise in y (the gradient w.r.t. a broadcast bias also sums over the copies: "
@@ -989,6 +992,7 @@ BROADCAST_BACKWARD_SUM = Claim(
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
     bounds=Bounds.UPPER,
+    unattained="the coherent term K x m over-reads a random-sign x, whose sum over the K copies is sqrt(K) x",
     used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
     statement=("The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for "
                "incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment "
@@ -1176,6 +1180,7 @@ LERP_BACKWARD = Claim(
 LERP_DELTA = Claim(
     name="lerp_delta",
     bounds=Bounds.UPPER,
+    unattained="lerp(a, a, w) (aliased ends) does not change with w; ties cancel",
     used_by="rules.delta (lerp: [da, sigma + db, sigma + da, mu + a, mu + b, grown + db, grown + da])",
     statement=("The change of `torch.lerp` as executed (`Ops.lerpMix`) when start, end and weight change by da, "
                "db, dw: lerp(a + da, b + db, w + dw) - lerp(a, b, w) = (1 - w) da + w db + dw (b - a) + "

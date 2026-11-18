@@ -8,8 +8,8 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import measurable, provenance, rulelang, rules
-from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE,
-                           STREAM_WRITES_UNCORRELATED, Coherence, Stated)
+from ..assumptions import (BOUNDED_RADIAL_SHARE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE,
+                           NORM_EPS_DOMINANCE_BEYOND_SAMPLE, STREAM_WRITES_UNCORRELATED, Coherence, Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
 from ..errors import UnsupportedMeasurementError
@@ -111,7 +111,7 @@ class Residual(Primitive):
                   Cat(Change(0),
                       If(GROWN_RESPONSE_READ, GROWN_RESPONSE, Sum(BRANCH_FACTOR, Ref("over_depth"), Change(1))),
                       Sum(K, UPDATE, Ref("over_depth"), Cat(STREAM, BRANCH)))),
-        backward=(claim("ADD_BACKWARD", g=G),
+        backward=(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_STREAM_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)),
                   If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR),
                      claim("RESIDUAL_BACKWARD", g=G, factor=BRANCH_FACTOR))),
         # the learned step of a normalised residual
@@ -241,7 +241,7 @@ class Residual(Primitive):
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         if not _normalized(op):
             return (STREAM_WRITES_UNCORRELATED,)
-        return NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT
+        return NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT, BOUNDED_RADIAL_SHARE
 
     def certificates(self, op):
         return {} if _normalized(op) else {STREAM_WRITES_UNCORRELATED: measurable.uncorrelated_write}

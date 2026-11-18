@@ -179,7 +179,7 @@ def normalized_residual_forward_identity : Prop :=
 def normalized_residual_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
-/-- The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products: with u = `Ops.rmsnormVjp eps dy h` the gradient at the pre-norm mix h (the RMS norm's backward, `rms_norm_backward_adjoint`), dx_i = u_i (1 - c_i), dbranch_i = u_i c_i, dstep_i = u_i factor (branch_i - x_i), c_i = factor step_i; the derivatives at t = 0 of t -> <dy, normResidual (x + t v) ..> etc. are <dx, v> (HasDerivAt; needs ms(h) + eps > 0). And ms(dbranch) = (sum_i c_i^2 u_i^2) / n <= hi ms(u) for c_i^2 <= hi, with ms(u) <= ms(dy) / (ms(h) + eps) (`rms_norm_backward`): so the branch's gradient is factor * step times the incoming one up to the factor 1 / (ms(h) + eps) ~ 1 for a stream at unit scale (the rule's g + factor + step, with the step's scale added to the factor); the stream's gradient is (1 - c_i) u_i, of the incoming scale for small c_i (the rule's g). Deterministic. Exponent of the branch's gradient: g + factor (the claim's factor is the fixed factor times the step's scale).
+/-- The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products: with u = `Ops.rmsnormVjp eps dy h` the gradient at the pre-norm mix h (the RMS norm's backward, `rms_norm_backward_adjoint`), dx_i = u_i (1 - c_i), dbranch_i = u_i c_i, dstep_i = u_i factor (branch_i - x_i), c_i = factor step_i; the derivatives at t = 0 of t -> <dy, normResidual (x + t v) ..> etc. are <dx, v> (HasDerivAt; needs ms(h) + eps > 0). And ms(dbranch) = (sum_i c_i^2 u_i^2) / n <= hi ms(u) for c_i^2 <= hi, with ms(u) <= ms(dy) / (ms(h) + eps) (`rms_norm_backward`): so the branch's gradient is factor * step times the incoming one up to the factor 1 / (ms(h) + eps) ~ 1 for a stream at unit scale (the rule's g + factor + step, with the step's scale added to the factor); the stream's gradient (1 - c_i) u_i is `normalized_residual_stream_backward`. Deterministic. Exponent of the branch's gradient: g + factor (the claim's factor is the fixed factor times the step's scale).
     Used by: rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step).
     Read by (generated): primitives.residual.Residual.rule_set.backward. -/
 def normalized_residual_backward_identity : Prop :=
@@ -202,5 +202,22 @@ def normalized_residual_backward_identity : Prop :=
 def normalized_residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2
+
+/-- The stream's gradient through the nGPT residual as executed (`Ops.normResidualVjpX`, the VJP `normalized_residual_backward` proves): dx_i = u_i (1 - c_i), u = `Ops.rmsnormVjp eps dy h` at the pre-norm mix h, c_i = factor step_i. ms(dx) = (sum_i (1 - c_i)^2 u_i^2) / n <= hi ms(u) for (1 - c_i)^2 <= hi, with ms(u) <= ms(dy) / (ms(h) + eps) (`rms_norm_backward`): the incoming scale g for a stream at unit scale and an O(1) step. An upper bound: u drops dy's radial part (dy along the output gives dx = 0), so g is attained only while dy keeps a tangential share (`bounded radial share`). Deterministic. Exponent g.
+    Used by: rules.backward (residual, normalized: the stream's [g]).
+    Read by (generated): primitives.residual.Residual.rule_set.backward. -/
+def normalized_residual_stream_backward_identity : Prop :=
+  ∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy : Fin n → ℝ),
+    Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy)
+        = (∑ i, (1 - factor * step i) ^ 2 * Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br) i ^ 2) / n ∧
+      ((∀ i, (1 - factor * step i) ^ 2 ≤ hi) →
+        Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy)
+          ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
+
+/-- Exponent reading of `normalized_residual_stream_backward_identity` (coefficients generated from the engine).
+    Conditional: at init, on the rows sampled at the base build, each row's normalising second moment (what the op adds its epsilon to) is at least epsilon; otherwise epsilon attenuates the output. Exactly zero rows are handled structurally. -/
+def normalized_residual_stream_backward_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N →
+    (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
 end TensorEngine

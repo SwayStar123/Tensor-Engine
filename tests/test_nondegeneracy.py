@@ -188,11 +188,12 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs) and 38 / 198 (deep transformer, depth solve)."""
+    """The plan's prototype: 22 / 52 rows (MLPs; 62 since the activations' change reads act_lipschitz unattained) and
+    38 / 198 (deep transformer, depth solve)."""
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 52 and len(used) <= 24
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 62 and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40

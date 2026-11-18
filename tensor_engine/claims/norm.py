@@ -336,8 +336,7 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
                "ms(u) <= ms(dy) / (ms(h) + eps) (`rms_norm_backward`): so the branch's gradient is "
                "factor * step times the incoming one up to the factor 1 / (ms(h) + eps) ~ 1 for a stream at "
                "unit scale (the rule's g + factor + step, with the step's scale added to the factor); the "
-               "stream's gradient is (1 - c_i) u_i, of the incoming scale for small c_i (the rule's g). "
-               "Deterministic. Exponent of the branch's gradient: g + factor (the claim's factor is the fixed "
+               "stream's gradient (1 - c_i) u_i is `normalized_residual_stream_backward`. Deterministic. Exponent of the branch's gradient: g + factor (the claim's factor is the fixed "
                "factor times the step's scale)."),
     terms=((("g", F(1)), ("factor", F(1))),),
     lean_identity="""
@@ -362,10 +361,38 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
     regime=NORM_EPS_DOMINANCE,
 )
 
+NORMALIZED_RESIDUAL_STREAM_BACKWARD = Claim(
+    name="normalized_residual_stream_backward",
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
+    used_by="rules.backward (residual, normalized: the stream's [g])",
+    statement=("The stream's gradient through the nGPT residual as executed (`Ops.normResidualVjpX`, the VJP "
+               "`normalized_residual_backward` proves): dx_i = u_i (1 - c_i), u = `Ops.rmsnormVjp eps dy h` at the "
+               "pre-norm mix h, c_i = factor step_i. ms(dx) = (sum_i (1 - c_i)^2 u_i^2) / n <= hi ms(u) for "
+               "(1 - c_i)^2 <= hi, with ms(u) <= ms(dy) / (ms(h) + eps) (`rms_norm_backward`): the incoming scale g "
+               "for a stream at unit scale and an O(1) step. An upper bound: u drops dy's radial part (dy along the "
+               "output gives dx = 0), so g is attained only while dy keeps a tangential share (`bounded radial "
+               "share`). Deterministic. Exponent g."),
+    terms=((("g", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy : Fin n → ℝ),
+  Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy)
+      = (∑ i, (1 - factor * step i) ^ 2 * Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br) i ^ 2) / n ∧
+    ((∀ i, (1 - factor * step i) ^ 2 ≤ hi) →
+      Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy)
+        ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+    regime=NORM_EPS_DOMINANCE,
+)
+
 CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
           LAYER_NORM_BACKWARD, LAYER_NORM_BACKWARD_ADJOINT,
           L2_NORM_OUTPUT, L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, NORMALIZED_RESIDUAL_FORWARD,
-          NORMALIZED_RESIDUAL_BACKWARD)
+          NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_STREAM_BACKWARD)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
