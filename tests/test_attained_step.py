@@ -23,7 +23,7 @@ from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.relative import Relative
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, UNIT_ROW_MOMENT, Balanced, Clipped,
+from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, NORMUON_STEP, Balanced, Clipped,
                                         PostSecondMoment, SignOrthogonal, UnitRMS)
 
 SHIPPED = tuple(v for v in (getattr(tensor_engine, name) for name in tensor_engine.__all__) if isinstance(v, Optimizer))
@@ -53,9 +53,8 @@ def test_the_decision_per_executed_variant():
 
 
 def _walk():
-    """(graph, optimizer) for every shipped optimizer and every executed variant on a small MLP, a rows moment with a
-    unit-row head (`test_a_unit_row_moment_is_its_own_guard`), and DUAL on a transformer (its sign, spectral and columns
-    kinds)."""
+    """(graph, optimizer) for every shipped optimizer and every executed variant on a small MLP, a rows moment over
+    Newton-Schulz, and DUAL on a transformer (its sign, spectral and columns kinds)."""
     small = mlp()
     yield from ((small, optimizer) for optimizer in SHIPPED + tuple(Chain(t) for t in VARIANTS) + (ROWS_MOMENT,))
     yield deep_transformer(biases=True), DUAL
@@ -185,22 +184,16 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
 
 
-def test_a_unit_row_moment_states_attainment_beside_it():
-    """A rows moment over Newton-Schulz of literal full row rank has a deterministic V (`unit_row_moment`): on the MLP
-    only the full-rank step's head, fan_out fixed below a growing fan_in (NorMuon's too, at its default full rank).
-    W_h1's equal fan exponents and a rank-one NorMuon's head, a fixed fan_out against a fixed rank cap, are not decided.
-    No proved entailment covers its eps: every matrix states attainment."""
+def test_a_rows_moment_states_attainment_and_forwards_no_unit_rows():
+    """NorMuon's rows moment states attainment at every matrix (no claim proves its eps a guard, even over Newton-Schulz
+    of literal full row rank), and `unit_rows` (read by `parts`) does not pass through it: D Q is no multiple of Q."""
     graph = mlp()
     matrices = {name for name, p in graph.params.items() if p.is_matrix}
     normuon_one = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
-    for optimizer, unit in ((ROWS_MOMENT, {"W_out"}), (NORMUON, {"W_out"}), (normuon_one, set())):
+    for optimizer in (ROWS_MOMENT, NORMUON, normuon_one):
         stated = derive_for(graph, optimizer).param_stated
-        assert {name for name in matrices if UNIT_ROW_MOMENT in stated[name]} == unit, optimizer.name
         assert all(ATTAINED_STEP_MAGNITUDE in stated[name] for name in matrices), optimizer.name
     geometry = param_geometry(graph)
-    assert not PostSecondMoment(Orthogonal(), "entry").resolved(geometry["W_out"]).inner_unit_rows
-    with pytest.raises(ValueError, match="unit inner rows"):
-        PostSecondMoment(Orthogonal(), "entry", inner_unit_rows=True)
     assert not PostSecondMoment(Orthogonal(), "rows").unit_rows(geometry["W_out"])     # the hook: D Q is no multiple
     for wrapper in (UnitRMS(Orthogonal()), Clipped(Orthogonal()), Relative(Orthogonal()), Corrected(Orthogonal())):
         assert wrapper.unit_rows(geometry["W_out"]) and not wrapper.unit_rows(geometry["W_h1"]), wrapper.name

@@ -7,12 +7,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 `orthogonal input-covariance capture` declared in prose that it entails `attained step magnitude`, so the engine
 dropped attainment at every certified-capture Muon matrix (and `unit_row_moment` at NorMuon's unit-row head, `router's
-own descent` its coefficient-gradient independence). False for the capture: kappa_in is scale-free. Executed through
-`EngineOptimizer` (rank-4 gradient, eps 1e-3) with the gradient scaled 1 -> 1e-9, the Newton-Schulz input falls
-168 -> 1.7e-7, the step 1.91 -> 0.081 and the capture stays 0.977 -> 1.000: capture holds, attainment fails
-(`tests/test_entailment.py`). `Stated.entails` now names a claim declaring the pair (`Claim.entails`), refused
-otherwise; the one proved pair is `attained step magnitude` => `damped normalisation floor` at `Ops.orthogonalise`
-(`attained_damping_floor`), dropped per parameter and recorded (`Derivation.deduplicated`, exported per rule).
+own descent` its coefficient-gradient independence; both declarations removed, `unit_row_moment` with them, as nothing
+else read it). False for the capture: kappa_in is scale-free. Executed through `EngineOptimizer` (rank-4 gradient,
+inputs in its row space, eps 1e-3), scaling the gradient 1 -> 1e-9 drops the Newton-Schulz input 168 -> 1.7e-7 and the
+step 1.91 -> 0.081, while the capture stays at n/r: 12.00 -> 12.06 (a random direction: 0.96). Capture holds,
+attainment fails (`tests/test_entailment.py`). `Stated.entails` now names a claim declaring the pair (`Claim.entails`),
+refused otherwise. The one proved pair is `attained step magnitude` => `damped normalisation floor` at
+`Ops.orthogonalise` (`attained_damping_floor`: algebra, given the reading of attainment's damping clause as
+c eps <= ||Y||_F of the Newton-Schulz input). It is dropped per parameter and recorded (`Derivation.deduplicated`,
+exported per rule). Derivation golden: 35 Muon / HyperP cases drop the floor from `stated`, 6 of them newly state
+attainment; no coefficient moves.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 

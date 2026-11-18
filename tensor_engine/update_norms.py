@@ -564,14 +564,6 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "entry_moments_spread",
     "Q / sqrt(V) per entry of a flat Q is sign-like: O(1) entries over min(fan_in, fan_out) directions, its part "
     "linear in Q flat and the rest full rank (`SIGN_FULL_RANK`).")
-UNIT_ROW_MOMENT = Stated(
-    "unit_row_moment",
-    "Newton-Schulz output of full row rank (counted rank min(R, fan_in, fan_out) literally fan_out) has rows of norm "
-    "fixed by its saturated branch's band, so a rows block's V is (1 - beta^t) / fan_in up to a band constant: the "
-    "post-moment's eps is a guard set by its base constant and the step attains its magnitude. Read off exponents only "
-    "where fan_out grows strictly slower than fan_in and R (`Orthogonal.unit_rows`): it holds once those have grown "
-    "past fan_out. Equal exponents (a fixed fan_out against a fixed R, d_ff against d) are not decided. No claim "
-    "proves its guarded eps attained: `attained step magnitude` is stated beside it.")
 ENTRY_REWEIGHT_ALIGNED = Stated(
     "entry_reweight_aligned",
     "Q / sqrt(V) per entry of an aligned Q is rank one only if Q's entries share one magnitude (Newton-Schulz of a "
@@ -590,14 +582,13 @@ class PostSecondMoment(Wrapper):
     smaller, the inner's damped quantity (`SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
     cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
     flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
-    `attained step magnitude` (a deterministic V, ``inner_unit_rows``, adds `UNIT_ROW_MOMENT`). Vectors run the
+    `attained step magnitude`. Vectors run the
     inner's vector rule; the step correlation is the inner's, V read as slowly varying and even over blocks (Adam's
     approximation)."""
     inner: Transform = Orthogonal()
     block: SecondMoment = SecondMoment.ENTRY
     beta: float | None = 0.95
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
-    inner_unit_rows: bool = False   # set by `resolved`: the inner's rows have fixed norms (`Transform.unit_rows`)
     normalises_after_filter = True
     keeps_second_moment = True
     second_moment_sized = True
@@ -613,9 +604,6 @@ class PostSecondMoment(Wrapper):
             raise ValueError(f"PostSecondMoment block {self.block!r}: one of {[b.value for b in blocks]}")
         object.__setattr__(self, "block", SecondMoment(self.block))
         super().__post_init__()
-        if self.inner_unit_rows and self.block is not SecondMoment.ROWS:
-            raise ValueError(f"transform {self.name}: unit inner rows make a rows block's V deterministic, not this "
-                             "block's")
         if self.beta is None:       # `_beta`: distinct betas give distinct tails, so the count is the inner's structure
             from .capture import BETAS
             tails = len(self.inner.momentum_filter(BETAS).tails)
@@ -676,9 +664,7 @@ class PostSecondMoment(Wrapper):
         return True     # its own eps damps the step whatever the inner
 
     def resolved(self, geometry):
-        inner = self.inner.resolved(geometry)
-        unit = self.block is SecondMoment.ROWS and inner.unit_rows(geometry)
-        return dataclasses.replace(self, inner=inner, inner_unit_rows=unit)
+        return dataclasses.replace(self, inner=self.inner.resolved(geometry))
 
     @property
     def own_assumptions(self):
@@ -686,8 +672,7 @@ class PostSecondMoment(Wrapper):
             shape = ENTRY_MOMENTS_SPREAD if self.block is SecondMoment.ENTRY else BLOCK_MOMENTS_COMPARABLE
         else:
             shape = ENTRY_REWEIGHT_ALIGNED if self.block is SecondMoment.ENTRY else None
-        unit = (UNIT_ROW_MOMENT,) if self.inner_unit_rows else ()
-        return (SHARED_DAMPING,) + (() if shape is None else (shape,)) + unit
+        return (SHARED_DAMPING,) + (() if shape is None else (shape,))
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0

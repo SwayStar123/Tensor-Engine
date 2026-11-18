@@ -29,9 +29,8 @@ reason.
   -(<W, U>/r^2) W (Stiefel's -W sym(W^T U)/s^2, a binding ball clip) leaves U's row space, and no bound on its
   share of the executed change exists. With one, a per-row sphere's normalised step on its out side (U D, column
   norms) still leaves it: the stream side (`roles.stream_sides`) would then have to reach the derivation.
-- NorMuon's rows moment is a deterministic guard only at literal full row rank (`UNIT_ROW_MOMENT`), read off
-  exponents only where fan_out grows strictly slower than fan_in and the rank cap; equal exponents (a fixed head
-  against a fixed R, d_ff against d) rest on attainment, as does every case short of a bound on Q's row leverages.
+- NorMuon's rows moment over Newton-Schulz of literal full row rank has a deterministic V, but no claim proves its
+  eps a guard: it rests on attainment, as does every case short of a bound on Q's row leverages.
 
 ## The upgrade from p9 / p15 (roadmap, 2026-11-05)
 

@@ -158,9 +158,18 @@ def test_a_referenced_parent_whose_claims_discharge_the_child_drops_it_on_the_sh
     assert all(NORMALISATION_FLOOR not in d.capture[name].stated for name in matrices)
 
 
-def _muon_step(monkeypatch, scale: float, eps: float, x: torch.Tensor):
-    """One executed Muon step (EngineOptimizer, lr 1) on a rank-4 gradient times ``scale``: (the step's Frobenius norm,
-    its scale-free capture ||U X||^2 / (||U||_F^2 ||X||_F^2 / n), (||Y||_F, eps) of the Newton-Schulz call it ran)."""
+RANK, ROWS, COLS = 4, 32, 48
+
+
+def _gradient() -> torch.Tensor:
+    gen = torch.Generator().manual_seed(1)
+    return (torch.randn(ROWS, RANK, generator=gen, dtype=torch.float64)
+            @ torch.randn(RANK, COLS, generator=gen, dtype=torch.float64))
+
+
+def _muon_step(monkeypatch, scale: float, eps: float):
+    """One executed Muon step (EngineOptimizer, lr 1) on the rank-4 `_gradient` times ``scale``: (the step U, (||Y||_F,
+    eps) of the Newton-Schulz call it ran)."""
     seen = []
 
     def recording(g, *args, **kwargs):
@@ -168,33 +177,41 @@ def _muon_step(monkeypatch, scale: float, eps: float, x: torch.Tensor):
         return orthogonalise(g, *args, **kwargs)
 
     monkeypatch.setattr(newton_schulz, "orthogonalise", recording)
-    gen = torch.Generator().manual_seed(1)
-    g = torch.randn(32, 4, generator=gen, dtype=torch.float64) @ torch.randn(4, 48, generator=gen, dtype=torch.float64)
-    p = torch.nn.Parameter(torch.zeros(32, 48, dtype=torch.float64))
-    p.grad = scale * g
+    p = torch.nn.Parameter(torch.zeros(ROWS, COLS, dtype=torch.float64))
+    p.grad = scale * _gradient()
     EngineOptimizer([{"betas": (0.9, 0.99), "eps": eps, "params": [p], "lr": 1.0, "transform": Orthogonal()}]).step()
-    u = -p.detach()
     (executed,) = seen
-    return float(u.norm()), float((u @ x).norm() ** 2 / (u.norm() ** 2 * x.norm() ** 2 / x.shape[0])), executed
+    return -p.detach(), executed
 
 
-def test_input_capture_does_not_imply_attainment_and_a_failing_floor_fails_its_parent(monkeypatch):
-    """Executed negative control. Below its damping the step collapses while the scale-free capture stays Theta(1): the
-    capture holds and attainment fails, so the capture does not imply attainment, which the engine states beside it at
-    every Muon matrix. At the executed Newton-Schulz input the floor at v0 = c / (1 + c) fails exactly where the
-    parent's damping clause c eps <= ||Y||_F does (`attained_damping_floor`), so the deduplicated floor is reported
-    through its stated parent."""
-    x = torch.randn(48, 200, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
+def _capture(u: torch.Tensor, x: torch.Tensor) -> float:
+    """The scale-free capture kappa_in = ||U X||^2 / (||U||_F^2 tr(C_in) / n): about 1 for a direction blind to the
+    inputs, n / r for a flat rank-r step whose row space holds them."""
+    return float((u @ x).norm() ** 2 / (u.norm() ** 2 * x.norm() ** 2 / x.shape[0]))
+
+
+def test_input_capture_does_not_imply_attainment(monkeypatch):
+    """Executed negative control. The inputs lie in the gradient's row space, so the executed step captures them at
+    n / r = 12 (a random direction: about 1). Far below its damping the step collapses (attainment fails) while its
+    capture stays at n / r (capture holds): the capture does not imply attainment, which the engine states beside it
+    at every Muon matrix. On the same executed Newton-Schulz inputs the parent's damping clause c eps <= ||Y||_F and the
+    deduplicated floor at v0 = c / (1 + c) hold and fail together (an executed instance of `attained_damping_floor`)."""
+    gen = torch.Generator().manual_seed(2)
+    rows = torch.linalg.qr(_gradient().T)[0][:, :RANK]           # an orthonormal basis of the gradient's row space
+    x = rows @ torch.randn(RANK, 200, generator=gen, dtype=torch.float64)
+    blind = _capture(torch.randn(ROWS, COLS, generator=gen, dtype=torch.float64), x)
     eps, c = 1e-3, 1.0
-    steps = {scale: _muon_step(monkeypatch, scale, eps, x) for scale in (1.0, 1e-5, 1e-6, 1e-9)}
+    steps = {scale: _muon_step(monkeypatch, scale, eps) for scale in (1.0, 1e-5, 1e-6, 1e-9)}
     clauses = {}
-    for scale, (_, _, (norm, executed_eps)) in steps.items():
+    for scale, (_, (norm, executed_eps)) in steps.items():
         assert executed_eps == eps
         clauses[scale] = c * executed_eps <= norm
         assert (norm / (norm + executed_eps) >= c / (1 + c)) == clauses[scale]
     assert clauses == {1.0: True, 1e-5: True, 1e-6: False, 1e-9: False}
-    (full, captured, _), (small, captured_small, _) = steps[1.0], steps[1e-9]
-    assert small < 0.1 * full and 0.5 < captured_small / captured < 2.0
+    (full, _), (small, _) = steps[1.0], steps[1e-9]
+    assert float(small.norm()) < 0.1 * float(full.norm())
+    for u in (full, small):
+        assert _capture(u, x) > 0.9 * COLS / RANK and blind < 2
     assert ORTHOGONAL_INPUT_CAPTURE.entailment(ATTAINED_STEP_MAGNITUDE) is None
     assert not ORTHOGONAL_INPUT_CAPTURE.deduplicates(ATTAINED_STEP_MAGNITUDE)
     d = derive_for(mlp(), MUON)
@@ -220,7 +237,6 @@ def test_the_saturated_branch_does_not_imply_the_flat_spectrum():
     d = derive_for(mlp(), MUON)
     for name in _matrices(d):
         assert {FLAT_SPECTRUM, orthogonal_saturated_branch()} <= set(d.param_stated[name])
-        assert d.deduplicated[name] == (FLOOR_RECORD,)
 
 
 def test_balanced_exposure_does_not_imply_selection_every_step():

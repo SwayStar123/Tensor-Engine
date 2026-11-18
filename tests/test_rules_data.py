@@ -983,10 +983,10 @@ def test_deduplicated_records_round_trip_with_their_parent_and_claim():
         assert {r.child for r in records} & set(loaded[name].capture.stated) == set()
 
 
-def _checkable_parent(record, parameter):
-    """The record's parent, in it and in rests_on, made checkable: its check does not discharge the child."""
+def _evidenced_parent(record, parameter, **evidence):
+    """The record's parent, in it and in rests_on, given ``evidence`` that does not discharge the child."""
     for item in (record["parent"], *(s for s in parameter["rests_on"] if s == record["parent"])):
-        item["check"] = "norm_eps_dominance"
+        item.update(evidence)
 
 
 @pytest.mark.parametrize("tamper,message", [
@@ -995,7 +995,9 @@ def _checkable_parent(record, parameter):
     (lambda record, parameter: record.update(claim="capture_frame"), "does not declare"),
     (lambda record, parameter: record.update(claim="no_such_claim"), "does not declare"),
     (lambda record, parameter: record["child"].update(name="another assumption"), "does not declare"),
-    (lambda record, parameter: _checkable_parent(record, parameter), "reported nowhere"),
+    (lambda record, parameter: _evidenced_parent(record, parameter, check="norm_eps_dominance"), "reported nowhere"),
+    (lambda record, parameter: _evidenced_parent(record, parameter, references=["damped_entry_share"]),
+     "reported nowhere"),
 ])
 def test_a_tampered_deduplicated_record_is_refused(tamper, message):
     derivation, _, data = _muon_export()

@@ -260,7 +260,6 @@ ASSUMPTION_DISPOSITIONS = {
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
-    "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
@@ -1625,6 +1624,18 @@ class _StatedCalls(ast.NodeVisitor):
                 raise ValueError(f"{site}: a Stated's linked claims are computed; add its site to COMPUTED_LINKS")
             return COMPUTED_LINKS[site]()
 
+    def _entailment_claims(self, node) -> tuple[str, ...]:
+        """The claims of a literal ``entails=((child, "claim"), ...)``; ValueError on any other form."""
+        if node is None:
+            return ()
+        pairs = getattr(node, "elts", None)
+        literal = pairs is not None and all(isinstance(p, ast.Tuple) and len(p.elts) == 2
+                                            and isinstance(p.elts[1], ast.Constant)
+                                            and isinstance(p.elts[1].value, str) for p in pairs)
+        if not literal:
+            raise ValueError(f"{'.'.join(self.scope)}: a Stated's entails is a literal tuple of (child, claim name)")
+        return tuple(p.elts[1].value for p in pairs)
+
     def visit_Call(self, node):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
             keywords = {k.arg: k.value for k in node.keywords}
@@ -1633,8 +1644,7 @@ class _StatedCalls(ast.NodeVisitor):
             if names:
                 links = (self._links(keywords[k], k) if k in keywords else ()
                          for k in ("consequence", "special_cases"))
-                # ``entails``: (child, claim) pairs, the claim a literal
-                entails = tuple(pair.elts[1].value for pair in getattr(keywords.get("entails"), "elts", ()))
+                entails = self._entailment_claims(keywords.get("entails"))
                 self.calls.append((names, ".".join(self.scope), *links, entails))
             else:
                 self.computed.append(".".join(self.scope))

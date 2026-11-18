@@ -499,6 +499,13 @@ class P:
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 
+def test_a_computed_entailment_is_refused_by_the_static_scan():
+    import ast
+    visitor = fm._StatedCalls("m", {})
+    with pytest.raises(ValueError, match="literal tuple of"):
+        visitor.visit(ast.parse('A = Stated("a", "s", entails=PAIRS)'))
+
+
 def test_an_entailment_claim_is_read_by_the_deduplication():
     from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
     for _, name in ATTAINED_STEP_MAGNITUDE.entails:

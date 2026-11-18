@@ -149,17 +149,16 @@ $G_j=\max_{\tau\le t}|g_{\tau,j}|$.
 basis $B_k$, on elements carrying a fixed share of the input energy $\mathbb E\|B_kx\|^2$ they act on, the damped
 quantity is not below its damping and the numerator keeps a fixed share; otherwise the derived change is an upper
 bound only. `Optimizer.assumptions_for` states it when the selected transform `needs_attained_step`: it is damped
-(`damping`) and none of its own assumptions `entails` it; a graft needs it if either part does, a wrapper
-if its inner or its own damping does (NorMuon's and AdaMuon's post-moment eps, which Muon's capture does not cover). A
+(`damping`) or gradient-free; a graft needs it if either part does, a wrapper if its inner or its own damping does. A
 normalised step (`UnitRMS`, sphere) attains its total size by construction but still needs the energy share.
 `ADAM_STEP_BOUND.unattained` stays empty (it would make `non_lazy` unsatisfiable).
 
 **Spectral cases.** Basis and condition per transform (Muon's derived, the rest stated) ($w$ the input-energy weight):
 - Muon, DUAL spectral: $u_jv_j^T$ with executed values $p^K(s_j/(\|M\|_F+\epsilon))$; attainment is
   $\sum_jw_jp^K(\cdot)^2\ge c$, $w_j=v_j^TC_{in}v_j/\operatorname{tr}C_{in}$, i.e. the right singular vectors above the
-  Newton-Schulz crossover carry an energy share and $\epsilon\le C\|M\|_F$. That is $\kappa_{in}=\Theta(1)$ for the
-  executed update, so `orthogonal input-covariance capture` entails it and Muon does not state it again; its
-  per-parameter capture certificates carry the damping part as `damped normalisation floor`. The saturated branch,
+  Newton-Schulz crossover carry an energy share and $\epsilon\le C\|M\|_F$. $\kappa_{in}$ is scale-free, so
+  `orthogonal input-covariance capture` does not imply it (findings 2026-11-18); Muon states it, and its capture
+  certificates' damping part, `damped normalisation floor`, is dropped beside it (`attained_damping_floor`). The saturated branch,
   read at the damped values, carries it for the flat path; `flat singular spectrum` alone is $\epsilon$-free.
 - Shampoo: pairs $q_ip_j^T$; eigenvalues $\ge c\epsilon$ and $|q_i^T\hat mp_j|\ge c\lambda_i^{1/2}$ on pairs carrying a
   share of $p_j^TC_{in}p_j$. At step 1 of the full-rank variant the damping part follows from `flat gradient spectrum`;

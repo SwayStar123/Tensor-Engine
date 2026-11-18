@@ -17,7 +17,7 @@ Every `PAPER_CLAIM_RECORDS` field has TeX evidence (findings 2026-10-25). Open:
 ## P0.11.3 Gain learning rate
 
 The constant gain lr rests on the gain step's attained magnitude, now stated (`attained step magnitude`, every damped
-update its transform's own assumptions do not entail), not on cotangent alignment
+or gradient-free update), not on cotangent alignment
 (`docs/research/gain_cotangent_nondegeneracy.md`). Proved: alignment and step-1 attainment at init for any readout
 scale (incl. $R_{ij}=\Theta(n^{-1/2})$); the reference-cotangent premise fails for trained weights. Batch (fixed B):
 alignment under the input-span spread $\psi_V$, step-1 attainment iff the aggregated cotangent is $\Theta(1)$ on a fixed
@@ -27,8 +27,8 @@ energy share. Open:
 - the gain-only sweep at a longer horizon and at width 64 (CPU, 200 steps: optimum +0.55 octave 128→256, +0.01
   256→512; findings 2026-10-29).
 
-The per-basis conditions are written out (note §5); Muon's is entailed by its certified input capture (only where the
-executed step keeps the Newton-Schulz row space; `uncertified input capture` entails nothing).
+The per-basis conditions are written out (note §5); Muon's is not implied by its scale-free input capture and is stated
+(findings 2026-11-18).
 
 ## Post-filter SDE transfer validation
 

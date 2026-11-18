@@ -1,5 +1,5 @@
 # Done
-- **Proved entailment by claim (2026-11-18, supersedes #199's part).** `Stated.entails` needs a claim declaring the
+- **Proved entailment by claim (2026-11-18; the entailment half of #199, which it replaces).** `Stated.entails` needs a claim declaring the
   pair; `calculus.deduplicated` drops a child per parameter beside a stated (or jointly referenced) parent and records
   it. Muon's capture no longer hides attainment; `damped normalisation floor` is dropped beside it
   (`attained_damping_floor`).

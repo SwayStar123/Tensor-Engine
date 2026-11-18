@@ -322,12 +322,11 @@ The constant Adam gain lr rests on the gain step's attained magnitude, not cotan
 readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
 update. Muon's input capture does not entail attainment (it is scale-free: a gradient below eps collapses the step and
 keeps the capture), so attainment is stated at every Muon matrix and the capture's `damped normalisation floor` is
-dropped beside it, the one entailment a claim proves (`attained_damping_floor`; [log](findings_log.md#2026-11-18--muons-input-capture-does-not-entail-attainment-entailment-needs-a-lean-claim)).
-Its rules A and B need the executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does
-not. Grafts onto a
-non-Newton-Schulz direction and manifold parameters state the uncertified capture and rest on attainment; NorMuon and
-AdaMuon rest on it for their own post-moment eps too, a rows moment of full row rank (`unit_row_moment`) included: no
-claim proves its guarded eps attained. A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
+dropped beside it, the one entailment a claim proves, reading attainment's damping clause as c eps <= ||Y||_F of the
+Newton-Schulz input (`attained_damping_floor`; [log](findings_log.md#2026-11-18--muons-input-capture-does-not-entail-attainment-entailment-needs-a-lean-claim)).
+Muon's capture rules A and B need the executed step to keep the Newton-Schulz row space, its flat branch (fan_in <=
+fan_out) does not. Grafts onto a non-Newton-Schulz direction and manifold parameters state the uncertified capture;
+NorMuon and AdaMuon rest on attainment for their own post-moment eps too. A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
 large where eps is a guard (`step falling with the gradient`).
 Step-one entry attainment is tr(A B_x) > 0, not a nonzero gradient ([log](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)). Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent

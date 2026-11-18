@@ -3338,12 +3338,14 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
 
 
 def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None:
-    """Drop, per parameter, what another of its stated assumptions or capture premises provably implies
-    (`calculus.deduplicated`), recording each drop in `Derivation.deduplicated`."""
+    """Drop, per parameter, a stated assumption or capture premise that one of its stated assumptions provably implies
+    (`calculus.deduplicated`; the parent is in what its rule rests on, `Rule.assumes`), recording each drop in
+    `Derivation.deduplicated`."""
     from .calculus import deduplicated
     for name, stated in by_param.items():
         capture = d.capture.get(name)
-        records = deduplicated(stated + (capture.stated if capture is not None else ()))
+        records = tuple(r for r in deduplicated(stated + (capture.stated if capture is not None else ()))
+                        if r.parent in stated)
         if not records:
             continue
         d.deduplicated[name] = records
