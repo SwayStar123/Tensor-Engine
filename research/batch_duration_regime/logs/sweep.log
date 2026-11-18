@@ -1,0 +1,4 @@
+done train b16_s6400_cw -8.0 s1
+done train b16_s6400_cw -7.5 s1
+done train b16_s6400_cw -8.0 s3
+done train b16_s6400_cw -8.0 s2
