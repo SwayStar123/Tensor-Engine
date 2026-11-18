@@ -60,13 +60,13 @@ STREAM_MOMENTS = Stated(
 def _streamed(op, xs) -> bool:
     """Whether a mix's first step reads its operands' second moments along the summed axis (`mixed_stream`): fixed
     summed and target dims, growing other value dims, weights and values with derived means, and values correlated
-    along the summed axis or target dims to feed."""
+    along the summed axis, one source (the sum is its own scaled copy) or target dims to feed."""
     w, x = (t.along for t in xs)
     fixed = all(not d.size.powers for d in (*op.attrs["over"], *op.attrs["targets"]))
     rest = op.inputs[1].dims[len(op.attrs["over"]):]
     return (fixed and all(d.size.powers for d in rest) and "values_order" not in op.attrs and op.attrs.get("keys") is None
             and w is not None and w.mean is not None and x is not None and x.mean is not None
-            and (x.cov is not None or bool(op.attrs["targets"])))
+            and (x.cov is not None or all(d.extent == 1 for d in op.attrs["over"]) or bool(op.attrs["targets"])))
 
 
 def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
@@ -107,8 +107,9 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         # weights'. g = h - a (h . y^) y^ (radial share (1 - a)^2) loses W y^ = (W W^T x)^ from dx, not x's own
         # direction over several streams: a read of dx along V loses (2a - a^2) cos^2(y^, V) of its mean square, up to
         # all of it as V nears y (streams near scaled copies: O(1 / s) for x_o = c_o b + s e). Its energy moves by
-        # O(1 / rest), but no share bounds a directed read: radial None (not derived; over one stream it would be x's
-        # own at g's share, a read no derivable graph reaches yet)
+        # O(1 / rest), but no share bounds a directed read: radial None (not derived). Over one stream W y^ is x^ (y_t =
+        # w_t x), so dx = u - a (u . x^) x^ (u = sum_t w_t h_t): x's own direction at g's share (up to its O(1 / rest)
+        # energy)
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
@@ -139,7 +140,8 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, op.inputs[0], g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
         return (replace(scaled(dw, abs(scale)), along=dw_along, radial=1.0),
-                replace(scaled(dx, abs(scale)), along=dx_along, radial=1.0 if g.radial == 1.0 else None))
+                replace(scaled(dx, abs(scale)), along=dx_along,
+                        radial=g.radial if over == 1 or g.radial == 1.0 else None))
     return out, backward
 
 
