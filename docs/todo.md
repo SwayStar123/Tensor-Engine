@@ -68,7 +68,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
-    one; unattributed failed requirements.
+    one; unattributed failed requirements; a tied W^T W h over a dim growing off width reads its Z-dot part at the
+    width ratio (fx^-1/2 against Theta(1), findings 2026-11-18).
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.

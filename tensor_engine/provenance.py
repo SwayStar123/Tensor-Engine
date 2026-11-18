@@ -243,7 +243,8 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
         return shared, not odd_product(*kept)
-    extent = sum(d.size.get("width") for d, _ in axes)     # dilution is width-measured (`lineage.diluted`)
+    # dilution is width-measured (`lineage.diluted`): it bounds the terms' count only where they grow along width alone
+    extent = sum(d.size.get("width") for d, _ in axes) if all(d.size.axes <= {"width"} for d, _ in axes) else 0
     terms = lineage.undiluted(read, extent) if extent else read
 
     def factored(p, read_t):    # beside its diluted factors held fixed: even in what only they read, mixed in the rest
@@ -958,7 +959,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
-            if t.name in prov.deterministic:     # fixed at init: a contraction reads only the other operand's moments
+            if t.name in prov.deterministic:    # fixed at init: its coordinates correlate nothing
                 continue
             dim = t.dims[axis]
             shared = lineage.repeated_along(lineages[t.name], axis, dim.extent) or mean_sources(t, prov)

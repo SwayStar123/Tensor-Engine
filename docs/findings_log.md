@@ -3,15 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-18 — Rotated operands certified at init; zero queries stated uncorrelated coordinates
+## 2026-11-18 — Rotated operands and GQA keys certified uncorrelated at init
 
 #204 (task 122) reworked onto the current code. Grids of slice flips through norms, head splits and RoPE's rotation of
 alike pairs certify q, k uncorrelated along head_dim; each break-it counterexample of #204 (same-dim axis swap,
-transpose before a regroup, duplicated-dim copy, regrouped l2 norm, feature roll, max pool) is pinned executed. On
-master a roll of a feature axis kept its lineage in place, hiding y + roll(y)'s repeated source (nothing stated). The
-shared-mean trigger (7b706361) also stated a zero-init (deterministic) query operand; a contraction reads only the other
-operand's moments there. Training symmetries: the loss has no flip negating one routed member (trained members
-correlate) or one LayerNorm coordinate, so `measurable` stays init only.
+transpose before a regroup, duplicated-dim copy, regrouped l2 norm, feature roll, max pool) is pinned executed. GQA's
+normed keys, stated by the shared-mean trigger (no width-limit parity through a fixed-size map), are certified: a row
+flip of W_k negates one coordinate exactly, so the raw cross moments vanish (executed: max |t| 2.8 at threshold 4.1
+over deduplicated kv heads). On master a roll of a feature axis kept its lineage in place, hiding y + roll(y)'s
+repeated source (nothing stated). Training symmetries: the loss has no flip negating one routed member (trained
+members correlate) or one LayerNorm coordinate, so `measurable` stays init only.
+
+`provenance.grows` counted width alone, so a sum over a dim growing along another axis (fx, depth, heads, experts) got
+no `Contraction` record and was read CLT, as was a contraction over it as a fixed dim (`Dependence.uncorrelated`, whose
+shared-mean case stated nothing). Terms sharing a nonzero mean execute coherent:
+- q . k over F (F ~ fx), relu / abs / square operands: derived fx^-1/2, executed RMS slope (fx 4 -> 16, 8 seeds)
+  -0.04 / -0.00 / -0.07; a feature sum of relu / abs: fx^-1/2 against -0.01 / +0.01. The zero-mean control: fx^-1/2
+  against -0.51.
+
+Now `grows` reads every axis (dilution, width-measured, only where every summed dim grows along width alone), and a fixed
+dim's shared mean states `operand coordinates uncorrelated` (#204's 5020aefb8). They derive fx^0. Regression:
+`tests/test_shared_mean.py`. Open, on master too (break-it): a tied transposed map W^T W h over f ~ fx derives fx^-1/2,
+executed slope -0.01 at fx 64 -> 256 (its Z-dot part, f/d of the CLT part, grows when f and d grow along different axes).
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 

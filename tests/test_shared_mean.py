@@ -11,6 +11,7 @@ import math
 
 import pytest
 import torch
+from scipy.stats import t as student_t
 
 from tensor_engine import ADAM, Graph, parameterize
 from tensor_engine.provenance import UNCORRELATED_COORDINATES
@@ -19,6 +20,8 @@ from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _draw_inputs
 
 AXIS, RATIOS, SEEDS, TOLERANCE = "fx", (4, 16), 8, 0.15
+DRAWS, LEVEL = 32, 1e-3
+T_NULL = student_t.ppf(1 - LEVEL / 2, DRAWS - 1)
 BASE = {"vocab": 8, "d_model": 16, "heads": 4, "f": 8, "one": 1}
 CHAINS = {"zero mean": lambda g, x, c: x, "relu": lambda g, x, c: g.act(x, "relu", c),
           "abs": lambda g, x, c: g.act(x, "abs", c), "square": lambda g, x, c: g.mul(x, x, c)}
@@ -71,17 +74,20 @@ def test_sum_over_a_non_width_axis_grows_as_derived(build, name):
 
 
 def _cross_t(d) -> float:
-    """t of the mean over units (seed x head x position) of the first operand's cross moments q_i q_j, i < j along F."""
-    q = d.graph.tensors["sum"].producer.inputs[0].name
-    q = torch.cat([_run(d, 1, seed)[q][0].reshape(-1, BASE["f"]) for seed in range(SEEDS)])
+    """t over independent draws (one unit per seed: its heads and positions share the draw) of the mean of the
+    operands' cross moments z_i z_j, i < j along F."""
     upper = torch.triu_indices(BASE["f"], BASE["f"], 1)
-    cross = (q[:, upper[0]] * q[:, upper[1]]).mean(1)
-    return (cross.mean() / (cross.std() / cross.numel() ** 0.5)).item()
+    operands = [t.name for t in d.graph.tensors["sum"].producer.inputs]
+    units = torch.tensor([sum((z := run[name][0].reshape(-1, BASE["f"]))[:, upper[0]].mul(z[:, upper[1]]).mean().item()
+                              for name in operands) for run in (_run(d, 1, seed) for seed in range(DRAWS))])
+    return (units.mean() / (units.std() / units.numel() ** 0.5)).item()
 
 
 @pytest.mark.parametrize("name", CHAINS)
 def test_fixed_dim_shared_mean_is_stated(name):
-    """A shared mean is stated exactly where q's cross moments along F are executed beyond their null (|t| > 5)."""
+    """A shared mean is stated exactly where the operands' cross moments along F are executed beyond their null (|t|
+    past its two-sided LEVEL quantile)."""
     d = derive_for(_contract(CHAINS[name], {"base_size": BASE["f"]}), ADAM)
     stated = any(s.name == UNCORRELATED_COORDINATES.name for s in d.stated)
-    assert stated == (abs(_cross_t(d)) > 5), (name, stated, _cross_t(d))
+    t = _cross_t(d)
+    assert stated == (abs(t) > T_NULL), (name, stated, t)

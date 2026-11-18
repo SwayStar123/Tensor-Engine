@@ -209,7 +209,8 @@ class Dependence:
     and a copy read alike): stated where they repeat a source or may share a mean, unless
     `measurable.uncorrelated_along` certifies them; ``across``: input pairs whose covariances across the averaged
     positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
-    both reading one graph input, they meet across positions through its Gram even where lineage has them apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
+    both reading one graph input, they meet across positions through its Gram even where lineage has them apart
+    (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position

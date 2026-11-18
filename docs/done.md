@@ -1999,3 +1999,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   uncorrelated, so `operand coordinates uncorrelated` is dropped where certified (deep_modern_tied_pos). Lean area
   SignFlip (3 claims; clamped l2 op). A moving roll / pad / resize and hyper_residual's mixing spread their lineage.
   Training symmetries reach no trained reading (no loss symmetry flips one routed member or one LayerNorm coordinate).
+- **Shared-mean soundness (2026-11-18).** Init coherence reads sums over dims growing along every axis; a fixed dim's shared
+  mean states `operand coordinates uncorrelated` (#204's 5020aefb8). `tests/test_shared_mean.py`.

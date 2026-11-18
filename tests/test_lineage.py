@@ -988,7 +988,8 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     branches, which the stream already carries; the attentions' weights and values of one token input; the multi-stream
     graphs' reads and mixings over copied streams; the roundtrips' two maps of one W^T c, which share c's norm (a fixed
     code), and the tied one's W on W^T c (coherent). Every other shipped graph and torch model: nothing found; RoPE's
-    rotated q, k (the zoo's) are certified uncorrelated along head_dim (`measurable`); the torch llama's hand-written
+    rotated q, k and GQA's normed, repeated keys (the zoo's) are certified uncorrelated along head_dim (`measurable`:
+    a row flip of W_k negates one coordinate, so their raw cross moments vanish); the torch llama's hand-written
     rotation (an add of rotate_half) is no rope op, so its coordinates stay stated."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
