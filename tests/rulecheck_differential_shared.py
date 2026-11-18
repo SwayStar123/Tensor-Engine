@@ -4,8 +4,8 @@ the `rulecheck` executable) against `tensor_engine/rules.py`, on every rule call
 For each graph x optimizer x assumption set (the behaviour-dump set, plus a structural graph covering expand, concat,
 sigmoid, conv and a zero-initialised matrix), the parameterization is solved (the fixed point of `solve.derive`, without
 the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is re-run with `rules.forward`,
-`rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each call's op, inputs, parameter
-scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
+`rules.delta` (every channel), `rules.backward`, `rules.param_activation` wrapped (and `rules.member_backward`, which
+`derive_for` calls; `_final_evaluation` logs it): each call's op, inputs, parameter scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
 `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
 `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and `_prune` are also queried
 directly on a grid.
@@ -814,7 +814,7 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
                       deviation_axis=deviation_axis or "-", deviations=_devs(op, deviations))
         if fn == "delta":
             fields.update(dxs=_l(dxs))
-    elif fn == "backward":
+    elif fn in ("backward", "member_backward"):
         fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
     else:
         fields.update(factor=_m(factor))
@@ -840,6 +840,9 @@ def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, c
         elif fn == "backward":
             with _rule_window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
+        elif fn == "member_backward":
+            with _rule_window():
+                expected = _expected([impl["member_backward"](op, xs, g, p, factor, a)])
         else:
             with _rule_window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
@@ -898,7 +901,8 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
     records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those
     calls (the evaluation and the replays, whose rule calls are recorded too, run whole)."""
-    real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation",
+                                                    "member_backward")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
     along_assumed: dict = {}
@@ -1000,6 +1004,11 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     def param_activation(op, xs, a, factor=Mono()):
         add("param_activation", op, xs, factor=factor, a=a)
         return real["param_activation"](op, xs, a, factor)
+
+    owned = {id(op) for op in args[0].ops}
+    for op, *call in _MEMBER_CALLS.get(id(args[0]), (None, []))[1]:
+        if id(op) in owned:
+            add("member_backward", op, call[0], g=call[1], p=call[2], factor=call[3], a=call[4])
 
     real_terms = solve._delta_terms
     real_propagate = solve._propagate
@@ -1281,6 +1290,9 @@ def test_copy_axis_name_is_encoded():
     assert _op_fields(other)["copy_axis"] == "-"
 
 
+_MEMBER_CALLS: dict = {}     # id(derived graph) -> (the graph, the `rules.member_backward` calls `derive_for` made on it)
+
+
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
     """Arguments of the exact evaluation `derive_for` ends with: `derive_for` itself runs (so the assumptions it
     fills in, structures, update ranks, init coherence, and coupling diagnostics are the real ones); the last
@@ -1293,11 +1305,19 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
         captured.append((g, scales, assumptions, factors))
         return real(g, scales, assumptions, factors, unsettled)
 
-    solve._evaluated = spy
+    members = []
+    real_member = rules.member_backward
+
+    def member_spy(op, xs, g, p, factor, a):
+        members.append((op, xs, g, p, factor, a))     # `provenance.built_parts` reads it during `derive_for`
+        return real_member(op, xs, g, p, factor, a)
+
+    solve._evaluated, rules.member_backward = spy, member_spy
     try:
         derived = solve.derive_for(graph, optimizer, assumptions, init_independent_of).graph
     finally:
-        solve._evaluated = real
+        solve._evaluated, rules.member_backward = real, real_member
+    _MEMBER_CALLS[id(derived)] = derived, members
     return [c for c in captured if c[0] is derived][-1]
 
 

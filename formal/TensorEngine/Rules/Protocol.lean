@@ -16,6 +16,7 @@
      delta_terms        xs dxs_s dxs_l dxs_p dxs_g  -> solve._delta_terms (the four channels' terms (shared, local,
                                                   prop, prop_grown), `_`-separated; req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
+     member_backward    xs g                   -> [rules.member_backward(op, xs, g, p, factor, assumptions)]
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
      sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
      update_gains       fi fo how positions rank (rank)  -> rules.update_gains(fi, fo, how, positions, rank)
@@ -413,6 +414,8 @@ def answer (fn : String) (f : Fields) : Except String String := do
       | .error e => s!"error {e}"
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
+  if fn == "member_backward" then
+    return runRule ((fun e => [e]) <$> memberBackward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
   if fn == "param_activation" then
     let op ← opInfo f
     let xs ← list f "xs"

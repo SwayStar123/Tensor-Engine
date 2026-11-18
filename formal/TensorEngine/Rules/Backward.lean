@@ -1,4 +1,4 @@
-/- The backward rule `rules.backward`: each input's gradient scale. Lean core only. -/
+/- The backward rules `rules.backward` (each input's gradient scale) and `rules.member_backward`. Lean core only. -/
 import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
@@ -8,6 +8,12 @@ namespace TensorEngine.Rules
 def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
     (a : Assumptions) : RuleM (List (Option Exp)) := do
   if let some rs := Gen.backwardRules op.kind then return ← rs.runBackward op xs g p factor a
+  throw s!"NotImplementedError {op.kind}"
+
+/-- `rules.member_backward`: input 0's gradient scale through one member's own rows (`none`: no gradient). -/
+def memberBackward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
+    (a : Assumptions) : RuleM (Option Exp) := do
+  if let some rs := Gen.backwardRules op.kind then return ← rs.runMemberBackward op xs g p factor a
   throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules
