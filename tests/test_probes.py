@@ -6,7 +6,6 @@ from scipy import stats
 from torch import nn
 
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.validate import ERROR_RATE
 from tensor_engine.assumptions import CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 from tensor_engine.calculus import Elementwise, Identity, transform_named
@@ -23,6 +22,7 @@ from tensor_engine.probes import (
     soap_rotated_spread,
 )
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.calculus import BaseHyperparameters
 
 
 def _z(comparisons: int) -> float:
@@ -144,7 +144,7 @@ def test_engine_optimizer_adam_metric_is_bias_corrected():
     torch.manual_seed(0)
     model = nn.Linear(4, 3, bias=False).double()
     weight = model.weight
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [weight], "lr": 0.1, "direction": "adam"}])
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": BaseHyperparameters().eps, "params": [weight], "lr": 0.1, "direction": "adam"}])
     for _ in range(5):
         weight.grad = torch.randn_like(weight)
         optimizer.step()
@@ -182,7 +182,7 @@ def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
 
 def test_engine_optimizer_muon_is_refused():
     model = nn.Linear(2, 2, bias=False)
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [model.weight], "lr": 0.1, "direction": "muon"}])
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": BaseHyperparameters().eps, "params": [model.weight], "lr": 0.1, "direction": "muon"}])
     gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
     with pytest.raises(UnsupportedMeasurementError, match="muon update is not a fixed diagonal quadratic metric"):
         gradient_noise_scale(model, gradients, optimizer)

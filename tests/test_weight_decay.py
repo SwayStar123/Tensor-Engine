@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere,
                            UnitInit, derive_for, parameterize, sde)
 from tensor_engine import calculus
@@ -26,6 +25,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.step_correlation import decay_correlation_factor
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.relative import Relative
+from tensor_engine.calculus import BaseHyperparameters
 from tests.patching import patch_claim
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -505,7 +505,7 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
     eta, wd, size = 0.01, 1.0, 64
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
     betas, kwargs = ((momentum, 0.99), {}) if direction == "adam" else ((0.9, 0.99), {"momentum": momentum})
-    opt = EngineOptimizer([{"betas": betas, "params": [weight], "lr": eta, "eps": DEFAULT_EPS, "weight_decay": wd,
+    opt = EngineOptimizer([{"betas": betas, "params": [weight], "lr": eta, "eps": BaseHyperparameters().eps, "weight_decay": wd,
                             "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
     transform = opt.param_groups[0]["transform"]
     betas = opt.param_groups[0]["betas"]

@@ -497,8 +497,7 @@ def test_finite_width_converges_to_the_limit(opt, lr):
     eps = 1e-12
     traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
               .train(TOKENS, TARGETS, 2) for s in range(2)]
-    fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr,
-                         base_eps=eps, seed=s)
+    fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr, seed=s)
             for s in range(3)]
     for key in [("h0", 0), ("h1", 0), ("W_out", 0)]:
         lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)

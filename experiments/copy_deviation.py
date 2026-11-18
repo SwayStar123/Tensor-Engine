@@ -53,6 +53,7 @@ def derivations(t, opt):
 
 def measure(t, opt, d, ratios, seeds, steps, positions, base_lr, base_eps) -> dict:
     """{str(ratio): [seed][step]{"name|layer": rms}} of the gate tensors' loss gradients under derivation ``d``."""
+    opt = opt.with_base(eps=base_eps)
     rules = parameterize(d, opt, PRESETS["mup"].gauge)
     base = {name: t.base_sizes[name] for name in t.graph.dims}
     blocks = {s: 1 for s in roles.blocks(t.graph)}
@@ -65,7 +66,7 @@ def measure(t, opt, d, ratios, seeds, steps, positions, base_lr, base_eps) -> di
             tokens = torch.randint(0, 256, (1, positions), generator=gen)
             targets = torch.randint(0, 256, (1, positions), generator=gen)
             run = finite_trace(t.graph, d, rules, opt, base, {"width": float(r), **axes}, tokens, targets, steps,
-                               base_depth=blocks, base_lr=base_lr, base_eps=base_eps, seed=seed)
+                               base_depth=blocks, base_lr=base_lr, seed=seed)
             out[str(r)].append([{f"{n}|{i}": x.double().pow(2).mean().sqrt().item() for (n, i), x in g.items() if n in names}
                                 for g in run["grads"]])
     return out

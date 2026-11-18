@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — No eps floor discharges the representable second moment
+
+Task 118 part 2 asked whether a base eps above a dtype floor (sqrt(tiny) / (1 - b2), PR #199) establishes that the
+executed (1 - b2) g² and v stay representable after the clock transfer. It does not, in any dtype:
+- Underflow of g² is a property of g, not of eps; a floor can at most make an underflowed v harmless, which needs a
+  floating-point proof nobody has.
+- A base floor is no rendered floor: eps rescales per group (Adam's hidden eps ~ n^-1 B^-1/2) and 1 - b2 ~ B/D raises
+  the floor. Shipped path, fp16 state, base (0.9, 0.99), eps 1 (above fp16's base floor 0.78), rendered at n = 2^12,
+  D = 4: betas (0.975, 0.9975), eps 2^-12 (floor 3.1); g = 2^-10 flushes v to 0 and the step is 4 > kappa^-1/2 =
+  3.16 (real arithmetic: 0.8). A base eps of 1e-8 renders 2.4e-12, which rounds to 0 in fp16: g = 0 steps 0/0 = nan.
+- fp32 and bf16 share fp32's exponent range: the same failures need |g| below ~1e-19 / sqrt(1 - b2) and a rendered eps
+  below |g| (bf16: `test_the_rendered_bfloat16_clock_keeps_representability_stated`, master).
+
+`representable second moment` stays stated beside every `adam_clock_bound` / `adam_horizon_bound` decision.
+Regression: `tests/test_adam_clock_bound.py::test_an_eps_floor_does_not_make_the_fp16_second_moment_representable`.
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):

@@ -19,7 +19,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.step_constants import drawn_step, step_constants
 from tensor_engine.torch_bridge import _stored_update_config
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
 from tests.slope_null import SEEDS_PER_SET, SETS, Mean, bounded, misses, windows
@@ -278,7 +278,7 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     of its own transform (`step_constants.drawn_step`; accuracy against the executed step: tests/test_step_constants_3.py)."""
     graph = deep_transformer(modern=True)
     mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
-    steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4, betas=DEFAULT_BETAS).params
+    steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4).params
     gains = [step for step in steps.values() if not step.law.matrix]
     assert gains and all(step.transform == "adam_mini_rows" for step in gains)
     for step in gains:
@@ -288,7 +288,7 @@ def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     build, base = MODELS["mlp"]
     variants = {t.name: t for t in executed_transforms()}
     for optimizer in (ADAM_MINI, ADAFACTOR):
-        steps = step_constants(_model(build(), optimizer, base), optimizer, batch=2, seq_len=4, betas=DEFAULT_BETAS).params.values()
+        steps = step_constants(_model(build(), optimizer, base), optimizer, batch=2, seq_len=4).params.values()
         drawn = [step for step in steps if step.law.matrix and step.law.uses > 1]
         assert drawn, optimizer.name
         for step in drawn:
@@ -329,9 +329,10 @@ def test_derive_and_execute_on_zoo_models(model, optimizer):
     training then lowers the loss."""
     build, base = MODELS[model]
     graph = build()
+    optimizer = optimizer.with_base(betas=(0.0, 0.99))
     m = _model(graph, optimizer, base).double()        # the step is read back from the weights' change
     geometry = param_geometry(graph)
-    groups = param_groups(m, 1e-3, 1e-12, optimizer=optimizer, base_betas=(0.0, 0.99))
+    groups = param_groups(m, 1e-3, optimizer=optimizer)
     opt = EngineOptimizer(groups)
     vocab = 32
     gen = torch.Generator().manual_seed(1)

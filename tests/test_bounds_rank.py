@@ -491,12 +491,13 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
     traced = trace(Net, lambda m: (torch.randn(1, 1, m.a.in_features),), (16, 32), {"x": "BTF"})
     d = derive_for(traced.graph, LIFTED)
     assert rank_one_lifts(d, "width", LIFTED)
-    rules = parameterize(d, LIFTED)
+    optimizer = LIFTED.with_base(betas=(0.9, 0.95))
+    rules = parameterize(d, optimizer)
 
     def run():
         return _module_measure(Net, lambda m: (torch.randn(batch, 1, m.a.in_features),), traced, d, rules,
-                               LIFTED, "width", (1, 2), base_lr=1e-3, base_eps=1e-8,
-                               base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
+                               optimizer, "width", (1, 2), base_lr=1e-3, base_eps=1e-8, seeds=1, steps=1,
+                               device="cpu", stack_sizes={})
 
     if batch == 1:
         _, executed = run()

@@ -68,6 +68,21 @@ def test_rules_json_round_trip_hand_graphs(graph):
                 assert actual is None if expected is None else actual.value(ratio) == expected.value(ratio)
 
 
+def test_a_stepped_rule_exports_its_base_and_loads_only_with_one():
+    """Each stepped rule records its optimizer's base betas and eps (`Rule.base`, which `param_groups` renders); a
+    loaded stepped rule without one, or another rule with one, is refused."""
+    derivation = derive(_hand_graph())
+    adam = ADAM.with_base(betas=(0.8, 0.95), eps=1e-6)
+    rules = parameterize(derivation, adam)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=adam, base_sizes={"width": 32})))
+    stepped = [name for name, rule in rules.items() if rule.status is Status.STEPPED]
+    assert stepped and all(data["parameters"][name]["base"] == {"betas": [0.8, 0.95], "eps": 1e-6} for name in stepped)
+    assert all(load_rules(data).rules[name].base == adam.base for name in stepped)
+    data["parameters"][stepped[0]]["base"] = None
+    with pytest.raises(ValueError, match="a stepped rule, and only one, records its base"):
+        load_rules(data)
+
+
 def test_training_assumptions_reach_rules_export():
     derivation = derive(_hand_graph())
     training = TrainingScale()
@@ -395,7 +410,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         load_rules(data)
     with pytest.raises(DerivationError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
-                     {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99))
+                     {"width": 1, "batch": 1, "tokens": 1}, 1.0)
 
 
 @pytest.mark.parametrize("optimizer,training,reason", [
@@ -442,7 +457,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 21
+    assert data["schema_version"] == 22
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

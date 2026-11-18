@@ -38,7 +38,7 @@ from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, SEE
                                      ordinary_groups, paired_design, paired_line, plan, read_protocol, seed1_grid,
                                      seed_shift_line, seed_shifts, spawn_pool, transfer_indices, transfer_table,
                                      tree_hash, tuned_row, verdict_text, width_role, write_atomic)
-from tensor_engine import format_table
+from tensor_engine import ADAM, format_table
 
 AXES = tuple(BASES)                         # a condition is the tuple of these four values, in this order
 WIDTH_AXES = (0, 1)                         # indices of the width axes in a condition
@@ -271,7 +271,7 @@ def trace_engine(p: Protocol):
 
 def derive_engine(p: Protocol) -> Derived:
     """Derive once (about 90 s for four axes); refuses issues, undetermined rules and rules AdamW cannot execute."""
-    traced, derivation, rules = hdit_engine(engine_bases(p))
+    traced, derivation, rules = hdit_engine(engine_bases(p), ADAM.with_base(betas=BETAS, eps=EPS))
     check_adamw_executable(rules)
     stated = "\n".join(f"- {item}" for item in derivation.stated)
     coupled = "\n".join(f"- {name}: {how.text()}" for name, how in derivation.coupled.items()) or "-"
@@ -330,7 +330,7 @@ def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: fl
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=factors)
     net.to(p.device)
-    groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS)
+    groups = traced.param_groups(net, rules, scale, lr, base_weight_decay=WEIGHT_DECAY)
     for group in groups:
         if group["params"][0].ndim < 2:
             group["weight_decay"] = 0.0

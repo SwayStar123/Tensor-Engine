@@ -37,12 +37,13 @@ ASSUME = Assumptions(activation_alignment="independent", value_independence="1/2
 
 def stats(seq, seed, steps, lr, distinct, width=1):
     g = M.attention_block()
-    d = derive_for(g, ADAM, ASSUME)
+    adam = ADAM.with_base(eps=1e-8)
+    d = derive_for(g, adam, ASSUME)
     gen = torch.Generator().manual_seed(1000 + seed)
     tokens = torch.randint(0, max(2, round(seq ** distinct)), (BATCH, seq), generator=gen)
     targets = torch.randint(0, BASE["vocab"], (BATCH, seq), generator=gen)
-    tr = finite_trace(g, d, parameterize(d, ADAM), ADAM, BASE, {"seq": seq / BASE_SEQ, "width": width}, tokens, targets,
-                      steps, base_lr=lr, base_eps=1e-8, seed=seed)
+    tr = finite_trace(g, d, parameterize(d, adam), adam, BASE, {"seq": seq / BASE_SEQ, "width": width}, tokens, targets,
+                      steps, base_lr=lr, seed=seed)
     v, p, grads = tr["values"], tr["params"], tr["grads"][0]
     attn0 = rms(v[0][("attn", 0)])
     a, merge = v[0][("ln", 0)], v[0][("merge", 0)]

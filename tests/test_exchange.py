@@ -69,9 +69,10 @@ def losses(d, rules, optimizer, shape, steps=6, scale=1.0, degree=1):
     torch.set_default_dtype(torch.float64)
     try:
         torch.manual_seed(0)
+        optimizer = optimizer.with_base(eps=1e-3)
+        rules = {name: replace(rule, base=optimizer.base) if rule.base else rule for name, rule in rules.items()}
         model = GraphModel(d.graph, d, rules, shape)
-        opt = EngineOptimizer(param_groups(model, 0.1 / scale ** degree, 1e-3, optimizer=optimizer, base_weight_decay=0.1,
-                                           base_betas=(0.9, 0.99)))
+        opt = EngineOptimizer(param_groups(model, 0.1 / scale ** degree, optimizer=optimizer, base_weight_decay=0.1))
         out = []
         for step in range(steps):
             torch.manual_seed(100 + step)
@@ -96,7 +97,7 @@ def gap(a, b) -> float:
 # is the base run times s bit for bit. Even powers of two make the inverse Gram roots' shifts binary too.
 SHIFTS = (4.0, 16.0)
 GRADIENT_SIZES = tuple(10.0 ** k for k in range(-4, 5, 2))
-CONSTANTS = {"lr": 1e-2, "eps": 1e-3, "weight_decay": 0.1, "betas": (0.9, 0.99)}
+CONSTANTS = {"lr": 1e-2, "weight_decay": 0.1}       # with base betas (0.9, 0.99) and eps 1e-3 (`executed_pairs`)
 
 
 def trajectory(graph, rules, name, optimizer, ratios, scale):
@@ -108,8 +109,7 @@ def trajectory(graph, rules, name, optimizer, ratios, scale):
     init = 0.0 if rule.init_std is None else rule.init_std.value(ratios)
     weight = torch.nn.Parameter(torch.randn(shape, generator=generator, dtype=torch.float64) * init)
     step = EngineOptimizer(torch_bridge.param_groups(
-        {name: weight}, rules, ratios, CONSTANTS["lr"], CONSTANTS["eps"], base_betas=CONSTANTS["betas"],
-        optimizer=optimizer, graph=graph, base_weight_decay=CONSTANTS["weight_decay"]))
+        {name: weight}, rules, ratios, CONSTANTS["lr"], optimizer=optimizer, graph=graph, base_weight_decay=CONSTANTS["weight_decay"]))
     path = [weight.detach().clone()]
     for size in GRADIENT_SIZES:
         magnitudes = 10.0 ** (6 * torch.rand(shape, generator=generator, dtype=torch.float64) - 3)
@@ -122,6 +122,7 @@ def trajectory(graph, rules, name, optimizer, ratios, scale):
 
 def executed_pairs(graph, optimizer):
     """Paired trajectories at each order point and shift s (m = s along each moved axis alone)."""
+    optimizer = optimizer.with_base(betas=(0.9, 0.99), eps=1e-3)
     d, others = points(graph, optimizer)
     rules = parameterize(d, optimizer)
     for other in others:

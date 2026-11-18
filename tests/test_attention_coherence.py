@@ -98,8 +98,7 @@ def test_gram_certificate_rejects_nonzero_change_without_displacement():
 
 def test_the_engine_s_decay_gives_every_group_the_same_product():
     model, optimizer = dc.build("transformer", "B", "adam", 8, 0)
-    groups = param_groups(model, 0.003, BASE_EPS, optimizer=optimizer, base_weight_decay=0.1 / 0.003,
-                          base_betas=(0.9, 0.99))
+    groups = param_groups(model, 0.003, optimizer=optimizer, base_weight_decay=0.1 / 0.003)
     products = {g["lr"] * g["weight_decay"] for g in groups if not g["name"].startswith(dc.OLD)}
     assert max(products) - min(products) < 1e-12 and abs(min(products) - 0.1) < 1e-12
 

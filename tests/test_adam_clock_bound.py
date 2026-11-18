@@ -10,25 +10,27 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Mono
+from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize
 from tensor_engine.assumptions import (MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS,
                                        Decision, Rung)
-from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
+from tensor_engine.calculus import Chain, Elementwise, MemoryClocks, transform_rule_data
 from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
+from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
-from tensor_engine.sde import Exposure, TrainingScale, schedule
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.sde import Exposure, TrainingScale, clock_bound_record, schedule
+from tensor_engine.torch_bridge import param_groups
 
 
 
 def _clock(scheduled) -> str:
     """How `schedule` treats the moving-beta step bound at this use: "decided" (an `adam_clock_bound` record in
-    `ScheduleExponents.decided`, not stated), "horizon" (an `adam_horizon_bound` record), "stated", or "" (neither:
-    equal betas at a positive eps)."""
+    `ScheduleExponents.decided`, not stated), "horizon" (an `adam_horizon_bound` record) or "stated"."""
     stated = MOVING_BETA_STEP_BOUND in scheduled.assumes
     records = [o for o in scheduled.decided if o.name == MOVING_BETA_STEP_BOUND.name]
-    assert not (stated and records) and len(records) <= 1 and all(o.outcome is Decision.DERIVED for o in records)
-    if not records:
-        return "stated" if stated else ""
+    assert stated != bool(records) and len(records) <= 1 and all(o.outcome is Decision.DERIVED for o in records)
+    if stated:
+        return "stated"
     return {ADAM_CLOCK_BOUND.name: "decided", ADAM_HORIZON_BOUND.name: "horizon"}[records[0].reason.split(":")[0]]
 
 def _steps(transform, gradients, betas, eps=0.0, dtype=torch.float64):
@@ -132,16 +134,19 @@ def test_the_clock_discharge_needs_a_positive_eps():
     assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == "decided"
 
 
-def test_equal_betas_drop_the_bound_only_at_a_positive_eps():
-    """Equal betas give S_t = 1 (`adam_direction_bound` (c)) only where the step is defined: at eps = 0 a zero state
-    and g = 0 are 0/0 = nan on the executed step, so the bound stays stated without a positive eps."""
+def test_equal_betas_are_the_clock_bound_at_kappa_one():
+    """Equal betas on one clock are `adam_clock_bound` (e) at kappa = 1 (|step| <= 1), on Adam's own step only and
+    only where the step is defined: at eps = 0 a zero state and g = 0 are 0/0 = nan on the executed step. AdEMAMix
+    at alpha = 0 executes Adam's step but its slow-term proof is not this one: it stays stated."""
     assert math.isnan(_steps(Elementwise(), [0.0], (0.9, 0.9))[0])
     scale = TrainingScale(Mono.of(tokens=-1))
 
-    def clock(**kwargs):
-        return _clock(schedule(Elementwise(), scale, betas=(0.9, 0.9), **kwargs))
+    def clock(transform=Elementwise(), **kwargs):
+        return _clock(schedule(transform, scale, betas=(0.9, 0.9), **kwargs))
 
-    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == ""
+    assert clock() == clock(eps=0.0) == "stated" and clock(eps=1e-8) == "decided"
+    for other in (AdEMAMix(), AdEMAMix(alpha=0.0), Corrected(Elementwise()), Elementwise(moment="rows")):
+        assert clock(other, eps=1e-8) == "stated"
 
 
 @pytest.mark.parametrize("kappa", [0.01, 0.5, 1.0])
@@ -350,7 +355,7 @@ def test_the_discharge_needs_a_representable_second_moment(betas, bound, dtype):
     for eps in (low, 2 * floor):
         scheduled = schedule(Elementwise(), scale, betas=betas, eps=eps)
         assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
-        assert _clock(scheduled) == ("decided" if betas[0] != betas[1] else "")
+        assert _clock(scheduled) == "decided"
 
 
 def test_the_rendered_bfloat16_clock_keeps_representability_stated():
@@ -366,3 +371,66 @@ def test_the_rendered_bfloat16_clock_keeps_representability_stated():
     scheduled = schedule(Elementwise(), TrainingScale.weak_force(), betas=betas, eps=eps)
     assert _clock(scheduled) == "decided"
     assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED
+
+
+def _rendered(optimizer, scale):
+    """``optimizer``'s rule for an MLP's hidden matrix under the weak-force training scale, and its group rendered at
+    ``scale`` by the shipped `param_groups` (fp16 storage)."""
+    graph = mlp(biases=False)
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=TrainingScale.weak_force())["W_h1"]
+    weight = torch.nn.Parameter(torch.ones(2, 2, dtype=torch.float16))
+    (group,) = param_groups({"W_h1": weight}, {"W_h1": rule}, scale, 1.0, optimizer=optimizer, graph=graph)
+    return rule, group, weight
+
+
+def test_the_optimizers_base_decides_the_bound_on_the_shipped_path():
+    """`parameterize` reads the optimizer's base (`Optimizer.with_base`): Adam on one clock from base betas b1 <= b2 and
+    eps > 0 records `adam_clock_bound` at that base, and `param_groups` renders it; eps = 0, b1 > b2 with b2 < 1/2
+    (outside `adam_horizon_bound`) and AdEMAMix (alpha 0 included) keep the bound stated."""
+    scale = {"width": 2, "batch": 1, "tokens": 4}
+    for base in ((0.9, 0.99), (0.9, 0.9), (0.0, 0.5)):
+        optimizer = ADAM.with_base(betas=base, eps=1e-8)
+        rule, group, _ = _rendered(optimizer, scale)
+        assert rule.decided == (clock_bound_record(base, 1e-8),) and rule.base == optimizer.base
+        assert REPRESENTABLE_SECOND_MOMENT in rule.assumes and MOVING_BETA_STEP_BOUND not in rule.assumes
+        assert group["eps"] > 0 and 0 < group["betas"][1] < 1
+    for optimizer in (ADAM.with_base(eps=0.0), ADAM.with_base(betas=(0.6, 0.4)),
+                      Chain(AdEMAMix()), Chain(AdEMAMix(alpha=0.0))):
+        rule, _, _ = _rendered(optimizer, scale)
+        assert MOVING_BETA_STEP_BOUND in rule.assumes and not rule.decided
+
+
+def test_a_rendered_beta2_of_zero_is_outside_the_clock_bound():
+    """`adam_clock_bound` (e) needs kappa h < 1: equal base betas rendered to b2 = 0 are refused, not executed."""
+    with pytest.raises(DerivationError, match="needs a rendered beta2 > 0"):
+        _rendered(ADAM.with_base(betas=(0.5, 0.5), eps=1e-8), {"width": 2, "batch": 2, "tokens": 1})
+
+
+def test_an_eps_floor_does_not_make_the_fp16_second_moment_representable():
+    """`representable second moment` stays stated: through the shipped path at a decided clock bound, with fp16
+    state. (a) A base eps above fp16's floor sqrt(tiny) / (1 - b2) at the base betas renders far below it after the
+    width and clock transfer (eps ~ n^-1, 1 - b2 ~ B/D), (1 - b2) g^2 flushes to zero, and the executed step g / eps
+    is 4 > kappa^-1/2 = sqrt(10), where real arithmetic steps 0.8. (b) A positive eps below half fp16's smallest
+    subnormal rounds to 0 in the divisor: a zero gradient steps 0/0 = nan, the case eps > 0 was to exclude."""
+    tiny = torch.finfo(torch.float16).tiny
+    scale = {"width": 2 ** 12, "batch": 1, "tokens": 4}
+    optimizer = ADAM.with_base(betas=(0.9, 0.99), eps=1.0)
+    assert optimizer.base.eps > math.sqrt(tiny) / (1 - optimizer.base.betas[1])
+    rule, group, weight = _rendered(optimizer, scale)
+    assert rule.decided == (clock_bound_record((0.9, 0.99), 1.0),) and REPRESENTABLE_SECOND_MOMENT in rule.assumes
+    (b1, b2), eps = group["betas"], group["eps"]
+    assert (b1, b2) == pytest.approx((0.975, 0.9975)) and eps == 2.0 ** -12 < math.sqrt(tiny) / (1 - b2)
+    group["lr"], g = 2.0 ** -4, 2.0 ** -10
+    weight.grad = torch.full_like(weight, g)
+    executed = EngineOptimizer([group])
+    executed.step()
+    assert torch.all(executed.state[weight]["v"] == 0) and torch.all(executed.state[weight]["m"] > 0)
+    step = (1 - weight.detach().double()) / group["lr"]
+    assert torch.all(step == 4.0) and 4.0 > ((1 - b2) / (1 - b1)) ** -0.5
+    assert g / (g + eps) == pytest.approx(0.8)          # the real-arithmetic step the bound covers
+
+    _, group, weight = _rendered(ADAM.with_base(betas=(0.9, 0.99), eps=1e-8), scale)
+    assert 0 < group["eps"] < torch.finfo(torch.float16).tiny * 2.0 ** -11
+    weight.grad = torch.zeros_like(weight)
+    EngineOptimizer([group]).step()
+    assert torch.all(torch.isnan(weight))

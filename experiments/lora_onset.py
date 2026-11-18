@@ -54,12 +54,13 @@ def predictions(opt, steps: int) -> tuple[dict, dict]:
 
 def run(opt, lr: float, eps, steps: int, ratio: float, seed: int) -> dict:
     """{(quantity, name, step): RMS} at one width, plus ("init", name, 0) for the init values."""
+    opt = opt if eps is None else opt.with_base(eps=eps)      # None: undamped
     d = derive_for(lora_stack(), opt)
     gen = torch.Generator().manual_seed(1000 + seed)
     tokens = torch.arange(BASE["vocab"])[:, None]
     targets = torch.randint(0, BASE["vocab"], (BASE["vocab"], 1), generator=gen)
     tr = finite_trace(d.graph, d, parameterize(d, opt), opt, BASE, {"width": ratio}, tokens, targets, steps,
-                      base_depth=BASE_DEPTH, base_lr=lr, base_eps=eps, seed=seed)
+                      base_depth=BASE_DEPTH, base_lr=lr, seed=seed)
     out = {}
     names = {name for name, _ in tr["values"][0]}
     for name in names:

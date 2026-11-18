@@ -26,7 +26,7 @@ from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 
-OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
+OPTS = {name: o.with_base(eps=BASE_EPS) for name, o in {"sgd": SGD, "adam": ADAM, "muon": MUON}.items()}
 LR = {"sgd": 0.5, "adam": 0.02, "muon": 0.02}
 
 
@@ -84,7 +84,7 @@ def run(graph: str, opt: str, ratios, steps: int, lim_seeds: int, fin_seeds: int
     for r in ratios:
         lim = mean_rms([stats_limit(t, steps, r) for t in lims])
         fin = mean_rms([stats_finite(finite_trace(g, d, rules, o, base, {"width": float(r)}, tokens, targets, steps,
-                                                  base_depth=base_depth, base_lr=LR[opt], base_eps=BASE_EPS, seed=s), steps)
+                                                  base_depth=base_depth, base_lr=LR[opt], seed=s), steps)
                         for s in range(fin_seeds)])
         rows[r] = (lim, fin)
     return rows, {t.name for t in g.tensors.values() if t.producer is None}

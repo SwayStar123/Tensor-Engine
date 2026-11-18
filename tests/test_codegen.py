@@ -39,14 +39,14 @@ def _states_after(init, model, seed):
     return {k: v.clone() for k, v in model.state_dict().items()}
 
 
-def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=None, base_weight_decay=None,
+def _check(traced, build, rules, width, base_lr, depths=None, factors=None, base_weight_decay=None,
            init_law="gaussian", *, premises):
     model = build()
     depths = depths or {}
     scales = derive(traced.graph).numeric_scales
-    code = generate(traced, model, rules, {"width": width, **depths}, base_lr, base_eps, factors=factors,
+    code = generate(traced, model, rules, {"width": width, **depths}, base_lr, factors=factors,
                     base_weight_decay=base_weight_decay, premises=premises,
-                    numeric_scales=scales, init_law=init_law, base_betas=(0.9, 0.99))
+                    numeric_scales=scales, init_law=init_law)
     law = stated(init_law, traced.graph) + plan_stated(code.init)
     assert code.stated[:len(law)] == law        # then the rules' (`Traced.init_`, below)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
@@ -66,8 +66,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
         assert torch.equal(engine[k], ours[k]), k
 
     # param groups: the same groups, same order, same parameters, same scalars
-    expected = traced.param_groups(model, rules, {"width": width, **depths}, base_lr, base_eps,
-                                   base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
+    expected = traced.param_groups(model, rules, {"width": width, **depths}, base_lr,
+                                   base_weight_decay=base_weight_decay)
     got = generated["param_groups"](model)
     assert [g["name"] for g in got] == [g["name"] for g in expected]
     for e, g in zip(expected, got):
@@ -102,7 +102,7 @@ def test_readme_mlp():
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8, premises=coefficient_premises(d))
+    code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, premises=coefficient_premises(d))
     assert code.load()["QUALIFIED_BY"] == {}       # jointly checked: no premise
     kinds = {s.name for s in traced.init_(MLP(1024), rules, {"width": 1024})} | {s.name for s in code.stated}
     assert not kinds & set(QUALIFYING_KINDS)
@@ -123,7 +123,7 @@ def test_unchecked_joint_optimality_qualifies_the_generated_coefficients(monkeyp
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8, premises=coefficient_premises(d))
+    code = _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, premises=coefficient_premises(d))
     kept = code.load()["QUALIFIED_BY"]
     assert sorted(kept) == sorted(name for name, _ in MLP(1024).named_parameters())
     assert all(len(premises) == 1 and premises[0].startswith("per-axis product kept: ") and "injected" in premises[0]
@@ -142,7 +142,7 @@ def test_small_gpt_with_tied_head_multiplier(init_law):
     traced = trace(lambda w: GPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"}, free={"lm_head": ("width",)})
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
-    code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, base_eps=1e-8, factors=d.factors,
+    code = _check(traced, lambda: GPT(256, tied=True), rules, 256, base_lr=1e-2, factors=d.factors,
                   init_law=init_law, premises=coefficient_premises(d))
     assert code.factors == {"lm_head": d.factors["lm_head"].value(traced.ratios({"width": 256}))} == {"lm_head": 32 / 256}
     model, idx = GPT(256, tied=True), torch.randint(0, 64, (2, 16))
@@ -202,8 +202,8 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     torch.manual_seed(123)
     traced.init_(eager, rules, target)
     torch.manual_seed(123)
-    runtime = generate(traced, generated, rules, target, 1e-3, 1e-8,
-                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99)).load()
+    runtime = generate(traced, generated, rules, target, 1e-3,
+                       premises=coefficient_premises(d), numeric_scales={}).load()
     runtime["init_"](generated)
     traced.apply_multipliers(eager, rules, target)
     runtime["apply_multipliers"](generated)
@@ -224,7 +224,7 @@ def test_marker_multiplier_uses_public_frontend_setter():
     traced = trace(lambda w: MarkerGPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"})
     d = derive(traced.graph)
     rules = parameterize(d, ADAM)
-    code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8, factors=d.factors,
+    code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, factors=d.factors,
                   premises=coefficient_premises(d))
     assert code.multipliers["logits"] == d.factors["logits"].value(traced.ratios({"width": 128}))
 
@@ -246,15 +246,14 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
         model = build(width)
         torch.manual_seed(123)
         if generated:
-            runtime = generate(traced, model, rules, {"width": width}, 2e-3, 1e-8,
-                               premises=coefficient_premises(derivation), numeric_scales={},
-                               base_betas=(0.9, 0.99)).load()
+            runtime = generate(traced, model, rules, {"width": width}, 2e-3,
+                               premises=coefficient_premises(derivation), numeric_scales={}).load()
             runtime["init_"](model)
             groups = runtime["param_groups"](model)
             runtime["apply_multipliers"](model)
         else:
             traced.init_(model, rules, {"width": width})
-            groups = traced.param_groups(model, rules, {"width": width}, 2e-3, 1e-8, base_betas=(0.9, 0.99))
+            groups = traced.param_groups(model, rules, {"width": width}, 2e-3)
             traced.apply_multipliers(model, rules, {"width": width})
         return model, torch.optim.Adam(groups)
 
@@ -275,7 +274,7 @@ def test_small_gpt_with_depth_and_weight_decay():
     traced = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    _check(traced, lambda: GPT(128, n_layer=4), parameterize(d, ADAM), 128, base_lr=1e-2, base_eps=1e-8,
+    _check(traced, lambda: GPT(128, n_layer=4), parameterize(d, ADAM), 128, base_lr=1e-2,
            depths={"depth": 4}, base_weight_decay=0.1, premises=coefficient_premises(d))
 
 
@@ -283,9 +282,8 @@ def test_generated_file_runs_without_the_engine(tmp_path):
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    code = generate(traced, MLP(128), rules, {"width": 128}, base_lr=3e-3, base_eps=1e-8,
-                    premises=coefficient_premises(d), numeric_scales={},
-                    base_betas=(0.9, 0.99))
+    code = generate(traced, MLP(128), rules, {"width": 128}, base_lr=3e-3,
+                    premises=coefficient_premises(d), numeric_scales={})
     path = code.write(tmp_path / "rules_mlp.py")
     # the engine is made unimportable (None in sys.modules raises ImportError), so any engine import fails
     script = (f"import sys; sys.path.insert(0, {str(tmp_path)!r}); sys.modules['tensor_engine'] = None\n"
@@ -305,41 +303,39 @@ def test_plain_optimizers_are_accepted():
     for optimizer in (ADAM, SGD, LION):
         d = derive_for(traced.graph, optimizer)
         rules = parameterize(d, optimizer)
-        assert generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,
-                        premises=coefficient_premises(d), numeric_scales={},
-                        base_betas=(0.9, 0.99)).groups
+        assert generate(traced, MLP(128), rules, {"width": 128}, 3e-3,
+                        premises=coefficient_premises(d), numeric_scales={}).groups
 
 
-def test_generated_groups_render_the_given_base_betas():
-    """The betas of every generated group are the caller's base betas scaled by the rules, not a built-in pair."""
+def test_generated_groups_render_the_rules_base():
+    """The betas and eps of every generated group are the rules' recorded base (their optimizer's) scaled by the
+    rules, not a built-in pair."""
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
-    d = derive_for(traced.graph, ADAM)
-    rules = parameterize(d, ADAM)
     scale = {"width": 128}
-    default = generate(traced, MLP(128), rules, scale, 3e-3, 1e-8,
-                       premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
-    other = generate(traced, MLP(128), rules, scale, 3e-3, 1e-8,
-                     premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.8, 0.6))
-    assert [g["betas"] for g in other.groups] == [
-        g["betas"] for g in traced.param_groups(MLP(128), rules, scale, 3e-3, 1e-8, base_betas=(0.8, 0.6))]
+    codes = {}
+    for adam in (ADAM, ADAM.with_base(betas=(0.8, 0.6), eps=1e-6)):
+        d = derive_for(traced.graph, adam)
+        rules = parameterize(d, adam)
+        codes[adam.base] = generate(traced, MLP(128), rules, scale, 3e-3, premises=coefficient_premises(d),
+                                    numeric_scales={})
+        assert [(g["betas"], g["eps"]) for g in codes[adam.base].groups] == [
+            (g["betas"], g["eps"]) for g in traced.param_groups(MLP(128), rules, scale, 3e-3)]
+    default, other = codes.values()
     assert [g["betas"] for g in other.groups] != [g["betas"] for g in default.groups]
+    assert [g["eps"] for g in other.groups] != [g["eps"] for g in default.groups]
 
 
-def test_generated_groups_state_no_decay_and_require_eps():
-    """Without ``base_weight_decay`` the generated groups say weight_decay 0 (AdamW's own default would be 0.01); an
-    Adam rule's eps has no optimizer default to fall back on."""
+def test_generated_groups_state_no_decay():
+    """Without ``base_weight_decay`` the generated groups say weight_decay 0 (AdamW's own default would be 0.01)."""
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
-    code = generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,
-                    premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
+    code = generate(traced, MLP(128), rules, {"width": 128}, 3e-3,
+                    premises=coefficient_premises(d), numeric_scales={})
     assert code.groups and all(group["weight_decay"] == 0.0 for group in code.groups)
     model = MLP(128)
     adamw = torch.optim.AdamW(code.load()["param_groups"](model))
     assert all(group["weight_decay"] == 0.0 for group in adamw.param_groups)
-    with pytest.raises(ValueError, match="rule scales eps.*pass base_eps"):
-        generate(traced, MLP(128), rules, {"width": 128}, 3e-3,
-                 premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
 
 
 @pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP,
@@ -352,7 +348,7 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     rules = parameterize(d, optimizer)
     with pytest.raises(UnsupportedMeasurementError, match="plain per-group"):
         generate(traced, MLP(128), rules, {"width": 128}, 3e-3,
-                 premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
+                 premises=coefficient_premises(d), numeric_scales={})
 
 
 @pytest.mark.parametrize("generated", [False, True])
@@ -362,15 +358,13 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
     rules = parameterize(d, ADAM, gauge=UnitInit())
     for order in itertools.permutations(("init", "groups", "apply")):
         model = MLP(128)
-        runtime = generate(traced, model, rules, {"width": 128}, 1e-3, 1e-8,
-                           premises=coefficient_premises(d), numeric_scales={},
-                           base_betas=(0.9, 0.99)).load() if generated else None
+        runtime = generate(traced, model, rules, {"width": 128}, 1e-3,
+                           premises=coefficient_premises(d), numeric_scales={}).load() if generated else None
         operations = ({"init": lambda: runtime["init_"](model),
                        "groups": lambda: runtime["param_groups"](model),
                        "apply": lambda: runtime["apply_multipliers"](model)} if generated else
                       {"init": lambda: traced.init_(model, rules, {"width": 128}),
-                       "groups": lambda: traced.param_groups(model, rules, {"width": 128}, 1e-3, 1e-8,
-                                                             base_betas=(0.9, 0.99)),
+                       "groups": lambda: traced.param_groups(model, rules, {"width": 128}, 1e-3),
                        "apply": lambda: traced.apply_multipliers(model, rules, {"width": 128})})
         for operation in order:
             operations[operation]()
@@ -399,8 +393,8 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
     model = FrozenHidden(64)
     with pytest.raises(FrontendError, match="pretrained checkpoint parameters require a unit multiplier"):
         if generated:
-            generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
-                     premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
+            generate(traced, model, rules, {"width": 64}, 1e-3,
+                     premises=coefficient_premises(d), numeric_scales={})
         else:
             traced.apply_multipliers(model, rules, {"width": 64})
 
@@ -422,9 +416,9 @@ def test_frozen_zero_bias_left_out_of_the_graph_gets_no_generated_multiplier():
     assert "a.bias" not in traced.graph.params
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM, gauge=UnitInit())
-    code = generate(traced, FrozenZeroBias(64), rules, {"width": 64}, 1e-3, 1e-8,
+    code = generate(traced, FrozenZeroBias(64), rules, {"width": 64}, 1e-3,
                     premises=coefficient_premises(derivation),
-                    numeric_scales=derivation.numeric_scales, base_betas=(0.9, 0.99))
+                    numeric_scales=derivation.numeric_scales)
     ratios = traced.ratios({"width": 64})
     expected = {name: value for name, rule in rules.items() if (value := rule.multiplier.value(ratios)) != 1}
     assert expected and code.parameter_multipliers == expected
@@ -459,8 +453,8 @@ def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names()
     rules = parameterize(d, ADAM, gauge=UnitInit())
     model = MLP(128)
     traced.apply_multipliers(model, rules, {"width": 128})
-    generated = generate(traced, model, rules, {"width": 128}, 1e-3, 1e-8,
-                         premises=coefficient_premises(d), numeric_scales={}, base_betas=(0.9, 0.99))
+    generated = generate(traced, model, rules, {"width": 128}, 1e-3,
+                         premises=coefficient_premises(d), numeric_scales={})
     names = {name for name, *_ in generated.init} | {g["name"] for g in generated.groups}
     assert names and all("parametrizations" not in name for name in names)
     runtime = generated.load()
@@ -516,9 +510,8 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
     assert list(dict(model.named_parameters()))[-1] == "gain.g"
     assert rules["fc.weight"].multiplier.value(traced.ratios({"width": 64})) != 1
     if generated:
-        runtime = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
-                           premises=coefficient_premises(d), numeric_scales={},
-                           base_betas=(0.9, 0.99)).load()
+        runtime = generate(traced, model, rules, {"width": 64}, 1e-3,
+                           premises=coefficient_premises(d), numeric_scales={}).load()
         runtime["PARAMETER_MULTIPLIERS"]["gain.g"] = 2.0
         torch.nn.utils.parametrize.register_parametrization(model.gain, "g", torch.nn.Identity())
         before = dict(model.named_parameters())
@@ -540,9 +533,8 @@ def test_unknown_factor_leaves_setup_atomic(generated):
     traced, derivation, rules = mapped_setup()
     model = MappedGain(64)
     if generated:
-        runtime = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8,
-                           premises=coefficient_premises(derivation), numeric_scales={},
-                           base_betas=(0.9, 0.99)).load()
+        runtime = generate(traced, model, rules, {"width": 64}, 1e-3,
+                           premises=coefficient_premises(derivation), numeric_scales={}).load()
         runtime["FACTORS"]["missing"] = 2.0
         apply = lambda: runtime["apply_multipliers"](model)
     else:
@@ -559,8 +551,8 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     with torch.no_grad():
         model.g.normal_()
     assert ("g", "const", 1.0) in traced.init_plan(model, rules, {"width": 64})
-    code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
-                    numeric_scales={}, base_betas=(0.9, 0.99))
+    code = generate(traced, model, rules, {"width": 64}, 1e-3, premises=coefficient_premises(derivation),
+                    numeric_scales={})
     assert ("g", "const", 1.0) in code.init
     code.load()["init_"](model)
     assert torch.equal(model.g, torch.ones_like(model.g))
@@ -651,8 +643,8 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases)))
     loaded = load_rules(data)
     assert loaded.rules == rules and loaded.premises == premises and loaded.factors == d.factors
-    code = generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, premises=premises,
-                    numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+    code = generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, factors=d.factors, premises=premises,
+                    numeric_scales=d.numeric_scales)
     kept = code.load()["QUALIFIED_BY"]
     for name in premises:           # every owner, those the note qualifies and the others
         noted = name in owners
@@ -670,9 +662,9 @@ def test_every_premise_reaches_every_coefficient_s_consumers(monkeypatch, origin
     told = traced.init_(_Kinds(64), rules, {"width": 64})
     assert {s for s in told if "injected" in s.statement} == {injected[owner][0] for owner in owners if owner in rules}
     with pytest.raises(ValueError, match=r"have no premises"):
-        generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors,
+        generate(traced, _Kinds(64), rules, {"width": 64}, 1e-3, factors=d.factors,
                  premises={name: kept for name, kept in premises.items() if name not in owners},
-                 numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+                 numeric_scales=d.numeric_scales)
 
 
 class _TwoHeads(nn.Module):
@@ -709,8 +701,8 @@ def test_a_pinned_built_share_qualifies_the_rules_upstream_of_its_use(monkeypatc
     assert {name: data["parameters"][name]["entries"]["lr"]["status"] for name in rules} == {
         name: "qualified" if name in owners else "exponent" for name in rules}
     assert load_rules(data).premises == premises
-    code = generate(traced, _TwoHeads(64), rules, {"width": 64}, 1e-3, 1e-8, factors=d.factors, premises=premises,
-                    numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+    code = generate(traced, _TwoHeads(64), rules, {"width": 64}, 1e-3, factors=d.factors, premises=premises,
+                    numeric_scales=d.numeric_scales)
     assert {name for name, kept in code.load()["QUALIFIED_BY"].items() if any(pin.reason in k for k in kept)} == owners
     assert any(pin.reason in s.statement for s in code.stated)
 
@@ -736,8 +728,8 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
     rules = parameterize(d, ADAM)
     loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes=traced.bases))))
     assert loaded.factors == d.factors and loaded.rules == rules and loaded.premises == coefficient_premises(d)
-    code = generate(traced, _Grams(64, 32), loaded.rules, {"a": 64, "b": 32}, 1e-3, 1e-8, factors=loaded.factors,
-                    premises=loaded.premises, numeric_scales=d.numeric_scales, base_betas=(0.9, 0.99))
+    code = generate(traced, _Grams(64, 32), loaded.rules, {"a": 64, "b": 32}, 1e-3, factors=loaded.factors,
+                    premises=loaded.premises, numeric_scales=d.numeric_scales)
     assert code.multipliers == code.load()["MULTIPLIERS"] == {"mix": min(64 / 16, 32 / 16)}
 
 
@@ -747,9 +739,8 @@ def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
     d = derive_for(traced.graph, ADAM)
     assert set(d.factors) == {"live_marker"} and "dead_marker" in traced.multiplier_names
     rules, model, scale = parameterize(d, ADAM), _DeadMarker(64), {"width": 64}
-    code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, premises=coefficient_premises(d),
-                    numeric_scales=d.numeric_scales,
-                    base_betas=(0.9, 0.99))
+    code = generate(traced, model, rules, scale, 1e-3, factors=d.factors, premises=coefficient_premises(d),
+                    numeric_scales=d.numeric_scales)
     assert set(code.multipliers) == {"live_marker"}
     traced.set_multipliers(d.factors, scale)
     traced.apply_multipliers(model, rules, scale, d.factors)

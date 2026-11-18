@@ -16,7 +16,6 @@ from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_step, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
@@ -34,6 +33,7 @@ from tensor_engine.working_precision import working_dtype
 from tensor_engine.dual import Dual
 from tensor_engine.grades import Formed
 from tensor_engine.unit_ball import UnitBall
+from tensor_engine.calculus import BaseHyperparameters
 from tools.desiderata_scan import MODEL_ZOO
 from tests.test_liveness import FUSED, fused_attention_graph
 
@@ -92,7 +92,7 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     W.grad = torch.zeros_like(W)
     with pytest.raises(UnsupportedMeasurementError, match="zero weight at its first step has no scale to step relative to"):
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
-                         "eps": DEFAULT_EPS}]).step()
+                         "eps": BaseHyperparameters().eps}]).step()
 
 
 def eps_vanishes(transform, dtype, eps) -> bool:
@@ -328,7 +328,7 @@ def _first_step(coupled: bool, width: int, weight_decay: float, dtype=torch.floa
     torch.manual_seed(width)
     model = GraphModel(graph, d, rules, Shape({"in": 16, "hidden": 32, "out": 8},
                                               {"width": width, "tokens": 4096, "batch": 16}, {})).to(dtype)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_weight_decay=weight_decay, base_betas=BETAS)
+    groups = param_groups(model, 1e-2, optimizer=optimizer, base_weight_decay=weight_decay)
     (W,) = [p for name, p in model.named_parameters() if name.split(".")[-1].split("__")[0] == "first"]
     (group,) = [g for g in groups if g["params"][0] is W]
     before = W.detach().clone()
@@ -460,7 +460,7 @@ def test_the_engine_gives_a_cancelled_parameter_no_group(optimizer):
     assert set(d.unstepped) == {"b_k0", "b_k1"} and not set(d.unstepped) & set(d.params)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {}))
-    names = [group["name"] for group in param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=BETAS)]
+    names = [group["name"] for group in param_groups(model, 1e-2, optimizer=optimizer)]
     assert "b_q0__0" in names and not {"b_k0__0", "b_k1__0"} & set(names)
 
 
@@ -475,7 +475,7 @@ def test_computed_copies_stay_bitwise_identical_at_the_tested_shapes():
         torch.manual_seed(0)
         model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
                                                                   {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
-        optimizer = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+        optimizer = EngineOptimizer(param_groups(model, 1e-2, optimizer=ADAM))
         for _ in range(3):
             (logits,), recorded = model(None, record=True, inputs={"tokens": torch.eye(8, dtype=dtype)})
             for name in ("stream", "xh"):

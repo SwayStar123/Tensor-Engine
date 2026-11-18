@@ -4,7 +4,12 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-16)
+## Current beliefs (summary; updated 2026-11-18)
+
+The moving-beta step bound is decided from the optimizer's own base betas and eps (`Optimizer.with_base`), so it now
+reaches every derivation; `representable second moment` stays stated beside it: no eps floor establishes it (a base
+floor is none after the width and clock transfer, and g² underflows whatever eps is; fp16 counterexamples on the shipped
+path) ([log](findings_log.md#2026-11-18--no-eps-floor-discharges-the-representable-second-moment)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -635,6 +640,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [No eps floor discharges the representable second moment](findings_log.md#2026-11-18--no-eps-floor-discharges-the-representable-second-moment)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)

@@ -111,11 +111,12 @@ def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ENCODINGS
     from tensor_engine.torch_optim import EngineOptimizer
+    optimizer = optimizer.with_base(eps=eps)
     graph, d = derived("gpt", optimizer)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {})).to(dtype)
-    groups = param_groups(model, 1e-2, eps, optimizer=optimizer, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=optimizer)
     live = next(group for group in groups if group["name"] == "b_q0__0")
     executor = EngineOptimizer(groups + [{**live, "params": [model.params["b_k0__0"]], "name": "b_k0__0"}])
     ids = torch.randint(0, 16, (3, 8))
@@ -133,11 +134,12 @@ def first_block_step(dtype, seed: int, eps: float, optimizer) -> tuple[dict[str,
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
+    optimizer = optimizer.with_base(eps=eps)
     graph, d = derived("mhc", optimizer)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"vocab": 8, "d": 16, "n": 4, "d_ff": 32},
                                                                   {"width": 1.0, "depth": 1}, {"stream": 1})).to(dtype)
-    executor = EngineOptimizer(param_groups(model, 1e-2, eps, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    executor = EngineOptimizer(param_groups(model, 1e-2, optimizer=optimizer))
     (logits,), _ = model(None, inputs={"tokens": torch.eye(8, dtype=dtype)})
     torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
     grads, steps = _step(model, executor, ("W_pre__0", "W_res__0", "W_post__0"))

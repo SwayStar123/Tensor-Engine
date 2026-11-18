@@ -33,7 +33,7 @@ from tensor_engine.calculus import Elementwise, Kronecker, Orthogonal
 from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
 from tests.test_delta_mixers_gate import BASE as KDA_BASE, mixer
 
@@ -109,6 +109,7 @@ def predictions(d, optimizer, rules, steps: int, ratio: float) -> dict[str, list
 def run_case(case: str, optimizer, ratios, seeds: int, steps: int, eps_scale: float, lr: float) -> dict:
     build, base, depth, batch, seq, _ = CASES[case]
     graph = at_measurement(build(), base, depth, batch=batch, seq=seq)
+    optimizer = optimizer.with_base(eps=eps_scale * BASE_EPS / seq)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     graph = d.graph
@@ -123,8 +124,7 @@ def run_case(case: str, optimizer, ratios, seeds: int, steps: int, eps_scale: fl
             shape = Shape(base, _ratios("width", ratio), depth)
             model = GraphModel(graph, d, rules, shape)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, lr, eps_scale * BASE_EPS / seq, optimizer=optimizer,
-                                               base_betas=DEFAULT_BETAS))
+            opt = EngineOptimizer(param_groups(model, lr, optimizer=optimizer))
             seen: dict[str, list] = {}
             for _ in range(steps):
                 inputs = _inputs(graph, shape, batch, seq)

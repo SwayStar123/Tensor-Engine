@@ -540,8 +540,7 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
         limit = np.sqrt(np.mean([visible_rms(series_at(t.grads[1][("W_c", 0)], r))[0] ** 2 for t in traces]))
         masked, actual = [], []
         for s in range(4):
-            f = finite_trace(graph, d, rules, SGD, BASE, {"width": float(r)}, tokens, targets, 2, base_lr=0.5, seed=s,
-                             base_eps=None)
+            f = finite_trace(graph, d, rules, SGD, BASE, {"width": float(r)}, tokens, targets, 2, base_lr=0.5, seed=s)
             change = f["values"][1][("W_c", 0)] - f["values"][0][("W_c", 0)]
             masked.append(((change > 0) * f["grads"][1][("z", 0)]).double().pow(2).mean().item())
             actual.append(f["grads"][1][("W_c", 0)].double().pow(2).mean().item())

@@ -36,8 +36,6 @@ from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .tangent import steepest
 
 
-DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
-DEFAULT_BETAS = (0.9, 0.99)      # the base betas of measured steps
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
@@ -77,8 +75,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
 
-    Each group carries its ``betas``, and an ``eps`` (not None) if its step is damped (`calculus.Transform.
-    damping`, not on a tangent step: `calculus.Manifold.undamped`); no default.
+    Each group carries its ``betas`` (in [0, 1)), and an ``eps`` (not None, >= 0) if its step is damped
+    (`calculus.Transform.damping`, not on a tangent step: `calculus.Manifold.undamped`); no default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
@@ -94,7 +92,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                    if not isinstance(g, dict) or "betas" not in g]
         if missing:
             raise ValueError(f"EngineOptimizer: groups {missing} carry no betas (each transform step reads its "
-                             "group's); build groups with Traced.param_groups(..., base_betas=...)")
+                             "group's); build groups with Traced.param_groups")
         self.score_clip = score_clip
         defaults = dict(momentum=momentum, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
@@ -127,6 +125,10 @@ class EngineOptimizer(torch.optim.Optimizer):
         if group["transform"].damping is not None and not undamped_step and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
+        betas, eps = group["betas"], group.get("eps")
+        if len(betas) != 2 or not all(0 <= beta < 1 for beta in betas) or (eps is not None and not eps >= 0):
+            raise ValueError(f"param group {group.get('name', '')!r}: betas {betas} must be two values in [0, 1) and "
+                             f"eps {eps} >= 0")
         self._validate_decay(group)
         self._validate_tangent(group)
         if group["constraint"] == "stiefel":

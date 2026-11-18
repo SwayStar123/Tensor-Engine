@@ -39,8 +39,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 VOCAB = 256          # bytes
-ADAM_EPS = 1e-8
-ENGINE_EPS = 1e-12
+ADAM_EPS = 1e-8                     # the AdamW arm's base eps; the engine arms run their optimizer's default base
 LR = {"adam": 2.0 ** -8, "muon": 2.0 ** -6, "hyperp": 2.0 ** -6}
 
 
@@ -59,7 +58,7 @@ def _replicas() -> dict[str, Replica]:
 
 
 def _optimizer(arm: str):
-    return {"adam": ADAM, "muon": MUON, "hyperp": PRESETS["hyperp"].optimizer}[arm]
+    return {"adam": ADAM.with_base(eps=ADAM_EPS), "muon": MUON, "hyperp": PRESETS["hyperp"].optimizer}[arm]
 
 
 def example(rep: Replica) -> tuple[torch.Tensor]:
@@ -93,12 +92,11 @@ def make(model: str, arm: str, sizes: dict, seed: int, lr: float):
     traced.init_(net, rules, {**widths, **depths})
     net = net.to(DEVICE)
     if arm == "adam":
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99))
+        groups = traced.param_groups(net, rules, {**widths, **depths}, lr)
         opt = torch.optim.AdamW([g for g in groups if g["params"][0].requires_grad], betas=(0.9, 0.99),
                                 weight_decay=0.0)
     else:
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ENGINE_EPS, optimizer=_optimizer(arm),
-                                     base_betas=(0.9, 0.99))
+        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, optimizer=_optimizer(arm))
         opt = EngineOptimizer([g for g in groups if g["params"][0].requires_grad])
     return net, opt
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from dataclasses import replace
 import math
 from fractions import Fraction
 from pathlib import Path
@@ -50,6 +51,13 @@ D_IN = 16
 
 def f32(x: float) -> Fraction:
     return Fraction(float(np.float32(x)))
+
+
+def _rebased(rules, eps):
+    """``rules`` executed at base betas `BETAS` and ``eps`` (each arm's), on rules derived without batch / duration
+    clocks (whose records would read the base)."""
+    base = ADAM.with_base(betas=BETAS, eps=eps).base
+    return {name: replace(rule, base=base) if rule.base else rule for name, rule in rules.items()}
 
 
 def adam(p, path: str, beta2: float = BETAS[1], lr: float = 1e-3, eps: float = 1e-8):
@@ -183,7 +191,7 @@ def update_run(seed: int, width: int, arm: str, steps: int, short: int, lr: floa
         for pm, pb in zip(master.parameters(), model.parameters()):
             pm.copy_(pb)
     stepped = model if arm == "bf16 params" else master
-    groups = traced.param_groups(stepped, rules, {"width": width}, lr, base_eps=1e-8, base_betas=BETAS)
+    groups = traced.param_groups(stepped, _rebased(rules, 1e-8), {"width": width}, lr)
     opt = torch.optim.Adam(groups, foreach=False)
     fc2 = stepped.fc2.weight
     out = {"lr": next(g["lr"] for g in opt.param_groups if g["params"][0] is fc2),
@@ -274,8 +282,7 @@ def flush():
                 model = mlp(width)
                 traced.init_(model, rules, {"width": width})
                 model = model.half()
-                groups = traced.param_groups(model, rules, {"width": width}, 1e-3, base_eps=base_eps,
-                                             base_betas=BETAS)
+                groups = traced.param_groups(model, _rebased(rules, base_eps), {"width": width}, 1e-3)
                 opt = torch.optim.Adam(groups, foreach=False)
                 x, y = teacher(seed)(torch.Generator().manual_seed(seed), 64)
                 ((model(x.half()) - y.half()) ** 2).mean().backward()
@@ -385,8 +392,8 @@ def train_run(seed: int, arm: str, width: int, steps: int, traced, rules):
     model = mlp(width)
     traced.init_(model, rules, {"width": width})
     model = model.to(dtype)
-    groups = traced.param_groups(model, rules, {"width": width}, 3e-3, base_eps=base_eps, base_betas=BETAS,
-                                 optimizer=ADAM if path == "engine" else None)
+    groups = traced.param_groups(model, _rebased(rules, base_eps), {"width": width}, 3e-3,
+                                 optimizer=ADAM.with_base(betas=BETAS, eps=base_eps) if path == "engine" else None)
     if path == "engine":
         opt = EngineOptimizer(groups)
         for p in model.parameters() if bf16_states else ():     # no dtype option: states are allocated like the grad

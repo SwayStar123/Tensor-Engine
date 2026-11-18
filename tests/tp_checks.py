@@ -170,6 +170,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
     limit seed refuses (`Trace.refused`) is not compared; every seed's issues and refusals are kept."""
+    optimizer = optimizer if eps is None else optimizer.with_base(eps=eps)
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
@@ -181,7 +182,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     refused = {(what, t, key) for tr in traces for what, t, key in tr.refused}      # undetermined: not compared
     for r in ratios:
         fins = [finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
-                                    targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s,
+                                    targets, steps, base_depth=base_depth, base_lr=lr, seed=s,
                                     inputs=inputs)
                 for s in range(finite_seeds)]
         for t in range(steps + 1):

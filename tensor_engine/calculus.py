@@ -66,6 +66,21 @@ if TYPE_CHECKING:
     from .step_constants import StepResponse
 
 
+@dataclass(frozen=True)
+class BaseHyperparameters:
+    """The base betas and eps every param group scales (`Optimizer.base`): `parameterize` records them on each stepped
+    rule (`Rule.base`), `sde.schedule` reads them, and `torch_bridge.param_groups` renders only from there (an undamped
+    step does not read eps)."""
+    betas: tuple[float, float] = (0.9, 0.99)
+    eps: float = 1e-12
+
+    def __post_init__(self):
+        if len(self.betas) != 2 or not all(0 <= beta < 1 for beta in self.betas):
+            raise ValueError(f"base betas must be two values in [0, 1), got {self.betas}")
+        if not self.eps >= 0:
+            raise ValueError(f"base eps must be >= 0, got {self.eps}")
+
+
 class Optimizer:
     """Maps a desired effective update size to a learning rate.
 
@@ -76,6 +91,7 @@ class Optimizer:
     ``r.geometry``).
     """
     name = "optimizer"
+    base = BaseHyperparameters()
 
     def __eq__(self, other) -> bool:
         """The same descriptor: its type and settings (a copy is the optimizer it copies)."""
@@ -89,7 +105,13 @@ class Optimizer:
         return f"{type(self).__qualname__}({', '.join(f'{k}={v!r}' for k, v in vars(self).items())})"
 
     def _descriptor(self) -> tuple:
-        return type(self).__module__, type(self).__qualname__, vars(self)
+        return type(self).__module__, type(self).__qualname__, {**vars(self), "base": self.base}
+
+    def with_base(self, **changes) -> Optimizer:
+        """This optimizer with its base betas and / or eps replaced (`BaseHyperparameters`)."""
+        out = copy.copy(self)
+        out.base = dataclasses.replace(self.base, **{k: tuple(v) if k == "betas" else v for k, v in changes.items()})
+        return out
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform this parameter's updates run."""
@@ -3429,11 +3451,17 @@ class Assignment(Optimizer):
     manifold or None); the first match wins. The optimizer is an unconstrained descriptor (a `Chain`; its vector
     rule applies to vectors); a manifold keeps the parameter on a sphere where it can (`Constraint.holds`: a matrix
     with a nonzero init), and is ignored elsewhere. On the manifold the lr and noise powers are the manifold's, there
-    is no weight decay, and eps is the optimizer's."""
+    is no weight decay, and eps is the optimizer's. Its base is the one its optimizers share (one per set of param
+    groups); different ones are refused."""
 
     def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Constraint | None]],
                  name: str):
         self.rules, self.name = list(rules), name
+        bases = {optimizer.base for _, optimizer, _ in self.rules}
+        if len(bases) > 1:
+            raise ValueError(f"assignment {name!r}: its optimizers declare different bases {sorted(map(str, bases))}")
+        if bases:
+            self.base = bases.pop()
 
     def _update(self, param, geometry: ParamGeometry) -> tuple[Optimizer, Constraint | None]:
         for applies, optimizer, manifold in self.rules:
@@ -3458,6 +3486,11 @@ class Assignment(Optimizer):
     def first_step_probe(self) -> Assignment:
         out = copy.copy(self)
         out.rules = [(applies, optimizer.first_step_probe(), manifold) for applies, optimizer, manifold in self.rules]
+        return out
+
+    def with_base(self, **changes) -> Assignment:
+        out = super().with_base(**changes)
+        out.rules = [(applies, optimizer.with_base(**changes), manifold) for applies, optimizer, manifold in self.rules]
         return out
 
     def with_settings_for(self, param, geometry, moving: bool = False, **settings) -> Assignment:

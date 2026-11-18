@@ -152,8 +152,9 @@ ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
     used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on one clock from "
-             "base betas 0 <= b1 < b2 < 1 and base eps > 0 (part (e); at eps = 0 a zero state and gradient make the "
-             "executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
+             "the optimizer's base betas 0 <= b1 <= b2 < 1 and base eps > 0 (part (e), kappa in (0, 1]; at eps = 0 a "
+             "zero state and gradient make the executed step 0/0 = nan, Lean's adamDir 0; `param_groups` renders "
+             "only betas in [0, 1) with b2 > 0 on its record); `MOVING_BETA_STEP_BOUND`'s statement (the rest)"),
     statement=("Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro "
                "answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` "
                "(differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by "

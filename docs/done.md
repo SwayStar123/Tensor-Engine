@@ -2016,3 +2016,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
+- **Task 118 part 2 (2026-11-18): the optimizer's base betas and eps are the single source.** `Optimizer.with_base` /
+  `BaseHyperparameters` (default (0.9, 0.99), 1e-12; an assignment's optimizers share one); `parameter_schedules`
+  passes it to `schedule`, so `adam_clock_bound` (e) (equal betas as kappa = 1) decides `moving-beta step bound` on the
+  shipped path; rules record it (`Rule.base`, exported), `param_groups` / `codegen` / `step_constants` / `finite_trace`
+  render only from it and re-check a record's hypotheses; `EngineOptimizer` refuses betas outside [0, 1) and eps < 0;
+  every caller moved. `representable second moment` stays stated (findings 2026-11-18).

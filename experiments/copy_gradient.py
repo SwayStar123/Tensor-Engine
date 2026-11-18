@@ -55,6 +55,7 @@ def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int,
     build, sizes, depth, classes, copy, shared = CASES[case]
     graph = build()
     d = derive_for(graph, optimizer, init_independent_of=("depth",) if depth else ())
+    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # base_eps / seq
     rules = parameterize(d, optimizer)
     grads, fractions = [], []
     for ratio in ratios:
@@ -65,8 +66,7 @@ def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int,
             model = GraphModel(graph, d, rules, shape)
             inputs = _inputs(graph, shape, 2, 8)
             targets = torch.randint(0, classes, (2, 8))
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS / 8, optimizer=optimizer,
-                                                  base_betas=(0.9, 0.99)))   # base_eps / seq
+            opt = EngineOptimizer(param_groups(model, lr, optimizer=optimizer))
             for step in range(steps + 1):
                 for p in model.parameters():
                     p.grad = None
@@ -88,6 +88,7 @@ def shared_gradients(optimizer, steps: int, lr: float, base_width: int, ratios, 
     """Mean over seeds of the RMS gradient at each tensor after ``steps`` optimizer steps on one fixed batch."""
     graph = M.deep_transformer(kv_groups=True)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # base_eps / seq
     rules = parameterize(d, optimizer)
     out = {n: [] for n in names}
     for ratio in ratios:
@@ -98,8 +99,7 @@ def shared_gradients(optimizer, steps: int, lr: float, base_width: int, ratios, 
             model = GraphModel(graph, d, rules, shape)
             inputs = _inputs(graph, shape, 2, 8)
             targets = torch.randint(0, 512, (2, 8))
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS / 8, optimizer=optimizer,
-                                                  base_betas=(0.9, 0.99)))   # base_eps / seq
+            opt = EngineOptimizer(param_groups(model, lr, optimizer=optimizer))
             for step in range(steps + 1):
                 for p in model.parameters():
                     p.grad = None

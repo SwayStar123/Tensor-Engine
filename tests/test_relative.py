@@ -111,7 +111,7 @@ def test_a_zero_init_or_a_weight_outgrowing_its_init_is_undetermined(optimizer):
     assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
     params = {name: torch.nn.Parameter(torch.zeros(2)) for name in ("b_in",)}
     with pytest.raises(DerivationError, match="b_in: lr is undetermined"):
-        param_groups(params, rules, {"width": 1.0}, 1e-2, base_betas=(0.9, 0.99))
+        param_groups(params, rules, {"width": 1.0}, 1e-2)
     r = d.params["W_h1"]
     assert isinstance(_weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
                       Undetermined)
@@ -159,7 +159,7 @@ def test_derived_trust_ratio_groups_step_by_their_lr_relative_to_each_weight(cas
 
         def loss(m, tokens):
             return loss_fn(m(tokens)[0], tokens)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=LAMB, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=LAMB)
     for group in groups:
         r = d.params[group["name"].rsplit("__", 1)[0]]
         assert group["lr"] == pytest.approx(1e-2 * (r.mu - r.sigma).value(model.shape.ratios))
@@ -196,7 +196,7 @@ def test_lamb_on_started_matrices_derives_on_standard_models(graph):
             return m(x)[0][0].square().mean()
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, ratios, {"stream": 2} if "vocab" in graph.dims else {}))
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=lamb, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=lamb)
     assert {g["name"].rsplit("__", 1)[0] for g in groups if g["transform"].weight_relative} == started
     ratios = _relative_changes(model, EngineOptimizer(groups), inputs, loss)
     assert {name.rsplit("__", 1)[0] for _, name in ratios} == started

@@ -21,7 +21,6 @@ from tensor_engine.provenance import (DILUTED_READS, GIVEN_INPUT, INDEPENDENT_DA
                                       UNCORRELATED_COORDINATES, correlated_operands, noncancelling)
 from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
-from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_model import GraphModel, Shape
 
 
@@ -261,7 +260,7 @@ def test_a_correlated_product_derives_exponents_and_rejects_its_constants():
         model.unit_op_scales(4)
     assert str(error.value) == message + ": its init moment has no rule for correlated operands"
     with pytest.raises(DerivationError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+        step_constants(model, ADAM, batch=2, seq_len=4)
     assert str(error.value) == message + ": its first-step constant has no rule for correlated operands"
 
 
@@ -347,7 +346,7 @@ def test_a_scalar_function_of_one_tensor_has_its_gaussian_init_moment(body, op, 
     measured = _measured_rms(model)[op][0]
     assert abs(measured / rms - 1) < 0.1, (measured, rms)
     with pytest.raises(DerivationError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+        step_constants(model, ADAM, batch=2, seq_len=4)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
 
@@ -469,7 +468,7 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
     ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
     assert ms["sum"] == pytest.approx(ms["attended"] + ms["attended2"], rel=0.01)     # no cross moment
     with pytest.raises(DerivationError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+        step_constants(model, ADAM, batch=2, seq_len=4)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
 

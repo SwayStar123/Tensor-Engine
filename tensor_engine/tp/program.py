@@ -337,8 +337,9 @@ class LimitModel:
     ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the mean-field network,
     every mask replaced by its mean). ``window``: the orders kept below each leading one (`series.WINDOW`); a run
     whose unknown parts climb with each step (a CLT-sized gradient's unknown part read through an LLN sum) needs a
-    wider one to decide its later steps. ``self.graph`` is ``graph`` with one dim per index space
-    (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
+    wider one to decide its later steps. The betas are ``optimizer``'s base (`Optimizer.base`). ``self.graph`` is
+    ``graph`` with one dim per index space (`spaces.split`): its ops, not the caller's, key the model's maps (tensor
+    and parameter names are the caller's).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
 
@@ -346,7 +347,7 @@ class LimitModel:
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
+                 momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
         if any(p.ball is not None for p in graph.params.values()):
@@ -363,6 +364,7 @@ class LimitModel:
         self.buffers = dict(buffers or {})
         self._buffer_values: dict = {}
         self.gen = torch.Generator().manual_seed(seed)
+        betas = optimizer.base.betas
         self.betas, self.window = betas, window
         self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)

@@ -25,7 +25,7 @@ from experiments.damping_regime import TF, data
 from experiments.tp_engine_check import base_lr
 
 CASES = {"tied": {"tied": True}, "untied": {}, "tied_no_final_norm": {"tied": True, "final_norm": False}}
-OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
+OPTIMIZERS = {name: o.with_base(eps=BASE_EPS) for name, o in {"sgd": SGD, "adam": ADAM, "muon": MUON}.items()}
 
 
 def parts(model, tokens, targets, gain):
@@ -44,8 +44,7 @@ def parts(model, tokens, targets, gain):
 def trained(model, optimizer, tokens, targets, steps: int):
     """``model`` after ``steps`` steps of its rules on one batch, at the TP reference's lr and eps and `LimitModel`'s
     default betas."""
-    opt = EngineOptimizer(param_groups(model, base_lr(model.graph, optimizer), BASE_EPS, optimizer=optimizer,
-                                       base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(model, base_lr(model.graph, optimizer), optimizer=optimizer))
     for _ in range(steps):
         opt.zero_grad()
         loss_fn(model(tokens)[0], targets).backward()

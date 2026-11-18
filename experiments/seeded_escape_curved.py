@@ -125,7 +125,7 @@ def saddle(fn: str, width: int, seed: int, dtype=torch.float32, decay: float = 0
     u = torch.linalg.qr(torch.randn(OUT, OUT, generator=g, dtype=torch.float64))[0]
     activation = torch.tanh if fn == "tanh" else getattr(torch.nn.functional, fn)
     y = ((activation(xi[:, 0] @ q) * torch.tensor(TEACHER, dtype=torch.float64)) @ u.T)[:, None]
-    groups = param_groups(model, BASE_LR, optimizer=SGD, base_betas=(0.9, 0.99))
+    groups = param_groups(model, BASE_LR, optimizer=SGD)
     for group in groups:
         group["lr"] *= right_lr if group["name"].startswith("W_2") else 1.0
         group["weight_decay"] = decay / group["lr"]

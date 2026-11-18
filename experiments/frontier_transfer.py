@@ -23,6 +23,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 
 EPS = 1e-8
+OPTIMIZER = MOONLIGHT.with_base(eps=EPS)
 WARMUP = 0.05
 SIZE_AXES = ("width", "depth", "experts")
 _DERIVATIONS = {}
@@ -35,10 +36,10 @@ def engine(model: str):
     torch.manual_seed(0)
     traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None,
                    {"idx": "BT"}, axes=rep.trace_axes)
-    d = derive_for(traced.graph, MOONLIGHT)
+    d = derive_for(traced.graph, OPTIMIZER)
     assert not d.unresolved, d.unresolved
     _DERIVATIONS[id(traced)] = d
-    return traced, parameterize(d, MOONLIGHT, PRESETS["mup"].gauge)
+    return traced, parameterize(d, OPTIMIZER, PRESETS["mup"].gauge)
 
 
 def scale_of(sizes: dict, traced) -> dict:
@@ -55,7 +56,7 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
     if arm == "engine":
         traced.init_(net, rules, scale)
     net = net.to(DEVICE)
-    groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(net, rules, scale, lr, optimizer=OPTIMIZER)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS
@@ -267,10 +268,10 @@ def smoke(model: str, arm: str) -> dict:
     traced = trace(lambda width, depth: rep.build(width=width, depth=depth, **fixed),
                    lambda _module: (torch.randint(0, 256, (1, 8)),), None, {"idx": "BT"},
                    axes={"width": (16, 32), "depth": (1, 2)})
-    derivation = derive_for(traced.graph, MOONLIGHT)
+    derivation = derive_for(traced.graph, OPTIMIZER)
     if derivation.unresolved:
         raise RuntimeError(f"{model} smoke derivation issues {derivation.unresolved}")
-    rules = parameterize(derivation, MOONLIGHT, PRESETS["mup"].gauge)
+    rules = parameterize(derivation, OPTIMIZER, PRESETS["mup"].gauge)
     _DERIVATIONS[id(traced)] = derivation
     result = run_one(model, arm, sizes, 2.0 ** -8, 0, 1, 1, SmokeText(8), traced, rules)
     if not all(math.isfinite(result[key]) for key in ("train", "val", "test", "parameter_update")):

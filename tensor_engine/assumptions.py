@@ -1122,11 +1122,11 @@ def bounded_data(name: str) -> Stated:
 MOVING_BETA_STEP_BOUND = Stated(
     "moving-beta step bound",
     "Every transform whose step is sized by a running second moment keeps its step O(1) when b2 moves with the "
-    "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under "
-    "the separate representable second moment premise), for the gradients training produces. Proved over every "
-    "gradient history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base "
-    "eps > 0 given to `sde.schedule(betas=, eps=)`, conditional on the separate representable second moment premise "
-    "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
+    "duration rules, for the gradients training produces. Proved over every gradient history (`adam_clock_bound` "
+    "(e)) for Adam's step on one clock from base betas 0 <= b1 <= b2 < 1 (equal betas: kappa = 1) and a base eps > 0, "
+    "read from the optimizer's base (`Optimizer.base`, which `param_groups` renders), conditional on the separate "
+    "representable second moment premise (at eps = 0 a zero state and gradient step by 0/0); and through the run's "
+    "own steps (`adam_horizon_bound`: "
     "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
     "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
     "declared steps`). Elsewhere the worst case can be "
@@ -1136,9 +1136,13 @@ MOVING_BETA_STEP_BOUND = Stated(
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
-    "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
-    "and state dtype: stated, neither checked at execution nor derived (a base-betas eps floor does not establish "
-    "it after the clock transfer).",
+    "The executed second-moment update (1 - b2) g² and its state stay representable (no underflow to zero), and "
+    "the rendered eps is not lost in the divisor, at the rendered betas, eps and state dtype: stated, neither checked "
+    "at execution nor derived. No eps floor discharges it: whether g² underflows is the gradient's, not eps's, and a "
+    "floor on the base eps is none on the rendered one (eps rescales per group, 1 - b2 moves with the clock). In "
+    "fp16 state a base eps above sqrt(tiny) / (1 - b2) renders below it, v flushes to 0 and the step exceeds "
+    "`adam_clock_bound`'s; a base eps of 1e-8 rounds to 0 and a zero gradient steps 0/0 "
+    "(tests/test_adam_clock_bound.py).",
 )
 
 RUN_WITHIN_STEPS = Stated(

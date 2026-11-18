@@ -538,8 +538,9 @@ def engine(model: str, p: Protocol):
     else:
         traced = trace(lambda width, depth: build_vit(width, depth, p), lambda m: (torch.randn(2, 3, IMAGE, IMAGE),),
                        None, {"image": "BCHW"}, axes={"width": widths, "depth": (1, 2)})
-    derivation = derive_for(traced.graph, ADAM)
-    rules = derived_rules(derivation, ADAM)
+    optimizer = ADAM.with_base(betas=BETAS, eps=EPS)
+    derivation = derive_for(traced.graph, optimizer)
+    rules = derived_rules(derivation, optimizer)
     check_adamw_executable(rules)
     return traced, derivation, rules
 
@@ -606,8 +607,7 @@ def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: d
     traced, derivation, rules = setup
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=derivation.factors)
-    groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY,
-                                 base_betas=BETAS)
+    groups = traced.param_groups(net, rules, scale, lr, base_weight_decay=WEIGHT_DECAY)
     for group in groups:
         vector = group["params"][0].ndim < 2
         if arm == DIAGNOSTIC:                  # SP's eps and decay in every group; init, lr and betas stay the engine's

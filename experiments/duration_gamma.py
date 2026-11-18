@@ -128,13 +128,15 @@ def eta_at(key, t):
 
 
 def setup(key, betas=(0.9, 0.99)):
-    """The sweep's model and engine groups (base lr 1: each group's lr is its ratio to the peak)."""
+    """The sweep's model and engine groups (base lr 1: each group's lr is its ratio to the peak) at base ``betas``."""
     from experiments.geometry_presets import BASE, BASE_DEPTH
 
-    geometry, graph, d, rules = _derived(key["preset"])
+    geometry, graph, d, _ = _derived(key["preset"])
+    optimizer = geometry.optimizer.with_base(betas=betas)
+    rules = parameterize(d, optimizer, geometry.gauge)
     torch.manual_seed(key["seed"])
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": key["width"], "depth": key["depth"]}, BASE_DEPTH))
-    return model, param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=betas)
+    return model, param_groups(model, 1.0, optimizer=optimizer)
 
 
 def train(key, hook=None):

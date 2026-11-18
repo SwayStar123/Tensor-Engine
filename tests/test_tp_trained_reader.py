@@ -64,7 +64,7 @@ def _transcript_terms(g: Graph, derivation, base_lr: float, width: float) -> tup
     norm at init, the LLN value, n)."""
     torch.manual_seed(0)
     model = GraphModel(g, derivation, parameterize(derivation, SGD), Shape(BASE, AxisRatios({"width": width}), {}))
-    lrs = {group["name"]: group["lr"] for group in param_groups(model, base_lr, optimizer=SGD, base_betas=(0.9, 0.99))}
+    lrs = {group["name"]: group["lr"] for group in param_groups(model, base_lr, optimizer=SGD)}
     n = model.shape.size(g, "d")
     ops = {op.param.name: op for op in g.ops if op.param is not None}
     lln = {name: n * model.weight_std(ops[other]) ** 2 for name, other in (("E", "head"), ("head", "E"))}
@@ -127,7 +127,7 @@ def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_execut
         torch.manual_seed(seed)
         model = GraphModel(g, derivation, rules, Shape(BASE, AxisRatios({"width": float(width)}), {})).double()
         # eps far below the gradient at this width (the limit's eps -> 0 regime)
-        opt = EngineOptimizer(param_groups(model, base_lr, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
+        opt = EngineOptimizer(param_groups(model, base_lr, optimizer=optimizer))
         executed.append(abs(_executed_step(model, opt, g)[1]))
     executed = torch.tensor(executed)
     standard_error = float((limit.var() / len(limit) + executed.var() / len(executed)).sqrt())
@@ -228,12 +228,13 @@ def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_e
     compared with execution at r = 2^18. The conditional null assumes exchangeable (G, f1) pairs across paths;
     this does not certify the general trained-reader limit or a bound on finite-width/particle remainders."""
     g = _graph()
-    derivation = derive_for(g, ADAM)
-    rules = parameterize(derivation, ADAM)
+    adam = ADAM.with_base(eps=1.0)
+    derivation = derive_for(g, adam)
+    rules = parameterize(derivation, adam)
     base_lr, width, seeds = 0.05, 2 ** 18, 150
     x, y = [], []
     for seed in range(seeds):
-        model = LimitModel(g, derivation, rules, ADAM, BASE, base_lr=base_lr, base_eps=1.0, virtual=256, sample=256,
+        model = LimitModel(g, derivation, rules, adam, BASE, base_lr=base_lr, base_eps=1.0, virtual=256, sample=256,
                            seed=seed)
         for name, h in model.hyper.items():
             model.hyper[name] = dataclasses.replace(h, eps=dataclasses.replace(h.eps, exp=h.eps.exp + FLUCTUATION))
@@ -246,7 +247,7 @@ def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_e
     for seed in range(seeds):
         torch.manual_seed(seeds + seed)
         model = GraphModel(g, derivation, rules, Shape(BASE, AxisRatios({"width": float(width)}), {})).double()
-        groups = param_groups(model, base_lr, 1.0, optimizer=ADAM, base_betas=(0.9, 0.99))
+        groups = param_groups(model, base_lr, optimizer=adam)
         for group in groups:
             group["eps"] *= width ** float(FLUCTUATION)
         before, after = _executed_step(model, EngineOptimizer(groups), g)

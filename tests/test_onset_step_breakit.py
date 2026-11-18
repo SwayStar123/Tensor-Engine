@@ -30,6 +30,7 @@ GAP = 0.3
 
 def gradient_slopes(graph: Graph, optimizer, base: dict, lr: float) -> dict[str, np.ndarray]:
     """Per parameter, the [seed, step] width slopes of its stored gradient's RMS (NaN where it is exactly zero)."""
+    optimizer = optimizer.with_base(betas=(0.0, 0.99), eps=BASE_EPS / SEQ)
     d = derive_for(at_measurement(graph, base, {}, batch=BATCH, seq=SEQ), optimizer)
     rules = parameterize(d, optimizer)
     rms: dict[str, dict] = {}
@@ -38,7 +39,7 @@ def gradient_slopes(graph: Graph, optimizer, base: dict, lr: float) -> dict[str,
             torch.manual_seed(seed)
             shape = Shape(base, _ratios("width", ratio), {})
             model = GraphModel(d.graph, d, rules, shape)
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS / SEQ, optimizer=optimizer, base_betas=(0.0, 0.99)))
+            opt = EngineOptimizer(param_groups(model, lr, optimizer=optimizer))
             rows: dict[str, list[float]] = {}
             for _ in range(STEPS):
                 targets = torch.randint(0, _classes(d.graph, shape), (BATCH, SEQ))

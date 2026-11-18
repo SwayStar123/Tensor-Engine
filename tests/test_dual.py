@@ -197,7 +197,7 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
     d = derive_for(graph, DUAL)
     shape = Shape({"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 2.0, "depth": 1.0}, {"stream": 1})
     model = GraphModel(graph, d, parameterize(d, DUAL), shape).double()
-    groups = param_groups(model, 1e-3, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-3, optimizer=DUAL)
     torch.manual_seed(1)
     before = {}
     for group in groups:
@@ -233,7 +233,7 @@ def test_sphere_dual_keeps_the_spectral_and_lookup_matrices_on_their_spheres():
     d = derive_for(graph, optimizer)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({"in": 16, "hidden": 32, "out": 8},
                                                                    {"width": 1.0}, {}))
-    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(model, 1e-2, optimizer=optimizer))
     spheres = [g for g in opt.param_groups if g["sphere"]]
     assert {g["transform"].kind for g in spheres} == {"columns", "spectral"}
     matrices = [p for g in spheres for p in g["params"]]
@@ -266,15 +266,14 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     d = derive_for(graph, DUAL)
     model = GraphModel(graph, d, parameterize(d, DUAL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
                                                               {"width": 1.0}, {})).double()
-    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=DUAL,
-                                      base_betas=(0.9, 0.99)) if g["name"].startswith("conv")]
+    groups = [g for g in param_groups(model, 1e-3, optimizer=DUAL) if g["name"].startswith("conv")]
     (taps,) = _unit_step(groups)
     torch.testing.assert_close(taps.norm(dim=1) * taps.shape[1] ** 0.5, torch.ones(taps.shape[0], dtype=torch.double))
     graph = M.deep_transformer()
     rules = parameterize(derive_for(graph, DUAL), DUAL)
     table = torch.nn.Parameter(torch.randn(64, 16, dtype=torch.double))
-    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=DUAL,
-                                 graph=graph, transposed={"embed"}, base_betas=(0.9, 0.99))
+    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, optimizer=DUAL,
+                                 graph=graph, transposed={"embed"})
     (rows,) = _unit_step(groups)
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 

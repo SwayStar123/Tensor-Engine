@@ -18,7 +18,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
 from .errors import DerivationError
-from .calculus import DecayRadius, Optimizer, update_descriptors
+from .calculus import BaseHyperparameters, DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
@@ -105,6 +105,8 @@ class Rule:
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
+    # a stepped rule's optimizer base betas and eps (`Optimizer.base`), which `param_groups` renders from
+    base: BaseHyperparameters | None = field(default=None, kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -279,7 +281,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
-                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED)
+                           role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
+                           base=optimizer.base)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 

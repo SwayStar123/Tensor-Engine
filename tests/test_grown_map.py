@@ -28,7 +28,8 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAMUON, NOMINAL_SHAPE_RMS, NORMUON, Clipped, PostSecondMoment, UnitRMS
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer, update_config
+from tensor_engine.torch_optim import EngineOptimizer, update_config
+from tensor_engine.calculus import BaseHyperparameters
 
 EPS = sys.float_info.epsilon
 DOUBLE = dict(dtype=torch.float64)
@@ -110,7 +111,7 @@ def _executed_step(optimizer, d, name: str, w: torch.Tensor, x: torch.Tensor, de
     p = torch.nn.Parameter(w.clone())
     (torch_ops.linear(x, p, 1, 1) * delta).sum().backward()
     config = update_config(optimizer, d.graph.params[name], d.params[name].geometry)
-    EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS, **group}]).step()
+    EngineOptimizer([{**config, "params": [p], "lr": lr, "betas": BaseHyperparameters().betas, "eps": BaseHyperparameters().eps, **group}]).step()
     return p.detach() - w
 
 
@@ -479,7 +480,7 @@ def test_exact_square_polar_operator_bound_needs_no_rank_premise(transform):
     state = {}
     for t, gradient in enumerate((torch.zeros(n, n, **DOUBLE), torch.eye(n, **DOUBLE), torch.ones(n, n, **DOUBLE),
                                   torch.zeros(n, n, **DOUBLE), torch.diag(torch.arange(n, **DOUBLE))), 1):
-        direction = transform.execute(gradient, state, t, DEFAULT_BETAS, DEFAULT_EPS)
+        direction = transform.execute(gradient, state, t, BaseHyperparameters().betas, BaseHyperparameters().eps)
         # An SVD/matrix product has O(n^2) rounding; no spectrum flattening or rank lower bound is assumed.
         assert torch.linalg.matrix_norm(direction, ord=2).item() <= 1 + 2 * n * n * EPS
 

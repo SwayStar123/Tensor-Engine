@@ -494,9 +494,9 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     tied = [n for n, p in model.named_parameters(remove_duplicate=False) if traced.engine_name(n) not in rules]
     assert tied == []
     traced.init_(model, rules, scale)
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, scale, 1e-3)
     assert len(groups) == len(list(model.parameters()))
-    assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+    assert codegen.generate(traced, model, rules, scale, 1e-3,
                             premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales).groups
     traced.apply_multipliers(model, rules, scale)
 

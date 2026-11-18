@@ -47,10 +47,11 @@ from tensor_engine.precision.stagnation import StepLaw
 from tensor_engine.sde import TrainingScale
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 
 D_IN, D_OUT, BASE_WIDTH = 32, 10, 64
-BASE_LR, BASE_EPS = 3e-3, 1e-8
+BASE_LR = 3e-3
+OPTIMIZER = ADAM.with_base(eps=1e-8)
 TEACHER_SEED = 1234
 OUT = Path("results") / "precision_rounding"
 U = float(BF16.unit_roundoff)
@@ -89,7 +90,7 @@ def run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, rou
     torch.manual_seed(seed)
     ratios = {"width": width / BASE_WIDTH, "batch": batch / max_batch, "tokens": 1.0}
     model = GraphModel(graph, d, rules, Shape({"in": D_IN, "hidden": BASE_WIDTH, "out": D_OUT}, ratios, {}))
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
+    groups = param_groups(model, BASE_LR, optimizer=OPTIMIZER)
     opt = EngineOptimizer(groups)
     gen = torch.Generator().manual_seed(seed)
     store(model, gen)
@@ -159,9 +160,9 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
     seeds = 2 if quick else 3
     steps_at_max, draws, roundings = (16, 4, 16) if quick else (64, 8, 64)
     graph = mlp(act="tanh")
-    d = derive_for(graph, ADAM)
+    d = derive_for(graph, OPTIMIZER)
     scale = TrainingScale.weak_force()
-    rules = parameterize(d, ADAM, training=scale)
+    rules = parameterize(d, OPTIMIZER, training=scale)
     names = [n for n, r in d.params.items() if r.mu is not None]
     max_batch = max(batches)
     rows, records = [], {}
@@ -171,7 +172,7 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
                 cell = run(graph, d, rules, width, batch, max_batch, steps_at_max, seed, draws, roundings,
                            label_noise)
                 if width == widths[0] and batch == max_batch:
-                    records[seed] = rounding_noise(d, ADAM, scale, BF16, {
+                    records[seed] = rounding_noise(d, OPTIMIZER, scale, BF16, {
                         n: (cell[n]["weight"], cell[n]["update"], cell[n]["diffusion"]) for n in names})
                 rows += [{"seed": seed, "width": width, "batch": batch, "param": n, **cell[n]} for n in names]
     for r in rows:

@@ -11,6 +11,8 @@ P the gradient its lr is sized at), G_k between the unaligned and aligned recurr
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import argparse
 import math
 import sys
@@ -53,12 +55,14 @@ def measured(d, optimizer, rules, ratios, seeds: int, steps: int, lr: float, bat
              seq: int) -> dict[str, np.ndarray]:
     """Per parameter, the [seed, step] width slopes of its RMS stored change (one with a zero change left out)."""
     graph, changes = d.graph, {}     # name -> ratio -> [seed][step]
+    optimizer = optimizer.with_base(betas=(0.0, 0.99), eps=BASE_EPS / seq)      # plain SGD; base_eps / seq
+    rules = {name: replace(rule, base=optimizer.base) if rule.base else rule for name, rule in rules.items()}
     for ratio in ratios:
         for seed in range(seeds):
             torch.manual_seed(seed)
             shape = Shape(BASE, _ratios("width", ratio), {})
             model = GraphModel(graph, d, rules, shape)
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS / seq, optimizer=optimizer, base_betas=(0.0, 0.99)))
+            opt = EngineOptimizer(param_groups(model, lr, optimizer=optimizer))
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             rows = {}
             for _ in range(steps):

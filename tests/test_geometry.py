@@ -88,7 +88,7 @@ def test_every_preset_trains_and_keeps_its_spheres(preset):
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}), unit=geometry.unit)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=geometry.optimizer)
     opt = EngineOptimizer(groups)
     tokens = torch.randint(0, 32, (2, 8))
     radii = {}

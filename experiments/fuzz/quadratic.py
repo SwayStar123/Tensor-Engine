@@ -177,6 +177,7 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
            base_eps: float = BASE_EPS) -> Rendered:
     """The engine's group for the quadratic's parameter at ``condition``; ``mutant``: a planted extra exponent per
     rendered quantity ("lr", "eps" or one of `BETAS`)."""
+    chain = chain.with_base(betas=base_betas or class_betas(chain, quad, base.steps), eps=base_eps)
     d = derive_for(GRAPH, chain)
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
@@ -185,8 +186,7 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
         rules = parameterize(d, chain)
     model = GraphModel(GRAPH, d, rules, Shape({"in": quad.n, "hidden": quad.n, "out": quad.n},
                                               ratios(condition, base), {}))
-    groups = param_groups(model, 1.0, base_eps, optimizer=chain,
-                          base_betas=base_betas or class_betas(chain, quad, base.steps))
+    groups = param_groups(model, 1.0, optimizer=chain)
     group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == f"{name}__0")
     for quantity, extra in (mutant or {}).items():
         group = _scaled(group, quantity, extra.value(ratios(condition, base)))

@@ -18,7 +18,7 @@ from tensor_engine.tp.finite import finite_trace, rms
 from experiments._context import default_dtype
 from tests.tp_models import attention_graph, unit
 
-OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
+OPTS = {name: o.with_base(eps=BASE_EPS) for name, o in {"sgd": SGD, "adam": ADAM, "muon": MUON}.items()}
 LR = {"sgd": 0.5, "adam": 0.02, "muon": 0.02}
 BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 4}
 STREAM = ("embed", "ln_attn")       # the parameters upstream of the attention that B lowers
@@ -83,7 +83,7 @@ def main():
         for name, (g, d, rules) in conditions(opt).items():
             runs = {r: [stats(finite_trace(g, d, rules, OPTS[opt], BASE, {"width": float(r)}, tokens, targets,
                                            args.steps, base_lr=LR[opt] if args.lr is None else args.lr,
-                                           base_eps=BASE_EPS, seed=s)["values"], args.steps)
+                                           seed=s)["values"], args.steps)
                         for s in range(args.seeds)] for r in rs}
             print(f"\n== {opt} {name}   (mean over {args.seeds} seeds; slope: mean +- sd over seeds, all widths | last two)")
             for key in runs[rs[0]][0]:

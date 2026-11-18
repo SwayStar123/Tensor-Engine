@@ -988,7 +988,7 @@ def test_projected_norms_hold_through_training(constraint):
     d = derive(graph)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
     model = model.double()
-    opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(model, 0.05, optimizer=optimizer))
     certificate = L.certify(model, SEQ)
     inputs = _draw_inputs(model, 4, SEQ)
     projected_any = False
@@ -1031,7 +1031,7 @@ def _ball_table_model(p, tied, multiplier=1.0):
 def _adam(model):
     from tensor_engine import EngineOptimizer
     from tensor_engine.torch_model import param_groups
-    return EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+    return EngineOptimizer(param_groups(model, 0.05, optimizer=ADAM))
 
 
 def _ids(ids):
@@ -1179,7 +1179,7 @@ def test_mup_stiefel_certificates_do_not_grow_with_width(act):
     for ratio in (4, 8, 16, 32):
         torch.manual_seed(0)
         model = GraphModel(graph, d, rules, Shape({n: 8 for n in graph.dims}, {"width": float(ratio)}, {})).double()
-        opt = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+        opt = EngineOptimizer(param_groups(model, 0.01, optimizer=optimizer))
         for p in model.parameters():
             p.grad = torch.zeros_like(p)
         opt.step()                                     # records each matrix's radius
@@ -1819,7 +1819,7 @@ def _norm_changes(graph, base, d, ratios, seed):
             if measured is aligned:
                 init.append({s: of(op).weight_norm(op, w, model.ctx) for s, (op, _, w) in uses.items()})
             sizes = {s: (w.numel(), bool((w == w.flatten()[0]).all())) for s, (_, _, w) in uses.items()}
-            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, base_betas=(0.9, 0.99)))
+            opt = torch.optim.Adam(param_groups(model, 1e-2))
             inputs = _draw_inputs(model, *samples)
             dead = set(liveness(model, inputs=inputs).dead)
             for _ in range(count):
@@ -1970,7 +1970,7 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
                     for s, (_, op, layer) in certificate.weights.items()}
             tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
             loss_fn(model(tokens)[0], targets).backward()
-            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99)), momentum=0.0).step()
+            EngineOptimizer(param_groups(model, lr, optimizer=DUAL), momentum=0.0).step()
             changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
                             for s, (op, layer, w) in uses.items()})
         runs.append(changes)

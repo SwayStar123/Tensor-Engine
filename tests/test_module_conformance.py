@@ -88,21 +88,24 @@ def _recording_betas(monkeypatch) -> list:
     return seen
 
 
-def test_module_conformance_steps_at_the_given_betas(monkeypatch):
-    """The executed steps take the caller's betas (two steps: an Adam step after the first reads them)."""
+def test_module_conformance_steps_at_the_optimizers_base_betas(monkeypatch):
+    """The executed steps take the base betas of the rules' optimizer (two steps: an Adam step after the first reads
+    them)."""
     seen = _recording_betas(monkeypatch)
-    traced, derivation, rules = _case()
-    module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, steps=2, base_betas=(0.5, 0.75))
+    traced, derivation, _ = _case()
+    adam = ADAM.with_base(betas=(0.5, 0.75))
+    module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, parameterize(derivation, adam), adam, seeds=1,
+                       steps=2)
     assert seen and set(seen) == {(0.5, 0.75)}
 
 
-def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
-    """`measure` steps the graph at the caller's betas."""
+def test_graph_measurement_steps_at_the_optimizers_base_betas(monkeypatch):
+    """`measure` steps the graph at its optimizer's base betas."""
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.validate import measure
     seen = _recording_betas(monkeypatch)
-    measure(mlp(depth=1), ADAM, "width", (1, 2), {"in": 8, "hidden": 16, "out": 4}, {}, seq=2, batch=2, seeds=1,
-            step=2, base_betas=(0.5, 0.75))
+    measure(mlp(depth=1), ADAM.with_base(betas=(0.5, 0.75)), "width", (1, 2), {"in": 8, "hidden": 16, "out": 4}, {},
+            seq=2, batch=2, seeds=1, step=2)
     assert seen and set(seen) == {(0.5, 0.75)}
 
 
@@ -571,7 +574,7 @@ def _projection_values(cls, name):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
+                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
@@ -609,7 +612,7 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
     values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
+                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():
@@ -1071,8 +1074,7 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
-    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM,
-                                  base_betas=(0.9, 0.99)) for model in models]
+    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, optimizer=ADAM) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):

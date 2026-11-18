@@ -45,7 +45,8 @@ BASES = {"mlp": {"in": 16, "d_model": 64, "d_ff": 256, "out": 8},
 BATCH = {"mlp": 256, "transformer": 8}                # training batch (positions: 1 and 32 per sample)
 EVAL_BATCH = {"mlp": 1024, "transformer": 32}
 MUON_HIDDEN = Assignment([(is_vector, ADAM, None), (both_fans_grow, MUON, None), (is_matrix, ADAM, None)], "muon_hidden")
-OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON_HIDDEN}
+OPTIMIZERS = {name: optimizer.with_base(eps=BASE_EPS) for name, optimizer in
+              {"sgd": SGD, "adam": ADAM, "muon": MUON_HIDDEN}.items()}
 ARMS = {"A": (None, Assumptions()), "B": (Mono.of(depth="-1/2"), Assumptions(desiderata=()))}
 
 
@@ -115,8 +116,7 @@ def forward(model, batch: Batch, record: bool = False):
 
 def stepper(model, optimizer, lr: float, weight_decay: float | None = None):
     """A function taking one engine optimizer step on a batch (the engine's decay rules at base ``weight_decay``)."""
-    opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer, base_weight_decay=weight_decay,
-                                       base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(model, lr, optimizer=optimizer, base_weight_decay=weight_decay))
 
     def step(batch: Batch) -> None:
         opt.zero_grad()
