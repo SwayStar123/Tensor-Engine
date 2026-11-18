@@ -1,4 +1,10 @@
 # Done
+- **O6 audit (2026-11-18).** 64 → 42 of 184 credited: the solver states every claim term it reads as attained where
+  ATTAINS lists it upper_only (`upper-only terms read attained`), and the map demotes those claims; new stated premises
+  `path-sum noncancellation`, `broadcast copies uncorrelated`, `at least one full step` (sde_steps), `swamping read at
+  RMS values` (round_nearest_stall); table corrections (keymask_restriction / depthmix_mean forward upper_only, lerp_lower
+  gated on orthogonal ends, sparse_rms exact, missing mix / delta-rule keys); rope_rotation conditional. Executed
+  negative control per family. Derivation golden: stated lines only.
 - **O6 batch 7 (2026-11-17).** 62 → 64 of 184: `add_forward` read where `measurable.orthogonal_sum` decides
   E[XY] = 0 (an odd product under a certified flip, no grown part), `residual_forward` where `uncorrelated_write`
   decides a martingale-difference write (Lean identity now over a random start); elsewhere the stated twins. Fixed on
