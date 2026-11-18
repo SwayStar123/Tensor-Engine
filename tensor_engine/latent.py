@@ -346,6 +346,8 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     torch.set_num_threads(1)                # the executed ops are tiny: a thread pool only adds its overhead
     try:
         probe, first = _probe(instances, model.ctx, compose, refused)
+        if first.refused:       # not confined: the latent's mixture reads every use at every draw
+            raise next(iter(first.refused.values()))
         for key, entry in first.entries.items():
             if not entry.transform.entrywise:
                 raise FirstStepRefused(f"{key[0]}: a step that is not entrywise ({entry.transform.name}) on a gradient "
@@ -401,7 +403,7 @@ def _entries(draws) -> dict:
     """Each parameter use's entries over the draws. A use the composition drops at some draws only (an exactly zero
     backward signal there, `_compose`) is refused: its law at those draws is not derived."""
     if refused := next((error for c in draws for error in c.refused.values()), None):
-        raise refused       # a draw's refusal is not confined: the latent's mixture reads every use at every draw
+        raise refused       # as in `conditioned`
     keys = {key for c in draws for key in c.entries}
     partial = [key for key in keys if any(key not in c.entries for c in draws)]
     if partial:

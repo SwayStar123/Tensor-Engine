@@ -13,12 +13,16 @@ import torch
 import torch.nn.functional as F
 from scipy import special
 
-from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives import norm as norm_module
-from tensor_engine.primitives.norm import Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat
-from tensor_engine.validate import measure_first_step
+from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.norm import FIXED_EPS, NORM_STATISTIC_AT_MEAN, Norm
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Refusal, Stat, _backward, step_constants
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 19                     # `hashed_seeds` block of this file
@@ -26,17 +30,18 @@ BASE = {"feats": 32, "heads": 4, "head": 8, "d": 32, "out": 16}
 BATCH, SEQ, SEEDS = 4, 8, 48
 GAIN_BUDGET = 0.05                  # `test_first_step_norm_statistic`'s per-head norm budget
 ROWS = 400_000
-# (entries, eps) on unit mean-square Gaussian entries: the clamp binds with probability P(chi^2_n < eps^2): 0, 0.14, 0.48
+# (entries, eps) on unit mean-square Gaussian entries: the clamp binds with probability P(chi^2_n < eps^2): 0, 0.14,
+# 0.48
 CLAMPS = [(8, 1e-12), (8, 2.0), (3, 1.5)]
 
 
-def rule(n, eps, kind="l2", clamp=True):
+def rule(n, eps, kind="l2", clamp=True, x=Stat(1.0, row=GAUSSIAN_ROWS)):
     graph = Graph()
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps,
                     clamp=clamp).producer
     stated = []
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
-    return Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc), stated
+    return Norm().first_step(op, [x], None, sc), stated
 
 
 def moments(n, eps, **variant):
@@ -59,8 +64,8 @@ def executed(n, eps):
 
 @pytest.mark.parametrize(("n", "eps"), CLAMPS)
 def test_the_rule_matches_the_executed_normalize(n, eps):
-    """Backward mean square, output mean square and fourth moment within sampling; the clamp read as eps^2 added under the
-    root misses where it binds (by 20-40%), the RMS norm's scale everywhere (by n)."""
+    """Backward mean square, output mean square and fourth moment within sampling; the clamp read as eps^2 added under
+    the root misses where it binds (by 20-40%), the RMS norm's scale everywhere (by n)."""
     rows = executed(n, eps)
     measured = rows.mean(1)
     # sampling, and rounding where a moment does not vary (y^2 at a clamp that never binds: exactly 1 / n per row)
@@ -74,7 +79,8 @@ def test_the_rule_matches_the_executed_normalize(n, eps):
 @pytest.mark.parametrize(("n", "eps"), [c for c in CLAMPS if c[0] > 2] + [(5, 0.5), (64, 9.0)])
 def test_the_chi2_average_matches_its_closed_forms(n, eps):
     """With S = ||x||^2 ~ chi^2_n and a = eps^2 / 2: E y^2 = (n / eps^2 P(n/2 + 1, a) + Q(n/2, a)) / n (P118 (4.11),
-    j = 2), and ms(dx) / ms(u) = (1 - 1/n) Q(n/2 - 1, a) / (n - 2) + P(n/2, a) / eps^2 (u = 1 off the clamp's branch)."""
+    j = 2), and ms(dx) / ms(u) = (1 - 1/n) Q(n/2 - 1, a) / (n - 2) + P(n/2, a) / eps^2 (u = 1 off the clamp's
+    branch)."""
     a = eps * eps / 2
     forward = (n / eps ** 2 * special.gammainc(n / 2 + 1, a) + special.gammaincc(n / 2, a)) / n
     backward = (1 - 1 / n) * special.gammaincc(n / 2 - 1, a) / (n - 2) + special.gammainc(n / 2, a) / eps ** 2
@@ -169,3 +175,119 @@ def test_a_refused_backward_refuses_only_the_uses_it_reaches(optimizer, monkeypa
     monkeypatch.setattr(Norm, "first_step", forward_refused)
     with pytest.raises(FirstStepRefused, match="a refused forward law"):
         predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ)
+
+
+def refusing_backward(monkeypatch, name, when):
+    """Mutant: the ``name`` norms' rules whose creation index (forward order) and output gradient satisfy ``when``
+    refuse their backward."""
+    first_step, made = Norm.first_step, []
+
+    def mutant(self, op, xs, y, sc):
+        step = first_step(self, op, xs, y, sc)
+        if op.output.name != name:
+            return step
+        index = len(made)
+        made.append(index)
+
+        def backward(g):
+            if when(index, g):
+                raise FirstStepRefused("a refused backward")
+            return step.backward(g)
+        return replace(step, backward=backward)
+    monkeypatch.setattr(Norm, "first_step", mutant)
+
+
+def test_a_backward_refused_on_the_iid_seed_alone_refuses_its_uses(monkeypatch):
+    """Under skewed targets the uses' Gram matrix comes from a second sweep of an i.i.d. loss gradient (rho 0): a
+    backward refusing only there refuses W_a as well."""
+    g, base = branches(4)
+    refusing_backward(monkeypatch, "head_norm", lambda index, g: g.rho == 0)
+    constants = predict(g, ADAM, base, {"width": 1.0}, BATCH, SEQ, data=DataLaw.zipf(base["out"]))
+    assert set(constants.refused) == {("W_a", 0)} and set(constants.params) == {("W_b", 0), ("readout", 0)}
+
+
+def stacked():
+    """A residual stream of two blocks, each RMSNorm -> W -> back into the stream, then a readout."""
+    g = Graph()
+    feats, d, out = g.dim("feats"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), d, "embed"), "stream",
+                 depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.norm(h, "block_norm", gain=False), d, "W"), "res")
+    g.loss(g.linear(g.norm(h, "out_norm", gain=False), out, "readout"))
+    return g
+
+
+def test_per_instance_statistics_keep_their_refused_instances(monkeypatch):
+    """The second layer's norm refuses its backward: every per-layer list keeps one entry per layer (in the backward,
+    the refused stream gradient's `Refusal`), and only the uses before it are refused."""
+    g = stacked()
+    refusing_backward(monkeypatch, "block_norm", lambda index, g: index == 1)
+    derivation = derive_for(g, ADAM)
+    base = {"feats": 32, "d": 32, "out": 16}
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                       Shape(base, _ratios_of({"width": 1.0, "depth": 1.0}), {"stream": 2}))
+    constants = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    assert set(constants.refused) == {("W", 0), ("embed", 0)}
+    assert set(constants.params) == {("W", 1), ("readout", 0)}
+    for name in ("block_norm", "W", "res"):
+        assert len(constants.forward[name]) == len(constants.backward[name]) == 2, name
+    assert [isinstance(v, Refusal) for v in constants.backward["W"]] == [False, True]
+
+
+def test_a_refusal_does_not_pass_an_op_that_sends_no_gradient():
+    """A refused gradient (or forward law) reaching a stop_gradient sends its input a zero gradient, not the refusal; an
+    op passing its gradient passes the refusal."""
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1))
+    refusal = Refusal(FirstStepRefused("a refused backward"))
+    stopped, passed = g.stop_gradient(x, "cut").producer, g.reshape(x, x.dims, "same").producer
+    for op, out in ((stopped, refusal), (passed, refusal)):
+        for g_out in (refusal, Stat(1.0)):
+            (sent,) = _backward(op, g_out, None, out, None)
+            assert sent == (Stat(0.0) if op is stopped else refusal)
+
+
+@pytest.mark.parametrize("n", [1, 8])
+def test_a_norm_output_statistic_is_fixed_where_its_executed_spread_is_negligible(n):
+    """RMSNorm at eps 1e-6 over Gaussian rows: t = m / (m + eps) varies by E (1 - t)^2 ~ (eps / ms)^(1/2) over one entry
+    (not settled: no row law), ~1e-12 over eight (settled), as executed."""
+    step, _ = rule(n, 1e-6, kind="rms", clamp=False)
+    x = torch.randn(ROWS, n, dtype=torch.float64, generator=torch.Generator().manual_seed(1))
+    m = x.square().mean(-1)
+    spread = (1e-6 / (m + 1e-6)).square().mean().item()
+    assert (step.row is not None) == (spread <= FIXED_EPS ** 2) == (n == 8)
+
+
+def test_an_eps_near_the_mean_square_averages_the_output_over_the_chi2_law():
+    """RMSNorm over 4 Gaussian entries at eps = E m: E y^2 = E m / (m + eps) and E y^4 as executed; the at-mean
+    reading ms / (ms + eps) = 1/2 misses."""
+    n, eps = 4, 1.0
+    step, _ = rule(n, eps, kind="rms", clamp=False)
+    x = torch.randn(ROWS, n, dtype=torch.float64, generator=torch.Generator().manual_seed(2))
+    y = F.rms_norm(x, (n,), eps=eps)
+    rows = np.stack([y.square().mean(-1).numpy(), y.pow(4).mean(-1).numpy()])
+    margin = sampling_sds(ROWS, 3) * rows.std(1) / np.sqrt(ROWS)
+    assert np.all(abs(np.array([step.rms ** 2, step.kurt * step.rms ** 4]) - rows.mean(1)) <= margin)
+    assert abs(0.5 - rows[0].mean()) > margin[0]
+
+
+def test_an_executed_output_scale_scales_the_norm_output():
+    """`StepRule.rms` (the norm's output RMS over the chi^2 law) times an executed output scale of 2."""
+    g = heads(1e-12)
+    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
+    model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {}))
+    original = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    model.op_scale[(g.tensors["head_norm"].producer, 0)] = 2.0
+    scaled = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    assert scaled.forward["head_norm"][0].rms == pytest.approx(2 * original.forward["head_norm"][0].rms, rel=1e-12)
+
+
+def test_a_clamp_within_reach_of_an_underived_statistic_is_refused():
+    """Non-Gaussian rows over a growing group read at their mean: a clamp at E m (the Jacobian's jump inside the
+    statistic's spread) is refused; at eps 1e-12 the reading is stated."""
+    rows = Stat(1.0, kurt=2.0)
+    with pytest.raises(UnsupportedFirstStepError, match="its clamp at 1 .*within a factor 1/FIXED_EPS"):
+        rule(64, 8.0, x=rows)
+    step, stated = rule(64, 1e-12, x=rows)
+    step.backward(Stat(1.0))
+    assert stated == [NORM_STATISTIC_AT_MEAN]

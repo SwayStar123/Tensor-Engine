@@ -1545,10 +1545,11 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         _law_entries(entry.op, laws[key], entry.transform.entrywise)
     out, refusals = {}, dict(composed.refused)
     for key, entry in composed.entries.items():
-        try:
-            out[key] = replace(entry.step(key, laws[key], sc), quadrature_error=errors.get(key))
-        except FirstStepRefused as error:       # its transform's: this use's alone
-            refusals[key] = error
+        step = _attempt(sc, entry.step, key, laws[key], sc)       # its transform's refusal: this use's alone
+        if isinstance(step, Refusal):
+            refusals[key] = step.error
+        else:
+            out[key] = replace(step, quadrature_error=errors.get(key))
     reported_inputs = {t.name: stat for t, stat in composed.inputs.items()
                        if not is_lookup_input(t) or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
@@ -1612,7 +1613,6 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none)."""
     from .latent import row_origin
     from .primitives import of
-    from .primitives.base import GatedStatistic
     graph, ctx = model.graph, sc.ctx
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
@@ -1635,6 +1635,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         if refused := next((x for x in xs if isinstance(x, Refusal)), None):
             stats.append(refused)       # its input's law is not derived: nor is its own
             rules_.append(None)
+            forward.setdefault(op.output.name, []).append(refused)
             continue
         reads = of(op).first_step_reads_along(op, xs)
         if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
@@ -1645,14 +1646,13 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         else:
             if latent is not None:
                 latent.admit(op, xs)
-            try:
-                rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
-            except GatedStatistic:
-                raise
-            except FirstStepRefused as refused:
-                stats.append(Refusal(refused))
+            ruled = _attempt(sc, _rule, op, xs, factor, sc, ctx1, probe, layer)
+            if isinstance(ruled, Refusal):
+                stats.append(ruled)
                 rules_.append(None)
+                forward.setdefault(op.output.name, []).append(ruled)
                 continue
+            rule, stat = ruled
             if latent is not None and iid in latent.sources:
                 (i,) = [i for t, i in zip(op.inputs, ins) if any(d.size.powers for d in t.dims)]
                 origin = op.inputs[ins.index(i)].name if i is None else row_origin(i, instances, stats, ctx)
@@ -1684,7 +1684,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             if not isinstance(g, Refusal) and g.rms == 0.0:
                 continue
             for i, gi in zip(ins, _backward(op, g, rules_[iid], stats[iid], sc)):
-                if isinstance(gi, Refusal):
+                if isinstance(gi, Refusal) or rules_[iid] is None:
                     if i is not None:
                         grads[i].append(gi)
                 elif i is not None:
@@ -1702,32 +1702,27 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
-        g = totals[iid]
-        if isinstance(g, Refusal) or isinstance(stats[iid], Refusal):
-            if op.param is not None and model.key(op.param.name, layer) in groups:
-                if (op.param.name, layer) in entries:
-                    raise FirstStepRefused(f"{op.param.name}: a parameter used by several ops (tied weights)")
-                refusals[(op.param.name, layer)] = (g if isinstance(g, Refusal) else stats[iid]).error
+        g, rule = totals[iid], rules_[iid]
+        # one entry per instance: a refused gradient (in either sweep) or forward law is kept as its `Refusal`
+        refused = next((s for s in (g, grams[iid], stats[iid]) if isinstance(s, Refusal)), None)
+        backward.setdefault(op.output.name, []).append(g if isinstance(g, Refusal) else g.rms ** 2)
+        if not isinstance(g, Refusal) and g.rms == 0.0:
             continue
-        backward.setdefault(op.output.name, []).append(g.rms ** 2)
-        if g.rms == 0.0:
-            continue
-        rule = rules_[iid]
-        if op.param is not None and rule.gradient is not None:
+        if op.param is not None and (rule is None or rule.gradient is not None):
             key = (op.param.name, layer)
             if key in entries or key in refusals:
                 raise FirstStepRefused(f"{op.param.name}: a parameter used by several ops (tied weights)")
             group = groups.get(model.key(op.param.name, layer))
             if group is None:                    # frozen
                 continue
-            try:
-                law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
-                                            spectrum=None if probe is None else probe.backward.get((op.output.name,
-                                                                                                    layer))))
-            except GatedStatistic:
-                raise
-            except FirstStepRefused as refused:
-                refusals[key] = refused
+            if refused is not None:
+                refusals[key] = refused.error
+                continue
+            law = _attempt(sc, rule.gradient, replace(g, gram=grams[iid].uses if grams is not totals else None,
+                                                      spectrum=None if probe is None else
+                                                      probe.backward.get((op.output.name, layer))))
+            if isinstance(law, Refusal):
+                refusals[key] = law.error
                 continue
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
@@ -1894,17 +1889,33 @@ class Refusal:
     error: FirstStepRefused
 
 
-def _backward(op, g: Stat | Refusal, rule: StepRule | None, out: Stat | Refusal, sc: StepContext) -> list:
-    """``rule``'s input gradients on ``g``; a `Refusal` where g, the op's own law ``out`` or its backward is refused."""
+def _attempt(sc: StepContext, f: Callable, *args):
+    """``f(*args)``, or the `Refusal` of the `FirstStepRefused` it raises, the assumptions it stated meanwhile
+    dropped; a `GatedStatistic` propagates (`step_constants` conditions on its latent)."""
     from .primitives.base import GatedStatistic
-    if isinstance(g, Refusal) or rule is None:
-        return [g if isinstance(g, Refusal) else out] * len(op.inputs)
+    stated = len(sc.stated)
     try:
-        return list(rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc))
+        return f(*args)
     except GatedStatistic:
         raise
     except FirstStepRefused as refused:
-        return [Refusal(refused)] * len(op.inputs)
+        for assumption in list(sc.stated)[stated:]:
+            del sc.stated[assumption]
+        return Refusal(refused)
+
+
+def _backward(op, g: Stat | Refusal, rule: StepRule | None, out: Stat | Refusal, sc: StepContext) -> list:
+    """``rule``'s input gradients on ``g``; a `Refusal` where g, the op's own law ``out`` or its backward is refused,
+    except to the inputs the op sends no gradient to (`backward_cuts`). A rule refusing its backward refuses all its
+    other inputs: which of them it concerns is not recorded."""
+    from .primitives.base import backward_cuts
+    if isinstance(g, Refusal) or rule is None:
+        refused = g if isinstance(g, Refusal) else out
+    else:
+        refused = _attempt(sc, lambda: list(rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)))
+        if not isinstance(refused, Refusal):
+            return refused
+    return [Stat(0.0) if cut else refused for cut in backward_cuts(op)[0]]
 
 
 def _total(parts: list[Stat]) -> Stat:

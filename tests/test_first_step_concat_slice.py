@@ -136,7 +136,8 @@ def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(
 
 def test_rope_pairs_straddling_a_slice_are_refused():
     """Rope then half the head dim: each rotated pair (i, i + d/2) has a kept and a zero coordinate, mixed by angles that
-    vary with the position (no fixed profile): the projection before the rope is refused, the readout after it derived."""
+    vary with the position (no fixed profile): the projection before the rope is refused, the readout after it
+    derived."""
     constants = predict(_graph("rope_dim"), ADAM, BASE, {"width": 1.0}, 2, 4)
     assert refused(constants, "rotated pairs of different gradient scales") == {"W_in"}
     assert set(constants.refused) == {("W_in", 0)} and set(constants.params) == {("W_out", 0)}

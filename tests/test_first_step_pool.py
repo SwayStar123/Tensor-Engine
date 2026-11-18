@@ -301,7 +301,8 @@ def test_coupled_gradients_are_refused_where_not_derived(monkeypatch):
         _total([Stat(1.0, coupled=Coupling(graph.tensors["x"], 1.4)), Stat(1.0)])
     monkeypatch.setattr(pool_module, "_shared_input", lambda *args: Coupling(graph.tensors["x"], 1.4))
     constants = predict(graph, SGD, BASE, {}, BATCH, SEQ)
-    assert refused(constants, "a gradient coupled to x, not its input") == {"W_z"} and set(constants.refused) == {("W_z", 0)}
+    assert refused(constants, "a gradient coupled to x, not its input") == {"W_z"}
+    assert set(constants.refused) == {("W_z", 0)}
 
 
 def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():

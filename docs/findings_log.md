@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — Norm first steps read t over the chi^2 law; clamped L2 derived; refusals confined
+
+`Norm.first_step` (#320) now takes the output statistic t = m / divisor(m) over the chi^2 law of Gaussian rows instead
+of at the mean: the output RMS, the gain's input RMS, the kurtosis (3 dof/(dof+2) E t^2/(E t)^2) and the radial share
+passed. RMS/LayerNorm move only where eps is near E m (eps = E m over 4 entries: E y^2 0.445, not 1/2, as executed).
+The row law is kept while E (1 - t)^2 <= FIXED_EPS^2: a norm over one entry at eps 1e-6 no longer counts as settled
+(executed spread ~1e-3). The executed output scale now scales a rule's own `rms` (it was dropped: add, attend, concat,
+hyper_residual, mix, offset, sinkhorn, norm). Clamped L2 (`F.normalize`) is the RMS rule per mean square with the
+clamp's divisor and a linear branch; non-Gaussian rows with the clamp within 1/FIXED_EPS of E m are refused. A first-step
+refusal now refuses only the uses whose input law or gradient reads it (`StepConstants.refused`).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step
