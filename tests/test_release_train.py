@@ -17,6 +17,7 @@ import torch.distributed.checkpoint
 from torch.distributed.tensor import DTensor
 import torch.nn.functional as F
 from torch.nn.utils import parametrize
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
@@ -36,8 +37,7 @@ from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import NotMaximal
 from tensor_engine.exponents import Mono
-from tensor_engine.frontend import _stack_layer
-from tensor_engine.onset import block_invariant
+from tensor_engine.onset import block_null, invariant_layers
 
 
 TINY_DIMS = {
@@ -1289,35 +1289,82 @@ def _effective(model):
     return tensors
 
 
+class _Selections(TorchDispatchMode):
+    """The index outputs of the discrete selections (top-k, sorts, arg-extrema) a pass makes."""
+    OPS = {torch.ops.aten.topk.default, torch.ops.aten.sort.default, torch.ops.aten.sort.stable,
+           torch.ops.aten.argmax.default, torch.ops.aten.argmin.default, torch.ops.aten.max.dim, torch.ops.aten.min.dim}
+
+    def __init__(self):
+        super().__init__()
+        self.indices = []
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        out = func(*args, **(kwargs or {}))
+        if func in self.OPS:
+            self.indices.append((out[1] if isinstance(out, tuple) else out).clone())
+        return out
+
+
 def _backward(model, batch):
+    """The loss, its gradients in ``.grad``, and the pass's discrete selections."""
     model.zero_grad(set_to_none=True)
-    logits = model(batch[:, :-1])
-    loss, terms = train.training_loss(model, logits, batch[:, 1:])
-    (loss + sum(terms, logits.new_zeros(()))).backward()
-    return loss
+    with _Selections() as selections:
+        logits = model(batch[:, :-1])
+        loss, terms = train.training_loss(model, logits, batch[:, 1:])
+        (loss + sum(terms, logits.new_zeros(()))).backward()
+    return loss, selections.indices
 
 
-def _rounding_level(model, batch, alphas):
-    """u64 times the terms of the fp64 model's read gradients (d loss / d(α stored)) at ``batch``, the terms measured by
-    the largest float32 error over u32: a first-order rounding error is u times the terms it rounds."""
+def _rounding_level(model, batch, alphas, selections):
+    """u64 times the terms of the read gradients (d loss / d(α stored)): their largest float32 error over u32."""
     single = copy.deepcopy(model).float()
-    _backward(single, batch)
+    _, rounded_selections = _backward(single, batch)
+    assert len(rounded_selections) == len(selections) and all(
+        torch.equal(a, b) for a, b in zip(rounded_selections, selections)), "float32 selects differently: not rounding"
     error = 0.0
     for (name, (stored, _)), (_, (rounded, _)) in zip(_effective(model).items(), _effective(single).items()):
         if stored.grad is not None:
-            low = torch.zeros_like(stored.grad) if rounded.grad is None else rounded.grad.double()
-            error = max(error, (low - stored.grad).abs().max().item() / alphas.get(name, 1.0))
+            assert rounded.grad is not None, name
+            error = max(error, (rounded.grad.double() - stored.grad).abs().max().item() / alphas.get(name, 1.0))
     return torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error
+
+
+def _train(model, groups, data, alphas):
+    """AdamW on ``data``: the losses, each step's stored gradients and rounding level."""
+    optimizer = torch.optim.AdamW(groups)
+    losses, grads, levels = [], [], []
+    for batch in data:
+        loss, selections = _backward(model, batch)
+        losses.append(loss.item())
+        levels.append(_rounding_level(model, batch, alphas, selections))
+        grads.append({name: stored.grad.detach().clone() for name, (stored, _) in _effective(model).items()
+                      if stored.grad is not None})
+        optimizer.step()
+    return losses, grads, levels
+
+
+def _adam_drift(grads, levels, group, alpha):
+    """First-order estimate, not a strict bound, of the read value's move from rounding ρ_j on each nonzero gradient
+    entry: α² lr Σ_k Σ_j |∂(m̂_k / (√v̂_k + ε)) / ∂g_j| ρ_j (m̂, v̂ bias-corrected, α² from stored to read units)."""
+    (b1, b2), lr, eps = group["betas"], group["lr"], group["eps"]
+    total = torch.zeros_like(grads[0])
+    for k in range(1, len(grads) + 1):
+        m = sum((1 - b1) * b1 ** (k - j) * g for j, g in enumerate(grads[:k], 1)) / (1 - b1 ** k)
+        root = (sum((1 - b2) * b2 ** (k - j) * g * g for j, g in enumerate(grads[:k], 1)) / (1 - b2 ** k)).sqrt()
+        for j, g in enumerate(grads[:k], 1):
+            dm = (1 - b1) * b1 ** (k - j) / (1 - b1 ** k)
+            droot = torch.where(root > 0, (1 - b2) * b2 ** (k - j) * g / ((1 - b2 ** k) * root), 0.0)
+            total += (dm / (root + eps) - m * droot / (root + eps) ** 2).abs() * levels[j - 1] * (g != 0)
+    return alpha ** 2 * lr * total
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
     stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
-    (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding. A
-    parameter copy the loss's invariance at its block's identical copies ignores at every step
-    (`onset.block_invariant`) has the trajectory "decay only": each gauge moves it off that by at most its rounding
-    residue's Adam steps."""
+    (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding, which
+    Adam amplifies where eps dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only
+    decays: each gauge moves it off that by at most the Adam steps of its rounding residue."""
     cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
                           **({"experts": 8} if arch == "deepseek" else {}))
     traced, derivation, rules = arms.engine(cfg)
@@ -1346,51 +1393,33 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
             unit[name][0].copy_(mup[name][1] / alpha)
     starts = {name: read.detach().clone() for name, (_, read) in _effective(mup_model).items()}
     graph = traced.graph
-    null = block_invariant(graph, dict.fromkeys(graph.params, False))
-    dead = set()
-    for name in starts:
-        engine, layer = traced.engine_name(name), _stack_layer(traced, name)
-        if all(engine in null[block] for block in (range(len(null)) if engine in graph.depth_tied
-                                                    else [min(layer, len(null) - 1)])):
-            dead.add(name)
+    layers = invariant_layers(graph, every_step=True)
+    dead = {name for name in starts if (flags := layers.get(traced.engine_name(name)))
+            and flags[min(traced.layer(name), len(flags) - 1)]}
+    assert {traced.engine_name(name) for name in dead} == block_null(graph) and bool(dead) == (arch == "deepseek")
     data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
-    losses, levels, drift = {}, {}, {}
-    for label, model, groups in (("mup", mup_model, mup_groups), ("unit", unit_model, unit_groups)):
-        optimizer = torch.optim.AdamW(groups)
-        losses[label], levels[label] = [], []
-        stored = {name: tensor for name, (tensor, _) in _effective(model).items()}
-        by_name = {group["name"]: group for group in groups}
-        for batch in data:
-            losses[label].append(_backward(model, batch).item())
-            levels[label].append(_rounding_level(model, batch, alphas if label == "unit" else {}))
-            optimizer.step()
-            for name, tensor in stored.items():
-                if name in by_name and tensor in optimizer.state:
-                    group, state = by_name[name], optimizer.state[tensor]
-                    m_hat = state["exp_avg"].abs() / (1 - group["betas"][0] ** state["step"])
-                    alpha = alphas.get(name, 1.0) if label == "unit" else 1.0
-                    # Adam's step sensitivity to gradient rounding: d/dg g/(|g|+eps) = eps/(|g|+eps)^2
-                    step = (alpha ** 2 * group["lr"] * max(levels[label]) * group["eps"]
-                            / (m_hat + group["eps"]) ** 2)
-                    drift[name] = drift.get(name, 0) + step.detach()
-    assert losses["unit"] == pytest.approx(losses["mup"], rel=1e-12)
-    u = torch.finfo(torch.float64).eps
-    for label, model, groups in (("mup", mup_model, mup_groups), ("unit", unit_model, unit_groups)):
-        by_name = {group["name"]: group for group in groups}
-        for name in dead:
-            group, alpha = by_name[name], alphas.get(name, 1.0) if label == "unit" else 1.0
-            # |Adam step| <= lr |m_hat| / eps, |m_hat| <= the largest residue so far; read = α stored: α² lr / eps
-            residue = sum(alpha ** 2 * group["lr"] * max(levels[label][:k + 1]) / group["eps"]
-                          for k in range(len(data)))
-            decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
-            moved = (_effective(model)[name][1] - decayed).abs().max()
-            assert moved <= residue + (len(data) + 1) * u * starts[name].abs().max(), (label, name)
+    gauges = {"mup": (mup_model, mup_groups, {}), "unit": (unit_model, unit_groups, alphas)}
+    runs = {label: _train(model, groups, data, alpha) for label, (model, groups, alpha) in gauges.items()}
+    assert runs["unit"][0] == pytest.approx(runs["mup"][0], rel=1e-12)
+    u, drift = torch.finfo(torch.float64).eps, {}
+    for label, (model, groups, alpha_of) in gauges.items():
+        _, grads, levels = runs[label]
+        for group in groups:
+            name, alpha = group["name"], alpha_of.get(group["name"], 1.0)
+            moved = _effective(model)[name][1]
+            if name in dead:    # given ρ bounds the residue: |Adam step| <= lr |m̂| / ε, |m̂| <= the largest ρ so far
+                residue = sum(alpha ** 2 * group["lr"] * max(levels[:k + 1]) / group["eps"] for k in range(len(data)))
+                decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
+                bound = residue + (len(data) + 1) * u * starts[name].abs().max()
+                assert (moved - decayed).abs().max() <= bound, (label, name)
+            elif any(name in g for g in grads):     # a step without a gradient: zero, no rounding
+                steps = [g.get(name, torch.zeros_like(moved)) for g in grads]
+                drift[name] = drift.get(name, 0) + _adam_drift(steps, levels, group, alpha)
     for name, (_, read) in _effective(unit_model).items():
-        if name in dead:
-            continue
-        reference = _effective(mup_model)[name][1]
-        bound = 1e-9 * (reference - starts[name]).norm() + 1e-12 + torch.as_tensor(drift.get(name, 0.0)).norm()
-        assert (read - reference).norm() <= bound, name
+        if name not in dead:
+            reference = _effective(mup_model)[name][1]
+            bound = 1e-9 * (reference - starts[name]).norm() + 1e-12 + torch.as_tensor(drift.get(name, 0.0)).norm()
+            assert (read - reference).norm() <= bound, name
 
 
 @pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])
