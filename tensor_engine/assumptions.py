@@ -1595,6 +1595,13 @@ BOUNDED_PARTIAL_SUMS = Stated(
     "when the terms' uncentered products E[x_i x_l] are nonnegative, e.g. the `rules.sum_gains` model); the computed "
     "partial sums are read as the exact ones, to first order in u K")
 
+NORMAL_PARTIAL_SUMS = Stated(
+    "normal partial sums",
+    "the partial sums a round-to-nearest swamping size reads are normal in the accumulator (|s| >= its smallest normal, "
+    "the premise of `round_nearest_stall`'s move part); a subnormal partial sum's spacing exceeds 2u|s|, so it can "
+    "absorb a term above u|s|",
+    consequence=("round_nearest_stall",))
+
 GAUSSIAN_ENTRIES = Stated(
     "gaussian entries",
     "a stored tensor's entries are i.i.d. N(0, rms^2) rounded to the format (exact for a weight at a Gaussian init)")

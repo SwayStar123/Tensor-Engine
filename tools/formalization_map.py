@@ -796,6 +796,7 @@ ASSUMPTION_DISPOSITIONS = {
     "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
     "mean loss": "conditional modelling assumption — the loss is the mean over the step's B tokens",
     "mean-independent rounding": "conditional numerical regime — Connolly-Higham-Mary's Model 4.7 for round to nearest (deterministic, so a model); stochastic rounding needs none",
+    "normal partial sums": "conditional numerical regime — the partial sums a round-to-nearest swamping size reads are normal (`claims.ROUND_NEAREST_STALL`'s move part is proved under it)",
     "normal-range storage": "conditional numerical regime — stepped values are normal numbers, so the grid spacing is relative (`claims.STOCHASTIC_ROUNDING_VARIANCE` proves the bound under it)",
     "SR bound at RMS values": "conditional modelling approximation — the pointwise SR bound read at RMS values with the stored weight RMS for |w + Δ|; low when the step is not small against the weight",
     "readout entries": "conditional modelling approximation, known to fail — the Gaussian entry law applied to readout tensors (softmax minus one-hot); stated so fractions there are flagged",

@@ -177,13 +177,14 @@ def sinkhorn_executed_scaling : Prop :=
 def sinkhorn_executed_eps_zero_column_sums_one : Prop :=
   ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1
 
-/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
+/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. The deviation part is bounded by Cauchy-Schwarz: sum_kr (sum_j D_jk (X_jr - m_r))^2 <= (sum_jk D_jk^2) (sum_jr (X_jr - m_r)^2), i.e. ms <= n^2 ms(D) ms(X - m) over n terms. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation, an upper bound (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
     Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums.
     Read by (generated): primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def fixed_sum_annihilation_identity : Prop :=
   ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
-      ((∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
+      ((∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r)) ∧
+      ∑ k, ∑ r, (∑ j, D j k * (X j r - m r)) ^ 2 ≤ (∑ j, ∑ k, D j k ^ 2) * ∑ j, ∑ r, (X j r - m r) ^ 2
 
 /-- Exponent reading of `fixed_sum_annihilation_identity` (coefficients generated from the engine). -/
 def fixed_sum_annihilation_scaling : Prop :=

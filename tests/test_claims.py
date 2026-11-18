@@ -515,7 +515,6 @@ _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities 
     "sde_filter_partial_sum": "min(a, c) min(k, 1/(1 - r)) / 2 <= partial sum <= max(a, c) min(k, 1/(1 - r))",
     "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
     "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
-    "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
 }
 
 

@@ -304,6 +304,38 @@ lemma onGrid_neighbours (ht : 1 ≤ t) {w : ℝ} (hw : OnGrid t emin w) (hn : (2
       convert this using 1
       ring
 
+/-- The move threshold u|w| is tight: at a normal power of two w = 2^e the spacing is 2u|w| (the one below is half), so
+    every 0 < d < u|w| leaves w the strictly nearest grid point to w + d. -/
+lemma stall_below_unit_at_power (ht : 1 ≤ t) {e : ℤ} (he : emin ≤ e) :
+    ulp t emin ((2 : ℝ) ^ e) = 2 * ((2 : ℝ) ^ t)⁻¹ * 2 ^ e ∧
+      ∀ d : ℝ, 0 < d → d < ((2 : ℝ) ^ t)⁻¹ * 2 ^ e →
+        ∀ g, OnGrid t emin g → g ≠ 2 ^ e → |((2 : ℝ) ^ e + d) - 2 ^ e| < |((2 : ℝ) ^ e + d) - g| := by
+  have hp : (0 : ℝ) < 2 ^ e := two_zpow_pos e
+  have habs : |(2 : ℝ) ^ e| = 2 ^ e := abs_of_pos hp
+  have hlog : Int.log 2 ((2 : ℝ) ^ e) = e := by
+    simpa using Int.log_zpow (R := ℝ) (b := 2) (by norm_num) e
+  have hsp : (2 : ℝ) ^ (e - t + 1) = 2 * ((2 : ℝ) ^ t)⁻¹ * 2 ^ e := by rw [spacing_eq]; ring
+  refine ⟨by rw [ulp_normal (by rw [habs]; exact two_zpow_le he), habs, hlog, hsp], fun d hd0 hd g hg hne => ?_⟩
+  rw [show (2 : ℝ) ^ e + d - 2 ^ e = d by ring, abs_of_pos hd0]
+  rcases lt_or_gt_of_ne hne with hlt | hgt
+  · exact lt_of_lt_of_le (by linarith) (le_abs_self _)
+  · -- g above 2^e is a multiple of the spacing 2^(e - t + 1) at 2^e, so at least that far above it
+    obtain ⟨kg, hkg⟩ := hg
+    obtain ⟨pg, hpg⟩ := ulp_zpow (t := t) (emin := emin) g
+    have hge := ulp_ge (t := t) (emin := emin) (x := g) (m := e) (by rw [abs_of_pos (hp.trans hgt)]; exact hgt.le)
+    rw [hpg] at hge hkg
+    obtain ⟨n, hn⟩ := int_mul_of_le kg (two_zpow_le_iff.1 hge)
+    have hw : (2 : ℝ) ^ e = ((2 ^ (t - 1) : ℤ) : ℝ) * 2 ^ (e - t + 1) := by
+      push_cast
+      rw [← zpow_natCast, ← zpow_add₀ two_ne_zero]
+      congr 1
+      push_cast [Nat.cast_sub ht]
+      ring
+    have hsep := le_abs_sub (m := n) (n := 2 ^ (t - 1)) (r := e - t + 1) (by rw [← hn, ← hkg, ← hw]; exact hne)
+    rw [← hn, ← hkg, ← hw, abs_of_pos (by linarith), hsp] at hsep
+    rw [abs_of_neg (by linarith)]
+    linarith
+
 end TensorEngine.Precision
 
 namespace TensorEngine
@@ -315,7 +347,7 @@ theorem round_nearest_stall_identity_holds : round_nearest_stall_identity := by
   have hu : u = ((2 : ℝ) ^ t)⁻¹ := rfl
   clear_value u
   subst hu
-  refine ⟨?_, fun hn => ⟨ulp_bounds (t := t) hn, ?_⟩⟩
+  refine ⟨?_, fun hn => ⟨ulp_bounds (t := t) hn, ?_⟩, fun e he hwe => ?_⟩
   · intro hd g hg hne
     have hs := separation ht hw hg hne
     have htri : |g - w| ≤ |(w + d) - g| + |d| := by
@@ -340,6 +372,10 @@ theorem round_nearest_stall_identity_holds : round_nearest_stall_identity := by
       rw [abs_of_neg hd0] at hdh ⊢
       rw [show w + d - (w - ulp t emin w) = d + ulp t emin w by ring, abs_lt]
       constructor <;> linarith
+  · subst hwe
+    have h := stall_below_unit_at_power (emin := emin) ht he
+    simp only [abs_of_pos (two_zpow_pos e), one_mul]
+    exact ⟨h.1, h.2 d⟩
 
 theorem stochastic_rounding_variance_identity_holds : stochastic_rounding_variance_identity := by
   intro Ω _ _ t emin U x w ht hU hcdf h a b sign sr u

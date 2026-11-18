@@ -5,8 +5,8 @@ import pytest
 
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.exponents import mono_max, mono_min
-from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
-                                       TRAINED_GAIN_READING, UNIFORM_IDS)
+from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, NORMAL_PARTIAL_SUMS,
+                                       SHARED_BATCH_MEAN, TRAINED_GAIN_READING, UNIFORM_IDS)
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
@@ -443,10 +443,11 @@ def test_accumulation_of_growing_sums():
     gradient, forward = by_what["weight gradient"], by_what["forward"]
     assert gradient.params == ("W_in", "W_out") and gradient.scaling == "K like B"
     assert gradient.reason.endswith("from K = 2^16, surely from 2^18")
-    assert gradient.assumes == (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
+    assert gradient.assumes == (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, NORMAL_PARTIAL_SUMS)
     assert forward.params == ("W_out",) and forward.scaling == "K like n"
     assert forward.reason.endswith("from K = 2^8, surely from 2^9")
-    assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
+    assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING,
+                               NORMAL_PARTIAL_SUMS)
     assert forward.fix.startswith("an fp32 accumulator;")
     assert not of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32)), "accumulation")
 
@@ -535,7 +536,7 @@ def test_batch_statistics_sums():
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
     (mean,) = [f for f in found if f.reason.startswith("mean sums")]
-    assert mean.assumes == (SHARED_BATCH_MEAN, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
+    assert mean.assumes == (SHARED_BATCH_MEAN, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, NORMAL_PARTIAL_SUMS)
     assert mean.reason.endswith("from K = 2^8, surely from 2^9")
     (square,) = [f for f in found if f.reason.startswith("mean square sums")]
     assert square.reason.endswith("from K = 2^8, surely from 2^9")

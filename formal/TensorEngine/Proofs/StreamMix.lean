@@ -1916,7 +1916,13 @@ theorem fixed_sum_annihilation_identity_holds : fixed_sum_annihilation_identity 
     intro k r
     rw [Finset.sum_mul, ← Finset.sum_add_distrib]
     exact Finset.sum_congr rfl fun j _ => by ring
-  exact ⟨split, fun hD k r => by rw [split k r, hD k, zero_mul, add_zero]⟩
+  refine ⟨split, fun hD k r => by rw [split k r, hD k, zero_mul, add_zero], ?_⟩
+  calc ∑ k, ∑ r, (∑ j, D j k * (X j r - m r)) ^ 2
+      ≤ ∑ k, ∑ r, (∑ j, D j k ^ 2) * ∑ j, (X j r - m r) ^ 2 :=
+        Finset.sum_le_sum fun k _ => Finset.sum_le_sum fun r _ => Finset.sum_mul_sq_le_sq_mul_sq _ _ _
+    _ = (∑ k, ∑ j, D j k ^ 2) * ∑ r, ∑ j, (X j r - m r) ^ 2 := (Finset.sum_mul_sum _ _ _ _).symm
+    _ = (∑ j, ∑ k, D j k ^ 2) * ∑ j, ∑ r, (X j r - m r) ^ 2 := by
+        congr 1 <;> exact Finset.sum_comm
 
 theorem fixed_sum_annihilation_scaling_holds : fixed_sum_annihilation_scaling := by
   intro N c v hN

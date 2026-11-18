@@ -1391,7 +1391,8 @@ def test_records_exponents_assumptions_and_crossings():
     width = Mono.of(width=1)
     assert (square.error.exponent, square.worst.exponent, square.swamping.exponent) == (width / 2, width, width)
     assert forward.swamping.exponent == width / 2
-    assert {s.name for s in square.stated} == {"bounded partial sums", "mean-independent rounding"}
+    assert {s.name for s in square.stated} == {"bounded partial sums", "mean-independent rounding",
+                                               "normal partial sums"}
     assert {s.name for s in stochastic[("ln", "mean square")].stated} == {"bounded partial sums"}
     assert stochastic[("ln", "mean square")].swamping is None
     assert stochastic[("ln", "mean square")].worst.base == 2 * square.worst.base == 2 * 2 ** -8 * 32
