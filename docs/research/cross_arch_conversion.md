@@ -21,7 +21,7 @@ the second form when the measured $\kappa$ (which already carries $\sqrt{B_g}$) 
 and $e_h$. Data part: $\alpha$, one number per role, from a two-horizon ($c^*_T\propto T^{-\alpha/(\alpha+1)}$) or
 batch ($\propto B^{1/(\alpha+1)}$) sweep on A, and $\rho_h$, a ratio of residual-weighted spectral masses (a target
 statistic; only a separately stated structural premise, such as C1's conserved mode, makes a particular share known
-from the graph). Proof: divide the two $\rho^*$ and the two $\kappa$. Outside the power-law regime no finite statistic replaces $\mu$;
+from the graph). Proof: divide the two $\rho^*$ and the two $\kappa$. Outside the power-law regime no fixed finite set of moments of $\mu$ determines every optimum (P130 §9.3);
 Theorem 2's exact rescale ($c^*/s$, no $\alpha$) is the other exact case.
 
 Classification of transformations (the graph tells which applies to which role):
@@ -33,8 +33,7 @@ Classification of transformations (the graph tells which applies to which role):
 - **Multiplicative gate on a multi-coordinate output**: its first-order tangent is additive (P130 §6.5; checked on the
   demos' shipped output and decay gates, remainder O(ε), joint tangent the sum), and it need not be radial (the
   demos' channel-wise output gate: median |cos| 0.51 with the gated branch). What it lacks is a matched optimizer
-  response and Q along training through the gate (code `interaction`); section 4's toy shows the gated optimum is a
-  data statistic there.
+  response and Q along training through the gate (code `interaction`); in section 4's toy the additive rule fails.
 - **Spectral-shape change** (a role reading a different tensor: the mHC read mix, latent attention, a scalar decay
   turned channel-wise): Theorem S does not apply as an exact rescale, but under (Q) one statistic per role or ray
   converts (P130 §9.3); without (Q) verified at the horizon, undetermined (`spectral change`, `unverified
@@ -129,7 +128,7 @@ dominates. The measurement that closes the gap is open; what the result excludes
   regret left; at $c_g=0.1$ and $0.3$ it clips to $10^{-4}$ and the near-frozen matrix leaves the gate nothing to
   scale (losses 0.644 and 0.243 against optima 0.0082 and 0.0081). The gated optimum follows
   $c_1^*c_g\approx2.0\cdot10^{-4}$ over a decade ($1.86,2.05,2.04\cdot10^{-4}$), an empirical law of this toy with no
-  derivation. Multiplicative gates are in the residual set.
+  derivation. Gated groups stay unconverted (`interaction`, section 1).
 
 ## 5. Llama → V4.1 conversion rule: what the engine has
 

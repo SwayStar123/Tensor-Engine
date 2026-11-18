@@ -115,7 +115,7 @@ one role on both sides (its head or channel axis is not a scaling axis).
   channel-wise, not radial (median |cos| 0.51 with the gated branch; P130 §6.5 and its referee). The premise a gated
   group lacks is a matched optimizer response and Q along training through the gate (**interaction**, unverified).
 - **Size evidence, not a prediction.** On a width-64 toy (P130's referee: 300 Adam steps, 3 seeds) full KDA's lr optimum
-  sits +0.013 octaves from GDN's, against about 0.25 octaves of seed scatter. One toy; the demo measures its own.
+  (native init) sits +0.013 octaves from GDN's, against about 0.25 octaves of seed scatter. One toy; the demo measures its own.
 - **Residual tune** ("Arm (d)", (d1)): the decay gate's summed replacement regret decides whether it gets one tuned
   scalar.
 
@@ -318,12 +318,12 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which the plan does not run.
 - **Conversion** (`arm_d.conversion`). A matched group h of B gets c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1))
   over its matches g (s_h = 1/m for one of m factors of a composed map, `FACTORISED_RATE_SPLIT`; else 1).
-- **U** (`arm_d.unconverted`), each stepped B group once, with its obstruction code (P130 §11): the unmatched (new
-  component); the changed operand (a group reaching a write, output or input path that a role only one side has also
-  reaches, `architecture_part.changed_operands`: optimizer mismatch; unless the pair is in `arm_d.EMBEDDED`, pairs
-  with a proved training embedding: none); the gated (non-empty gates: interaction); each also an unverified
-  finite-horizon Q; and the matched ones with κ_g or κ_h undetermined. No taring. Status (P130's three): converted
-  (exact), converted given one statistic, undetermined from source; every group of U is the last. The residual groups
+- **U** (`arm_d.unconverted`), each stepped B group once, with its obstruction (P130 §11; "GDN → KDA" for the reasons):
+  the unmatched (no source; Theorem I's novelty untested); the changed operand (a group reaching a write, output or
+  input path a one-sided role also reaches, `architecture_part.changed_operands`: optimizer mismatch; `arm_d.EMBEDDED`
+  lists none); the gated (interaction); these three with an unverified finite-horizon Q; and the matched ones with κ_g
+  or κ_h undetermined. No taring. Every group of U is undetermined from source (`cross_arch_conversion.md` §1's three
+  statuses). The residual groups
   (`arm_d.residual`): the unmatched, and the changed-operand groups none of whose paths is unchanged (an upstream norm
   feeding the changed operand among others stays in U, untuned).
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
@@ -569,7 +569,5 @@ block, which W2 runs anyway); arm (d), counted only where a pair fires (none tod
   gate as changed operands, unconverted, and the P130 hook `arm_d.EMBEDDED`); the residual tune of the residual groups
   when their summed regret exceeds Δ; the stage-1 go / no-go checkpoint (|x| > h/2); arm (d)'s cost net of runs shared
   across pairs; predictions and arm (d)'s inputs regenerated (no pair fires).
-- 2026-11-18, before any run (P130 and its referee): `arm_d.EMBEDDED` kept empty for GDN → KDA (the demo's KDA breaks
-  the training embedding); U's reasons are P130's obstruction codes (optimizer mismatch, interaction, new component,
-  unverified finite-horizon Q), not Theorem I or a non-additive gate; the matched roles' conversion rests on a stated
-  response-operator premise; "Theorem I's groups" renamed the residual groups.
+- 2026-11-18, before any run (P130 and its referee): `arm_d.EMBEDDED` empty for GDN → KDA; U's reasons are P130's
+  obstruction codes; the matched roles' conversion rests on a stated response-operator premise.

@@ -1245,7 +1245,8 @@ def test_changed_operand_groups_are_unconverted_and_the_whole_ones_are_residual(
                        "new": "unmatched", "odd": "κ undetermined"}
     found = arm_d.unconverted(pair)
     assert (found["w1"], found["new"]) == (("changed operand", "optimizer mismatch, unverified finite-horizon Q: B:decay"),
-                                           ("unmatched", "new component: no candidate"))
+                                           ("unmatched", "no source, novelty untested, unverified finite-horizon Q: "
+                                                         "no candidate"))
     assert arm_d.residual(pair) == ["w1", "gate", "new"]
     assert arm_d.conversion(pair, optima).keys() == {"f_up"}
     zero = arm_d.zero_shot(pair, optima | {"w1": -7.0, "gate": -6.0}, -8.5)    # a changed operand's match is unused
@@ -1267,6 +1268,7 @@ def test_gdn_kda_changed_operands_are_the_kda_groups_written_only_through_the_bo
     """On the tiny gdn → kda pair `architecture_part.changed_operands` marks as wholly changed (a one-sided writer, no
     unchanged path) exactly the B groups all of whose structural paths (`roles.role_writes`) pass through the bounded
     decay, all in KDA blocks; the frozen export's residual set is the same groups."""
+    assert ("gdn", "kda") not in arm_d.EMBEDDED    # P130: the demo's KDA breaks the training embedding
     source, target = _pair_models("gdn_kda")
     changed = architecture_part.changed_operands(source, target)
     whole = [h for h, (writers, unchanged) in changed.items() if writers and unchanged == 0]

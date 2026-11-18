@@ -28,7 +28,8 @@ INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 # counts and budget"), so a pair this rejects is vacuous at any noise the release plans for
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
-# {(A, B): why}: pairs whose changed-operand groups use the architecture part's match (a proved training embedding).
+# {(A, B): why}: pairs whose changed-operand groups use the architecture part's match: needs a proved training
+# embedding and the match's rates for it (a frozen factor takes the whole rate, P130 eq. (18), not the flat split).
 # Empty: P130 embeds GDN's decay gate only in a restricted KDA (`f_up` frozen, one shared bias coordinate, heads ≤
 # head_dim), not in the demo's, which trains both factors and every channel's bias.
 EMBEDDED = {}
@@ -40,17 +41,19 @@ def inputs():
 
 
 def unconverted(pair):
-    """U: {B's stepped group: (kind, detail with its obstruction)}: "unmatched" (new component), "changed operand" (it
-    writes an operand a one-sided role also writes, unless the pair is `EMBEDDED`: optimizer mismatch), "gated"
-    (interaction), or "κ undetermined" on either side; the first three also rest on an unverified finite-horizon Q."""
+    """U: {B's stepped group: (kind, detail with its obstruction)}: "unmatched" (no source; novelty untested),
+    "changed operand" (it writes an operand a one-sided role also writes, unless the pair is `EMBEDDED`: optimizer
+    mismatch), "gated" (interaction), or "κ undetermined" on either side; the first three with an unverified
+    finite-horizon Q."""
     out = {}
     for h in pair["stepped"][pair["B"]]:
         group = pair["groups"][h]
         undetermined = [entry["why"] for entry in (group, *group["matches"]) if entry["why"] is not None]
         if group["unmatched"] is not None:
-            out[h] = ("unmatched", f"new component: {group['unmatched']}")
+            out[h] = ("unmatched", f"no source, novelty untested, unverified finite-horizon Q: {group['unmatched']}")
         elif group["changed"] and (pair["A"], pair["B"]) not in EMBEDDED:
-            out[h] = ("changed operand", "optimizer mismatch, unverified finite-horizon Q: " + ", ".join(group["changed"]))
+            out[h] = ("changed operand",
+                      "optimizer mismatch, unverified finite-horizon Q: " + ", ".join(group["changed"]))
         elif group["gates"]:
             out[h] = ("gated", "interaction, unverified finite-horizon Q: " + ", ".join(group["gates"]))
         elif undetermined:
