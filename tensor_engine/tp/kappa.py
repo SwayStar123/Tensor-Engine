@@ -731,7 +731,8 @@ def _estimate(x: torch.Tensor, c: torch.Tensor, stencils: int, reach: float, sta
     at = lambda m: _nested(lambda m, i: _moment(_width(m, i, stencils), 1, stencils))(m) / \
         _nested(lambda m, i: _moment(_width(m, i, stencils), 0, stencils))(m)
     kappa, psi, _ = _delta(at, y)
-    correction = kappa - _delta(lambda m: _kappa_at(_width(m, 2, stencils), stencils), y)[0]
+    last = lambda m, column: _moment(_width(m, 2, stencils), column, stencils)
+    correction = kappa - _delta(lambda m: last(m, 1) / last(m, 0), y)[0]
     step_error = _delta(_nested(lambda m, i: _kappa_step(_width(m, i, stencils), stencils)), y)[0]
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
     found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, correction, step_error, error,
@@ -893,7 +894,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
         ("base std", bool(model.base_std))) if differs]
     if unrun:
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
-    stack = head_state.graph_stack(model.graph, _readout(model.graph))
+    stack = head_state.graph_stack(model.graph)
     eliminated = [h for h in groups if head_state.qualifies(model, h, optimizer, stack)]
     found = _eliminated(model, eliminated, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) \
         if eliminated else {}

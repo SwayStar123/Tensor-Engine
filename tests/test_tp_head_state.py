@@ -58,7 +58,7 @@ def test_the_branches_of_a_pre_norm_layer():
     assert {name: site(found, name) for name in ("W_q", "W_o", "W_down", "embed", "ln_f")} == {
         "W_q": (0, "projection"), "W_o": (0, "out"), "W_down": (1, "out"), "embed": None, "ln_f": None}
     for other in (attention_graph(shared_qk=True), attention_graph(cross=True)):
-        assert head_state.graph_stack(other, kappa._readout(other)) is None
+        assert head_state.graph_stack(other) is None
 
 
 @pytest.fixture(scope="module")

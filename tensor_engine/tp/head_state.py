@@ -30,6 +30,7 @@ import torch
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+from .. import roles
 from ..errors import LimitRefusal
 from ..graph import Op
 from ..param_geometry import param_geometry
@@ -61,9 +62,12 @@ def qualifies(model, name: str, optimizer, graph_stack: Stack | None) -> bool:
     return isinstance(rule, AdamEntrywise)
 
 
-def graph_stack(graph, readout: Op) -> Stack | None:
+def graph_stack(graph) -> Stack | None:
+    """The residual stack the limit readout reads (`branches.stack`), or None: no limit readout (`kappa._readout`), a
+    stream of repeated blocks (each layer's copy its own site: not wired), or not a stack."""
+    from .kappa import _readout
     try:
-        return stack(graph, readout)
+        return None if roles.blocks(graph) else stack(graph, _readout(graph))
     except LimitRefusal:
         return None
 
