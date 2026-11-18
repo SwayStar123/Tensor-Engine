@@ -52,8 +52,11 @@ class Read:
 
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
+        # a tensor's forward scale counts only where its attained terms reach it (`solve.attained_forward`)
+        attained_forward = (derivation.attained_forward().get(self.tensor)
+                            if self.forward_attained and not self.parameter else None)
         if self.ratio:
-            return self.scale(derivation) if self.forward_attained else None
+            return None if attained_forward is None else attained_forward - derivation.trained(self.tensor) + self.gain
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
@@ -61,8 +64,8 @@ class Read:
             alternatives += [v for v, attained in ((init, self.forward_attained), (s.mu, self.change_attained))
                              if attained and v is not None]
             return mono_max(alternatives) + self.gain if alternatives else None
-        if self.forward_attained:
-            alternatives.append(derivation.forward[self.tensor])
+        if attained_forward is not None:
+            alternatives.append(attained_forward)
         if self.change_attained and derivation.attained_delta.get(self.tensor) is not None:
             alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
@@ -165,6 +168,7 @@ class DesiderataReport:
             from . import solve
             built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
             self.reads, self.exempt = built.reads, built.exempt
+            self.forward_attainment = {t.name: terms for t, terms in built.forward_attainment.items()}
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
@@ -344,5 +348,7 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
                 return True
         return False
 
-    checks = {"non_lazy": lazy, "nondegenerate": lambda: any(at(r.required_scale(d)) < 0 for r in reads if r.enforced)}
+    # an enforced read with no attained alternative at ``d`` is open, not violated (`regimes`: "unknown")
+    checks = {"non_lazy": lazy, "nondegenerate": lambda: any(
+        (scale := r.required_scale(d)) is not None and at(scale) < 0 for r in reads if r.enforced)}
     return tuple(name for name in a.desiderata if checks[name]())

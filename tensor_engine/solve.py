@@ -414,6 +414,9 @@ class Derivation(DesiderataReport):
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
+    # per tensor the build classified (divided or read), its forward terms and whether each is attained (`Build`)
+    forward_attainment: dict[str, list] = field(default_factory=dict, repr=False, compare=False)
+    attained_forward_memo: tuple | None = field(default=None, repr=False, compare=False)
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
     # probe (`_solve_rows`' ``probe``)
@@ -537,6 +540,13 @@ class Derivation(DesiderataReport):
             elif own is not None and not natural.le(own):
                 result[t.name] = own
         return result
+
+    def attained_forward(self) -> dict[str, Mono]:
+        """`attained_forward` at this derivation's scales (recomputed when they are replaced)."""
+        key = (self.forward, self.delta, self.scales, self.forward_attainment)
+        if self.attained_forward_memo is None or any(a is not b for a, b in zip(self.attained_forward_memo[0], key)):
+            self.attained_forward_memo = (key, attained_forward(self))
+        return self.attained_forward_memo[1]
 
     def unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy only through a change
@@ -917,8 +927,9 @@ def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dic
     return [term if isinstance(term, Affine) else Affine(term) for term in terms]
 
 
-def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
-    """Divisors whose maximal forward envelope has no attained alternative in some region."""
+def attained_forward(d: Derivation) -> dict[str, Mono]:
+    """Each tensor's forward scale at ``d`` resting on attained terms only (`Derivation.forward_attainment`), where it
+    has one: the graph inputs, and the max of the attained alternatives whose positive reads are attained."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
     trained_streams = _trained_stream_reads(d.graph, d)
 
@@ -938,11 +949,11 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
         raise DerivationError(f"forward alternative reads unsupported {variable}")
 
     for op in d.graph.ops:
-        if op.output not in alternatives:
+        if op.output.name not in d.forward_attainment:
             continue
         all_terms = []
         attained_terms = []
-        for term, locally_attained in alternatives[op.output]:
+        for term, locally_attained in d.forward_attainment[op.output.name]:
             all_terms.append(substitute(term, {v: value(v, False) for v, _ in term.coeffs}).const)
             dependencies = [v for v, coefficient in term.coeffs if v.kind == "F" and coefficient]
             if (locally_attained and all(v.owner in attained for v in dependencies)
@@ -954,7 +965,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
             raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
         if attained_terms:
             attained[op.output.name] = mono_max(attained_terms)
-    return frozenset(name for name in divided if attained.get(name) != d.forward[name])
+    return attained
 
 
 # upper-bound variables (each <= 1 by its own row): forward, trained, stream change, copy deviation, and per channel
@@ -1208,7 +1219,8 @@ def _uncancelled_reads(d: Derivation) -> list[Read]:
     return [read for read in d.reads
             if not read.parameter and not read.ratio and read.change_attained and read.tensor in d.unattained_delta
             and ONE.le(read.attained_scale(d))
-            and not (read.forward_attained and ONE.le(d.forward[read.tensor] + read.gain))
+            and not (read.forward_attained and (forward := d.attained_forward().get(read.tensor)) is not None
+                     and ONE.le(forward + read.gain))
             and not unattained_below(d, read.tensor)]
 
 
@@ -1615,7 +1627,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
             ctx.noise_rows.update(range(first, len(ctx.rows)))
-    relevant = set(ctx.divided)
+    relevant = set(ctx.divided) | {read.tensor for read in reads if not read.parameter}     # read negatively or read
     role_terms_of = {}
     for out in reversed(tuple(forward_metadata)):
         if out.name in relevant:
@@ -4404,7 +4416,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             part = grown.get(name) if rates is None or name not in grown else along_scale(grown[name], rates)
             solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, part)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
-        return _evaluated(g, solved, a, factors, unsettled)
+        d = _evaluated(g, solved, a, factors, unsettled)
+        d.forward_attainment = {t.name: terms if rates is None else
+                                [(Affine(along_scale(term.const, rates), term.coeffs), ok) for term, ok in terms]
+                                for t, terms in forward_attainment.items()}
+        return d
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
         return _violates(d, reads, exempt, assumptions, weights)
@@ -4607,7 +4623,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt
-    unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
+    unattained_divided = frozenset(name for name in divided
+                                   if derivation.attained_forward().get(name) != derivation.forward[name])
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
     derivation.stated += _buffers_attained(derivation, divided)
