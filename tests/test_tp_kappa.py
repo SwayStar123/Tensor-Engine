@@ -19,7 +19,6 @@ from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
-from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.tp import kappa
@@ -67,12 +66,13 @@ def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=
 
 
 def _zero_branch(factor: float | None) -> Graph:
-    """A hidden layer read by a readout W and a zero-initialised readout Z, Z's output times a fixed ``factor``."""
+    """A hidden layer h plus a zero-initialised hidden map Z h, Z's output times a fixed ``factor``, read by W."""
     g = Graph()
-    x, out = g.input("x", g.dim("in")), g.dim("out")
-    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
-    z = g.linear(h, out, "Z", zero_init=True)
-    g.loss(g.add(g.linear(h, out, "W"), z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum"))
+    x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+    h = g.act(g.linear(x, n, "W_in"), "tanh")
+    z = g.linear(h, n, "Z", zero_init=True)
+    g.loss(g.linear(g.add(h, z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "hz"), g.dim("out"),
+                    "W"))
     return g
 
 
@@ -162,47 +162,61 @@ def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
 
 
 @pytest.mark.parametrize("law", [DataLaw(), DataLaw(targets=(1 / 8,) * 8)], ids=["undeclared", "explicit"])
-def test_uniform_targets_with_class_constant_init_logits_refuse_every_group_saying_why(law):
-    """The zero readout makes the init logits class-constant: under uniform targets the population gradient vanishes at
-    init, so every group is refused for that reason at its first run; `executed` refuses too."""
-    model = _model(mlp_zero_readout(), SGD, MLP_BASE)
+def test_uniform_targets_make_every_groups_first_order_gain_a_structural_zero(law, monkeypatch):
+    """Under uniform targets the limit readout's held-out residual has mean 1/K - pi = 0: a reduced class space's gain
+    (`kappa._Classes.gain`, integrated or sampled) is 0 for any logit change, so every group reports E[a] = 0 as a
+    structural zero (`kappa._ZERO_GAIN`) without a run; the executed network with a zero readout (class-constant init
+    logits) refuses for its vanishing population gradient."""
+    gen = torch.Generator().manual_seed(0)
+    uniform = torch.full((8,), 1 / 8, dtype=torch.float64)
+    targets = torch.randint(0, 8, (BATCH, SEQ), generator=gen)
+    for integrated in (True, False):
+        classes = kappa._classes(uniform, targets, BATCH * SEQ, integrated, gen)
+        f = torch.randn(BATCH * SEQ, len(classes.scales), generator=gen, dtype=torch.float64)
+        assert classes.gain(f, torch.randn(BATCH * SEQ, generator=gen, dtype=torch.float64)).item() == 0, integrated
+    monkeypatch.setattr(kappa, "_run", lambda *args: pytest.fail("a structural zero needs no run"))
     probe = {**PROBE, "data": law}
-    found = first_steps(model, SGD, **probe, replicas=2)
-    assert set(found) == {"W_in", "W_h1", "W_out"}
-    for group in found.values():
-        assert isinstance(group, Undetermined)
-        assert "targets' law is uniform and the init logits are class-constant" in group.reason
-        assert "skewed target law" in group.reason
+    found = first_steps(_model(mlp(), SGD, MLP_BASE), SGD, **probe, replicas=2)
+    assert set(found) == {"W_in", "W_h", "W_out"}
+    assert all(type(f) is Undetermined and f.reason == kappa._ZERO_GAIN for f in found.values()), found
     with pytest.raises(UnsupportedMeasurementError, match="init logits are class-constant"):
-        executed(model, SGD, "W_out", **probe, seeds=range(2))
+        executed(_model(mlp_zero_readout(), SGD, MLP_BASE), SGD, "W_out", **probe, seeds=range(2))
 
 
-def test_uniform_targets_with_an_input_dependent_init_prediction_are_not_refused_for_it():
+def test_an_input_dependent_init_prediction_is_outside_the_structural_zero():
     """A frozen, nonzero-init linear path into the loss gives the init logits an input-dependent Theta(1) term: the
-    population gradient p(x) - uniform does not vanish, so no group is refused for uniform targets."""
+    limit readout's vanishing init logits, on which the uniform targets' zero rests, do not hold, so the limit refuses
+    the loss input rather than report that zero; the executed network's population gradient p(x) - uniform does not
+    vanish, so its E[a] is positive."""
     g = Graph()
     x, out = g.input("x", g.dim("in")), g.dim("out")
     h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
     g.loss(g.add(g.linear(h, out, "Z", zero_init=True), g.linear(x, out, "F"), "sum"))
     g.freeze("F")
     model = _model(g, SGD, MLP_BASE)
-    found = first_steps(model, SGD, **{**PROBE, "data": DataLaw()}, replicas=2)
+    probe = {**PROBE, "data": DataLaw()}
+    found = first_steps(model, SGD, **probe, replicas=2)
     assert set(found) == {"W_in", "Z"}
     for group in found.values():
-        assert not (isinstance(group, Undetermined) and "init logits are class-constant" in group.reason)
+        assert group.reason.startswith("the loss input sum is not a plain linear readout's output"), group
+    run = executed(model, SGD, "Z", **probe, seeds=range(16))
+    assert run.a > Z * run.a_se, run
 
 
-def test_the_first_order_gain_matches_the_step_constants_across_groups():
-    """E[a] is exact to first order in the step constants (`StepConstants.function_space` gain, at width ratio 64 where
-    its finite-width terms are small): the groups' ratios agree within their standard errors."""
-    model = _model(mlp(), SGD, MLP_BASE)
-    found = first_steps(model, SGD, **PROBE, replicas=REPLICAS)
-    constants = step_constants(_model(mlp(), SGD, MLP_BASE, width=64.0), SGD, **PROBE)
-    gain = {name: constants.function_space({name})["gain"] for name in found}
+def test_the_first_order_gain_matches_the_executed_one_across_groups():
+    """E[a] is the held-out first-order loss decrease of the step: the groups' E[a] ratios match the executed first
+    step's (`tp.kappa.executed`'s a, 400 seeds at width ratio 64; its shift to ratio 256 is below its se) within Z
+    standard errors of the two combined. (The step constants' gain, a Gaussian model of the training batch's gain, puts
+    W_in / W_out 5% below both.)"""
+    found = first_steps(_model(mlp(), SGD, MLP_BASE), SGD, **PROBE, replicas=REPLICAS)
+    model = _model(mlp(), SGD, MLP_BASE, width=64.0)
+    run = {name: executed(model, SGD, name, **PROBE, seeds=range(400)) for name in found}
+
+    def ratio(x, y) -> tuple[float, float]:
+        return x.a / y.a, x.a / y.a * math.hypot(x.a_se / x.a, y.a_se / y.a)
     for name in ("W_in", "W_h"):
-        ratio = found[name].a / found["W_out"].a
-        se = ratio * math.hypot(found[name].a_se / found[name].a, found["W_out"].a_se / found["W_out"].a)
-        assert abs(ratio - gain[name] / gain["W_out"]) <= Z * se, name
+        (limit, limit_se), (finite, finite_se) = ratio(found[name], found["W_out"]), ratio(run[name], run["W_out"])
+        assert abs(limit - finite) <= Z * math.hypot(limit_se, finite_se), (name, limit, finite)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
@@ -333,8 +347,9 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in its bound is the removed h^2 term times 3 / (3 - 4 q),
-    q = rho^2 / (1 - rho^2)."""
+    it is admissible, and the step term in each of E[a]'s and E[b]'s bounds (`kappa._bounded`, in that order) is its
+    own removed h^2 term (|(m_(h/2) - m_h) / 3| plus its t-quantile se, from the adjusted replicas) times
+    3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -345,11 +360,15 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     found = first_steps(_model(_constant_layer_norm(1e-3), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, FirstStep), found
-    ((term, reach, bound),) = seen
-    q = reach ** 2 / (1 - reach ** 2)
-    assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-    assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
-    assert found.error >= bound
+    y, z = kappa._adjusted(found.replicas, found.controls), kappa._quantile(8)
+    assert len(seen) == 2, seen
+    for column, (term, reach, bound), error in zip((0, 1), seen, (found.a_error, found.b_error)):
+        step, psi, _ = kappa._delta(lambda m: (m[10 + column] - m[8 + column]) / 3, y)
+        assert term == pytest.approx(abs(step) + z * kappa._se(psi), rel=1e-12), column
+        q = reach ** 2 / (1 - reach ** 2)
+        assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
+        assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+        assert error >= bound, column
 
 
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
@@ -493,30 +512,38 @@ def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
     assert "the smooth region of ln@0 (reach " in found["Z"].reason, found["Z"]
 
 
-def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
-    """0.01 abs(A x) over the fixed out dim, added to the logits: its entries are not averaged in the limit, and the
-    factor makes A's step (sized to move the logits by `kappa.MOVE`) move A x by ~100 times that, past abs's kink on
-    every replica (rho >> 1, about 20 to 250 over seeds 0, 2, 5, 11), so the loss along it is piecewise; W_out's step
-    leaves the kinks."""
+@pytest.mark.parametrize("gap, crossed", [(1e-6, True), (1e-2, False)], ids=["crossed", "control"])
+def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op(gap, crossed):
+    """abs(s - gap), s the mean of (Z h)^2 over the hidden features (one fixed-size entry per token, which the limit
+    does not average), gates the readout's input: Z (zero-initialised) moves s from 0 by c^2 times a Theta(1) amount,
+    so at gap 1e-6 its step crosses the kink on every replica (rho >> 1, about 125 at seed 0), the loss along it
+    piecewise; at gap 1e-2 it stays inside. W_out's step leaves s at 0."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(x, n, "W_in"), "tanh")
-    k = g.scale(g.act(g.linear(x, out, "A"), "abs", name="k"), Mono.of(), base_factor=0.01)
-    g.loss(g.add(g.linear(h, out, "W_out"), k, "sum"))
-    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"A", "W_out"})
-    assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
-    assert "the smooth region of k@0 (reach " in found["A"].reason, found["A"]
+    h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
+    z = g.linear(h, n, "Z", zero_init=True)
+    s = g.feature_reduce(g.mul(z, z, "zz"), n, (), "s", "mean", (-1,), False)
+    k = g.act(g.offset(s, "s0", value=-gap), "abs", name="k")
+    gate = g.expand(g.offset(k, "k1", value=1.0), (n,), "gate", new=(0,))
+    g.loss(g.linear(g.mul(g.add(h, z, "hz"), gate, "y"), out, "W_out"))
+    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"Z", "W_out"})
+    if crossed:
+        assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
+        assert "the smooth region of k@0 (reach " in found["Z"].reason, found["Z"]
+    else:
+        assert _not_crossing(found["Z"]), found["Z"]
     assert _not_crossing(found["W_out"]), found["W_out"]
 
 
 def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not():
-    """hardswish(3 + Z h), Z zero-initialised: every width coordinate sits on the kink at 3 (an atom of their law, which
-    averaging does not smooth: b ~ 1 / h), so Z's step is refused; a relu MLP's hidden kinks are averaged."""
+    """hardswish(3 + Z h), Z zero-initialised, added to h before the readout: every width coordinate sits on the kink
+    at 3 (an atom of their law, which averaging does not smooth: b ~ 1 / h), so Z's step is refused; a relu MLP's
+    hidden kinks are averaged."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     y = g.act(g.offset(g.linear(h, n, "Z", zero_init=True), "z3", value=3.0), "hardswish", name="y")
-    g.loss(g.add(g.linear(y, out, "W"), g.linear(h, out, "W_h"), "logits"))
+    g.loss(g.linear(g.add(y, h, "yh"), out, "W"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"Z"})
     assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
     assert "the smooth region of y@0 (reach inf)" in found["Z"].reason, found["Z"]
@@ -529,16 +556,16 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
 
 
 def test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not():
-    """Top-2 of 4 sigmoid(A x) scores per token routing V x into the logits: A's step makes the selector's noise
-    untracked (`select.UNTRACKED`: a stepped weight's sampled moments), so the selection along it is refused; V's step
-    leaves the scores."""
+    """Top-2 of 4 sigmoid(A h) scores per token routing V x into the readout's input: A's step makes the selector's
+    noise untracked (`select.UNTRACKED`: a stepped weight's sampled moments), so the selection along it is refused; V's
+    step leaves the scores."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     experts, top = g.dim("experts", base_size=4), g.dim("topk", base_size=2)
-    scores = g.act(g.linear(x, experts, "A"), "sigmoid", name="s")
-    routed = g.route(scores, g.linear(x, (experts, out), "V"), experts, top, "routed")
-    routed = g.scale(routed, Mono.of(), base_factor=0.01)
-    g.loss(g.add(g.linear(g.act(g.linear(x, n, "W_in"), "tanh"), out, "W_out"), routed, "sum"))
+    h = g.act(g.linear(x, n, "W_in"), "tanh")
+    scores = g.act(g.linear(h, experts, "A"), "sigmoid", name="s")
+    routed = g.route(scores, g.linear(x, (experts, n), "V"), experts, top, "routed")
+    g.loss(g.linear(g.add(h, routed, "y"), out, "W_out"))
     found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **CONSTANT_PROBE, replicas=2,
                         groups={"A", "V"})
     assert refused(found["A"]).startswith(f"routed: {UNTRACKED} A__0 (updated)"), found["A"]
@@ -579,13 +606,14 @@ def test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_mov
 def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it():
     """An l2 norm over the growing hidden features of rope(h) - h, exactly zero at position 0 for every step: its
     statistic is zero there at init and its order is r^1, but it is not eps-dominated, so no group is refused for it:
-    W and W_h leave the norm's input, and W_in moves only the other rows."""
+    W leaves the norm's input, and W_in moves only the other rows."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     d = g.add(g.rope(h, "r", over=n), g.scale(h, Mono.of(), base_factor=-1.0), "d")
-    g.loss(g.add(g.linear(g.norm(d, "n", gain=False, kind="l2"), out, "W"), g.linear(h, out, "W_h"), "logits"))
+    g.loss(g.linear(g.add(g.norm(d, "n", gain=False, kind="l2"), h, "y"), out, "W"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2)
+    assert set(found) == {"W_in", "W"}, found
     assert all(_not_crossing(f) for f in found.values()), found
 
 

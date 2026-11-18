@@ -79,8 +79,11 @@ def _class_constant(logits: list[torch.Tensor]) -> bool:
 
 
 _NO_GRADIENT = ("the targets' law is uniform and the init logits are class-constant: the population gradient "
-                "p(x) - E[y|x] vanishes at the init prediction, so the held-out E[a] is zero in the limit and kappa = "
+                "p(x) - E[y|x] vanishes at the init prediction, so the held-out E[a] is zero and kappa = "
                 "E[b] / E[a] needs a declared DataLaw with a skewed target law (or an input-dependent init prediction)")
+_ZERO_GAIN = ("E[a] = 0 exactly (a structural zero, not an estimate): the targets' law is uniform, so at the limit "
+              "readout's vanishing init logits the held-out residual's mean 1/K - pi is zero and a = (pi - 1/K)^T fdot "
+              "vanishes for every step; kappa = E[b] / E[a] has no value (a skewed declared target law gives E[a] > 0)")
 
 
 @dataclass(frozen=True)
@@ -400,14 +403,12 @@ class _Line:
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
              held_out) -> _Line:
     """A run stepped once at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on
-    ``held_out``. Refused where the init logits do not vanish (the limit readout's r0 = 1/K - e_y), under uniform
-    targets (`_NO_GRADIENT`), and where a refusal ``group``'s gradient or inputs read reaches the line's logits
-    (`_logits`). The two batches run as one (the step seeds the held-out rows 0): a held-out forward after the step
-    would draw its new directions' fresh parts with a kink in c."""
+    ``held_out``. Refused where the init logits do not vanish (the limit readout's r0 = 1/K - e_y) and where a refusal
+    ``group``'s gradient or inputs read reaches the line's logits (`_logits`). The two batches run as one (the step
+    seeds the held-out rows 0): a held-out forward after the step would draw its new directions' fresh parts with a
+    kink in c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
-    if _uniform_targets(data):
-        raise LimitRefusal(_NO_GRADIENT)
     op = _readout(model.graph)
     law = _laws(model.graph, model.shape.base, data)[1]
     integrated = transform_of(optimizer, model.graph.params[group],
@@ -464,8 +465,8 @@ def _admissible(line: _Line, c: float) -> tuple[torch.Tensor, float]:
     logits = line.forward(c)
     left = [f"{name} (reach {r:.3g})" for name, r in line.limit.smooth_reach.items() if not r < 1]
     if left:
-        raise LimitRefusal(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of {', '.join(left)}, "
-                       "where the loss along it is not analytic in c")
+        raise LimitRefusal(f"no admissible step: at c = {c:.3g} its change leaves the smooth region of "
+                           f"{', '.join(left)}, where the loss along it is not analytic in c")
     return logits, max(line.limit.smooth_reach.values(), default=0.0)
 
 
@@ -485,7 +486,7 @@ def _replica(line: _Line, step: float) -> _Replica:
     limit, classes = line.limit, line.readout.classes
     if _rms(line.forward(0.0)) > 0:
         raise LimitRefusal("the forward at the init parameters does not reproduce the init logits (a random op draws "
-                       "afresh): the loss is not a smooth function of c")
+                           "afresh): the loss is not a smooth function of c")
     beta = line.update_part()
     row, reach = [], 0.0
     for c in (step, step / 2):
@@ -526,7 +527,7 @@ def _quadratic(x: torch.Tensor) -> None:
     mean = x.mean(0)
     if not bool((mean > 0).all()):
         raise LimitRefusal(f"no quadratic optimum along its first step (E[a], E[b] per stencil: "
-                       f"{', '.join(f'{v:g}' for v in mean.tolist())})")
+                           f"{', '.join(f'{v:g}' for v in mean.tolist())})")
 
 
 def _delta(f, x: torch.Tensor) -> tuple[float, torch.Tensor, float]:
@@ -587,8 +588,8 @@ def _step_bound(term: float, reach: float) -> float:
     rho^2 >= 3/7, where T no longer bounds K."""
     q = reach ** 2 / (1 - reach ** 2)
     if 4 * q >= 3:
-        raise LimitRefusal(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
-                       "h^2 term no longer bounds the step's remainder")
+        raise LimitRefusal(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the "
+                           "removed h^2 term no longer bounds the step's remainder")
     return 3 * term / (3 - 4 * q)
 
 
@@ -640,11 +641,14 @@ def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[floa
     return value, _se(psi), z * _se(psi) + particle + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
-def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Unbounded:
+def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Undetermined:
     if _averaged(model, h, optimizer):
-        raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries are "
-                       "particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series in 1/V "
-                       "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
+        raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries "
+                           "are particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series "
+                           "in 1/V the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
+    _readout(model.graph)
+    if _uniform_targets(data):
+        return Undetermined(_ZERO_GAIN)
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     seeds = tuple(range(seed, seed + replicas))
     blocks, controls, stated, reach, step = [], [], [], 0.0, None
@@ -759,7 +763,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     rendered for ``optimizer``, or why it is undetermined (`Unbounded`: by its own bound, its estimate kept). Adam's eps
     is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
     width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
-    uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
+    under uniform targets E[a] is a structural zero for every group (`_ZERO_GAIN`); replica seeds ``seed`` onwards
     (``replicas``, the same at V and 2V), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
