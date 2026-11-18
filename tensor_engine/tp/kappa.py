@@ -765,6 +765,7 @@ def _eliminated(model, names, optimizer, betas, batch, seq_len, data, replicas, 
                                                         *batches)
             except LimitRefusal as e:
                 return {h: Undetermined(str(e)) for h in names}
+            gc.collect()        # the replica's limit model (cyclic) is released before the next is built
             stated += why
             for h, m in moments.items():
                 if isinstance(m, str):
