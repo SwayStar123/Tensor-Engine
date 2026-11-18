@@ -1,12 +1,13 @@
 """A residual stack's covariance state at a `LimitModel`'s particles, and its branch groups' first-step gain and curvature
 by Gaussian readout elimination (`tp.adam_gauss`): Adam's psi never acts on a sampled readout.
 
-One init forward of the joint (step, held-out) batch gives each branch's input Gram C (its pre-map's output over the
+One init forward of the joint (step, held-out) batch (`LimitModel` without init slices: no K^2 table at K classes) gives each branch's input Gram C (its pre-map's output over the
 particles), the pre-maps' and the final map's row scales D (`_scale`) and the readout's entry variance. A branch's units
 are the connected components of its interior's coordinate dependence (`_units`), all of one shape; they are drawn
 fresh from the unit law at the particles' Gram: projections a_b ~ N(0, sigma_b^2 C) per coordinate, interior
 parameters from their init. Three independent draws per branch: P's, all of its particles' units, for the adjoint sweep
-P_k = T_k*(U U') (used nonlinearly: its 1/V bias is the particle bias nested Richardson cancels), and copies A and B at
+P_k = T_k*(U U') (each layer by `PROBES` random cotangents per unit; used nonlinearly, its sampling bias is O(1/V), part
+of the particle bias nested Richardson cancels), and copies A and B at
 `COPY_VIRTUAL` (used linearly, unbiased at any unit count): a group's sources and transport come from one copy, so
 gain is the copies' mean and curvature the U-statistic of the two (P118 Th 11) on one sampled label pattern.
 
@@ -30,10 +31,9 @@ from scipy.sparse.csgraph import connected_components
 
 from ..errors import LimitRefusal
 from ..graph import Op
-from ..param_geometry import is_lookup_input, param_geometry
+from ..param_geometry import param_geometry
 from ..primitives import of
-from ..primitives.base import base_std, weight_std
-from ..torch_ops import ENCODINGS
+from ..primitives.base import weight_std
 from . import adam_gauss as ag
 from .branches import Branch, Stack, site, stack
 from .nested import Leading
@@ -44,7 +44,10 @@ from .tape import Layout
 
 CONSISTENT = 1e-9     # relative: the interior as run here reproduces the limit's forward on its own particles
 COPY_VIRTUAL = 1      # particles per unit of base size in each copy's draws (A, B): its units (sources and transports)
+SCALE_DIRECTIONS = 64 # coordinates a norm's isotropic gain is read on (`_scale`)
+PROBES = 16           # cotangents per unit in the adjoint sweep's sampled layers (`_Branch.adjoint`)
 _TANGENTS = 32        # directions per batched JVP
+_PROBE_BATCH = 4      # cotangents per batched VJP
 
 
 def qualifies(model, name: str, optimizer, graph_stack: Stack | None) -> bool:
@@ -62,32 +65,6 @@ def graph_stack(graph, readout: Op) -> Stack | None:
         return stack(graph, readout)
     except LimitRefusal:
         return None
-
-
-# ----- the vocabulary a batch reads ------------------------------------------------------------------------------------
-
-def compact(graph, base: dict, tokens: torch.Tensor, ctx_of) -> tuple[dict, torch.Tensor]:
-    """(base sizes, tokens) with each id dim cut to the ids the batch reads, relabelled in order: exact where every
-    parameter on the dim is a lookup of an id input (untied, rows drawn i.i.d., its entry law not reading the dim's
-    size: `base_std` alike at both sizes, ``ctx_of(base)`` the execution context at those base sizes) or the readout
-    (which reads its own reduced class dim). Else unchanged."""
-    from .kappa import _readout
-    readout = _readout(graph).param
-    ids = [t for t in graph.tensors.values() if t.producer is None and ENCODINGS[t.encoding].from_ids]
-    if not ids:
-        return base, tokens
-    used, relabelled = torch.unique(tokens, return_inverse=True)
-    cut = {**base, **{t.dims[0].name: len(used) for t in ids}}
-    for t in ids:
-        dim = t.dims[0]
-        for p in graph.params.values():
-            if dim not in p.shape or p is readout:
-                continue
-            uses = [op for op in graph.ops if op.param is p]
-            if p.tied or len(uses) != 1 or not is_lookup_input(uses[0].inputs[0]) or \
-                    base_std(uses[0], ctx_of(base)) != base_std(uses[0], ctx_of(cut)):
-                return base, tokens
-    return cut, relabelled
 
 
 # ----- reading the particles -------------------------------------------------------------------------------------------
@@ -152,22 +129,24 @@ def _jvp(fn, primals: list, tangents: list) -> torch.Tensor:
     return torch.func.jvp(fn, tuple(reps), tuple(tangents))[1]
 
 
-def _scale(limit: LimitModel, norms, x: torch.Tensor) -> np.ndarray:
+def _scale(limit: LimitModel, norms, x: torch.Tensor, gen: torch.Generator) -> np.ndarray:
     """D_t = (tr(J_t' J_t) / n)^1/2 per row of the norms' Jacobian at ``x`` (B, T, n): an isotropic tangent's RMS gain
-    (P119 (4.8); its projection part O(1/n) of particle bias)."""
+    (P119 (4.8); its projection part O(1/n) of particle bias), the trace's mean read on `SCALE_DIRECTIONS` coordinates
+    drawn without replacement (unbiased for D_t^2)."""
     if not norms:
         return np.ones(x.shape[0] * x.shape[1])
     params = {op.param.name: _param(limit, op) for op in norms if op.param is not None}
     fn = lambda y: _run(limit, norms, {norms[0].inputs[0].name: y}, params)[norms[-1].output.name]
     b, t, n = x.shape
+    picked = torch.randperm(n, generator=gen)[:SCALE_DIRECTIONS]
     total = torch.zeros(b, t, dtype=x.dtype)
-    for lo in range(0, n, _TANGENTS):
-        k = min(_TANGENTS, n - lo)
-        tangent = torch.zeros(k, b, t, n, dtype=x.dtype)
-        tangent[torch.arange(k), :, :, lo + torch.arange(k)] = 1.0
-        out = _jvp(fn, [x], [tangent.reshape(k * b, t, n)])
-        total += out.reshape(k, b, t, -1).pow(2).sum((0, 3))
-    return (total / n).sqrt().reshape(-1).numpy()
+    for lo in range(0, len(picked), _TANGENTS):
+        coords = picked[lo:lo + _TANGENTS]
+        tangent = torch.zeros(len(coords), b, t, n, dtype=x.dtype)
+        tangent[torch.arange(len(coords)), :, :, coords] = 1.0
+        out = _jvp(fn, [x], [tangent.reshape(len(coords) * b, t, n)])
+        total += out.reshape(len(coords), b, t, -1).pow(2).sum((0, 3))
+    return (total / len(picked)).sqrt().reshape(-1).numpy()
 
 
 # ----- a branch's units ------------------------------------------------------------------------------------------------
@@ -422,6 +401,30 @@ class _Branch:
         jacs = (np.concatenate([draw.jac[n][h] for n in names]) for h in range(units))
         return ag.layer(jacs, var * self.out_var / (units * d), self.scale, rows)
 
+    def adjoint(self, limit: LimitModel, x: np.ndarray, virtual: int, rows: tuple, gen: torch.Generator,
+                nest: int) -> np.ndarray:
+        """Its layer's adjoint X -> X + alpha^2 sigma_o^2 / F D (sum_b sigma_b^2 E[g_b g_b']) D (P119 (4.9)) on a fresh
+        draw of all its units at ``virtual`` (F its outputs): g = J' xi for `PROBES` cotangents xi ~ N(0, X) per output
+        coordinate (sum_c J_c' X J_c in expectation), the leading particles of a draw at ``nest``."""
+        interior = Interior(limit, self.branch, virtual)
+        inputs, params = interior.fresh(self.root, rows, gen, nest)
+        out = self.branch.out.inputs[0]
+        shape = interior.shape(out.name)
+        drawn = [limit.layout.base[d.name] * (nest if Layout.grows(d) else 1) for d in out.dims]
+        m, n = rows[0] * rows[1], math.prod(shape)
+        noise = Leading.of(shape, drawn).normal(PROBES * m, gen, limit.dtype).reshape(n, PROBES, m)
+        xi = (noise @ torch.from_numpy(ag.sqrt_psd(x)).T).permute(1, 2, 0).reshape(PROBES, *rows, *shape)
+        acc = np.zeros((m, m))
+        for lo in range(0, PROBES, _PROBE_BATCH):
+            k = len(xi[lo:lo + _PROBE_BATCH])
+            reps = [y.repeat(k, *[1] * (y.dim() - 1)) for y in inputs]
+            _, pull = torch.func.vjp(lambda *xs: interior.run(list(xs), params), *reps)
+            for g, op in zip(pull(xi[lo:lo + _PROBE_BATCH].reshape(k * rows[0], *xi.shape[2:])),
+                             self.branch.projections):
+                g = g.reshape(k, m, -1).permute(1, 0, 2).reshape(m, -1).numpy()
+                acc += _projection_var(limit, op) * g @ g.T
+        return x + self.scale[:, None] * acc * self.scale[None, :] * self.out_var / (n * PROBES)
+
 
 
 def _alpha(limit: LimitModel, branch: Branch) -> float:
@@ -456,11 +459,9 @@ def first_moments(model, names, optimizer, betas, virtual: int, nest: int, seed:
     from .kappa import _flat, _logits, _readout, _rms
     tokens, targets = (torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2]))
     inputs = {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}
-    ctx_of = lambda b: dataclasses.replace(model.ctx, base_size=lambda d: b[d.name])
-    base, tokens = compact(model.graph, dict(model.shape.base), tokens, ctx_of)
-    limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, base, dict(model.shape.base_depth),
-                       dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS, betas=betas, virtual=virtual,
-                       sample=virtual, nest=nest, seed=seed)
+    limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, dict(model.shape.base),
+                       dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
+                       betas=betas, virtual=virtual, sample=virtual, nest=nest, seed=seed, slices=False)
     if limit.blocks:
         raise LimitRefusal("repeated stream blocks: each layer's copy is its own site (not wired)")
     limit.forward(tokens, step=0, inputs=inputs)
@@ -477,7 +478,8 @@ def first_moments(model, names, optimizer, betas, virtual: int, nest: int, seed:
         x_hat, stream = _value(limit, branch.read.name), _value(limit, branch.stream.name)
         gram = _gram(x_hat)
         alpha2 = _alpha(limit, branch) ** 2
-        state = _Branch(branch, gram, ag.sqrt_psd(gram), _scale(limit, branch.pre, stream), alpha2,
+        state = _Branch(branch, gram, ag.sqrt_psd(gram), _scale(limit, branch.pre, stream, keyed(seed, "head state D")),
+                        alpha2,
                         alpha2 * _projection_var(limit, branch.out), {}, {},
                         _blocked(limit, (*branch.pre, *branch.interior)))
         interior = Interior(limit, branch, virtual)
@@ -487,7 +489,7 @@ def first_moments(model, names, optimizer, betas, virtual: int, nest: int, seed:
             raise LimitRefusal(f"{branch.add.output.name}: its interior run here does not reproduce the limit's forward")
         states.append(state)
     last = _value(limit, graph_stack.branches[-1].add.output.name)
-    final = _scale(limit, graph_stack.final, last)
+    final = _scale(limit, graph_stack.final, last, keyed(seed, "head state D"))
     blocked_final = _blocked(limit, graph_stack.final)
     classes = targets[:held // t].reshape(-1)
     seen = torch.unique(classes)
@@ -502,10 +504,8 @@ def first_moments(model, names, optimizer, betas, virtual: int, nest: int, seed:
     for k in range(len(states) - 1, first - 1, -1):
         adjoint[k] = (p, blocked)
         if k > first:
-            state = states[k]
-            blocked = blocked or state.blocked
-            draw = state.draw(limit, virtual, rows, keyed(seed, f"head state P {k}"), nest)
-            p = state.layer(draw, limit, rows).adjoint(p)
+            blocked = blocked or states[k].blocked
+            p = states[k].adjoint(limit, p, virtual, rows, keyed(seed, f"head state P {k}"), nest)
     copies = {}
     for copy in "AB":
         draws = {k: states[k].draw(limit, COPY_VIRTUAL, rows, keyed(seed, f"head state {copy} {k}"), COPY_VIRTUAL)

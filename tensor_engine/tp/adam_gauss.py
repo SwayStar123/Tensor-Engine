@@ -186,29 +186,34 @@ def mean(sources: Sequence[Source]) -> Source:
     return Source(np.mean([s.q for s in sources], 0), max(s.rel for s in sources))
 
 
-def _blocks(x: np.ndarray, shape) -> np.ndarray:
-    b, t = shape
-    return x.reshape(b, t, b, t)
+def _live(j: np.ndarray) -> np.ndarray:
+    """A channel's (B, T, T, d) Jacobian on the output columns it reaches."""
+    return j[..., np.abs(j).reshape(-1, j.shape[-1]).max(0) > 0]
 
 
 def gradient_variance(jac: np.ndarray, site: Site) -> np.ndarray:
     """A_j = n Var(W_o) sum_c J_c' P J_c (P119 (4.3)) per channel j; jac (d, B, T, T, d_v): do_{b,s,c} / da_{b,u,j},
     each sequence's own."""
     _, b, t, _, _ = jac.shape
-    p = _blocks(site.adjoint, (b, t))
+    p = site.adjoint.reshape(b, t, b * t)
     out = []
     for j in jac:
-        live = j[..., np.abs(j).reshape(-1, j.shape[-1]).max(0) > 0]     # output columns the channel reaches
-        a = site.head_var * np.einsum("bsuc,bsBt,Btvc->buBv", live, p, live, optimize=True).reshape(b * t, b * t)
-        out.append((a + a.T) / 2)
+        live = _live(j)
+        c = live.shape[-1]
+        y = live.transpose(0, 2, 3, 1).reshape(b, t * c, t) @ p                           # (b, (u, c), (B, t))
+        y = y.reshape(b, t, c, b, t).transpose(3, 0, 1, 2, 4).reshape(b, b * t, c * t)    # (B, (b, u), (c, t))
+        a = (y @ live.transpose(0, 3, 1, 2).reshape(b, c * t, t)).transpose(1, 0, 2).reshape(b * t, b * t)
+        out.append(site.head_var * (a + a.T) / 2)
     return np.array(out)
 
 
 def _through(j: np.ndarray, factor: np.ndarray) -> np.ndarray:
     """(B T, columns r): sum_u J_{b,s,u,c} F_{(b,u), r} stacked over the live output columns c."""
     b, t, _, _ = j.shape
-    live = j[..., np.abs(j).reshape(-1, j.shape[-1]).max(0) > 0]
-    return np.einsum("bsuc,bur->bscr", live, factor.reshape(b, t, -1), optimize=True).reshape(b * t, -1)
+    live = _live(j)
+    c = live.shape[-1]
+    out = live.transpose(0, 1, 3, 2).reshape(b, t * c, t) @ factor.reshape(b, t, -1)     # (b, (s, c), r)
+    return out.reshape(b * t, -1)
 
 
 def projection_source(jac: np.ndarray, site: Site, rtol: float = 1e-8) -> Source:

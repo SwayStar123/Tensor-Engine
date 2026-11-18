@@ -361,6 +361,8 @@ class LimitModel:
     whose unknown parts climb with each step (a CLT-sized gradient's unknown part read through an LLN sum) needs a
     wider one to decide its later steps. ``self.graph`` is ``graph`` with one dim per index space
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
+    ``slices``: a random init's slices along its fixed axes are parity sources of their own (`_slices`; off: one
+    source, its cross-slice moments sampled, no per-slice copy: a K-row table costs K arrays, not K^2).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
 
@@ -371,7 +373,7 @@ class LimitModel:
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  nest: int | None = None, seed: int = 0, dtype=torch.float64, fluctuations: bool = True,
                  training: bool = True, test_updates: bool = False, buffers: dict | None = None,
-                 window: Fraction = WINDOW):
+                 window: Fraction = WINDOW, slices: bool = True):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
@@ -382,7 +384,7 @@ class LimitModel:
         self.update_resolution = self.resolution if test_updates else None
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
         self.base_depth = dict(base_depth or {})
-        self.dtype, self.sample = dtype, sample
+        self.dtype, self.sample, self.slices = dtype, sample, slices
         self.buffers = dict(buffers or {})
         self._buffer_values: dict = {}
         self.seed, self._streams = seed, {}
@@ -514,7 +516,7 @@ class LimitModel:
         if torch.equal(value, again):
             return Node.leaf(Series.of(value, init.exp), axes, shape, key)
         self.layout.add_source(key, axes)
-        slices = self._slices(value, axes)
+        slices = self._slices(value, axes) if self.slices else None
         if slices is None:
             return Node.leaf(Series.of(value, init.exp, source(key)), axes, shape, key)
         parts = []
