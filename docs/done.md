@@ -42,6 +42,10 @@
   step keeps ε at its sizing gradient, a concat's column blocks are unread, or a step still damped lowers another.
   A derivation's ε sizes are its optimizer's (`parameterize` refuses another). An ε below the trained gradient states
   that its share falls in training (`EPS_BELOW_TRAINED_GRADIENT`).
+- **G5a in Lean (task 136, 2026-11-16).** P76 Thms A/B: `netsor_measurable_master_rate` (Borel polynomially bounded,
+  any transposes) and `netsor_controlled_master_rate` (controlled, one orientation), C/n² and a.s. under any coupling;
+  the limit `limLaw` is the PL limit for PL φ (`netsor_measurable_pl_limit`); witnesses with a live Stein term and
+  q_* > 0. Open: `limLaw` = TP3's Z / N(μ, Σ) for Borel φ.
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
