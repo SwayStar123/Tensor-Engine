@@ -48,7 +48,7 @@ def readings(rule) -> tuple:
 def assert_adds_readings(rules: dict, base: dict, added: dict[str, set[str]]) -> None:
     """``rules`` are ``base`` but for the new upper-only readings ``added`` (a parameter's, none where absent): a
     graph adding an op whose attained reading is a premise derives the same coefficients on that premise."""
-    assert rules.keys() == base.keys()
+    assert rules.keys() == base.keys() and added.keys() <= rules.keys()
     for name, rule in rules.items():
         (own, found), (expected, before), new = readings(rule), readings(base[name]), added.get(name, set())
         assert own == expected and found == before | new and not before & new, name
