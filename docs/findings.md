@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-12)
+## Current beliefs (summary; updated 2026-11-18)
 
 Every engine read of a credited claim beyond its Lean statement is stated: upper-only terms read attained, path
 sums, broadcast copies, B <= D, RMS swamping; 64 → 42 credited. A mask hiding a self-contraction's coherent
@@ -612,6 +612,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A mask hiding a self-contraction's diagonal reads the input's Gram](findings_log.md#2026-11-18--a-mask-hiding-a-self-contractions-diagonal-reads-the-inputs-gram)
 - [The audit: 22 credited claims were read beyond their Lean statements](findings_log.md#2026-11-18--the-audit-22-credited-claims-were-read-beyond-their-lean-statements)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)

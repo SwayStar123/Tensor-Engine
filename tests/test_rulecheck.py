@@ -224,6 +224,10 @@ _OVERLAP_CARRY = ("the overlap walk behind the `mean_collision` field: the proto
                   "(test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it); tests/test_sequence.py::"
                   "test_overlap_carries_refuse_outside_their_exact_cases asserts each arm")
 
+_HIDDEN_DIAGONAL = ("the structural walk behind the `hidden_diagonal` field: the protocol carries the field, not the walk "
+                    "(tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it); "
+                    "tests/test_keymask_diagonal.py asserts each arm (an empty window, scores past an undeclared op)")
+
 UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part == "built"', "true"): _GUARDED_BUILT,
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part not in ("whole", "built", "clt")', "true"):
@@ -247,6 +251,10 @@ UNEXERCISED_BRANCHES = {
         ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
         ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"),
         ("softmax.py", "Softmax.overlap_carry", "ifexp", "plain_rows(op.inputs[0])", "false"))},
+    ("tensor_engine/primitives/keymask.py", "Keymask.own_position", "ifexp", "isinstance(count, Dim) or count >= 1",
+     "false"): _HIDDEN_DIAGONAL,
+    ("tensor_engine/primitives/keymask.py", "_behind", "ifexp", "pairs is None", "true"): _HIDDEN_DIAGONAL,
+    ("tensor_engine/primitives/keymask.py", "_hiding", "if", "behind is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/rules.py", "ranked", "ifexp", "rs is None or rs.ranks is None", "false"):
         "query construction: a ranking op's ranking operand is appended to its inputs where the query is recorded "
         "(`rules.operands`, solve.py); the replayed rule, Python and Lean, receives it as an input",

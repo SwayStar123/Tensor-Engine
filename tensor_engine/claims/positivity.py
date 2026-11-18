@@ -646,7 +646,12 @@ def _backward_entries(op, init) -> bool:
 
 def _keeps_input_scale(op, init) -> bool:
     from ..primitives.keymask import keeps_input_scale  # Import cycle: primitives -> rules -> claims -> positivity.
-    return keeps_input_scale(op, init.init_coherent)
+    return keeps_input_scale(op, init.assumptions)
+
+
+def _gram_attained(op, init) -> bool:
+    from ..primitives.keymask import gram_attained      # Import cycle: primitives -> rules -> claims -> positivity.
+    return gram_attained(op)
 
 
 STRUCTURAL = {
@@ -661,6 +666,9 @@ STRUCTURAL = {
     ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {
         "visible scores at the scores' scale (entries alike, or a coherent diagonal shown or hidden earlier)":
             _keeps_input_scale},
+    ('keymask', 'forward', 'keymask_hidden_diagonal', 0, 'x0'): {
+        "P set by the input's Gram (its 1/d floor needs the rows' fourth moment E[(u v)^2] >= s_q^2 s_k^2, Gaussian, "
+        "not formalized)": _gram_attained},
 }
 
 CLAIMS: tuple[Claim, ...] = (

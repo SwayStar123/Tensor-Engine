@@ -2709,8 +2709,10 @@ def _attribute_accesses(active_reads):
     interpreter's own path."""
     graph_module = importlib.import_module("tensor_engine.graph")
     overlap_module = importlib.import_module("tensor_engine.overlap")
+    keymask_module = importlib.import_module("tensor_engine.primitives.keymask")
     flag = vocabulary.FLAGS["subgaussian_input"]
     collision = overlap_module.mean_collision
+    hidden = keymask_module.hidden_diagonal
 
     def unrecorded(env):
         # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
@@ -2729,12 +2731,21 @@ def _attribute_accesses(active_reads):
             return collision(op)
         finally:
             active_reads[0] = saved
+    def hidden_snapshot(op):
+        # The protocol carries this structural certificate in one field (`hidden_diagonal`); its encoding is checked
+        # by tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it.
+        saved, active_reads[0] = active_reads[0], None
+        try:
+            return hidden(op)
+        finally:
+            active_reads[0] = saved
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
         patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
         patch.setattr(overlap_module, "mean_collision", collision_snapshot)
+        patch.setattr(keymask_module, "hidden_diagonal", hidden_snapshot)
         yield
 
 

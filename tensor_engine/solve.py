@@ -1372,7 +1372,7 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
 
 def _init_structure(graph: Graph, zero: set[str], a: Assumptions) -> InitStructure:
     from .onset import zero_at_init           # (imports solve)
-    return InitStructure(graph, *zero_at_init(graph, zero), a.init_coherent)
+    return InitStructure(graph, *zero_at_init(graph, zero), a)
 
 
 def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],

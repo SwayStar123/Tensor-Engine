@@ -13,16 +13,14 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
   selection is piecewise constant: the selector gets NO gradient through it (it is trained by an objective of its
   own, `objective`), and its discrete change over a step is a stated assumption.
 
-Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the scores,
-nothing to the selector). Where the scores are a self-contraction (one tensor at both sides) and the mask is the first
-to hide each query's own position (`Keymask.own_position`), the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL, the
-scores' scale x) is gone: the visible scores read x + P^1/2 (claims.KEYMASK_HIDDEN_DIAGONAL, P^1/2 the input's Gram,
-`hidden_diagonal`); a top-k on the chain leaves it underived. The visible counts, the keys each query sees
+Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
+scores, nothing to the selector); where it first hides a self-contraction's diagonal, x + P^1/2
+(claims.KEYMASK_HIDDEN_DIAGONAL, `hidden_diagonal`). The visible counts, the keys each query sees
 (claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) and the queries that see each key
 (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream softmax / attend rules read (their ``keys`` / ``queries``,
-`base.visible_counts`), and what the contraction behind the mask sums its backward over when the mask's output is read
-(the masked entries' score gradient is zero; `base.read_pairs`). A joint softmax over two key sets (a window of raw keys
-and selected compressed keys) is a concatenation of the masked scores along keys (`Graph.concat(...,
+`base.visible_counts`), and what the contraction behind the mask sums its backward over when the mask's output is
+read (the masked entries' score gradient is zero; `base.read_pairs`). A joint softmax over two key sets (a window of
+raw keys and selected compressed keys) is a concatenation of the masked scores along keys (`Graph.concat(...,
 along="positions")`, executed for pairwise tensors along their keys), whose visible count is the parts' sum.
 
 Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `keymask` takes the usual attention layout
@@ -33,13 +31,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from .. import provenance, rulelang
+from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..lipschitz import no_rule, scaled
-from ..overlap import Role, gram, producer, through
+from ..overlap import Role, floored, gram, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
                    visible_counts, same_axes)
@@ -159,10 +157,10 @@ class Keymask(Primitive):
     @staticmethod
     def own_position(op: Op) -> bool | None:
         """Whether every query sees its own position, keys and queries indexing the same positions (None: value
-        dependent)."""
-        mode = op.attrs["mode"]
+        dependent, or an empty window)."""
+        mode, count = op.attrs["mode"], op.attrs["count"]
         if mode == "window":            # k = q is visible: q <= q < q + w for a count w >= 1
-            return isinstance(op.attrs["count"], Dim) or op.attrs["count"] >= 1
+            return True if isinstance(count, Dim) or count >= 1 else None
         if mode == "blocks":            # k < q // r <= q: never k = q
             return False
         return None                     # top-k: the selector decides
@@ -324,46 +322,63 @@ def _behind(op: Op) -> tuple[Op, tuple[Op, ...]] | None:
     return None if pairs is None else (pairs[0], tuple(reversed(masks)))
 
 
-def hidden_diagonal(op: Op) -> Mono | None:
-    """The exponent of P^1/2 (`overlap.gram` of the operand over the contracted coordinates) where ``op`` is the first
-    keymask to hide the diagonal of a self-contraction (one tensor at both sides: its coherent diagonal is its scale,
-    claims.CONTRACT_SELF_DIAGONAL) and every earlier one shows it; None otherwise (no hidden diagonal, a top-k on the
-    chain, or an underived Gram)."""
+def _contracted(pairs: Op) -> tuple:
+    """The dims a pairwise contraction sums over, as its operand 0's carry names them."""
+    from . import of            # (the registry imports this module)
+    a = pairs.inputs[0]
+    return tuple(a.dims[i] for i in of(pairs).overlap_carry(pairs, 0).axes)
+
+
+def _hiding(op: Op) -> Op | None:
+    """The contraction behind ``op`` where ``op`` is the first keymask to hide the diagonal of a self-contraction (one
+    tensor at both sides) and every earlier one shows it; None otherwise (a top-k on the chain included)."""
     behind = _behind(op)
     if behind is None:
         return None
     pairs, masks = behind
     shown = [Keymask.own_position(m) for m in masks]
-    if pairs.inputs[0] is not pairs.inputs[1] or shown != [True] * (len(masks) - 1) + [False]:
-        return None
-    a = pairs.inputs[0]
-    from . import of
-    return gram(a, tuple(a.dims[i] for i in of(pairs).overlap_carry(pairs, 0).axes))
+    hides = pairs.inputs[0] is pairs.inputs[1] and shown == [True] * (len(masks) - 1) + [False]
+    return pairs if hides else None
 
 
-def _source(t: Tensor) -> Tensor:
-    """The tensor ``t`` carries position by position: past fresh maps and lookups (`overlap.Role` MAP, LOOKUP) and ops
-    returning their input (`overlap.through`)."""
+def hidden_diagonal(op: Op) -> Mono | None:
+    """The exponent of P^1/2 (`overlap.gram` of the operand over the contracted dims) where ``op`` hides a
+    self-contraction's coherent diagonal (`_hiding`; claims.CONTRACT_SELF_DIAGONAL); None where it hides none or the
+    Gram is underived."""
+    pairs = _hiding(op)
+    return None if pairs is None else gram(pairs.inputs[0], _contracted(pairs))
+
+
+def gram_attained(op: Op) -> bool:
+    """Whether the hidden diagonal's P is the operand's Gram, not the 1/|contracted| fluctuation floor
+    (`overlap.floored`), whose lower side rests on the rows' fourth moment."""
+    pairs = _hiding(op)
+    return pairs is not None and not floored(pairs.inputs[0], _contracted(pairs))
+
+
+def _from_data(t: Tensor) -> bool:
+    """Whether ``t`` carries a graph input position by position: through fresh maps and lookups (`overlap.Role` MAP,
+    LOOKUP) and ops returning their input (`overlap.through`), so its position q reads only the input's position q."""
     while (step := producer(t, Role.MAP) or producer(t, Role.LOOKUP)) is not None:
         t = step[0].inputs[0]
-    return through(t)
+    return through(t).producer is None
 
 
-def keeps_input_scale(op: Op, init_coherent) -> bool:
+def keeps_input_scale(op: Op, assumptions) -> bool:
     """Whether the visible scores are derived at the input scores' scale (claims.KEYMASK_RESTRICTION attained): a
-    pairwise contraction's (`_behind`) with entries alike (neither one tensor nor in ``init_coherent``, an
-    `Assumptions.init_coherent`); or, both operands carrying one tensor position by position (`_source`) and no top-k
-    on the chain, a coherent diagonal an earlier mask hid or ``op`` shows among a fixed count of keys (a growing count
-    averages it down)."""
+    pairwise contraction's (`_behind`) with entries alike (neither one tensor nor init-coherent,
+    `rules.init_coherent`; unresolved ``assumptions`` fail closed); or, a self-contraction of a graph input carried
+    position by position (`_from_data`) and no top-k on the chain, a coherent diagonal an earlier mask hid or ``op``
+    shows among a fixed count of keys (a growing count averages it down)."""
     behind = _behind(op)
     if behind is None:
         return False
     pairs, masks = behind
     a, b = pairs.inputs
-    if not (a is b or any(t.source is pairs.output.source for t in init_coherent)):
+    if not (a is b or assumptions.init_coherent is None or rules.init_coherent(pairs, assumptions)):
         return True
     shown = [Keymask.own_position(m) for m in masks]
-    if None in shown or _source(a) is not _source(b):
+    if a is not b or None in shown or not _from_data(a):
         return False
     return False in shown[:-1] or (shown[-1] and op.attrs["keys"] == ONE)
 

@@ -1,7 +1,7 @@
-"""P36's overlap (claims.attention_score_scale_moment) on an allow-list: an average's score-value covariance is read only
-where every op on every path from its shared input to its output declares, per primitive, that it carries the input's
-values and positions exactly (`Primitive.overlap_carry`); an op that declares nothing refuses, and the coherent read
-stays stated."""
+"""Overlaps read through exact carries (`Primitive.overlap_carry`): P36's score-value covariance of an average
+(claims.attention_score_scale_moment) and the Gram behind a self-contraction's off-diagonal scores
+(claims.keymask_hidden_diagonal) are read only where every op from the shared input declares that it carries the
+input's values and positions exactly; an op that declares nothing refuses, and the read stays stated."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -65,8 +65,9 @@ def _lookup(ids: Tensor, contracted: tuple) -> Mono | None:
 
 
 def gram(t: Tensor, contracted: tuple) -> Mono | None:
-    """The exponent of P^1/2 of the normed input's Gram over ``contracted``: a fresh lookup's rows (`_lookup`); a dense
-    input of fixed size through fresh maps, of fixed rank, Theta(1); None otherwise."""
+    """The exponent of P^1/2, P = max(E[C^2], 1 / |contracted|) for C the normalised Gram across positions of ``t``'s
+    rows over ``contracted``: a fresh lookup's rows (`_lookup`); a dense input of fixed size through fresh maps, of
+    fixed rank, Theta(1); None otherwise."""
     if (looked := producer(t, Role.LOOKUP)) is not None:
         return _lookup(looked[0].inputs[0], contracted)
     while (mapped := producer(t, Role.MAP)) is not None:
@@ -74,6 +75,17 @@ def gram(t: Tensor, contracted: tuple) -> Mono | None:
     t = through(t)
     fixed = t.producer is None and t.encoding == DENSE and not any(t.size.get(axis) > 0 for axis in t.size.axes)
     return ONE if fixed else None
+
+
+def floored(t: Tensor, contracted: tuple) -> bool:
+    """Whether `gram`'s P is its 1 / |contracted| floor, not E[C^2]: a fresh lookup whose ids' collision chance is
+    absent (position indices) or below the floor on some ray."""
+    looked = producer(t, Role.LOOKUP)
+    if looked is None:
+        return False
+    ids = looked[0].inputs[0]
+    collision = LOOKUP_ENCODINGS[ids.encoding].collision
+    return collision is None or not (-total_size(contracted)).le(collision(ids.size))
 
 
 def _shared_input(op: Op) -> tuple[Tensor, tuple] | None:

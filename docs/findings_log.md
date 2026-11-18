@@ -10,7 +10,8 @@ off-diagonal ones: x + P^1/2, P = max(E[C^2], 1/d) of h's input Gram (`keymask_h
 (`tests/test_keymask_diagonal.py`, 3 seeds): ids from a vocabulary growing with width -0.506 ± 0.043 vs derived -1/2
 (the old reading 0 fails the gate); a fixed vocabulary 0.001 and a fixed-size dense input -0.15 vs 0; a window (it
 shows the diagonal) -0.05 vs 0. Where the Gram or the positions are not derived (a growing dense input -0.52, a
-position-mixing key, pooled keys, a growing window, a top-k) the premise stays stated.
+position-mixing operand, pooled keys, a growing window, a top-k) the premise stays stated, as does the 1/d floor of P
+(position ids, a vocabulary outgrowing the width), which rests on the Gaussian rows' fourth moment.
 
 ## 2026-11-18 — The audit: 22 credited claims were read beyond their Lean statements
 

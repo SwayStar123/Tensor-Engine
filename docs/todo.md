@@ -57,8 +57,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hardsigmoid, hardswish, abs, gelu, silu, sin) and attainment for the demoted "bound" claims (`add_bound`,
     `gain_*`, `lerp_*`, `delta_rule_*`, `shortconv_window`, `concat_forward` backward, `fixed_sum_annihilation`,
     `depthmix_mean` with comparable sources, `keymask_restriction` on a mask dropping a coherent diagonal where
-    `keymask.hidden_diagonal` derives no Gram: a growing dense input, distinct coherent operands, a top-k on the chain,
-    a growing window; its delta stays upper-only); `linear_lookup` is demoted by table entries for an
+    `keymask.hidden_diagonal` derives no Gram: a growing dense input, distinct coherent operands, a position-mixing
+    operand, a top-k on the chain, a growing window; its delta stays upper-only; `keymask_hidden_diagonal` where P's
+    1/d floor binds rests on the Gaussian rows' fourth moment, unformalized); `linear_lookup` is demoted by table entries for an
     input change no lookup has (role-level reachability); `upper_only_reasons` reads op kind and direction, not the
     term's role (over-states); the witness capture's KeyError on the token-memory delta-rule graphs
     (`test_every_witness_row_reads_an_attains_role`, which also fails on base for act rows);
@@ -536,7 +537,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
-- **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 62 open obligations (tasks 70–72).
+- **P0.2 Rule-level verification.** Audit leftovers, the composition theorem's 62 open obligations (tasks 70–72);
+  a keymask hiding a self-contraction's diagonal meets no AbsInt init / step obligation (`Pre.keymaskVisible`).
 - **P0.3 Nondegeneracy.** 16 of 121 coefficients uncertified (eight per transformer: `mu[W_q]`, `mu[W_k]`, …);
   GELU / SiLU readouts for every lr.
 - **P0.4 Master Theorem.** Almost-sure beyond `StableLipAt`, engine soundness beyond one step (task 43), Adam ε → 0

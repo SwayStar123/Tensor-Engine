@@ -217,19 +217,14 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
     used_by=("the keymask primitive's forward where it is the first mask to hide every query's own position from a "
              "self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores "
              "are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL)"),
-    statement=("Off-diagonal scores of a self-contraction S_qk = factor sum_c u_c v_c, u_c = (W h_q)_c, "
-               "v_c = (W h_k)_c (q != k: a mask hiding each query's own position leaves only these), given the input h. A fresh map's "
-               "row with E[W_i W_j] = sigma^2 delta_ij gives E[(W h_q)(W h_k)] = sigma^2 <h_q, h_k> =: rho. For any "
-               "coordinates with E[u_c v_c] = rho, E[S_qk] = factor d rho, and E[S_qk^2] >= (factor d rho)^2 for "
-               "S_qk in L^2 (variance >= 0): with s^2 = sigma^2 |h|^2 at equal norms and C_qk = rho / s^2 the input's "
-               "normalised Gram, the RMS of S_qk is at least the diagonal factor d s^2 times |C_qk|. If moreover "
-               "E[(u_c v_c)^2] = m and products of distinct coordinates are uncorrelated (E[u_c v_c u_c' v_c'] = "
-               "rho^2, c != c': independent rows of W), E[S_qk^2] = factor^2 (d m + d (d - 1) rho^2) exactly. For "
-               "Gaussian rows m = s^4 + 2 rho^2 (Isserlis; not formalized), so E[S_qk^2] = factor^2 d^2 s^4 (C^2 + "
-               "(1 + C^2) / d), between 1 and 2 times (factor d s^2)^2 (C^2 + 1/d). Over the visible pairs the RMS is "
-               "the diagonal times P^1/2, P = max(E[C^2], 1/d) up to constants (`overlap.gram`: a fresh lookup's rows, "
-               "E[C^2] = pi the ids' collision chance; a fixed-size dense input through fresh maps, Theta(1)). "
-               "Exponent reading: x + overlap, x the scores' (diagonal) scale and overlap the exponent of P^1/2."),
+    statement=("Off-diagonal scores S_qk = factor sum_c u_c v_c (q != k) of a self-contraction of fresh-map rows "
+               "u = W h_q, v = W h_k, given h. A row with E[W_i W_j] = sigma^2 delta_ij gives E[u_c v_c] = rho = "
+               "sigma^2 <h_q, h_k>. Then E[S] = factor d rho and E[S^2] >= (factor d rho)^2: the RMS is at least the "
+               "diagonal factor d s^2 times |C_qk| (s^2 = sigma^2 |h|^2, C the input's normalised Gram), so P >= "
+               "E[C^2]. With uncorrelated products across coordinates, E[S^2] = factor^2 (d m + d (d - 1) rho^2), m = "
+               "E[(u_c v_c)^2]; the 1/d floor of P = max(E[C^2], 1/d) needs m >= s^4 (Gaussian rows: m = s^4 + 2 "
+               "rho^2, not formalized; stated where the floor sets P). Exponent reading: x + overlap, overlap the "
+               "exponent of P^1/2 (`overlap.gram`)."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
 (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
