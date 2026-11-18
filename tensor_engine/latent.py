@@ -23,8 +23,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Callable, Sequence
 
 import numpy as np
-from scipy import stats
-from scipy.special import gammaln
+from scipy.special import gammaincinv, gammaln, ndtr, stdtrit
 
 from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
@@ -109,7 +108,7 @@ class Latent:
             self.wanted.add(origin)
         elif stat.row == SCALED_ROWS:   # its input row's mean square m ~ ms chi^2_k / k scales it
             k = sc.ctx.numel(t.dims)
-            scale = math.sqrt(stats.chi2.ppf(stats.norm.cdf(self.normals[self.scales[origin]]), k) / k)
+            scale = math.sqrt(2.0 * gammaincinv(k / 2.0, ndtr(self.normals[self.scales[origin]])) / k)
         # the across-sequence correlation is the part every use shares; the within-sequence excess is read per use
         shared = x.rho if x.rho_across is None else x.rho_across
         if not -1e-12 <= shared <= 1.0 + 1e-12:
@@ -478,7 +477,7 @@ def _quadrature(replicas) -> tuple[dict, dict]:
     if not all(math.isfinite(g) for g in pooled.values()):
         raise FirstStepRefused(f"a gain over the latent's draws is not finite: {pooled}")
     total = sum(abs(g) for g in pooled.values())
-    width = stats.t.ppf((1.0 + CONFIDENCE) / 2.0, len(replicas) - 1) / math.sqrt(len(replicas))
+    width = stdtrit(len(replicas) - 1, (1.0 + CONFIDENCE) / 2.0) / math.sqrt(len(replicas))
     own = [_laws(replica) for replica in replicas]
     errors = {}
     for key in laws:

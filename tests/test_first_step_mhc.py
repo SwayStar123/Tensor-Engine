@@ -863,7 +863,8 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
 
     def mixed(draws):
         weights = latent_module._weights([e.law for e in draws])
-        return dataclasses.replace(draws[0], law=mixed_law([e.law for e in draws]), draws=tuple(zip(weights, draws)))
+        law = mixed_law([e.law for e in draws], _drawn(0.0, 2)[0])
+        return dataclasses.replace(draws[0], law=law, draws=tuple(zip(weights, draws)))
     entries = {(name, 0): mixed([entry(scale, share) for scale, share in zip(scales, row)])
                for name, row in zip("pq", shares)}
     steps = {key: e.step(key, e.law, None) for key, e in entries.items()}
