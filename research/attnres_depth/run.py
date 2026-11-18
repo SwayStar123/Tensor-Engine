@@ -134,7 +134,7 @@ def main():
         loss.backward()
         opt.step()
         train.append(loss.item())
-    # Adam's RMS sqrt(v) per group at the end, against its eps: is eps negligible (the arms' eps factors then are)?
+    # Adam's RMS sqrt(v) per group at the end against its eps (a group with zero gradient makes it huge: see eps_check.py)
     eps_ratio = max(g["eps"] / (second_moment(opt.state[q]).mean().sqrt().item() + 1e-30)
                     for g in opt.param_groups for q in g["params"])
     row = {"model": a.model, "arm": a.arm, "depth": a.depth, "log2_lr": a.log2_lr, "seed": a.seed, "branch": a.branch,
