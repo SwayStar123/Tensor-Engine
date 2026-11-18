@@ -350,7 +350,7 @@ def test_gradient_support_discharge_requires_declared_support(monkeypatch, undec
     graph = lookup_mlp(vocab_grows=True, tied=not undeclared)
     if undeclared:
         primitive = of(graph.ops[0])
-        monkeypatch.setattr(primitive, "gradient_support", lambda op: Primitive.gradient_support(primitive, op))
+        monkeypatch.setitem(vars(primitive), "gradient_support", lambda op: Primitive.gradient_support(primitive, op))
     optimizer = Chain(Elementwise(moment="factored"))
     d = derive_for(graph, optimizer)
     assert d.params["embed"].geometry.gradient_support is None
