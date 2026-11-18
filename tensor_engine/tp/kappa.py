@@ -21,9 +21,9 @@ at init (`LimitModel.degenerate_at_init`) beyond float64 rounding (`tp.MOVED_TOL
 `FirstStep.error` bounds kappa (read at 2V): t-quantile standard errors; the particle bias from virtual widths V/2, V,
 2V on the same replicas (`_particle`: its 1/V and 1/V^2 terms solved, the next bounded by the last, under
 `KAPPA_PARTICLE_BIAS`; refused where a readout's K / N is not small); the O(1/R) delta-method bias;
-and the h^2 term the extrapolation removed (`FirstStep.step_error`) with its paired standard error, widened by its
-remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at
-ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the recorded ones). A bound reaching
+and the extrapolation's remainder, bounded from the h^2 term it removed (`FirstStep.step_error`) with its paired
+standard error (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying
+at ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the recorded ones). A bound reaching
 kappa refuses. Two models' kappas run on the same seeds draw every source they share alike (`LimitModel.stream`), so
 `ratio` bounds kappa_g / kappa_h on the paired replicas, pairing a side `Unbounded` by its own particle bias too.
 """
@@ -104,9 +104,9 @@ class FirstStep:
     controls: torch.Tensor = field(compare=False)
 
 
-def _sizes(graph, base: dict) -> tuple[int, int]:
-    """(token ids, target classes) of a probe: below every id-encoded input's size, over the smallest loss input's
-    classes."""
+def alphabets(graph, base: dict) -> tuple[int, int]:
+    """The probe's token alphabet (every id-encoded input's smallest size; 1 without one) and target classes (the
+    smallest loss input's)."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     return (min((base[t.dims[0].name] for t in inputs if ENCODINGS[t.encoding].from_ids), default=1),
             min(base[t.dims[-1].name] for t in graph.loss_inputs if t.dims))
@@ -116,14 +116,14 @@ def _laws(graph, base: dict, data: DataLaw) -> tuple[torch.Tensor, torch.Tensor]
     """The probe's (token, target) laws (`probe`; uniform where ``data`` declares none)."""
     return tuple(torch.full((size,), 1 / size, dtype=torch.float64) if law is None else
                  torch.tensor(law, dtype=torch.float64) for law, size in zip((data.tokens, data.targets),
-                                                                              _sizes(graph, base)))
+                                                                              alphabets(graph, base)))
 
 
 def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch.Generator):
-    """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law below every id-encoded input's size,
-    standard normal dense inputs (`reference.limit_data`'s), targets from the targets' law over the smallest loss
-    input's classes (`_sizes`)."""
+    """(tokens, targets, dense inputs) of one probe batch: ids from the tokens' law over `alphabets`' tokens, standard
+    normal dense inputs (`reference.limit_data`'s), targets from the targets' law over its classes."""
     inputs = [t for t in graph.tensors.values() if t.producer is None]
+    size, classes = alphabets(graph, base)
 
     def draw(law, size: int, what: str) -> torch.Tensor:
         if law is None:
@@ -132,8 +132,7 @@ def probe(graph, base: dict, batch: int, seq_len: int, data: DataLaw, gen: torch
             raise ValueError(f"DataLaw.{what} has {len(law)} entries for {size} classes")
         return torch.multinomial(torch.tensor(law, dtype=torch.float64), batch * seq_len, True,
                                  generator=gen).reshape(batch, seq_len)
-    ids, classes = _sizes(graph, base)
-    tokens = draw(data.tokens, ids, "tokens")
+    tokens = draw(data.tokens, size, "tokens")
     dense = {t.name: torch.randn(batch, seq_len, *(base[d.name] for d in t.dims), generator=gen, dtype=torch.float64)
              for t in inputs if ENCODINGS[t.encoding].build is None}
     targets = draw(data.targets, classes, "targets")
@@ -229,7 +228,7 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, data
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
-                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed)
+                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, data=data)
     take_unreached()
     try:
         limit.forward(tokens, step=0, inputs=inputs)
@@ -382,16 +381,16 @@ def _controls(graph, base: dict, data: DataLaw, batches) -> torch.Tensor:
 
 
 def _step_bound(term: float, reach: float) -> float:
-    """``term`` (a bound on the h^2 term T the extrapolation removed) plus the remainder beyond it. With kappa_h =
-    kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring), q = rho^2 / (1 - rho^2):
-    T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
-    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3; so T and it total at most 3 |T| / (3 - 4 q). Refused at
-    rho^2 >= 3/7, where T no longer bounds K."""
+    """A bound on the extrapolated kappa's step remainder from ``term`` (a bound on the h^2 term T the extrapolation
+    removed). With kappa_h = kappa + sum_j k_j h^(2j), |k_j h^(2j)| <= rho^(2j-2) K, K = |k_1 h^2| (module docstring),
+    q = rho^2 / (1 - rho^2): T = sum_j k_j h^(2j) (4^-j - 1) / 3 gives |T| >= K / 4 - K q / 3, and Richardson leaves
+    sum_(j>=2) k_j h^(2j) (4^(1-j) - 1) / 3, at most K q / 3 <= 4 q |T| / (3 - 4 q): the whole step
+    error, T not being in the reported kappa. Refused at rho^2 >= 3/7, where T no longer bounds K."""
+    if reach ** 2 >= 3 / 7:
+        raise LimitRefusal(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the "
+                           "removed h^2 term no longer bounds the step's remainder")
     q = reach ** 2 / (1 - reach ** 2)
-    if 4 * q >= 3:
-        raise LimitRefusal(f"its stencil reaches rho {reach:.3g} of the way to a singularity: at rho^2 >= 3/7 the removed "
-                       "h^2 term no longer bounds the step's remainder")
-    return 3 * term / (3 - 4 * q)
+    return 4 * q * term / (3 - 4 * q)
 
 
 def _quantile(replicas: int) -> float:
@@ -517,8 +516,8 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     numbers wherever the models' draws coincide, `LimitModel.stream`, and the same probe batches where their inputs
     do; the pairing is valid regardless, only its gain depends on the overlap), adjusted by both sides' controls
     (`_adjusted`). The bound is the ratio's own, as kappa's (`_group`): its t-quantile se, its particle bias over
-    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and the h^2 term the
-    extrapolation of R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder
+    V/2, V, 2V (`_particle`, `KAPPA_PARTICLE_BIAS` for R), its O(1/R) delta-method bias, and the remainder of the
+    extrapolation of R_h = kappa_source,h / kappa_target,h, bounded from the h^2 term it removed with its paired se
     (`_step_bound` at the larger reach, `KAPPA_STEP_EXPANSION` for R_h). A side whose own kappa is `Unbounded` still
     pairs if its kappa at each width is bounded away from 0 by its Monte Carlo, second-order and step terms alone
     (only the particle bias, which the pairing bounds on R, excused): R's delta method then holds and R_h has no pole
@@ -565,6 +564,16 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     return Ratio(value, _se(psi), (value - error, value + error))
 
 
+def unrun(model) -> str:
+    """Why the limit's conventions are not ``model``'s ('' where they are): no derivation, unit scaling, a non-Gaussian
+    init law or a base std."""
+    why = ["the model carries no derivation"] if model.derivation is None else []
+    why += [f"the model's {name} is not what the limit runs" for name, differs in (
+        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
+        ("base std", bool(model.base_std))) if differs]
+    return "; ".join(why)
+
+
 def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq_len: int, data: DataLaw,
                 replicas: int = REPLICAS, virtual: int = VIRTUAL, seed: int = 0,
                 groups=None) -> dict[str, FirstStep | Undetermined]:
@@ -573,7 +582,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     is what `EngineOptimizer` runs, `DEFAULT_EPS` times the rule's (in the limit: vanishing, held or dominating by its
     width exponent against the gradient's). ``batch`` x ``seq_len``: the probe batch, drawn from ``data`` per replica;
     uniform targets with class-constant init logits refuse a group (`_NO_GRADIENT`); replica seeds ``seed`` onwards
-    (``replicas``, the same at V and 2V), shared by the model's groups."""
+    (``replicas``, the same at V/2, V and 2V), shared by the model's groups."""
     if replicas < 2:
         raise ValueError("the standard error needs at least two replicas")
     if virtual < 2 or virtual % 2:
@@ -581,12 +590,9 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
-    unrun = ["the model carries no derivation"] if model.derivation is None else []
-    unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
-        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
-        ("base std", bool(model.base_std))) if differs]
-    if unrun:
-        return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
+    why = unrun(model)
+    if why:
+        return {h: Undetermined(f"the limit does not run this model: {why}") for h in groups}
     found = {}
     for h in groups:
         try:
@@ -601,11 +607,16 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
 @dataclass(frozen=True)
 class Executed:
     """The executed first step's quadratic model at one finite width: ``kappa`` (`_richardson`'s) with standard error
-    ``se``, ``a`` = E[a] (Richardson-extrapolated) with ``a_se``."""
+    ``se``, ``a`` = E[a] and ``b`` = E[b] (Richardson-extrapolated) with ``a_se``, ``b_se``; ``gn`` = E of b's
+    Gauss-Newton part fdot^T (d^2 loss / d logits^2) fdot (b - gn its network-curvature part) with ``gn_se``."""
     kappa: float
     se: float
     a: float
     a_se: float
+    b: float
+    b_se: float
+    gn: float
+    gn_se: float
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
@@ -614,12 +625,13 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     seed in float64, stepped by `torch_optim.EngineOptimizer`): per seed a fresh init, a step batch and a held-out
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
     first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`),
-    kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
+    kappa Richardson-extrapolated and adjusted by the same controls (`_controls`), b's Gauss-Newton part from the
+    held-out logits' slope on the same stencil, Richardson-extrapolated alike; refused
     (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
     logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
-    rows, controls, h = [], [], None
+    rows, controls, gns, h = [], [], [], None
     law = _laws(model.graph, model.shape.base, data)[1]
     for seed in seeds:
         torch.manual_seed(seed)
@@ -640,25 +652,39 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
                 p.copy_(before[k] + c * step[k])
             return net(held_out[0], inputs=held_out[2] or None)[0]
 
-        def loss(c: float) -> float:
-            return expected_loss(model.graph, at(c), law, batch).item()
+        def loss(logits: list[torch.Tensor]) -> torch.Tensor:
+            return expected_loss(model.graph, logits, law, batch)
+        logits = at(0.0)
         if h is None:
-            if _uniform_targets(data) and _class_constant(at(0.0)):
+            if _uniform_targets(data) and _class_constant(logits):
                 raise UnsupportedMeasurementError(_NO_GRADIENT)
             try:
-                h = _pilot(at, _flat(at(0.0)))
+                h = _pilot(at, _flat(logits))
             except LimitRefusal as e:
                 raise UnsupportedMeasurementError(str(e)) from None
-        zero, row = loss(0.0), []
+        zero, row, slopes = loss(logits).item(), [], []
         for c in (h, h / 2):
-            plus, minus = loss(c), loss(-c)
+            up, down = at(c), at(-c)
+            plus, minus = loss(up).item(), loss(down).item()
             row += [(minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2]
+            slopes.append((_flat(up) - _flat(down)) / (2 * c))
         rows.append(row)
+        gns.append(_gauss_newton(loss, logits, (4 * slopes[1] - slopes[0]) / 3))
     y = _adjusted(torch.tensor(rows, dtype=torch.float64), torch.stack(controls))
     try:
         _quadratic(y)
     except LimitRefusal as e:
         raise UnsupportedMeasurementError(str(e)) from None
     kappa, psi, _ = _delta(_richardson, y)
-    a = (4 * y[:, 2] - y[:, 0]) / 3
-    return Executed(kappa, _se(psi), a.mean().item(), _se(a))
+    a, b, gn = (4 * y[:, 2] - y[:, 0]) / 3, (4 * y[:, 3] - y[:, 1]) / 3, torch.tensor(gns, dtype=torch.float64)
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b), gn.mean().item(), _se(gn))
+
+
+def _gauss_newton(loss, logits: list[torch.Tensor], fdot: torch.Tensor) -> float:
+    """fdot^T (d^2 loss / d logits^2) fdot at ``logits`` (fdot flat, `_flat`'s order)."""
+    sizes = [y.numel() for y in logits]
+
+    def flat_loss(flat: torch.Tensor) -> torch.Tensor:
+        return loss([x.reshape(y.shape) for x, y in zip(flat.split(sizes), logits)])
+    _, hv = torch.autograd.functional.hvp(flat_loss, _flat(logits), fdot)
+    return (hv @ fdot).item()

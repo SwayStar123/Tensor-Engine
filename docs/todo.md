@@ -33,6 +33,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     distinct-index U-statistics (unbiased at every V, P86); exact a / b̊ as control variates; the Gram-floor
     refusal for the particle regressions (P77b: ‖Ĝ−G‖ ≤ λ/2). Rao–Blackwellising other elementwise maps needs the same
     exact statistics.
+  - Exact a_h and Gauss–Newton b_h at init (`tp.kernel`, no particles; PR #250) cover growing contraction axes only.
+    Both demos put heads on the growing axis at d_head = 8: QK-norm, the scores, ℓ2 over d_k and shortconv refuse every
+    group (per-head integral of dimension d_head(2P+2) = 528 at P = 32, no bounded cubature). Next: sample the head
+    particle only, exact elsewhere (the control variate), then wire into `tp.kappa`. Also open: a fold whose slices
+    differ in law (real RoPE frequencies) is refused though a periodic mixture is exact. A bias on a split's fixed
+    axis is refused (its gradient a CLT sum over the particle), though SGD's E[a] is the Gram n·E[g_H g_S].
   - Arm (d)'s export is not regenerated: at the proxy's vocabulary `LimitModel._slices` holds one masked init copy
     per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
     replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
@@ -187,8 +193,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
   entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
   the slots' input law (a linear map of d data features: at most d, less what centring removes).
-- **SGD's normaliser-tail threshold is too broad.** `norm._tail_guard` refuses at order ≤ 8 whenever any group's step
-  is linear, also for gradients read once (order > 4 suffices) or feeding only Adam groups (findings 2026-11-18).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by

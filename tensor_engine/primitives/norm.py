@@ -7,13 +7,15 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
+import numpy as np
+
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_NORM_GROUP_ENTRIES,
                            LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, KernelRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
@@ -727,8 +729,122 @@ class Norm(Primitive):
             out = model.tape.bilinear(gain, out, model.param(op, layer), axes, name=name)
         return out
 
+    def kernel(self, op, model, xs, layer, name):
+        """The input over its growing axis times a deterministic per-row scale (`_kernel_scaled`), then its gain."""
+        scaled = _kernel_scaled(op, model, xs[0], name, backward=False)
+        if scaled is None:
+            return model.zero(model.axes(op.output))
+        centred, inverse, exp = scaled
+        out = centred.times(inverse, exp).scale(op.attrs.get("constant_gain", 1.0))
+        return out * model.vector(op, layer, out.axes) if op.param is not None else out
+
+    def kernel_statistics(self, op, model, xs, layer, name):
+        """Its statistic (`STATISTICS`) and the scale it divides by (sqrt(statistic + eps), eps's alone below its
+        order: `_kernel_scaled`), refused where its kernel is or its input is exactly zero."""
+        from ..tp.kernel import RowStatistic
+        x = xs[0]
+        if isinstance(x, KernelRefused):
+            raise x
+        scaled = _kernel_scaled(op, model, x, name, backward=False)
+        if scaled is None:
+            raise KernelRefused(f"norm {name}: its input is exactly zero at init (or its statistic cancels on every "
+                                "row): its output is zero")
+        _, inverse, exp = scaled
+        _, statistic, order = _kernel_statistic(op, model, x)
+        return RowStatistic(statistic.map(lambda a: a.reshape(x.sizes)), order,
+                            inverse.power(-1.0).map(lambda a: a.reshape(x.sizes)), -exp)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """(g - [LayerNorm] E[g] - y K E[g y]) / s, y the normalised input, s its scale, K 1 for a mean (n for a sum);
+        the gain's gradient g y (the forward's y where the input's gradient is refused); a placeholder g
+        (`tp.law.Recursion.underived`) one at g / s's order."""
+        x, name = xs[0], f"{op.output.name}@{layer}"
+        try:
+            scaled, singular = _kernel_scaled(op, model, x, name, backward=True), None
+        except KernelRefused as e:
+            scaled, singular = _kernel_scaled(op, model, x, name, backward=False), e
+        y = x.zero() if scaled is None else scaled[0].times(*scaled[1:])
+        if op.param is not None:
+            model.record(op, layer, [(g * y.scale(op.attrs.get("constant_gain", 1.0)), tuple(op.param.shape))])
+            g = g * model.vector(op, layer, g.axes)
+        if singular is not None:
+            return [singular]
+        centred, inverse, exp = scaled
+        g = g.scale(op.attrs.get("constant_gain", 1.0))
+        if g.exp is None:
+            return [g]
+        if g.underived is not None:     # a placeholder: the projection is of at most g's order
+            return [model.underived(x.axes, g.exp + exp, g.underived)]
+        l2 = op.attrs.get("norm_kind", "rms") == "l2"
+        count = model.limit.layout.base[x.grow.name] if l2 else 1.0
+        out = g if y.exp is None else g + y.times(-model.expect(g, y, diagonal=True) * count, g.exp + y.exp + int(l2))
+        if op.attrs.get("norm_kind", "rms") == "layer":
+            out = out + x.ones().times(-model.expect(g, x.ones(), diagonal=True), g.exp)
+        return [out.times(inverse, exp)]
+
 
 STATISTICS = {"layer": "centred mean square", "rms": "mean square", "l2": "sum of squares"}
+
+
+def _kernel_scaled(op, model, x, name: str, backward: bool):
+    """(the input centred for LayerNorm, the per-row 1 / sqrt(statistic + eps) and its exponent) at init (`tp.law`),
+    None for an exactly zero input; eps kept at the statistic's order, dropped above it, alone below it. On rows whose
+    statistic cancels with eps at or above its order (else refused) the centred input is zero at its order and the
+    scale 1 / sqrt(eps): the output is zero there and its first derivative g / sqrt(eps). Refused over a fixed axis,
+    where eps dominates a statistic of order above its own at the base shape (or a clamp binds), and, ``backward``,
+    where the input is exactly zero or the statistic of order below eps's (R1 / R2: a step moving it is
+    undetermined)."""
+    from ..tp.law import Num
+    over, kind, clamp = op.attrs["over"].extents, op.attrs.get("norm_kind", "rms"), op.attrs.get("clamp", False)
+    if x.grow is None or tuple(over) != (x.grow,):
+        raise KernelRefused(f"norm {name}: a normaliser over {[str(e) for e in over]}, not one growing axis: over a "
+                            "fixed axis its output is a direction of a d-dimensional Gaussian whose consumers read "
+                            "joint laws of 2d and more entries")
+    if why := _not_feature_statistics(op):
+        raise KernelRefused(why)
+    what = "norm" if clamp else STATISTICS[kind]
+    if x.exp is None:
+        if backward:
+            raise KernelRefused(f"norm {name}: its {what} is zero at init (its input is exactly zero): {SINGULAR}")
+        return None
+    centred, statistic, order = _kernel_statistic(op, model, x)
+    cancelled = statistic.v <= CANCELLED * model.expect(x, x, diagonal=True).v
+    eps = _eps(op, model.limit.ctx)
+    held = model.limit.eps_moments.get(op.output.name) if kind != "l2" and not clamp else None
+    level = Fraction(0) if held is None else Fraction(held)
+    if cancelled.any():
+        if order > level or clamp or not eps:
+            raise KernelRefused(f"norm {name}: its {what} cancels at its order r^{order} on some rows, where eps does "
+                                "not dominate its lower orders: they set the output there and are not derived")
+        if cancelled.all() and not backward:
+            return None
+        centred = centred.times(Num.of((~cancelled).astype(float)), Fraction(0))
+    lowest, against = statistic.v[~cancelled].min(initial=np.inf), _against(op, eps)
+    if clamp and (order < 0 or order == 0 and lowest <= against):
+        raise KernelRefused(f"norm {name}: its clamp binds at init (order r^{order}, smallest norm squared at the base "
+                            f"shape {lowest:.3g} against eps^2 {against:g}): a kink in its input")
+    if order > level and held is None and lowest <= against:     # `_degenerate`'s refusal, the estimand's
+        raise KernelRefused(f"norm {name}: its {what} is eps-dominated at the base shape (order r^{order}, smallest "
+                            f"value {lowest:.3g} against eps {eps:g}): the limit drops eps, but the base shape a is "
+                            "read at has its output set by eps, so a there is not the limit's")
+    if not clamp and order < level:
+        if backward:
+            raise KernelRefused(f"norm {name}: its {what} is eps-dominated at init (order r^{order}): {SINGULAR}")
+        inverse, exp = Num.of(np.full(x.rows, eps ** -0.5)), -level / 2
+    else:
+        damped = statistic + eps if order == level and not clamp else statistic
+        inverse, exp = damped.power(-0.5), -order / 2
+    return centred, inverse, exp
+
+
+def _kernel_statistic(op, model, x):
+    """(the input centred for LayerNorm, its per-row statistic's coefficient, the statistic's exponent) at init."""
+    kind = op.attrs.get("norm_kind", "rms")
+    centred = x + x.ones().times(-model.expect(x, x.ones(), diagonal=True), x.exp) if kind == "layer" else x
+    statistic, order = model.expect(centred, centred, diagonal=True), 2 * x.exp
+    if kind == "l2":
+        statistic, order = statistic * model.limit.layout.base[x.grow.name], order + 1
+    return centred, statistic, order
 
 
 def _centred(op, a):
@@ -855,36 +971,51 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
     """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
     derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
     particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
-    the tail cut at ||x|| ~ sqrt(eps), and not sampled); 8 under a step linear in the gradient (SGD), whose b reads
-    the gradient twice (`NORMALISER_TAIL`). The order is derived along the producers (`Orders`), at most d; at most the
-    threshold or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its forward
-    value stands) except along the producer's inputs radial on the degenerate positions (`Primitive.radial_inputs`:
-    their change is O(|x|), so J(x) times it is bounded; the others' gradients are refused), else the density near 0
-    is stated. The orders are over feature entries (`Primitive.vanishing_order`): a statistic over batch or position
-    entries has none derived."""
+    the tail cut at ||x|| ~ sqrt(eps), and not sampled). A step not scale-invariant in the gradient
+    (`Transform.homogeneity`) on a step row equal to a held-out one (`LimitModel.coincident_rows`) moves that row by
+    J(x)^T g itself, ~ ||x||^-1: its b reads E ||x||^-4 and that estimate's variance E ||x||^-8, so for such steps the
+    threshold is 8. The order is derived along the producers (`Orders`), at most d; at most the threshold or
+    underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its forward value stands),
+    such steps' updates alone at the doubled threshold (`LimitModel.refuse_steps`), except along the producer's
+    inputs radial on the degenerate positions (`Primitive.radial_inputs`: their change is O(|x|), so J(x) times it is
+    bounded); else the density near 0 is stated (`NORMALISER_TAIL`). The orders are over feature entries
+    (`Primitive.vanishing_order`): a statistic over batch or position entries has none derived."""
     from . import of
+    x = op.inputs[0].name
     centred = op.attrs.get("norm_kind", "rms") == "layer"
     orders = Orders(model.ctx)
     order = None if couples_slots(op) else orders.of(op.inputs[0], reduction_count(op, model.ctx) - centred)
-    linear = any(h.transform is not None and h.transform.linear for h in model.hyper.values())
-    threshold = 8 if linear else 4
-    if order is not None and order > threshold:
-        model.rests_on(op.output.name, NORMALISER_TAIL)
-        return
     why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
     producer = op.inputs[0].producer
-    radial = () if producer is None else of(producer).radial_inputs(producer, orders, threshold)
-    if not radial:
-        model.tape.refuse_gradient(out, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
-                                   "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated at order "
-                                   f"{threshold} or below and not sampled by the particles")
+
+    def off_radial(threshold: int) -> list:
+        """The tensors whose gradients the tail reaches: ``out``, or the producer's inputs not radial at
+        ``threshold``."""
+        radial = () if producer is None else of(producer).radial_inputs(producer, orders, threshold)
+        return [op.output] if not radial else [t for i, t in enumerate(producer.inputs) if i not in radial]
+    if order is not None and order <= 8 and model.coincident_rows(x):
+        linear = sorted({p for t in off_radial(8) for p in model.behind(t.name)
+                         if (h := model.hyper[p].transform) is not None
+                         and (h.homogeneity is None or h.homogeneity.gradient != 0)})
+        if linear:
+            model.refuse_steps(linear, f"{name}: its input {x}: {why}: a step not scale-invariant in the gradient "
+                               f"({', '.join(linear)}) on a step row equal to a held-out one (shared tokens, positive "
+                               "probability under the data law) moves that row by ~ ||x||^-1: b reads E ||x||^-4 and "
+                               "its variance E ||x||^-8, eps-dominated at order 8 or below and not sampled by the "
+                               "particles")
+    if order is not None and order > 4:
+        model.rests_on(op.output.name, NORMALISER_TAIL)
         return
-    for i, t in enumerate(producer.inputs):
-        if i not in radial:
-            model.refuse_gradient_of(t, producer, layer, f"{name}: its input {op.inputs[0].name}: {why}: the gradient "
-                                     f"through it (via {t.name}) reads E ||x||^-2 and its particle estimate "
-                                     f"E ||x||^-4, eps-dominated at order {threshold} or below and not sampled by the "
-                                     "particles")
+    tensors = off_radial(4)
+    if tensors == [op.output]:
+        model.tape.refuse_gradient(out, f"{name}: its input {x}: {why}: the gradient through it "
+                                   "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated at order "
+                                   "4 or below and not sampled by the particles")
+        return
+    for t in tensors:
+        model.refuse_gradient_of(t, producer, layer, f"{name}: its input {x}: {why}: the gradient "
+                                 f"through it (via {t.name}) reads E ||x||^-2 and its particle estimate "
+                                 "E ||x||^-4, eps-dominated at order 4 or below and not sampled by the particles")
     model.rests_on(op.output.name, DELTA_RULE_ROWS)
 
 

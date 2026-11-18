@@ -470,14 +470,32 @@ class Act(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r; a kinked one records how far the step takes its input toward a kink
-        (`LimitModel.crossing_reach`)."""
-        x, kinks = xs[0], ACTIVATIONS[op.attrs["fn"]].breakpoints
+        (`LimitModel.crossing_reach`); one with a `flat` piece, that gradients through it vanish with positive
+        probability (`LimitModel.zero_gradient`)."""
+        fn = op.attrs["fn"]
+        x, kinks = xs[0], ACTIVATIONS[fn].breakpoints
+        if ACTIVATIONS[fn].flat:
+            model.zero_gradient(op.output.name, f"{name}: {fn}' is 0 on an interval its Gaussian input reaches")
         if kinks:
             init = model.init_input(name, x.value)
             if not model.at_init:
                 model.record_reach(name, max(model.crossing_reach(x.axes, x.shape, init, x.value, k).max().item()
                                              for k in kinks))
         return model.smooth(model.fn(op), op, x, model.act_axes(op.output), name)
+
+    def kernel(self, op, model, xs, layer, name):
+        """phi of a centred Gaussian at r^0 (`tp.law.Law.apply`); the identity passes it on."""
+        from ..tp.law import activation
+        fn = op.attrs["fn"]
+        return xs[0] if ACTIVATIONS[fn].preserves_values else xs[0].apply(activation(fn, f"act {name}"), f"act {name}")
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        from ..tp.law import activation
+        fn = op.attrs["fn"]
+        if ACTIVATIONS[fn].preserves_values:
+            return [g]
+        where = f"act {op.output.name}@{layer}"
+        return [g * xs[0].apply(activation(fn, where).derivative(), where)]
 
 
 _UNDERIVED = object()

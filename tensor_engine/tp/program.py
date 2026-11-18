@@ -52,7 +52,7 @@ import torch.nn.functional as F
 
 from .. import roles
 from .. import torch_ops as ops
-from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law
+from ..assumptions import NORM_EPS_DOMINANCE, DataLaw, Stated, buffer_law
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
@@ -65,6 +65,7 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..provenance import source
 from ..sde import Undetermined
+from ..solve import upstream_ops, upstream_params
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
@@ -360,12 +361,13 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
+                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW,
+                 data: DataLaw | None = None):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
-        self.graph, self.rules, self.optimizer = graph, rules, optimizer
+        self.graph, self.rules, self.optimizer, self.data = graph, rules, optimizer, data
         self.layout = Layout(graph, base, virtual)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
@@ -423,6 +425,8 @@ class LimitModel:
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
         self.stated: list = []                 # `Trace.stated`
+        self.zero_gradients: dict = {}         # tensor -> why gradients through it are exactly 0 with probability > 0
+        self.step_refusals: dict = {}          # parameter -> refusals its next update reads (`refuse_steps`)
         self._degenerate: dict = {}            # op output -> (why its rule degenerates at init, on which entries)
         self._init_inputs: dict = {}           # op output -> its input at init (`init_input`)
         self.smooth_reach: dict = {}           # op output -> how far into its smooth region the last step reached
@@ -855,6 +859,36 @@ class LimitModel:
         """`Trace.refusals` (`Tape.refusals`)."""
         return self.tape.refusals
 
+    def refuse_steps(self, params, message: str) -> None:
+        """Refuse the next update of ``params`` (parameter names, or keys for one copy; `step`: the value reads
+        ``message`` from then on), not every gradient through the tensor that raised it: a refusal scoped by how a
+        parameter steps."""
+        for p in params:
+            self.step_refusals.setdefault(p, set()).add(message)
+
+    def behind(self, name: str) -> set[str]:
+        """The parameters whose gradient flows back through tensor ``name``: those upstream of it, and in a repeated
+        block every parameter of the block (the next layer's copy reads them through the stream)."""
+        op = self.graph.tensors[name].producer
+        stream = self.in_block.get(op)
+        block = self.blocks[stream].ops if stream is not None and self.blocks_of(stream) > 1 else ()
+        return upstream_params([self.graph.tensors[name]]) | {o.param.name for o in block if o.param is not None}
+
+    def zero_gradient(self, tensor: str, why: str) -> None:
+        """Record that gradients flowing back through ``tensor`` have r^0 entries exactly zero with positive
+        probability (``why``), so an undamped sign step behind it is undetermined (`step`)."""
+        self.zero_gradients[tensor] = why
+
+    def coincident_rows(self, tensor: str) -> bool:
+        """Whether a held-out row of ``tensor`` can equal a step row with positive probability: it reads token ids
+        (a finite law, `data`'s, sum_t p_t^2 > 0; no law given: not assumed otherwise) and no continuous input."""
+        inputs = {t.name: t for op in upstream_ops([self.graph.tensors[tensor]]) for t in op.inputs
+                  if t.producer is None}.values()
+        if not inputs or not all(ops.ENCODINGS[t.encoding].from_ids for t in inputs):
+            return False
+        law = None if self.data is None else self.data.tokens
+        return law is None or math.fsum(p * p for p in law) > 0
+
     def init_input(self, name: str, x: Series) -> Series:
         """At init, record ``x`` as the input of the rule producing ``name``; return the recorded one."""
         if self.at_init:
@@ -1178,18 +1212,58 @@ class LimitModel:
                     p.clear()
                 sizes[key] = None
             elif self.is_grown(p):
+                for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if t == 1 else ():
+                    live = [(d, x) for d, x in m.pairs if not (d.is_zero or x.is_zero)]
+                    self._sign_check(key, [[(e + o.lead, term.coef) for f, o in pairs for e, term in f.terms.items()]
+                                           for pairs in (live, [(x, d) for d, x in live])])
                 p.step(t)
                 sizes[key] = p.step_rms(t)
             else:
-                sizes[key] = self._step_explicit(key, p, t)
+                g = p.cotangent()
+                if t == 1 and g is not None and not g.is_zero:
+                    coefs = torch.broadcast_tensors(*(term.coef for term in g.terms.values()))
+                    self._sign_check(key, [[(e, c.reshape(-1, 1)) for e, c in zip(g.terms, coefs)]])
+                sizes[key] = self._step_explicit(key, p, t, g)
+            refused = frozenset().union(*(self.tape.refusal(m) for k in {key, key.rsplit("__", 1)[0]}
+                                          for m in self.step_refusals.get(k, ())))
+            for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if refused else ():
+                m.refused |= refused
+        self.step_refusals.clear()
         return sizes
 
-    def _step_explicit(self, key: str, node: Node, t: int):
+    def _sign_check(self, key: str, sides: list) -> None:
+        """A first undamped sign step (`LimitRule.undamped_sign`) reads its gradient's leading order only: an entry
+        exactly zero there with positive probability takes, at finite width, the sign of an order the limit drops (E b
+        moves at O(1), `cross_arch_conversion.md` §2). Its update is refused (`refuse_steps`) behind a `zero_gradient`
+        tensor, or where a factor's coordinate is zero at the leading order and nonzero at a lower one. ``sides``: per
+        gradient factor its terms (the product's order, coordinates x columns), the gradient a sum of the factors' outer
+        products."""
+        name = key.rsplit("__", 1)[0]
+        h = self.hyper[name]
+        if not any(sides):
+            return
+        order = max(e for side in sides for e, _ in side)
+        if not h.transform.limit_rule().undamped_sign(h, order):
+            return
+        why = [why for tensor, why in self.zero_gradients.items() if name in self.behind(tensor)]
+
+        def rows(coefs):
+            return torch.stack([c.reshape(len(c), -1).ne(0).any(1) for c in coefs]).any(0)
+        for side in sides:
+            lead, lower = [c for e, c in side if e == order], [c for e, c in side if e < order]
+            if lead and lower and (~rows(lead) & rows(lower)).any():
+                why.append("a gradient factor's coordinate is exactly zero at the leading order, not at a lower one")
+        if why:
+            self.refuse_steps([key], f"{key}: an undamped sign step on a gradient whose leading-order entries are "
+                              f"exactly zero with positive probability ({'; '.join(dict.fromkeys(why))}): their sign is read "
+                              "from orders the limit drops")
+
+    def _step_explicit(self, key: str, node: Node, t: int, g: Series | None):
         name = key.rsplit("__", 1)[0]
         h, st = self.hyper[name], self.state[key]
-        g = node.cotangent() or Series()
         # its value and state read its gradients from now on; an undetermined one's floor reaches the update (`explicit_step`)
         node.refused |= node.grad_refused - {node.undetermined}
+        g = g or Series()
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
         moved = self.moves.get(key, Series())

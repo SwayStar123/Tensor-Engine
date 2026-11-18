@@ -5,6 +5,7 @@ import itertools
 import math
 import string
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from functools import cached_property, lru_cache
 from typing import Literal, get_args
 
@@ -206,6 +207,40 @@ class Softmax(Primitive):
             masked, plain = x.mask, fn
             fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
         return model.smooth(fn, op, x, x.axes, name)
+
+    def kernel(self, op, model, xs, layer, name):
+        """The executed softmax (its mask) of the scores' r^0 part, deterministic (zero below r^0)."""
+        return _kernel_weights(op, model, xs[0], name)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """A (g - sum_u A g), A the deterministic weights."""
+        a = _kernel_weights(op, model, xs[0], f"{op.output.name}@{layer}")
+        if g.exp is None:
+            return [g]
+        ag = a * g
+        rows = model.reduce(ag, tuple(x for x in g.axes if x != "K"))
+        return [(ag + (a * model.onto(rows, g.axes)).scale(-1.0)).merged()]
+
+
+def _kernel_weights(op, model, s, name: str):
+    """The weights at init as a deterministic `tp.law.Law`, their error from the scores' (|dA| <= 2 A max |ds| per row),
+    sub-r^0 scores read as zero (`Law.below`); refused for random or growing scores."""
+    import torch
+
+    from ..errors import KernelRefused
+    from ..tp.law import Law, Num, Term
+    if s.axes[:3] != ("B", "P", "K") or s.grow is not None:
+        raise KernelRefused(f"softmax {name}: not over the key positions of fixed scores: no kernel map")
+    if s.exp is not None and s.exp > 0:
+        raise KernelRefused(f"softmax {name}: scores growing like r^{s.exp} (attention sharpening in the limit)")
+    if s.exp is not None and s.exp == 0 and not s.constant_terms:
+        raise KernelRefused(f"softmax {name}: random scores at r^0, each row an integral over a jointly Gaussian score "
+                            f"vector of dimension the keys it sees (up to {model.positions}): no bounded quadrature")
+    scores = s.values() if s.exp == 0 else Num.of(np.zeros(s.sizes))
+    a = softmax(torch.from_numpy(scores.v), _mask(op)).numpy()
+    error = 2 * a * scores.e.max(axis=2, keepdims=True)
+    return Law(s.axes, s.sizes, None, Fraction(0), (Term(Num(a.reshape(-1), error.reshape(-1))),),
+               s.below if s.exp == 0 else s.exp)
 
 
 def _mask(op) -> str:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import rulelang
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import FirstStepRefused, KernelRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
@@ -211,6 +211,16 @@ class Scale(Primitive):
             if mask is not None:
                 x.mask = mask.expand(x.shape)
         return model.tape.scale(x, model.factor(op), name)
+
+    def kernel(self, op, model, xs, layer, name):
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            raise KernelRefused(f"scale {op.output.name}: a fixed table: no kernel map")
+        f = model.factor(op)
+        return xs[0].scale(f.coef, f.exp)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        f = model.factor(op)
+        return [g.scale(f.coef, f.exp)]
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         if "table_value" in op.attrs or "buffer" in op.attrs:

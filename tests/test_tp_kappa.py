@@ -11,7 +11,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
@@ -28,6 +28,7 @@ from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 
+from .tp_checks import data
 from .tp_models import mlp_zero_readout
 
 BATCH, SEQ = 8, 4
@@ -332,8 +333,8 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in its bound is the removed h^2 term times 3 / (3 - 4 q),
-    q = rho^2 / (1 - rho^2)."""
+    it is admissible, and the step term in its bound is the removed h^2 term times 4 q / (3 - 4 q),
+    q = rho^2 / (1 - rho^2): the extrapolation's remainder alone."""
     seen = []
 
     def spy(term, reach):
@@ -347,13 +348,21 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     ((term, reach, bound),) = seen
     q = reach ** 2 / (1 - reach ** 2)
     assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-    assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+    assert math.isclose(bound, 4 * q * term / (3 - 4 * q)) and bound > 0
     assert found.error >= bound
 
 
+@pytest.mark.parametrize("reach", [0.66, 0.9, 1.0, 1.5])
+def test_a_reach_at_or_past_rho_squared_three_sevenths_refuses_the_step_bound(reach):
+    """rho^2 >= 3/7 refuses, including rho >= 1 (where q = rho^2 / (1 - rho^2) is negative or undefined)."""
+    with pytest.raises(LimitRefusal, match="at rho\\^2 >= 3/7"):
+        kappa._step_bound(1.0, reach)
+
+
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
-    """The control with h scaled by 6e-4: rho ~ 0.7 is inside the smooth region but past rho^2 = 3/7."""
-    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+    """The control with h scaled by 5e-4: rho ~ 0.75 is inside the smooth region but past rho^2 = 3/7 (rho near the
+    threshold moves with the particles, so the scale keeps it clear)."""
+    found = first_steps(_model(_constant_layer_norm(5e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, Undetermined), found
     assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
@@ -417,12 +426,14 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
 
 
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
-    """SGD's b reads the gradient through the norm twice: the threshold doubles to 8 = min(dk, dv), past which the
-    delta rule's positions have no derived order, so W_v's gradient is refused as well."""
+    """SGD's step moves a held-out token row equal to a step row through its own gradient, so its b reads the norm's
+    tail twice: the threshold doubles to 8 = min(dk, dv), past which the delta rule's positions have no derived order
+    (no input radial), so W_v's update is refused as well."""
     found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
     why = refused(found["W_v"])
-    assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it reads"), why
+    assert why.startswith("on@0: its input o: it vanishes with order 1: a step not scale-invariant in the gradient "
+                          "(W_in, W_k, W_q, W_v) on a step row equal to a held-out one"), why
     assert "at order 8 or below" in why
 
 
@@ -756,16 +767,18 @@ def test_the_held_out_loss_integrates_its_target_exactly():
 
 
 def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(monkeypatch):
-    """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed): the
-    seeds run at V/2, V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of the 2V replicas (not the ratio of
-    the extrapolated means; the controls held at 0), the error carries |ratio bias|, and the step-expansion and
-    particle-bias assumptions are stated."""
+    """`kappa._run` replaced by replicas of known losses L(c) = -a c + 3 c^3 + b c^2 / 2 + 5 c^4 (a, b by seed, b with
+    a 1/V and a 1/V^2 term): the seeds run at V/2, V and 2V are the same, kappa is (4 kappa_(h/2) - kappa_h) / 3 of
+    the 2V replicas (not the ratio of the extrapolated means; the controls held at 0), the particle bias is
+    (6 kappa_V - kappa_(V/2) - 5 kappa_2V) / 3 of the three widths' kappas and, kappa being quadratic in 1/V, exactly
+    kappa_2V - kappa_inf; the error carries |ratio bias| and |bias|, and the step-expansion and particle-bias
+    assumptions are stated."""
     seen = []
 
     def run(model, rules, optimizer, betas, virtual, seed, data, batches, step):
         seen.append((virtual, seed))
-        u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
-        a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
+        u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed), dtype=torch.float64).tolist()
+        a, b, h = 1 + 0.3 * u, 2 + 0.5 * w + 2 / virtual - 8 / virtual ** 2, 0.3
 
         def loss(c):
             return -a * c + 3.0 * c ** 3 + b * c * c / 2 + 5.0 * c ** 4
@@ -775,16 +788,63 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
     found = found.estimate if isinstance(found, kappa.Unbounded) else found
-    stencils = []
-    for i, h in enumerate((0.3, 0.15)):
-        runs = [run(None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
-        a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
-        b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
-        stencils.append(math.fsum(b) / math.fsum(a))
-    assert math.isclose(found.kappa, (4 * stencils[1] - stencils[0]) / 3)
+    kappas = []
+    for v in (4, 8, 16):
+        stencils = []
+        for i, h in enumerate((0.3, 0.15)):
+            runs = [run(None, None, None, None, v, s, None, None, None) for s in range(3, 9)]
+            a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
+            b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
+            stencils.append(math.fsum(b) / math.fsum(a))
+        kappas.append((4 * stencils[1] - stencils[0]) / 3)
+    assert math.isclose(found.kappa, kappas[2])
+    assert math.isclose(found.bias, (6 * kappas[1] - kappas[0] - 5 * kappas[2]) / 3)
+    a_sum = math.fsum(1 + 0.3 * torch.rand(2, generator=torch.Generator().manual_seed(s), dtype=torch.float64)[0]
+                      for s in range(3, 9))
+    per_b = (4 / (a_sum - 6 * 3 * 0.15 ** 2) - 1 / (a_sum - 6 * 3 * 0.3 ** 2)) / 3     # kappa's slope in sum(b)
+    assert math.isclose(found.bias, 6 * (2 / 16 - 8 / 16 ** 2) * per_b, rel_tol=1e-9)
     runs = [run(None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
     a_h, a_half = ([(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs] for i, h in enumerate((0.3, 0.15)))
     assert math.isclose(found.a, math.fsum((4 * y - x) / 3 for x, y in zip(a_h, a_half)) / 6)
     assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
     assert found.ratio_bias != 0 and found.error >= abs(found.ratio_bias) + abs(found.bias)
     assert {KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS} <= set(found.stated)
+
+
+def _sign_mlp(fn: str, eps: float | None) -> LimitModel:
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), fn, name="h0"), d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    return LimitModel(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, virtual=8, sample=32,
+                      seed=0, base_eps=eps)
+
+
+@pytest.mark.parametrize("fn, eps, refused", [("relu", None, True), ("relu", 1e-8, False), ("tanh", None, False)])
+def test_an_undamped_sign_step_behind_a_plateau_is_refused(fn, eps, refused):
+    """Adam undamped in the limit (no eps) is sign descent: behind relu (`Activation.flat`) W_in's leading gradient
+    entries are exactly 0 with positive probability, their finite-width sign set by dropped orders (E b moves at O(1)):
+    W_in's update refused, W_out's not. Controls: eps at the gradient's order (continuous at 0), and tanh (no flat
+    piece)."""
+    tokens, targets, _ = data(positions=4, vocab=8)
+    model = _sign_mlp(fn, eps)
+    trace = model.train(tokens, targets, 1)
+    why = ("W_in__0: an undamped sign step on a gradient whose leading-order entries are exactly zero with positive "
+           "probability (h0@0: relu' is 0 on an interval its Gaussian input reaches): their sign is read from orders "
+           "the limit drops")
+    assert [r for r in trace.refusals if "undamped sign step" in r] == ([why] if refused else [])
+    assert (why in model.params["W_in__0"].refused) == refused and why not in model.params["W_out__0"].refused
+
+
+@pytest.mark.parametrize("eps, lower, refused", [(None, 1.0, True), (None, 0.0, False), (1e-8, 1.0, False)])
+def test_an_undamped_sign_step_on_a_zero_leading_entry_with_a_lower_order_is_refused(eps, lower, refused):
+    """`LimitModel._sign_check` on a gradient whose second coordinate is 0 at r^0 and ``lower`` at r^-1/2: refused
+    under sign descent where the lower order is nonzero; controls: a zero lower order, and a damped step."""
+    model = _sign_mlp("tanh", eps)
+    model._sign_check("W_out__0", [[(Fraction(0), torch.tensor([[1.0], [0.0]])),
+                                    (Fraction(-1, 2), torch.tensor([[0.0], [lower]]))]])
+    assert model.step_refusals == ({"W_out__0": {"W_out__0: an undamped sign step on a gradient whose leading-order "
+                                                 "entries are exactly zero with positive probability (a gradient "
+                                                 "factor's coordinate is exactly zero at the leading order, not at a "
+                                                 "lower one): their sign is read from orders the limit drops"}}
+                                   if refused else {})

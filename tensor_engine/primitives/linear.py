@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from fractions import Fraction
 from functools import reduce
 
 import numpy as np
@@ -28,7 +29,7 @@ from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulati
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
                    weight_std)
 from .route import support_stated
-from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, KernelRefused, UnsupportedMeasurementError
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -707,6 +708,87 @@ class Linear(Primitive):
     def limit(self, op, model, xs, layer, name):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
+
+    def kernel(self, op, model, xs, layer, name):
+        """f W x at init: a growing output side is a new Gaussian image (a moment over the input's growing side, an
+        exact sum over its fixed one); a fixed output (a readout) is zero at r^0 while its CLT fluctuation is below r^0
+        (the GP f_0 dropped: `KAPPA_AT_INIT`), refused at or above it (random or growing), and refused where its input
+        may depend on its weight (tied: the backward is then not independent of the forward)."""
+        p, init, x, f = op.param, _kernel_init(op, model, name), xs[0], model.factor(op)
+        axes = model.axes(op.output)
+        if init is None or x.exp is None:
+            return model.zero(axes)
+        variance, exp = init
+        grown = [d for d in p.out_dims if model.grows(d)]
+        if grown:
+            image = model.image(("forward", model.limit._param_key(op, layer)), grown[0], x, p.in_dims, variance, exp,
+                                axes)
+            return image.scale(f.coef, f.exp)
+        if not any(model.grows(d) for d in p.in_dims):
+            raise KernelRefused(f"{name}: a Gaussian matrix between fixed axes gives a random fixed tensor at r^0 (an "
+                                "integral over its entries)")
+        if not measurable.independent_of_weight(measurable.analyse(model.limit.graph), op):
+            raise KernelRefused(f"{name}: a readout whose input may depend on its weight (tied: "
+                                "`measurable.independent_of_weight`): its backward is not independent of the forward")
+        order = exp + x.exp + Fraction(sum(model.grows(d) for d in p.in_dims), 2) + f.exp
+        if order >= 0:
+            raise KernelRefused(f"{name}: its output's fluctuation is of order r^{order}: a fixed tensor "
+                                f"{'random' if order == 0 else 'growing'} at init (an integral over its entries' law)")
+        return model.zero(axes)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """W's gradient factors f g (its output side) and x (its input side), refused for a detached use; x's gradient
+        f W^T g, a new Gaussian image where its side grows (none into a graph input; refused into another fixed tensor, W's
+        factors kept: its Z-dot is not derived)."""
+        name = f"{op.output.name}@{layer}"
+        p, init, f = op.param, _kernel_init(op, model, name), model.factor(op)
+        back = g.scale(f.coef, f.exp)
+        if op.attrs.get("parameter_detached"):      # its step still moves this use, which no gradient records
+            model.record(op, layer, KernelRefused(f"{name}: a detached use of {p.name}: its step moves this use's "
+                                                  "output, which its gradient omits"))
+        else:
+            model.record(op, layer, [(back, tuple(p.out_dims)), (xs[0], tuple(p.in_dims))])
+        axes = model.axes(op.inputs[0])
+        if init is None or back.exp is None:
+            return [None if op.inputs[0].producer is None else model.zero(axes)]
+        grown = [d for d in p.in_dims if model.grows(d)]
+        if grown:
+            return [model.image(("backward", model.limit._param_key(op, layer)), grown[0], back, p.out_dims, *init,
+                                axes)]
+        if op.inputs[0].producer is None:
+            return [None]
+        return [KernelRefused(f"{name}: a gradient into a fixed tensor through a Gaussian matrix: its Z-dot (the "
+                              "tensor's dependence on the matrix) is not derived")]
+
+
+def _kernel_init(op, model, name: str) -> tuple | None:
+    """A plain linear map's (entry variance, its std's exponent) at init (None: zero), refused for what the kernel does
+    not read as one Gaussian matrix."""
+    other = [why for present, why in ((not executes_plain_linear(op), "not a plain linear map"),
+                                      (op.attrs.get("transpose"), "a transposed use"),
+                                      (op.param.group_dims, "a grouped weight"),
+                                      (not _relabels(op, model), "a mapped parameter that is not a relabelling of "
+                                                                 "its entries (a selection or reshape of storage)")) if present]
+    if other:
+        raise KernelRefused(f"{name}: {other[0]}: no kernel map")
+    init = model.limit.init[op.param.name]
+    if init is None:
+        return None
+    if not drawn(op.param) or op.param.pretrained:
+        raise KernelRefused(f"{name}: its weight is not an i.i.d. Gaussian draw")
+    return weight_std(op, model.limit.ctx) ** 2, init.exp
+
+
+def _relabels(op, model) -> bool:
+    """Whether the op's parameter map (none: trivially) takes the stored entries one-to-one onto the matrix it applies
+    (a transpose, e.g. an embedding table's), so that matrix is an i.i.d. draw like the storage."""
+    import torch
+    mapped = op.attrs.get("parameter_map")
+    if mapped is None:
+        return True
+    shape = [model.limit.ctx.size(d) if isinstance(d, Dim) else d for d in op.attrs["parameter_shape"]]
+    entries = torch.arange(math.prod(shape)).reshape(shape)
+    return not mapped.value_changing and sorted(mapped.apply(entries).reshape(-1).tolist()) == entries.reshape(-1).tolist()
 
 
 def drawn(p) -> bool:
