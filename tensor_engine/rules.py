@@ -41,7 +41,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
-from .graph import Op, Tensor, total_size
+from .graph import AVERAGED, Op, Tensor, total_size
 from .param_geometry import is_lookup_input
 
 
@@ -144,13 +144,19 @@ def init_gain(size: Mono) -> Mono:
 
 
 def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
-    """The names of the summed dims ``Assumptions.init_coherent`` reads this contraction coherent along at init."""
+    """The names of the dims ``Assumptions.init_coherent`` reads this op coherent along at init: summed dims, a
+    summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`)."""
     return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
 
 
 def init_coherent(op: Op, assumptions: Assumptions) -> bool:
-    """Whether this contraction is read coherent at init along some summed dim."""
-    return bool(coherent_dims(op, assumptions))
+    """Whether this contraction is read coherent at init along some summed dim (its averaged count aside)."""
+    return any(name != AVERAGED for name in coherent_dims(op, assumptions))
+
+
+def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
+    """The output names of the averages ``Assumptions.init_coherent`` reads coherent along their averaged count."""
+    return tuple(output.name for output, dims in assumptions.init_coherent or () if AVERAGED in dims)
 
 
 def summed_links(op: Op) -> tuple[tuple, ...]:
@@ -173,29 +179,44 @@ def slot_dim(op: Op, end: tuple):
 
 
 def summed_dims(op: Op) -> tuple:
-    """The dims ``op`` sums over, one per summed coordinate (`summed_links`)."""
-    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op))
+    """The dims ``op`` sums over, one per summed coordinate (`summed_links`), and the counts it sums over
+    (`Primitive.count_dims`, its averaged count aside)."""
+    counts = tuple(d for d in primitives.of(op).count_dims(op) if d.name != AVERAGED)
+    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op)) + counts
 
 
-def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
-    """The size of the summed dims this sum is read coherent along at init (`coherent_dims`, which
-    `solve._check_coherent_tensors` checks against `summed_dims` and a sum over copies' output dims): its terms add as
-    an LLN sum over them and a CLT sum over the rest. Reads only the names and the dims of the op's inputs, parameter
-    and output, no layout attribute."""
+def coherence_dims(op: Op) -> tuple:
+    """The dims an ``Assumptions.init_coherent`` entry of ``op`` may name: its summed dims and its averaged count (and
+    a sum over copies' dims, `solve._check_coherent_tensors`)."""
+    return summed_dims(op) + tuple(d for d in primitives.of(op).count_dims(op) if d.name == AVERAGED)
+
+
+def coherent_entry(op: Op, assumptions: Assumptions) -> tuple:
+    """The dims ``Assumptions.init_coherent`` reads ``op`` coherent along at init (`coherent_dims`, which
+    `solve._check_coherent_tensors` checks against `coherence_dims` and a sum over copies' output dims), as the Lean
+    rule model holds them. Reads only the names and the dims of the op's operands, parameter, output and counts, no
+    layout attribute."""
     sides = op.param.out_dims + op.param.in_dims if op.param else ()
-    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims)}
+    counts = primitives.of(op).count_dims(op)
+    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims, *counts)}
     names = coherent_dims(op, assumptions)
     unknown = sorted(set(names) - dims.keys())
     if unknown:
         raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
-    return total_size(tuple(dims[name] for name in names))
+    return tuple(dims[name] for name in names)
+
+
+def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
+    """The size of the summed dims this sum is read coherent along at init (`coherent_entry` but its averaged count):
+    its terms add as an LLN sum over them and a CLT sum over the rest."""
+    return total_size(tuple(d for d in coherent_entry(op, assumptions) if d.name != AVERAGED))
 
 
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:
-    """How ``op``'s average over its count adds at init: aligned where its operands meet (`Assumptions.coherent_averages`,
-    `provenance.COHERENT_AVERAGE`: claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1),
-    DEPTHMIX_CONVEX_BOUND), else ``otherwise``."""
-    return Coherence.ALIGNED if op.output.name in (assumptions.coherent_averages or ()) else otherwise
+    """How ``op``'s average over its count adds at init: aligned where ``Assumptions.init_coherent`` reads it coherent
+    along its averaged count (`graph.AVERAGED`; `provenance.COHERENT_AVERAGE`: claims.ATTEND_COHERENT_BOUND,
+    WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND), else ``otherwise``."""
+    return Coherence.ALIGNED if AVERAGED in coherent_dims(op, assumptions) else otherwise
 
 
 def gain_helper(fn, gain: bool = True):

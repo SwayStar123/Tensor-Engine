@@ -205,25 +205,16 @@ class FeatureReduce(Primitive):
 
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
-        # it (`provenance.correlated`): read one source entry at several coordinates, or may share a mean; independent
-        # odd entries are a CLT sum
+        # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
+        # (`provenance.feature_mean`); independent odd entries are a CLT sum
         x = op.inputs[0]
         axes = grown_attr_axes(self, op, 0, "over")
         if axes:
-            grown = tuple(x.dims[k] for k in axes)
             repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
             parity = provenance.summed_parity(xs[0], sweep.out)
-            along = [provenance.correlated(x, parity, shared, sweep.out) for shared in repeated]
-            coherent = tuple(d for d, on in zip(grown, along) if on)
-            even = provenance.mean_sources(x, sweep.out)
-            read = sorted(set().union(*(shared for shared, on in zip(repeated, along) if on)))
-            names = "" if coherent == grown else " along " + ", ".join(dict.fromkeys(d.name for d in coherent))
-            odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
-            reason = (f"its entries read {', '.join(read)} at several coordinates{names}" if read else
-                      f"no flip of {', '.join(even)} makes its entries odd" if coherent else
-                      f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                                 reason, lineage=True, operands=(0,)))
+            along = tuple(provenance.correlated(x, parity, shared, sweep.out) for shared in repeated)
+            provenance.record_sum(op, sweep.out, tuple(x.dims[k] for k in axes), along, repeated,
+                                  provenance.feature_mean(x, sweep.out))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):

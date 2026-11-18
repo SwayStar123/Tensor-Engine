@@ -71,6 +71,10 @@ HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 
 class _FixedFactor:
+    def __init__(self, graph=None):
+        # the graph's derived assumptions (its init coherence) where a rule reads them
+        self.assumptions = None if graph is None else solve.resolve_assumptions(graph, Assumptions())
+
     def factor(self, op):
         return op.factor
 
@@ -116,9 +120,9 @@ def test_growing_position_reduction_forward_conformance(operation):
     from tensor_engine import rules
 
     graph, op, primitive = _reduction(operation)
-    other = _reduction("sum" if operation == "mean" else "mean")[1]
-    forward = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor()))
-    competing = _seq_exponent(rules.forward(other, [Mono()], None, _FixedFactor()))
+    other_graph, other, _ = _reduction("sum" if operation == "mean" else "mean")
+    forward = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor(graph)))
+    competing = _seq_exponent(rules.forward(other, [Mono()], None, _FixedFactor(other_graph)))
 
     def measure(count, seed):
         torch.manual_seed(seed)
@@ -140,9 +144,9 @@ def test_growing_position_reduction_coherent_change_conformance(operation):
     independent across positions follows the CLT slopes (the forward rule's) instead."""
     from tensor_engine import rules
 
-    _, op, primitive = _reduction(operation)
-    coherent = _seq_exponent(rules.delta(op, [Mono()], [Mono()], None, _FixedFactor()))
-    clt = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor()))
+    graph, op, primitive = _reduction(operation)
+    coherent = _seq_exponent(rules.delta(op, [Mono()], [Mono()], None, _FixedFactor(graph)))
+    clt = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor(graph)))
 
     def change(count, seed, coherent_step):
         torch.manual_seed(seed)

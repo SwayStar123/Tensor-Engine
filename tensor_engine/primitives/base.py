@@ -72,12 +72,12 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import DENSE
+from ..graph import AVERAGED, DENSE, Dim
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import Dim, Graph, Op, Tensor
+    from ..graph import Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -215,7 +215,9 @@ class Dependence:
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
-    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule."""
+    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
+    ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
+    makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, int], ...] = ()
     layers: tuple[int, ...] = ()
@@ -227,6 +229,7 @@ class Dependence:
     across: tuple[tuple[int, int], ...] = ()
     logits: Tensor | None = None
     across_moment: bool = False
+    means: tuple[int, ...] = ()
 
 
 class UnsupportedFirstStepError(DerivationError):
@@ -842,6 +845,13 @@ class Primitive:
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         raise NotImplementedError(f"{self.kind}: dependence")
+
+    def count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
+        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
+        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        averaged = self.dependence(op).averaged
+        return () if averaged is None else (Dim(AVERAGED, averaged),)
 
     def law(self, op: Op, ins: list[str | None], sweep) -> str | None:
         """The output's law at init in the width limit given its inputs' (``sweep``: as for `lineage`): "gaussian" (a
@@ -1945,7 +1955,6 @@ def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
-    from ..graph import Dim
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:

@@ -4685,10 +4685,15 @@ def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, 
 
 
 class ProjectedCausal(nn.Module):
+    """Causal attention over projected inputs, its values of no bias (a random value bias is a mean every position
+    shares: a coherent average, whose first-step constant refuses)."""
+    value_bias = False
+
     def __init__(self, width, length):
         super().__init__()
         self.width, self.length = width, length
-        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+        self.q, self.k = (nn.Linear(width, width) for _ in range(2))
+        self.v = nn.Linear(width, width, bias=self.value_bias)
         self.head = nn.Linear(width, 5)
 
     def forward(self, query, memory, values):
@@ -4696,12 +4701,16 @@ class ProjectedCausal(nn.Module):
         return self.head(attended)
 
 
+class BiasedValuesCausal(ProjectedCausal):
+    value_bias = True
+
+
 class SharedProjectedCausal(ProjectedCausal):
     def forward(self, query, memory):
         return super().forward(query, memory, memory)
 
 
-def _projected_causal_model(query, key, own_values=True):
+def _projected_causal_model(query, key, own_values=True, build=None):
     """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (``own_values``: values of an
     input of their own; keys and values of one input meet across the keys, which the init moment carries through the
     values' position correlation and the first-step constant does not read)."""
@@ -4711,7 +4720,7 @@ def _projected_causal_model(query, key, own_values=True):
         inputs = (torch.randn(2, query * m.length, m.width), torch.randn(2, key * m.length, m.width))
         return inputs + ((torch.randn(2, key * m.length, m.width),) if own_values else ())
     layouts = {"query": "BTF", "memory": "BTF"} | ({"values": "BTF"} if own_values else {})
-    traced = trace(ProjectedCausal if own_values else SharedProjectedCausal, example, widths=None,
+    traced = trace(build or (ProjectedCausal if own_values else SharedProjectedCausal), example, widths=None,
                    axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -4746,7 +4755,7 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
     first-step constant does not read it, so it refuses; values of an input of their own proceed."""
     from tensor_engine.step_constants import step_constants
 
-    meeting = ("scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and v.bias as "
+    meeting = ("scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and v.weight as "
                "uncorrelated across positions at init, but both read 'memory': the products of their covariances "
                "across positions do not cancel, averaged over a count growing along length: read as a coherent (LLN) "
                "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its first-step "
@@ -4757,6 +4766,9 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
     with pytest.raises(DerivationError, match=f"^{re.escape(meeting)}$"):
         step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
+    biased = _projected_causal_model(3, 5, build=BiasedValuesCausal)
+    with pytest.raises(DerivationError, match="v.bias.*share a mean.*first-step constant has no rule"):
+        step_constants(biased, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
