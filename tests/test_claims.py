@@ -485,7 +485,7 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
             ops = [(graph, op, derivation, scales) for graph, derivation, scales, read in read_in if claim.name in read
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
-            if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
+            if label.rsplit(".", 1)[1] in ("backward", "copy_backward", "member_backward"):
                 readers_ = [(graph, op, derivation, scale, _inputs_reading(claim, op, derivation, scale))
                             for graph, op, derivation, scales in ops for scale in scales]
                 readers_ = [reader for reader in readers_ if reader[4]]
