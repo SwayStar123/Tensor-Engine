@@ -101,6 +101,13 @@ def main():
                                                   delta_drift=dd, delta_drift_boot68=[dd_lo, dd_hi], delta_drift_sigma=dd_sig,
                                                   parabola_regret=pr, curvature=curv, seed_means=pts,
                                                   proxy_seed_means=points(runs, proxy, SEEDS))
+    growth = {k: summary[f"{k}_256"]["optimum"] - summary[f"{k}_128"]["optimum"] for k in
+              {key.rsplit("_", 1)[0] for key in summary} if f"{k}_128" in summary and f"{k}_256" in summary}
+    g = np.array(list(growth.values()))
+    out += ["\n## Drift growth 128 → 256 (optimum(256) − optimum(128); the theory and dense predict ~0)\n",
+            " ".join(f"{k} {x:+.2f}" for k, x in sorted(growth.items())),
+            f"\nmean {g.mean():+.2f} ± {g.std(ddof=1) / math.sqrt(len(g)):.2f} (SE), SD {g.std(ddof=1):.2f} over "
+            f"{len(g)} configurations: SD / √2 is an empirical σ of one target optimum"]
     out += ["\n## Resolution check: width-64 proxy optimum with seeds 0-2, 3-5 and 0-5\n",
             "| arch | variant | seeds 0-2 (σ̂) | seeds 3-5 (σ̂) | seeds 0-5 (σ̂) | seed means 0-5 |", "|---|---|---|---|---|---|"]
     for arch in ("gdn", "kda"):
