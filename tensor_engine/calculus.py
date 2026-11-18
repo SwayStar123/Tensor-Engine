@@ -1561,12 +1561,8 @@ class Elementwise(Transform):
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
-    "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` the upper half of "
-    "||O||_F^2 ~ r is proved for every input (`muon_operator_norm`, `muon_rank_cap` (1), with rank(O) <= "
-    "rank(M): past step one the momentum M can exceed a declared R); this states the lower half. At a fixed stored "
-    "fan and counted rank it is deduplicated for the Frobenius reading (`Orthogonal.capture_entailed`: the capture "
-    "gives ||O||_F^2 = Theta(r), not comparable singular values). Nothing is proved for calculus.Rotated.",
+    "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values (findings 2026-10-02). For "
+    "`Ops.orthogonalise` the upper half of ||O||_F^2 ~ r is proved (`muon_rank_cap` (1)); this states the lower half.",
     consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
     gradient_rank=True)
 FLAT_GRADIENT_SPECTRUM = Stated(
@@ -2181,11 +2177,8 @@ class Orthogonal(Transform):
         return (UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
 
     def capture_entailed(self, geometry):
-        """Its spectrum statements where a stored fan and the counted rank r are fixed: rank(O) <= min(m, n) = O(1)
-        whatever the momentum, so ||O||_F^2 <= (121/100)^2 min(m, n) (claims.MUON_RANK_CAP (1) at R = min(m, n)) and
-        ||O||_F^2 >= kappa_in (`bounded_matrix_action` (a)): ||O||_F^2 = Theta(1) = Theta(r) from the capture premise,
-        in either orientation. A read rank growing below a fixed fan (`ExactRank`) is not Theta(1): kept. Readers of
-        unit rows keep them: wrappers by the base hook, a slice-by-slice step by `parts.row_block_steps`."""
+        """Its spectrum statements at a fixed stored fan and counted rank, where `muon_rank_cap` (1) at R = min(m, n)
+        and the capture's ||O||_F^2 >= kappa_in (`bounded_matrix_action` (a)) give ||O||_F^2 = Theta(1) = Theta(r)."""
         if not self.orthogonaliser.rules.proved_op:
             return ()
         fixed_fan = ONE in (geometry.fan_in, geometry.fan_out)

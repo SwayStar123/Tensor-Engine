@@ -1,7 +1,7 @@
-/- The rank-free Frobenius bound of the executed Newton-Schulz output (`Ops.orthogonalise`): at most 3.4445^(2 steps)
-   for every input, since the Gram eigenvalues d of the normalised input sum to at most 1 and φ^k(d) ≤ 3.4445^(2k) d
-   (the quintic p(s) ≤ 3.4445 s on [0, 1.21]). The rank-capped bound is `RankCap.orthogonalise_frobenius_le`; the Gram
-   identities used here are RankCap's. -/
+/- The rank-free Frobenius bound of the executed Newton-Schulz output (`Ops.orthogonalise`): at most a^(2 steps), a =
+   `Ops.nsA` = 3.4445, for every input, since the Gram eigenvalues d of the normalised input sum to at most 1 and
+   φ^k(d) ≤ a^(2k) d (the quintic p(s) ≤ a s on [0, 1.21]). The rank-capped bound is
+   `RankCap.orthogonalise_frobenius_le`; the Gram identities used here are RankCap's. -/
 import TensorEngine.Proofs.MuonBatch.RankCap
 
 set_option linter.unusedSimpArgs false
@@ -11,9 +11,10 @@ open Matrix Finset
 
 namespace TensorEngine.Rules.Actions
 
-/-- p(s) ≤ 3.4445 s on [0, 1.21], so the k-fold quintic satisfies p^k(s) ≤ 3.4445^k s there. -/
+/-- p(s) ≤ a s on [0, 1.21] (a = `Ops.nsA`), so the k-fold quintic satisfies p^k(s) ≤ a^k s there. -/
 theorem nsPoly_iterate_le_lin {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k : ℕ) :
-    Updates.nsPoly^[k] t ≤ (3.4445 : ℝ) ^ k * t := by
+    Updates.nsPoly^[k] t ≤ (Ops.nsA : ℝ) ^ k * t := by
+  unfold Ops.nsA
   induction k with
   | zero => simp
   | succ k ih =>
@@ -32,9 +33,9 @@ theorem nsPoly_iterate_le_lin {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 121 / 100) (k
       _ ≤ 3.4445 * ((3.4445 : ℝ) ^ k * t) := by gcongr
       _ = _ := by ring
 
-/-- On a Gram eigenvalue d ∈ [0, 1]: φ^k(d) ≤ 3.4445^(2k) d. -/
+/-- On a Gram eigenvalue d ∈ [0, 1]: φ^k(d) ≤ a^(2k) d (a = `Ops.nsA`). -/
 theorem phi_iterate_le_lin {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) :
-    phi^[k] d ≤ (3.4445 : ℝ) ^ (2 * k) * d := by
+    phi^[k] d ≤ (Ops.nsA : ℝ) ^ (2 * k) * d := by
   have hs1 : Real.sqrt d ≤ 121 / 100 := by
     have : Real.sqrt d ≤ 1 := by rw [Real.sqrt_le_one]; exact h1
     linarith
@@ -44,10 +45,11 @@ theorem phi_iterate_le_lin {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) :
   rw [phi_iterate_eq_sq h0, pow_mul', mul_pow, Real.sq_sqrt h0] at *
   exact this
 
-/-- The k-step iterate on an input of Frobenius norm at most 1 has squared Frobenius norm at most 3.4445^(2k), with no
-    rank assumption: Σ_j φ^k(d_j) ≤ 3.4445^(2k) Σ_j d_j and Σ_j d_j = ‖X‖_F² (`RankCap.nsIter_frobenius_eq` at k = 0). -/
+/-- The k-step iterate on an input of Frobenius norm at most 1 has squared Frobenius norm at most a^(2k) (a =
+    `Ops.nsA`), with no rank assumption: Σ_j φ^k(d_j) ≤ a^(2k) Σ_j d_j and Σ_j d_j = ‖X‖_F²
+    (`RankCap.nsIter_frobenius_eq` at k = 0). -/
 theorem nsIter_frobenius_le_pow {p q : ℕ} (X : Matrix (Fin p) (Fin q) ℝ) (hF : ∑ i, ∑ j, X i j ^ 2 ≤ 1) (k : ℕ) :
-    ∑ i, ∑ j, ((Ops.nsStepMatrix Ops.nsA Ops.nsB Ops.nsC)^[k] X) i j ^ 2 ≤ (3.4445 : ℝ) ^ (2 * k) := by
+    ∑ i, ∑ j, ((Ops.nsStepMatrix Ops.nsA Ops.nsB Ops.nsC)^[k] X) i j ^ 2 ≤ (Ops.nsA : ℝ) ^ (2 * k) := by
   have hsym : (Xᵀ * X)ᵀ = Xᵀ * X := by simp
   obtain ⟨V, d, hV, hB⟩ := exists_orth_diag (Xᵀ * X) hsym
   have hsum : ∑ j, d j ≤ 1 := by
@@ -55,16 +57,16 @@ theorem nsIter_frobenius_le_pow {p q : ℕ} (X : Matrix (Fin p) (Fin q) ℝ) (hF
     simp only [Function.iterate_zero, id] at h
     linarith
   rw [RankCap.nsIter_frobenius_eq X d hV hB k]
-  calc ∑ j, phi^[k] (d j) ≤ ∑ j, (3.4445 : ℝ) ^ (2 * k) * d j := Finset.sum_le_sum fun j _ =>
+  calc ∑ j, phi^[k] (d j) ≤ ∑ j, (Ops.nsA : ℝ) ^ (2 * k) * d j := Finset.sum_le_sum fun j _ =>
         phi_iterate_le_lin (RankCap.gram_eigs_mem X hF d hV hB j).1 (RankCap.gram_eigs_mem X hF d hV hB j).2 k
-    _ = (3.4445 : ℝ) ^ (2 * k) * ∑ j, d j := by rw [Finset.mul_sum]
-    _ ≤ (3.4445 : ℝ) ^ (2 * k) * 1 := by gcongr
+    _ = (Ops.nsA : ℝ) ^ (2 * k) * ∑ j, d j := by rw [Finset.mul_sum]
+    _ ≤ (Ops.nsA : ℝ) ^ (2 * k) * 1 := by gcongr
     _ = _ := mul_one _
 
 /-- **Rank-free Frobenius bound of the executed Muon direction** (any shape, entries, step count, eps ≥ 0): its squared
-    Frobenius norm is at most 3.4445^(2 steps). -/
+    Frobenius norm is at most `Ops.nsA`^(2 steps). -/
 theorem orthogonalise_frobenius_le_pow {m n : ℕ} (steps : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (g : Fin m → Fin n → ℝ) :
-    ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (3.4445 : ℝ) ^ (2 * steps) := by
+    ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (Ops.nsA : ℝ) ^ (2 * steps) := by
   have hXF := RankCap.normalised_frobenius_le eps heps g
   have h := Ops.orthogonalise_eq (m := m) (n := n) steps eps g
   by_cases hmn : n < m

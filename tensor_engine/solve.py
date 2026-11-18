@@ -3355,7 +3355,8 @@ def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
         gain = mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank))
         raw = manifold is None or manifold.step == ManifoldStep.RAW
         if how == transform.structure == Structure.FLAT:
-            spectrum = tuple(s for s in transform.assumes if s.gradient_rank)     # what its entry rule rests on
+            # what its entry rule rests on, less what its kept capture entails (`Orthogonal.capture_entailed`)
+            spectrum = tuple(s for s in optimizer.assumptions_for(p, geometry[p.name]) if s.gradient_rank)
             bound = transform.operator_bound(fi, fo)
             # The bound covers the transform at the stored entry rule's lr, not a manifold's normalized step.
             same_fans = fi == geometry[p.name].read_fan_in and fo == p.fan_out

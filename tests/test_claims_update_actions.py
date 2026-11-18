@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -274,8 +275,10 @@ def test_muon_flat_spectrum_is_attained_in_the_band():
 # ----- muon_frobenius_bound ----------------------------------------------------------------------------------------
 
 def _frobenius_base():
-    """The base a of the bound a^(2 steps), read from the claim's Lean statement."""
-    return float(re.search(r"\(([\d.]+) : ℝ\) \^ \(2 \* steps\)", MUON_FROBENIUS_BOUND.lean_identity).group(1))
+    """The base a of the bound a^(2 steps): the claim's Lean statement names the executed op's `Ops.nsA`, read here."""
+    assert "≤ (Ops.nsA : ℝ) ^ (2 * steps)" in MUON_FROBENIUS_BOUND.lean_identity
+    ops = (Path(__file__).resolve().parents[1] / "formal" / "TensorEngine" / "Ops" / "Updates.lean").read_text("utf-8")
+    return float(re.search(r"^def nsA \[OfScientific α\] : α := ([\d.]+)$", ops, re.M).group(1))
 
 
 def test_frobenius_claim_constant_is_the_executed_leading_coefficient():

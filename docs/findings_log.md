@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — Fixed-K Newton-Schulz: no uniform positive saturated fraction as the rank grows, proved
+
+Task 120, `muon_frobenius_bound` (Lean, the op's exact-real instance). For every input ||O||_F^2 <= a^(2K)
+(a = 3.4445; 2.35e5 at K = 5), so the band fraction is at most a^(2K) / (r lo^2): a fraction c > 0 needs
+r <= a^(2K) / (c lo^2). No universal cutoff: (1, r^-2, ..., r^-2) keeps a nonlinear leading direction at any rank.
+With `muon_rank_cap`'s ||O||_F^2 <= 1.21^2 min(m, n), at a fixed stored fan and counted rank the stated capture gives
+||O||_F^2 = Theta(r), so both spectrum statements are deduplicated for that Frobenius reading. Elsewhere they stay: an
+entry scale read by trained scales records no bound side; a read rank growing below a fixed vocab and a fused step held
+slice by slice each broke a first draft (measured).
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
@@ -673,16 +683,6 @@ Review of #205. P is the Gram over the coordinates the q, k, v maps contract (he
 position swapped meet the values nowhere). Paired slope differences to the own-values control are uncalibrated:
 shared finite-window bias cancellation is underived. Token ids measured -0.02 ± 0.02; normed 2-feature dense
 inputs +0.12 ± 0.03 (held-out +0.13 ± 0.03). These establish no agreement; the operating-point null remains open.
-
-## 2026-11-10 — Fixed-K Newton-Schulz: no uniform positive saturated fraction as the rank grows, proved
-
-Task 120, `muon_frobenius_bound` (Lean, the op's exact-real instance). For every input ||O||_F^2 <= a^(2K)
-(a = 3.4445; 2.35e5 at K = 5), so the band fraction is at most a^(2K) / (r lo^2): a fraction c > 0 needs
-r <= a^(2K) / (c lo^2). No universal cutoff: (1, r^-2, ..., r^-2) keeps a nonlinear leading direction at any rank.
-With `muon_rank_cap`'s ||O||_F^2 <= 1.21^2 min(m, n), at a fixed stored fan and counted rank the stated capture gives
-||O||_F^2 = Theta(r), so both spectrum statements are deduplicated for that Frobenius reading. Elsewhere they stay: an
-entry scale read by trained scales records no bound side; a read rank growing below a fixed vocab and a fused step held
-slice by slice each broke a first draft (measured).
 
 ## 2026-11-10 — The Lean ordered sandwich reaches no engine graph
 

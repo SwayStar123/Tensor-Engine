@@ -503,7 +503,7 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Fixed-K Newton–Schulz keeps a band fraction c only for r <= a^(2K) / (c lo^2), a^(2K) ≈ 2.4e5 (proved
-    2026-11-10); no universal cutoff, the spectrum decides; linear where every value is below a^-K
+    2026-11-18); no universal cutoff, the spectrum decides; linear where every value is below a^-K
     (`branch="linear"`: lr x r^1/2, only on a derived diffuse input law); momentum lifts a counted rank by
     L = Σ a_k² / a_0² (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution (2026-11-04).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
@@ -636,6 +636,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Fixed-K Newton-Schulz: no uniform positive saturated fraction as the rank grows, proved](findings_log.md#2026-11-18--fixed-k-newton-schulz-no-uniform-positive-saturated-fraction-as-the-rank-grows-proved)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)
@@ -684,7 +685,6 @@ before they are relied on.
 - [Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws](findings_log.md#2026-11-11--three-readings-were-unstated-copy-sums-fixed-fan-out-readouts-gaussian-gradient-laws)
 - [Theorem 1A bounds per-vector norms, not sums](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)
 - [The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved)
-- [Fixed-K Newton-Schulz: no uniform positive saturated fraction as the rank grows, proved](findings_log.md#2026-11-10--fixed-k-newton-schulz-no-uniform-positive-saturated-fraction-as-the-rank-grows-proved)
 - [A nonzero Z-dot coefficient does not make the limit non-Gaussian](findings_log.md#2026-11-10--a-nonzero-z-dot-coefficient-does-not-make-the-limit-non-gaussian)
 - [A norm's output gradient at init can have a Theta(1) radial share, not 1 over n](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)
 - [The Lean ordered sandwich reaches no engine graph](findings_log.md#2026-11-10--the-lean-ordered-sandwich-reaches-no-engine-graph)

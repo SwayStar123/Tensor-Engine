@@ -2,8 +2,8 @@
 - **Orthogonalised-update Frobenius bound (task 120, #203, 2026-11-18).** `muon_frobenius_bound` (Lean, executed
   quintic): ||O||_F^2 <= a^(2K) for every input, no rank assumption; the rank-capped half is `muon_rank_cap` (1). At a
   fixed stored fan and counted rank the saturated-branch and flat-spectrum statements are deduplicated for the
-  Frobenius reading, which the certified capture gives (`Orthogonal.capture_entailed`; not discharged; a
-  slice-by-slice reading re-states them): 468 -> 396 and 466 -> 395 parameters, 68 -> 65 and 68 -> 64 models
+  Frobenius reading, which the certified capture gives (`Orthogonal.capture_entailed`; the lower half rests on the
+  stated capture): 468 -> 396 and 466 -> 395 parameters, 68 -> 65 and 68 -> 64 models
   (`tools/assumption_reach.py --golden-only`, master 3039d136bd).
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
