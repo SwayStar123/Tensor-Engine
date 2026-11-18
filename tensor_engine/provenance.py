@@ -1885,11 +1885,12 @@ def copy_sums(graph: Graph) -> list[CopySum]:
 
 def broadcast_axes(op, linked: dict) -> tuple[int, ...]:
     """The output axes of a parameter use no parameter axis indexes (``linked``: its `linked_slots`; a slice of it
-    through `Primitive.param_slice_attr`): its gradient sums over them."""
+    through `Primitive.param_slice_attr`): its gradient sums over them. An axis no link places (a pooled one, its
+    entries each from several of its inputs') copies nothing."""
     from .primitives import of
     key = of(op).param_slice_attr
-    return tuple(k for k in range(len(op.output.dims))
-                 if not any(s[0] == "param" or s[:2] == ("attr", key) for s in linked.get(("out", k), ())))
+    return tuple(k for k in range(len(op.output.dims)) if ("out", k) in linked
+                 and not any(s[0] == "param" or s[:2] == ("attr", key) for s in linked[("out", k)]))
 
 
 def _term_paths(graph: Graph, op, k: int, linked: dict) -> set[tuple[frozenset[str], bool]]:
@@ -2067,10 +2068,15 @@ def random_sources(graph: Graph) -> frozenset[str]:
 COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 
+def zero_set_of(graph: Graph) -> frozenset:
+    """The parameters zero at init under the enclosing `memoized`'s ``init`` (`zero_params`), without a sweep."""
+    return zero_params(graph, (memoized_state() or {}).get("init", {}))
+
+
 def zero_tensors(graph: Graph) -> dict[str, bool]:
-    """Per tensor, whether it is exactly zero at init (`onset.zero_at_init` at the `init_provenance` zero set)."""
+    """Per tensor, whether it is exactly zero at init (`onset.zero_at_init` at `zero_set_of`)."""
     from .onset import zero_at_init
-    return cached(("zero tensors",), graph, lambda: zero_at_init(graph, init_provenance(graph).zero)[1])
+    return cached(("zero tensors",), graph, lambda: zero_at_init(graph, zero_set_of(graph))[1])
 
 
 def slice_facts(graph: Graph):
@@ -2245,7 +2251,7 @@ def broadcast_parameter_means(graph: Graph):
     mean is not derived zero (`CopySum.bound`)."""
     from .onset import eps_dominated, invariances     # cycle: onset imports solve, which imports provenance
 
-    dominated = eps_dominated(graph, init_provenance(graph).zero)     # a normaliser its eps sets is no invariance
+    dominated = eps_dominated(graph, zero_set_of(graph))     # a normaliser its eps sets is no invariance
     null, sums = invariances(graph, dominated=dominated).null_uses, {c.site: c for c in copy_sums(graph)}
     out = []
     for op in graph.ops:
