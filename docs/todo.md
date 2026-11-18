@@ -169,8 +169,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (f) #280's RQMC: each conditional expectation now reads every draw (exact conditional density, balance
     heuristic), its error a 95% t-interval. Certifying it needs interval evaluation of every op on the latent's path:
     the act, add, bias, expand, linear, mix, mul, norm, offset, scale, sinkhorn rules, plus eigh, the chi² quantile,
-    autograd Jacobians, rounding zero-tests and gammaln. None has one (#289's `tp/taylor.py` is 1-D). (g) Delete unread code: `newton_schulz`'s
-    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
+    autograd Jacobians, rounding zero-tests and gammaln. None has one (#289's `tp/taylor.py` is 1-D). (g) Delete
+    unread code: `newton_schulz`'s Monte Carlo tables, `step_correlation.measured_map`,
+    `probes.linear_effective_positions`.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
