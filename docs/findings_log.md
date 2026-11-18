@@ -16,11 +16,14 @@ n = 64–4096). At the theorem's own constants no finite width shows the growth.
 - **Counterexample still applies:** loss derivatives bounded uniformly in width with ε_A = 0 (sign step); ε_A > 0
   with a readout growing in width.
 - **Does not apply:** separated inputs; ε_A > 0 with an output gradient bounded and Lipschitz uniformly in width.
+  Correction: P55b (`pro-answers`, `results/codex62/p55b/gpt-6.2-astra.md`, not yet refereed) claims the second does
+  not suffice either (ε_A = 1, Lipschitz constant 0, odd activation, antipodal inputs), and that a small tangential
+  output gradient suffices; the first is open there.
 - **Still proved:** Z ≤ exp(S + 8(1+D_a)²V); for ReLU at a fixed floor V is tight jointly in width and depth,
   |S| ≤ √(L·V), so Z is tight in width at each fixed depth L ≥ 16(1+D_a)².
 
-The assumption is not refuted in the two regimes where the counterexample does not apply; neither is proved. The
-engine's depth-free step rests on one of them. Open: trained S there.
+Which hypothesis suffices for trained transport is open; nothing is proved yet, and the engine's depth-free step still
+rests on the unproved assumption.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
