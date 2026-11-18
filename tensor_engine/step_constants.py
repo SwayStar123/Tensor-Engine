@@ -118,12 +118,10 @@ def raised(x: "Stat", floor: float) -> dict:
 
 NORMALISED_COORDINATES = Stated(
     "normalised coordinates read as Gaussian",
-    "a first-step rule that reads its input entries' law as Gaussian (any but `Primitive.reads_moments`) reads the "
-    "entries of a normalisation over n > 2 Gaussian degrees of freedom, growing or fixed (coordinates of a uniform "
-    "direction times its length: kurtosis 3n / (n + 2), not 3), or a dot product of them, as Gaussian of their RMS "
-    "(`Stat.direction`): its coefficients err by O(1/n) at the actual n, a constant factor over a fixed group (measured: "
-    "a tanh after a norm over n = 4 puts the readout's SGD gain at 0.85 of the executed step). At n <= 2 the coordinate "
-    "has atoms (n = 1) or an unbounded density (n = 2): refused")
+    "a rule reading entries as Gaussian (not `Primitive.reads_moments`, or a drawn step's inputs) reads a "
+    "normalisation's coordinates over n > 2 Gaussian degrees of freedom (`Stat.direction`: kurtosis 3n / (n + 2)), or "
+    "a fixed sum of them, as Gaussian of their RMS: an O(1/n) error, a constant factor over a fixed group (a tanh "
+    "after a norm over n = 4: the readout's SGD gain 0.85 of the executed step); refused at n <= 2")
 
 
 @dataclass(frozen=True)
@@ -701,6 +699,14 @@ def sign_function_space(rows: float, sigma: float, ell: Sequence[float], v: int)
     return mean, rows * (rows - 1) * c ** 2 * sigma ** 2 * ell[v] ** 2 / norm_sq + rows * sigma ** 2
 
 
+POPULATION_GRADIENT = Stated(
+    "population gradient",
+    "a first step adding its population gradient (`population_gradient`) reads it with the softmax linearised at its "
+    "uniform point and an isotropic Jacobian to the logits (not proved): a norm gain's derived gain measured "
+    "1.03-1.15x the executed one under Adam, 0.96-1.08x under SGD (width 32-128, batch 4-16, a head of 8 or the whole "
+    "width; findings 2026-11-18)")
+
+
 def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, multiplier: float) -> float:
     """The mean over the targets of a parameter entry's gradient at init: the loss gradient's mean is p - pi, not 0
     (`_loss_stat`), and with the logits' dependence on the op's output y through a Jacobian J (entries of mean square
@@ -710,7 +716,10 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
     energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
     sigma2 = g.rms ** 2 * sc.loss_rows ** 2 / sc.loss_energy if sc.loss_energy else 0.0
-    return multiplier * sigma2 * energy_derivative / sc.loss_rows
+    mean = multiplier * sigma2 * energy_derivative / sc.loss_rows
+    if mean:
+        sc.state(POPULATION_GRADIENT)
+    return mean
 
 
 def folded_mean(mean: float, sd: float) -> float:
@@ -978,6 +987,8 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = 
     a, b = _draw(law, rng)
     if law.context is not None and not (spectral and (a is None or a.shape[1] == 1)):
         law.context.state(DRAWN_STEP)
+        if law.x is not None and law.x.direction is not None:      # the draw's inputs are i.i.d. Gaussian
+            _read_as_gaussian("drawn first step", None, law.x.direction, "a gradient's input", law.context)
     return a, b
 
 
@@ -1383,7 +1394,8 @@ class StepConstants:
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
     betas: tuple[float, float] = field(kw_only=True)        # the betas the first steps were rendered at
     loss_rows: int = field(kw_only=True)
-    # the parameter uses refused, each with why: a refused statistic their forward input or gradient reads (`Refusal`)
+    # the parameter uses refused, each with why: a refused statistic their forward input or gradient reads (`Refusal`;
+    # an op's refused backward refuses the gradient of every input it does not cut, `_backward`)
     refused: Mapping[tuple[str, int], FirstStepRefused] = field(default_factory=dict, kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
@@ -1764,7 +1776,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     from .primitives import of
     ctx = sc.ctx
     if not of(op).reads_moments and (dof := fewest_dof(xs)) is not None:
-        _read_as_gaussian(op, dof, "an input", sc)
+        _read_as_gaussian(op.kind, op, dof, "an input", sc)
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     rule = of(op).first_step(op, xs, y, sc)
@@ -1799,16 +1811,16 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, direction=direction, **atoms))
     if of(op).reads_moments and direction is not None and rule.abs_mean is None:     # `Stat.abs`: a Gaussian's
-        _read_as_gaussian(op, direction, "its output, whose E|y| is a Gaussian's,", sc)
+        _read_as_gaussian(op.kind, op, direction, "its output, whose E|y| is a Gaussian's,", sc)
     return rule, stat
 
 
-def _read_as_gaussian(op, dof: float, what: str, sc: StepContext) -> None:
-    """``what``, entries of a uniform direction over ``dof`` (`Stat.direction`), read by ``op``'s rule as Gaussian:
-    refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
+def _read_as_gaussian(kind: str, op, dof: float, what: str, sc: StepContext) -> None:
+    """``what``, entries of a uniform direction over ``dof`` (`Stat.direction`), read as Gaussian by ``kind``'s rule (of
+    ``op``, if any): refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
     from .primitives.base import UnsupportedFirstStepError
     if dof <= 2:
-        raise UnsupportedFirstStepError(op.kind, op, f"{what} with entries that are coordinates of a uniform direction "
+        raise UnsupportedFirstStepError(kind, op, f"{what} with entries that are coordinates of a uniform direction "
                                         f"over {dof:g} degrees of freedom (`Stat.direction`), read as Gaussian: its "
                                         "law is not derived (`NORMALISED_COORDINATES`)")
     sc.state(NORMALISED_COORDINATES)

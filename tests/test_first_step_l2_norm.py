@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 from scipy import special
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives import norm as norm_module
@@ -23,12 +23,12 @@ from tensor_engine.step_constants import GAUSSIAN_ROWS, Refusal, Stat, _backward
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
-from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import (HEAD_NORM_BASE as BASE, HEAD_NORM_BATCH as BATCH,
+                                        HEAD_NORM_GAIN_BUDGET as GAIN_BUDGET, HEAD_NORM_SEQ as SEQ, hashed_seeds,
+                                        predict, sampling_sds)
 
 SEED_BLOCK = 19                     # `hashed_seeds` block of this file
-BASE = {"feats": 32, "heads": 4, "head": 8, "d": 32, "out": 16}
-BATCH, SEQ, SEEDS = 4, 8, 48
-GAIN_BUDGET = 0.05                  # `test_first_step_norm_statistic`'s per-head norm budget
+SEEDS = 48
 ROWS = 400_000
 # (entries, eps) on unit mean-square Gaussian entries: the clamp binds with probability P(chi^2_n < eps^2): 0, 0.14,
 # 0.48
@@ -76,6 +76,28 @@ def test_the_rule_matches_the_executed_normalize(n, eps):
     assert np.all(abs(moments(n, eps * eps / n, kind="rms", clamp=False) - measured)[:2] > margin[:2])
 
 
+# (kind, entries, eps, clamp): the floor binds on a fair share of the rows in each
+RADIAL_CASES = [("l2", 8, 2.0, True), ("l2", 3, 1.5, True), ("rms", 4, 1.0, False), ("layer", 4, 1.0, False),
+                ("layer", 6, 0.5, False), ("l2", 5, 0.6, False)]
+
+
+@pytest.mark.parametrize(("kind", "n", "eps", "clamp"), RADIAL_CASES)
+def test_the_radial_share_passed_matches_the_executed_norm(kind, n, eps, clamp):
+    """Under an isotropic unit cotangent the input gradient's share along x (`Stat.radial`: E (dx . x^)^2 / E dx_i^2)
+    is E[(1 - u)^2 share / divisor] over dx's energy, as executed by the shipped op; the unweighted E (1 - u)^2 missed
+    (0.14 for 0.27 at n = 8, eps 2)."""
+    step, _ = rule(n, eps, kind=kind, clamp=clamp)
+    generator = torch.Generator().manual_seed(n)
+    x = torch.randn(ROWS, n, dtype=torch.float64, generator=generator, requires_grad=True)
+    torch_ops.norm(x, (-1,), eps=eps, kind=kind, clamp=clamp).backward(
+        torch.randn(ROWS, n, dtype=torch.float64, generator=generator))
+    along = (x.grad * F.normalize(x.detach(), dim=-1)).sum(-1).square().numpy()
+    energy = x.grad.square().mean(-1).numpy()
+    share = along.mean() / energy.mean()
+    margin = sampling_sds(ROWS, len(RADIAL_CASES)) * (along - share * energy).std() / np.sqrt(ROWS) / energy.mean()
+    assert abs(step.backward(Stat(1.0))[0].radial - share) <= margin
+
+
 @pytest.mark.parametrize(("n", "eps"), [c for c in CLAMPS if c[0] > 2] + [(5, 0.5), (64, 9.0)])
 def test_the_chi2_average_matches_its_closed_forms(n, eps):
     """With S = ||x||^2 ~ chi^2_n and a = eps^2 / 2: E y^2 = (n / eps^2 P(n/2 + 1, a) + Q(n/2, a)) / n (P118 (4.11),
@@ -87,7 +109,7 @@ def test_the_chi2_average_matches_its_closed_forms(n, eps):
     assert moments(n, eps)[:2] == pytest.approx([backward, forward], rel=1e-8)
 
 
-def heads(eps):
+def clamped_heads(eps):
     """x -> RMSNorm -> W (heads x head) -> F.normalize over each head at ``eps`` -> merged -> readout: Gaussian rows."""
     g = Graph()
     feats, heads_, head, d, out = (g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1),
@@ -124,10 +146,10 @@ def clamp_as_added(monkeypatch):
 def test_a_clamped_head_norm_predicts_the_gain_of_the_map_before_it(optimizer, monkeypatch):
     """W's first-step gain through `F.normalize` per head, at eps 1e-12 and at an eps whose clamp binds on a quarter of
     the rows (eps^2 = 0.64 E ||q||^2): within budget; the clamp read as eps^2 added misses the binding one."""
-    ms = predict(heads(1e-12), optimizer, BASE, {"width": 1.0}, BATCH, SEQ).forward["W"][0].rms ** 2
-    binding = heads(float(np.sqrt(0.64 * BASE["head"] * ms)))
+    ms = predict(clamped_heads(1e-12), optimizer, BASE, {"width": 1.0}, BATCH, SEQ).forward["W"][0].rms ** 2
+    binding = clamped_heads(float(np.sqrt(0.64 * BASE["head"] * ms)))
     measured = {}
-    for g in (heads(1e-12), binding):
+    for g in (clamped_heads(1e-12), binding):
         measured[g] = measured_gains(g, optimizer, "W")
         assert not beyond(predict(g, optimizer, BASE, {"width": 1.0}, BATCH, SEQ).params[("W", 0)].gain,
                           measured[g], 3)
@@ -274,15 +296,17 @@ def test_an_eps_near_the_mean_square_averages_the_output_over_the_chi2_law():
     assert abs(0.5 - rows[0].mean()) > margin[0]
 
 
-def test_an_executed_output_scale_scales_the_norm_output():
-    """`StepRule.rms` (the norm's output RMS over the chi^2 law) times an executed output scale of 2."""
-    g = heads(1e-12)
-    derivation = derive_for(g, ADAM, init_independent_of=("depth",))
-    model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1.0}), {}))
+@pytest.mark.parametrize(("graph", "base", "name"), [(clamped_heads(1e-12), BASE, "head_norm"),
+                                                      (*branches(8), "joined")], ids=["norm", "concat"])
+def test_an_executed_output_scale_scales_a_rules_own_rms(graph, base, name):
+    """`StepRule.rms` (a norm's output RMS over the chi^2 law, a feature concatenation's size-weighted one) times an
+    executed output scale of 2."""
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1.0}), {}))
     original = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
-    model.op_scale[(g.tensors["head_norm"].producer, 0)] = 2.0
+    model.op_scale[(graph.tensors[name].producer, 0)] = 2.0
     scaled = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
-    assert scaled.forward["head_norm"][0].rms == pytest.approx(2 * original.forward["head_norm"][0].rms, rel=1e-12)
+    assert scaled.forward[name][0].rms == pytest.approx(2 * original.forward[name][0].rms, rel=1e-12)
 
 
 def test_a_clamp_within_reach_of_an_underived_statistic_is_refused():

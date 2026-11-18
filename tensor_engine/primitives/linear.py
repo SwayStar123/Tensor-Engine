@@ -691,15 +691,18 @@ class Linear(Primitive):
         atoms = [a for a in (None if x.atom is None else replace(x.atom, mass=x.atom.mass ** fan_in), x.row_atom)
                  if a is not None]
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
+        # a Gaussian weight independent of its input, or a sum over a growing fan-in, gives Gaussian outputs (the mark
+        # cleared); rows of one norm (orthogonal, at most fan-in rows) reading a direction uniform over the whole fan-in
+        # give each output that direction's coordinate law, rescaled; otherwise a fixed fan-in's output law is not
+        # derived: kept marked, read as Gaussian (`_rule` states it)
+        rotated = (ctx.init_law == InitLaw.ORTHOGONAL and rows <= fan_in and x.direction == fan_in
+                   and x.row == frozenset(summed_side(op)) and x.rms > 0)
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
                         gated=True if per_use else None, atom=None, row_atom=row_atom,
-                        # a Gaussian weight independent of its input, or a sum over a growing fan-in, gives Gaussian
-                        # outputs; a fixed fan-in of a direction's coordinates otherwise (an orthogonal weight: a
-                        # rotation of it) keeps their law and mark
                         direction=None if growing or independent else INHERITED,
-                        **({} if growing or independent else {"kurt": x.kurt, "abs_mean": x.abs}))
+                        **({"kurt": x.kurt, "abs_mean": x.abs * y[0] / x.rms} if rotated else {}))
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

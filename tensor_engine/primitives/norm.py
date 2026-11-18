@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from fractions import Fraction
-from typing import Literal, get_args
+from typing import Literal, NamedTuple, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_NORM_GROUP_ENTRIES,
@@ -529,8 +529,8 @@ class Norm(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import Along, fixed_dims
-        from ..step_constants import (GAUSSIAN_ROWS, INHERITED, GradientLaw, StepRule, Stat, dense_columns, scaled,
-                                      with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, INHERITED, GradientLaw, StepRule, Stat, dense_columns,
+                                      population_gradient, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if why := _not_feature_statistics(op):
@@ -539,11 +539,9 @@ class Norm(Primitive):
         n, eps, clamp = reduction_count(op, ctx), _eps(op, ctx), op.attrs.get("clamp", False)
         # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
-        # read per mean square m: an L2 norm's sum is n m, so it is the RMS norm of eps / n (a clamp at eps: max(m,
-        # eps^2 / n)) times n^-1/2
+        # per mean square m an L2 norm is n^-1/2 times the RMS norm of floor eps / n (a clamp's: eps^2 / n)
         scale = n if kind == "l2" else 1
         floor = (eps * eps if clamp else eps) / scale
-
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         parameter_map = op.attrs.get("parameter_map")
         init_gain = ctx.init_scale(op) if op.param is not None else 1.0
@@ -574,20 +572,20 @@ class Norm(Primitive):
         dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
         gaussian = x.row == GAUSSIAN_ROWS
         fixed = kind != "layer" and grouped and isinstance(x.row, frozenset) and x.row <= dims
-        # At one statistic m the backward keeps (1 - u(2-u)/n) / divisor(m) of an uncorrelated gradient's mean square,
-        # u = m / divisor(m) for an added eps (claim `rms_norm_backward_lower_init`; LayerNorm also removes the constant
-        # direction: (1 + u(2-u))/n, claim `layer_norm_backward_lower_init`), a clamp's u 1 off its branch and 0 on it;
-        # averaged over m's law: chi^2_dof over Gaussian rows (E 1/m = dof/(dof-2) / E m, the claim's Jensen gap), m
-        # itself over a fixed statistic, else m at its mean (stated)
-
+        # at one m the backward keeps (1 - u(2-u)/n) / divisor(m) of g's mean square (claim
+        # `rms_norm_backward_lower_init`; LayerNorm (1 + u(2-u))/n, `layer_norm_backward_lower_init`), u = m /
+        # divisor(m) (a clamp's: 1 off its branch, 0 on it), over m's law: chi^2_dof over Gaussian rows, fixed, else
+        # at its mean
         if not (gaussian or fixed):
             self._concentrates(op, x, dims, floor, ms, n, kind, clamp)
 
         law = (ms, dof if gaussian else None, floor, clamp)
-        # t = m / divisor(m) is fixed per group while E (1 - t)^2 is negligible (`FIXED_EPS`); the backward passes
-        # (1 - u)^2 of g's radial share
-        r, t_square, unsettled, passed, t_root = _output_moments(*law)
-        settled = grouped and unsettled <= FIXED_EPS ** 2
+        t = _output_moments(*law)
+        # t = m / divisor(m) is fixed per group while E (1 - t)^2 is negligible (`FIXED_EPS`)
+        settled = grouped and t.unsettled <= FIXED_EPS ** 2
+        r = t.mean
+        # the input's share in the normalised (centred) rows: E |x_c|^2 / |x|^2 given m
+        share = _centred_share(kind, gaussian, ms, x.rms ** 2, n)
 
         def expected(f):
             return _over_law(lambda m: f(1 - _radial_lost(m, floor, clamp)) / _divisor(m, floor, clamp), *law) / scale
@@ -602,77 +600,92 @@ class Norm(Primitive):
                 sc.state(NORM_STATISTIC_AT_MEAN)
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
+                radial_part = g.radial
                 out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
             else:
                 done = already_removed(g, op.output.name, dims)
                 radial_part = 0.0 if "radial" in done else self._radial_share(op, g, whole)
                 centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
-                kept = expected(lambda t: 1 - centre - radial_part * t * (2 - t) / n)
+                kept = expected(lambda u: 1 - centre - radial_part * u * (2 - u) / n)
                 directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
                 out = replace(scaled(g, abs(gain) * math.sqrt(kept)),
                               removed=(op.inputs[0].name, dims, directions) if settled else None)
-            # the input gradient is orthogonal to the input at every use, up to the floor's share (1 - u) of the radial
-            # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
-            # represent
-            radial = None if g.radial is None or not whole else passed * g.radial
+            # dx = (g - u (g . y^) y^) / divisor^1/2 (centred) keeps (1 - u) of g's radial part: its share along x is
+            # E[(1 - u)^2 share / divisor] = E[(1 - u)^3 share] / floor per unit of g's over dx's energy (divisor =
+            # floor / (1 - u) where u < 1); one statistic per fixed-axis group makes it orthogonal per group, which one
+            # share does not represent
+            if g.radial is None or not whole:
+                radial = None
+            else:
+                lost = floor and radial_part * _over_law(lambda m: _radial_lost(m, floor, clamp) ** 3 * share(m),
+                                                         *law) / (floor * scale)
+                radial = lost * (abs(gain) * g.rms / out.rms) ** 2 if lost and out.rms > 0 else 0.0
             return (replace(out, radial=radial),)
 
-        # a normalised row has a fixed statistic over each group; normalised Gaussian rows are a uniform direction
-        # (coordinates of kurtosis 3 dof / (dof + 2)) times an independent length, of t's second moment over its square
-        kurt = 3 * dof / (dof + 2) * t_square / r ** 2 if gaussian and r else x.kurt
-
-        def gradient(g):
-            rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(math.sqrt(r / scale), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions, along=along)
-            multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
-            return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
-                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
-        # over Gaussian rows its entries are a direction's coordinates (`Stat.direction`): y_i = gain (n t / scale)^1/2
-        # v_i, v_i a unit vector's coordinate along a direction uniform over dof (LayerNorm: in the centred subspace,
-        # where e_i's part has length (1 - 1/n)^1/2), of E|v_i| = Gamma(dof/2) / (pi^1/2 Gamma((dof+1)/2)); otherwise
-        # it rescales its input by a statistic read as fixed, keeping its mark and its E|x| / RMS
+        # normalised Gaussian rows: a uniform direction (coordinate kurtosis 3 dof / (dof + 2)) times an independent
+        # length; centring an input with a mean (or one not derived) removes it from x.kurt, E|x|: read as Gaussian
+        centred_mean = kind == "layer" and (x.along is None or x.along.mean != 0)
+        if gaussian:
+            kurt = 3 * dof / (dof + 2) * t.square / r ** 2 if r else x.kurt
+        else:
+            kurt = 3.0 if centred_mean else x.kurt
+        # y_i = gain (n t / scale)^1/2 v_i over Gaussian rows, v a uniform direction over dof (`Stat.direction`;
+        # LayerNorm's in the centred subspace), E|v_i| = Gamma(dof/2) / (pi^1/2 Gamma((dof+1)/2)); else a rescale
         if gaussian:
             direction = dof
             centred = math.sqrt(1 - 1 / n) if kind == "layer" else 1.0
             coordinate = math.exp(math.lgamma(dof / 2) - math.lgamma((dof + 1) / 2)) / math.sqrt(math.pi)
-            abs_mean = gain * math.sqrt(n / scale) * t_root * centred * coordinate
+            unit_abs = math.sqrt(n / scale) * t.root * centred * coordinate
         else:
             direction = INHERITED
-            abs_mean = gain * math.sqrt(r / scale) * x.abs / x.rms if x.rms > 0 else 0.0
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, abs_mean=abs_mean,
-                        inherit=True, rms=gain * math.sqrt(r / scale), row=dims if settled else None, structured=True,
-                        along=along, direction=direction)
+            unit_abs = None if centred_mean else math.sqrt(r / scale) * x.abs / x.rms if x.rms > 0 else 0.0
 
-    def _concentrates(self, op, x, dims, eps, ms, n, kind, clamp):
+        def gradient(g):
+            rows = ctx.numel(op.param.shape)
+            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
+            xhat = Stat(math.sqrt(r / scale), x.rho, abs_mean=unit_abs, kurt=kurt, rho_across=x.rho_across,
+                        uses=x.uses, positions=x.positions, along=along,
+                        direction=x.direction if direction is INHERITED else direction)
+            multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
+            # the population gradient (`population_gradient`): every entry's uses add gain |xhat|^2 to the energy's
+            # derivative, of one sign
+            mean = population_gradient(sc, g, uses * gain * r / scale, multiplier)
+            return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
+                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean)
+        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt,
+                        abs_mean=None if unit_abs is None else gain * unit_abs, inherit=True,
+                        rms=gain * math.sqrt(r / scale), row=dims if settled else None, structured=True, along=along,
+                        direction=direction)
+
+    def _concentrates(self, op, x, dims, floor, ms, n, kind, clamp):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
-        atom below E m - eps, a fixed-size group) or where a clamp's kink at ``eps`` is within its reach."""
+        atom below E m - floor, a fixed-size group) or where a clamp's kink at ``floor`` is within its reach."""
         name = op.output.name
         if x.gated:
             raise GatedStatistic(self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) "
                                  "and varies per use: read jointly with the factors' backward, conditioned on their "
                                  "latent (`latent`)")
-        def floor(atom):
+        def atom_floor(atom):
             return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
 
-        if x.atom is not None and eps + floor(x.atom) < ms:      # `inverse_bounded`, the floor beside eps
+        if x.atom is not None and _divisor(atom_floor(x.atom), floor, clamp) < ms:      # `inverse_bounded`
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its entries have an atom (`Stat.atom`) of floor "
-                                            f"{floor(x.atom):.3g} below E m - eps: the statistic nears it with positive "
-                                            "probability at every group size, so rare uses set E 1/(m + eps), and the "
-                                            "backward shares the atom's draw; that law is not derived")
-        if clamp and FIXED_EPS * ms < eps < ms / FIXED_EPS:
-            # the Jacobian jumps at m = eps (u: 0 -> 1); off FIXED_EPS of either side the clamp binds at no use or at
+                                            f"{atom_floor(x.atom):.3g} below E m - eps: the statistic nears it with "
+                                            "positive probability at every group size, so rare uses set E 1/(m + eps), "
+                                            "and the backward shares the atom's draw; that law is not derived")
+        if clamp and FIXED_EPS * ms < floor < ms / FIXED_EPS:
+            # the Jacobian jumps at m = floor (u: 0 -> 1); off FIXED_EPS of either side the clamp binds at no use or at
             # every one, as an added eps is negligible or dominant there
-            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its clamp at {eps:.3g} (per mean square) is "
+            raise UnsupportedFirstStepError(self.kind, op, f"{name}: its clamp at {floor:.3g} (per mean square) is "
                                             f"within a factor 1/FIXED_EPS of E m = {ms:.3g}: read at its mean, the "
                                             "Jacobian's jump there is not averaged over the statistic's law, which is "
                                             "not derived")
-        jensen = (x.kurt - 1) / n * (ms / (max(ms, eps) if clamp else ms + eps)) ** 2
+        jensen = (x.kurt - 1) / n * (ms / _divisor(ms, floor, clamp)) ** 2
         row = x.row_atom
-        if row is not None and row.mass > 0 and (eps + floor(row) == 0 or row.mass * ms / (eps + floor(row)) > jensen):
+        at_row = None if row is None else _divisor(atom_floor(row), floor, clamp)
+        if row is not None and row.mass > 0 and (at_row == 0 or row.mass * ms / at_row > jensen):
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows sit at an atom (`Stat.row_atom`) with "
-                                            f"probability {row.mass:.3g}, adding up to q E m / (eps + floor) to the "
+                                            f"probability {row.mass:.3g}, adding up to q E m / divisor(floor) to the "
                                             "at-mean reading's relative error, beyond its Jensen gap")
         if not any(d.size.powers for d in dims):
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its statistic over a fixed-size group of rows "
@@ -775,19 +788,40 @@ def _over_law(h, ms, dof, floor, clamp):
     return chi2_mean(h, ms, dof, floor) if dof is not None and ms > 0 else h(ms)
 
 
-def _output_moments(ms, dof, floor, clamp):
-    """(E t, E t^2, E (1 - t)^2, E (1 - u)^2, E t^1/2) of a norm's output statistic t = m / divisor(m) (1 - t without
-    its cancellation) and its radial factor u, over m's law (`_over_law`); t = 1 at every m > 0 without a floor."""
+class _Moments(NamedTuple):
+    """Moments of a norm's output statistic t = m / divisor(m) over m's law (`_over_law`)."""
+    mean: float         # E t
+    square: float       # E t^2
+    unsettled: float    # E (1 - t)^2, without its cancellation
+    root: float         # E t^1/2
+
+
+def _output_moments(ms, dof, floor, clamp) -> _Moments:
+    """t's `_Moments`; t = 1 at every m > 0 without a floor."""
     if floor == 0:
-        return (1.0 if ms > 0 else 0.0), 1.0, 0.0, 0.0, (1.0 if ms > 0 else 0.0)
+        return _Moments(*((1.0, 1.0, 0.0, 1.0) if ms > 0 else (0.0, 1.0, 0.0, 0.0)))
 
     def moment(h):
         return _over_law(h, ms, dof, floor, clamp)
-    return (moment(lambda m: m / _divisor(m, floor, clamp)) if ms > 0 else 0.0,
-            moment(lambda m: (m / _divisor(m, floor, clamp)) ** 2),
-            moment(lambda m: ((max(floor - m, 0.0) if clamp else floor) / _divisor(m, floor, clamp)) ** 2),
-            moment(lambda m: _radial_lost(m, floor, clamp) ** 2),
-            moment(lambda m: math.sqrt(m / _divisor(m, floor, clamp))) if ms > 0 else 0.0)
+    return _Moments(moment(lambda m: m / _divisor(m, floor, clamp)) if ms > 0 else 0.0,
+                    moment(lambda m: (m / _divisor(m, floor, clamp)) ** 2),
+                    moment(lambda m: ((max(floor - m, 0.0) if clamp else floor) / _divisor(m, floor, clamp)) ** 2),
+                    moment(lambda m: math.sqrt(m / _divisor(m, floor, clamp))) if ms > 0 else 0.0)
+
+
+def _centred_share(kind, gaussian, ms, raw_ms, n):
+    """m -> E |x_c|^2 / |x|^2 given the centred statistic m (1 without centring): over zero-mean Gaussian rows |x|^2 =
+    n m + raw_ms Z^2, so E 1/(1 + c Z^2) = (pi / 2c)^1/2 erfcx((2c)^-1/2), c = raw_ms / (n m); else at the mean."""
+    from scipy.special import erfcx
+    if kind != "layer":
+        return lambda m: 1.0
+    if not gaussian:
+        return lambda m: ms / raw_ms if raw_ms > 0 else 1.0
+
+    def share(m):
+        c = raw_ms / (n * m)
+        return math.sqrt(math.pi / (2 * c)) * float(erfcx(1 / math.sqrt(2 * c)))
+    return share
 
 
 def _centred(op, a):

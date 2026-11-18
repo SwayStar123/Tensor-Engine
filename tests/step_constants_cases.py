@@ -48,6 +48,11 @@ def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gau
     return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data, betas=DEFAULT_BETAS)
 
 
+# the head-norm first-step cases (`test_first_step_l2_norm`, `test_l2norm_breakit`): shape, batch, sequence and the
+# per-head norm gain budget of `test_first_step_norm_statistic`
+HEAD_NORM_BASE = {"feats": 32, "heads": 4, "head": 8, "d": 32, "out": 16}
+HEAD_NORM_BATCH, HEAD_NORM_SEQ, HEAD_NORM_GAIN_BUDGET = 4, 8, 0.05
+
 SELECTION_SEED_BLOCK, SIGNAL_SEED_BLOCK = 3, 2       # `hashed_seeds` blocks; 0 and 1 are `test_attention_mask_signals`'
 
 

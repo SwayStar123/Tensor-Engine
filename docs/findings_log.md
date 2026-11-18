@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — A gain's first step lacked its population gradient
+
+A constant-init gain (`gain`, a norm's) adds gain |x|^2 per use to the expected loss's gradient, one sign for every
+entry (`population_gradient`); without it the per-head RMS gain read 0.72 (Adam) / 0.49 (SGD) of the executed step,
+the whole-width one 0.73 / 0.50 (the todo's "final norm gain κ 0.41" family). With it: 0.96–1.08 (SGD), 1.03–1.15
+(Adam, growing with batch: the linearised softmax over-reads it), stated as `POPULATION_GRADIENT`. A linear map's
+population gradient (a part proportional to its init entry) is still not read: the readout's SGD gain at width 32,
+batch 4 is 0.92 of measured, 0.975 with it, hidden maps 0.89 → 0.92; a sum of two branches adds ~5% more (0.85).
+Review fixes beside it: the radial share a norm passes is energy-weighted (E[(1 - u)^2 / divisor] over dx's energy;
+clamped L2 at n = 8, eps 2: 0.27 as executed, was 0.14); a linear carries a direction's law only through orthonormal
+rows over its whole group, rope only through a rotation within it; LayerNorm of an input with a mean reads its output
+Gaussian; a drawn step's inputs are checked like a rule's (refused at <= 2 degrees of freedom).
+
 ## 2026-11-18 — Norm first steps read t over the chi^2 law; clamped L2 derived; refusals confined
 
 `Norm.first_step` (#320) now takes the output statistic t = m / divisor(m) over the chi^2 law of Gaussian rows instead

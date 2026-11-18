@@ -163,7 +163,7 @@ class Gain(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
+        from ..step_constants import GradientLaw, StepRule, dense_columns, population_gradient, scaled
         refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
         w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
@@ -175,8 +175,11 @@ class Gain(Primitive):
             effective_init = None if effective_init is None else effective_init * ctx.multiplier(op)
             derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
                           if "parameter_map" in op.attrs else 1.0)
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
+            multiplier = ctx.multiplier(op) * derivative
+            # the population gradient (`population_gradient`): every entry's uses add w x^2 to the energy's derivative
+            mean = population_gradient(sc, g, uses * w * x.rms ** 2, multiplier)
+            return GradientLaw(rows, dense_columns(1, uses, x), multiplier, g, uses, False, x,
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g), mean=mean)
         # one init value for every entry: second moments along fixed axes per unit mean square are x's
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt,     # claims.GAIN_BACKWARD
                         abs_mean=abs(w) * x.abs, inherit=True, structured=True, along=x.along)

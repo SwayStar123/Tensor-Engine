@@ -663,11 +663,8 @@ class Primitive:
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
     # sets each input's); None: a profiled gradient is refused
     first_step_profile: str | None = None
-    # its first-step rule reads its inputs' entries only through their moments (rms, kurt, E|x|, atoms, along) and
-    # carries their `Stat.direction` (clearing it only where its output is Gaussian: a sum over a growing dim, an
-    # independent Gaussian weight); every other rule reads an entry's law as Gaussian, which `step_constants._rule`
-    # checks on a marked input, as it does a flagged rule leaving a marked output's E|y| to `Stat.abs`'s Gaussian
-    # fallback (`NORMALISED_COORDINATES`)
+    # its first-step rule reads its inputs only through their moments and carries `Stat.direction`; any other reads
+    # entries as Gaussian (`step_constants._rule` checks a marked input, and a marked output left a Gaussian's E|y|)
     reads_moments: bool = False
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip

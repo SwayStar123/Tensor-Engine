@@ -212,8 +212,12 @@ class Rope(Primitive):
                 raise UnsupportedFirstStepError(self.kind, op, "rotated pairs of different gradient scales "
                                                                "(`Stat.profile`): their mix varies with the position")
             return (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),)
-        # a rotation within the head keeps a uniform direction's law: the entries' moments and mark carry
-        return StepRule(backward, abs_mean=xs[0].abs_mean, kurt=xs[0].kurt)
+        # rotating pairs keeps the entries' law only where it is rotation invariant: a direction uniform over a norm
+        # group holding the rotated dim; otherwise read as Gaussian (a marked one stated by `_rule`)
+        x = xs[0]
+        uniform = (x.direction is not None and isinstance(x.row, frozenset) and op.attrs["over"] in x.row
+                   and x.direction == sc.ctx.numel(x.row))
+        return StepRule(backward, **({"abs_mean": x.abs_mean, "kurt": x.kurt} if uniform else {}))
 
     def limit(self, op, model, xs, layer, name):
         frequencies = _frequencies(op, model.context(op))

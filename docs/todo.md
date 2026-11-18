@@ -190,9 +190,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
   entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
   the slots' input law (a linear map of d data features: at most d, less what centring removes).
-- **A norm's gain is mis-derived over few Gaussian entries (#320 break-it).** Per-head RMS gain at n = 2..32: Adam
-  0.23–0.81, SGD 0.22–0.63 of measured; likely the final norm gain's κ 0.41 above. And a two-branch sum (head norm
-  branch + W_b) misses W_b's SGD gain by ~12% at every head size.
+- **A linear map's population gradient is not read** (findings 2026-11-18): its part proportional to the init entry
+  (as lerp's `mean_sd`); the readout's SGD gain 0.92 → 0.975 with it at width 32, batch 4. Needs a per-row mean
+  under a signal profile. Then re-measure the two-branch sum (W_b's SGD gain 0.85) and the gains' Adam over-read of
+  `POPULATION_GRADIENT` (1.03–1.15).
 - **SGD's normaliser-tail threshold is too broad.** `norm._tail_guard` refuses at order ≤ 8 whenever any group's step
   is linear, also for gradients read once (order > 4 suffices) or feeding only Adam groups (findings 2026-11-18).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
