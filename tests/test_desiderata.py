@@ -1041,9 +1041,22 @@ def _relisted(statement, names, pattern):
                   statement, count=1)
 
 
+def _items_renamed(s, start: str, end: str, rename):
+    """``s`` whose sorted ``"; "``-separated items, each beginning with a match of ``start`` (its name the group
+    ``name``) and the list ending before ``end``, have their names renamed by ``rename`` and are sorted again."""
+    listed, rest = s.statement.split(end, 1)
+    starts = list(re.finditer(start, listed))
+    items = [listed[m.start():(starts[i + 1].start() - 2 if i + 1 < len(starts) else len(listed))]
+             for i, m in enumerate(starts)]
+    items = [item[:m.start("name") - m.start()] + rename(m) + item[m.end("name") - m.start():]
+             for item, m in zip(items, starts)]
+    return dataclasses.replace(s, statement="; ".join(sorted(items)) + end + rest)
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
-    and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
+    """``rule`` with the tensors its broadcast-mean, attained-change, upper-only and path-sum statements name, the
+    parameters its held-init, one-sided and path-sum statements name (the other statements name neither) and its gating
+    parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
@@ -1051,7 +1064,13 @@ def _rule_renamed(rule, tensors, params):
         else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
         if s.name == "one-sided gradient coefficients"
         else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
-        if s.name == "attained change not cancelled" else s for s in rule.assumes))
+        if s.name == "attained change not cancelled"
+        else _items_renamed(s, r"(?:^|(?<=; ))(?P<name>[\w.]+) \(\w+ \w+\): ", ": each claim term",
+                            lambda m: tensors[m.group("name")])
+        if s.name == "upper-only terms read attained"
+        else _items_renamed(s, r"(?:^|(?<=; ))(?P<kind>tensor|parameter) (?P<name>[\w.]+): ", ": a gradient summed",
+                            lambda m: (tensors if m.group("kind") == "tensor" else params)[m.group("name")])
+        if s.name == "path-sum noncancellation" else s for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():

@@ -266,6 +266,12 @@ ASSUMPTION_DISPOSITIONS = {
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "use-sum noncancellation": "conditional modelling assumption — a parameter's gradients can cancel across its uses",
+    "broadcast copies uncorrelated": ("conditional modelling assumption — a broadcast parameter's gradient read with no "
+                                      "mean over its copies is read as their CLT sum (`rulelang.broadcast_pick`); a "
+                                      "part common to the copies adds coherently"),
+    "path-sum noncancellation": ("conditional modelling assumption — a gradient summed over several attained paths is "
+                                 "read attained where one path is (`solve.path_sums`); paths meeting with opposite "
+                                 "signs can cancel it"),
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
