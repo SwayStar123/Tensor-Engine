@@ -34,6 +34,9 @@ ROPE_ROTATION = Claim(
 ∀ (N ξ : ℝ), 0 < N →
   (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
 """,
+    # the rules read it for every executed rope (`primitives.rope`), whose inverse, position scale and frequency
+    # buffer `Ops.rope` lacks
+    conditional_on=("the executed rope is `Ops.rope`'s forward rotation at default frequencies and natural positions",),
 )
 
 ATTEND_MEAN_PLUS_NOISE = Claim(
