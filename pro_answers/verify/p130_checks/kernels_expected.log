@@ -1,0 +1,21 @@
+expected kernels over 40 init draws (same inputs)
+ role wq
+  null: E_GDN vs E_GDN (indep. half)   leak 2.2e-15  gen-eig max/min  2.67e+09  sd(log) 2.726  median 0.904  prop. residual 0.995
+  E_GDN vs E_KDA native                leak 2.3e-15  gen-eig max/min   2.5e+09  sd(log) 2.618  median 1.07  prop. residual 0.987
+  null at 10 draws (shrinkage)         leak 2.0e-15  gen-eig max/min  3.32e+11  sd(log) 3.503  median 0.374  prop. residual 0.999
+ role wk
+  null: E_GDN vs E_GDN (indep. half)   leak 2.1e-15  gen-eig max/min  3.43e+09  sd(log) 2.788  median 0.994  prop. residual 0.995
+  E_GDN vs E_KDA native                leak 2.0e-15  gen-eig max/min  9.17e+08  sd(log) 2.664  median 1.01  prop. residual 0.975
+  null at 10 draws (shrinkage)         leak 2.1e-15  gen-eig max/min  5.88e+11  sd(log) 3.476  median 0.362  prop. residual 0.998
+ role wv
+  null: E_GDN vs E_GDN (indep. half)   leak 2.1e-15  gen-eig max/min      27.4  sd(log) 0.664  median 0.962  prop. residual 0.597
+  E_GDN vs E_KDA native                leak 2.1e-15  gen-eig max/min      20.9  sd(log) 0.672  median 0.997  prop. residual 0.598
+  null at 10 draws (shrinkage)         leak 2.1e-15  gen-eig max/min       119  sd(log) 1.022  median 0.761  prop. residual 0.779
+ role b_proj
+  null: E_GDN vs E_GDN (indep. half)   leak 2.1e-15  gen-eig max/min  8.12e+04  sd(log) 1.787  median 0.985  prop. residual 0.831
+  E_GDN vs E_KDA native                leak 2.1e-15  gen-eig max/min  6.24e+04  sd(log) 1.722  median 1.03  prop. residual 0.818
+  null at 10 draws (shrinkage)         leak 2.1e-15  gen-eig max/min  4.41e+08  sd(log) 3.464  median 0.318  prop. residual 0.920
+ role g_proj
+  null: E_GDN vs E_GDN (indep. half)   leak 2.1e-15  gen-eig max/min       5.9  sd(log) 0.426  median 0.991  prop. residual 0.394
+  E_GDN vs E_KDA native                leak 2.1e-15  gen-eig max/min      5.94  sd(log) 0.433  median 1  prop. residual 0.401
+  null at 10 draws (shrinkage)         leak 2.1e-15  gen-eig max/min      16.9  sd(log) 0.682  median 0.887  prop. residual 0.564

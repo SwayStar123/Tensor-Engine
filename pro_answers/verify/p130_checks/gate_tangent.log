@@ -1,0 +1,9 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+[6.5] g_proj.weight: relative remainder at eps 1e-2, 1e-3, 1e-4: ['1.25e-02', '1.27e-03', '1.27e-04'] (O(eps): ratio ~10)
+[6.5] a_proj.weight: relative remainder at eps 1e-2, 1e-3, 1e-4: ['5.08e-02', '5.12e-03', '5.12e-04'] (O(eps): ratio ~10)
+[6.5] joint gate + decay step eps=0.01: ||f(th+e(Dg+Dd)) - f - e(J Dg + J Dd)|| / ||e(J Dg+J Dd)|| = 1.67e-02
+[6.5] joint gate + decay step eps=0.001: ||f(th+e(Dg+Dd)) - f - e(J Dg + J Dd)|| / ||e(J Dg+J Dd)|| = 1.69e-03
+[6.5] channel-wise output gate: |cos(tangent, gated branch)| per (position, head): min 0.021, median 0.507, max 0.961
+[6.5 control] per-head scalar gate: |cos| min 1.000000, max 1.000000 (radial: 1)
+[6.2] decay-gate tangent of the gated branch: |cos| with the branch min 0.002, median 0.102 (positions >= 1; 1 would be radial, which the RMS norm would remove)

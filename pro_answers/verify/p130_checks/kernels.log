@@ -1,0 +1,105 @@
+seed 0: KDA native init: channel-deviation sd of the decay logit 0.319 (GDN head logit sd 0.479)
+ role wq
+  control: GDN vs 3*GDN                leak 4.6e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 4.6e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.4e-02  gen-eig max/min  1.91e+11  sd(log) 4.319  median 1  prop. residual 0.274
+  GDN vs KDA native init               leak 1.2e-02  gen-eig max/min  9.82e+10  sd(log) 4.048  median 1.02  prop. residual 0.133
+  GDN vs attention                     leak 6.4e-01  gen-eig max/min  5.96e+11  sd(log) 6.222  median 0.0125  prop. residual 0.996
+ role wk
+  control: GDN vs 3*GDN                leak 8.7e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 8.7e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.8e-02  gen-eig max/min  9.93e+11  sd(log) 4.258  median 1.01  prop. residual 0.151
+  GDN vs KDA native init               leak 8.7e-03  gen-eig max/min  6.94e+11  sd(log) 3.959  median 1.02  prop. residual 0.120
+  GDN vs attention                     leak 6.5e-01  gen-eig max/min  9.56e+11  sd(log) 6.009  median 0.0103  prop. residual 0.994
+ role wv
+  control: GDN vs 3*GDN                leak 6.2e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 6.2e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.4e-02  gen-eig max/min  2.04e+11  sd(log) 2.453  median 1  prop. residual 0.188
+  GDN vs KDA native init               leak 5.3e-03  gen-eig max/min  7.23e+10  sd(log) 2.288  median 1.02  prop. residual 0.070
+  GDN vs attention                     leak 1.1e-01  gen-eig max/min  5.21e+11  sd(log) 5.363  median 0.417  prop. residual 0.980
+ role b_proj
+  control: GDN vs 3*GDN                leak 1.6e-15  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.6e-15  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 8.6e-02  gen-eig max/min       210  sd(log) 0.610  median 1.02  prop. residual 0.236
+  GDN vs KDA native init               leak 5.6e-02  gen-eig max/min      15.4  sd(log) 0.397  median 1.03  prop. residual 0.152
+ role g_proj
+  control: GDN vs 3*GDN                leak 2.2e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 2.2e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.4e-06  gen-eig max/min  2.22e+03  sd(log) 0.579  median 1  prop. residual 0.075
+  GDN vs KDA native init               leak 1.9e-06  gen-eig max/min  6.51e+04  sd(log) 0.545  median 1  prop. residual 0.046
+ role wo
+  control: GDN vs 3*GDN                leak 1.5e-15  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.5e-15  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.5e-15  gen-eig max/min      1.77  sd(log) 0.135  median 0.991  prop. residual 0.085
+  GDN vs KDA native init               leak 1.5e-15  gen-eig max/min      1.46  sd(log) 0.088  median 1  prop. residual 0.040
+  GDN vs attention                     leak 1.6e-15  gen-eig max/min  5.98e+03  sd(log) 2.599  median 0.0357  prop. residual 0.924
+seed 1: KDA native init: channel-deviation sd of the decay logit 0.317 (GDN head logit sd 0.478)
+ role wq
+  control: GDN vs 3*GDN                leak 9.7e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 9.7e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.6e-03  gen-eig max/min  4.03e+11  sd(log) 3.588  median 0.945  prop. residual 0.136
+  GDN vs KDA native init               leak 1.5e-03  gen-eig max/min  1.58e+11  sd(log) 3.513  median 1.01  prop. residual 0.095
+  GDN vs attention                     leak 6.1e-01  gen-eig max/min  9.88e+11  sd(log) 5.807  median 0.0195  prop. residual 0.988
+ role wk
+  control: GDN vs 3*GDN                leak 9.6e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 9.6e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 3.2e-03  gen-eig max/min  7.45e+11  sd(log) 3.239  median 0.943  prop. residual 0.082
+  GDN vs KDA native init               leak 2.8e-03  gen-eig max/min  9.79e+11  sd(log) 3.337  median 1.01  prop. residual 0.063
+  GDN vs attention                     leak 5.8e-01  gen-eig max/min  3.88e+11  sd(log) 5.663  median 0.0135  prop. residual 0.996
+ role wv
+  control: GDN vs 3*GDN                leak 6.3e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 6.3e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 7.2e-03  gen-eig max/min  3.17e+10  sd(log) 2.229  median 1.01  prop. residual 0.103
+  GDN vs KDA native init               leak 3.8e-03  gen-eig max/min  2.45e+09  sd(log) 2.161  median 1.01  prop. residual 0.041
+  GDN vs attention                     leak 1.2e-01  gen-eig max/min  2.86e+10  sd(log) 5.214  median 0.605  prop. residual 0.976
+ role b_proj
+  control: GDN vs 3*GDN                leak 1.4e-15  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.4e-15  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 9.8e-02  gen-eig max/min      69.6  sd(log) 0.539  median 0.952  prop. residual 0.226
+  GDN vs KDA native init               leak 4.9e-02  gen-eig max/min      20.3  sd(log) 0.367  median 1  prop. residual 0.110
+ role g_proj
+  control: GDN vs 3*GDN                leak 2.7e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 2.7e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 3.0e-07  gen-eig max/min  1.54e+04  sd(log) 0.619  median 1  prop. residual 0.051
+  GDN vs KDA native init               leak 4.3e-07  gen-eig max/min  1.97e+07  sd(log) 0.750  median 1  prop. residual 0.032
+ role wo
+  control: GDN vs 3*GDN                leak 1.6e-15  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.7e-15  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.7e-15  gen-eig max/min      1.37  sd(log) 0.076  median 0.998  prop. residual 0.036
+  GDN vs KDA native init               leak 1.7e-15  gen-eig max/min      1.33  sd(log) 0.066  median 1  prop. residual 0.031
+  GDN vs attention                     leak 1.7e-15  gen-eig max/min  2.75e+03  sd(log) 2.374  median 0.0714  prop. residual 0.845
+seed 2: KDA native init: channel-deviation sd of the decay logit 0.281 (GDN head logit sd 0.515)
+ role wq
+  control: GDN vs 3*GDN                leak 1.2e-10  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.2e-10  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 8.3e-03  gen-eig max/min  5.56e+10  sd(log) 3.431  median 0.991  prop. residual 0.113
+  GDN vs KDA native init               leak 7.7e-03  gen-eig max/min  4.71e+11  sd(log) 3.570  median 1.01  prop. residual 0.165
+  GDN vs attention                     leak 6.8e-01  gen-eig max/min  9.83e+11  sd(log) 6.232  median 0.0208  prop. residual 0.998
+ role wk
+  control: GDN vs 3*GDN                leak 1.4e-10  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.4e-10  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 6.4e-03  gen-eig max/min  1.46e+11  sd(log) 3.054  median 0.993  prop. residual 0.156
+  GDN vs KDA native init               leak 9.6e-03  gen-eig max/min  4.28e+11  sd(log) 3.152  median 1.02  prop. residual 0.164
+  GDN vs attention                     leak 7.2e-01  gen-eig max/min  7.19e+11  sd(log) 5.547  median 0.0112  prop. residual 0.999
+ role wv
+  control: GDN vs 3*GDN                leak 4.2e-11  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 4.2e-11  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 5.0e-03  gen-eig max/min  1.83e+11  sd(log) 2.108  median 0.997  prop. residual 0.072
+  GDN vs KDA native init               leak 1.0e-02  gen-eig max/min  1.96e+11  sd(log) 2.244  median 0.996  prop. residual 0.128
+  GDN vs attention                     leak 9.2e-02  gen-eig max/min  1.48e+11  sd(log) 5.078  median 0.49  prop. residual 0.968
+ role b_proj
+  control: GDN vs 3*GDN                leak 1.4e-15  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.4e-15  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 6.1e-02  gen-eig max/min      10.1  sd(log) 0.400  median 1  prop. residual 0.240
+  GDN vs KDA native init               leak 1.0e-01  gen-eig max/min      11.1  sd(log) 0.382  median 0.998  prop. residual 0.305
+ role g_proj
+  control: GDN vs 3*GDN                leak 1.8e-15  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.8e-15  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.8e-15  gen-eig max/min  1.19e+06  sd(log) 0.720  median 1  prop. residual 0.045
+  GDN vs KDA native init               leak 1.8e-15  gen-eig max/min  5.15e+06  sd(log) 0.745  median 1  prop. residual 0.064
+ role wo
+  control: GDN vs 3*GDN                leak 1.5e-15  gen-eig max/min         1  sd(log) 0.000  median 3  prop. residual 0.000
+  GDN vs KDA tied                      leak 1.5e-15  gen-eig max/min         1  sd(log) 0.000  median 1  prop. residual 0.000
+  null: GDN vs GDN (a_proj redrawn)    leak 1.5e-15  gen-eig max/min      1.49  sd(log) 0.088  median 0.993  prop. residual 0.043
+  GDN vs KDA native init               leak 1.5e-15  gen-eig max/min       1.5  sd(log) 0.097  median 0.995  prop. residual 0.050
+  GDN vs attention                     leak 1.6e-15  gen-eig max/min  3.98e+03  sd(log) 2.533  median 0.0508  prop. residual 0.908

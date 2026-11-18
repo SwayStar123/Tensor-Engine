@@ -1,0 +1,32 @@
+[2.3] SGD kernels equal: True; sign updates I: [1. 1.], R: [0.       1.414214]; parallel: False
+[2.3 control] signed permutation: output update [1. 1.] equals the identity's: True
+[3.1 demo] width 256, head_dim 64: heads 4, rank(W) 4, best rank-64 relative residual 0.000 (0: embeds)
+[3.1 demo] width 2048, head_dim 64: heads 32, rank(W) 32, best rank-64 relative residual 0.000 (0: embeds)
+[3.1 demo] width 8192, head_dim 64: heads 128, rank(W) 128, best rank-64 relative residual 0.669 (0: embeds)
+[3.1 demo] width 64, head_dim 4: heads 16, rank(W) 16, best rank-4 relative residual 0.745 (0: embeds)
+[3.4] mean gate at x=+40: 0.437500  [3.4] mean gate at x=-40: 0.562500  (claimed 7/16 = 0.4375, 9/16 = 0.5625)
+[3.4 eq.13] max lhs/bound over 20000 draws: 0.909 (<=1 claimed); max |phi_zz|/(A^2+A/4): 0.946
+[4.1 eq.14] mean row of linear update vs -gQ: 1.8e-15; eq.15 deviation: 8.9e-16; second-order term (eq.19) size 2.50e+00
+[4.1 counterexample] Q = [[2.0, 0.0], [0.0, 1.0]] (claimed diag(2,1)): not a scalar multiple of I
+[5.3] first Adam step, 8 channel biases: mean move +0.7500; [5.3] first Adam step, 1 shared bias: mean move -1.0000; (claimed -1/8*(1-7) = +0.75 vs -1: opposite directions)
+[5.3 control] channel biases fed the summed gradient: every channel moves -1.0000
+[5.3 weak force] source / channel-mean linear response = 2.823 (claimed sqrt(8) = 2.828)
+[6.2] o_2[:2] = [0.15, 0.5] (claimed (a/4, 1/2) = (0.15, 0.5)); do/da[:2] = [0.25, 0.0]; d RMS(o)/da[:2] = [1.2427, -0.3728] (nonzero: not radial)
+[6.3] tangent of mean I: [0.7071067811865475, 0.0], of zero-sum deviation: [0.7071067811865475, 0.0] (both e1/sqrt2 = 0.7071); base o[:2] = [0.4949747468305832, 0.7071067811865475]
+[6.3 control] deviation diag(0,1,-1,...): tangent [0.0, 0.0, 0.0]
+[7.2] scalar: o_rms = [0.0, 0.0, 2.8284, 0.0]; D_q along e1, e2: [2.8284, 2.8284] (claimed sqrt8 * alpha_i/alpha_3 = [2.8284, 2.8284])
+[7.2] channel: o_rms = [0.0, 0.0, 2.8284, 0.0]; D_q along e1, e2: [3.6365, 2.0203] (claimed sqrt8 * alpha_i/alpha_3 = [3.6365, 2.0203])
+[8.2] GDN value tangent M = [[2.8284, 0.0], [-2.1729, 1.8107]], Gram offdiag -6.1458; attention M = [[1.0, 0.0], [0.4559, 0.5441]], Gram offdiag +0.4559
+[8.2 check] unnormalised GDN h21 = -a2 b1/sqrt2 = -0.3394, h22 = b2/sqrt2 = 0.2828
+[9.2] source masses 1, 1; m1 5/2, 5/2; m2 15/2, 15/2
+[9.2] dR/dc at c0: w+ 0, w- 1/32 (claimed 0 and 1/32)
+[9.2] w+: grid argmin 0.34657 (log2/2 = 0.34657); [9.2] w-: grid argmin 0.33809 (log2/2 = 0.34657); curve difference vs -1/8 y(1-y)^3: 1.1e-16
+[1.1 eq.1] closed form 1.79302, grid argmin 1.79302
+[12 eq.41] r(u c*)/r(c*) = 1.157692, formula 1.157692
+[12 eq.43] r_B(gA/gB lam c) = 0.135201, n lam/e r_A(c) = 0.135201
+[9.3] pushed-forward mass / (M q^(-a/p) x^(a/p)) at x = 1e-3, 1e-4: [np.float64(1.0), np.float64(0.997)]
+[10 eq.38] u=5: |error| 7.812227e-02, bound 9.759845e-02, error/bound 0.800446
+[10 eq.38] u=50: |error| 5.038598e-03, bound 5.038598e-03, error/bound 1.000000
+[10 eq.38] u=500: |error| 3.179141e-04, bound 3.179141e-04, error/bound 1.000000
+[6.5] E[t x1] = +0.0002, E[t x2] = -0.0004 (0: orthogonal to linear branch functions); E[t^2] = 0.0625
+[6.5] finite-difference gate tangent / (x1 x2 / 4) on 5 draws: [1.0, 1.0, 1.0, 1.0, 1.0]
