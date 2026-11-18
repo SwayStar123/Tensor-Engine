@@ -206,9 +206,9 @@ class Dependence:
     (`lineage.normed`) is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed
     count: over a growing one their cross moment at each position does not average down); ``uncorrelated``: the entries
     of an input along a fixed-size axis ((input, axis)) it reads as uncorrelated where lineage cannot tell (a rotation
-    and a copy read alike): stated where they repeat a source or may share a mean; ``across``: input pairs whose covariances across the
-    averaged positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of
-    products): both reading one graph input, they meet across positions through its Gram even where lineage has them
+    and a copy read alike): stated where they repeat a source or may share a mean; ``across``: input pairs whose
+    covariances across the averaged positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an
+    unnormalised sum of products): both reading one graph input, they meet across positions through its Gram even where lineage has them
     apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
