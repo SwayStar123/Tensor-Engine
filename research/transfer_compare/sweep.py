@@ -19,9 +19,9 @@ def loss_fn(net, x):
     return F.cross_entropy(net(x[:, :-1]).reshape(-1, VOCAB), x[:, 1:].reshape(-1))
 
 
-def train(arm, arch, width, lr, seed):
+def train(arm, arch, width, lr, seed, builder=build):
     src = Source()
-    net, groups = build(arm, arch, width, seed, lr)
+    net, groups = builder(arm, arch, width, seed, lr)
     opt = torch.optim.Adam(groups, betas=BETAS)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda t: min(1.0, (t + 1) / WARMUP))
     rng = np.random.default_rng(seed)
