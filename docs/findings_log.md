@@ -8,8 +8,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Every credited claim's engine reads were checked against its Lean statement. Beyond the upper-only terms read as
 attained (stated now as `upper-only terms read attained`; 18 claims), silent premises: a gradient summed over several
 paths read attained (y = h + (-1)h has a zero gradient), a broadcast gradient's sqrt(K) term (a common part gives
-26x the reading), K = D/B steps at B > D (one executed step), swamping bounds read at RMS sizes (bf16 absorbs 31% of
-terms 4x below the read crossing), rope read for variants `Ops.rope` lacks. Three table entries were wrong:
+26x the reading), K = D/B steps at B > D (one executed step), swamping bounds read at RMS sizes (bf16
+round-to-nearest absorbs terms well below the read crossing), rope read for variants `Ops.rope` lacks. Three table entries were wrong:
 keymask_restriction's forward (a mask dropping a self-contraction's diagonal leaves scores n^-1/2, executed: the
 derived score factor is off by n^1/2), depthmix_mean's (zero-init sources), lerp_lower ungated (lerp(a, -a)). No
 exponent changed; 165 derivation cases state more.
