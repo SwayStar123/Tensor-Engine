@@ -55,7 +55,7 @@ def arm_exponents(arm: str, name: str, rule) -> dict:
     return {"init_std": Fraction(0), "lr": Fraction(0), "eps": Fraction(-1)}
 
 
-def build(traced, rules, attnres, arm, depth, log2_lr, seed):
+def build(traced, rules, attnres, arm, depth, log2_lr, seed, branch=0.0):
     torch.manual_seed(seed)
     net = Net(WIDTH, depth, attnres)
     scale = {"width": WIDTH, "depth": depth}
@@ -68,6 +68,9 @@ def build(traced, rules, attnres, arm, depth, log2_lr, seed):
             rule = rules[traced.engine_name(g["name"])]
             own, ref = arm_exponents(arm, g["name"], rule), arm_exponents("engine", g["name"], rule)
             f = {k: (depth / L0) ** float(own[k] - ref[k]) for k in FIELDS}
+            if g["name"].endswith(BRANCH_OUTPUTS):       # the post-hoc branch scan: init and lr x 2^branch
+                f["init_std"] *= 2.0 ** branch
+                f["lr"] *= 2.0 ** branch
             g["params"][0].mul_(f["init_std"])
             g["lr"] *= f["lr"]
             g["eps"] *= f["eps"]
@@ -108,13 +111,14 @@ def main():
     p.add_argument("log2_lr", type=float)
     p.add_argument("seed", type=int)
     p.add_argument("--steps", type=int, default=400)
+    p.add_argument("--branch", type=float, default=0.0, help="post-hoc: branch-output init and lr x 2^branch")
     a = p.parse_args()
     torch.set_num_threads(1)
     attnres = a.model == "attnres"
     traced, rules = engine(attnres)
     data = python_source()
     data.seq, data.eval_windows = SEQ, 256
-    net, opt, factors = build(traced, rules, attnres, a.arm, a.depth, a.log2_lr, a.seed)
+    net, opt, factors = build(traced, rules, attnres, a.arm, a.depth, a.log2_lr, a.seed, a.branch)
     base = [g["lr"] for g in opt.param_groups]
     gen = torch.Generator().manual_seed(1000 + a.seed)
     start, train, status = time.time(), [], "complete"
@@ -133,7 +137,8 @@ def main():
     # Adam's RMS sqrt(v) per group at the end, against its eps: is eps negligible (the arms' eps factors then are)?
     eps_ratio = max(g["eps"] / (second_moment(opt.state[q]).mean().sqrt().item() + 1e-30)
                     for g in opt.param_groups for q in g["params"])
-    row = {"model": a.model, "arm": a.arm, "depth": a.depth, "log2_lr": a.log2_lr, "seed": a.seed, "steps": a.steps,
+    row = {"model": a.model, "arm": a.arm, "depth": a.depth, "log2_lr": a.log2_lr, "seed": a.seed, "branch": a.branch,
+           "steps": a.steps,
            "status": status, "secs": round(time.time() - start, 1),
            "train_last50": sum(train[-50:]) / max(1, len(train[-50:])) if status == "complete" else None,
            "val": evaluate(net, data, "val") if status == "complete" else None,

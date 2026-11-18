@@ -23,7 +23,7 @@ def load(out):
 def rows_of(rows, model, arm, depth):
     """L0 rows serve every arm (the arms coincide there)."""
     arm = "engine" if depth == L0 else arm
-    return [r for r in rows if (r["model"], r["arm"], r["depth"]) == (model, arm, depth)]
+    return [r for r in rows if (r["model"], r["arm"], r["depth"]) == (model, arm, depth) and not r.get("branch")]
 
 
 def curve_of(rows, key="val"):
