@@ -38,7 +38,6 @@ def _known_scale(op) -> bool:
 
 class Scale(Primitive):
     kind = "scale"
-    keeps_span = True         # a fixed factor (`linear.span_rank`)
     elementwise = True
     layout_preserving = True
     equivariant = True

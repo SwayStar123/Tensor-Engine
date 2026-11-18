@@ -1132,3 +1132,16 @@ def test_a_batched_groups_span_has_a_block_per_member():
     v = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (members, r), "V")
     w = g.linear(g.grouped(v, members, (h,), "U"), (o,), "W", over=(members, h)).producer
     assert span_rank(w, *use_axes(w)) is None
+
+
+def test_a_scale_varying_along_the_copies_is_no_shared_map():
+    """A free multiplier varying along d (as a fixed table may) scales each copy apart: their span is no longer U's,
+    so W2 is not capped (`Primitive.keeps_span`)."""
+    from tensor_engine.primitives.linear import span_rank, use_axes
+    g = _span_prefix(True)
+    w = g.tensors["W"].producer
+    x = w.inputs[0]
+    t = g.scale(x, None, "tab", free_axes=("d",))
+    t.layout = x.layout
+    w2 = g.linear(t, (g.dims["o"],), "W2", over=(g.dims["f"],)).producer
+    assert span_rank(w, *use_axes(w)) is not None and span_rank(w2, *use_axes(w2)) is None

@@ -657,8 +657,8 @@ class Primitive:
     applies_matrix: bool = False
     # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
     affine: bool = False
-    # it maps its one input's vectors by one affine map at every coordinate its parameter
-    # does not index, so their span gains at most one direction (`linear.span_rank`)
+    # it maps its one input's vectors by one affine map at every coordinate its parameter does not index (none of its
+    # attributes varies along them), so their span gains at most one direction (`linear.span_rank`)
     keeps_span: bool = False
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False

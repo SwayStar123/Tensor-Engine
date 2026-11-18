@@ -781,8 +781,9 @@ def test_a_refreshed_cap_is_dropped_when_it_no_longer_applies_and_a_declared_one
     assert op.attrs == built
     refresh_use_attrs(g)
     assert set(op.attrs["refreshed"]) == {"positions", "action_positions", "backward_action_positions"}
-    assert {key: op.attrs[key] for key in built if key not in op.attrs["refreshed"]} == {
-        key: value for key, value in built.items() if key not in op.attrs["refreshed"]}
+    assert set(op.attrs["refreshed"]) == set(use_attrs(g)[op.output.name])
+    assert {key: op.attrs[key] for key in built if key != "positions"} == {
+        key: value for key, value in built.items() if key != "positions"}
     op.attrs["declared_positions"] = ONE
     refresh_use_attrs(g)
     assert "action_positions" not in op.attrs and op.attrs["refreshed"] == ("positions",)

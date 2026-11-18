@@ -961,7 +961,8 @@ SPAN_RANK_POSITIONS = Stated(
     "A matrix use's inputs, at every position and prefix coordinate, lie in the column span of the weight U producing "
     "them (`linear.span_rank`): its gradient sum_p g_p (U v_p)^T is exactly sum_{j <= r} G_j u_j^T, r rank-one terms "
     "with input side U's columns u_j (G_j = sum_p g_p v_pj), each input a combination of them, so a sign step reads "
-    "r positions (claims.SIGN_UPDATE_COHERENCE), not the positions summed. The rank and the rewriting are exact; "
+    "r positions (claims.SIGN_UPDATE_COHERENCE), not the positions summed (a bias between adds one rank-one term, "
+    "(sum_p g_p) b^T). The rank and the rewriting are exact; "
     "reading the u_j as the claim's independent Gaussian inputs, independent of their G_j, is the P_eff reading's "
     "hypothesis (`declared_positions`), here on U's columns at init.")
 EXACT_COPIES = Stated(

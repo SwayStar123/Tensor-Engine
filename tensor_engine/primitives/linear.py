@@ -209,8 +209,8 @@ def use_attrs(graph: Graph) -> dict[str, dict]:
 
 
 def refresh_use_attrs(graph: Graph) -> None:
-    """Sets each matrix use's `use_attrs` on it, for its rules to read, in place of the last ones and of the builder's
-    ``positions`` (every prefix axis a position); ``refreshed`` names them, nothing else on the op is rewritten. Run by `solve.derive` and `solve.evaluate` (as
+    """Sets each matrix use's `use_attrs` on it for its rules, in place of the last ones and of the builder's
+    ``positions`` (every prefix axis a position); ``refreshed`` names them, nothing else is rewritten. Run by `solve.derive` and `solve.evaluate` (as
     `route.refresh_routed_support`)."""
     derived = use_attrs(graph)
     for op in graph.ops:
@@ -230,9 +230,9 @@ def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
     from . import of            # cycle: the registry imports this module
     x = op.inputs[0]
     while (p := x.producer) is not None and not of(p).applies_matrix:
-        if not of(p).keeps_span or len(p.inputs) != 1 or p.inputs[0].dims != x.dims or any(
-                s[0] == "param" for k in prefix for s in linked_slots(p, of(p).axis_links(p)).get(("out", k), ())):
-            return None
+        linked = linked_slots(p, of(p).axis_links(p))
+        if not of(p).keeps_span or any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
+            return None     # a parameter (or its slice) indexing a prefix axis maps each coordinate apart
         x = p.inputs[0]
     if p is None or p.param is None or len(p.inputs) != 1:
         return None
@@ -376,7 +376,7 @@ class Linear(Primitive):
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
                              factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared,
-                             uses=uses)
+                         uses=uses)
         p = graph.params[shared]
         if parameter_transpose is None:
             transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
@@ -386,7 +386,7 @@ class Linear(Primitive):
         p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
                          factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared,
-                             uses=uses)
+                         uses=uses)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
