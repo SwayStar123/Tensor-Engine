@@ -514,7 +514,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forward_scale_sound", "forward_mul_sound", "forward_act_relu_sound", "forward_act_bounded_sound",
     "forward_act_const_sound", "forward_norm_rms_sound", "forward_norm_rms_nogain_sound", "forward_norm_l2_sound",
     "forward_reshape_sound", "forward_expand_sound", "forward_rope_sound", "forward_stream_sound",
-    "forward_residual_sound", "forward_residual_tied_sound", "forward_residual_normalized_sound",
+    "forward_residual_sound", "forward_residual_tied_sound_from", "forward_residual_normalized_sound",
     "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
     "concat_run", "concat_sound", "concat_forward_eq", "concat_delta_eq", "concat_delta_absent",
@@ -564,6 +564,10 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
     "nodeRun_sound", "stream_value_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
     "mlp2_relu_adam_sound",
+    # `solve._forward`'s own / write-mean split (`Rules/SplitForward.lean`) and its decompositions from the claims
+    "splitForward_nil", "splitForward_sound", "splitHyp_linear_own_of_claim", "splitHyp_residual_means_of_claim",
+    "splitHyp_linear_own_signs", "splitHyp_residual_means_signs",
+    "SplitWitness.linear_own_instance", "SplitWitness.residual_means_instance",
     # round 6: kernel-reducible exponents, lower bounds and the norm's delta, concrete networks
     "Exp.sortAxes_eq_merge", "Exp.mem_sortAxes", "eq_pure_of_run", "pureLike_updateGains", "pureLike_propagationGain",
     "pureLike_alignedGain", "pureLike_effectiveCount", "Mlp2.evaluate_eq", "mlp2_relu_adam_bounds",

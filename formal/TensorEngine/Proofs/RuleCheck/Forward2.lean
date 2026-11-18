@@ -158,11 +158,11 @@ theorem forward_stream_sound (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (
     requirement the rule records (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 + branch - stream ≤ 0, i.e. the
     branches do not dominate the stream). The rule returns only the stream's scale: sound exactly when the
     requirement holds. The stream is not depth-tied (`hu`): a tied stream reads the branches as coherent, and its bound is
-    `forward_residual_tied_sound`. -/
-theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
+    `forward_residual_tied_sound_from`. -/
+theorem forward_residual_sound_from (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
-    (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d) (ts : List Exp) (s' : Effects)
-    (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
+    (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
     (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
@@ -171,7 +171,7 @@ theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
-  simp only [List.nil_append, List.mem_singleton, forall_eq] at hreq
+  have hreq := hreq _ (List.mem_append_right _ (List.mem_singleton_self _))
   rw [le_true_iff] at hreq
   -- the requirement: factor + depth/2 + branch ≤ stream on every axis, hence in val
   have hgap : val A r k + val A r d / 2 + val A r y ≤ val A r x := by
@@ -199,6 +199,17 @@ theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
       _ ≤ Ck * Cy * N ^ (2 * val A r x) :=
           mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by linarith)) (mul_nonneg hCk0 hCy0)
   nlinarith [hCx N hN, hb]
+
+/-- Soundness with initially empty effects. -/
+theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
+    (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
+    (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d) (ts : List Exp) (s' : Effects)
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
+    (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
+    (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
+    (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+  exact forward_residual_sound_from hr op hk hn x y k d rest p ctx hu hf hd {} ts s' h hreq qz qx qy kk L hx hy hkk hL h0 hid
 
 /-- `forward` of a normalised (nGPT) residual: claims.NORMALIZED_RESIDUAL_FORWARD (renormalised to unit RMS). Here `hid` is essentially the conclusion (a bounded output): the theorem only checks that the model's term is the
     unit exponent; the content is the claim's own (proved) bound. -/

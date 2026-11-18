@@ -267,7 +267,7 @@ theorem tclaims_layb : TClaims lay A r Ev Xc DXb Exp.one (wd (-1)) (wd (-1)) (wd
     of W0, built through W0^T; Ee independent of W0), the node's hypotheses at the model's share width^(-1/2) hold and the
     theorem's conclusion is the layer's `NodeHyp`. -/
 theorem node_split_has_instances_built :
-    NodeHyp A r ⟨op, [0], some ⟨some Exp.one, some (wd (-1)), some (wd (-1))⟩, ctx, none⟩ [CQ Om nn Xc DXb]
+    NodeHyp A r ⟨op, [0], some ⟨some Exp.one, some (wd (-1)), some (wd (-1))⟩, ctx, none, {}⟩ [CQ Om nn Xc DXb]
       (CQ Om mm (lay.out Xc) (lay.chg Xc DXb)) :=
   nodeHyp_linear_split (A := A) (r := r) (op := op) (i := 0) (σ := Exp.one) (μ := wd (-1)) (gr := wd (-1))
     (k := wd (-1 / 2)) (pg := wd (1 / 2)) (s := wd (-1 / 2)) (ctx := ctx) (st := "sign") (rk := none)

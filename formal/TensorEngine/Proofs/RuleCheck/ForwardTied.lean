@@ -46,17 +46,17 @@ theorem forward_residual_tied_run (op : OpInfo) (hk : op.kind = "residual") (hn 
 /-- **`forward` of a depth-tied residual** (`gs`: the terms of its aligned depth sum): with the requirements the rule
     records, E[out^2] <= K (x0^2 + L^2 k^2 s^2) has the stream's scale (`hid`: the coherent worst case, L = N^depth
     blocks, Cauchy-Schwarz with K = 2 for any correlation of the branches). -/
-theorem forward_residual_tied_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
+theorem forward_residual_tied_sound_from (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (gs : List Exp) (hgs : sumGains d "aligned" one = pure gs) (ts : List Exp) (s' : Effects)
-    (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
+    (gs : List Exp) (hgs : sumGains d "aligned" one = pure gs) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
     (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + kk N * L N ^ 2 * qy N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  rw [forward_residual_tied_run op hk hn x y k d rest p ctx ht hf hd gs hgs {}] at h
+  rw [forward_residual_tied_run op hk hn x y k d rest p ctx ht hf hd gs hgs s] at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h)
   obtain ⟨nx, ny, nk⟩ := h0
   -- the depth sum's scale: L^2 (aligned terms) is bounded by the model's terms
@@ -77,7 +77,7 @@ theorem forward_residual_tied_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
   have hle : ∀ t ∈ gs.map (·.add (k.add y)), ∀ ax, get t ax ≤ get x ax := by
     intro t ht' ax
     obtain ⟨g, hg, rfl⟩ := List.mem_map.mp ht'
-    have hb := hreq _ (by simp; exact ⟨g, hg, rfl⟩)
+    have hb := hreq _ (List.mem_append_right _ (List.mem_map.mpr ⟨g, hg, rfl⟩))
     rw [le_true_iff] at hb
     have := hb ax
     simp at this ⊢

@@ -7,6 +7,7 @@
    real change carried in the propagated channels: through the init maps at most its own prop channel, through the
    grown maps at most the sum of the others), the norms' deltas by the lower
    bounds of their inputs, propagated from the embedding through the stream and the residual sums. -/
+import Mathlib.Tactic.IntervalCases
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepRule
 
@@ -24,7 +25,7 @@ variable {A : Finset String} {r : String → ℝ}
 
 theorem nodeHyp_stream {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {s : String}
     {q : Nat → ChangeQ} {qy : ChangeQ} (hk : op.kind = "stream") (hc : StreamClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i], p, ctx, some s⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], p, ctx, some s, {}⟩ [q i] qy := by
   obtain ⟨qv, K, hF, hv, ⟨nv, nyP, nyG⟩, hzero, hP, hG⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.stream hk hF) hng, qv, K, DeltaHyp.stream hk hv, nv 0, nv 1, nv 2, nv 3, nyP, nyG,
     hzero, hP, hG⟩
@@ -34,7 +35,7 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) one = pure (ods c))
     (hc : ResidualClaims A r (q i) (q j) qz k d ods) :
-    NodeHyp A r ⟨op, [i, j], none, ctx, some s⟩ [q i, q j] qz := by
+    NodeHyp A r ⟨op, [i, j], none, ctx, some s, {}⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nv, nzP, nzG⟩, hzero, hP, hG⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ hF) rfl, qv, K,
     DeltaHyp.residual hk hn hf hd hsg hkk hD ⟨nkk, nch⟩ Kv hv, nv 0, nv 1, nv 2, nv 3, nzP, nzG, hzero, hP, hG⟩
@@ -44,7 +45,7 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
 theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act")
     (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
-    (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
+    (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hc⟩ := hc
   exact ⟨FwdHyp.prim (FwdHypPrim.actBounded hk hf nx K hF) hng, DeltaHyp.act hk nxc K hc, nyc 0, nyc 1, nyc 2, nyc 3⟩
 
@@ -113,6 +114,9 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     linarith
   refine (evaluate_sound_lower hr Deep.lowerSet q Deep.ops 1 Deep.vals [("stream", (some (Deep.depth (-1/2)), some one))] 2
     Deep.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0

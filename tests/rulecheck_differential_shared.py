@@ -54,7 +54,7 @@ import re
 import random
 from types import SimpleNamespace
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from dataclasses import replace
 from fractions import Fraction
 
@@ -63,7 +63,7 @@ import pytest
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.exponents import Envelope, exact_key, sweeping
+from tensor_engine.exponents import Envelope, exact_key, mono_max, sweeping
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -76,6 +76,7 @@ from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.tp_models import diluted_tied_head, gated_writes
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -453,6 +454,8 @@ def _tie_blocks(g: Graph) -> Graph:
 
 
 GRAPHS = {
+    "diluted_tied_head": diluted_tied_head,
+    "gated_writes": lambda: gated_writes(head_scale=Mono()),
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
@@ -1006,10 +1009,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
     propagation_calls = []
 
     def propagate(*propagate_args):
-        out = real_propagate(*propagate_args)
-        _, scales, ctx, streams, *_ = propagate_args
-        propagation_calls.append((scales, ctx, dict(streams), out))
-        return out
+        return _capture_propagate(real_propagate, propagation_calls, *propagate_args)
 
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
@@ -1085,19 +1085,35 @@ def _refused_solve(*unused):
     raise solve.Unsolved("the Lean model's sweep is the plain Kleene iteration")
 
 
+def _capture_propagate(real, captured, g, scales, ctx, streams, *rest):
+    """Record a sweep and the outer `_forward` calls' splits, before its recursive calls remove the means."""
+    splits = {}
+    forward = solve._forward
+
+    def record(op, xs, p, ctx, own, means=None):
+        splits.setdefault(op.output, (None if own is None else tuple(own.scales),
+                                     None if means is None else {i: tuple(ms) for i, ms in means.items()}))
+        return forward(op, xs, p, ctx, own, means)
+
+    solve._forward = record
+    try:
+        out = real(g, scales, ctx, streams, *rest)
+    finally:
+        solve._forward = forward
+    if not sweeping():
+        captured.append((scales, ctx, dict(streams), out, splits))
+    return out
+
+
 def _propagate_calls(args) -> list:
-    """Every call of `solve._propagate` in the evaluation ``args``, run as the plain Kleene iteration the Lean model
+    """Every evaluation sweep (scales, ctx, streams in, output, splits), run as the plain Kleene iteration the Lean model
     runs (the exact solve refused, `solve.SOLVE_AFTER` at the cap; tests/test_stream_fixed_point.py checks the solve
-    against its limit): (scales, ctx, streams in, its output), but those of a proof's swept step
-    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run."""
+    against its limit), excluding `_constant_growth`'s proof steps."""
     captured = []
     real, solve_after, least = solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point
 
-    def spy(g, scales, ctx, streams, *rest):
-        out = real(g, scales, ctx, streams, *rest)
-        if not sweeping():
-            captured.append((scales, ctx, dict(streams), out))
-        return out
+    def spy(*propagate_args):
+        return _capture_propagate(real, captured, *propagate_args)
 
     solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point = spy, solve.MAX_STREAM_ITERATIONS, _refused_solve
     try:
@@ -1118,7 +1134,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         calls = _propagate_calls(args)
     # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
     calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
-    scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
+    scales, ctx, streams_in, (fwd, change, updated), splits = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     order = inputs + [op.output for op in graph.ops]
     if values_only:
@@ -1128,6 +1144,8 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     encoded = []
     for op in graph.ops:
         name = op.param.name if op.param else None
+        # `_evaluated_forward` calls `_forward` exactly when the op has an own or means split: unrecorded is no split
+        own, means = splits.get(op.output, (None, None))
         fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
                   "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
@@ -1136,6 +1154,10 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
                   "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
         if "copy_axis" in op.attrs:     # solve's copy deviation of each input along it (`Deviation`, `OnCopies`)
             fields.update(deviations=_devs(op, _copies(op, ctx)[1]))
+        if own is not None:             # solve's forward split (`solve._forward`), sent only where it has one
+            fields.update(own=_l(own))
+        if means is not None:
+            fields.update(means=";".join(f"{i}>{'|'.join(_m(m) for m in ms)}" for i, ms in means.items()))
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
@@ -1173,10 +1195,10 @@ def _envelope_axes(value) -> set[str]:
 
 def _evaluation_axes(calls) -> list[str]:
     """Every axis of a piecewise value the sweep query of recorded `_propagate` calls encodes: the parameters' scales,
-    the multipliers, the copies' deviations, the forward scales, every channel's change and every stream's prop /
+    the multipliers, the copies' deviations, forward splits and scales, every channel's change and every stream's prop /
     prop_grown value. Called only once a query met a piecewise value, so it is never empty."""
-    axes = set().union(*(_envelope_axes([scales, ctx.factors, ctx.deviations, streams, out])
-                         for scales, ctx, streams, out in calls))
+    axes = set().union(*(_envelope_axes([scales, ctx.factors, ctx.deviations, streams, out, splits])
+                         for scales, ctx, streams, out, splits in calls))
     assert axes, "a piecewise value the recorded evaluation does not hold"
     return sorted(axes)
 
@@ -1270,6 +1292,61 @@ def test_sweep_carries_the_copy_deviations():
                for q, e in queries.items()}
     assert all("deviation" not in q for q in dropped)
     assert _mismatches(dropped)
+
+
+@requires_lean
+def test_sweep_carries_the_own_split(monkeypatch):
+    """The own scales solve's run used reach Lean; the split changes the head's value against the plain reading;
+    dropping them makes Lean disagree. (On a grown ray `provenance` marks the block weights as carrying the embedding's
+    rows, so solve derives no own component there: no ray variant.)"""
+    args = _pinned(_final_evaluation(GRAPHS["diluted_tied_head"](), ADAM, Assumptions()))
+    fraction = solve._evaluated(*args, unsettled=True).own_fractions["head"].fraction
+    assert fraction.le(Mono()) and fraction != Mono()
+    calls = _propagate_calls(args)
+    assert _record(args, {}, variants=0)[-1][-1] == calls[-1][-1]
+    queries = dict([_sweep_query(args, calls=calls)])
+    for query in queries:
+        fields = {f["oname"]: f for f in (dict(field.split("=", 1) for field in unquote(enc).split())
+                                          for enc in query.split(" ops=", 1)[1].split(","))}
+        assert "own" in fields["head"], "solve read the head without its own split"
+        assert fields["head"]["own"] == _l(calls[-1][-1][args[0].tensors["head"]][0]) != "_"
+        assert not any("means" in f for f in fields.values())
+    values = _sweep_query(args, values_only=True, calls=calls)
+    with monkeypatch.context() as m:
+        m.setattr(solve, "_forward", lambda op, xs, p, ctx, own, means=None: rules.forward(op, xs, p, ctx))
+        plain = _sweep_query(args, values_only=True)
+    assert values["head"][0] != plain["head"][0], (values, plain)
+    assert not _mismatches(queries)
+    dropped = {re.sub(r"%20(?:own|means)%3D(?:(?!%20|,).)*", "", q): e for q, e in queries.items()}
+    assert len(_mismatches(dropped)) == len(queries)
+
+
+@requires_lean
+def test_sweep_carries_write_mean_requirements():
+    """A write's coherent part adds a depth check: dropping only means makes a strict, overgrown sweep succeed (on a
+    ray: the embedding's update is piecewise on the axes)."""
+    args = _pinned(_final_evaluation(GRAPHS["gated_writes"](), ADAM, Assumptions()))
+    graph, scales, a, factors = args
+    embed = scales["embed"]
+    args = graph, {**scales, "embed": replace(embed, sigma=embed.sigma + Mono.of(depth=Fraction(1, 4)))}, a, factors
+    args = _along_args(args, {"width": Fraction(1, 8), "depth": Fraction(1)})     # its check: L^(1/4) n^-1 > 1
+    graph = args[0]
+    calls = _propagate_calls(args)
+    _, ctx, _, (fwd, _, _), splits = calls[-1]
+    op = graph.tensors["r"].producer
+    own, means = splits[op.output]
+    assert own is None and means is not None
+    xs = [fwd[t] for t in op.inputs]
+    plain_ctx = solve._EvalContext(graph, ctx.assumptions, ctx.factors)
+    split_ctx = solve._EvalContext(graph, ctx.assumptions, ctx.factors)
+    plain = mono_max(rules.forward(op, xs, None, plain_ctx))
+    split = mono_max(solve._forward(op, xs, None, split_ctx, None, means))
+    assert plain == split
+    assert not plain_ctx.issues and split_ctx.issues
+    query, expected = _sweep_query(args, calls=calls)
+    strict = query.replace(" strict=0 ", " strict=1 ")
+    dropped = re.sub(r"%20means%3D(?:(?!%20|,).)*", "", strict)
+    assert not _mismatches({strict: ("sweep", "error a rule failed"), dropped: expected})
 
 
 def test_copy_axis_name_is_encoded():

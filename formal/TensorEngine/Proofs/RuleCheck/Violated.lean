@@ -30,19 +30,19 @@ variable {A : Finset String} {r : String → ℝ}
 
 /-- The op's requirement checks on its inputs' values, as the strict run makes them (true if a rule fails: then
     neither run gives a value). -/
-def reqsHold (op : OpInfo) (p : Option ParamScales) (ctx : Ctx) (vs : List ChangeVal) : Bool :=
-  match (forward op (vs.map (·.1)) p ctx).run {}, (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1))
+def reqsHold (sp : Split) (op : OpInfo) (p : Option ParamScales) (ctx : Ctx) (vs : List ChangeVal) : Bool :=
+  match (splitForward sp op (vs.map (·.1)) p ctx).run {}, (deltaChannels op (vs.map (·.1)) (vs.map (·.2.1))
       (vs.map (·.2.2.1)) (vs.map (·.2.2.2.1)) (vs.map (·.2.2.2.2)) p ctx).run {} with
   | .ok (_, fe), .ok (_, de) => fe.requires.all (fun b => b.1.le b.2) && de.requires.all (fun b => b.1.le b.2)
   | _, _ => true
 
 /-- An op whose checks hold computes the same in the lax and the strict run. -/
-theorem nodeRun_strict_of_lax {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {vs : List ChangeVal}
-    {t : Exp × List Exp × List Exp × List Exp × List Exp} (h : nodeRun false op p ctx vs = some t)
-    (hreq : reqsHold op p ctx vs = true) : nodeRun true op p ctx vs = some t := by
+theorem nodeRun_strict_of_lax {sp : Split} {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {vs : List ChangeVal}
+    {t : Exp × List Exp × List Exp × List Exp × List Exp} (h : nodeRun false sp op p ctx vs = some t)
+    (hreq : reqsHold sp op p ctx vs = true) : nodeRun true sp op p ctx vs = some t := by
   simp only [nodeRun] at h ⊢
   unfold reqsHold at hreq
-  cases hf : (forward op (vs.map (·.1)) p ctx).run {} with
+  cases hf : (splitForward sp op (vs.map (·.1)) p ctx).run {} with
   | error e => rw [hf] at h; cases h
   | ok fr =>
     obtain ⟨fts, fe⟩ := fr
@@ -110,7 +110,7 @@ theorem fold_lax_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Stream
       (∀ k (hk : k < rest.length), G (env.length + k) = true →
         (∀ i ∈ rest[k].inputs, G i = true) ∧
         NodeHyp A r rest[k] (rest[k].inputs.map q) (q (env.length + k)) ∧
-        ∀ vs, rest[k].inputs.mapM (vals[·]?) = some vs → reqsHold rest[k].op rest[k].p rest[k].ctx vs = true) →
+        ∀ vs, rest[k].inputs.mapM (vals[·]?) = some vs → reqsHold rest[k].split rest[k].op rest[k].p rest[k].ctx vs = true) →
       ∀ i (hi : i < vals.length), G i = true → ChangeR A r (q i) vals[i] := by
   intro rest
   induction rest with
@@ -191,7 +191,7 @@ theorem sweep_lax_sound_upto (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops 
     (henv : ∀ i (hi : i < env.length), G i = true → ChangeR A r (q i) env[i])
     (hnode : ∀ k (hk : k < ops.length), G (env.length + k) = true →
       (∀ i ∈ ops[k].inputs, G i = true) ∧ NodeHyp A r ops[k] (ops[k].inputs.map q) (q (env.length + k)) ∧
-      ∀ vs, ops[k].inputs.mapM (vals[·]?) = some vs → reqsHold ops[k].op ops[k].p ops[k].ctx vs = true)
+      ∀ vs, ops[k].inputs.mapM (vals[·]?) = some vs → reqsHold ops[k].split ops[k].op ops[k].p ops[k].ctx vs = true)
     (_hstream : ∀ j (hj : j < ops.length) k (hk : k < ops.length) (s : String), G (env.length + j) = true →
       ops[j].stream = some s → ops[k].stream = some s → G (env.length + k) = true) :
     ∀ i (hi : i < vals.length), G i = true → ChangeR A r (q i) vals[i] :=
@@ -206,7 +206,7 @@ theorem evaluate_lax_sound_upto (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (o
     (hin : ∀ i, i < nIn → G i = true → ChangeR A r (q i) (Exp.one, none, none, none, none))
     (hnode : ∀ j (hj : j < ops.length), G (nIn + j) = true →
       (∀ i ∈ ops[j].inputs, G i = true) ∧ NodeHyp A r ops[j] (ops[j].inputs.map q) (q (nIn + j)) ∧
-      ∀ vs, ops[j].inputs.mapM (vals[·]?) = some vs → reqsHold ops[j].op ops[j].p ops[j].ctx vs = true)
+      ∀ vs, ops[j].inputs.mapM (vals[·]?) = some vs → reqsHold ops[j].split ops[j].op ops[j].p ops[j].ctx vs = true)
     (hstream : ∀ j (hj : j < ops.length) k (hk : k < ops.length) (s : String), G (nIn + j) = true →
       ops[j].stream = some s → ops[k].stream = some s → G (nIn + k) = true) :
     ∀ i (hi : i < vals.length), G i = true → ChangeR A r (q i) vals[i] := by

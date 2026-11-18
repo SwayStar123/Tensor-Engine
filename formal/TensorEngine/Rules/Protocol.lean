@@ -77,6 +77,8 @@
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
+   Split keys: own (`;`-separated monos, the own component's scales) and means (`i>m|m;i>m`: write input index and its
+   scales; `-` an empty list), `_` absent.
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
@@ -336,8 +338,20 @@ def parseGOp (enc : String) : Except String GOp := do
     | some n => pure n
     | none => throw s!"bad input index '{t}'"
   let stream := str f "stream" "_"
+  let own ← if str f "own" "_" == "_" then pure none else some <$> parseList (str f "own" "_")
+  let means ← if str f "means" "_" == "_" then pure none else do
+    let entries ← ((str f "means" "_").splitOn ";").mapM fun entry => do
+      match entry.splitOn ">" with
+      | [i, ms] =>
+        let idx ← match i.toNat? with
+          | some n => pure n
+          | none => throw s!"bad write input index '{i}'"
+        let scales ← (ms.splitOn "|").mapM parseMono
+        pure (idx, scales)
+      | _ => throw s!"bad write means '{entry}'"
+    pure (some entries)
   return { op := ← opInfo f, inputs, p := ← params f, ctx := ← context f,
-           stream := if stream == "_" then none else some stream }
+           stream := if stream == "_" then none else some stream, split := { own, means } }
 
 def showVal (v : ChangeVal) : String :=
   s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2.1}~{showOpt v.2.2.2.2}"
