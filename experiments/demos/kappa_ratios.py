@@ -1,7 +1,8 @@
 """Arm (d)'s κ ratios on CPU-sized models: dense against a hybrid at `tests.test_demos_dryrun.tiny`'s shape (depth 4),
 each group's width-limit κ (`tp.kappa.first_steps`) on both and κ_dense / κ_hybrid paired over the shared replicas
 (`tp.kappa.ratio`), for the readout, every block's w2 and wo, and the hybrid's delta-layer groups (κ on the hybrid
-only). A validation of the estimator's precision, never an input.
+only). A validation of the estimator's precision, never an input; κ is the first-step curvature / gain quantity, and
+its ratios are not learning-rate ratios (1/κ ratios did not predict optimal-lr ratios: P132, the replication).
 
     python -m experiments.demos.kappa_ratios gdn kda [--replicas 16] [--virtual 16] [--vocab 50304]
 

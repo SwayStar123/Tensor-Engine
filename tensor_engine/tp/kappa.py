@@ -1,6 +1,9 @@
 """The first-step quadratic model of the loss in the Tensor Programs limit (`assumptions.KAPPA_AT_INIT`,
 `docs/research/cross_arch_conversion.md` §2).
 
+kappa is the first step's curvature / gain quantity, not a learning-rate prediction (1/kappa ratios did not predict
+optimal-lr ratios: P132's referee and a pre-registered replication).
+
 L_h(c): the mean cross-entropy on a held-out probe batch after group h alone takes its first optimizer step (on an
 independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) in the width limit
 (`program.LimitModel`) at fixed batch, positions, depth and vocabulary K. kappa = E[b] / E[a] over replicas.
