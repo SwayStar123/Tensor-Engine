@@ -50,11 +50,35 @@ def latent_experts() -> Graph:
     return g
 
 
+def latent_stack(blocks: int = 2) -> Graph:
+    """`latent_experts` as ``blocks`` pre-norm blocks, each an MLP sublayer (W_a, W_o) then the latent experts, on one
+    residual stream: the experts' built evaluation passes the other blocks' contractions."""
+    g = Graph()
+    vocab, d, latent = g.dim("vocab"), g.dim("d_model", width=1), g.dim("latent", width=1)
+    ff = g.dim("ff", width=1, granularity=-1)
+    experts = g.dim("experts", base_size=4, experts=1, granularity=1)
+    topk = g.dim("topk", base_size=2, granularity=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    for b in range(blocks):
+        u = g.linear(g.act(g.linear(g.norm(h, f"ln_a{b}"), d, f"W_a{b}"), "relu", f"r{b}"), d, f"W_o{b}")
+        h = g.add(h, u, f"resa{b}")
+        x = g.norm(h, f"ln{b}")
+        scores = g.act(g.linear(x, experts, f"W_router{b}"), "sigmoid", f"scores{b}")
+        z = g.linear(x, latent, f"W_down{b}")
+        gate = g.act(g.grouped(z, experts, ff, "W_gate" if b == 0 else f"W_gate{b}"), "silu", f"gate{b}")
+        y = g.grouped(gate, experts, latent, f"W_out{b}")
+        h = g.add(h, g.linear(g.route(scores, y, experts, topk, f"routed{b}"), d, f"W_up{b}"), f"res{b}")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
 VOCAB, WIDTH = 64, 32
 # name: (builder, base sizes, measured weight, axes)
 CASES = {
     "A latent experts": (latent_experts, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
                                           "topk": 2}, "W_gate", ("granularity", "width")),
+    "A2 latent stack": (latent_stack, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
+                                       "topk": 2}, "W_gate", ("granularity", "width")),
     "B stacked heads": (M.projected_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                               "head_dim": 8}, "W_q", ("width",)),
     "B fused": (lambda: M.projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
