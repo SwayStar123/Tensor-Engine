@@ -94,6 +94,7 @@ def sweep(points, workers):
         if not ext:
             return
         run(ext, workers)
+    raise RuntimeError(f"an optimum is still on its grid edge after 6 extensions: {points}")
 
 
 def optimum(point):
