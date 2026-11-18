@@ -318,6 +318,7 @@ def test_unstepped_parameter_under_every_base_optimizer(base_optimizer, tied):
     g.loss(g.linear(h, g.dim("out"), "W_out"))
     optimizer = Assignment([(lambda p, _: p.name == "W_h", LION, None), (lambda p, _: True, base_optimizer, None)],
                            "unstepped-lion")
+    optimizer = optimizer.with_base(eps=BASE_EPS)      # the reference's eps (`limit_reference`)
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
     stepped = rules["W_h"]

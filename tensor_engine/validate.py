@@ -38,8 +38,8 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
-                          UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, MOVING_BETA_STEP_BOUND,
+                          NORM_EPS_DOMINANCE, SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
@@ -1233,6 +1233,18 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
     return model, tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
 
 
+def _at_eps(rules: Mapping, optimizer, eps: float) -> tuple:
+    """``optimizer`` and ``rules`` at base ``eps``; refuses rules derived at another base or carrying a decision read
+    at their base eps (`sde.clock_bound_record`, which another eps would void)."""
+    stepped = [rule for rule in rules.values() if rule.base is not None]
+    if any(rule.base != optimizer.base for rule in stepped):
+        raise ValueError(f"rules derived at another base than the optimizer's {optimizer.base}")
+    if any(d.name == MOVING_BETA_STEP_BOUND.name for rule in stepped for d in rule.decided):
+        raise ValueError("rules with decisions read at their base eps (a moving-beta step bound) run only at it")
+    run = optimizer.with_base(eps=eps)
+    return run, {name: replace(rule, base=run.base) if rule.base else rule for name, rule in rules.items()}
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
@@ -1277,9 +1289,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     batch, T = recorder.rows(roles_at)
                     rows.add(batch * T)
                     if run_optimizer is None:
-                        run_optimizer = optimizer.with_base(eps=base_eps / T)
-                        run_rules = {name: replace(rule, base=run_optimizer.base) if rule.base else rule
-                                     for name, rule in rules.items()}
+                        run_optimizer, run_rules = _at_eps(rules, optimizer, base_eps / T)
                     recorded = {}
                     for name, (position, role) in positions.items():
                         xs = _recorded_values(recorder, name, position, role)

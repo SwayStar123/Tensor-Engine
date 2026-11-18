@@ -75,6 +75,7 @@ class BaseHyperparameters:
     eps: float = 1e-12
 
     def __post_init__(self):
+        object.__setattr__(self, "betas", tuple(self.betas))
         if len(self.betas) != 2 or not all(0 <= beta < 1 for beta in self.betas):
             raise ValueError(f"base betas must be two values in [0, 1), got {self.betas}")
         if not self.eps >= 0:
@@ -110,7 +111,7 @@ class Optimizer:
     def with_base(self, **changes) -> Optimizer:
         """This optimizer with its base betas and / or eps replaced (`BaseHyperparameters`)."""
         out = copy.copy(self)
-        out.base = dataclasses.replace(self.base, **{k: tuple(v) if k == "betas" else v for k, v in changes.items()})
+        out.base = dataclasses.replace(self.base, **changes)
         return out
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:

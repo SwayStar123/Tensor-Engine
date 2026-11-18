@@ -1139,10 +1139,7 @@ REPRESENTABLE_SECOND_MOMENT = Stated(
     "The executed second-moment update (1 - b2) g² and its state stay representable (no underflow to zero), and "
     "the rendered eps is not lost in the divisor, at the rendered betas, eps and state dtype: stated, neither checked "
     "at execution nor derived. No eps floor discharges it: whether g² underflows is the gradient's, not eps's, and a "
-    "floor on the base eps is none on the rendered one (eps rescales per group, 1 - b2 moves with the clock). In "
-    "fp16 state a base eps above sqrt(tiny) / (1 - b2) renders below it, v flushes to 0 and the step exceeds "
-    "`adam_clock_bound`'s; a base eps of 1e-8 rounds to 0 and a zero gradient steps 0/0 "
-    "(tests/test_adam_clock_bound.py).",
+    "base floor is none after the transfer (findings 2026-11-18).",
 )
 
 RUN_WITHIN_STEPS = Stated(

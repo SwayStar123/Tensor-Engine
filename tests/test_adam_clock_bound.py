@@ -5,6 +5,7 @@ extremal history attaining it."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -394,16 +395,20 @@ def test_the_optimizers_base_decides_the_bound_on_the_shipped_path():
         assert rule.decided == (clock_bound_record(base, 1e-8),) and rule.base == optimizer.base
         assert REPRESENTABLE_SECOND_MOMENT in rule.assumes and MOVING_BETA_STEP_BOUND not in rule.assumes
         assert group["eps"] > 0 and 0 < group["betas"][1] < 1
-    for optimizer in (ADAM.with_base(eps=0.0), ADAM.with_base(betas=(0.6, 0.4)),
+    for optimizer in (ADAM.with_base(eps=0.0), ADAM.with_base(betas=(0.6, 0.4)), ADAM.with_base(betas=(0.0, 0.0)),
                       Chain(AdEMAMix()), Chain(AdEMAMix(alpha=0.0))):
         rule, _, _ = _rendered(optimizer, scale)
         assert MOVING_BETA_STEP_BOUND in rule.assumes and not rule.decided
 
 
-def test_a_rendered_beta2_of_zero_is_outside_the_clock_bound():
-    """`adam_clock_bound` (e) needs kappa h < 1: equal base betas rendered to b2 = 0 are refused, not executed."""
+def test_a_record_renders_only_inside_its_proof():
+    """`adam_clock_bound` (e) needs kappa h < 1 and the executed step eps > 0: equal base betas rendered to b2 = 0, and
+    an edited rule rendering no eps, are refused, not executed."""
     with pytest.raises(DerivationError, match="needs a rendered beta2 > 0"):
         _rendered(ADAM.with_base(betas=(0.5, 0.5), eps=1e-8), {"width": 2, "batch": 2, "tokens": 1})
+    rule, _, weight = _rendered(ADAM.with_base(eps=1e-8), {"width": 2, "batch": 1, "tokens": 4})
+    with pytest.raises(DerivationError, match="needs a rendered eps > 0"):
+        param_groups({"W_h1": weight}, {"W_h1": replace(rule, eps=None)}, {"width": 2, "batch": 1, "tokens": 4}, 1.0)
 
 
 def test_an_eps_floor_does_not_make_the_fp16_second_moment_representable():

@@ -101,6 +101,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group["betas"] = betas
         if rule.eps is not None:
             group["eps"] = base.eps * rule.eps.value(ratios)
+        if clock and not group.get("eps", 0) > 0:      # eps > 0: no executed 0/0
+            raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs a rendered "
+                                  f"eps > 0, got {group.get('eps')}")
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
         if base_weight_decay is not None:

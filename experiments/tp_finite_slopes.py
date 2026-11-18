@@ -26,6 +26,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.exponents import Envelope
 from tensor_engine.tp.finite import finite_trace
+from tensor_engine.tp import BASE_EPS
 
 from experiments.tp_frontier_check import OPTIMIZERS, traced
 
@@ -86,7 +87,7 @@ def measure(model: str, optimizer: str = "adam", ratios=(1, 2, 4, 8), seeds: int
             base_width: int | None = None, progress: bool = False) -> dict:
     """{(quantity, tensor): (slope, [rms per ratio])} for the first layer of every tensor; engine exponents in ``engine``."""
     t = traced(model)
-    graph, opt = copy.deepcopy(t.graph), OPTIMIZERS[optimizer]
+    graph, opt = copy.deepcopy(t.graph), OPTIMIZERS[optimizer].with_base(eps=BASE_EPS)
     if positions_axis:
         graph = with_default_positions_axis(graph)
     for name, p in graph.params.items():

@@ -163,11 +163,14 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     that width, and the Tensor Programs limit (`tp.LimitModel`, width -> infinity: the loss gradient is then exactly
     softmax(0) - onehot and the logits' change is the limit's order-1 term). The gain is -<dL/df, df> / lr summed over
     the batch of single-position inputs; every number averages ``draws`` random (inputs, targets)."""
+    from tensor_engine.tp import BASE_EPS
     from tensor_engine.tp.program import LimitModel
     graph = mlp(depth=2, act=act)
     base = base or {"in": 8, "hidden": 16, "out": 8}
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(derivation, optimizer)
+    limit_optimizer = optimizer.with_base(eps=BASE_EPS)       # the limit's eps, which the finite trace shares
+    limit_rules = parameterize(derivation, limit_optimizer)
     classes = base["out"]
     key = (graph.loss_inputs[0].name, 0)                         # the logits
     data = []
@@ -180,7 +183,8 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
 
     limit = []
     for seed, (tokens, targets) in enumerate(data):
-        trace = LimitModel(graph, derivation, rules, optimizer, base, base_lr=lr, virtual=256, sample=1024,
+        trace = LimitModel(graph, derivation, limit_rules, limit_optimizer, base, base_lr=lr, virtual=256,
+                           sample=1024,
                            seed=seed).train(tokens, targets, 1)
         change = (trace.values[1][key] - trace.values[0][key]).coef(0)
         # width -> infinity: the logits vanish at init, so the mean loss's dL/df = (1/V - onehot) / (batch x positions)
@@ -193,7 +197,8 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
         predicted = step_constants(model, optimizer, batch=batch, seq_len=1).gain()
         measured, paired = [], []
         for seed, (tokens, targets) in enumerate(data):
-            run = finite_trace(graph, derivation, rules, optimizer, base, {"width": ratio}, tokens, targets, 1,
+            run = finite_trace(graph, derivation, limit_rules, limit_optimizer, base, {"width": ratio}, tokens,
+                               targets, 1,
                                base_lr=lr, seed=seed)
             paired.append(gain_of(run["values"][0][key].double(), run["values"][1][key].double(),
                                   run["grads"][0][key].double()))

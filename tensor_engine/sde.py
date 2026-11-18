@@ -980,10 +980,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # eps > 0 excludes executed 0/0; representability at rendered coefficients remains a numerical premise.
     adam_step = eps is not None and eps > 0 and data.transform.step_form is StepForm.ADAM
     if data.second_moment_sized and second_moves:
-        # adam_clock_bound (e): one clock keeps kappa = (1 - b2)/(1 - b1) in (0, 1] of base betas 0 <= b1 <= b2 < 1
-        # (BETA_CLOCK_KEPT; equal betas are kappa = 1), and `torch_bridge.param_groups` renders only betas in [0, 1)
-        # and, on this record, b2 > 0: 0 < h <= 1, kappa h < 1
-        proved = adam_step and beta1 == beta2 and betas is not None and 0 <= betas[0] <= betas[1] < 1
+        # adam_clock_bound (e): one clock keeps kappa = (1 - b2)/(1 - b1) in (0, 1] of base betas 0 <= b1 <= b2 < 1,
+        # b2 > 0 (BETA_CLOCK_KEPT; equal betas are kappa = 1), and `torch_bridge.param_groups` renders only betas in
+        # [0, 1) and, on this record, b2 > 0: 0 < h <= 1, kappa h < 1
+        proved = adam_step and beta1 == beta2 and betas is not None and 0 <= betas[0] <= betas[1] < 1 and betas[1] > 0
         # adam_horizon_bound: both complements are c_i B/D (the step clock, whatever the exposure), so every step
         # of the run has t h <= 1; c_i h <= 1/2 is betas >= 1/2, at the base here and as rendered in `param_groups`
         run_clock = (adam_step and not proved and beta1 == beta2 == horizon

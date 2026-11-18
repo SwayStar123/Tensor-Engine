@@ -31,7 +31,7 @@ from tensor_engine.model_zoo.hdit import HDiT
 
 LAYOUTS = {"x": "BCHW", "c_noise": "BF"}
 BASE = {"width_outer": 32, "width_mid": 64}
-LR, BETAS, EPS = 2 ** -8, (0.9, 0.99), 1e-12
+LR, BETAS = 2 ** -8, (0.9, 0.99)
 QUANTITIES = ("merge W0x0", "merge dW.x0", "merge W0.dx", "merge dW.dx", "merge total", "merge kappa",
               "split W0x0", "split dW.x0", "split W0.dx", "split dW.dx", "split total", "split kappa",
               "lerp total", "merge grad share")

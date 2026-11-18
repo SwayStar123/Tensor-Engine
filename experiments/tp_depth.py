@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
 from tensor_engine.tp.compare import by_tensor, lead_over_layers, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -58,6 +59,7 @@ def run(opt_name: str, alpha: str | None, depths, steps: int, virtual: int, samp
     """Per depth: {tensor: Reading} of the order-0 change made by update ``steps``, and the run's `Trace.fill` (None at
     finite width, where the tensors read are those the engine puts at width order 0)."""
     opt, lr = OPTS[opt_name]
+    opt = opt.with_base(eps=BASE_EPS)        # the limit's default eps, run by both paths
     graph = deep_transformer(branch_scale=None if alpha is None else Mono.of(depth=f"-{alpha}"))
     d = derive_for(graph, opt, init_independent_of=("depth",))
     rules = parameterize(d, opt)

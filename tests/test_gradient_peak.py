@@ -18,6 +18,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
                                        UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
@@ -258,6 +259,7 @@ def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seed
                      first_seed=0) -> float:
     """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
     g = normalised_projection()
+    optimizer = optimizer.with_base(eps=BASE_EPS)     # `finite_trace`'s former default (`tp.BASE_EPS`)
     d = derive_for(g, optimizer)
     if not peak:
         for r in d.params.values():
