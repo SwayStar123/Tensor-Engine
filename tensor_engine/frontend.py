@@ -684,6 +684,11 @@ class Traced:
         torch_name = self._unstacked_name(torch_name)
         return self.aliases.get(torch_name, torch_name)
 
+    def layer(self, torch_name: str) -> int:
+        """The layer a module parameter name stands for: its block's index in `stack_members`, the traced build's
+        execution order (0 outside every stack)."""
+        return _stack_layer(self, torch_name)
+
     def _alias_tied_names(self, model: nn.Module) -> None:
         """Alias every name of a parameter the graph reads under another name to it (tied weights are one tensor)."""
         named = list(model.named_parameters(remove_duplicate=False))
