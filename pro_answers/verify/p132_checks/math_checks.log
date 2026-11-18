@@ -1,0 +1,194 @@
+--- check1 ---
+[1a] eq(2)-(3) optimum: PASS | max rel err brute vs (3) over 300 inst = 1.43e-08
+[1a] CONTROL exponent 1/alpha instead of 1/(alpha+1): wrong variant FAILS as required (control ok) | max rel err = 12718526.606
+[1a] CONTROL dropping kappa: wrong variant FAILS as required (control ok) | max rel err = 2.319
+[1b] premise of (Q): exact spectral risk vs asymptotic (T*rho->inf): PASS | quad==closed form; alpha=0.5 T*rho=1: risk-term rel err=4.550e-02 (tail pred 5.399e-02), c* rel err=-3.157e-01 || alpha=0.5 T*rho=10: risk-term rel err=2.540e-10 (tail pred 2.600e-10), c* rel err=-7.103e-09 || alpha=0.5 T*rho=100: risk-term rel err=0.000e+00 (tail pred 5.521e-89), c* rel err=-1.110e-16 || alpha=1.0 T*rho=1: risk-term rel err=1.353e-01 (tail pred 1.353e-01), c* rel err=-4.542e-01 || alpha=1.0 T*rho=10: risk-term rel err=2.061e-09 (tail pred 2.061e-09), c* rel err=-2.164e-08 || alpha=1.0 T*rho=100: risk-term rel err=0.000e+00 (tail pred 1.384e-87), c* rel err=+0.000e+00 || alpha=2.0 T*rho=1: risk-term rel err=4.060e-01 (tail pred 2.707e-01), c* rel err=-8.063e-01 || alpha=2.0 T*rho=10: risk-term rel err=4.328e-08 (tail pred 4.122e-08), c* rel err=-1.518e-07 || alpha=2.0 T*rho=100: risk-term rel err=0.000e+00 (tail pred 2.768e-85), c* rel err=+0.000e+00
+   note: at T*rho~1 the asymptotic model is NOT accurate (see c* rel err above) -> CAVEAT: (Q) is an asymptotic model
+--- check2 ---
+[2a] eq(1): (1) => c*=D r exactly: PASS | max collinearity dev over 2000 inst = 2.20e-07
+[2b] perturbing one group's M by 1.5 breaks factorisation: PASS | 2000/2000 instances with dev>1e-2 (max dev 0.400)
+[2a] CONTROL condition built with exponent alpha instead of alpha+1: wrong variant FAILS as required (control ok) | 0/2000 instances still factorise
+[2c] eq(4)/(5): universal ray <=> vectors (4) collinear (200 families x 5 laws): PASS | good families collinear: True; random families non-collinear and brute-c* collinearity defect == (4) defect: True
+--- check3 ---
+[3a] eq(7): r_g, D(P,T,B), incl. 1/k(P) factor: PASS | max rel err 1.09e-08
+[3b] eq(51): slope in T is -alpha/p, slope in B is +1/p: PASS | max slope err T:1.4e-08, B:1.4e-08
+[3c] eq(52) weak-force closed form; exponent B^{1/p-1/2}; fixed N=BT gives B^{1/2}: PASS | max rel err vs (52)=1.2e-08; B-slope err=2.2e-08; N-fixed slope err=3.1e-08
+[3c] CONTROL exponent B^{1/p} (kappa's sqrt(B) forgotten) instead of B^{1/p-1/2}: wrong variant FAILS as required (control ok) | max rel err 0.55
+--- check4 ---
+[4] §2.4 counterexample ratios 1:4 and 4:1: PASS | c1/c2 = 0.25000000 and 4.00000000
+[4] CONTROL (equal masses 8.5,8.5 would give ratio 1, not 1:4): wrong variant FAILS as required (control ok) | ratio 1.0000
+--- check5 ---
+[5a] eq(11) M_g = lam_g^{-alpha} M_0 on discretised K_g=lam K_0 (fit of low-edge mass): PASS | lam=0.25: fit M_g=5.27803, lam^-a M0=5.27803, rel err -2.0e-08; lam=1.0: fit M_g=2.00000, lam^-a M0=2.00000, rel err -2.0e-08; lam=3.7: fit M_g=0.80037, lam^-a M0=0.80037, rel err -1.5e-08
+[5a] CONTROL M_g = lam^{+alpha} M_0: wrong variant FAILS as required (control ok) | min rel err 0.84
+[5b] §3.3 counterexample: identical spectra, M1/M2=a/b, ||e||^2=(a+b)/alpha: PASS | alpha=1.0: mu1/(a x^al/al) at .3 = 1.00000, mu2/(b ..)=1.00000, ||e||^2=3.00000 vs 3.00000, same spectra True | alpha=1.5: mu1/(a x^al/al) at .3 = 1.00000, mu2/(b ..)=1.00000, ||e||^2=2.00000 vs 2.00000, same spectra True | alpha=2.0: mu1/(a x^al/al) at .3 = 1.00000, mu2/(b ..)=1.00000, ||e||^2=1.50000 vs 1.50000, same spectra True
+[5b] CONTROL claim mu1=mu2 (equal masses) is false: wrong variant FAILS as required (control ok) | a/b=0.25
+--- check6 ---
+[6a] §3.4 R(c)=R(Pi c), unique optimum => c*=Pi c*: PASS | max |Pi c*/c*-1| = 9.12e-08
+[6a] CONTROL non-symmetric objective R0 (no symmetrisation): wrong variant FAILS as required (control ok) | max |Pi c*/c*-1| = 1.644
+[6b] k orbits keep k distinct constants (orbits {0,1},{2,3},{4}: constants differ): PASS | 300/300 instances with orbit constants distinct
+--- check7 ---
+[7] §4.2 max-min fairness LP optimum c_g=C q_g/(kappa_g sum q): PASS | max rel err 6.7e-16 over 500 LPs
+[7] CONTROL c_g = C/(G kappa_g) (ignoring q): wrong variant FAILS as required (control ok) | max rel err 2.26
+--- check8 ---
+[8] eq(13) balanced ray q/kappa optimal iff M B/(b q^{a+1}) const: PASS | if-direction max dev 2.6e-08; violation breaks it in 500/500
+[8] CONTROL exponent alpha in (13) instead of alpha+1: wrong variant FAILS as required (control ok) | 0/500 still balanced
+--- check9 ---
+[9] eqs (14)-(18): D_ray (16), R_ray/R_free (17), psi decomposition (18): PASS | max rel err: D_ray 2.7e-08, R_ray 7.8e-16, R_free 4.4e-16, F 6.7e-16, (18) 1.1e-15
+[9] CONTROL D_ray = E_w d instead of (E_w d^p)^{1/p}: wrong variant FAILS as required (control ok) | max rel err 4.877
+--- check10 ---
+[10a] eq(19) F=(E_w t)^{1/p}/E_w t^{1/p} equals brute-force R_ray/R_free: PASS | max rel err 6.7e-16
+[10b] eq(20) bound over 20000 random instances (max logF/log bound): PASS | max = 0.999990
+[10b] CONTROL constant 1/16 instead of 1/8 in exponent of (20): wrong variant FAILS as required (control ok) | max logF/log(bound') = 2.000
+[10c] eq(21) sharp bound never exceeded: PASS | max F/bound21 = 1.000000000
+[10d] eq(21) attained by two-point law on {min,max} (to 1e-6): PASS | max |F/bound-1| = 4.44e-16; cases with mean outside [1,K] = 0
+[10d] CONTROL h=(K^u-1)/K in (21) (wrong h) is not the attained value: wrong variant FAILS as required (control ok) | bound' 1.2810 vs sharp 1.2500
+[10e] eq(22) alpha=1: (sqrt K+1)/(2K^{1/4}); K=16 -> 5/4: PASS | (22)=1.250000000000, (21)=1.250000000000
+[10e] CONTROL formula (sqrt K+1)/(2 K^{1/2}) would give 5/8 <1: wrong variant FAILS as required (control ok) | 0.625
+[10f] eq(23): F(0)=1, F'(0)=0, F''(0)=alpha/p^2 Var_w(delta) via finite differences: PASS | max(|F''fd/pred-1|,|F'|) = 1.7e-07
+[10f] CONTROL alpha/p instead of alpha/p^2: wrong variant FAILS as required (control ok) | max rel err 0.80
+--- check11 ---
+[11a] sup_P F = w_min^{-alpha/p} for a fixed ray (vertex limits; random allocations never exceed): PASS | max |vertex sup/formula-1| = 6.7e-16; max random/formula = 1.000000
+   brute-force F (mass on group 1) = 5.517102; formula w_1^(-alpha/p) = 5.517102
+[11b] eq(24)-(25): robust ray 1/(n kappa) has worst-case G^{alpha/p}; alternatives are >=: PASS | |sup(robust)/G^(a/p)-1| max 4.4e-16; min over 10100 alt rays of sup/G^(a/p) = 1.001302085
+[11b] CONTROL ray n^{-1/p}/kappa (equal-mass optimum) as 'robust' ray: wrong variant FAILS as required (control ok) | max sup/G^(a/p) = 2.513
+--- check12 ---
+/home/user/wt132/pro_answers/verify/p132_checks/math_checks.py:661: RuntimeWarning: divide by zero encountered in power
+  f = lambda c: Aa * np.sum(m * (A @ c) ** (-alpha)) + Bb * (nn @ c)
+[12a] eqs (27)-(29): overlapping A (nonneg full col rank): c*=(A/B)^{1/(a+1)} r_G; (29) at interior optima: PASS | max |c-form|/max r = 7.0e-08 over 300 inst (incl. boundary optima); (29) residual 3.6e-08 on 79 interior instances; 221 instances had a boundary optimum (c_i=0; (27) still holds there with KKT inequalities; (29) as an equality fails there; answer only claims 'interior solution'); max KKT violation of solver 1.7e-07
+[12a] CONTROL exponent 1/alpha instead of 1/(alpha+beta): wrong variant FAILS as required (control ok) | max err 66.329
+[12c] eq(29) stationarity on a clean interior instance: PASS | residual 8.2e-08; with exponent alpha instead of alpha+1: 0.50
+[12b] eq(27) with beta != 1 (N homogeneous of degree beta): PASS | max rel err 3.4e-07
+--- check13 ---
+[13a] eq(32) regret and sin_H^2 identity (2000 random H,a,r): PASS | max err (32)/(0.5c*Hc*) 1.5e-15; |regret/(0.5 c*Hc*) - sin^2| max 1.2e-15; skipped 31 draws with a^T r<=0 (c*>0 does NOT imply a^T r>0 for non-diagonal H: there best positive scalar is 0 and (32) understates regret)
+[13b] eq(31) c*=D r <=> a=D H r: PASS | max 2.4e-14
+[13a] CONTROL diagonal of H instead of full H: wrong variant FAILS as required (control ok) | max rel diff 2.13
+--- check14 ---
+[14a] eq(33) optima (1,tau),(tau,1) with loss 0 (one literal Adam step, eps=0): PASS | max err 1.0e-08
+[14b] excess of BEST SCALAR on ray (1,1) = (1-gamma)(1-tau)^2/4: PASS | max abs err 1.4e-16
+[14b] CONTROL drop (1-gamma) factor: wrong variant FAILS as required (control ok) | max abs err 0.201
+   CAVEAT/CHECK: the (1-γ)(1-τ)²/4 excess is for the optimally scaled ray (D=(1+τ)/2). With the literal c=(1,1) (D=1) the loss is (1-τ)²/2 (check max dev from this 3.1e-16), i.e. the claim 'balanced ray r=(1,1) incurs excess ...' is true only with the scalar re-tuned.
+[14c] literal c=(1,1) excess equals (1-tau)^2/2 (NOT eq (33)): PASS | max dev 3.1e-16
+--- check15 ---
+[15a] eq(35)-(36): QP minimax; worst lost fraction (brute force over c*>=0) == 1-1/q*: PASS | max |worst(brute)-(1-1/q*)| = 1.9e-13; min over 4800 random rays of (worst - minimax) = 1.38e-04; worst attained at coordinate ray: True
+[15b] eq(37) closed form when H^{-1}d>=0: PASS | 99 cases, max err 2.9e-13
+[15b] CONTROL apply closed form (37) q=d^T H^{-1}d when H^{-1}d has negative entries: wrong variant FAILS as required (control ok) | 21 such cases; max rel err in q* = 0.154
+[15a] CONTROL use only diag(H): ray 1/sqrt(H_ii) is strictly worse than the QP ray: wrong variant FAILS as required (control ok) | max (worst lost of diag ray - minimax) = 0.220
+[15c] eq(38) exchangeable overlap incl. negative gamma: r ∝ 1/kappa, worst lost fraction (G-1)(1-g)/G: PASS | max |QP/brute - formula| = 1.2e-13; ray err 3.8e-13; G=2,g=-0.90:0.9500 G=2,g=-0.40:0.7000 G=2,g=+0.00:0.5000 G=2,g=+0.30:0.3500 G=2,g=+0.80:0.1000 G=2,g=+0.95:0.0250 G=3,g=-0.45:0.9667 G=3,g=-0.20:0.8000 ...
+[15c] CONTROL (G-1)(1+gamma)/G, and ray r∝1 instead of 1/kappa: wrong variant FAILS as required (control ok) | max formula err 1.663; r∝1 excess worst-case 0.284
+--- check16 ---
+[16] §7.2 J1=(1,0), J2=(1,1)/sqrt2: JJ^T=1 both, J sign(J)=1 vs sqrt2: PASS | J1 sign(J1)=1.000000, J2 sign(J2)=1.414214
+[16] CONTROL claiming J2 sign(J2)=1 (kernel determines response): wrong variant FAILS as required (control ok) | 1.4142
+--- check17 ---
+[17] eq(42) |2Phi(z)-1-sqrt(2/pi) z| <= |z|^3/(3 sqrt(2pi)) on dense grid |z| in [0.01,1000]: PASS | max lhs/rhs = 0.999985000 (at |z|=0.010); sharp as z->0
+[17] CONTROL constant 1/(6 sqrt(2pi)) (halved): wrong variant FAILS as required (control ok) | max ratio 2.000
+--- check18 ---
+[18] eqs (46)-(49): dc*/de, dD*/de, off-ray part, Delta''(0): PASS | |dc*fd-formula| 5.9e-09; |dD fd-formula| 7.6e-10; (48) err 5.2e-09; Delta''(0) fd=0.75192724 formula=0.75195214 rel err 3.3e-05; Delta'(0)~-1.9e-08
+[18] CONTROL diag(H) instead of full H in (46); dropping the scalar-tuning term in (49): wrong variant FAILS as required (control ok) | (46) err 0.088; (49) without subtraction rel err 0.543
+--- check19 ---
+[19] eq(50) exact multiplicative correction: PASS | max rel err 1.4e-08
+[19] CONTROL exponent (d+eta-nu) without 1/(alpha+1): wrong variant FAILS as required (control ok) | max rel err 4.04
+--- check20 ---
+[20] §8.3 Adam invariance to loss scaling (eps=0; eps scaled by lambda): PASS | max traj diff eps=0: 5.6e-17; eps scaled: 1.1e-16
+[20] CONTROL eps NOT scaled: wrong variant FAILS as required (control ok) | max traj diff 1.9e-01
+--- check21 ---
+[21a] eq(53) D_A/D_B = [(M_A/b_A)/(M_B/b_B)]^{1/p}: PASS | max rel err 2.4e-08
+[21b] eq(55) two-sided bound on psi(e^l)-1 for alpha in [0.1,8], h in [.05,6]: PASS | min over grid of (ratio_low / e^{-max(a,1)h}) = 1.0357 (>=1), max of (ratio_hi / e^{max(a,1)h}) = 0.9657 (<=1)
+[21b] CONTROL max(alpha,1) replaced by min(alpha,1): wrong variant FAILS as required (control ok) | bound violated for some (alpha,h)
+[21c] eq(54) exact + eq(56) leading expansion: PASS | eps=0.1: exact/leading-1=+0.0044, (54) err 2.2e-16; eps=0.03: exact/leading-1=+0.0012, (54) err 2.2e-16; eps=0.01: exact/leading-1=+0.0004, (54) err 0.0e+00
+[21c] CONTROL drop 1/p^2 (use alpha/2 Var) in (56): wrong variant FAILS as required (control ok) | see below
+   (56 control numbers) F-1 predicted with 1/p^2: 4.903e-06; without: 1.589e-05; ratio 3.24
+--- check22 ---
+[22] eq(57) transferred-scalar regret decomposition (2000 instances): PASS | max rel err 2.5e-13
+[22] CONTROL ||r||^2 instead of r^T H r in the second term: wrong variant FAILS as required (control ok) | max rel err 1.61
+--- check23 ---
+[23] eq(58) (1+e)/(1-e) K and additive +2eta: PASS | max ratio/(bound) = 0.999985; adversarial construction attains 1.000000; additive max excess over bound 0.0e+00
+[23] CONTROL bound (1+e)K (missing the 1/(1-e)) violated by adversarial L: wrong variant FAILS as required (control ok) | max ratio = 9.9584
+--- check24 ---
+[24a] §10.2 F1,F2 agree on the ray, off-ray optima differ by v: PASS | max |F1-F2| on ray = 4.4e-16; max optimum err 5.4e-07
+[24b] eq(61) gap <= |grad|^2/(2m) (F2 at ray optimum; 2000 random strongly convex): PASS | max gap/bound F2 = 1.000000; random strongly convex max = 0.969276; tight quadratic = 1.000000
+[24c] eq(61) literal wording 'Hessian >= mI at c_hat' (only there) is insufficient; needs it along the segment c_hat->c*: PASS | 1-D F=-x+x^2/2-0.3x^3+0.1x^4: F''(0)=1=m, |F'(0)|^2/(2m)=0.5 but gap F(0)-F(c*)=0.8952>0.5; min F'' on segment = 0.325<1 -> CAVEAT (statement needs segment/global strong convexity)
+[24b] CONTROL bound with 4m instead of 2m: wrong variant FAILS as required (control ok) | max gap/bound' = 2.000
+
+=========== SUMMARY ===========
+1a    PASS        eq(2)-(3) optimum
+1a    CONTROL-OK  CONTROL exponent 1/alpha instead of 1/(alpha+1)
+1a    CONTROL-OK  CONTROL dropping kappa
+1b    PASS        premise of (Q): exact spectral risk vs asymptotic (T*rho->inf)
+2a    PASS        eq(1): (1) => c*=D r exactly
+2b    PASS        perturbing one group's M by 1.5 breaks factorisation
+2a    CONTROL-OK  CONTROL condition built with exponent alpha instead of alpha+1
+2c    PASS        eq(4)/(5): universal ray <=> vectors (4) collinear (200 families x 5 laws)
+3a    PASS        eq(7): r_g, D(P,T,B), incl. 1/k(P) factor
+3b    PASS        eq(51): slope in T is -alpha/p, slope in B is +1/p
+3c    PASS        eq(52) weak-force closed form; exponent B^{1/p-1/2}; fixed N=BT gives B^{1/2}
+3c    CONTROL-OK  CONTROL exponent B^{1/p} (kappa's sqrt(B) forgotten) instead of B^{1/p-1/2}
+4     PASS        §2.4 counterexample ratios 1:4 and 4:1
+4     CONTROL-OK  CONTROL (equal masses 8.5,8.5 would give ratio 1, not 1:4)
+5a    PASS        eq(11) M_g = lam_g^{-alpha} M_0 on discretised K_g=lam K_0 (fit of low-edge mass)
+5a    CONTROL-OK  CONTROL M_g = lam^{+alpha} M_0
+5b    PASS        §3.3 counterexample: identical spectra, M1/M2=a/b, ||e||^2=(a+b)/alpha
+5b    CONTROL-OK  CONTROL claim mu1=mu2 (equal masses) is false
+6a    PASS        §3.4 R(c)=R(Pi c), unique optimum => c*=Pi c*
+6a    CONTROL-OK  CONTROL non-symmetric objective R0 (no symmetrisation)
+6b    PASS        k orbits keep k distinct constants (orbits {0,1},{2,3},{4}: constants differ)
+7     PASS        §4.2 max-min fairness LP optimum c_g=C q_g/(kappa_g sum q)
+7     CONTROL-OK  CONTROL c_g = C/(G kappa_g) (ignoring q)
+8     PASS        eq(13) balanced ray q/kappa optimal iff M B/(b q^{a+1}) const
+8     CONTROL-OK  CONTROL exponent alpha in (13) instead of alpha+1
+9     PASS        eqs (14)-(18): D_ray (16), R_ray/R_free (17), psi decomposition (18)
+9     CONTROL-OK  CONTROL D_ray = E_w d instead of (E_w d^p)^{1/p}
+10a   PASS        eq(19) F=(E_w t)^{1/p}/E_w t^{1/p} equals brute-force R_ray/R_free
+10b   PASS        eq(20) bound over 20000 random instances (max logF/log bound)
+10b   CONTROL-OK  CONTROL constant 1/16 instead of 1/8 in exponent of (20)
+10c   PASS        eq(21) sharp bound never exceeded
+10d   PASS        eq(21) attained by two-point law on {min,max} (to 1e-6)
+10d   CONTROL-OK  CONTROL h=(K^u-1)/K in (21) (wrong h) is not the attained value
+10e   PASS        eq(22) alpha=1: (sqrt K+1)/(2K^{1/4}); K=16 -> 5/4
+10e   CONTROL-OK  CONTROL formula (sqrt K+1)/(2 K^{1/2}) would give 5/8 <1
+10f   PASS        eq(23): F(0)=1, F'(0)=0, F''(0)=alpha/p^2 Var_w(delta) via finite differences
+10f   CONTROL-OK  CONTROL alpha/p instead of alpha/p^2
+11a   PASS        sup_P F = w_min^{-alpha/p} for a fixed ray (vertex limits; random allocations never exceed)
+11b   PASS        eq(24)-(25): robust ray 1/(n kappa) has worst-case G^{alpha/p}; alternatives are >=
+11b   CONTROL-OK  CONTROL ray n^{-1/p}/kappa (equal-mass optimum) as 'robust' ray
+12a   PASS        eqs (27)-(29): overlapping A (nonneg full col rank): c*=(A/B)^{1/(a+1)} r_G; (29) at interior optima
+12a   CONTROL-OK  CONTROL exponent 1/alpha instead of 1/(alpha+beta)
+12c   PASS        eq(29) stationarity on a clean interior instance
+12b   PASS        eq(27) with beta != 1 (N homogeneous of degree beta)
+13a   PASS        eq(32) regret and sin_H^2 identity (2000 random H,a,r)
+13b   PASS        eq(31) c*=D r <=> a=D H r
+13a   CONTROL-OK  CONTROL diagonal of H instead of full H
+14a   PASS        eq(33) optima (1,tau),(tau,1) with loss 0 (one literal Adam step, eps=0)
+14b   PASS        excess of BEST SCALAR on ray (1,1) = (1-gamma)(1-tau)^2/4
+14b   CONTROL-OK  CONTROL drop (1-gamma) factor
+14c   PASS        literal c=(1,1) excess equals (1-tau)^2/2 (NOT eq (33))
+15a   PASS        eq(35)-(36): QP minimax; worst lost fraction (brute force over c*>=0) == 1-1/q*
+15b   PASS        eq(37) closed form when H^{-1}d>=0
+15b   CONTROL-OK  CONTROL apply closed form (37) q=d^T H^{-1}d when H^{-1}d has negative entries
+15a   CONTROL-OK  CONTROL use only diag(H): ray 1/sqrt(H_ii) is strictly worse than the QP ray
+15c   PASS        eq(38) exchangeable overlap incl. negative gamma: r ∝ 1/kappa, worst lost fraction (G-1)(1-g)/G
+15c   CONTROL-OK  CONTROL (G-1)(1+gamma)/G, and ray r∝1 instead of 1/kappa
+16    PASS        §7.2 J1=(1,0), J2=(1,1)/sqrt2: JJ^T=1 both, J sign(J)=1 vs sqrt2
+16    CONTROL-OK  CONTROL claiming J2 sign(J2)=1 (kernel determines response)
+17    PASS        eq(42) |2Phi(z)-1-sqrt(2/pi) z| <= |z|^3/(3 sqrt(2pi)) on dense grid |z| in [0.01,1000]
+17    CONTROL-OK  CONTROL constant 1/(6 sqrt(2pi)) (halved)
+18    PASS        eqs (46)-(49): dc*/de, dD*/de, off-ray part, Delta''(0)
+18    CONTROL-OK  CONTROL diag(H) instead of full H in (46); dropping the scalar-tuning term in (49)
+19    PASS        eq(50) exact multiplicative correction
+19    CONTROL-OK  CONTROL exponent (d+eta-nu) without 1/(alpha+1)
+20    PASS        §8.3 Adam invariance to loss scaling (eps=0; eps scaled by lambda)
+20    CONTROL-OK  CONTROL eps NOT scaled
+21a   PASS        eq(53) D_A/D_B = [(M_A/b_A)/(M_B/b_B)]^{1/p}
+21b   PASS        eq(55) two-sided bound on psi(e^l)-1 for alpha in [0.1,8], h in [.05,6]
+21b   CONTROL-OK  CONTROL max(alpha,1) replaced by min(alpha,1)
+21c   PASS        eq(54) exact + eq(56) leading expansion
+21c   CONTROL-OK  CONTROL drop 1/p^2 in (56)
+22    PASS        eq(57) transferred-scalar regret decomposition (2000 instances)
+22    CONTROL-OK  CONTROL ||r||^2 instead of r^T H r in the second term
+23    PASS        eq(58) (1+e)/(1-e) K and additive +2eta
+23    CONTROL-OK  CONTROL bound (1+e)K (missing the 1/(1-e)) violated by adversarial L
+24a   PASS        §10.2 F1,F2 agree on the ray, off-ray optima differ by v
+24b   PASS        eq(61) gap <= |grad|^2/(2m) (F2 at ray optimum; 2000 random strongly convex)
+24c   PASS        eq(61) literal wording 'Hessian >= mI at c_hat' (only there) is insufficient; needs it along the segment c_hat->c*
+24b   CONTROL-OK  CONTROL bound with 4m instead of 2m
+
+TOTAL non-passing (FAIL or CONTROL-BAD): 0
