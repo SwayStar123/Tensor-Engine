@@ -1632,12 +1632,15 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "least 1/K. K is free of depth at each fixed width, with high probability over a random initialization and "
     "uniformly over a bounded range of the base learning rate, and grows at most subpolynomially in width. Special "
     "case: at alpha = 1 the transport bound follows from the K_l Lambda_l average clause (`ngpt_transport_local`); "
-    "that average is open. Risks: over the whole sphere, or trained, the bound can fail polynomially in width for "
-    "activations whose derivative grows polynomially (p32, unverified gpt-pro answer, Thm 4.1, Thm 5.1: auxiliary "
-    "loss, one Adam step, fixed large L). That answer's section 9 plausibility discussion covers only a depth-first "
-    "limit with bounded phi' and phi'' "
-    "and a final-output loss; it establishes no transport bound and gives no plausibility argument for ReLU or "
-    "joint width-depth limits. The engine enforces none of these restrictions",
+    "that average is open. Risks: over the whole sphere the bound can fail polynomially in width for activations whose "
+    "derivative grows polynomially. Trained it is refuted as stated (P55, astra Theorem 2, `pro-answers` "
+    "results/codex62/p55/gpt-6.2-astra.md; referee `cl-verify-codex62-p55` verify/codex62_p55.md): one Adam step, a "
+    "fixed C^3 activation, readout and loss fixed before the init, five inputs ~1/n apart give S ~ sqrt(n), V ~ n "
+    "with probability bounded below. It survives bounded loss derivatives with eps_A = 0, and eps_A > 0 with a "
+    "readout growing in width; it fails for separated inputs and for eps_A > 0 with an output gradient Lipschitz "
+    "uniformly in width. The engine's use rests on either of those two, not proved to suffice. Proved: for ReLU at "
+    "a fixed floor the data certificate is width-tight at each fixed depth. The engine enforces none of these "
+    "restrictions",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(

@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — Trained normalised-stream transport is refuted as stated (P55)
+
+Astra Theorem 2 (`pro-answers`, `results/codex62/p55/gpt-6.2-astra.md`; referee `cl-verify-codex62-p55`,
+`verify/codex62_p55.md`) refutes the trained clause of `NORMALIZED_STREAM_TRANSPORT`. The readout and loss are fixed
+before the init and the loss reads the output only, as P55 required. One Adam step, a C³ activation and five inputs
+~1/n apart (a fourth difference of output cotangents isolates one row) give S ~ √n and V ~ n with probability bounded
+below. At astra's literal constants the width threshold is ~10¹⁹⁰; the referee checked the mechanism at n = 64–4096
+in 320-bit arithmetic (S ~ √n, V ~ n).
+- **Survives:** loss derivatives bounded uniformly in width with ε_A = 0 (sign step); ε_A > 0 with a readout growing
+  in width.
+- **Dies:** separated inputs; ε_A > 0 with an output gradient Lipschitz uniformly in width.
+- **Still proved:** the data certificate Z ≤ exp(S + 8(1+D_a)²V); for ReLU at a fixed floor V is tight in width and
+  depth, so |S| ≤ √(L·V) and Z is width-tight at each fixed depth.
+
+The engine's depth-free step rests on separated inputs, or ε_A > 0 with a width-uniformly Lipschitz output gradient
+(not proved to suffice); the stated text names them. Open: trained S under them.
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
