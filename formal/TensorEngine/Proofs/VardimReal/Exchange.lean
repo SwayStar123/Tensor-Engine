@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimReal.Bridge
 import TensorEngine.Proofs.VardimReal.Event
 import Mathlib.MeasureTheory.Integral.MeanInequalities
 
@@ -193,10 +194,10 @@ theorem LipschitzProgram.continuous {T : ℕ} {L : ℝ} (P : LipschitzProgram S 
       _ = _ := by ring
   exact hl.continuous
 
-/-- Moment-free programs with continuous nonlinearities execute continuously in the seed. -/
-theorem continuous_execute (N : C → ℕ) {T : ℕ}
-    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
-    (hc : ∀ k < T, Continuous (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)) :
+/-- Programs with jointly continuous inputs and moment maps execute continuously in the seed. -/
+theorem continuous_execute_feedback (N : C → ℕ) {T : ℕ}
+    (hφ : ∀ k < T, Continuous (fun x : (Fin k → ℝ) × (Fin k → ℝ) => S.σ k * S.φ k x.1 x.2))
+    (hψ : ∀ b < T, Continuous (fun x : (Fin b → ℝ) × (Fin b → ℝ) => S.ψ b x.1 x.2)) :
     ∀ k ≤ T, ∀ j : Fin k, ∀ i, Continuous (fun W : WIdx S N → ℝ => execute S N W k j i) := by
   intro k
   induction k with
@@ -207,21 +208,28 @@ theorem continuous_execute (N : C → ℕ) {T : ℕ}
     intro hk j i
     have hkT : k < T := Nat.lt_of_succ_le hk
     have hH := ih (Nat.le_of_lt hkT)
-    have hI : ∀ i, Continuous (fun W : WIdx S N → ℝ => input S N (execute S N W k) i) := by
-      intro i
-      have hh : Continuous (fun W : WIdx S N → ℝ => history S (S.inputClass k) (execute S N W k) i) := by
-        apply continuous_pi
-        intro j
+    have hh : ∀ (c : C) {a : ℕ} (ha : a ≤ k) i, Continuous (fun W : WIdx S N → ℝ =>
+        history S c (fun t : Fin a => execute S N W k (Fin.castLE ha t)) i) := fun c a ha i =>
+      continuous_pi fun t => by
         unfold history
         split_ifs
-        · exact hH j i
+        · exact hH _ i
         · exact continuous_const
-      have he : (fun W : WIdx S N → ℝ => input S N (execute S N W k) i) =
-          fun W => S.σ k * S.φ k 0 (history S (S.inputClass k) (execute S N W k) i) := by
-        funext W
-        exact congrArg (fun x => S.σ k * x) (hMF k hkT _ 0 _)
-      rw [he]
-      exact (hc k hkT).comp hh
+    have hm : ∀ b ≤ k, Continuous (fun W : WIdx S N → ℝ => moments S N (execute S N W k) b) := by
+      intro b
+      induction b using Nat.strong_induction_on with
+      | _ b ihb =>
+        intro hb
+        have e : (fun W : WIdx S N → ℝ => moments S N (execute S N W k) b) = fun W =>
+            (∑ i : Fin (N (S.momentClass b)), S.ψ b (fun t : Fin b => moments S N (execute S N W k) t)
+              (history S (S.momentClass b) (fun t => execute S N W k (Fin.castLE hb t)) i)) /
+                N (S.momentClass b) := funext fun W => by rw [moments, dite_eq_left hb]
+        rw [e]
+        exact (continuous_finsetSum _ fun (i : Fin (N (S.momentClass b))) _ => (hψ b (hb.trans_lt hkT)).comp
+          ((continuous_pi fun t : Fin b => ihb t t.isLt (t.isLt.le.trans hb)).prodMk
+            (hh (S.momentClass b) hb i))).div_const _
+    have hI : ∀ i, Continuous (fun W : WIdx S N → ℝ => input S N (execute S N W k) i) := fun i =>
+      (hφ k hkT).comp ((continuous_pi fun b : Fin k => hm b b.isLt.le).prodMk (hh _ le_rfl i))
     refine Fin.lastCases ?_ (fun j => ?_) j
     · simp only [execute, Fin.snoc_last]
       unfold next
@@ -237,6 +245,18 @@ theorem continuous_execute (N : C → ℕ) {T : ℕ}
         | exact (hI _).mul (continuous_apply _)
         | exact (continuous_apply _).mul (hI _)
     · simpa only [execute, Fin.snoc_castSucc] using hH j i
+
+/-- Moment-free programs with continuous nonlinearities execute continuously in the seed. -/
+theorem continuous_execute (N : C → ℕ) {T : ℕ}
+    (hMF : ∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u)
+    (hc : ∀ k < T, Continuous (fun u : Fin k → ℝ => S.σ k * S.φ k 0 u)) :
+    ∀ k ≤ T, ∀ j : Fin k, ∀ i, Continuous (fun W : WIdx S N → ℝ => execute S N W k j i) := by
+  intro k hk j i
+  have h := continuous_execute_feedback (S.normalize T) N (T := T) (fun k hk =>
+      ((hc k hk).comp continuous_snd).congr fun x => by
+        simp only [Function.comp, Spec.normalize, ite_eq_left hk, one_mul])
+    (fun _ _ => continuous_const) k hk j i
+  exact h.congr fun W => congrFun (congrFun (execute_normalize S hMF N W k hk) j) i
 
 /-- The joint law of every executed coordinate history is invariant under class permutations. -/
 theorem execution_exchangeable (N : C → ℕ) {T : ℕ}
