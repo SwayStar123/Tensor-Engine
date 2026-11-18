@@ -18,7 +18,7 @@ namespace TensorEngine.Rules
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
-  | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
+  | routedOutput | supportOverSize | group | activeMembers | rank | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
   | coherentSize
 
@@ -89,6 +89,7 @@ inductive Expr
   | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr) (part : String)
   | sumGains (size : Expr) (how : Str)
   | propagationGain (fanIn fanOut share : Expr) (part : String)
+  | builtShare (change : Expr)      -- `rulelang.BuiltShare`: `shareOf` the change
 
 /-- A claim's named arguments, in order. -/
 inductive Args
@@ -178,7 +179,6 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
     | some (.cap R) => return [R]
     | some (.exact _) => throw "an exact update rank outside updateGains"
     | none => return []
-  | .share => pure (shareOf env.op env.ctx.assumptions).toList
   | .broadcastMean => do return (← broadcastMeanOf env.op env.ctx.assumptions).toList
   | .acrossOverlap => pure (acrossOverlapOf env.op env.ctx.assumptions).toList
   | .acrossEffectiveCount => do
@@ -415,6 +415,10 @@ def eval (env : Env) : Expr → RuleM (List Exp)
       else do pure ((← optTerm (← eval env rank)).map RankSetting.cap)
     updateGainsPart fi fo how positions rank part
   | .sumGains size how => do sumGains (← oneTerm (← eval env size)) (← env.str how)
+  | .builtShare change => do
+    match ← optTerm (← eval env change) with
+    | some c => pure (shareOf env.op env.ctx.assumptions c).toList
+    | none => pure []
   | .propagationGain fi fo share part => do
     let fi ← oneTerm (← eval env fi)
     let fo ← oneTerm (← eval env fo)

@@ -228,7 +228,7 @@ def linearDensePositions : Expr :=
 
 /-- `primitives.depth_read.DELTA` -/
 def depthReadDelta : Expr :=
-  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.var .share) "whole") (.cat (.cat (.change 0) (.each 1 (.sum (.item .change none) depthReadWeight))) (.acting (.cons (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial)))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial)))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial)))) .nil))) [1] [2] true))))
+  (.letE "gains" (.updateGains (.var .outputSize) .unit (.var .structure) linearDensePositions .none "whole") (.letE "key_gain" (.propagationGain (.var .outputSize) .unit (.builtShare .unit) "whole") (.cat (.cat (.change 0) (.each 1 (.sum (.item .change none) depthReadWeight))) (.acting (.cons (.letE "dl" (.sum (.ite (.flag .hasParam) (.var .mu) .none) (.ref "gains")) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial)))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .sigma) .none) (.ref "key_gain")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial)))) (.cons (.letE "dl" (.ite (.not (.absent (.each 0 (.item .change none)))) (.sum (.ite (.flag .hasParam) (.var .grown) .none) (.ref "gains")) .none) (.seq (.require (.ref "dl") .unit) (.sum (.claim Claims.DEPTHMIX_SPREAD_WEIGHTS (.cons "dl" (.ref "dl") (.cons "sources" depthReadSources .nil)) true) (.cat (.sum (.input 0) depthReadSourceGain) depthReadPartial)))) .nil))) [1] [2] true))))
 
 /-- `primitives.depth_read.GRADIENT` -/
 def depthReadGradient : Expr :=
@@ -330,6 +330,10 @@ def linearBackward : Expr :=
 def linearForward : Expr :=
   (.ite (.absent (.var .sigma)) (.claim Claims.LINEAR_ZERO_INIT_GROWN (.cons "grown" (.var .grown) (.cons "gain" linearGains (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false) (.ite (.flag .initCoherent) (.claim Claims.LINEAR_INIT_COHERENT (.cons "sigma" (.var .sigma) (.cons "fan_in" linearFanIn (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.LINEAR_INIT_FORWARD (.cons "sigma" (.var .sigma) (.cons "fan_in" linearFanIn (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false)))
 
+/-- `primitives.linear.SHARE` -/
+def linearShare : Expr :=
+  (.builtShare (.change 0))
+
 /-- `primitives.linear.COHERENT_GAINS` -/
 def linearCoherentGains : Expr :=
   (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent")
@@ -340,11 +344,11 @@ def linearOwnGains : Expr :=
 
 /-- `primitives.linear.BUILT` -/
 def linearBuilt : Expr :=
-  (.ite (.not (.absent (.var .share))) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "built")) (.change 0)) (.var .factor)) .none)
+  (.ite (.not (.absent linearShare)) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut linearShare "built")) (.change 0)) (.var .factor)) .none)
 
 /-- `primitives.linear.CLT` -/
 def linearClt : Expr :=
-  (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "clt")) (.change 0)) (.var .factor))
+  (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut linearShare "clt")) (.change 0)) (.var .factor))
 
 /-- `primitives.linear.SPLIT_DELTA` -/
 def linearSplitDelta : Expr :=
@@ -352,7 +356,7 @@ def linearSplitDelta : Expr :=
 
 /-- `primitives.linear.DELTA` -/
 def linearDelta : Expr :=
-  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
+  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut linearShare "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
 
 /-- `primitives.linear.PARAM_ACTIVATION` -/
 def linearParamActivation : Expr :=
@@ -490,13 +494,17 @@ def routeDScores : Expr :=
 def routeDValues : Expr :=
   (.claim Claims.ROUTE_BACKWARD_VALUES (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "g" (.var .grad) (.cons "top" routeTop (.cons "over" (.var .inputSize) .nil))))) false)
 
+/-- `primitives.shortconv.SHARE` -/
+def shortconvShare : Expr :=
+  (.builtShare (.change 0))
+
 /-- `primitives.shortconv.FORWARD` -/
 def shortconvForward : Expr :=
   (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none))
 
 /-- `primitives.shortconv.INIT_ON_CHANGE` -/
 def shortconvInitOnChange : Expr :=
-  (.cat (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.change 0) .nil))) false) 1 none) (.ite (.not (.absent (.var .share))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.sum (.change 0) (.var .share)) .nil))) false) 0 none) .none))
+  (.cat (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.change 0) .nil))) false) 1 none) (.ite (.not (.absent shortconvShare)) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.ref "taps") (.cons "x" (.sum (.change 0) shortconvShare) .nil))) false) 0 none) .none))
 
 /-- `primitives.shortconv.DELTA` -/
 def shortconvDelta : Expr :=

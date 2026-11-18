@@ -81,12 +81,12 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, con
 from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
                           GradientScale,
                           NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
-                          attained_divisors, beside, entry_name, held, joint_rule, name_fields, nested_share,
+                          attained_divisors, beside, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
@@ -4623,7 +4623,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
     if prop is not None:
         def along(m):
             return None if m is None else along_scale(m, rates)
-        prop = Propagation(tuple((use, along(m)) for use, m in prop.shares), along(prop.default))
+        prop = Propagation(tuple((use, along(m)) for use, m in prop.sizes), prop.whole,
+                           tuple((use, along(m)) for use, m in prop.at))
     coherent = assumptions.init_coherent
     if coherent is not None:
         outputs = {t.source: projected.tensors[name] for name, t in graph.tensors.items()}
@@ -5864,7 +5865,8 @@ def under_read(d: Derivation, shares: Propagation) -> dict[str, Verdict]:
     pin (`Checked.BOUNDED`, `JOINT_READ`) where a failed requirement of ``d`` (solved at ``shares``) rests on the use's
     change, else kept (`Checked.KEPT`, `JOINT_KEPT`)."""
     above = {}
-    for use, share in shares.shares:
+    for use, _ in shares.sizes:
+        share = shares.share(use, d.built_changes.get(use))
         if share is not None and _output_param(d.graph, use) in d.held_inits:
             per_axis = Mono.from_dict({a: share.get(a) for a in share.axes})
             if not share.le(per_axis):
@@ -5888,13 +5890,14 @@ def under_read(d: Derivation, shares: Propagation) -> dict[str, Verdict]:
 def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
                          floated=None, implied=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: a
-    fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from nothing built
-    where every contraction's input changes alike with nothing and with the whole change built
-    (`Derivation.built_changes`: the map is then monotone, and the ascent reaches the least fixed point, at fixed scales
-    only), else from the whole change built (the operator-norm bound). Any fixed point over-states no size read, on the
-    premise `assumptions.NESTED_SHARE`, stated wherever a share is below 1 (`_nested_stated`).
+    fixed point of the built sizes each step's result implies (`provenance.derive_propagation`), started from nothing
+    built where every contraction's input changes alike with nothing and with the whole change built
+    (`Derivation.built_changes`), else from the whole change built (the operator-norm bound). In absolute sizes, every
+    evaluation reading a part d of a change at min(h, d) (`Propagation.share`), the map is monotone at fixed scales, so
+    an ascent reaches its least fixed point there (gpt-6-pro P65 sections 4.2, 5.1; `provenance.built_parts` takes it
+    at each step's scales), and any fixed point over-states no size read.
 
-    A use's share and its scales are mutually dependent, so the map can be decreasing and a plain iteration oscillate:
+    A use's size and its scales are mutually dependent, so the map can be decreasing and a plain iteration oscillate:
     it then halves the step (exact for exponents' slope -1 pieces), extrapolates its limit, and tries a flat piece's
     value itself. Shares that do not settle are read at the last iterate at or above the shares it implied
     (`_implied_at_most`, stated), else as the whole change built and reported. A use whose own evaluation is past a
@@ -5910,7 +5913,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     final = final or step
     implied = implied or derive_propagation
     if assumptions.propagation is not None:
-        return _nested_stated(final(assumptions), True)
+        return final(assumptions)
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
     stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
@@ -5918,23 +5921,23 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
     def solved(step, current):
         """(``step``'s result at the shares ``current``, the shares it implies or None where it did not settle)."""
-        key = step, tuple((use, exact_key(share)) for use, share in current.shares), exact_key(current.default)
+        key = (step, tuple((use, exact_key(size)) for use, size in current.sizes), current.whole,
+               tuple((use, exact_key(c)) for use, c in current.at))
         if key not in stepped:
             if id(current) not in assumed:
                 assumed[id(current)] = (current, replace(assumptions, propagation=current))
             result = step(assumed[id(current)][1])
-            if step is final and key[1:] == ((), ONE):           # the final step at the default shares, exactly
+            if step is final and key[1:] == ((), True, ()):     # the final step at the default reading, exactly
                 unread[step] = _own_copy(result)
             stepped[key] = (result, implied(result) if result.settled else None)
         return stepped[key]
 
     def nothing_built(step):
-        """The shares with nothing built through any contraction, where every contraction's input changes as it does
-        with the whole change built (the ascent from them then reaches a fixed point, the least only at fixed scales);
-        else None."""
+        """Nothing built through any contraction, where every contraction's input changes as it does with the whole
+        change built (the scales then move least between the ascent's steps); else None."""
         whole, _ = solved(step, Propagation())
-        bottom = Propagation(tuple((use, None) for use in whole.built_changes))
-        if not whole.settled or bottom == Propagation():
+        bottom = Propagation(whole=False)
+        if not whole.settled or not any(c is not None for c in whole.built_changes.values()):
             return None
         try:
             none, _ = solved(step, bottom)
@@ -5965,8 +5968,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             return result, unpinned(derived)
 
         def unpinned(shares):
-            return Propagation(tuple((use, s) for use, s in shares.shares if use not in pinned and use not in joint),
-                               shares.default)
+            return Propagation(tuple((use, s) for use, s in shares.sizes if use not in pinned and use not in joint),
+                               shares.whole, shares.at)
 
         def repinned(derivation, at) -> bool:
             """Whether `under_read` pins a share of ``at`` (where ``derivation`` was solved): a new map."""
@@ -6030,7 +6033,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                         continue
                 if derived in seen and weight == 1:      # revisiting a state: oscillating
                     if floated is not None and floated(derivation) and any(
-                            is_envelope(share) for p in (shares, derived) for _, share in p.shares):
+                            is_envelope(size) for p in (shares, derived) for _, size in p.sizes):
                         raise _UnverifiedInits("leaves the built shares oscillating between envelopes")
                     weight = Fraction(1, 2)
                     trail = []                           # the damped iterates start here
@@ -6066,45 +6069,29 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             if why is None:
                 break
     if why is None:
-        return _nested_stated(derivation, False)
+        return derivation
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     return _with_issues(derivation, [f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm "
                                      f"bound)"])
 
 
-def _nested_stated(d, given: bool):
-    """``d`` with `assumptions.nested_share` stated where it reads a built share below 1 (a listed use's, or the
-    default's at an unlisted contraction; a listed name the graph lacks reads nothing), in `Derivation.stated` and for
-    the rules resting on each share (`provenance.share_owners`), replacing a step's own (an inner evaluation read them
-    as given); ``d`` itself where it reads none. ``given``: the assumptions gave the shares."""
-    shares = d.assumptions.propagation or Propagation()
-    listed = {use for use, _ in shares.shares}
-    uses = [use for use, share in shares.shares if share is not None and share != ONE and use in d.graph.tensors]
-    if shares.default is not None and shares.default != ONE:
-        uses += [op.output.name for op in contractions(d.graph) if op.output.name not in listed]
-    if not uses:
-        return d
-    premise = nested_share(sorted({_output_param(d.graph, use) for use in uses}), given)
-    def other(stated):
-        return tuple(s for s in stated if s.name != NESTED_BUILT_SHARE)
-    out = _with_issues(d, [])
-    out.stated = (*other(d.stated), premise)
-    out.param_stated = {name: other(stated) for name, stated in d.param_stated.items()}
-    for name in sorted({owner for use in uses for owner in share_owners(d.graph, use)}):
-        out.param_stated[name] = (*out.param_stated.get(name, ()), premise)
-    return out
+WHOLE = object()        # `_implied_at_most`: an unlisted use read whole
 
 
-def _implied_at_most(implied: Propagation, shares: Propagation) -> bool:
-    """Whether the shares a derivation at ``shares`` implies are at most ``shares``, use by use and on every ray (no
-    built part is below every share). Then every size that derivation reads is at least the size reached from no
-    change (the sizes are nondecreasing in a share, and a pre-fixed point of them: `docs/findings_log.md`,
-    2026-11-12), a fixed point or not."""
+def _implied_at_most(implied: Propagation, sizes: Propagation) -> bool:
+    """Whether the built sizes a derivation at ``sizes`` implies are at most ``sizes``, use by use and on every ray
+    (nothing built below every size, the whole change above). Then every size that derivation reads is at least the size
+    reached from no change (the sizes read are nondecreasing in a built size, and a pre-fixed point of them:
+    `docs/findings_log.md`, 2026-11-12), a fixed point or not."""
+    def read(p: Propagation, use: str):
+        listed = dict(p.sizes)
+        return listed[use] if use in listed else WHOLE if p.whole else None
+
     def at_most(a, b) -> bool:
-        return a is None or b is not None and a.le(b)
-    uses = {use for p in (implied, shares) for use, _ in p.shares}
-    return at_most(implied.default, shares.default) and all(at_most(implied.share(u), shares.share(u)) for u in uses)
+        return a is None or b is WHOLE or b is not None and a is not WHOLE and a.le(b)
+    uses = {use for p in (implied, sizes) for use, _ in p.sizes}
+    return (sizes.whole or not implied.whole) and all(at_most(read(implied, u), read(sizes, u)) for u in uses)
 
 
 def _with_issues(derivation, issues: list[str]):

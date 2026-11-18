@@ -25,7 +25,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, provenance, rule_memo, rules
-from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
+from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, ZERO_PRODUCTS, Assumptions, Checked,
                           GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
@@ -827,8 +827,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
-    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`) and
-    the nested-share premise of those below 1. The
+    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`). The
     orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
     memoised on the derivation (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
@@ -940,8 +939,7 @@ def _start(derivation, reading) -> tuple:
         read = evaluated.assumptions
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
                   *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
-                    if note.kind is Checked.BOUNDED),
-                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
+                    if note.kind is Checked.BOUNDED))
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING))
 
 
@@ -968,7 +966,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     def built_by(k: int, scale: GradientScale):
         """The assumptions for the changes made by steps 1 .. k."""
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
-        return replace(read, gradient_scale=scale, propagation=Propagation((*prop.shares, *dead), prop.default))
+        return replace(read, gradient_scale=scale, propagation=Propagation((*prop.sizes, *dead), prop.whole, prop.at))
 
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}

@@ -250,20 +250,16 @@ def _ablations(derivation: Derivation):
                         assumptions, update_ranks=_set_entry(value, parameter, Mono()))
             continue
         elif name == "propagation":
-            selected = dict(value.shares)
+            selected = dict(value.sizes)
             for use in parameter_uses:
-                current = selected.get(use, value.default)
                 if use in selected:
                     yield f"assumption:propagation:{use}:remove", replace(assumptions, propagation=Propagation(
-                        tuple(entry for entry in value.shares if entry[0] != use), value.default))
-                for share in (None, Mono()):
-                    if share != current:
-                        yield f"assumption:propagation:{use}:{share}", replace(
-                            assumptions, propagation=Propagation(_set_entry(value.shares, use, share), value.default))
-            for default in (None, Mono()):
-                if default != value.default:
-                    yield f"assumption:propagation:default:{default}", replace(
-                        assumptions, propagation=Propagation(value.shares, default))
+                        tuple(entry for entry in value.sizes if entry[0] != use), value.whole, value.at))
+                if value.builds(use):
+                    yield f"assumption:propagation:{use}:None", replace(
+                        assumptions, propagation=Propagation(_set_entry(value.sizes, use, None), value.whole, value.at))
+            yield f"assumption:propagation:whole:{not value.whole}", replace(
+                assumptions, propagation=Propagation(value.sizes, not value.whole, value.at))
             continue
         elif name in structural_items:
             # These have already been structurally resolved by derive. Toggle one selected

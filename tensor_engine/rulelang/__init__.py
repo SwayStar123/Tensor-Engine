@@ -316,8 +316,13 @@ class SumGains(Expr):           # rules.sum_gains
 class PropagationGain(Expr):    # rules.propagation_gain
     fan_in: Expr
     fan_out: Expr
-    share: Expr                 # absent: no part built through the transpose
+    share: Expr                 # absent: no part built through the transpose (`BuiltShare`)
     part: str = "whole"         # or "built" / "clt" (`rules.propagation_gain`)
+
+
+@dataclass(frozen=True, eq=False)
+class BuiltShare(Expr):         # rules.built_share
+    change: Expr                # the change the share is of (`Propagation.share`)
 
 
 NOTHING = Cat()

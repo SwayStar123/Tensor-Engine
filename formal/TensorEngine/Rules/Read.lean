@@ -83,11 +83,12 @@ def acrossEffectiveCount (op : OpInfo) (a : Assumptions) (keys : Exp) : RuleM Ex
     | none => eff
     | some pi => eff.min pi.neg
 
-/-- `rules.built_share`: the share of the change that op's input has built through its weight's transpose. -/
-def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
-  match a.propagation.shares.find? (·.1 == op.outputName) with
-  | some (_, s) => s
-  | none => a.propagation.default
+/-- `rules.built_share`: the share of a change of op's input of exponent `change` built through its weight's transpose:
+    min(1, h / change) for a listed size h (`Propagation.share`). -/
+def shareOf (op : OpInfo) (a : Assumptions) (change : Exp) : Option Exp :=
+  match a.propagation.sizes.find? (·.1 == op.outputName) with
+  | some (_, h) => h.map fun h => (h - change).min Exp.one
+  | none => if a.propagation.whole then some Exp.one else none
 
 /-- `rules.broadcast_mean`: the mean a broadcast parameter sum reads at the op's use (none: exactly zero, or built by
     training alone while the gradient scale is the init one). -/

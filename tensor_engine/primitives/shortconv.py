@@ -24,7 +24,7 @@ from ..capture import averaged
 from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
-from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
+from ..rulelang import (DX, G, NOTHING, X, Acting, And, BuiltShare, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
@@ -38,7 +38,7 @@ TAP_INDEPENDENCE = Stated(
     "for the output gradients its backward sums (computed from a forward pass that used the taps)")
 
 SIGMA, GROWN = linear.SIGMA, linear.GROWN
-MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")
+MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), BuiltShare(DX)
 
 
 def window(sigma: Expr, x: Expr, term: int, taps: Expr = Ref("taps")) -> Expr:
@@ -65,7 +65,7 @@ def with_taps(rule: Expr) -> Expr:
 # zero init: the grown taps are built from past windows, aligned with the current one; random taps: CLT
 FORWARD = If(present_(SIGMA), window(SIGMA, X, 1, TAPS), tested(GROWN, TAPS))
 # random taps on a change of the window: the CLT term for the part independent of the taps, and for the part built by
-# backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix by its operator norm
+# backprop through them (`Propagation`, its share of the change) Cauchy-Schwarz, as a matrix by its operator norm
 INIT_ON_CHANGE = Cat(window(SIGMA, DX, 1), If(present_(SHARE), window(SIGMA, Sum(DX, SHARE), 0), NOTHING))
 DELTA = with_taps(Acting(
     Cat(If(present_(MU), aligned_window(tested(MU), window(MU, X, 1)), NOTHING),   # the taps' update on the window

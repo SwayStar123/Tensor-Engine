@@ -61,6 +61,8 @@ CASES = {
                                                         "head_dim": 8}, "W_q", ("width",)),
     "C private members": (M.private_members, {"vocab": VOCAB, "d_model": WIDTH, "members": 4, "f": WIDTH, "c": 8,
                                             "merged": 32}, "W", ("width",)),
+    "D hourglass merge": (M.hourglass, {"a": 32, "b": 32, "in": 16, "out": 16}, "merge", ("outer",)),
+    "D hourglass wide": (M.hourglass, {"a": 128, "b": 32, "in": 16, "out": 16}, "merge", ("outer",)),
 }
 
 

@@ -50,7 +50,7 @@ from fractions import Fraction
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
+from .assumptions import BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max, mono_min
@@ -1345,7 +1345,8 @@ def nonlinear_gradients(graph: Graph, assumptions, scales: dict) -> frozenset[st
 
 @dataclass
 class BuiltPart:
-    """The part of one contraction's input change that was built through the weight's transpose."""
+    """The part of one contraction's input change that was built through the weight's transpose, in absolute size
+    (`Propagation.sizes`)."""
     use: str                 # the use (its output tensor's name)
     param: str
     input: str
@@ -1354,27 +1355,24 @@ class BuiltPart:
     settled: bool = True     # the evaluations it was read off reached their fixed points
     capped: str | None = None   # why its own evaluation is past a tractability bound (`built` is then the change)
     bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point
-    truncated: tuple[str, ...] = ()     # the ratios (an update's built part, the share) read above their value
-    # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
-    # (no built part, or no change)
-    share: Scale | None = field(init=False)
-    # the evaluated built part where it is not at most the change on every ray (the share's clip at 1 then acts)
-    exceeds: Scale | None = field(init=False, default=None)
+    truncated: tuple[str, ...] = ()     # the ratios (an update's built part of its gradient) read above their value
 
-    def __post_init__(self):
-        notes = []
-        if self.change is None or self.built is None:
-            self.share = None
-        elif self.capped is not None:   # the bound, unsubtracted: negating an envelope change can outgrow the cap
-            self.share = ONE
-        else:
-            self.share = _relative(self.built, self.change, notes)
-            self.exceeds = None if self.built.le(self.change) else self.built
-        self.truncated = tuple(dict.fromkeys((*self.truncated, *notes)))
+    @property
+    def whole(self) -> bool:
+        """Whether the whole change is read built: capped, or the built part at least the change on every ray."""
+        return self.capped is not None or self.change is not None and self.built is not None \
+            and self.change.le(self.built)
+
+    @property
+    def exceeds(self) -> Scale | None:
+        """The built part where it is not at most the change on every ray (`Propagation.share` reads it clipped)."""
+        if self.whole or self.change is None or self.built is None or self.built.le(self.change):
+            return None
+        return self.built
 
     def __str__(self) -> str:
-        share = "none" if self.share is None else str(self.share)
-        return f"{self.use:14s} {self.param:12s} input {self.input:12s} change {self.change}  built share {share}"
+        built = "whole" if self.whole else "none" if self.built is None else str(self.built)
+        return f"{self.use:14s} {self.param:12s} input {self.input:12s} change {self.change}  built {built}"
 
 
 def contractions(graph: Graph) -> list:
@@ -1423,8 +1421,9 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
     matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
                 and of(c).applies_matrix]
     for use in contractions(graph):
-        x, share = use.inputs[0], built_share(d.assumptions, use)
-        if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:
+        x = use.inputs[0]
+        share = None if d.delta[x.name] is None else built_share(d.assumptions, use, d.delta[x.name])
+        if share is None or d.scales[use.param.name].sigma is None:
             continue
         fan_in, fan_out = read_fans(use)
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
@@ -1450,6 +1449,8 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
 def _size(channels: dict) -> Mono | None:
     return mono_max(v for v in channels.values() if v is not None)
 
+
+BUILT_PASSES = 8            # ascents of the built sizes `built_parts` takes before reading every contraction whole
 
 # the normal-form search steps (`exponents.search_budget`) one built sweep may take, past which it is refused as one
 # past the scale cap is: a tractability bound, not derived, that like `exponents.MAX_MONOMIALS` decides which uses are
@@ -1491,11 +1492,13 @@ def built_parts(d) -> list[BuiltPart]:
     fans, and the other members of a stacked weight are independent of W_j. Every primitive propagates the part by its
     own delta rule. Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
     (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
-    through a pooling or inner product into a growing tensor keeps its size, and a contraction it passes acts on it at
-    its own share (`assumptions.NESTED_SHARE`, stated where a share is below 1). Upper-bound reads: streams whose least
-    fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
-    `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
-    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
+    through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
+    part built through V^T at most min(V's built size, the part's size) (`Propagation.share`), at the least fixed point
+    of those sizes at ``d``'s scales (ascending from nothing built, `BUILT_PASSES`; not reached, read whole).
+    Upper-bound reads: streams whose least fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios
+    past the scale cap (`_relative`, `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A
+    use is `capped` where no reading below the whole change fits the cap, or its gradient part or forward built part
+    (which have none) outgrow it."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1510,83 +1513,107 @@ def built_parts(d) -> list[BuiltPart]:
     at_init, _ = solve._backward(graph, acts, init, ctx)
     reached = {t: g if g is None or at_init.get(t) is None else mono_min((g, at_init[t])) for t, g in grad.items()}
     settled = ctx.settled
-    # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
-    swept = {}
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
     unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
     ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
-    parts = []
-    for use in uses:
-        x = use.inputs[0]
-        whole = _size(change[x])
-        if whole is None:
-            parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
-            continue
-        try:
+    throughs = {}
+
+    def through_of(use):
+        """The gradient of ``use``'s member seeds (`Primitive.member_backward`) passed back through the graph."""
+        if use.output.name not in throughs:
             seeds = {}
             for v in graph.ops:
                 if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
                         and grad[v.output] is not None:
                     factor = ctx.factor(v) if v.has_factor else None
                     gx = rules.member_backward(v, [acts[t] for t in v.inputs], grad[v.output], init[v.param.name],
-                                             factor, a)
+                                               factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
-            through, _ = solve._backward(graph, acts, scales, ctx, seeds)
+            throughs[use.output.name] = solve._backward(graph, acts, scales, ctx, seeds)[0]
+        return throughs[use.output.name]
 
-            def scaled_updates(budget: int):
-                """(a key of the scales, (the scales, every trained update scaled by its built part of the gradient,
-                each ratio within ``budget`` monomials; the ratios' notes))."""
-                scaled, truncated = dict(scales), []
-                for name, s in scales.items():
-                    if s.mu is None:        # not trained: no update to scale
-                        continue
-                    built = mono_max(_relative(through[o.output], reached[o.output], truncated, budget)
-                                     for o in graph.ops if o.param is graph.params[name]
-                                     and through[o.output] is not None and reached[o.output] is not None)
-                    scaled[name] = replace(s, mu=None if built is None else s.mu + built)
-                return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
-
-            def built_sweep(key, scaled):
-                if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
-                    raise swept[key].with_traceback(None)
-                if key in swept and not regimes_active():   # (a replay would skip the regimes read in `regimes_read`)
-                    swept[key][3].replay()
-                else:
-                    try:
-                        with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
-                            (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                                lambda: solve._sweep(graph, scaled[0], a, factors, like=ctx, ceiling=streams))
-                    except (ScaleTooComplex, SearchExhausted) as error:
-                        swept[key] = error
-                        raise
-                    swept[key] = built_ctx.settled, built_change, tuple(raised), logs
-                return swept[key][:3], scaled[1]
-
-            start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
-            if start < 1:
-                raise refused.with_traceback(None)
+    def parts_at(nested) -> list[BuiltPart]:
+        """Every use's built part, the built evaluations reading the other contractions' built sizes of ``nested``."""
+        swept = {}      # scaled scales -> the sweep's settledness, changes and logs, or its refusal
+        parts = []
+        for use in uses:
+            x = use.inputs[0]
+            whole = _size(change[x])
+            if whole is None:
+                parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
+                continue
             try:
-                ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
-                    scaled_updates, built_sweep, unscaled, start, refused)
-            except (ScaleTooComplex, SearchExhausted) as error:
-                ceilings[use.output.name] = 0, error
-                raise
-            if refused is not None:
-                ceilings[use.output.name] = budget, refused
-                truncated.append(_coarsened_note(refused, budget))
-            built = _size(built_change[x])
-            forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
-        except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
-            parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
-            continue
-        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
-                               mono_max(v for v in (built, forward) if v is not None),
-                               settled and ctx.settled and built_settled and forward_settled,
-                               bounded=bounds + forward_bounds, truncated=tuple(truncated)))
-    return parts
+                through = through_of(use)
+
+                def scaled_updates(budget: int):
+                    """(a key of the scales, (the scales, every trained update scaled by its built part of the
+                    gradient, each ratio within ``budget`` monomials; the ratios' notes))."""
+                    scaled, truncated = dict(scales), []
+                    for name, s in scales.items():
+                        if s.mu is None:        # not trained: no update to scale
+                            continue
+                        built = mono_max(_relative(through[o.output], reached[o.output], truncated, budget)
+                                         for o in graph.ops if o.param is graph.params[name]
+                                         and through[o.output] is not None and reached[o.output] is not None)
+                        scaled[name] = replace(s, mu=None if built is None else s.mu + built)
+                    return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
+
+                def built_sweep(key, scaled):
+                    if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
+                        raise swept[key].with_traceback(None)
+                    if key in swept and not regimes_active():   # (a replay would skip `regimes_read`'s regimes)
+                        swept[key][3].replay()
+                    else:
+                        try:
+                            with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
+                                (built_ctx, _, built_change, _), logs = rule_memo.recorded(
+                                    lambda: solve._sweep(graph, scaled[0], nested, factors, like=ctx,
+                                                         ceiling=streams))
+                        except (ScaleTooComplex, SearchExhausted) as error:
+                            swept[key] = error
+                            raise
+                        swept[key] = built_ctx.settled, built_change, tuple(raised), logs
+                    return swept[key][:3], scaled[1]
+
+                start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
+                if start < 1:
+                    raise refused.with_traceback(None)
+                try:
+                    ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
+                        scaled_updates, built_sweep, unscaled, start, refused)
+                except (ScaleTooComplex, SearchExhausted) as error:
+                    ceilings[use.output.name] = 0, error
+                    raise
+                if refused is not None:
+                    ceilings[use.output.name] = budget, refused
+                    truncated.append(_coarsened_note(refused, budget))
+                built = _size(built_change[x])
+                forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, nested, use, ctx, fwd,
+                                                                                        change)
+            except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
+                parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
+                continue
+            parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
+                                   mono_max(v for v in (built, forward) if v is not None),
+                                   settled and ctx.settled and built_settled and forward_settled,
+                                   bounded=bounds + forward_bounds, truncated=tuple(truncated)))
+        return parts
+
+    # the built evaluations' reading of the other contractions: the least fixed point of the sizes at these scales,
+    # ascending from nothing built (monotone: gpt-6-pro P65 sections 4.2, 5.1); not reached within the passes, every
+    # contraction read whole there
+    sizes = Propagation(whole=False)
+    for _ in range(BUILT_PASSES):
+        parts = parts_at(replace(a, propagation=sizes))
+        implied = Propagation(tuple((p.use, p.change if p.whole else p.built) for p in parts if p.change is not None),
+                              whole=False)
+        if implied == sizes:
+            return parts
+        sizes = implied
+    return parts_at(replace(a, propagation=Propagation()))
 
 
 def _coarsened(read, run, whole, start: int = exponents.MAX_MONOMIALS, refused: Exception | None = None):
@@ -1652,7 +1679,7 @@ def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | Non
     return bound
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
+def _built_through_opposite_uses(d, a, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
     """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation,
     whether that evaluation settled, and where it is an upper bound (`BuiltPart.bounded`).
 
@@ -1663,7 +1690,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     backward pass through such a v applies W, the same family as ``use``'s: it is no built source.)"""
     from . import solve
     from .primitives import of
-    graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
+    graph, scales, factors = d.graph, d.scales, d.evaluated_factors
     injected = {}
     for v in graph.ops:
         if v.param is not use.param or of(v).param_transposed(v) == of(use).param_transposed(use):
@@ -1691,20 +1718,20 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
-# (`assumptions.NESTED_SHARE`: the premise of every share's certificate, a fixed point's too)
-PRE_FIXED_READ = f"read at shares at or above the ones they imply (an upper bound where {NESTED_SHARE})"
+PRE_FIXED_READ = "read at built sizes at or above the ones they imply (an upper bound)"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
 UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)
 
 
 def derive_propagation(d) -> Propagation:
-    """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
-    whole change built (0) for every use not listed. A share read at an upper bound (one note per cause, the reads of
-    `UPPER_BOUND_READS`) is sound but its maximality unchecked: a `Checked.BOUNDED` note in
-    ``d.joint_optimality_unchecked``, owned by `share_owners`. A use whose own evaluation outgrows the scale cap is read
-    as the whole change built and recorded in ``d.capped_shares`` (its note: `capped_share`, where it is pinned)."""
+    """The `Propagation` a derivation implies: the built size of every contraction's input change (`built_parts`), the
+    whole change built for every use not listed (one whose built part is at least its change). A size read at an upper
+    bound (one note per cause, the reads of `UPPER_BOUND_READS`) is sound but its maximality unchecked: a
+    `Checked.BOUNDED` note in ``d.joint_optimality_unchecked``, owned by `share_owners`. A use whose own evaluation
+    outgrows the scale cap is read as the whole change built and recorded in ``d.capped_shares`` (its note:
+    `capped_share`, where it is pinned)."""
     parts = built_parts(d)
-    shares = {p.use: p.share for p in parts if p.change is not None}
+    sizes = {p.use: p.built for p in parts if p.change is not None and not p.whole}
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
     d.built_changes = {p.use: p.change for p in parts}
     for p in parts:
@@ -1718,13 +1745,13 @@ def derive_propagation(d) -> Propagation:
                       + [f"its built part {p.exceeds} exceeds the change {p.change} on some ray: {CLIP_READ}"]
                       * (p.exceeds is not None))
         else:
-            shares[p.use] = ONE
+            sizes.pop(p.use, None)
             causes = [f"its evaluation does not settle: {WHOLE_CHANGE_READ}"]
         for why in causes:
             note = Verdict(Checked.BOUNDED, share_owners(d.graph, p.use), f"built share of {p.use}: {why}")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
-    return Propagation(tuple((use, share) for use, share in shares.items() if share != ONE))
+    return Propagation(tuple(sizes.items()), at=tuple((use, d.built_changes[use]) for use in sizes))
 
 
 def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
@@ -1778,39 +1805,36 @@ def along_ray(d, rates: dict[str, Fraction]) -> _Along:
 
 
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
-    """``old`` moved the fraction ``weight`` of the way to ``new``, per use (exponents are averaged exactly; a use with no
-    built part on either side takes ``new``)."""
-    uses = [u for u, _ in old.shares] + [u for u, _ in new.shares if u not in dict(old.shares)]
-    shares = []
-    for use in uses:
-        a, b = old.share(use), new.share(use)
-        value = b if a is None or b is None else a + (b - a) * weight
-        if value != ONE:
-            shares.append((use, value))
-    return Propagation(tuple(shares))
+    """``old`` moved the fraction ``weight`` of the way to ``new``, per use (exponents are averaged exactly; a use
+    unlisted, or with no built part, on either side takes ``new``'s reading)."""
+    before, after = dict(old.sizes), dict(new.sizes)
+    sizes = []
+    for use in after:
+        a, b = before.get(use), after[use]
+        sizes.append((use, b if a is None or b is None else a + (b - a) * weight))
+    return Propagation(tuple(sizes), new.whole, new.at)
 
 
 def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis: exact when the
-    shares move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use whose
-    share is None or an envelope in any of the three, or does not move, keeps its latest value. None if nothing
-    moves."""
-    a, b, c = trail[-3:]
-    uses = sorted({u for p in (a, b, c) for u, _ in p.shares})
-    shares = []
-    for use in uses:
-        x0, x1, x2 = a.share(use), b.share(use), c.share(use)
+    sizes move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use
+    unlisted, without a built part or an envelope in any of the three, or not moving, keeps its latest value. None if
+    nothing moves."""
+    a, b, c = (dict(p.sizes) for p in trail[-3:])
+    sizes = []
+    for use, x2 in c.items():
+        x0, x1 = a.get(use), b.get(use)
         if not all(is_mono(x) for x in (x0, x1, x2)):
-            shares.append((use, x2))
+            sizes.append((use, x2))
             continue
         d1, d2 = x1 - x0, x2 - x1
         limit = {}
         for axis in x2.axes | d1.axes | d2.axes:
             e1, e2 = d1.get(axis), d2.get(axis)
             limit[axis] = x2.get(axis) if e1 == e2 else x2.get(axis) - e2 * e2 / (e2 - e1)
-        shares.append((use, Mono.from_dict(limit).min(ONE)))
-    out = Propagation(tuple((u, m) for u, m in shares if m != c.default), c.default)
-    return None if out == c else out
+        sizes.append((use, Mono.from_dict(limit)))
+    out = Propagation(tuple(sizes), trail[-1].whole, trail[-1].at)
+    return None if out == trail[-1] else out
 
 
 # ----- sums over copies: identical, mean-zero or with a training-built common part ----------------------------------

@@ -40,7 +40,7 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
-from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr, If,
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, BuiltShare, Cat, Do, Each, Expr, If,
                         Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
                         Under, Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
@@ -100,7 +100,7 @@ def logit_read(dls: Expr) -> Expr:
 # is its source RMS-normalised, so a changed source moves it by at most the unit scale, whatever the source's own change.
 DELTA = Let(
     "gains", UpdateGains(Var("output_size"), ONE_, Str("structure"), linear.DENSE_POSITIONS, NOTHING),
-    Let("key_gain", PropagationGain(Var("output_size"), ONE_, Var("share")),
+    Let("key_gain", PropagationGain(Var("output_size"), ONE_, BuiltShare(ONE_)),
         # sum_s alpha_s dv_s over the entries (the stack's uniform mixture's change) and the partial sum, then the
         # weights' change; the query's init and grown parts act on the sources' changes
         Cat(DX, Each(Sum(Item("change"), WEIGHT), first=1),

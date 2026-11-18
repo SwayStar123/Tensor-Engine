@@ -78,14 +78,14 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     of its own for it.
 
     A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight (CLT,
-    nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises
+    nothing built through any W^T, `Propagation(whole=False)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises
     of different blocks are independent (depth sums are random sums, `depth_coherence`). A per-coordinate mask
     (``NOISE``) is also independent of every grown part and every other activation, so every update structure and
     activation contraction is read as independent: even a sum aligned with the signal adds the noise incoherently
     (claims.DROPOUT_NOISE_SUM). A per-example mask (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so
     within a block it sums exactly as the signal does (the assumptions' own update structures and activation
     alignment)."""
-    independent = dict(propagation=Propagation(default=None))
+    independent = dict(propagation=Propagation(whole=False))
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
                            structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures))
@@ -436,10 +436,11 @@ def update_rank(op: Op, a: Assumptions) -> Mono | ExactRank | None:
     return None if is_lookup_input(op.inputs[0]) else dict(a.update_ranks).get(op.param.name)
 
 
-def built_share(a: Assumptions, op: Op) -> Mono | None:
-    """The exponent of the part of op's input change that was built through its weight's transpose, relative to the
-    change (`Assumptions.propagation`; underived assumptions read it as the whole change, `Propagation`'s default)."""
-    return (a.propagation or Propagation()).share(op.output.name)
+def built_share(a: Assumptions, op: Op, change) -> Mono | None:
+    """The exponent of the part of a change of op's input of exponent ``change`` built through its weight's transpose,
+    relative to the change (`Propagation.share`; underived assumptions read the whole change built, `Propagation`'s
+    default)."""
+    return (a.propagation or Propagation()).share(op.output.name, change)
 
 
 def _bounded(ctx: Context, op: Op, x, what: str) -> None:

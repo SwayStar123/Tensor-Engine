@@ -633,8 +633,8 @@ def _assumption_fields(a: Assumptions) -> dict:
     ic = "_" if a.init_coherent is None else "|".join(
         f"{_name(t.name)}>{_m(rules.coherent_size(t.producer, a))}" for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
-            "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
-            "prd": _o((a.propagation or Propagation()).default),
+            "pr": "|".join(f"{_name(u)}>{_o(size)}" for u, size in (a.propagation or Propagation()).sizes) or "-",
+            "prw": "1" if (a.propagation or Propagation()).whole else "0",
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence,
             # a name's rank is the last entry of the dict
