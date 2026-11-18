@@ -56,8 +56,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     or values correlated across positions, a drawn sink; a feature concat of parts of unequal mean square, several
     signal parts' joint law along positions, a gradient profile through expand / mix / contract or into a weight shared by prefix
     coordinates of unequal profile.
-  - mHC's latent quadrature converges at about the Monte Carlo rate (52 coordinates; 1024 draws per 3% SE): variance
-    reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), the Gamma match given
+  - mHC's latent quadrature converges at about the Monte Carlo rate (O17(f): not certifiable from point evaluations):
+    variance reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), the Gamma match given
     a common draw, the within-sequence excess read per use, the energy-coherence covariance of the per-draw
     function-space readings, and an executed control for `Stat.oblique` are open. A normalised read of several
     streams hands dx a lost direction W ŷ that no share carries, so a directed read after it refuses: `multi_stream`,
@@ -162,7 +162,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ); `lag_count` (geometric sums).
     (d) Soundness gaps: `_lifted_crossings` misses two crossings in one step; `schedule_tail` misses a stretch inside a
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
-    (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
+    (f) #280's RQMC: each conditional expectation now reads every draw (exact conditional density, balance
+    heuristic), its error a 95% t-interval. Certifying it needs interval evaluation of every op on the latent's path:
+    the act, add, bias, expand, linear, mix, mul, norm, offset, scale, sinkhorn rules, plus eigh, the chi² quantile,
+    autograd Jacobians, rounding zero-tests and gammaln. None has one (#289's `tp/taylor.py` is 1-D). (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived

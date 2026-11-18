@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+from scipy import stats as scipy_stats
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
@@ -27,7 +28,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine import latent as latent_module
 from tensor_engine.primitives import mix as mix_module
-from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, Latent, mixed_law
+from tensor_engine.latent import HALF_WIDTH, LATENT_QUADRATURE, Latent, conditional, mixed_law
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -678,7 +679,7 @@ def test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent(case
     use, read conditioned on the gates' latent, every gain within budget of the executed step."""
     predicted = _predict(case, name)
     assert LATENT_QUADRATURE in predicted.stated
-    assert all(0 <= step.quadrature_error <= TOLERANCE for step in predicted.params.values())
+    assert all(0 <= step.quadrature_error <= HALF_WIDTH for step in predicted.params.values())
     assert _misses(case, name, predicted) == []
 
 
@@ -726,11 +727,22 @@ def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale(monkeypatch):
     assert kurtosis(dataclasses.replace(source, row=GAUSSIAN_ROWS)) == pytest.approx(3.0, rel=0.02)
 
 
+def _drawn(rho, groups, size=1, seed=0):
+    """Draws of one source of ``size`` entries sharing ``rho`` across uses, in groups of `latent.GROUP` per-use draws
+    sharing a common draw (Gaussian, as `latent._drawn`'s): their `latent.conditional` weights and source normals."""
+    rng = np.random.default_rng(seed)
+    shared = {0: rho}
+    latents = [Latent({0: 0}, size, {}, rng.standard_normal(size), c, shared=shared)
+               for c in rng.standard_normal((groups, size)) for _ in range(latent_module.GROUP)]
+    normals = np.array([math.sqrt(rho) * d.common + math.sqrt(1.0 - rho) * d.normals for d in latents])
+    return conditional(latents), normals
+
+
 @pytest.mark.parametrize("shared", [False, True])
 def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     """Draw groups (`latent.GROUP`) of a two-point signal scale (0.5, 1.5), 8 uses of Gaussian signals and inputs: the
     mixed law's E ||G||_F^2 is the draws' mean exactly; its sign gain matches Monte Carlo of the uses' process, the
-    scale independent per use or shared by every use (one per group)."""
+    scale independent per use (rho = 0: every draw read alike) or shared by every use (rho = 1: one per group)."""
     k, size, group = 8, 4, latent_module.GROUP
 
     def law(scale):
@@ -739,7 +751,8 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     rng = np.random.default_rng(1)
     draws = np.tile((0.5, 1.5), (128, 1)).reshape(256, 1) if shared else rng.choice((0.5, 1.5), size=(256, group))
     laws = [law(float(scale)) for row in draws for scale in np.broadcast_to(row, group)]
-    mixed = mixed_law(laws)
+    weights, _ = _drawn(1.0 if shared else 0.0, len(draws))
+    mixed = mixed_law(laws, weights)
     sampled_scales = rng.choice((0.5, 1.5), size=(400000, 1 if shared else k))
     sampled = float(np.abs((sampled_scales * rng.standard_normal((400000, k))
                             * rng.standard_normal((400000, k))).sum(1)).mean())
@@ -747,21 +760,50 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.02)
 
 
+@pytest.mark.parametrize("rho", [0.0, 1 / 64, 0.9, 1.0])
+def test_conditional_weights_read_the_exact_conditional_expectation(rho):
+    """Signal amplitudes s = exp(n / 2) of source normals n = sqrt(rho) c + sqrt(1 - rho) u (energies s^2 = exp(n)):
+    closed forms E_c E[s^2 | c]^(1/2) = exp(1/4 - rho / 8) and E_c E[s | c]^2 = exp((1 + rho) / 4). Over 16 independent
+    draw sets of 512 groups, the conditional readings (`latent.conditional`, `_amplitude_square`) hold them within their
+    95% t-interval; rho = 1 reads each group's own draws, exactly. Controls: every draw read alike (the common draw
+    ignored) misses rho = 0.9 beyond the interval; each group's own draws alone (no pooling) miss rho = 1/64 by their
+    ratio bias, -2%."""
+    def readings(weights, normals):
+        energy = np.exp(normals)
+        return (float(np.mean(np.sqrt(weights @ energy))),
+                float(np.mean(latent_module._amplitude_square(weights, energy))))
+    exact = (math.exp(0.25 - rho / 8), math.exp((1 + rho) / 4))
+    drawn = [_drawn(rho, 512, seed=seed) for seed in range(16)]
+    found = np.array([readings(*d) for d in drawn])
+    half = scipy_stats.t.ppf(0.975, len(found) - 1) * found.std(0, ddof=1) / math.sqrt(len(found))
+    assert np.all(np.abs(found.mean(0) - exact) <= half)
+    if rho == 1.0:
+        assert found[0] == pytest.approx(readings(np.kron(np.eye(512), np.full(latent_module.GROUP, 1 / 8)),
+                                                  drawn[0][1]), rel=1e-12)
+    if rho == 0.9:
+        alike = np.array([readings(np.full_like(w, 1 / w.shape[1]), n) for w, n in drawn]).mean(0)
+        assert abs(alike[0] - exact[0]) > 3 * half[0]
+    if rho == 1 / 64:
+        own = np.array([readings(np.kron(np.eye(512), np.full(latent_module.GROUP, 1 / 8)), n)
+                        for _, n in drawn]).mean(0)
+        assert own[0] / exact[0] - 1 < -0.01 and abs(own[0] - exact[0]) > 3 * half[0]
+
+
 @pytest.mark.parametrize("stage", ["pilot", "fresh"])
-def test_a_quadrature_standard_error_that_is_not_a_number_is_refused(monkeypatch, stage):
-    """A NaN standard error (a replica's gain not finite) is not within the tolerance: refused, after a finite one, at
-    the pilot's scramblings or only at the fresh ones read after it."""
+def test_a_quadrature_interval_that_is_not_a_number_is_refused(monkeypatch, stage):
+    """A NaN interval (a replica's gain not finite) is not within the half-width: refused, after a finite one, at the
+    pilot's scramblings or only at the fresh ones read after it."""
     quadrature, calls = latent_module._quadrature, []
 
-    def last_nan(draws, replicas):
-        laws, errors = quadrature(draws, replicas)
+    def last_nan(replicas):
+        laws, errors = quadrature(replicas)
         calls.append(stage)
         if stage == "pilot" or len(calls) == 2:
             errors = {**errors, list(errors)[-1]: math.nan}
         return laws, errors
     monkeypatch.setattr(latent_module, "_quadrature", last_nan)
     monkeypatch.setattr(latent_module, "MAX_POINTS", latent_module.POINTS)
-    with pytest.raises(FirstStepRefused, match="standard error nan"):
+    with pytest.raises(FirstStepRefused, match="interval half-width nan"):
         _predict("written_whole", "adam")
     assert len(calls) == (1 if stage == "pilot" else 2)
 
@@ -773,7 +815,7 @@ def test_a_degenerate_latent_reproduces_the_at_mean_rule(k, effective, kurt):
     x = Stat(1.0, kurt=kurt)
     law = GradientLaw(4, dense_columns(4, k, x), 1.0, Stat(1.0), k, True, x,
                       coherence=Coherence(effective, 1.0, 1.0, batch=2))
-    mixed = mixed_law([law] * (8 * latent_module.GROUP))
+    mixed = mixed_law([law] * (8 * latent_module.GROUP), _drawn(1 / 64, 8)[0])
     assert mixed.effective_uses == pytest.approx(law.effective_uses, rel=1e-12)
     assert mixed.grad_l1() == pytest.approx(law.grad_l1(), rel=1e-11)
     assert mixed.grad_f2() == pytest.approx(law.grad_f2(), rel=1e-12)
@@ -944,12 +986,12 @@ def test_a_fixed_size_output_after_the_gated_statistic_is_no_latent_source(monke
     assert _misses("capped", "adam", predicted) == []
 
 
-def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch):
-    """The quadrature doubles its points up to `MAX_POINTS`, then refuses a gain whose standard error stays above the
-    tolerance (here one no finite sample meets): refused after one doubling."""
-    monkeypatch.setattr(latent_module, "TOLERANCE", 1e-9)
+def test_a_quadrature_interval_above_its_half_width_is_refused(monkeypatch):
+    """The quadrature doubles its points up to `MAX_POINTS`, then refuses a gain whose interval stays wider than
+    `HALF_WIDTH` (here one no finite sample meets): refused after one doubling."""
+    monkeypatch.setattr(latent_module, "HALF_WIDTH", 1e-9)
     monkeypatch.setattr(latent_module, "MAX_POINTS", 2 * latent_module.POINTS)
-    with pytest.raises(FirstStepRefused, match=rf"standard error .* at {latent_module.REPLICAS} x "
+    with pytest.raises(FirstStepRefused, match=rf"interval half-width .* at {latent_module.REPLICAS} x "
                                                rf"{2 * latent_module.POINTS} draw groups exceeds 1e-09"):
         _predict("written_whole", "adam")
 
@@ -961,8 +1003,22 @@ def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(n
     sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). The head misses
     at-mean as well (a normalised input of nonzero mean), so only the gates are compared."""
     predicted = _predict("written_shared", name, 8, 16)
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    assert 0 < max(predicted.quadrature_error.values()) <= HALF_WIDTH
     assert _misses("written_shared", name, predicted, {"W_post", "S_post"}, 8, 16) == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("case", "batch", "seq"), [("written_whole", BATCH, SEQ), ("written_shared", 8, 16)])
+def test_the_quadrature_interval_covers_a_reading_at_eight_times_the_draws(monkeypatch, case, batch, seq):
+    """Each gain's interval (`HALF_WIDTH`'s reading at `POINTS` groups per scrambling) and a reference's at `MAX_POINTS`
+    (8x the draws) overlap: every gain differs by at most the sum of their half-widths, at rho = 1/64 and 0.9."""
+    predicted = _predict(case, "adam", batch, seq)
+    monkeypatch.setattr(latent_module, "POINTS", latent_module.MAX_POINTS)
+    reference = _predict(case, "adam", batch, seq)
+    for key, step in predicted.params.items():
+        far = reference.params[key]
+        assert abs(step.gain - far.gain) <= step.quadrature_error * step.gain + far.quadrature_error * far.gain
+    assert max(reference.quadrature_error.values()) < max(predicted.quadrature_error.values())
 
 
 @pytest.mark.slow
@@ -986,7 +1042,7 @@ def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
     def law(value):
         x = Stat(1.0)
         return GradientLaw(size, dense_columns(size, k, x), 1.0, Stat(value), k, True, x)
-    mixed = mixed_law([law(float(v)) for v in scale for _ in range(group)])
+    mixed = mixed_law([law(float(v)) for v in scale for _ in range(group)], _drawn(1.0, len(scale))[0])
     rng = np.random.default_rng(2)
     sampled = float(np.mean(scale) * np.abs((rng.standard_normal((100000, k))
                                              * rng.standard_normal((100000, k))).sum(1)).mean())
@@ -1014,13 +1070,13 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
     """Token collisions make every use share half its embedding: the latent reading of `multi_stream` raised
     `ValueError` (a mixed use correlation of 1.30, from the rounding guard). It now reaches its backward's refusal; a
-    Sinkhorn stack read whole derives within the quadrature's tolerance. Gains are not compared: they miss ~2x
+    Sinkhorn stack read whole derives within the quadrature's half-width. Gains are not compared: they miss ~2x
     engine-wide at small vocabularies (todo O2: token collisions), before this reading too."""
     with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):
         _predict("multi_stream_vocab2", "adam")
     predicted = _predict("mixed_biased_written_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    assert 0 < max(predicted.quadrature_error.values()) <= HALF_WIDTH
 
 
 @pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [

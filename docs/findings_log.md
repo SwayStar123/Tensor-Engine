@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — The latent quadrature cannot be certified from point evaluations
+
+O17(f) assumed that, given the common draw, the per-use inner average is a low-dimensional Gaussian integral that
+certified quadrature can evaluate. The dimensions are low: per use 2 to 24 source entries plus one chi² scale, and the
+same for the common draw. But the integrand at a draw is the whole composition (`compose`), known only at points. With
+no bound on its regularity, no rule certifies its integral at any dimension: an integrand can agree at every node and
+still differ between them (Bakhvalov).
+- **Exact now:** the uses' conditional independence. Each conditional expectation reads every draw, weighted by its
+  Gaussian density given the common draw (balance heuristic). At ρ = 1/64 that is ~60 effective draws of 64, against
+  its group's 8 before; at ρ = 0.9 (`written_shared`) it is the group's own 8. ρ = 0 pools exactly.
+- **Sampled:** the composition's integral, by RQMC. Its error is a 95% t-interval over 8 scramblings.
+- **Certifying it** needs interval evaluation of every op on the path (todo O17(f)).
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):

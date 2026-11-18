@@ -1245,7 +1245,7 @@ class ParamStep:
     # over a per-use latent (`latent`): the step at each draw (its law, coherence, Jacobian readings and action ratio the
     # draw's, its response the mixed law's) and the draw's weight; the function-space readings average over them
     drawn: tuple[tuple[float, "ParamStep"], ...] = field(default=(), compare=False, repr=False)
-    # its gain's relative randomized-QMC standard error over that latent (None: not over one)
+    # the relative half-width of its gain's randomized-QMC interval over that latent (`latent`; None: not over one)
     quadrature_error: float | None = field(default=None, compare=False)
 
     def over_draws(self, f: Callable[["ParamStep"], float]) -> float:
