@@ -36,16 +36,15 @@ from .use_kernels import Block, Coherence, Uses
 
 LATENT_QUADRATURE = Stated(
     "latent first-step quadrature",
-    "per-use factors are read conditioned on their Gaussian sources (`latent`) by randomized QMC over groups of per-use"
-    " "
-    "draws sharing a common draw: the composition at a draw has no derived regularity bound, so no quadrature of it "
-    "is certified. Its error is a 95% t-interval (t_7) over 8 independent scramblings fresh after a pilot set the "
-    "points (refused above `HALF_WIDTH`, a policy of half the 15% sign-gain budget): valid as the scramblings' "
-    "estimates are near normal, and for the gains and conditional readings (smooth functions of means) as their "
-    "O(1 / n) ratio bias stays below it (n the conditional weights' effective draws 1 / sum w^2; not in the "
-    "interval). Factors whose entries are "
-    "one-signed and nonvanishing with at most exponential decay toward 0 (`Primitive.noncancelling`) keep the "
-    "conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
+    "per-use factors are read conditioned on their Gaussian sources (`latent`) by randomized QMC over groups of "
+    "per-use draws sharing a common draw; the composition at a draw has no derived regularity bound, so no quadrature "
+    "of it is certified. Its error is a 95% t-interval (t_7) over 8 independent scramblings fresh after a pilot set "
+    "the points (refused above `HALF_WIDTH`, a policy of half the 15% sign-gain budget), valid as the scramblings' "
+    "estimates are near normal; the gains and conditional readings are smooth functions of means, the root's O(1 / "
+    "n) bias removed by a weighted jackknife and its O(1 / n^2) rest, like the other readings' ratio bias, not in "
+    "the interval (n the conditional weights' effective draws 1 / sum w^2: 8 to 60 on the tested graphs). Factors "
+    "whose entries are one-signed and nonvanishing with at most exponential decay toward 0 (`Primitive.noncancelling`) "
+    "keep the conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
     "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
     "use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u, exact for "
     "exchangeable entries, not bounded otherwise; given the common draw the uses' energies are Gamma-matched, one-hot "
@@ -532,10 +531,12 @@ def mixed_law(laws: Sequence[GradientLaw], weights: np.ndarray) -> GradientLaw:
         rms = math.sqrt(e1 / x.rms ** 2) if x.rms else 0.0
         if e1:          # in units of the mean energy (a vanishing one would underflow its square)
             energy, fourth = energy / e1, fourth / e1 / e1
-            excess = _excess(weights, energy, uses - k) * _amplitude_square(weights, energy)
-            root = _root(weights, energy, fourth, excess, k)
+            root = _root(weights, energy, fourth, uses - k, k)
+            m = weights @ energy
+            coherent = _coherent(m, weights @ ((uses - k)[:, None] * energy), weights @ np.sqrt(energy),
+                                 (weights ** 2).sum(1, keepdims=True))
             # uses that cancel exactly at every draw (`GradientLaw.nonzero`) cancel in the mix too
-            effective = 0.0 if not uses.any() else k + float(np.mean(excess))
+            effective = 0.0 if not uses.any() else k + float(np.mean(coherent))
         delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms,
                         kurt=3.0 * float(fourth.mean()) / x.kurt if e1 else 3.0, along=_common(deltas))
         roots = [math.sqrt(e1) * (root or 0.0) / rms if rms else 0.0] * len(first.columns)
@@ -580,34 +581,30 @@ def _blend(values: Sequence, weights: np.ndarray):
     return float(out) if np.ndim(out) == 0 else out
 
 
-def _amplitude_square(weights: np.ndarray, energy: np.ndarray) -> np.ndarray:
-    """E[s|c]^2 per common draw and row from the draws' energies s^2 (draws x rows): the conditional mean's square less
-    its variance q sum_j w_j (s_j - mean)^2 / (1 - q), q = sum_j w_j^2 (for equal weights the mean product of two
-    distinct draws, unbiased); a row of one draw (q = 1: rho near 1, no per-use spread to read) its square."""
-    amplitude = np.sqrt(energy)
-    mean = weights @ amplitude
-    q = (weights ** 2).sum(1, keepdims=True)
-    spread = np.maximum(weights @ energy - mean ** 2, 0.0)
+def _amplitude_square(mean: np.ndarray, energy: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """E[s|c]^2 from the conditional means of the amplitude s and the energy s^2 under weights of square sum q: the
+    mean's square less its variance q (energy - mean^2) / (1 - q) (for equal weights the mean product of two distinct
+    draws, unbiased); a reading of one draw (q = 1: rho near 1, no per-use spread to read) its square."""
+    spread = np.maximum(energy - mean ** 2, 0.0)
     return mean ** 2 - np.where(q < 1.0, q * spread / np.where(q < 1.0, 1.0 - q, 1.0), 0.0)
 
 
-def _excess(weights: np.ndarray, energy: np.ndarray, excess: np.ndarray) -> np.ndarray:
-    """The coherent excess K_eff - K per common draw and row, the draws weighted by their energy (draws x rows)."""
-    total = weights @ energy
-    return np.where(total > 0, weights @ (excess[:, None] * energy) / np.where(total > 0, total, 1.0), 0.0)
+def _coherent(m: np.ndarray, excess: np.ndarray, amplitude: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """The coherent excess energy given c: the draws' K_eff - K weighted by their energy (``excess``: the conditional
+    mean of (K_eff - K) s^2) at the amplitude product (`_amplitude_square`)."""
+    ratio = np.where(m > 0, excess / np.where(m > 0, m, 1.0), 0.0)
+    return ratio * _amplitude_square(amplitude, m, q)
 
 
-def _root(weights: np.ndarray, energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: float) -> float:
-    """E_c E[sqrt(S) | c] over the rows from the draws' energies and fourth moments (draws x rows) and each common
-    draw's coherent excess energy (``excess``, common draws x rows): given c, S's mean V = K m + excess (m the
-    conditional mean energy), Gamma-matched as `gamma_root_var` matches K_eff uses: V / m uses of energy m and
+def _gamma_root(k: float, m: np.ndarray, fourth: np.ndarray, coherent: np.ndarray) -> np.ndarray:
+    """E[sqrt(S) | c] over the rows (last axis) from the conditional mean energy m, fourth moment and coherent excess:
+    S's mean V = K m + coherent, Gamma-matched as `gamma_root_var` matches K_eff uses: V / m uses of energy m and
     relative variance nu, sqrt(m) gamma_root_var(V / m, nu)."""
-    m = weights @ energy
     # an amplitude product read from finitely many draws can exceed m: an excess near -K then leaves V below 0
-    variance = np.maximum(k * m + excess, 0.0)
+    variance = np.maximum(k * m + coherent, 0.0)
     live = m > 1e-100           # energies in units of their mean: a row below this has no energy to read
     # nu capped where a row's energy sits in one draw (nu -> inf): its shape then ~0, as is its root
-    nu = np.clip(np.where(live, (weights @ fourth) / np.where(live, m, 1.0) ** 2 - 1.0, 0.0), 0.0, 1e12)
+    nu = np.clip(np.where(live, fourth / np.where(live, m, 1.0) ** 2 - 1.0, 0.0), 0.0, 1e12)
     # gamma_root_var(s nu, nu) / sqrt(s nu) = Gamma(s + 1/2) / (Gamma(s) sqrt(s)), s = V / (m nu); 1 - 1/(8 s) to
     # O(s^-2) where s is too large for the log-gamma difference; 1 for nu = 0
     shape = variance / np.where(live, m, 1.0) / np.maximum(nu, 1e-300)
@@ -615,7 +612,35 @@ def _root(weights: np.ndarray, energy: np.ndarray, fourth: np.ndarray, excess: n
     ratio = np.where(shape > 1e6, 1.0 - 1.0 / (8.0 * np.maximum(shape, 1e6)),
                      np.exp(gammaln(small + 0.5) - gammaln(np.maximum(small, 1e-300)) - 0.5 * np.log(np.maximum(
                          small, 1e-300))))
-    return float(np.mean(np.where(variance > 0, np.sqrt(variance) * ratio, 0.0)))
+    return np.mean(np.where(variance > 0, np.sqrt(variance) * ratio, 0.0), axis=-1)
+
+
+def _root(weights: np.ndarray, energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: float) -> float:
+    """E_c E[sqrt(S) | c] from the draws' energies, fourth moments (draws x rows) and K_eff - K (``excess``), each
+    common draw's reading (`_gamma_root` of the ``weights``' conditional means) less its weighted jackknife bias
+    sum_j c_j (theta_-j - theta): theta_-j deletes draw j (the others' weights renormalised), c_j = kappa (1 - w_j)
+    cancels the linear term exactly and kappa = (q / (1 - q)) / sum_j w_j^2 / (1 - w_j) (q = sum_j w_j^2) matches the
+    delta method's O(q) bias in expectation; for equal weights the standard jackknife (c_j = (n - 1) / n)."""
+    values = np.stack([energy, fourth, excess[:, None] * energy, np.sqrt(energy)])     # read x draws x rows
+
+    def theta(sums, q):
+        m, f, x, a = sums
+        return _gamma_root(k, m, f, _coherent(m, x, a, q))
+    total = 0.0
+    for w in weights:
+        sums = np.einsum("j,vjr->vr", w, values)
+        q = float(w @ w)
+        reading = float(theta(sums, q))
+        live = (w > 0) & (w < 1)
+        if q < 1.0 and live.any():
+            wj = w[live][:, None]
+            deleted = (sums[:, None] - wj * values[:, live]) / (1.0 - wj)        # read x deleted draws x rows
+            spread = (q - wj ** 2) / (1.0 - wj) ** 2
+            share = w[live] ** 2 / (1.0 - w[live])
+            c = (q / (1.0 - q)) / share.sum() * (1.0 - w[live])
+            reading -= float(c @ (theta(deleted, spread) - reading))
+        total += reading
+    return total / len(weights)
 
 
 def _rows(law: GradientLaw) -> np.ndarray:

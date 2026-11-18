@@ -789,7 +789,8 @@ def test_conditional_weights_read_the_exact_conditional_expectation(rho):
     def readings(weights, normals):
         energy = np.exp(normals)
         return (float(np.mean(np.sqrt(weights @ energy))),
-                float(np.mean(latent_module._amplitude_square(weights, energy))))
+                float(np.mean(latent_module._amplitude_square(
+                    weights @ np.sqrt(energy), weights @ energy, (weights ** 2).sum(1, keepdims=True)))))
     exact = (math.exp(0.25 - rho / 8), math.exp((1 + rho) / 4))
     drawn = [_drawn(rho, 512, seed=seed) for seed in range(16)]
     found = np.array([readings(*d) for d in drawn])

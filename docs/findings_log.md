@@ -11,8 +11,10 @@ same for the common draw. But the integrand at a draw is the whole composition (
 no bound on its regularity, no rule certifies its integral at any dimension: an integrand can agree at every node and
 still differ between them (Bakhvalov).
 - **Exact now:** the uses' conditional independence. Each conditional expectation reads every draw, weighted by its
-  Gaussian density given the common draw (balance heuristic). At ρ = 1/64 that is ~60 effective draws of 64, against
-  its group's 8 before; at ρ = 0.9 (`written_shared`) it is the group's own 8. ρ = 0 pools exactly.
+  Gaussian density given the common draw (balance heuristic). At ρ = 1/64 that is ~60 effective draws of 64 for a
+  4-entry source and ~46 for 24 entries, against its group's 8 before; at ρ = 0.9 (`written_shared`) it is the
+  group's own 8. ρ = 0 pools exactly. The root's O(1/n) bias is removed by a weighted jackknife: without it
+  `written_shared`'s W_post read 9.07 at 8 effective draws against 9.33 at 32.
 - **Sampled:** the composition's integral, by RQMC. Its error is a 95% t-interval over 8 scramblings.
 - **Certifying it** needs interval evaluation of every op on the path (todo O17(f)).
 
