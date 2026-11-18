@@ -46,6 +46,14 @@
   any transposes) and `netsor_controlled_master_rate` (controlled, one orientation), C/n² and a.s. under any coupling;
   the limit `limLaw` is the PL limit for PL φ (`netsor_measurable_pl_limit`); witnesses with a live Stein term and
   q_* > 0. Open: `limLaw` = TP3's Z / N(μ, Σ) for Borel φ.
+- **Random initial scalars (task 136, G1, 2026-11-16).** `netsor_moment_random_scalars`: for jointly pseudo-Lipschitz
+  programs reading scalars θ_n with any dependence on the matrices, tight θ_n ⇒ bounded moments, θ_n → θ̊ in probability
+  ⇒ every degree and every moment converge to the program at θ̊ (P67 Thm 2). Open: the a.s. conclusion on the given
+  space (P68 R2), initial vectors together with random scalars, A3(1).
+- **TP4 Thm 7.4 without rank stability (task 136, G7 + G8, 2026-11-16).** For jointly pseudo-Lipschitz NETSOR⊤+
+  programs without initial scalars (Gaussian initial vectors included, `netsor_initial_vectors`): bounded moments of every order (P71 Prop 9, moment feedback in the VarDim clipping proof), so every degree
+  in probability (`netsor_moment_master_joint_pl`), and O(n⁻²) bad events, a.s. under every coupling, for G-var,
+  H-var and scalar tests (P68; `netsor_moment_master_complete`). Open: A3(1) (random scalars: entry above).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),

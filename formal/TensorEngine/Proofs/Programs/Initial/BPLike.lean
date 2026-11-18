@@ -8,7 +8,7 @@ import TensorEngine.Proofs.Programs.Degenerate.BPLike
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Initial.BPLikeDefs
 import TensorEngine.Proofs.Programs.Initial.Limit
-import TensorEngine.Proofs.Programs.Initial.Master
+import TensorEngine.Proofs.Programs.Initial.PL
 
 open MeasureTheory ProbabilityTheory Finset Matrix
 open scoped MatrixOrder
@@ -159,8 +159,6 @@ lemma jointPLV_liftV (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ 
   exact this.pl
 
 lemma jointPLV_zeroV : JointPLV (zeroV (d := d)) := fun _ => ⟨0, 0, fun u v => by simp [zeroV]⟩
-
-lemma momentFreeV_liftV : MomentFreeV (liftV φ) := fun _ _ _ _ => rfl
 
 /-! ### The limit row -/
 

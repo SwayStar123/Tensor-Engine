@@ -38,7 +38,8 @@ def MomentFeedback {b : ℕ} (g : (Fin b → ℝ) → (Fin b → ℝ) → ℝ) (
   ∀ μ μ' u v, |g μ u - g μ' v| ≤
     L * (1 + ∑ t, |μ t| + ∑ t, |μ' t| + ∑ j, |u j| + ∑ j, |v j|) * (∑ t, |μ t - μ' t| + ∑ j, |u j - v j|)
 
-/-- Pseudo-Lipschitz moment feedback: every input σ_k φ_k is `InputFeedback`, every moment map `MomentFeedback`. -/
+/-- Pseudo-Lipschitz moment feedback: every input σ_k φ_k is `InputFeedback`, every moment map `MomentFeedback`.
+The degree-1 class of `cdc_plus_master_real_ratios`; `VardimPL.FeedbackPLProgram` is P71's joint PL feedback. -/
 structure FeedbackProgram (T : ℕ) (L : ℝ) : Prop where
   L_nonneg : 0 ≤ L
   input : ∀ k < T, InputFeedback (fun μ u => S.σ k * S.φ k μ u) L
@@ -268,24 +269,6 @@ decreasing_by
 /-- The frozen program's summed history-size budget on the operator event. -/
 def freezeBudget (α : ℕ → ℝ) (T : ℕ) (K L R : ℝ) : ℝ :=
   ∑ j : Fin T, normBudget (S.freeze α) T K (L * (1 + 2 * ∑ b ∈ range T, |α b|)) R j
-
-/-- A moment reads only the first b vectors. -/
-theorem moments_congr (n : C → ℕ) {a a' : ℕ} (G : Fin a → ℕ → ℝ) (G' : Fin a' → ℕ → ℝ) (b : ℕ)
-    (hb : b ≤ a) (hb' : b ≤ a') (h : ∀ t : Fin b, G (Fin.castLE hb t) = G' (Fin.castLE hb' t)) :
-    moments S n G b = moments S n G' b := by
-  induction b using Nat.strong_induction_on with
-  | _ b ih =>
-    rw [moments, moments, dite_eq_left hb, dite_eq_left hb']
-    have hm : (fun t : Fin b => moments S n G t) = fun t : Fin b => moments S n G' t := funext fun t =>
-      ih t t.isLt (t.isLt.le.trans hb) (t.isLt.le.trans hb') fun s => h (Fin.castLE t.isLt.le s)
-    have hh : (fun t => G (Fin.castLE hb t)) = fun t => G' (Fin.castLE hb' t) := funext h
-    rw [hm, hh]
-
-theorem moments_execute (n : C → ℕ) (W : WIdx S n → ℝ) {b k : ℕ} (hb : b ≤ k) :
-    moments S n (execute S n W k) b = moments S n (execute S n W b) b :=
-  moments_congr S n _ _ b hb le_rfl fun t => by
-    rw [execute_at, execute_at]
-    rfl
 
 private theorem moments_self (n : C → ℕ) {b : ℕ} (G : Fin b → ℕ → ℝ) :
     moments S n G b = empiricalAverage S n G (S.momentClass b) (S.ψ b fun t => moments S n G t) := by
@@ -927,8 +910,6 @@ end Witness
 
 #print axioms FeedbackProgram.freeze
 #print axioms FeedbackProgram.moment_frozen
-#print axioms moments_congr
-#print axioms moments_execute
 #print axioms execute_freeze_congr
 #print axioms sum_recursion_bound_quadratic
 #print axioms freeze_error_bound
