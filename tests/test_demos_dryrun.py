@@ -72,8 +72,10 @@ def test_variant_derives_builds_and_steps(variant):
         assert all(moved), (variant, arm, [n for (n, _), m in zip(model.named_parameters(), moved) if not m])
 
 
-# what the frozen export (arm_d_inputs.json, before kappa came from the TP limit) records as every hybrid group's blocker
-FROZEN_REFUSAL = "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+# what the export (arm_d_inputs.json) records as every hybrid group's blocker: the TP limit's kappa refuses its readout's
+# particle bias (`tp.kappa`, `KAPPA_PARTICLE_BIAS`)
+FROZEN_REFUSAL = ("its readout has K / N = 6.14 classes per particle at virtual 32: the particle bias's series in K / N "
+                  "is not small there (`KAPPA_PARTICLE_BIAS`)")
 
 
 def _paired(variant):
@@ -1123,10 +1125,8 @@ def test_arm_d_cost_counts_the_runs_and_waits_for_each_scan_step(monkeypatch):
 
 @pytest.mark.parametrize("name", list(plan.PAIRS))
 def test_every_hybrid_pair_is_held_back_by_the_delta_mixers_first_step(name):
-    """The frozen export holds arm (d) back on each dense → hybrid pair: both engine arms run, but B's first-step
-    constants refused (`FROZEN_REFUSAL`), so no group converts and phase D notes the pair with no runs. kappa now comes
-    from the TP limit (`tp.kappa`); the export is regenerated with frozen predictions when arm (d) re-registers
-    (PROTOCOL.md, 2026-11-14), on a box with the proxy's memory."""
+    """The export holds arm (d) back on each dense → hybrid pair: both engine arms run, but the TP limit's kappa is
+    refused on every group (`FROZEN_REFUSAL`), so no group converts and phase D notes the pair with no runs."""
     pair = arm_d.inputs()[name]
     assert (pair["A"], pair["B"]) == plan.PAIRS[name] and pair["engine_arm"] == dict.fromkeys(plan.PAIRS[name])
     route = FROZEN_REFUSAL
