@@ -1546,6 +1546,25 @@ def test_a_bounded_deviation_fires_beyond_its_offset():
     assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
 
 
+@pytest.mark.parametrize("bias, skip, expected", [(False, False, ["W_z"]), (True, False, ["W_z", "p_bias"]),
+                                                  (False, True, []), (True, True, ["p_bias"])])
+def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_through_its_logits(bias, skip,
+                                                                                                   expected):
+    """The logits' map and the bias carry it, with or without a bias; a map whose output is also read out (a skip)
+    and the shared input map (upstream of the values too) do not."""
+    from tensor_engine.graph import DENSE
+    from tensor_engine.primitives.pool import _through_logits
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
+    z = g.linear(h, d, "W_z")
+    out = g.pool(g.linear(h, d, "W_v"), z, g.dim("block", compression=1), "p", bias=bias)
+    g.loss(g.linear(out, g.dim("classes"), "W_out"))
+    if skip:
+        g.loss(g.linear(z, g.dim("skip"), "W_skip"))
+    assert _through_logits(g, out.producer) == expected
+
+
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
     """`COEFFICIENT_GRADIENT`'s unattained reading (Cauchy-Schwarz plus a measured L^-1/2) cuts the mixing's gradient
     alone where the streams start as copies (`HyperResidual.unattained_inputs`): grad B is an upper bound along every

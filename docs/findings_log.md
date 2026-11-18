@@ -181,6 +181,24 @@ decay of fixed fan-in. Stated now: `pooled gate energy` where no law is derived 
 chain: every repo KDA / GDN graph, so their constants are unchanged), and with erasure also for an undrived write
 strength; `isotropic gate source` where one is; `erasure channel coupling` (the head's cross-channel term read at the
 law's mean) for an erasing per-channel decay.
+## 2026-11-17 — A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend
+
+- `pool/compression` W_z2's init gradient grew past the engine's 0 (fuzz excess 0.31). Measured out to ratio 128
+  (r = 256, T = 1024): ms ∝ r at width 32 and 128, so it is not a transient. Feeding the values an independent
+  draw of the input makes it flat: the block sum ∑_j h_j p_j (v_j − v̄) g is coherent through Cov(h, v).
+- That coherent part is the engine's reading (`rules.param_activation`). At init its mean over the B·T/r blocks is
+  noise, P_eff^-½ above it: the case's documented bias deviation, which it gave only the pool's own parameter. The
+  logits' maps are asymptotically +½ too, approached from below (an incoherent within-block term competes up to
+  n ≈ rank(h), 16 feats here). Master's case folded it into a hand-set offset of 1 (W_z +1.29): it exists there.
+- The case now derives the deviation for every parameter reaching the loss only through a pool's logits, measured
+  over a span of 16 (the default span sees the maps at +0.24). Gate excess 0.15 / 0.13 (adam / muon), so
+  `calibrate` selects 0.16 (0.32 with the pool's 0.31; 0.23 is stored). At 0.16 the held-out rate fails its
+  ceiling (2 of 23 runs, upper 0.28) and a planted finite-size bias stays unresolved, so the band stays 0.23 and
+  `test_the_band_is_the_one_calibration_selects` stays red as on the base: one run sets the 25th of 26 excesses.
+- Break-it: W_z ms × B·T is constant over B·T 256–4096 (noise); local slopes +0.45 to +0.50 to r = 128; under a
+  mean-building loss after 20 Adam steps every weight is flat (the engine's 0). The path selection is not the whole
+  set: a bias after the pool reads +0.51, and with random logits W_in / W_v / W_out grow (todo).
+
 ## 2026-11-16 — A mean over positions reads the data's parity
 
 - Positions sharing a nonzero mean are coherent (E[y_t y_s] ≥ E[y]²). A weight is one draw every position shares, so
