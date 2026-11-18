@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from ..claims import MLP_GAUSSIAN_PROCESS_LIMIT, SUM_OF_MEAN_PLUS_NOISE
+from ..claims import MLP_GAUSSIAN_PROCESS_LIMIT, NETSOR_MOMENT_MASTER_JOINTPL, SUM_OF_MEAN_PLUS_NOISE
 
 
 def sum_power(power: int, *, zero_mean: bool) -> Fraction:
@@ -19,6 +19,17 @@ def gaussian_weight_power(power: int = 1) -> Fraction:
     return Fraction(power) * MLP_GAUSSIAN_PROCESS_LIMIT.coef(0, "fan_in")
 
 
+def hat_covariance() -> float:
+    """Factor of the inputs' Gram matrix in the covariance of a Gaussian matrix's Z-hat (square, Gaussian, jointly
+    pseudo-Lipschitz programs)."""
+    return float(NETSOR_MOMENT_MASTER_JOINTPL.value("hat_covariance"))
+
+
+def zdot_coefficient() -> float:
+    """Factor of the opposite family's inputs, weighted by the regression on its Z-hat, in Z-dot (same scope)."""
+    return float(NETSOR_MOMENT_MASTER_JOINTPL.value("zdot_coefficient"))
+
+
 TRAINED_READER_OPEN = ("trained readers (the fresh-reader CLT, claims.NETWORK_JOINT_READOUT_CLT, covers step 0): "
                        "claim-backed only for phi = id, one SGD step, Gaussian init "
                        "(claims.TRAINED_READER_TRANSCRIPT); iid rows with differentiable responses, Adam, shared-matrix "
@@ -27,8 +38,13 @@ TRAINED_READER_OPEN = ("trained readers (the fresh-reader CLT, claims.NETWORK_JO
 
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
-    "gaussian.py:GaussianMatrix._apply_unit - Gaussian conditional covariance (unclaimed; unproved)",
-    "gaussian.py:GaussianMatrix._zdot - transpose/Z-dot correction (unclaimed; unproved)",
+    "gaussian.py:GaussianMatrix._apply_unit - beyond claims.NETSOR_MOMENT_MASTER_JOINTPL (square matrices, Gaussian "
+    "weights, jointly pseudo-Lipschitz programs, which `hat_covariance` reads): W^T's covariance factor rho = n_out/n_in "
+    "!= 1 and non-pseudo-Lipschitz nonlinearities (unclaimed; unproved)",
+    "gaussian.py:GaussianMatrix._zdot - beyond claims.NETSOR_MOMENT_MASTER_JOINTPL (as above, read by "
+    "`zdot_coefficient`): the transposed product's factor rho != 1, the pre-opposite control variates (their "
+    "independence from the opposite family's Z-hat) and the parity zeros of the regression moments (unclaimed; "
+    "unproved)",
     "nulltest.py:threshold - self-normalized tail bound (unclaimed; unproved)",
     "nulltest.py:resolution_floor - resolution-floor formula (unclaimed; unproved)",
     "nulltest.py:Resolution.level - epoch error spending (unclaimed; unproved)",
@@ -62,4 +78,5 @@ NUMERICAL_POLICY = (
 )
 
 
-__all__ = ["NOT_BRIDGED", "NUMERICAL_POLICY", "gaussian_weight_power", "sum_power"]
+__all__ = ["NOT_BRIDGED", "NUMERICAL_POLICY", "gaussian_weight_power", "hat_covariance", "sum_power",
+           "zdot_coefficient"]

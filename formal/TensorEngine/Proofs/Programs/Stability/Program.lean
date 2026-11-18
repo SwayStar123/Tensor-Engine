@@ -22,7 +22,7 @@ theorem gvars_msApprox64 (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.
     ∀ s : Fin K, MsApprox (64 * θ s) (fun n Ws i =>
       GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) := by
   have h64 : (8 : ℝ) ^ 2 = 64 := by norm_num
-  have h := gvars_msApprox mat tr X X' K (opNormBoundC_eight M) θ
+  have h := gvars_msApprox mat tr (fun _ _ => X) (fun _ _ => X') K (opNormBoundC_eight M) θ
     (fun k hk hs => hin k hk (by simpa only [h64] using hs))
   intro s
   simpa only [h64] using h s
