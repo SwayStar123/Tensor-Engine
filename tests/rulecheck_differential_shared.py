@@ -634,6 +634,7 @@ def _assumption_fields(a: Assumptions) -> dict:
         f"{_name(t.name)}>{_m(rules.coherent_size(t.producer, a))}" for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
             "pr": "|".join(f"{_name(u)}>{_o(size)}" for u, size in (a.propagation or Propagation()).sizes) or "-",
+            "pra": "|".join(f"{_name(u)}>{_m(c)}" for u, c in (a.propagation or Propagation()).at) or "-",
             "prw": "1" if (a.propagation or Propagation()).whole else "0",
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence,

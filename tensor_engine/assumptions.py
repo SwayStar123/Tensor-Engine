@@ -57,12 +57,13 @@ class Propagation:
     and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
     (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``sizes`` maps a use (its output tensor's name) to the
     exponent h of its built part, absolute (an `Envelope` where it depends on how the axes grow together), or None
-    (nothing is built: the change is independent of W, as a dropout mask's noise is). Any change d of the input, the
-    whole one or a part of it another evaluation reads, has a built part of at most min(h, d): the share of d read is
-    min(1, h / d) (`share`), the least monotone majorant of a share fixed per use (gpt-6-pro P65 section 5.1).
+    (nothing is built: the change is independent of W, as a dropout mask's noise is). ``at``: the change c each size
+    was derived at (`provenance.derive_propagation`): the parameterization's own evaluations read the share there, h / c
+    (at other scales too: its returned rules, the linear program). A size without one is read on the change d an
+    evaluation gives, at min(1, h / d) (`share`): a part d of the change, which another use's built evaluation reads
+    (`provenance.built_parts`), has a built part of at most min(h, d), the least monotone majorant of a share fixed per
+    use (gpt-6-pro P65 section 5.1); a d the linear program solves for (`exponents.Affine`) reads the whole change.
     ``whole``: an unlisted use reads its whole change built (the operator-norm bound, the worst case), else nothing.
-    ``at``: the change each size was derived against, the share a change that is an unknown of the linear program reads
-    (`exponents.Affine`: min(h, d) is not linear in it; without one, the whole change).
     Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT
     one)."""
     sizes: tuple[tuple[str, Mono | Envelope | None], ...] = field(
@@ -82,18 +83,16 @@ class Propagation:
 
     def share(self, use: str, change) -> Mono | Envelope | None:
         """The exponent of the built part of a change of ``use``'s input of exponent ``change``, relative to it: 0 (the
-        whole change built), min(0, h - change) for a listed size h, None (nothing built)."""
+        whole change built), min(0, h - c) for a listed size h derived at c (else c = ``change``), None (nothing
+        built)."""
         sizes = dict(self.sizes)
         if use not in sizes:
             return Mono() if self.whole else None
         h = sizes[use]
         if h is None or change is None:
             return None
-        if not isinstance(change, (Mono, Envelope)):
-            change = dict(self.at).get(use)
-            if change is None:
-                return Mono()
-        return (h - change).min(Mono())
+        change = dict(self.at).get(use, change)
+        return (h - change).min(Mono()) if isinstance(change, (Mono, Envelope)) else Mono()
 
     def __str__(self) -> str:
         parts = [f"{use}: {'-' if size is None else size}" for use, size in self.sizes]
