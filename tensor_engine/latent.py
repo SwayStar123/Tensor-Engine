@@ -9,8 +9,9 @@ shared component, its fraction rho the input's use correlation) plus an independ
 draw the statistics concentrate again: each composition sets the sources to it (`Stat.value`), executes the ops on
 values (their `run`, Jacobians by autograd) and composes the rest by the rules. Draws come in groups of `GROUP` sharing
 the common part. Given it the uses' draws are i.i.d., so a step's K uses read conditional expectations given the
-common draw: each reads every draw, weighted by its exact Gaussian density given that common draw (`conditional`), and
-the gains integrate them over the common draws (`mixed_law`).
+common draw: each reads every draw, weighted by its exact Gaussian density given that common draw (`conditional`;
+a group's own draws alone where a source's shared part varies), and the gains integrate them over the common draws
+(`mixed_law`).
 
 The integrand at a draw is the whole composition, evaluated at points: no bound on its regularity is derived (no rule
 has an interval evaluation), so no quadrature of it is certified. It is sampled by randomized QMC, its error a CLT
@@ -41,7 +42,8 @@ LATENT_QUADRATURE = Stated(
     "the points (refused above `HALF_WIDTH`, a policy of half the 15% sign-gain budget), valid as the scramblings' "
     "estimates are near normal; the gains and conditional readings are smooth functions of means, the root's O(1 / "
     "n) bias removed by a weighted jackknife and its O(1 / n^2) rest, like the other readings' ratio bias, not in "
-    "the interval (n the conditional weights' effective draws 1 / sum w^2: 8 to 60 on the tested graphs). Factors "
+    "the interval (n the conditional weights' effective draws 1 / sum w^2: 8 to 60 on the tested graphs, the group's 8 "
+    "where a source's shared part varies with its call site or draw). Factors "
     "whose entries are one-signed and nonvanishing with at most exponential decay toward 0 (`Primitive.noncancelling`) "
     "keep the conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
     "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
@@ -116,8 +118,9 @@ class Latent:
             raise UnsupportedFirstStepError(op.kind, op, f"a source whose input's use correlation {shared:.3g} across "
                                             "sequences is no shared part (negative or above 1)")
         shared = min(max(shared, 0.0), 1.0)
-        if self.shared.setdefault(iid, shared) != shared:
-            self.shared[iid] = None     # varies within the draw: no density given a common draw
+        recorded = self.shared.setdefault(iid, shared)
+        if recorded is not None and abs(recorded - shared) > ROUNDING:
+            self.shared[iid] = None     # varies with its call site: no density given a common draw
         size = sc.ctx.numel(op.output.dims)
         offset = self.sources[iid]
         normals = (math.sqrt(shared) * self.common[offset:offset + size]
@@ -354,16 +357,16 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     rho)) per source entry (rho = 1: c_g(j) = c_i only); its chi^2 scales do not depend on c. Weighed by the balance
     heuristic p_i(j) / sum_l p_l(j), the draws of every group give an unbiased conditional expectation (Veach's
     multiple importance sampling), normalised per row exact on constants. rho = 0 pools every draw alike; rho = 1, or
-    a rho varying with the draw (it reads upstream draws; the density given c is not derived), reads each group's own,
-    i.i.d. given c."""
+    a rho differing between call sites or draws (no one shift of u_j reproduces every site's normals), reads each
+    group's own, i.i.d. given c."""
     if len(latents) % GROUP:
         raise ValueError(f"{len(latents)} draws: not whole groups of {GROUP}")
     first = latents[0]
     kappa = np.zeros(first.size)
     starts = list(first.sources.values())
     for iid, start, end in zip(first.sources, starts, starts[1:] + [first.size]):
-        rho = {d.shared[iid] for d in latents}
-        rho = rho.pop() if len(rho) == 1 else None
+        rhos = [d.shared[iid] for d in latents]
+        rho = None if None in rhos or max(rhos) - min(rhos) > ROUNDING else rhos[0]
         kappa[start:end] = math.inf if rho is None or rho == 1.0 else math.sqrt(rho / (1.0 - rho))
     groups = len(latents) // GROUP
     common = np.array([latents[i * GROUP].common for i in range(groups)])

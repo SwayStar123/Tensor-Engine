@@ -901,19 +901,21 @@ def test_conditional_weights_are_the_balance_heuristic_of_the_sources_densities(
     assert conditional(latents) == pytest.approx(balance / balance.sum(1, keepdims=True), rel=1e-12, abs=1e-300)
 
 
-@pytest.mark.parametrize("varying", [[0.3, None], [0.3, 0.5]])
+@pytest.mark.parametrize("varying", [[None], [0.3, None], [0.3, 0.5]])
 def test_a_shared_part_varying_with_the_draw_reads_each_group_s_own(varying):
-    """A source whose shared part varies within a draw (None) or across draws has no derived density given a common
-    draw: each group reads its own draws alone, as at rho = 1; a constant shared part 0.3 pools across groups."""
+    """A source whose shared part varies with its call site (None, as `Latent.condition` records it) or across draws
+    has no derived density given a common draw: each group reads its own draws alone, as at rho = 1, whatever another
+    source's; a shared part 0.3 constant to within `ROUNDING` pools across groups."""
     rng = np.random.default_rng(0)
     groups, group = 4, latent_module.GROUP
 
     def latents(rhos):
-        return [Latent({0: 0}, 2, {}, rng.standard_normal(2), c, shared={0: rhos[i % len(rhos)]})
-                for i, c in enumerate(rng.standard_normal((groups, 2))) for _ in range(group)]
+        return [Latent({0: 0, 1: 2}, 4, {}, rng.standard_normal(4), c, shared={0: 0.3, 1: rhos[i % len(rhos)]})
+                for i, c in enumerate(rng.standard_normal((groups, 4))) for _ in range(group)]
     own = np.kron(np.eye(groups), np.full((1, group), 1 / group))
     assert np.array_equal(conditional(latents(varying)), own)
-    assert np.all(conditional(latents([0.3])) > 0.0)
+    pooled = conditional(latents([0.3, 0.3 + latent_module.ROUNDING / 2]))
+    assert (pooled[own == 0] > 0.0).all()
 
 
 @pytest.mark.parametrize("rho", [0.0, 1 / 64, 0.9, 1.0])
