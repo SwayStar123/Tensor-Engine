@@ -1,15 +1,16 @@
 """A residual stack's covariance state at a `LimitModel`'s particles, and its branch groups' first-step gain and curvature
 by Gaussian readout elimination (`tp.adam_gauss`): Adam's psi never acts on a sampled readout.
 
-One init forward of the joint (step, held-out) batch (`LimitModel` without init slices: no K^2 table at K classes) gives each branch's input Gram C (its pre-map's output over the
-particles), the pre-maps' and the final map's row scales D (`_scale`) and the readout's entry variance. A branch's units
-are the connected components of its interior's coordinate dependence (`_units`), all of one shape; they are drawn
-fresh from the unit law at the particles' Gram: projections a_b ~ N(0, sigma_b^2 C) per coordinate, interior
-parameters from their init. Three independent draws per branch: P's, all of its particles' units, for the adjoint sweep
-P_k = T_k*(U U') (each layer by `PROBES` random cotangents per unit; used nonlinearly, its sampling bias is O(1/V), part
-of the particle bias nested Richardson cancels), and copies A and B at
-`COPY_VIRTUAL` (used linearly, unbiased at any unit count): a group's sources and transport come from one copy, so
-gain is the copies' mean and curvature the U-statistic of the two (P118 Th 11) on one sampled label pattern.
+One init forward of the joint (step, held-out) batch (a `LimitModel` without init slices: no K^2 table at K classes)
+gives each branch's input Gram C (its pre-map's output over the particles), the pre-maps' and the final map's row scales
+D (`_scale`) and the readout's entry variance. A branch's units are the connected components of its interior's
+coordinate dependence (`_units`), all of one shape; they are drawn fresh from the unit law at the particles' Gram:
+projections a_b ~ N(0, sigma_b^2 C) per coordinate, interior parameters from their init. Three independent draws per
+branch: P's, all of its particles' units, for the adjoint sweep P_k = T_k*(U U') (each layer by `PROBES` random
+cotangents; used nonlinearly, its sampling bias is O(1/V), part of the particle bias nested Richardson cancels), and
+copies A and B at `COPY_VIRTUAL` (used linearly, unbiased at any unit count): a group's sources and transport come from
+one copy, so gain is the copies' mean and curvature the U-statistic of the two (P118 Th 11) on one sampled label
+pattern.
 
 Units of a, b: a = lam gain, b = lam^2 curvature, lam = eta mult s N for the group's lr eta, multiplier mult, its
 gradient's scale s = |factor| sqrt(Var R) (R the readout's effective entries) and N its coordinates per source (input

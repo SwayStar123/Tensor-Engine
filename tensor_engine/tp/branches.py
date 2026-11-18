@@ -102,7 +102,9 @@ def _branch(graph: Graph, add: Op) -> Branch:
         if _matrix(op, graph):
             projections[op.output.name] = op
         elif op is None or t.name == stream.name:
-            raise LimitRefusal(f"{add.output.name}: its interior reads {t.name} other than through a projection")
+            raise LimitRefusal(f"{add.output.name}: its interior reads {t.name} other than through an untied matrix "
+                               "projection (a map of the stream every unit shares, e.g. a fixed-size bottleneck): not "
+                               "a per-unit map")
         else:
             interior[op.output.name] = op
             todo += list(op.inputs)

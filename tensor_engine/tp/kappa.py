@@ -29,6 +29,12 @@ step; the replicas are adjusted by control variates of known mean 0 (`_controls`
 (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
 (`LimitModel.degenerate_at_init`) refuses. Two models' kappas run on the same seeds draw every source they share alike
 (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas.
+
+A residual branch's group under entrywise Adam (`head_state.qualifies`: a projection, W_out or per-unit parameter of a
+branch whose interior is a per-unit map) is read instead by Gaussian readout elimination on the limit's covariance
+state (`tp.head_state`, `KAPPA_GAUSSIAN_HEADS`): Adam's psi never acts on a sampled readout, and a and b are exact
+derivatives at c = 0 (one stencil, `FirstStep.stencils`: no step, no `KAPPA_STEP_EXPANSION`), nested over the widths
+as above; a group whose every source vanishes is a structural zero (`_STRUCTURAL_ZERO`), not refused.
 """
 from __future__ import annotations
 

@@ -11,8 +11,9 @@ injection alone.
 
 Units: covariances at the n^2 scale and the width-scale damping e (P119 §2.2). A source sums one head's channels and
 excludes the learning rate and the coordinate count: a scales linearly, b quadratically in them. Every value carries a
-certified error (the Laplace quadrature's convex bracket plus the (3.3) tail, propagated through the positive map T;
-float rounding excluded). Inputs are taken as exact: population C, P and T (the engine's head-law estimates of them
+certified error (the Laplace quadrature's convex bracket plus the (3.3) tail, as a bound relative to the source,
+propagated through the positive map T; float rounding excluded). Jacobians are per sequence (B, T, T); a later block
+(`Layer`) is any set of units' channel Jacobians, position-diagonal ones folded into a Hadamard kernel. Inputs are taken as exact: population C, P and T (the engine's head-law estimates of them
 carry the nested bias of `KAPPA_PARTICLE_BIAS`), backward isotropy (P119 (2.2)) and frozen residuals (P118 §3.1).
 """
 from __future__ import annotations
