@@ -1125,8 +1125,9 @@ MOVING_BETA_STEP_BOUND = Stated(
     "duration rules and b1 differs from it (as a clock or a base value; equal betas drop it only at eps > 0 under "
     "the separate representable second moment premise), for the gradients training produces. Proved over every "
     "gradient history (`adam_clock_bound`) for Adam's step on one clock from base betas 0 <= b1 < b2 < 1 and a base "
-    "eps > 0, the optimizer's (`Optimizer.base`, recorded on its rules, which `param_groups` renders from), conditional on the separate representable second moment premise "
-    "(at eps = 0 a zero state and gradient step by 0/0); and through the run's own steps (`adam_horizon_bound`: "
+    "eps > 0, the optimizer's (`Optimizer.base`, recorded on its rules, which `param_groups` renders from), "
+    "conditional on the separate representable second moment premise (at eps = 0 a zero state and gradient step by "
+    "0/0); and through the run's own steps (`adam_horizon_bound`: "
     "|step| <= (1 + c1) e^(c2), c_i = (1 - b_i) x steps) when both betas run on the step clock 1 - beta ~ B/D from "
     "base and rendered betas in [1/2, 1), under the same eps and premise and the stated run shape (`run within its "
     "declared steps`). Elsewhere the worst case can be "
@@ -1136,11 +1137,12 @@ MOVING_BETA_STEP_BOUND = Stated(
 
 REPRESENTABLE_SECOND_MOMENT = Stated(
     "representable second moment",
-    "The executed second-moment update g² stays representable (no underflow to zero) at the rendered betas, eps "
-    "and state dtype: stated, neither checked at execution nor derived. No eps floor sqrt(tiny) / (1 - b2) discharges "
-    "it, at the base or the rendered beta2: g^2 still underflows float16 at twice the rendered floor, bfloat16's "
-    "relative rounding moves the step 2.6x off the real recursion above it, and float16's floor (0.78 at b2 = 0.99) "
-    "swamps the gradients `attained step magnitude` needs above eps (tests/test_representable_second_moment.py).",
+    "The executed second-moment recursion tracks the real one at the rendered betas, eps and state dtype: g^2 does not "
+    "underflow to zero and relative rounding does not stall the update (b2 v + (1 - b2) g^2 rounding back to v). "
+    "Stated, neither checked at execution nor derived. No eps floor sqrt(tiny) / (1 - b2), at the base or the rendered "
+    "beta2, discharges it (tests/test_representable_second_moment.py): float16's v still underflows at twice the floor "
+    "(the floor bounds that step instead), above it a bfloat16 step leaves every real history's reach at its step, "
+    "and float16's floor (0.78 at b2 = 0.99) swamps the gradients `attained step magnitude` needs above eps.",
 )
 
 RUN_WITHIN_STEPS = Stated(

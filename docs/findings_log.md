@@ -5,15 +5,17 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-18 — No eps floor discharges `representable second moment`
 
-With the optimizer's base betas and eps the single source (`Optimizer.base`, `Rule.base`), the moving-beta bound is
-decided on the shipped path, conditional on `representable second moment`. #199's floor eps >= sqrt(tiny) / (1 - b2),
-taken at the rendered beta2 and state dtype, does not discharge it (executed,
-`tests/test_representable_second_moment.py`): (1 - b2) g^2 for g = 2^-14 still underflows float16 to zero at twice the
-floor; above the floor bfloat16's relative rounding (2^-8, stagnation, not underflow) puts a constant gradient's step at
-2.6x the exact step at rendered (0.999, 0.9999), outside what the real-arithmetic `adam_clock_bound` describes; and
-float16's floor is 0.78 at b2 = 0.99, growing like 1 / (1 - b2), so gradients below it step at ~g / eps (1/80 of the
-undamped step at RMS 1e-2), breaking `attained step magnitude`. The premise stays stated. A rounding-aware bound
-(relative error per op, not only underflow) is open.
+With the optimizer's base betas and eps the single source (`Optimizer.base`, `Rule.base`), `parameter_schedules`
+decides at the base: the moving-beta bound on the shipped path, conditional on `representable second moment`, and every
+other base-betas reading (response window, filter-gain signs, squared weight ratio, fixed offset, memory error). #199's
+floor eps >= sqrt(tiny) / (1 - b2), at the rendered beta2 and state dtype, does not discharge the premise (executed,
+`tests/test_representable_second_moment.py`). At twice the floor, float16's v still underflows to zero (g = 2^-14):
+the floor bounds that step, it does not make v representable. Above the floor, bfloat16's relative rounding stalls v:
+at constant betas (0.999, 0.9999) a constant gradient's step at t = 384 is 1.73, above the largest step any real history
+reaches there (S_t = 1.005); it stays below the clock-uniform kappa^-1/2 = 3.16, and no run past that was found. For
+float16 state the floor is 0.78 at b2 = 0.99, growing like 1 / (1 - b2), so gradients below it step at ~g / eps (1/80
+at RMS 1e-2), breaking `attained step magnitude`. The premise, now worded as the executed recursion tracking the real
+one, stays stated; a rounding-aware bound is open.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 

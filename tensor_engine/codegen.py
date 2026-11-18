@@ -214,7 +214,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     The betas and eps rendered are the rules' base (`Rule.base`). ``init_law``: as `Traced.init_`'s. ``premises``: the
-    derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
+    derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every
+    coefficient rendered.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")

@@ -1235,13 +1235,22 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
 
 
 def _at_measurement_eps(rules: Mapping, optimizer, eps: float) -> tuple[dict, Optimizer]:
-    """``rules`` and ``optimizer`` at the optimizer's betas and ``eps``: the rules' recorded base (`Rule.base`) is the
-    run's. Rules derived at other betas are refused."""
+    """``rules`` and ``optimizer`` at the optimizer's betas and ``eps`` > 0: the rules' recorded base (`Rule.base`) is
+    the run's, and a moving-beta decision recorded at the old base is re-decided at it (`sde.clock_bound_record`,
+    `horizon_bound_record` depend on eps only through eps > 0). Rules derived at other betas are refused."""
+    from .sde import clock_bound_record, horizon_bound_record
+    if not eps > 0:
+        raise ValueError(f"measurement eps must be > 0, got {eps}")
     base = BaseHyperparameters(optimizer.base.betas, eps)
     other = sorted(name for name, rule in rules.items() if rule.base is not None and rule.base.betas != base.betas)
     if other:
         raise ValueError(f"{other}: derived at betas other than the optimizer's {base.betas}")
-    return ({name: rule if rule.base is None else replace(rule, base=base) for name, rule in rules.items()},
+
+    def rebased(rule):
+        moved = {record(rule.base.betas, rule.base.eps): record(base.betas, eps)
+                 for record in (clock_bound_record, horizon_bound_record)}
+        return replace(rule, base=base, decided=tuple(moved.get(o, o) for o in rule.decided))
+    return ({name: rule if rule.base is None else rebased(rule) for name, rule in rules.items()},
             optimizer.with_base(base.betas, eps))
 
 
@@ -1266,7 +1275,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     counted = counted_uses(d, optimizer, rank_one_lifts(d, axis, optimizer) if steps == 1 else {})
-    run = None                  # (rules, optimizer) at base_eps / T of the first ratio's build, then held (as `measure`'s)
+    run = None      # (rules, optimizer) at base_eps / T of the first ratio's build, then held (as `measure`'s)
     out, rows = {}, set()
     previous_multipliers = dict(_MULTIPLIERS)
     try:

@@ -108,7 +108,7 @@ class Optimizer:
 
     def __repr__(self) -> str:
         """Its descriptor, so equal optimizers (a copy) print alike."""
-        return f"{type(self).__qualname__}({', '.join(f'{k}={v!r}' for k, v in vars(self).items())})"
+        return f"{type(self).__qualname__}({', '.join(f'{k}={v!r}' for k, v in self._descriptor()[2].items())})"
 
     def _descriptor(self) -> tuple:
         return type(self).__module__, type(self).__qualname__, {**vars(self), "base": self.base}
@@ -3457,7 +3457,8 @@ class Assignment(Optimizer):
     def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Constraint | None]],
                  name: str):
         self.rules, self.name = list(rules), name
-        self.base       # noqa: B018  (refuses optimizers declaring different bases)
+        if len({optimizer.base for _, optimizer, _ in self.rules}) > 1:
+            raise ValueError(f"assignment {name!r}: its optimizers declare different bases")
 
     def _update(self, param, geometry: ParamGeometry) -> tuple[Optimizer, Constraint | None]:
         for applies, optimizer, manifold in self.rules:
@@ -3475,14 +3476,12 @@ class Assignment(Optimizer):
 
     @property
     def base(self) -> BaseHyperparameters:
-        bases = {optimizer.base for _, optimizer, _ in self.rules}
-        if len(bases) > 1:
-            raise ValueError(f"assignment {self.name!r}: its optimizers declare different bases {sorted(map(str, bases))}")
-        return bases.pop()
+        return self.rules[0][1].base       # one, checked at construction
 
     def with_base(self, betas: tuple[float, float], eps: float) -> Assignment:
         out = copy.copy(self)
-        out.rules = [(applies, optimizer.with_base(betas, eps), manifold) for applies, optimizer, manifold in self.rules]
+        out.rules = [(applies, optimizer.with_base(betas, eps), manifold)
+                     for applies, optimizer, manifold in self.rules]
         return out
 
     def with_settings(self, moving: bool = False, **settings) -> Assignment:

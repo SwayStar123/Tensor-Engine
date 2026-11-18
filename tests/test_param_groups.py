@@ -1,5 +1,6 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
 import json
+from collections import defaultdict
 from dataclasses import replace
 
 import pytest
@@ -357,3 +358,23 @@ def test_scale_bases_cannot_replace_a_traced_stack_base():
     with pytest.raises(ValueError, match="scaling axis 'depth' already has a base value"):
         trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"},
               stacks={"h": "depth"}, scale_bases={"depth": 8})
+
+
+def test_a_measurement_eps_re_decides_the_moving_beta_record_and_refuses_other_betas():
+    """`validate._at_measurement_eps` moves trained Adam rules to the measurement eps with their `adam_clock_bound`
+    record re-decided there, so they still render; rules derived at other betas are refused."""
+    from tensor_engine.sde import clock_bound_record
+    from tensor_engine.validate import _at_measurement_eps
+    graph = mlp(depth=1, biases=False)
+    rules = parameterize(derive_for(graph, ADAM), ADAM, training=TrainingScale.weak_force())
+    assert all(clock_bound_record(ADAM.base.betas, ADAM.base.eps) in r.decided for r in rules.values())
+    moved, optimizer = _at_measurement_eps(rules, ADAM, 1e-5)
+    assert optimizer.base == BaseHyperparameters(ADAM.base.betas, 1e-5)
+    for rule in moved.values():
+        assert rule.base == optimizer.base and clock_bound_record(ADAM.base.betas, 1e-5) in rule.decided
+    params = {name: torch.zeros(1, requires_grad=True) for name in moved}
+    ratios = defaultdict(lambda: 1.0)       # every size at its base: each eps is the base times its rule's constant
+    groups = param_groups(params, moved, ratios, 1e-3, optimizer=optimizer, graph=graph)
+    assert all(group["eps"] == 1e-5 * moved[group["name"]].eps.value(ratios) for group in groups)
+    with pytest.raises(ValueError, match="betas other than"):
+        _at_measurement_eps(rules, ADAM.with_base((0.9, 0.999), 1e-12), 1e-5)

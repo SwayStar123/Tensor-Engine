@@ -192,8 +192,9 @@ axes raise. Pass non-architecture base values when tracing, for example `scale_b
 The example's batch x positions are read as the training step's uses per step and cap gradient ranks (uses below a
 width read rank one under HyperP, Shampoo and other full-rank rules), so trace with the training step's shape.
 The model must be built at `scale` (each parameter's sizes, each stack's depth), or setup refuses it. `param_groups`
-renders betas and eps from the rules' recorded base (`Rule.base`, the optimizer's `with_base`). The base init std is read from the trace's base build under a fixed seed,
-so `init_` is reproducible across processes (only torch's CPU and CUDA RNGs are seeded, and restored after).
+renders betas and eps from the rules' recorded base (`Rule.base`, the optimizer's `with_base`). The base init std is
+read from the trace's base build under a fixed seed, so `init_` is reproducible across processes (only torch's CPU and
+CUDA RNGs are seeded, and restored after).
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
 Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact norm); `"uniform"` draws iid uniform at

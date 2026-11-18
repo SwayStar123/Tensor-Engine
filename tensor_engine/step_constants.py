@@ -1147,9 +1147,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1,
                    input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
     primitives' and transforms' rules (module docstring). The group betas the first steps are read at are the
-    optimizer's base (a momentum filter's first step depends on them; reported in ``stated``). ``batch``, ``seq_len``: the sequences and
-    positions of the batch the mean loss averages over (`torch_model.loss_fn`, as `validate.measure`'s step: the mean over a parameter's
-    uses, `rules.param_activation`);
+    optimizer's base (a momentum filter's first step depends on them; reported in ``stated``). ``batch``, ``seq_len``:
+    the sequences and positions of the batch the mean loss averages over (`torch_model.loss_fn`, as `validate.measure`'s
+    step: the mean over a parameter's uses, `rules.param_activation`);
     ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
     structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
     part sums coherently. ``probe``: measured covariance spectra of activations and backward signals

@@ -227,7 +227,7 @@ def _mono(d):
     return None if d is None else Mono.from_dict({a: Fraction(p) for a, p in d.items()})
 
 
-EXECUTION_BASE = (0.9, 0.99), 1e-8      # the base betas and eps the execution cases run at (`Rule.base` of the frozen rules)
+EXECUTION_BASE = (0.9, 0.99), 1e-8      # the execution cases' base betas and eps (`Rule.base` of the frozen rules)
 RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
