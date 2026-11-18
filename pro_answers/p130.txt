@@ -1,0 +1,1984 @@
+## Main conclusion
+
+**[Proved below.]** Matching parameter names, tensor shapes, and positions in the residual stream does **not** establish the hypotheses of Theorem S. For the architectures you specified:
+
+- **GDN embeds exactly as a function inside KDA.**
+- **There is an optimizer-preserving restricted KDA parameterization that reproduces the entire GDN training trajectory.** Its constants transfer exactly.
+- **Ordinary KDA training with both low-rank factors and independent channel gates does not automatically preserve that embedding.** Even at a perfectly tied initialization, its channel-mean update can have a different spectral geometry from the direct GDN gate.
+- **At a tied initialization, every genuinely new decay tangent comes from the channel-deviation contribution.** But a channel deviation need not be new, orthogonal to the source, or independent of the mean contribution.
+- **Attention’s \(W_q,W_k,W_v,W_o\) are not automatically matched spectral roles for GDN’s corresponding projections.** Explicit counterexamples rule out a universal conversion based on their names and shapes.
+
+Two corrections to your classification are essential:
+
+1. A multiplicative gate **does have an additive first-order tangent**. Whether its risk separates is a different question.
+2. “Theorem S is inapplicable” does **not** imply “undetermined by Theorem I.” A change of spectrum inside exactly the same function space can also prevent identification from source tuning.
+
+I use **proved** for mathematical consequences of explicit hypotheses, **heuristic** for proposed modeling assumptions, and **numerical** for an empirical test protocol. No training experiments are claimed here.
+
+---
+
+# 1. First repair the statement of the separation theorem
+
+## 1.1 The exact conversion formula
+
+**[Proved, conditional on exact Model Q.]**
+
+To avoid overloading symbols, write
+
+\[
+\gamma_g:=\frac{\rho_g}{c_g},
+\qquad
+\nu_g:=\text{the noise coefficient called \(b\) in Model Q}.
+\]
+
+Assume
+
+\[
+\alpha_g,M_g,\nu_g,B_g,T_g,\gamma_g>0
+\]
+
+and
+
+\[
+r_g(c)=
+M_g\Gamma(\alpha_g+1)(2T_g\gamma_gc)^{-\alpha_g}
++\frac{\nu_g\gamma_gc}{B_g}.
+\]
+
+Differentiation gives the unique positive minimizer
+
+\[
+\boxed{
+c_g^*
+=
+\frac1{\gamma_g}
+\left[
+\frac{\alpha_g M_g\Gamma(\alpha_g+1)B_g}
+{\nu_g(2T_g)^{\alpha_g}}
+\right]^{1/(\alpha_g+1)}.
+}
+\tag{1}
+\]
+
+Consequently, if \(\alpha_A=\alpha_B=\alpha\),
+
+\[
+\boxed{
+\frac{c_B^*}{c_A^*}
+=
+\frac{\gamma_A}{\gamma_B}
+\left[
+\frac{M_B}{M_A}
+\frac{B_B}{B_A}
+\frac{\nu_A}{\nu_B}
+\left(\frac{T_A}{T_B}\right)^\alpha
+\right]^{1/(\alpha+1)}.
+}
+\tag{2}
+\]
+
+Your Theorem S is precisely the case \(\nu_A=\nu_B\), \(T_A=T_B\), with \(\gamma\) denoted by \(\kappa\).
+
+Put
+
+\[
+s=\frac{J_B}{J_A},\qquad
+e=\frac{B_B}{B_A},\qquad
+m=\frac{M_B}{M_A}.
+\]
+
+If the optimizer transform has degree \(p\), and the asserted rate law is
+
+\[
+\gamma=J^{1+p}\sqrt B,
+\]
+
+then, under the remaining premises of S,
+
+\[
+\boxed{
+c_B^*
+=
+c_A^*
+s^{-(1+p)}
+e^{\,1/(\alpha+1)-1/2}
+m^{1/(\alpha+1)}.
+}
+\tag{3}
+\]
+
+Here \(p\) denotes transform degree; I reserve \(d\) below for the head dimension \(d_k=8\).
+
+### What this algebra does—and does not—require
+
+**[Proved.]** Under *exact* Q, equation (2) needs only the stated scalar quantities. It does not additionally require identical full spectral measures.
+
+Thus a spectral-shape change does not logically invalidate S if you separately establish that Q remains exact, \(\alpha\) is unchanged, and the only relevant residual/noise change is the known ratio \(M/\nu\).
+
+The problem is that a graph-level change generally does **not** establish those facts.
+
+---
+
+## 1.2 Output-rate conversion and first-step curvature/gain are different quantities
+
+**[Proved counterexample.]**
+
+Let
+
+\[
+L(w)=\frac h2(w-y)^2,\qquad
+w^+=w-c\,\operatorname{sign}(w-y).
+\]
+
+The output displacement per unit \(c\) is \(1\), whereas
+
+\[
+L(w^+)
+=
+L(w)-c\,h|w-y|+\frac{c^2h}{2}.
+\]
+
+With the convention \(L(c)=L(0)-ac+\tfrac12bc^2\),
+
+\[
+\frac ba=\frac1{|w-y|}.
+\]
+
+Therefore
+
+\[
+\boxed{
+\text{output-rate coefficient}
+\neq
+\text{first-step curvature/gain}
+}
+\]
+
+in general.
+
+**[Proved sufficient replacement.]** The *ratios* of these quantities agree under an exact transported-step relation. For example, if corresponding output/loss trajectories satisfy
+
+\[
+L_B(c)=L_A(tc)+\text{constant},
+\]
+
+then
+
+\[
+a_B=ta_A,\qquad b_B=t^2b_A,
+\qquad
+\frac{(b/a)_B}{(b/a)_A}=t.
+\]
+
+If the physical rate also scales by \(t\), the curvature/gain ratio correctly identifies the rate ratio.
+
+Accordingly, the engine must do one of the following:
+
+- establish that its curvature/gain ratio has the same relative scaling as \(\gamma\); or
+- define \(\rho=\kappa c\) using that ratio and define the spectral and noise quantities consistently in those units.
+
+It cannot identify \(\kappa=J\sqrt B\) and \(\kappa=\text{curvature/gain}\) merely by using the same symbol.
+
+### A related normalization issue
+
+**[Proved.]** Suppose a raw spectral operator changes from \(K_A\) to \(K_B=tK_A\), with the same residual. Then its raw spectral tail coefficient changes as
+
+\[
+M_B=t^{-\alpha}M_A.
+\]
+
+If \(t\) has already been absorbed into \(\gamma_B\), the \(M_B\) used in Q must refer to the **normalized** operator. Otherwise the same architecture scaling is counted twice.
+
+---
+
+## 1.3 A near-zero power law gives an asymptotic model
+
+**[Proved.]**
+
+For a finite residual-weighted spectral measure,
+
+\[
+R_{\mathrm{bias}}(\rho)
+=
+\int_0^\infty e^{-2T\rho\lambda}\,\mu(d\lambda).
+\]
+
+The assumption
+
+\[
+\mu([0,x])\sim Mx^\alpha
+\]
+
+implies
+
+\[
+R_{\mathrm{bias}}(\rho)
+\sim
+M\Gamma(\alpha+1)(2T\rho)^{-\alpha}
+\]
+
+as \(T\rho\to\infty\). It does not make that expression exact at an arbitrary finite tuned horizon.
+
+Indeed, the true bias remains bounded as \(\rho\downarrow0\), whereas \(a\rho^{-\alpha}\) diverges.
+
+Therefore:
+
+> **Theorem S is exact conditional on Q. A spectral-tail assumption alone makes its finite-horizon application an approximation unless a remainder is certified.**
+
+I give an explicit certification bound in §10.
+
+---
+
+# 2. What “only a Jacobian change” must mean
+
+## 2.1 The relevant object is an operator, not a norm
+
+**[Proved, frozen linearized model with a fixed optimizer metric.]**
+
+Let \(\mathcal H\) be the output Hilbert space, weighted by the quadratic loss metric. Let
+
+\[
+L_g:E_g\longrightarrow\mathcal H
+\]
+
+be the complete end-to-end Jacobian of role \(g\), and let \(P_g\succeq0\) be a fixed parameter-space preconditioner. Define
+
+\[
+K_g=L_gP_gL_g^*.
+\]
+
+For squared loss, the residual dynamics are
+
+\[
+\dot r=-cK_gr,
+\qquad
+r(T)=e^{-TcK_g}r(0).
+\]
+
+This is the kernel formulation underlying linearized gradient dynamics; its application beyond a frozen or otherwise justified kernel regime requires an additional theorem. [papers.neurips.cc](https://papers.neurips.cc/paper_files/paper/2018/hash/5a4be1fa34e62bb8a6ec6b91d2462f5a-Abstract.html?utm_source=chatgpt.com)
+
+For a prescribed loss-preserving output isometry \(U\), the universal pure-rescale criterion is
+
+\[
+\boxed{
+K_B=t\,UK_AU^*.
+}
+\tag{4}
+\]
+
+It is sufficient for equality of all deterministic bias curves after rescaling the rate and transporting the residual.
+
+It is also necessary if that equality is required for **every residual** and every horizon.
+
+**Proof.** Equality of all quadratic forms of the two semigroups identifies the semigroups by polarization. Differentiating at time zero identifies their generators. The converse follows directly from the exponential.
+
+For a *particular* data law, (4) is stronger than necessary. It suffices that the residual-weighted spectral measures agree after the allowed normalization:
+
+\[
+\boxed{
+\mu_B=m\mu_A.
+}
+\tag{5}
+\]
+
+Equality of the full finite-horizon bias curves for every positive rate is equivalent to (5), by uniqueness of the Laplace transform.
+
+For Q alone, only the corresponding tail coefficient and exponent are needed.
+
+---
+
+## 2.2 A computable criterion
+
+**[Proved, finite output support.]**
+
+Suppose \(K_A,K_B\) are finite positive semidefinite matrices in the same task-output coordinates. Let
+
+\[
+\Pi_A=K_AK_A^\dagger,
+\qquad
+C=K_A^{\dagger/2}K_BK_A^{\dagger/2}.
+\]
+
+Then
+
+\[
+K_B=tK_A
+\]
+
+if and only if
+
+\[
+\boxed{
+K_B(I-\Pi_A)=0,
+\qquad
+C=t\Pi_A.
+}
+\tag{6}
+\]
+
+The first condition checks support. The second says that **every generalized eigenvalue is the same**.
+
+This provides a direct engine test:
+
+1. construct the complete role response operator;
+2. check its support relative to the matched source role;
+3. compare all generalized eigenvalues on that support;
+4. separately compare the residual spectral law and the normalized noise law.
+
+Equal traces, equal RMS Jacobian scales, or a matched curvature/gain ratio do not establish (6).
+
+For \(N\) finite output coordinates, a dense eigendecomposition costs \(O(N^3)\). Matrix-free probes can falsify proportionality cheaply, but finitely many successful probes do not prove a population identity.
+
+**[Proved limitation.]** A finite probe matrix also cannot, by itself, certify a population \(\lambda\downarrow0\) power law. With a positive smallest nonzero eigenvalue, its spectral mass is zero in a sufficiently small interval above zero.
+
+---
+
+## 2.3 Adam requires the optimizer’s response geometry
+
+**[Proved counterexample.]**
+
+Let \(L_A=I_2\), and let \(L_B=R\) be a \(45^\circ\) rotation. Their SGD kernels are identical:
+
+\[
+L_AL_A^*=L_BL_B^*=I_2.
+\]
+
+For residual \(r=(1,2)\), however,
+
+\[
+L_A\operatorname{sign}(L_A^*r)=(1,1),
+\]
+
+while
+
+\[
+L_B\operatorname{sign}(L_B^*r)=(0,\sqrt2).
+\]
+
+The output updates are not scalar multiples.
+
+Thus arbitrary parameter rotations preserve the SGD Gram operator but do not preserve coordinatewise sign updates. The same issue matters for Adam, whose moments and normalization are coordinatewise. [arxiv.org](https://arxiv.org/abs/1412.6980?utm_source=chatgpt.com)
+
+**[Proved under a differentiable weak-force reduction.]**
+
+If the parameter update is \(\Psi_g(\xi_g+m)\), where \(\xi_g\) is the centered gradient noise, define
+
+\[
+H_g
+=
+\left.
+D_m\,\mathbb E[\Psi_g(\xi_g+m)]
+\right|_{m=0}.
+\]
+
+The relevant mean-response and output-noise operators are
+
+\[
+\boxed{
+\mathcal A_g=L_gH_gL_g^*,
+\qquad
+\mathcal N_g
+=
+L_g\operatorname{Cov}[\Psi_g(\xi_g)]L_g^*.
+}
+\tag{7}
+\]
+
+The weak-force comparison must use these objects, with the declared rate and exposure normalizations.
+
+Only when susceptibility is suitably isotropic does \(\mathcal A_g\) reduce to a scalar multiple of \(L_gL_g^*\).
+
+A sufficient, stronger graph-level certificate is a coupling that makes the **actual optimizer-pushed output updates** agree up to the declared scalar for every relevant residual/noise input. Signed coordinate permutations are compatible with sign/Adam; a general orthogonal parameter change is not.
+
+---
+
+## 2.4 What graph and initialization checks can establish
+
+**[Proved.]** A graph/init calculation can establish a local response identity. It does not, on its own, establish a whole-horizon risk identity.
+
+For example,
+
+\[
+f_A(\theta)=\theta,\qquad
+f_B(\theta)=\theta+\lambda\theta^3
+\]
+
+have identical first and second derivatives at \(\theta=0\), but different subsequent nonlinear dynamics.
+
+A whole-horizon conversion therefore needs at least one of:
+
+- an invariant, optimizer-preserving equivalence of the two training systems;
+- a justified frozen-response model;
+- a separate theorem establishing Q and its parameters over the horizon in question.
+
+This distinction applies to every role below.
+
+---
+
+# 3. The exact GDN submodel inside KDA
+
+Write
+
+\[
+U=f_{\mathrm{up}}\in\mathbb R^{d\times r},
+\qquad
+V=f_{\mathrm{down}}\in\mathbb R^{r\times n},
+\qquad
+\phi(A,z)=e^{-A\operatorname{softplus}(z)}.
+\]
+
+## 3.1 Exact function embedding
+
+**[Proved.]**
+
+Suppose
+
+\[
+\boxed{
+UV=\mathbf1a^\top,\qquad
+A_j=A,\qquad b_j=b
+}
+\tag{8}
+\]
+
+and all common parameters, convolution states, and recurrent initial states are identical.
+
+Then for every stream input \(x\),
+
+\[
+\alpha_j(x)=\phi(A,a^\top x+b),
+\]
+
+so \(D_t=\alpha_tI\). Induction on scan position, followed by induction through network depth, proves equality of the entire networks.
+
+This works for every \(r\ge1\). A canonical construction is
+
+\[
+\boxed{
+U=\mathbf1e_1^\top,\qquad V_{1,:}=a^\top.
+}
+\tag{9}
+\]
+
+Other rows of \(V\) are irrelevant while this \(U\) is frozen.
+
+### Consequence for common roles
+
+**[Proved.]** At such an embedded point, the Jacobians of **all unchanged parameters** agree exactly, including
+
+\[
+W_q,W_k,W_v,W_\beta,\text{convolutions},W_g,W_o,
+\]
+
+and all surrounding MLP and embedding parameters.
+
+The input derivative of the decay agrees too, because (8) is an identity for every \(x\). Matching decay values only on a finite collection of tokens would not establish this.
+
+---
+
+## 3.2 An exact training embedding
+
+**[Proved.]**
+
+Freeze \(U\) in (9), keep \(A,b\) as single shared parameters, and apply the source optimizer—with the same optimizer states—to \(V_{1,:},A,b\) and every common role.
+
+Then the entire GDN training trajectory is reproduced exactly.
+
+This is stronger than S:
+
+\[
+\boxed{
+\text{The complete joint risk surface is identical under this parameter mapping.}
+}
+\]
+
+It does not require an additive-risk assumption or a power-law spectral model.
+
+But the optimum transferred this way is the optimum **within this restricted KDA training family**. It is not a theorem about the optimum of unconstrained KDA with independently trained channel deviations.
+
+---
+
+## 3.3 Mean/deviation decomposition at a tied point
+
+**[Proved.]**
+
+Define
+
+\[
+P=\frac{\mathbf1\mathbf1^\top}{d},
+\qquad
+P_\perp=I-P.
+\]
+
+At a tied point, put \(z=a^\top x+b\), \(\alpha=\phi(A,z)\). Holding \(x\) fixed,
+
+\[
+\delta\alpha_j
+=
+-\alpha\left[
+\operatorname{softplus}(z)\,\delta A_j
++
+A\sigma(z)\bigl(\delta w_j^\top x+\delta b_j\bigr)
+\right],
+\tag{10}
+\]
+
+where \(w_j^\top\) is row \(j\) of \(UV\).
+
+Taking channel means gives
+
+\[
+\boxed{
+\delta\bar\alpha
+=
+-\alpha\left[
+\operatorname{softplus}(z)\,\delta\bar A
++
+A\sigma(z)
+\bigl(\delta\bar w^\top x+\delta\bar b\bigr)
+\right].
+}
+\tag{11}
+\]
+
+This is exactly the GDN scalar differential.
+
+Hence
+
+\[
+\boxed{
+\delta D
+=
+\delta\bar\alpha\,I
++
+\operatorname{diag}(\delta\alpha_\perp),
+\qquad
+\mathbf1^\top\delta\alpha_\perp=0.
+}
+\tag{12}
+\]
+
+If the learned coordinate is \(\ell=\log A\), replace \(\delta A\) by \(A\delta\ell\). Optimizer comparisons must always use the actual raw coordinate.
+
+---
+
+## 3.4 The channel mean is not generally a scalar GDN gate
+
+**[Proved counterexample.]**
+
+Take \(A_j=1\), with one channel logit \(z_1=x\) and the other seven logits zero. Then
+
+\[
+\bar\alpha(x)
+=
+\frac{\sigma(-x)+7/2}{8}.
+\]
+
+Its limits are \(7/16\) and \(9/16\) as \(x\to+\infty\) and \(x\to-\infty\).
+
+A scalar GDN gate
+
+\[
+e^{-A\operatorname{softplus}(ax+b)}
+\]
+
+is either constant, if \(a=0\), or has limiting values \(0\) and \(1\), in some order. Thus this KDA mean cannot be a scalar GDN gate.
+
+Even near a tie, deviations affect the mean at second order.
+
+**[Proved bound.]** For common \(A\), logits \(z_j=z+h_j\), and \(\sum_jh_j=0\),
+
+\[
+\boxed{
+\left|
+\frac1d\sum_j\phi(A,z+h_j)-\phi(A,z)
+\right|
+\le
+\frac{A^2+A/4}{2d}\sum_jh_j^2.
+}
+\tag{13}
+\]
+
+This follows from
+
+\[
+\phi_{zz}
+=
+\phi\left[A^2\sigma(z)^2-A\sigma(z)(1-\sigma(z))\right]
+\]
+
+and \(|\phi_{zz}|\le A^2+A/4\).
+
+So the correct statement is:
+
+> The channel mean has the scalar GDN **differential at a tied point**. It is not generally a scalar GDN function away from that point.
+
+---
+
+# 4. The low-rank parameterization changes the optimizer geometry
+
+This is the main obstruction to converting \(a_{\mathrm{proj}}\) into both \(f_{\mathrm{down}}\) and \(f_{\mathrm{up}}\).
+
+## 4.1 Exact first-order SGD calculation
+
+**[Proved.]**
+
+Use the natural tied factorization
+
+\[
+U=\mathbf1u^\top,\qquad a^\top=u^\top V.
+\]
+
+Let
+
+\[
+G=\frac{\partial L}{\partial(UV)}\in\mathbb R^{d\times n},
+\qquad
+g=\mathbf1^\top G.
+\]
+
+The row vector \(g\) is exactly the direct GDN gradient with respect to \(a^\top\).
+
+With raw SGD rates \(\eta_U,\eta_V\),
+
+\[
+\delta U=-\eta_UGV^\top,\qquad
+\delta V=-\eta_VU^\top G.
+\]
+
+Thus
+
+\[
+\delta(UV)
+=
+-\eta_UGV^\top V-\eta_VUU^\top G.
+\]
+
+The mean and deviation updates are
+
+\[
+\boxed{
+\delta\bar w
+=
+-g\left[
+\eta_V\|u\|_2^2I
++
+\frac{\eta_U}{d}V^\top V
+\right],
+}
+\tag{14}
+\]
+
+\[
+\boxed{
+P_\perp\delta(UV)
+=
+-\eta_UP_\perp G\,V^\top V.
+}
+\tag{15}
+\]
+
+The mean update is therefore a **matrix-preconditioned** direct update, not generally a scalar multiple of it.
+
+### Explicit counterexample
+
+Take \(r=1,n=2,u=1,V=(\sqrt d,0)\), with equal factor rates \(\eta\). Then
+
+\[
+\delta\bar w
+=
+-\eta g
+\begin{pmatrix}
+2&0\\
+0&1
+\end{pmatrix}.
+\]
+
+No scalar converts this into \(-\eta_ag\) for every \(g\).
+
+This refutes the unconditional claim that the channel mean converts by a single Jacobian factor.
+
+---
+
+## 4.2 The exact mean-operator criterion
+
+**[Proved, SGD tangent model.]**
+
+Let \(L_a\) be the direct scalar-projection tangent map and set
+
+\[
+Q=
+\eta_V\|u\|_2^2I+\frac{\eta_U}{d}V^\top V.
+\]
+
+The mean output operator is a scalar rescaling of the direct one precisely when
+
+\[
+\boxed{
+L_aQL_a^*=\lambda L_aL_a^*
+}
+\tag{16}
+\]
+
+for some \(\lambda>0\).
+
+A stronger sufficient condition is \(Q=\lambda I\) on every input direction visible through \(L_a\).
+
+This holds, for example, when:
+
+- \(\eta_U=0\);
+- \(V\) is a tight frame on the entire relevant input subspace;
+- a proved infinite-head expectation identity yields the required full operator proportionality.
+
+A low rank \(r\) does not itself help: if the visible input subspace has dimension greater than \(r\), \(V^\top V\) cannot be a positive scalar identity on that subspace.
+
+### Infinite-head qualification
+
+**[Proved qualification.]** The per-head anisotropy above does not prove that the limiting, head-averaged operator is anisotropic for every possible initialization law.
+
+The required limiting check is of the form
+
+\[
+\mathbb E\!\left[L_a Q L_a^*\right]
+=
+\lambda\,\mathbb E\!\left[L_aL_a^*\right].
+\]
+
+Replacing \(V^\top V\) by its unweighted expectation is insufficient because \(L_a\), the decay, and the scan can all depend on \(V\).
+
+With fixed head dimension and fixed bottleneck rank, those correlations need not disappear.
+
+---
+
+## 4.3 One source constant cannot determine two independent factor constants
+
+**[Proved.]**
+
+Even if \(V^\top V=qI\) on the visible subspace, equation (14) determines only
+
+\[
+\eta_V\|u\|^2+\frac{q}{d}\eta_U.
+\]
+
+A source value \(\eta_a\) therefore gives the constraint
+
+\[
+\boxed{
+\eta_V\|u\|^2+\frac{q}{d}\eta_U=\eta_a,
+}
+\tag{17}
+\]
+
+not a unique pair \((\eta_V,\eta_U)\).
+
+If the two operators are not proportional, their relative weighting changes spectral shape. That is a multidimensional tuning problem unless you prescribe a fixed rate ratio.
+
+Also, if \(U=\mathbf1u^\top\) is represented by **one shared vector** \(u\), rather than independent rows, the \(1/d\) disappears:
+
+\[
+Q_{\mathrm{shared}}
+=
+\eta_V\|u\|^2I+\eta_uV^\top V.
+\]
+
+The actual parameter coordinates matter.
+
+---
+
+## 4.4 Exact frozen-factor conversion, including Adam
+
+**[Proved.]**
+
+Freeze \(U=\mathbf1u^\top\). Suppose the elementwise update map is odd and homogeneous of degree \(p\):
+
+\[
+\psi(tz)=\operatorname{sign}(t)|t|^p\psi(z).
+\]
+
+Since \(\nabla_VL=ug\),
+
+\[
+\delta a^\top
+=
+u^\top\delta V
+=
+-\eta_V
+\left(\sum_{\ell=1}^r|u_\ell|^{p+1}\right)\psi(g).
+\]
+
+Hence exact direct-update matching requires
+
+\[
+\boxed{
+\eta_V
+=
+\frac{\eta_a}
+{\sum_\ell|u_\ell|^{p+1}}.
+}
+\tag{18}
+\]
+
+In particular:
+
+| Optimizer | Exact raw-rate conversion with \(U\) frozen |
+|---|---:|
+| SGD | \(\eta_V=\eta_a/\|u\|_2^2\) |
+| First-step Adam/sign, \(\epsilon=0\) | \(\eta_V=\eta_a/\|u\|_1\) |
+
+For Adam throughout training, the same identity holds with compatible moment states:
+
+\[
+m_{V,\ell}=u_\ell m_a,\qquad
+v_{V,\ell}=u_\ell^2v_a.
+\]
+
+For nonzero \(\epsilon\), exact matching additionally requires
+
+\[
+\epsilon_{V,\ell}=|u_\ell|\epsilon_a
+\]
+
+on active rows. If all active \(|u_\ell|\) agree, a single adjusted epsilon suffices.
+
+The canonical choice \(u=e_1\) needs no nontrivial rate or epsilon adjustment.
+
+These are identities for the physical optimizer rates after the engine’s width/depth normalization. If the engine’s base constants use different units, apply the corresponding \(\gamma\) conversion once; do not apply both corrections twice.
+
+---
+
+## 4.5 A finite first step has an additional curvature term
+
+**[Proved.]**
+
+If both factors move along a straight parameter-space ray,
+
+\[
+(U+c\Delta U)(V+c\Delta V)
+=
+UV+c(\Delta UV+U\Delta V)+c^2\Delta U\Delta V.
+\tag{19}
+\]
+
+Even if the linear effective update is matched, the direct projection ray lacks the \(c^2\Delta U\Delta V\) term.
+
+If the network as a function of the effective matrix is \(F(W)\), the additional output second derivative is
+
+\[
+2D F_W[\Delta U\Delta V].
+\]
+
+Its additional contribution to loss curvature is
+
+\[
+\boxed{
+2\left\langle
+\nabla_f L,\,
+D F_W[\Delta U\Delta V]
+\right\rangle.
+}
+\tag{20}
+\]
+
+Thus matched first-order tangents do not automatically give matched first-step curvature/gain ratios.
+
+Freezing either factor removes this particular obstruction. A Gauss–Newton calculation that omits the residual-times-output-second-derivative term is a different approximation.
+
+---
+
+# 5. Converting \(A\to A_j\) and \(b\to b_j\)
+
+The following applies to whichever raw scalar is optimized: \(A\), \(\log A\), or the bias.
+
+## 5.1 Shared coordinates
+
+**[Proved.]**
+
+If \(A_j=A\) and \(b_j=b\) are implemented by broadcasting single trainable coordinates, the source gradient is already the sum of the channel contributions.
+
+The exact conversion is simply
+
+\[
+\boxed{
+c_{A,\mathrm{shared}}=c_{A,\mathrm{GDN}},
+\qquad
+c_{b,\mathrm{shared}}=c_{b,\mathrm{GDN}},
+}
+\tag{21}
+\]
+
+in identical optimizer units, within the restricted embedding.
+
+There is no factor of eight.
+
+---
+
+## 5.2 Independent channel SGD: a mean identity, not a trajectory identity
+
+**[Proved.]**
+
+Let \(g_j\) be the target channel gradients at a tied point. The source scalar gradient is
+
+\[
+g_{\mathrm{scalar}}=\sum_jg_j.
+\]
+
+Independent SGD gives
+
+\[
+\delta\bar A
+=
+-\frac{\eta_B}{d}\sum_jg_j.
+\]
+
+To match the scalar mean update, one needs
+
+\[
+\boxed{
+\eta_{A,B}=d\eta_{A,A},
+\qquad
+\eta_{b,B}=d\eta_{b,A}.
+}
+\tag{22}
+\]
+
+But the same step creates deviations
+
+\[
+\delta A_j-\delta\bar A
+=
+-\eta_B\left(g_j-\frac1d\sum_kg_k\right).
+\]
+
+Therefore (22) does not reproduce the GDN step as a whole unless those deviations are suppressed or vanish.
+
+---
+
+## 5.3 Independent channel Adam: no universal mean conversion
+
+**[Proved counterexample.]**
+
+At the first Adam step with \(\epsilon=0\),
+
+\[
+\delta\bar A_B
+=
+-\frac{\eta_B}{d}\sum_j\operatorname{sign}(g_j),
+\]
+
+whereas
+
+\[
+\delta A_A
+=
+-\eta_A\operatorname{sign}\left(\sum_jg_j\right).
+\]
+
+For \(d=8\), choose
+
+\[
+(g_1,\ldots,g_8)=(8,-1,-1,-1,-1,-1,-1,-1).
+\]
+
+Then
+
+\[
+\sum_jg_j=1,
+\qquad
+\frac18\sum_j\operatorname{sign}(g_j)=-\frac68.
+\]
+
+The target channel mean moves in the **opposite direction** to the source scalar update.
+
+No fixed positive rate multiplier can correct this for all gradients.
+
+Projecting the already-normalized Adam updates onto their mean does not solve the problem. Aggregating gradients **before** the nonlinear optimizer, or using a separate common coordinate, is a different and potentially compatible optimizer.
+
+### What remains possible in the weak-force limit
+
+**[Proved under the stated noise hypotheses.]**
+
+Suppose channel noise has continuous marginal densities \(f_j\) at zero. For a small mean perturbation \(m_j\),
+
+\[
+\left.
+\frac{d}{d\varepsilon}
+\mathbb E\operatorname{sign}(\xi_j+\varepsilon m_j)
+\right|_{\varepsilon=0}
+=
+2f_j(0)m_j.
+\]
+
+A scalar mean-response conversion for all \(m\) requires equal channel susceptibilities and the appropriate susceptibility of the summed noise.
+
+For independent \(N(0,\sigma^2)\) channel noise,
+
+\[
+f_{\sum\xi}(0)=\frac{f_j(0)}{\sqrt d},
+\]
+
+so matching the *linear mean response* requires
+
+\[
+\eta_B=\sqrt d\,\eta_A.
+\]
+
+This is not a universal Adam rule. It is a consequence of that specific noise model, and the output-noise and spectral conditions still need checking.
+
+In particular, “\(d\) channels” is not “\(d\) times the data exposure.” The channels see the same examples; their aggregation changes response and noise geometry.
+
+---
+
+# 6. Mean, deviation, multiplicative gates, and genuine novelty
+
+## 6.1 The exact recurrent tangent
+
+**[Proved.]**
+
+Define
+
+\[
+R_t=I-\beta_tk_tk_t^\top,
+\qquad
+F_t=D_tR_t,
+\qquad
+P_{u,t}=F_{u+1}\cdots F_t,
+\]
+
+with \(P_{t,t}=I\).
+
+For a decay perturbation only,
+
+\[
+\delta S_t=\delta S_{t-1}F_t+S_{t-1}\delta D_tR_t.
+\]
+
+If \(\delta S_0=0\),
+
+\[
+\boxed{
+\delta o_t
+=
+\sum_{u\le t}
+S_{u-1}\delta D_uR_uP_{u,t}q_t.
+}
+\tag{23}
+\]
+
+At a tie, substituting (12) separates the scalar-GDN differential from the channel-deviation differential.
+
+---
+
+## 6.2 Scalar recurrent decay is not generally radial to the output
+
+**[Proved counterexample.]**
+
+Take
+
+\[
+S_0=0,\quad
+k_1=k_2=q_2=e_1,\quad
+v_1=e_1,\quad v_2=e_2,\quad
+\beta_1=\beta_2=\frac12.
+\]
+
+Then
+
+\[
+o_2=\frac{\alpha_2}{4}e_1+\frac12e_2,
+\qquad
+\frac{\partial o_2}{\partial\alpha_2}=\frac14e_1.
+\]
+
+The derivative is not parallel to \(o_2\).
+
+The example embeds in head dimension eight. It survives RMS normalization because the perturbation has a nonradial component.
+
+More generally, decay changes a carried contribution, while the total output also contains new writes and subsequent transport. Calling this simply “the radial branch direction” is incorrect.
+
+---
+
+## 6.3 Channel orthogonality does not imply output orthogonality
+
+**[Proved counterexample.]**
+
+Let
+
+\[
+S_{t-1}=e_1e_1^\top,\qquad
+k_t=e_2,\qquad
+q_t=\frac{e_1+e_2}{\sqrt2},\qquad
+v_t=e_2,
+\qquad D_t=\alpha I.
+\]
+
+The two perturbations
+
+\[
+\delta D_{\mathrm{mean}}=I,
+\]
+
+and
+
+\[
+\delta D_{\mathrm{dev}}
+=
+\operatorname{diag}(1,-1,0,\ldots,0)
+\]
+
+both produce
+
+\[
+\delta o_t=\frac{e_1}{\sqrt2}.
+\]
+
+The base output is
+
+\[
+o_t=\frac{\alpha e_1+\beta e_2}{\sqrt2},
+\]
+
+so RMS does not annihilate this common perturbation.
+
+A zero-sum channel deviation can therefore duplicate the scalar mean’s output direction.
+
+---
+
+## 6.4 The strongest true “only deviations are new” statement
+
+**[Proved.]**
+
+Let
+
+\[
+\mathcal R_A
+=
+\overline{\operatorname{ran}L_A^{\mathrm{total}}}
+\]
+
+be the tangent space of the **entire source model**, and let \(\Pi_A\) be its loss-metric orthogonal projector.
+
+At a tied initialization, the channel-mean decay differential is a source scalar-gate differential. Hence
+
+\[
+(I-\Pi_A)L_{\mathrm{mean}}=0.
+\]
+
+Consequently,
+
+\[
+\boxed{
+(I-\Pi_A)L_{\mathrm{KDA,decay}}
+=
+(I-\Pi_A)L_{\mathrm{deviation}}.
+}
+\tag{24}
+\]
+
+This proves that any novel decay tangent at the tied point must come from the deviation contribution.
+
+It does **not** prove that all deviations are novel. The actual new component is
+
+\[
+\boxed{
+L_{\mathrm{new}}
+=
+(I-\Pi_A)L_{\mathrm{deviation}}.
+}
+\tag{25}
+\]
+
+Nor does it prove that the mean and deviation risks are additive. That would require an output-space condition such as
+
+\[
+L_{\mathrm{mean}}^*L_{\mathrm{deviation}}=0
+\]
+
+in the relevant loss geometry, together with the remaining dynamical premises.
+
+Permutation symmetry can sometimes force such an identity after averaging, but the symmetry must apply to the complete response/residual law. Channel averaging alone is not a proof.
+
+Finally, nonzero \(L_{\mathrm{new}}\) establishes a novel tangent component. The specific two-block mass-swapping construction of Theorem I needs its further controllability and indistinguishability hypotheses.
+
+---
+
+## 6.5 Output multiplicative gates
+
+**[Proved.]**
+
+For a scalar gate and branch feature \(y(x)\),
+
+\[
+h(x)=g(x)y(x),
+\]
+
+the tangent is
+
+\[
+\boxed{
+\delta h=g\,\delta y+y\,\delta g.
+}
+\tag{26}
+\]
+
+This is first-order additive. The product \(\delta g\,\delta y\) enters at second order.
+
+The gate tangent is radial at each input, but across the data distribution it is the function class
+
+\[
+\{x\mapsto y(x)a(x):a\in\mathcal H_{\mathrm{gate}}\},
+\]
+
+not one global one-dimensional output subspace.
+
+If \(g\) is channelwise, the tangent is instead
+
+\[
+\delta h
+=
+\operatorname{diag}(g)\delta y
++
+\operatorname{diag}(y)\delta g,
+\]
+
+and it need not be radial even pointwise.
+
+### Radial does not determine whether a role is new
+
+**[Proved examples.]**
+
+- If \(y=W\phi(x)\) and the gate is an input-independent scalar amplitude, its tangent can be reproduced by \(\delta W\propto W\). It is not new.
+- If the branch is linear in centered independent inputs \(x_1,x_2\), and \(y(x)=(x_1,0)\), a gate \(\sigma(wx_2)\) at \(w=0\) adds the tangent
+  \[
+  (x_1x_2/4,0).
+  \]
+  Under the symmetric product input law, this is orthogonal to all linear branch functions. It is new.
+
+### Correct conversion rule for either gate
+
+**[Proved, conditional on Q and the role premises.]**
+
+For either recurrent decay or an output gate, if the optimizer response is matched, \(\alpha\) is unchanged, and the remaining unknown is the residual/noise ratio, equation (2) applies.
+
+With unchanged noise and horizon,
+
+\[
+\boxed{
+c_{B,\mathrm{gate}}^*
+=
+c_{A,\mathrm{gate}}^*
+\frac{\gamma_A}{\gamma_B}
+\left(e\,\frac{M_B}{M_A}\right)^{1/(\alpha+1)}.
+}
+\tag{27}
+\]
+
+The required statistic is the **near-zero residual spectral coefficient ratio**. Ordinary radial residual energy, total gradient energy, or total Jacobian norm does not generally determine it.
+
+---
+
+# 7. What every common role actually sees
+
+## 7.1 Complete scan differential
+
+**[Proved.]**
+
+Using the notation of §6,
+
+\[
+\delta S_t
+=
+\sum_{u\le t}\Xi_uP_{u,t},
+\qquad
+\delta o_t=\delta S_tq_t+S_t\delta q_t,
+\]
+
+where
+
+\[
+\begin{aligned}
+\Xi_u={}&
+S_{u-1}\delta D_uR_u\\
+&+\delta\beta_u
+   (v_u-S_{u-1}D_uk_u)k_u^\top\\
+&+\beta_u(v_u-S_{u-1}D_uk_u)\delta k_u^\top\\
+&-\beta_uS_{u-1}D_u\delta k_u\,k_u^\top\\
+&+\beta_u\delta v_u\,k_u^\top.
+\end{aligned}
+\tag{28}
+\]
+
+This follows directly by differentiation and unrolling.
+
+All normalizations are included by applying their derivatives before or after these expressions. The local formulas assume nonzero normalization inputs, or a specified positive epsilon.
+
+The mixer-dependent objects for each role are therefore:
+
+| Role | Object whose complete response law must match |
+|---|---|
+| \(W_q\) | \(S_t\delta q_t\), then RMS, output gate, and downstream transport |
+| \(W_k\) | Both key terms in (28), propagated through later \(F\)’s |
+| \(W_v\) | Temporal weights \(\beta_uk_u^\top P_{u,t}q_t\) |
+| \(W_\beta\) | Prediction error \(v_u-S_{u-1}D_uk_u\), and later transport |
+| Convolution parameters | The corresponding time-shared projection sensitivities, including SiLU and normalization |
+| \(W_g\) | Post-RMS branch features, gate derivative, stream features, and downstream transport |
+| \(W_o\) | The complete gated branch-feature Gram/response law |
+| Surrounding MLPs | Their input law and all downstream paths through the changed mixers |
+| Embedding/readout roles | Their feature law and/or downstream response, as appropriate |
+
+Thus changing \(D_t\) can change every listed role’s normalized end-to-end operator. Identical local tensor dimensions do not prevent that.
+
+---
+
+## 7.2 A scalar-to-channel scan change can survive both normalizations
+
+**[Proved counterexample.]**
+
+At a reachable state, let \(S_{t-1}\) be identity on channels \(1,2,3\), and choose
+
+\[
+k_t=e_4,\qquad v_t=0,\qquad q_t=e_3.
+\]
+
+For scalar decay \(D=\alpha I\), exact per-head RMS gives, in the allowed query-normalization tangent directions \(e_1,e_2\),
+
+\[
+D_q\operatorname{RMS}(o)[e_i]
+=
+\sqrt{d_v}\,e_i.
+\]
+
+For channelwise decay,
+
+\[
+D_q\operatorname{RMS}(o)[e_i]
+=
+\sqrt{d_v}\frac{\alpha_i}{\alpha_3}e_i.
+\]
+
+If \(\alpha_1\ne\alpha_2\), no common scalar rescales both directions.
+
+The state can be constructed from zero using orthogonal-key writes and suitable values. This is a counterexample to a universal graph-level rescale assertion, not a measurement of your particular initialization law.
+
+---
+
+# 8. Attention versus GDN projections
+
+## 8.1 Their tangent formulas are structurally different
+
+**[Proved.]**
+
+For the specified attention score scale \(1/d_h\),
+
+\[
+\delta_{q_t}o_t
+=
+\frac1{d_h}
+\sum_{u\le t}p_{tu}(v_u-o_t)k_u^\top\delta q_t,
+\tag{29}
+\]
+
+\[
+\delta_{k_u}o_t
+=
+\frac1{d_h}
+p_{tu}(v_u-o_t)q_t^\top\delta k_u,
+\tag{30}
+\]
+
+\[
+\delta_vo_t
+=
+\sum_{u\le t}p_{tu}\delta v_u.
+\tag{31}
+\]
+
+For GDN,
+
+\[
+\delta_vo_t
+=
+\sum_{u\le t}
+\underbrace{\beta_uk_u^\top P_{u,t}q_t}_{h_{tu}}
+\delta v_u.
+\tag{32}
+\]
+
+Attention’s \(p_{tu}\) are positive and sum to one. The recurrent coefficients \(h_{tu}\) can be signed and need not be normalized.
+
+The \(q\)- and \(k\)-derivatives also contain different centered-value, write, erase, and transport terms.
+
+---
+
+## 8.2 A concrete \(W_v\) counterexample
+
+**[Proved.]**
+
+At two positions, take
+
+\[
+k_1=e_1,\quad k_2=e_2,\quad
+q_1=e_1,\quad
+q_2=\frac{-e_1+e_2}{\sqrt2},
+\quad
+v_1=e_1,\quad v_2=e_2.
+\]
+
+GDN’s time-two value coefficients are
+
+\[
+\left(
+-\frac{\alpha_2\beta_1}{\sqrt2},
+\frac{\beta_2}{\sqrt2}
+\right),
+\]
+
+while both attention coefficients are positive.
+
+Perturb \(v_1,v_2\) independently in direction \(e_3\). These perturbations are orthogonal to the base outputs, so RMS, where present, only multiplies them by positive factors.
+
+Across the two output positions, the tangent matrices have the forms
+
+\[
+M_{\mathrm{GDN}}
+=
+\begin{pmatrix}
+a_0&0\\
+-a&b
+\end{pmatrix},
+\qquad
+M_{\mathrm{attn}}
+=
+\begin{pmatrix}
+1&0\\
+p_{21}&p_{22}
+\end{pmatrix},
+\]
+
+with all displayed scalar quantities positive.
+
+Their Gram matrices have negative versus positive off-diagonal entries. No positive scalar proportionality exists in the fixed task-output coordinates.
+
+### The correct matching criterion
+
+**[Proved.]**
+
+These projections can be treated as matched roles only if their complete optimizer-response operators pass the criterion in §2.
+
+For \(W_v\), equality of the impulse-response maps on the visible value-feature subspace is a strong sufficient local condition. For \(W_o\), the corresponding condition concerns the full branch-feature Gram/response law. For \(W_q,W_k\), it concerns the complete derivatives (29)–(30) versus (28).
+
+Where those identities hold, use equation (2). Their common position in the residual stream supplies no substitute for those identities.
+
+---
+
+# 9. What is identifiable from source tuning?
+
+## 9.1 Theorem I is valid under an appropriate invariant model
+
+**[Proved, frozen function space or invariant full function class.]**
+
+Suppose source observations cannot distinguish two data laws, while the target’s optimal role constants are \(c_1^*,c_2^*\). Every source-only conversion rule gives the same answer under both laws. Therefore
+
+\[
+\boxed{
+\max_{i=1,2}
+\left|\log\widehat c-\log c_i^*\right|
+\ge
+\frac12
+\left|\log c_1^*-\log c_2^*\right|.
+}
+\tag{33}
+\]
+
+Your mass-swapping construction yields
+
+\[
+\frac{|\log(M_1/M_2)|}{2(\alpha+1)}
+\]
+
+under Q and the specified independently tunable blocks.
+
+Initial Jacobian orthogonality alone is insufficient to claim invisibility throughout nonlinear training. For example, \(f(\theta)=(\theta,\theta^2)\) has only the first output direction in its tangent at zero, but its full risk surface can distinguish targets in the second direction.
+
+Also, if two identical-spectrum components share a single constant, swapping their masses may leave their combined optimum unchanged. The distinguishability argument must concern the actual tunable role or fixed rate ray.
+
+---
+
+## 9.2 Nonidentifiability can occur without any new direction
+
+**[Proved counterexample.]**
+
+Let
+
+\[
+K_A=I_4,\qquad K_B=\operatorname{diag}(1,2,3,4),
+\]
+
+and choose two residual laws with squared coordinate weights
+
+\[
+w_+=\frac1{16}(3,7,1,5),
+\qquad
+w_-=\frac1{16}(5,1,7,3).
+\]
+
+The source’s entire bias-risk curve is identical under the two laws.
+
+The target’s first two nontrivial spectral moments also agree:
+
+\[
+m_1=\frac52,\qquad m_2=\frac{15}{2},
+\qquad \frac{m_2}{m_1}=3.
+\]
+
+Nevertheless, its two bias curves differ by
+
+\[
+-\frac18e^{-2cT}(1-e^{-2cT})^3.
+\]
+
+At \(T=1\), add identical noise risk \((53/64)c\). For \(w_+\), the unique optimum is
+
+\[
+c_0=\frac{\log2}{2}.
+\]
+
+For \(w_-\), the derivative there is \(1/32>0\), so the optimum is different.
+
+Both output spans are all of \(\mathbb R^4\). Theorem I’s orthogonal-new-direction mechanism does not apply.
+
+This example also shows why matching first-step gain and curvature is insufficient.
+
+---
+
+## 9.3 The finite-statistics claim needs narrowing
+
+**[Proved.]**
+
+Under exact Q, the tuple
+
+\[
+(\alpha,M/\nu,\gamma,B,T)
+\]
+
+determines the optimum. Therefore “spectral-shape change admits no finite-statistic conversion” is false as a universal claim.
+
+For unrestricted finite-horizon spectral measures, however, no fixed finite collection of ordinary spectral moments determines every optimum.
+
+**Proof.** Choose more support points than moment constraints. There is a nonzero signed measure annihilating all the constraints. Add and subtract a sufficiently small multiple of it from a positive base measure. The two resulting measures have the same prescribed moments but different Laplace transforms. A noise level can be chosen so their optimality equations have different roots.
+
+This impossibility concerns proposed finite summaries. It does not mean that no scalar whatsoever can determine an optimum: \(c_B^*\) itself is a scalar, and a target sweep can estimate it.
+
+### A further positive case
+
+**[Proved.]** A known spectral-shape transformation can still be usable. If
+
+\[
+K_B=\varphi(K_A)
+\]
+
+with the same spectral projectors and known residual transport, then
+
+\[
+\mu_B(E)=m\,\mu_A(\varphi^{-1}(E)).
+\]
+
+The source’s full spectral measure determines the target’s risk.
+
+For example, if \(\varphi(\lambda)=q\lambda^p\), \(p,q>0\), then
+
+\[
+\alpha_B=\frac{\alpha_A}{p},
+\qquad
+M_B=mM_Aq^{-\alpha_A/p}.
+\]
+
+S with unchanged exponent no longer applies, but equation (1) still gives a conversion under the corresponding Q models.
+
+So spectral-shape change is not inherently information-theoretic impossibility. The issue is which aspects of that change and of the residual law are known.
+
+---
+
+## 9.4 The smallest additional target information
+
+**[Proved, exact Q for one prescribed target role or fixed rate ray.]**
+
+If \(\alpha,\gamma_B,B_B,T_B\) are known, the only unknown combination needed for its optimum is
+
+\[
+\boxed{
+\zeta_B=\frac{M_B}{\nu_B}.
+}
+\tag{34}
+\]
+
+For transfer from a matched source role, the convenient statistic is
+
+\[
+\boxed{
+\omega=
+\frac{M_B/\nu_B}{M_A/\nu_A}.
+}
+\tag{35}
+\]
+
+Then
+
+\[
+\boxed{
+c_B^*
+=
+c_A^*
+\frac{\gamma_A}{\gamma_B}
+\left[
+e\,\omega
+\left(\frac{T_A}{T_B}\right)^\alpha
+\right]^{1/(\alpha+1)}.
+}
+\tag{36}
+\]
+
+If equal noise is independently established, \(\omega=M_B/M_A\).
+
+This statistic can, in principle, be computed at initialization from the **data-dependent residual spectral law** under a justified fixed-operator model. It is not generally available from the unlabeled graph and initialization distribution.
+
+“One scalar” also does not mean “one cheap local moment.”
+
+If \(\alpha_B\) is unknown, a mass ratio alone is insufficient. A one-dimensional sweep determines the optimum at the chosen horizon, but does not establish horizon transfer.
+
+### Without Q, but with a frozen spectral model
+
+**[Proved.]**
+
+The finite-horizon optimum solves
+
+\[
+\boxed{
+2T_B\int\lambda e^{-2T_B\rho^*\lambda}\,\mu_B(d\lambda)
+=
+\frac{\nu_B}{B_B}.
+}
+\tag{37}
+\]
+
+The left side decreases with \(\rho\). If its value at zero exceeds \(\nu_B/B_B\), there is a unique positive root; otherwise the constrained optimum is at zero.
+
+Certified spectral quadrature plus one-dimensional root finding can therefore determine the constant without training a sweep. But this uses a scalar **function** of the rate, not a universal fixed low-order statistic.
+
+For \(f_{\mathrm{up}},f_{\mathrm{down}}\), independent channel \(A\), and independent channel \(b\), one sweep determines only a predeclared joint ray such as
+
+\[
+(\eta_U,\eta_V,\eta_A,\eta_b)
+=
+c(\tau_U,\tau_V,\tau_A,\tau_b).
+\]
+
+It cannot determine four independent constants without further structure.
+
+---
+
+# 10. A finite-horizon certificate for using Q
+
+**[Proved.]**
+
+Let
+
+\[
+F(x)=\mu([0,x]),\qquad
+N=\mu([0,\infty)),
+\]
+
+and assume
+
+\[
+|F(x)-Mx^\alpha|
+\le Cx^{\alpha+\delta},
+\qquad 0\le x\le\Lambda,
+\]
+
+with \(\delta,\Lambda>0\), and no zero-eigenvalue atom in this learnable part of the risk.
+
+For \(u=2T\rho\),
+
+\[
+\begin{aligned}
+\left|
+\int e^{-u\lambda}\,\mu(d\lambda)
+-
+M\Gamma(\alpha+1)u^{-\alpha}
+\right|
+\le{}&
+C\Gamma(\alpha+\delta+1)u^{-\alpha-\delta}\\
+&+Ne^{-u\Lambda}\\
+&+Mu^{-\alpha}\Gamma(\alpha+1,u\Lambda).
+\end{aligned}
+\tag{38}
+\]
+
+Here the last gamma function is the upper incomplete gamma function.
+
+**Proof.** Integration by parts gives
+
+\[
+\int e^{-u\lambda}\,\mu(d\lambda)
+=
+u\int_0^\infty e^{-ux}F(x)\,dx.
+\]
+
+Split the integral at \(\Lambda\), use the assumed local remainder, and bound \(F(x)\le N\) in the tail.
+
+For an optimum certificate, define
+
+\[
+D(u)=\int\lambda e^{-u\lambda}\,\mu(d\lambda),
+\qquad
+D_0(u)=M\alpha\Gamma(\alpha+1)u^{-\alpha-1}.
+\]
+
+The same argument gives
+
+\[
+\begin{aligned}
+|D(u)-D_0(u)|\le{}&
+C(\alpha+\delta+2)\Gamma(\alpha+\delta+1)
+u^{-\alpha-\delta-1}\\
+&+N\left(\Lambda+\frac2u\right)e^{-u\Lambda}\\
+&+Mu^{-\alpha-1}
+\left[
+\Gamma(\alpha+2,u\Lambda)+
+\Gamma(\alpha+1,u\Lambda)
+\right].
+\end{aligned}
+\tag{39}
+\]
+
+Equation (39), inserted into (37), gives a certified bracket for the actual optimum.
+
+This is a way to report a justified conversion interval when exact Q cannot be established.
+
+---
+
+# 11. What the engine should report, role by role
+
+Your requested third label needs a small but substantive change.
+
+**[Proved necessity of the change.]** The example in §9.2 is undetermined from source tuning but does not satisfy Theorem I’s orthogonal-novelty premise. Therefore an honest three-status interface is:
+
+| Status | Meaning |
+|---|---|
+| **EXACT** | A proved training equivalence, or a proved application of Q/S with all required quantities known |
+| **NEEDS STATISTIC** | Equation (36) applies after supplying one specified \(\omega\), under the stated exponent/model premises |
+| **UNDETERMINED FROM SOURCE** | Source information does not establish the target constant; record the obstruction |
+
+Useful obstruction codes are `new component / Theorem I`, `spectral change`, `optimizer mismatch`, `interaction`, `unknown exponent`, and `unverified finite-horizon Q`.
+
+Only the first code should be called “by Theorem I.”
+
+## 11.1 GDN → KDA
+
+**[Proved conditional classification.]**
+
+| Role | Restricted optimizer-preserving embedding | Ordinary independently trained KDA |
+|---|---|---|
+| \(W_q\) | **EXACT:** copy the constant | **NEEDS STATISTIC** via (36) if its response/noise and Q premises are established; otherwise **UNDETERMINED**, since \(S_t\) changes |
+| \(W_k\) | **EXACT:** copy | Same conditional outcome; erase/write and future transport can change spectrum |
+| \(W_v\) | **EXACT:** copy | Same conditional outcome; temporal value-response kernel can change |
+| \(W_\beta\) | **EXACT:** copy | Same conditional outcome; prediction-error and transport laws can change |
+| Common convolutions | **EXACT:** copy | Same conditional outcome; complete time-shared sensitivities must be checked |
+| \(W_g\) | **EXACT:** copy | Same conditional outcome; post-RMS branch features can change |
+| \(W_o\) | **EXACT:** copy | Same conditional outcome; full branch-feature kernel must match |
+| MLP roles | **EXACT:** copy | Same conditional outcome; surrounding input/response laws are not protected by local graph identity |
+| Embedding/readout roles | **EXACT:** copy | Same conditional outcome; full upstream/downstream dependence must be checked |
+| \(a_{\mathrm{proj}}\to V\), \(U\) frozen | **EXACT:** equation (18); canonical construction copies the rate | Not applicable if \(U\) also trains |
+| \(a_{\mathrm{proj}}\to(U,V)\), both trainable | Only with an explicitly imposed compatible allocation/metric | **UNDETERMINED:** one source constant does not determine two weights; mean metric may change |
+| \(A\to A_j\), one shared raw coordinate | **EXACT:** copy | Independent channel Adam has no universal conversion |
+| \(b\to b_j\), one shared coordinate | **EXACT:** copy | Independent channel Adam has no universal conversion |
+| New deviation coordinates | Frozen in the exact embedding | **NEEDS STATISTIC** per prescribed role/ray if Q with known \(\alpha\) is established; otherwise **UNDETERMINED**. Invoke I only after the novelty/indistinguishability test |
+
+For the ordinary target, the graph specification alone establishes none of the additional response, noise, exponent, or finite-horizon premises. That is a lack of guarantee, not a claim that every empirical conversion will fail.
+
+---
+
+## 11.2 Dense attention → GDN/KDA hybrid
+
+**[Proved conditional classification.]**
+
+| Role | Outcome |
+|---|---|
+| \(W_q\) | **NEEDS STATISTIC** under a proved response/Q match; otherwise **UNDETERMINED** because the query response changes |
+| \(W_k\) | Same; softmax-centered derivatives differ from write/erase recurrence derivatives |
+| \(W_v\) | Same; §8.2 disproves a universal scalar response match |
+| \(W_o\) | Same; matching requires the complete branch-feature response law |
+| \(W_\beta\) | No direct source counterpart in the specified attention block; **UNDETERMINED FROM SOURCE**, unless a separate functional-role decomposition is proved |
+| Decay projection, \(A,b\) | No direct source counterpart; same qualification |
+| Added convolutions | No direct source counterpart as specified; same qualification |
+| Added output gate | No direct source counterpart as specified; multiplicativity alone neither proves novelty nor supplies a conversion |
+| Surrounding MLPs | Conditional (36), otherwise **UNDETERMINED**; changed surrounding representations/responses matter |
+| Embedding/readout roles | Same |
+| Attention blocks retained unchanged in the hybrid | Still conditional: their end-to-end response can change because other blocks changed |
+
+An “unmatched” role can nevertheless lie inside the source’s total tangent span. Conversely, a role with the same name can have an unidentifiable spectral change. The engine should test the function-space relation.
+
+---
+
+## 11.3 A parameterization that makes inheritance explicit
+
+**[Proved as a representation and tangent construction.]**
+
+If exact inheritance of the scalar role is a design goal, use
+
+\[
+W_{\mathrm{decay}}
+=
+\mathbf1a^\top+P_\perp UV,
+\]
+
+\[
+b_{\mathrm{decay}}
+=
+b\mathbf1+P_\perp\widetilde b,
+\]
+
+\[
+\log A_{\mathrm{decay}}
+=
+(\log A)\mathbf1+P_\perp\widetilde\ell.
+\tag{40}
+\]
+
+At zero deviation, the common \(a,b,\log A\) coordinates are exactly the source coordinates, including their optimizer behavior.
+
+This removes the low-rank reparameterization obstruction from the inherited projection. It does not prove mean/deviation risk additivity or preserve source-optimal common constants after the deviations change the network.
+
+The rank budget should also be accounted for: an explicit unrestricted common row plus a deviation factorization is not necessarily the same rank-constrained parameter family as the original \(UV\).
+
+---
+
+# 12. A pre-registered test that can distinguish premise failures
+
+## 12.1 Predictions stronger than optimum matching
+
+**[Proved under Q.]**
+
+At the optimum, after subtracting any rate-independent risk offset,
+
+\[
+\boxed{
+\frac{r(uc^*)}{r(c^*)}
+=
+\frac{u^{-\alpha}+\alpha u}{1+\alpha}.
+}
+\tag{41}
+\]
+
+Also, with exposure fixed,
+
+\[
+\boxed{
+\gamma(T)c^*(T)\propto T^{-\alpha/(\alpha+1)}.
+}
+\tag{42}
+\]
+
+For equal horizons, put
+
+\[
+n=\frac{\nu_B}{\nu_A},
+\qquad
+\lambda=\left(\frac{me}{n}\right)^{1/(\alpha+1)}.
+\]
+
+Then S predicts the entire curve relation
+
+\[
+\boxed{
+r_B\!\left(
+\frac{\gamma_A}{\gamma_B}\lambda c
+\right)
+=
+\frac{n\lambda}{e}\,r_A(c).
+}
+\tag{43}
+\]
+
+Matching a single optimum is a substantially weaker test.
+
+---
+
+## 12.2 Pre-registered numerical protocol
+
+**[Numerical protocol; proposed, not executed.]**
+
+Before inspecting target-optimal constants:
+
+1. **Freeze the claim.** Record the role map, initialization law, actual raw optimizer coordinates, epsilon conventions, exposure definition, horizons, rate-ratio conventions, and which exact premises are claimed.
+
+2. **Freeze target information allowed by the claim.** If the conversion uses \(\omega\), compute or estimate it using a predeclared procedure independent of target tuning. A value inferred from the target optimum is target calibration.
+
+3. **Record initialization diagnostics.** Compare the complete normalized response operators and output-noise laws. For Adam, use (7), not only the SGD Gram kernel. Record whether these are symbolic proofs, certified numerical bounds, or empirical probes.
+
+4. **Tune both architectures independently.** Use predeclared logarithmic ranges, refinement rules, and repeated seeds. For split/redundant roles, either fix the rate ray or compare the identifiable combined rate.
+
+5. **Test the log-conversion residual**
+   \[
+   \begin{aligned}
+   D_h={}&
+   \log \widehat c_{B,h}^*
+   -\log \widehat c_{A,g}^*
+   -\log(\gamma_A/\gamma_B)\\
+   &-\frac{
+   \log e+\log\omega+\alpha\log(T_A/T_B)
+   }{\alpha+1}.
+   \end{aligned}
+   \tag{44}
+   \]
+   Use a predeclared equivalence tolerance, together with uncertainty intervals and target excess risk.
+
+6. **Test curve shape and horizon scaling.** Check (41)–(43) across more than one horizon. A correct optimum at one horizon can be accidental.
+
+7. **Test additivity explicitly.** For selected interacting pairs, especially \((U,V)\), mean/deviation, and gate/branch roles, evaluate
+   \[
+   \begin{aligned}
+   &R(c_g^+,c_h^+)-R(c_g^+,c_h^-)\\
+   &\quad-R(c_g^-,c_h^+)+R(c_g^-,c_h^-).
+   \end{aligned}
+   \tag{45}
+   \]
+   Exact additive risk predicts zero.
+
+### Interpreting failures
+
+**[Proved logical implications, conditional on reliable measurements.]**
+
+- Failure of operator proportionality rejects the claimed pure-response rescale.
+- Failure of the noise comparison rejects the unchanged-noise premise.
+- A changed horizon exponent rejects the unchanged-\(\alpha\) Q prediction.
+- A nonzero factorial contrast rejects additive Q on that rectangle.
+- Successful local checks with failed training-curve predictions leave kernel drift, finite-step nonlinearities, finite-horizon tail error, or implementation error as unresolved causes.
+- A matching optimum alone does not prove any of these premises.
+
+For a log-rate error \(\delta=\log(\widehat c/c^*)\), Q gives the exact excess-risk factor
+
+\[
+\boxed{
+\frac{r(\widehat c)}{r(c^*)}
+=
+\frac{e^{-\alpha\delta}+\alpha e^\delta}{1+\alpha}.
+}
+\tag{46}
+\]
+
+That lets the engine translate a constant-transfer tolerance into the risk consequence predicted by its own model.
+
+---
+
+## The implementation decision
+
+**[Proved consequence of the constructions above.]** You can certify an exact GDN-compatible baseline inside KDA by preserving the scalar coordinates and their optimizer action. That provides a precise inherited reference point.
+
+For ordinary KDA, the common-role constants and the decay constants require separate certificates:
+
+- common role names do not establish spectral equivalence;
+- the scalar mean has an exact source tangent at a tie, but native factor/channel optimizers need not follow it;
+- candidate novel decay information lies in the projected deviation response (25);
+- under a validated Q model with known exponent, one \(M/\nu\) statistic per prescribed target role or rate ray completes the conversion;
+- without those premises, the engine should report **undetermined from source tuning**, identifying the actual obstruction instead of attributing every case to Theorem I.

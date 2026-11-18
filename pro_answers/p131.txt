@@ -1,0 +1,2227 @@
+## What can be computed—and what does not follow from the initialization kernel
+
+**[Proved, under the hypotheses developed below.]** You can compute an optimal base learning rate from the data law and the graph, without cross-architecture matching or a training sweep, for a **frozen quadratic model with a specified optimizer response and noise law**. You do not need to estimate a power-law exponent. The useful replacement for \((M,\alpha)\) is a filtered, residual-weighted spectral statistic, and the optimum is obtained by solving a certified scalar equation.
+
+**[Proved by counterexamples below.]** That construction does **not**, by itself, give the optimal training learning rate of a feature-learning \(\mu\)P transformer under Adam. Four separate issues remain:
+
+1. Ordinary tangent kernels do not determine Adam’s response.
+2. SGD’s sampling noise is generally state-dependent, even with frozen features.
+3. Different parameter groups generally act on overlapping output directions, so their optima must be computed jointly.
+4. With feature learning, the relevant object is the entire learning trajectory, not just an initialization or terminal spectral measure.
+
+Theorem I does not obstruct your new proposal: computing architecture B from **B’s graph and the data law** supplies information absent from A’s training. The difficulty is establishing a sufficiently accurate dynamical model of B.
+
+Below, **proved** means proved under the explicitly stated mathematical hypotheses; it does not mean already formalized in Lean. **Heuristic** identifies an application or approximation without the required certificate. **Numerical** identifies arithmetic or a proposed numerical procedure, not a measured transformer result.
+
+---
+
+# 1. Definitions and a normalization issue that must be fixed first
+
+I will use:
+
+- \(H\): the training horizon, measured in optimizer steps.
+- \(L\): sequence length, so the shape specifications use \(L=32\) and \(L=256\).
+- \(B\): the number of independently sampled examples or sequences per optimizer batch, with the precise sampling unit stated.
+- \(c_g\): the implementation’s base constant for group \(g\).
+- \(\rho_g=s_gc_g\): an optional normalized rate.
+
+Your prompt uses \(\kappa\) for two different objects. I will distinguish them:
+
+\[
+\chi_g=\frac{\mathbb E b_g^{\mathrm{step}}}{\mathbb E a_g^{\mathrm{step}}}
+\]
+
+is a **local curvature-to-gain ratio**, whereas \(s_g\) is a **conversion between rate units**. They are not generally identical.
+
+### 1.1 The safest convention: compile the operator per unit base constant
+
+**[Proved: normalization identity.]** Suppose the actual linearized output dynamics per unit base constant are
+
+\[
+\dot e=-cK_{\mathrm{raw}}e.
+\]
+
+If you define \(\rho=sc\), the operator used with \(\rho\) must be
+
+\[
+K=\frac{K_{\mathrm{raw}}}{s}.
+\]
+
+Likewise, if the raw output-noise covariance is \(\Gamma_{\mathrm{raw}}\), the covariance used in
+
+\[
+de=-\rho Ke\,dt+\frac{\rho}{\sqrt B}\Gamma^{1/2}dW
+\]
+
+must be
+
+\[
+\Gamma=\frac{\Gamma_{\mathrm{raw}}}{s^2}.
+\]
+
+For a power-law residual measure, this gives
+
+\[
+M=s^\alpha M_{\mathrm{raw}},
+\qquad
+b=\frac{b_{\mathrm{raw}}}{s}.
+\]
+
+Consequently, \(c^*=\rho^*/s\) is invariant under the normalization.
+
+**Implementation consequence:** either compile the complete operator **per unit \(c_g\)** and set \(s_g=1\), or normalize the kernel, noise and rate together. Taking the raw tangent-kernel spectrum and then dividing its predicted optimum by an independently chosen Jacobian or curvature factor can double-count the scaling.
+
+---
+
+# 2. The exact residual spectral measure
+
+## 2.1 Population definition
+
+**[Proved: frozen quadratic spectral theorem.]**
+
+Let \(Z=(X,Y)\sim P\). Start with scalar-output squared loss; the vector-output extension follows below. Work in
+
+\[
+\mathcal H=L^2(P_Z).
+\]
+
+Let
+
+\[
+e_0(Z)=f_0(X)-Y.
+\]
+
+For one parameter group, after incorporating its fixed preconditioner and width normalization, let its feature map be
+
+\[
+\phi_g(X)\in\mathcal F_g.
+\]
+
+Define the feature-to-output operator
+
+\[
+(A_gw)(Z)=\langle \phi_g(X),w\rangle.
+\]
+
+Then
+
+\[
+K_g=A_gA_g^*,
+\qquad
+C_g=A_g^*A_g,
+\]
+
+and the kernel is
+
+\[
+k_g(x,x')=\langle\phi_g(x),\phi_g(x')\rangle.
+\]
+
+Assume \(K_g\) is bounded, positive and self-adjoint, and \(e_0\in\mathcal H\). Its residual-weighted spectral measure is
+
+\[
+\boxed{
+\mu_g(S)
+=
+\frac12\langle e_0,E_{K_g}(S)e_0\rangle,
+}
+\tag{1}
+\]
+
+where \(E_{K_g}\) is the spectral projection-valued measure.
+
+If this group alone follows frozen population gradient flow,
+
+\[
+\dot e_t=-\rho_gK_ge_t,
+\]
+
+then
+
+\[
+\boxed{
+R_g^{\mathrm{bias}}(\rho_g,H)
+=
+\frac12\|e^{-\rho_gHK_g}e_0\|^2
+=
+\int e^{-2\rho_gH\lambda}\mu_g(d\lambda).
+}
+\tag{2}
+\]
+
+**Proof.** Solve the bounded linear evolution equation and apply the spectral theorem.
+
+This is the exact object requested in target 1, provided the optimizer really induces the stated linear response.
+
+### Label noise can be included without first estimating the conditional mean
+
+**[Proved.]** Decompose
+
+\[
+e_0
+=
+\mathbb E[e_0\mid X]
++
+\bigl(e_0-\mathbb E[e_0\mid X]\bigr).
+\]
+
+The second term lies in \(\ker A_g^*=\ker K_g\). Therefore conditional label noise contributes only to \(\mu_g(\{0\})\). The positive spectral measure is the same as that obtained from the conditional-mean target residual.
+
+This is useful: the population definition does not require a separate estimator of \(\mathbb E[Y\mid X]\).
+
+But it changes the power-law statement. With irreducible noise or an unlearnable residual,
+
+\[
+\mu_g([0,x])\not\sim M_gx^{\alpha_g},\qquad \alpha_g>0,
+\]
+
+because there is an atom at zero. The power law must apply to
+
+\[
+\boxed{\mu_g((0,x])}
+\]
+
+after removing the constant risk floor.
+
+## 2.2 Why the gradient probe has the wrong weighting
+
+Let
+
+\[
+h_g=A_g^*e_0=\mathbb E[\phi_g(X)e_0(Z)].
+\]
+
+**[Proved.]** On the positive spectrum,
+
+\[
+\boxed{
+\langle h_g,E_{C_g}(d\lambda)h_g\rangle
+=
+2\lambda\,\mu_g(d\lambda).
+}
+\tag{3}
+\]
+
+This follows from the polar decomposition of \(A_g\), or directly from its singular system.
+
+Thus a spectral probe started from the initial parameter gradient sees \(2\lambda\mu_g\). A probe started from the output residual sees \(\mu_g\). Your objection to inferring low-curvature residual mass from a few gradient-started Lanczos nodes is mathematically justified.
+
+## 2.3 Vector outputs and a general quadratic loss
+
+**[Proved, fixed quadratic loss.]** Suppose the loss has the form
+
+\[
+\mathcal L(f)
+=
+\frac12\mathbb E\left[
+(f(X)-m(X))^\top W(X)(f(X)-m(X))
+\right]+\text{constant},
+\]
+
+with a fixed positive-semidefinite \(W(X)\). Work on the quotient by its nullspace and use
+
+\[
+e=W^{1/2}(f-m),
+\qquad
+K_g^{(W)}
+=
+W^{1/2}J_gD_gJ_g^*W^{1/2}.
+\]
+
+Equations (1)–(3) then hold with these whitened objects.
+
+A general cross-entropy loss is not globally of this form. Freezing its Hessian produces a local quadratic surrogate, whose validity needs its own error bound.
+
+If initialization remains random in the width limit, condition on that randomness and average afterward. In general,
+
+\[
+\mathbb E\left[\langle e_0,\varphi(K)e_0\rangle\right]
+\ne
+\left\langle \mathbb Ee_0,\varphi(\mathbb EK)\mathbb Ee_0\right\rangle.
+\]
+
+The joint initialization law matters.
+
+---
+
+# 3. A direct algorithm that avoids estimating \(M\) and \(\alpha\)
+
+## 3.1 Target-projected Gram eigendecomposition
+
+**[Proved: exact calculation for the empirical law.]**
+
+Given independent pilot samples \(Z_1,\ldots,Z_n\), form
+
+\[
+G_{ij}=\frac{k_g(X_i,X_j)}n,
+\qquad
+r=(e_0(Z_1),\ldots,e_0(Z_n))^\top.
+\]
+
+If
+
+\[
+G=V\operatorname{diag}(\lambda_1,\ldots,\lambda_n)V^\top,
+\]
+
+then the empirical residual measure is
+
+\[
+\boxed{
+\widehat\mu_g
+=
+\frac1{2n}
+\sum_{j=1}^n
+(v_j^\top r)^2\delta_{\lambda_j}.
+}
+\tag{4}
+\]
+
+No training run, parameter-gradient probe or architecture matching appears.
+
+**Important statistical qualification.** Empirical label noise generally projects onto positive eigenvalues of \(G\), even though its population contribution is a zero mode. Consequently, an empirical small-eigenvalue tail cannot automatically be interpreted as the population learnable tail. The smooth-statistic certificates below account for this distinction.
+
+## 3.2 The correct finite statistic for the optimum
+
+Retain the linear noise term of model (Q), but make no power-law assumption:
+
+\[
+R(\rho)
+=
+\int e^{-2H\rho\lambda}\mu(d\lambda)+q\rho,
+\qquad
+q=\frac bB>0.
+\]
+
+Define
+
+\[
+\boxed{
+D(\rho)
+=
+2H\int\lambda e^{-2H\rho\lambda}\mu(d\lambda).
+}
+\tag{5}
+\]
+
+**[Proved: non-power-law optimum theorem.]** If \(\mu((0,\infty))>0\), then
+
+\[
+R'(\rho)=q-D(\rho),
+\]
+
+and
+
+\[
+R''(\rho)
+=
+4H^2\int\lambda^2e^{-2H\rho\lambda}\mu(d\lambda)>0.
+\]
+
+Therefore:
+
+- If \(D(0)>q\), there is a unique positive optimum, determined by
+
+  \[
+  \boxed{D(\rho^*)=\frac bB.}
+  \tag{6}
+  \]
+
+- If \(D(0)\le q\), the optimum over \([0,\infty)\) is \(0\).
+- On a prescribed compact interval, clip the root to that interval.
+- If \(b=0\), the continuous-time model generally favors \(\rho\to\infty\); discrete-time dynamics or a rate constraint must then determine the answer.
+
+**Proof.** \(D\) is continuous, strictly decreasing and tends to zero. The displayed second derivative proves strict convexity.
+
+The empirical calculation is simply
+
+\[
+\boxed{
+\widehat D(\rho)
+=
+\frac Hn
+\sum_j
+\lambda_j e^{-2H\rho\lambda_j}(v_j^\top r)^2.
+}
+\tag{7}
+\]
+
+After eigendecomposition, each evaluation costs a sum over \(n\) numbers.
+
+This is the principal replacement I would implement. It avoids fitting an asymptotic exponent, avoids deciding where a power law begins, and targets the statistic that actually determines the optimum.
+
+The factor \(\lambda\) in (5) is required by differentiation. It does **not** repeat the failed gradient-probe argument: equation (7) starts from the correct target projections and evaluates the desired filtered quantity directly.
+
+## 3.3 Resolvents and target-started Krylov methods
+
+**[Proved.]** For \(\tau>0\), define the smooth low-frequency statistic
+
+\[
+Q_\tau
+=
+\int\frac{\tau}{\lambda+\tau}\mu(d\lambda).
+\]
+
+Let \(C=A^*A\), \(h=A^*e_0\), and \(r_2=\mathbb Ee_0^2\). Then
+
+\[
+\boxed{
+Q_\tau
+=
+\frac12\left[
+r_2-\langle h,(C+\tau I)^{-1}h\rangle
+\right],
+}
+\tag{8}
+\]
+
+while its empirical version is
+
+\[
+\boxed{
+\widehat Q_\tau
+=
+\frac1{2n}r^\top\tau(G+\tau I)^{-1}r.
+}
+\tag{9}
+\]
+
+These identities follow from
+
+\[
+I-A(C+\tau I)^{-1}A^*
+=
+\tau(K+\tau I)^{-1}.
+\]
+
+Target-started Lanczos, with starting vector \(r\), is also valid. Its quadrature is for \(\widehat\mu\), not the gradient-weighted measure.
+
+For certification, if a polynomial or rational approximation \(p\) satisfies
+
+\[
+\sup_{\lambda\in[0,\Lambda]}
+|\varphi(\lambda)-p(\lambda)|\le\epsilon,
+\]
+
+then
+
+\[
+\left|
+\frac1{2n}r^\top[\varphi(G)-p(G)]r
+\right|
+\le
+\frac{\|r\|^2}{2n}\epsilon.
+\]
+
+There is no universal justification for a fixed number such as 40 Krylov nodes. The required numerical resolution depends on \(H\rho\Lambda\), the target weights and the requested error.
+
+---
+
+# 4. Statistical error and the number of data samples required
+
+There are three distinct questions:
+
+1. Can the empirical kernel approximate the population operator?
+2. Can the target-weighted statistic be estimated accurately?
+3. Is the optimum well-conditioned with respect to errors in that statistic?
+
+A small operator error alone does not answer all three.
+
+## 4.1 An explicit bound for the optimum statistic
+
+**[Proved: independent bounded samples.]** Assume
+
+\[
+k(X,X)=\|\phi(X)\|^2\le\Lambda,
+\qquad
+|e_0(Z)|\le R
+\]
+
+almost surely. Let
+
+\[
+q_\delta=1+\sqrt{2\log(3/\delta)}.
+\]
+
+With probability at least \(1-\delta\), simultaneously,
+
+\[
+\|\widehat C-C\|
+\le
+\frac{\Lambda q_\delta}{\sqrt n},
+\qquad
+\|\widehat h-h\|
+\le
+\frac{R\sqrt\Lambda\,q_\delta}{\sqrt n}.
+\tag{10}
+\]
+
+Moreover,
+
+\[
+\boxed{
+|\widehat D(\rho)-D(\rho)|
+\le
+\frac{H\Lambda R^2q_\delta}{\sqrt n}
+\left(2+2\rho H\Lambda\right).
+}
+\tag{11}
+\]
+
+The right side with \(\rho=\rho_{\max}\) is a uniform bound on \(0\le\rho\le\rho_{\max}\).
+
+**Proof.** Regard \(\phi\otimes\phi\) as a Hilbert–Schmidt-valued random variable. Its norm is bounded by \(\Lambda\). Likewise, \(\phi e_0\) has norm at most \(R\sqrt\Lambda\). The expected empirical-mean error is at most the bound divided by \(\sqrt n\); bounded differences supplies the additional logarithmic term.
+
+Next,
+
+\[
+D(\rho)=H\langle h,e^{-2\rho HC}h\rangle.
+\]
+
+For positive-semidefinite operators,
+
+\[
+\|e^{-tA}-e^{-tB}\|
+\le t\|A-B\|,
+\]
+
+by Duhamel’s identity and contractivity. Apply this with \(t=2\rho H\), using \(\|h\|,\|\widehat h\|\le R\sqrt\Lambda\). This gives (11).
+
+An explicit sufficient sample number for absolute derivative error \(\epsilon_D\) is therefore
+
+\[
+\boxed{
+n\ge
+\left[
+\frac{H\Lambda R^2q_\delta
+(2+2\rho_{\max}H\Lambda)}
+{\epsilon_D}
+\right]^2.
+}
+\tag{12}
+\]
+
+This bound is conservative. Its advantages are that it is dimension-free, requires no eigengap, and directly certifies the quantity used to select the rate.
+
+For unbounded initialization laws, the boundedness hypotheses must be replaced by a tail theorem or certified truncation. For example, truncating on an event \(A\) adds operator and mean errors bounded by
+
+\[
+\mathbb E[k(X,X)1_{A^c}],
+\qquad
+\mathbb E[|e_0|\sqrt{k(X,X)}1_{A^c}],
+\]
+
+which can be inserted into the same perturbation calculation. Finite variance alone does not give the exponential-confidence version of (10).
+
+## 4.2 A sharper sample bound for a smoothed window
+
+**[Proved.]** Let
+
+\[
+A_\tau=C+\tau I,
+\qquad
+0<\tau\le\Lambda,
+\qquad
+0<\epsilon\le\frac14.
+\]
+
+Suppose
+
+\[
+\|A_\tau^{-1/2}(\widehat C-C)A_\tau^{-1/2}\|\le\epsilon,
+\]
+
+\[
+\|A_\tau^{-1/2}(\widehat h-h)\|\le\epsilon R,
+\qquad
+|\widehat r_2-r_2|\le\epsilon R^2.
+\]
+
+Then
+
+\[
+\boxed{|\widehat Q_\tau-Q_\tau|\le3\epsilon R^2.}
+\tag{13}
+\]
+
+**Proof.** Set
+
+\[
+E=A_\tau^{-1/2}(\widehat C-C)A_\tau^{-1/2},
+\quad
+v=A_\tau^{-1/2}h,
+\quad
+u=A_\tau^{-1/2}(\widehat h-h).
+\]
+
+Because \(h=A^*e_0\), \(\|v\|\le R\). The empirical quadratic form in (8) is
+
+\[
+\langle v+u,(I+E)^{-1}(v+u)\rangle.
+\]
+
+Its difference from \(\|v\|^2\) is at most
+
+\[
+\frac{\epsilon R^2+2R\|u\|+\|u\|^2}{1-\epsilon}.
+\]
+
+Include the \(r_2\) error and the factor \(1/2\). For \(\epsilon\le1/4\), the result is less than \(3\epsilon R^2\).
+
+For an explicit sample number, define
+
+\[
+L_\tau=\frac{\Lambda}{\tau},
+\qquad
+d_\tau=\operatorname{tr}\!\left[C(C+\tau I)^{-1}\right]
+\le L_\tau.
+\]
+
+Intrinsic-dimension matrix Bernstein supplies the operator event above. Its applicability to trace-class operators, including infinite-dimensional feature spaces, follows from the effective-rank version of the inequality. [arxiv.org](https://arxiv.org/pdf/1112.5448?utm_source=chatgpt.com)
+
+One sufficient bound is
+
+\[
+\boxed{
+n\ge
+\frac1{\epsilon^2}
+\max\left\{
+4L_\tau\log\frac{42\max(d_\tau,1)}{\delta},
+\;
+L_\tau q_\delta^2,
+\;
+\frac12\log\frac6\delta
+\right\}.
+}
+\tag{14}
+\]
+
+Here is the relevant substitution. The whitened sample \(a=A_\tau^{-1/2}\phi\) satisfies
+
+\[
+\|a\|^2\le L_\tau,
+\qquad
+\mathbb E[aa^*]\preceq I.
+\]
+
+For \(X=aa^*-\mathbb E[aa^*]\),
+
+\[
+\|X\|\le L_\tau,
+\quad
+\|\mathbb EX^2\|\le L_\tau,
+\quad
+\operatorname{tr}(\mathbb EX^2)\le L_\tau d_\tau.
+\]
+
+The resulting matrix tail, combined with Hilbert-valued bounded differences for the mean and Hoeffding for \(r_2\), gives (14).
+
+At the horizon scale
+
+\[
+\tau\asymp\frac1{\rho H},
+\]
+
+this sufficient bound grows essentially linearly in \(\Lambda\rho H\), up to accuracy and logarithmic factors.
+
+**What this certifies:** a smooth spectral window. It does not certify a sharp CDF or separate the zero atom from arbitrarily small positive eigenvalues.
+
+## 4.3 Sharp window masses need a spectral margin
+
+**[Proved.]** For any \(a>0\),
+
+\[
+\mu([0,\tau])\le2Q_\tau,
+\]
+
+and
+
+\[
+Q_\tau
+\le
+\mu([0,a\tau])
++
+\frac{\mu([0,\infty))}{1+a}.
+\]
+
+These follow by bounding \(\tau/(\lambda+\tau)\) on the two regions.
+
+Without a margin around a threshold, an arbitrarily small eigenvalue perturbation can move a large target-weighted atom across that threshold. Consequently, an operator-norm error bound cannot uniformly give an accurate sharp-window mass.
+
+The optimum statistic \(D\) avoids that discontinuity.
+
+## 4.4 A lower bound: long-horizon modes can require many examples
+
+**[Proved.]** Let an input be rare with probability
+
+\[
+p=\frac{\tau}{\Lambda}\le\frac12,
+\]
+
+and use
+
+\[
+\phi(X)=\sqrt\Lambda\,1_{\mathrm{rare}}.
+\]
+
+The only positive eigenvalue is \(\tau\). Compare two data laws differing only in the residual on the rare point: \(R/2\) versus \(R\). Their positive spectral masses differ by a factor of four.
+
+With probability \((1-p)^n\), no rare point is observed, and the data are identical under the two laws. Any estimator guaranteeing multiplicative error strictly below two for both laws must therefore satisfy
+
+\[
+\boxed{
+n
+\ge
+\frac{\log(1/(2\delta))}{-\log(1-p)}
+\ge
+\frac{\Lambda}{2\tau}\log\frac1{2\delta}.
+}
+\tag{15}
+\]
+
+At \(\tau=1/(\rho H)\), this is
+
+\[
+n\ge
+\frac{\Lambda\rho H}{2}\log\frac1{2\delta}.
+\]
+
+This is a lower bound for resolving a rare mode or its **relative mass**. It does not prevent estimating a smooth statistic to an absolute tolerance larger than the entire rare contribution.
+
+### No distribution-free finite-sample estimator of asymptotic \(M,\alpha\)
+
+**[Proved impossibility.]** On a countable input space with a bounded diagonal kernel, modify an unobserved tail of arbitrarily small total probability. Its probabilities and residual amplitudes can be chosen to change the asymptotic spectral exponent or amplitude while leaving the high-probability portion of the data law unchanged.
+
+For any finite \(n\), that tail can be made unlikely to appear in the sample. Hence there is no uniform finite-sample guarantee for asymptotic \((M,\alpha)\) without a quantified regular-variation onset, coverage assumptions and lower bounds on relevant target mass.
+
+This is another reason to compute the finite-horizon statistic directly.
+
+## 4.5 Convert statistical error into a learning-rate interval
+
+**[Proved.]** Suppose
+
+\[
+D_{\mathrm{lo}}(\rho)\le D(\rho)\le D_{\mathrm{hi}}(\rho),
+\qquad
+q_{\mathrm{lo}}\le b/B\le q_{\mathrm{hi}}.
+\]
+
+If
+
+\[
+D_{\mathrm{lo}}(\rho_-)>q_{\mathrm{hi}},
+\qquad
+D_{\mathrm{hi}}(\rho_+)<q_{\mathrm{lo}},
+\]
+
+then
+
+\[
+\boxed{\rho_-<\rho^*<\rho_+.}
+\tag{16}
+\]
+
+This is the cleanest implementation certificate.
+
+For a factor bound, define
+
+\[
+\zeta(\rho)
+=
+-\frac{d\log D}{d\log\rho}
+=
+2H\rho
+\frac{\int\lambda^2e^{-2H\rho\lambda}\mu(d\lambda)}
+{\int\lambda e^{-2H\rho\lambda}\mu(d\lambda)}.
+\tag{17}
+\]
+
+If \(\zeta\ge\zeta_{\min}>0\) between the true and estimated roots, and both \(D\) and \(b/B\) are estimated to relative error at most \(\epsilon<1\), then
+
+\[
+\boxed{
+\left|\log\frac{\widehat\rho}{\rho^*}\right|
+\le
+\frac1{\zeta_{\min}}
+\log\frac{1+\epsilon}{1-\epsilon}.
+}
+\tag{18}
+\]
+
+The proof is the mean-value theorem in log-rate coordinates. For exact power-law bias, \(\zeta=\alpha+1\).
+
+A small error in risk does not imply a small error in the location of the optimum unless such a conditioning or margin assumption holds.
+
+---
+
+# 5. The noise term: when \(b\) is a kernel quantity, and when one scalar is insufficient
+
+## 5.1 The covariance at a fixed predictor
+
+**[Proved.]** For a fixed predictor \(f\), let
+
+\[
+r_f(Z)=f(X)-Y,
+\qquad
+v_g(Z)=r_f(Z)\phi_g(X),
+\qquad
+\Sigma_g(f)=\operatorname{Cov}[v_g(Z)].
+\]
+
+Then
+
+\[
+\boxed{
+\operatorname{tr}\Sigma_g(f)
+=
+\mathbb E[r_f^2k_g(X,X)]
+-
+\mathbb E[r_f(Z)r_f(Z')k_g(X,X')].
+}
+\tag{19}
+\]
+
+Thus the covariance trace is indeed a kernel quantity.
+
+An unbiased estimator is
+
+\[
+\widehat S_g
+=
+\frac1n\sum_i r_i^2k_g(X_i,X_i)
+-
+\frac1{n(n-1)}
+\sum_{i\ne j}r_ir_jk_g(X_i,X_j).
+\tag{20}
+\]
+
+Under the boundedness assumptions above,
+
+\[
+\boxed{
+|\widehat S_g-\operatorname{tr}\Sigma_g|
+\le
+\Lambda R^2
+\sqrt{\frac{8\log(2/\delta)}n}
+}
+\tag{21}
+\]
+
+with probability at least \(1-\delta\).
+
+**Proof of the bound.** Equation (20) is the sample covariance trace, equivalently the average of \(\|v_i-v_j\|^2/2\). Replacing one sample changes it by at most \(4\Lambda R^2/n\). Apply bounded differences.
+
+## 5.2 The exact finite-horizon additive-noise formula
+
+**[Proved: fixed linear response and additive noise.]** Suppose
+
+\[
+de_t=-\rho Ke_t\,dt+\frac{\rho}{\sqrt B}\Gamma^{1/2}dW_t,
+\]
+
+with \(K\) bounded positive self-adjoint and \(\Gamma\) positive trace-class. Define
+
+\[
+\nu(S)=\operatorname{tr}[E_K(S)\Gamma].
+\]
+
+Then
+
+\[
+\boxed{
+R_H(\rho)
+=
+\int e^{-2\rho H\lambda}\mu(d\lambda)
++
+\frac{\rho}{4B}
+\int
+\frac{1-e^{-2\rho H\lambda}}{\lambda}\nu(d\lambda).
+}
+\tag{22}
+\]
+
+At \(\lambda=0\), use the continuous extension \(2\rho H\).
+
+**Proof.** The covariance at time \(H\) is
+
+\[
+\frac{\rho^2}{B}
+\int_0^H e^{-\rho sK}\Gamma e^{-\rho sK}\,ds.
+\]
+
+Take half its trace, use cyclicity, then integrate spectrally. No commutation assumption between \(K\) and \(\Gamma\) is required.
+
+Thus \(\mu\) determines the bias; a second spectral measure \(\nu\) generally determines finite-horizon variance.
+
+### When this reduces to \(b\rho/B\)
+
+**[Proved, conditional.]** If
+
+\[
+\nu(\{0\})=0,
+\qquad
+b=\frac14\int_{\lambda>0}\lambda^{-1}\nu(d\lambda)<\infty,
+\]
+
+then the stationary approximation is \(b\rho/B\), with exact omitted remainder
+
+\[
+\boxed{
+\frac{b\rho}{B}-R_H^{\mathrm{noise}}(\rho)
+=
+\frac{\rho}{4B}
+\int\lambda^{-1}e^{-2\rho H\lambda}\nu(d\lambda).
+}
+\tag{23}
+\]
+
+If the weighted noise spectrum is supported above \(\lambda_{\mathrm n}>0\), its relative error is at most \(e^{-2\rho H\lambda_{\mathrm n}}\).
+
+For rate prediction, also control the derivative:
+
+\[
+\boxed{
+(R_H^{\mathrm{noise}})'(\rho)-\frac bB
+=
+\frac1{4B}
+\int
+\lambda^{-1}(2\rho H\lambda-1)
+e^{-2\rho H\lambda}\nu(d\lambda).
+}
+\tag{24}
+\]
+
+Noise-value saturation alone is not the derivative certificate.
+
+For gradient noise generated in parameter space,
+
+\[
+K=AA^*,
+\qquad
+\Gamma=A\Sigma A^*,
+\]
+
+one obtains
+
+\[
+b
+=
+\frac14
+\operatorname{tr}
+\left(P_{\overline{\operatorname{ran}A^*}}\Sigma\right).
+\]
+
+When \(\Sigma\) is supported in that learnable subspace,
+
+\[
+\boxed{b=\frac14\operatorname{tr}\Sigma.}
+\tag{25}
+\]
+
+So the covariance-trace interpretation in your model can be correct. The essential question is **which predictor’s covariance is being used, and whether the relevant noise has equilibrated**.
+
+### Initialization covariance is generally not the required late-time covariance
+
+**[Proved counterexample.]** In noiseless realizable regression, let \(Y=X\), \(\phi(X)=X\), and \(f_0=0\). Then
+
+\[
+\Sigma(f_0)=\operatorname{Var}(X^2),
+\]
+
+which can be positive, while
+
+\[
+\Sigma(f_*)=0.
+\]
+
+Using initialization noise as a constant stationary noise level creates a spurious noise floor.
+
+At a realizable Bayes predictor,
+
+\[
+\boxed{
+b_g
+=
+\frac14
+\mathbb E[\operatorname{Var}(Y\mid X)\,k_g(X,X)].
+}
+\tag{26}
+\]
+
+For text, estimating this quantity from finitely many mostly distinct contexts requires statistical assumptions. The fact that the initialization covariance is readily computable does not identify the Bayes covariance.
+
+## 5.3 Exact discrete-time replacement
+
+**[Proved.]** For
+
+\[
+e_{t+1}=(I-\rho K)e_t+\frac{\rho}{\sqrt B}\xi_{t+1},
+\]
+
+with conditional mean-zero noise and constant conditional covariance \(\Gamma\),
+
+\[
+\boxed{
+R_H^{\mathrm{disc}}(\rho)
+=
+\int(1-\rho\lambda)^{2H}\mu(d\lambda)
++
+\frac{\rho^2}{2B}
+\sum_{j=0}^{H-1}
+\int(1-\rho\lambda)^{2j}\nu(d\lambda).
+}
+\tag{27}
+\]
+
+This formula does not require Gaussian noise.
+
+The continuous-time approximation needs a step-size condition. For example, if \(0\le\rho\lambda\le\epsilon<1\), then
+
+\[
+0
+\le
+e^{-2H\rho\lambda}-(1-\rho\lambda)^{2H}
+\le
+e^{-2H\rho\lambda}
+\frac{H\rho^2\lambda^2}{1-\epsilon}.
+\tag{28}
+\]
+
+This follows from
+
+\[
+0\le-\log(1-x)-x\le\frac{x^2}{2(1-x)}.
+\]
+
+Equation (27) is preferable when the optimum is close to a discrete stability boundary.
+
+## 5.4 Full finite-horizon noise can make the objective multimodal
+
+**[Proved counterexample.]** In (22), take \(H=B=1\),
+
+\[
+\mu=1100\,\delta_{1/2000},
+\qquad
+\nu=2\,\delta_{1/2}.
+\]
+
+Then
+
+\[
+R(\rho)=1100e^{-\rho/1000}+\rho(1-e^{-\rho}),
+\]
+
+and
+
+\[
+R'(\rho)
+=
+1+(\rho-1)e^{-\rho}
+-1.1e^{-\rho/1000}.
+\]
+
+Its signs at \(0,2,10,200\) are respectively negative, positive, negative, positive. Hence there are at least two local minima.
+
+The unique-root theorem (6) belongs to the **saturated linear-noise surrogate**. The full finite-horizon objective may require certified global one-dimensional minimization.
+
+---
+
+# 6. Beyond additive noise: an exact frozen-feature SGD construction
+
+Even before feature learning, ordinary SGD generally has multiplicative sampling noise.
+
+## 6.1 The fourth-moment operator
+
+**[Proved: fresh-batch linear least squares.]** Let
+
+\[
+Y=a^\top\theta_*+\varepsilon,
+\qquad
+\mathbb E[\varepsilon\mid a]=0.
+\]
+
+Define
+
+\[
+C=\mathbb E[aa^\top],
+\qquad
+\Sigma=\mathbb E[\varepsilon^2aa^\top],
+\]
+
+and
+
+\[
+Q_t=\mathbb E[(\theta_t-\theta_*)(\theta_t-\theta_*)^\top].
+\]
+
+For fresh independent batches of size \(B\),
+
+\[
+\boxed{
+Q_{t+1}
+=
+(I-\eta C)Q_t(I-\eta C)
++
+\frac{\eta^2}{B}
+\left\{
+\mathbb E[aa^\top Q_taa^\top]
+-CQ_tC+\Sigma
+\right\}.
+}
+\tag{29}
+\]
+
+The excess risk is
+
+\[
+\frac12\operatorname{tr}(CQ_H).
+\]
+
+**Proof.** Condition on the current parameter error. Expand the next outer product. The mixed terms vanish because \(\mathbb E[\varepsilon\mid a]=0\). The batch second moment separates into its mean product and a \(1/B\) covariance correction, giving (29).
+
+The extra object is
+
+\[
+\mathcal M(Q)=\mathbb E[aa^\top Qaa^\top],
+\]
+
+a fourth feature-moment operator. It is determined by the full kernel/data law, but not by the residual spectral measure alone.
+
+### Same spectrum, arbitrarily different optimal SGD rate
+
+**[Proved counterexample.]** Compare scalar features
+
+\[
+a^2\equiv1
+\]
+
+with
+
+\[
+a^2=
+\begin{cases}
+1/p,&\text{probability }p,\\
+0,&\text{probability }1-p.
+\end{cases}
+\]
+
+Both have \(C=1\). For the same initial parameter error, they have the same residual-weighted positive spectral measure. Take noiseless labels.
+
+For \(B=1\), the risk multipliers per step are
+
+\[
+(1-\eta)^2,
+\qquad
+1-2\eta+\frac{\eta^2}{p}.
+\]
+
+Their optimal rates are respectively
+
+\[
+\boxed{\eta^*=1,\qquad \eta^*=p,}
+\]
+
+for every positive integer horizon.
+
+For general \(B\), the second optimum is
+
+\[
+\boxed{
+\eta^*
+=
+\frac1{1+(1/p-1)/B}.
+}
+\tag{30}
+\]
+
+Thus even a perfectly known \(\mu\), with zero irreducible noise, does not determine the optimal ordinary-SGD rate.
+
+## 6.2 An exact algorithm using only a finite Gram matrix
+
+**[Proved: finite empirical training law.]** Let \(G=K_{\mathrm{raw}}/n\), and normalize the empirical residual vector as \(e=(f-y)/\sqrt n\). Under frozen features and uniform minibatch sampling with replacement, initialize
+
+\[
+Q_0=e_0e_0^\top.
+\]
+
+Then
+
+\[
+\boxed{
+Q_{t+1}
+=
+(I-\eta G)Q_t(I-\eta G)
++
+\frac{\eta^2}{B}
+\left[
+nG\,\operatorname{diag}(\operatorname{diag}Q_t)G-GQ_tG
+\right].
+}
+\tag{31}
+\]
+
+The expected empirical risk is exactly \(\tfrac12\operatorname{tr}Q_H\).
+
+This propagates moments deterministically; it does not sample a training run or fit a constant.
+
+A dense implementation costs \(O(Hn^3)\) arithmetic and \(O(n^2)\) memory per candidate rate. For held-out evaluation, augment the state with evaluation rows and use train-to-evaluation kernel blocks; take the risk only on the evaluation block. Held-out labels do not drive the updates.
+
+This is a stronger theory-only replacement for (Q), though it is more expensive than a scalar spectral root. Population guarantees and kernel approximation errors still need separate certificates.
+
+---
+
+# 7. Multiple parameter groups: when separate optima exist
+
+## 7.1 The actual frozen joint objective
+
+**[Proved.]** With simultaneous group updates,
+
+\[
+\dot e
+=
+-\left(\sum_g\rho_gK_g\right)e.
+\]
+
+Therefore
+
+\[
+\boxed{
+R_{\mathrm{bias}}(\boldsymbol\rho)
+=
+\frac12
+\left\|
+e^{-H\sum_g\rho_gK_g}e_0
+\right\|^2.
+}
+\tag{32}
+\]
+
+It is generally not a sum of individual group risks.
+
+### A direct failure of independent optimization
+
+**[Proved counterexample.]** Let
+
+\[
+f=\theta_1+\theta_2,
+\qquad
+Y\in\{0,2\}
+\]
+
+with equal probabilities, and initialize at zero. One SGD step gives expected excess risk
+
+\[
+R(c_1,c_2)
+=
+\frac14\left[1+(2(c_1+c_2)-1)^2\right].
+\]
+
+The optimum is the continuum
+
+\[
+\boxed{c_1+c_2=\frac12.}
+\]
+
+Each group trained alone has optimum \(1/2\). Assigning that value to both groups is wrong.
+
+Thus “the optimal constant of group \(g\)” needs one of three meanings:
+
+- its optimum when all other groups are frozen;
+- its conditional optimum at specified values of the other constants;
+- its coordinate in a joint optimum.
+
+These are different quantities.
+
+## 7.2 Commuting groups admit a useful joint spectral theorem
+
+**[Proved.]** If the \(K_g\) commute, they admit a joint spectral measure. Define its residual weighting by \(\mu_{\mathrm{joint}}\). Then
+
+\[
+\boxed{
+R_{\mathrm{bias}}(\boldsymbol\rho)
+=
+\int
+e^{-2H\sum_g\rho_g\lambda_g}
+\mu_{\mathrm{joint}}(d\boldsymbol\lambda).
+}
+\tag{33}
+\]
+
+The separate \(\mu_g\) are only marginals. They do not retain the correlation between the different groups’ eigenvalues on the same residual direction.
+
+With stationary additive penalties \(\sum_g q_g\rho_g\), the joint objective is convex, with Hessian
+
+\[
+\boxed{
+\nabla^2R
+=
+4H^2
+\int
+\boldsymbol\lambda\boldsymbol\lambda^\top
+e^{-2H\boldsymbol\rho\cdot\boldsymbol\lambda}
+\mu_{\mathrm{joint}}(d\boldsymbol\lambda)
+\succeq0.
+}
+\tag{34}
+\]
+
+Strict convexity requires the target-weighted spectral vectors to span the rate directions being optimized. Redundant groups can produce nonunique optima.
+
+This is a useful extension of your scalar model: **joint computation requires no architecture matching**, and can still be a convex problem.
+
+## 7.3 Sufficient conditions for additive group risk
+
+**[Proved, sufficient conditions.]** Independent scalar rules are valid if the learnable output space decomposes into mutually orthogonal invariant subspaces
+
+\[
+\mathcal H_{\mathrm{learn}}
+=
+\bigoplus_g\mathcal H_g,
+\]
+
+each \(K_g\) acts only on \(\mathcal H_g\), and the loss/noise dynamics respect this decomposition.
+
+A convenient sufficient operator condition is
+
+\[
+K_gK_h=0,\qquad g\ne h,
+\]
+
+together with the corresponding noise-support condition. Use the positive spectral measure on each group’s subspace, and add the common irreducible floor once.
+
+Commutativity alone is insufficient.
+
+### Stationary noise can be additive even when bias is coupled
+
+**[Proved.]** In a quadratic parameter model, let
+
+\[
+P=\operatorname{diag}(\rho_gI_g)
+\]
+
+and let the fixed per-sample gradient covariance be \(\Sigma\). If a stationary covariance \(Q\) exists,
+
+\[
+PCQ+QCP=P\Sigma P/B.
+\]
+
+Multiply by \(P^{-1}\) and take traces:
+
+\[
+\boxed{
+\frac12\operatorname{tr}(CQ)
+=
+\frac1{4B}\operatorname{tr}(P\Sigma)
+=
+\sum_g\frac{\rho_g}{4B}\operatorname{tr}\Sigma_{gg}.
+}
+\tag{35}
+\]
+
+This provides an additive stationary noise penalty while retaining the coupled bias (32).
+
+---
+
+# 8. Absolute optima, ratios, and the precise assumptions behind model (Q)
+
+## 8.1 A quantified derivation of the power-law bias
+
+**[Proved.]** Let
+
+\[
+F(x)=\mu((0,x]),
+\]
+
+and assume, for known \(x_0>0\), \(\alpha>0\), \(\beta>0\), and \(C_F\ge0\),
+
+\[
+|F(x)-Mx^\alpha|
+\le C_Fx^{\alpha+\beta},
+\qquad
+0<x\le x_0.
+\]
+
+Let \(m=\mu((0,\infty))\) and \(s=2\rho H\). Then
+
+\[
+\begin{aligned}
+\left|
+\int_{\lambda>0}e^{-s\lambda}\mu(d\lambda)
+-M\Gamma(\alpha+1)s^{-\alpha}
+\right|
+\le{}&
+C_F\Gamma(\alpha+\beta+1)s^{-\alpha-\beta}\\
+&+me^{-sx_0}
++Ms^{-\alpha}\Gamma(\alpha+1,sx_0).
+\end{aligned}
+\tag{36}
+\]
+
+**Proof.** Integration by parts gives
+
+\[
+\int e^{-s\lambda}\mu(d\lambda)
+=
+s\int_0^\infty e^{-sx}F(x)\,dx.
+\]
+
+Split the integral at \(x_0\), use the stated error below \(x_0\), and use \(F(x)\le m\) above it.
+
+Thus the coefficient in your model is
+
+\[
+a=M\Gamma(\alpha+1)(2H)^{-\alpha}.
+\]
+
+The asymptotic statement \(F(x)\sim Mx^\alpha\), without a quantified onset, gives no finite-horizon numerical certificate.
+
+For the derivative statistic, one valid error bound around
+
+\[
+D_{\mathrm{pow}}(\rho)
+=
+2HM\alpha\Gamma(\alpha+1)s^{-\alpha-1}
+\]
+
+is \(2H\) times
+
+\[
+\begin{aligned}
+&C_F(\alpha+\beta+2)\Gamma(\alpha+\beta+1)s^{-\alpha-\beta-1}\\
+&\quad+m(x_0+2/s)e^{-sx_0}\\
+&\quad+Ms^{-\alpha-1}
+\left[\Gamma(\alpha+2,sx_0)+\Gamma(\alpha+1,sx_0)\right].
+\end{aligned}
+\tag{37}
+\]
+
+It follows by integrating against \(\lambda e^{-s\lambda}\) and bounding \(|s\lambda-1|\le s\lambda+1\).
+
+## 8.2 The premises needed for (Q)
+
+**[Proved, conditional synthesis.]** Model (Q) is a controlled horizon approximation when all of the following hold:
+
+1. The loss is quadratic, or its Taylor remainder is controlled on the relevant output trajectory.
+2. The optimizer has the specified approximately linear response.
+3. Feature movement and optimizer-state movement leave that response sufficiently stable.
+4. The relevant group dynamics are additive, or the calculation uses the joint objective.
+5. The sampling noise is represented correctly; any multiplicative component is negligible or included.
+6. The weighted noise spectrum has equilibrated sufficiently for (23) and (24).
+7. The power law holds over the horizon-relevant range with a bound such as (36)–(37).
+8. Discrete-time error and stability are controlled.
+9. The population quantities are estimated accurately enough to locate the optimum.
+
+Under these conditions,
+
+\[
+\boxed{
+\rho_g^*
+=
+\left[
+\frac{\alpha_gM_g\Gamma(\alpha_g+1)B_g}
+{b_g(2H_g)^{\alpha_g}}
+\right]^{1/(\alpha_g+1)},
+\qquad
+c_g^*=\rho_g^*/s_g.
+}
+\tag{38}
+\]
+
+If the power law fails, use (6), (22), (27), or (29), according to which dynamical assumptions remain valid.
+
+The connection between spectral regularization, early stopping and data-dependent complexity is established in kernel-regression theory, but those results do not identify the exact optimum of a feature-learning Adam transformer. [jmlr.org](https://www.jmlr.org/papers/v15/raskutti14a.html?utm_source=chatgpt.com)
+
+## 8.3 Exactly what cancels in a ratio
+
+**[Proved, conditional on (Q).]** If two independently computed groups have the same exponent \(\alpha\) and horizon \(H\),
+
+\[
+\boxed{
+\frac{c_{B,h}^*}{c_{A,g}^*}
+=
+\frac{s_{A,g}}{s_{B,h}}
+\left[
+\frac{M_{B,h}}{M_{A,g}}
+\frac{B_{B,h}}{B_{A,g}}
+\frac{b_{A,g}}{b_{B,h}}
+\right]^{1/(\alpha+1)}.
+}
+\tag{39}
+\]
+
+No matching theorem is used.
+
+The cancellations are conditional:
+
+| Quantity | When it cancels |
+|---|---|
+| Horizon | Equal horizons **and equal exponents** |
+| \(\alpha\Gamma(\alpha+1)\) | Equal exponents |
+| Exposure \(B_g\) | Equal effective exposures |
+| Noise \(b_g\) | Equal projected noise coefficients, which shared data does not imply |
+| A common multiplicative risk unit | If it multiplies signal and noise terms consistently |
+| A common homoscedastic label-noise variance | When (26) factorizes; kernel-diagonal factors remain |
+| Optimizer conversion \(s_g\) | Only if those conversions actually agree |
+
+If \(\alpha_A\ne\alpha_B\), the powers of \(H\), exposure and all exponent-dependent factors must remain.
+
+**Same text and same loss do not imply equal \(b_g\).** Equation (26) displays the architecture-dependent factor explicitly.
+
+If \(s_g=J_g\sqrt{B_g}\) is independently justified in your weak-force model, substitution gives
+
+\[
+\frac{c_{B,h}^*}{c_{A,g}^*}
+=
+\frac{J_{A,g}}{J_{B,h}}
+\left(\frac{M_{B,h}b_{A,g}}{M_{A,g}b_{B,h}}\right)^{1/(\alpha+1)}
+\left(\frac{B_{B,h}}{B_{A,g}}\right)^{1/(\alpha+1)-1/2}.
+\tag{40}
+\]
+
+A ratio can require less information because genuinely common nuisance factors cancel. It does not automatically remove architecture-dependent dynamical errors.
+
+---
+
+# 9. Adam requires an optimizer response law beyond the tangent kernel
+
+## 9.1 A frozen linear counterexample
+
+**[Proved.]** Consider \(f=A\theta\), with either \(A=I_2\) or \(A=O\), where \(O\) is a \(45^\circ\) rotation. Both have
+
+\[
+AA^\top=I_2.
+\]
+
+For zero-\(\epsilon\) first-step Adam, equivalently coordinatewise sign descent, the output direction is
+
+\[
+A\,\operatorname{sign}(A^\top e).
+\]
+
+For \(e=(1,1/2)\), these directions are
+
+\[
+(1,1)
+\qquad\text{and}\qquad
+(\sqrt2,0).
+\]
+
+They are not scalar multiples.
+
+Therefore the ordinary tangent kernel, its residual measure, and a scalar rate conversion do not specify Adam’s dynamics—even without feature learning.
+
+This is consistent with the Tensor Programs treatment of adaptive optimization, which uses a nonlinear notion of kernel and explicitly represents gradient processing. [arxiv.org](https://arxiv.org/abs/2308.01814?utm_source=chatgpt.com)
+
+## 9.2 What the weak-force reduction must contain
+
+**[Proved: Gaussian sign-response calculation.]** If a coordinate gradient is
+
+\[
+G=m+\frac{\sigma}{\sqrt B}Z,
+\qquad Z\sim N(0,1),
+\]
+
+then
+
+\[
+\mathbb E[\operatorname{sign}G]
+=
+2\Phi\!\left(\frac{\sqrt Bm}{\sigma}\right)-1.
+\]
+
+Writing \(x=\sqrt Bm/\sigma\),
+
+\[
+\boxed{
+\left|
+\mathbb E[\operatorname{sign}G]
+-\sqrt{\frac2\pi}x
+\right|
+\le
+\sqrt{\frac2\pi}\frac{|x|^3}{6}.
+}
+\tag{41}
+\]
+
+The bound follows by integrating \(1-e^{-t^2/2}\le t^2/2\).
+
+Thus the linearized response is generally anisotropic:
+
+\[
+J\,\operatorname{diag}\!\left(
+\sqrt{\frac2\pi}\frac{\sqrt B}{\sigma_j}
+\right)J^\top.
+\]
+
+It reduces to a scalar multiple of \(JJ^\top\) only with additional symmetry.
+
+**[Heuristic unless certified for the trajectory.]** Applying (Q) to Adam requires this susceptibility, the transformed update-noise law, and the momentum/second-moment state to remain sufficiently well described over the horizon. Computing them at step zero establishes a local model, not a horizon theorem.
+
+Your existing first-step calculations are valuable inputs to this extension, but they do not eliminate the need for it.
+
+---
+
+# 10. Feature learning: the correct object, the leading correction, and a factor certificate
+
+Tensor Programs establishes feature-learning infinite-width limits under appropriate parametrizations. Infinite width does not itself freeze the kernel. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c.html?utm_source=chatgpt.com)
+
+## 10.1 The terminal spectrum is not generally the relevant spectrum
+
+**[Proved: deterministic square-loss gradient flow.]** Let \(K_c(t)\) be the effective tangent operator along the trajectory. Then
+
+\[
+\dot e_t=-cK_c(t)e_t,
+\]
+
+and
+
+\[
+\boxed{
+e_H=U_c(H,0)e_0,
+\qquad
+\partial_tU_c(t,s)=-cK_c(t)U_c(t,s).
+}
+\tag{42}
+\]
+
+The exact bias is
+
+\[
+\boxed{
+R_{\mathrm{bias}}(c)
+=
+\frac12\|U_c(H,0)e_0\|^2.
+}
+\tag{43}
+\]
+
+Only if the kernels commute through time can this simplify to
+
+\[
+U_c(H,0)
+=
+\exp\left[-c\int_0^H K_c(t)\,dt\right].
+\]
+
+Even then, it is the integrated kernel, potentially dependent on \(c\), that matters.
+
+### Explicit dependence on time ordering
+
+**[Proved counterexample.]** Let
+
+\[
+A=
+\begin{pmatrix}1&0\\0&0\end{pmatrix},
+\qquad
+B=\frac12
+\begin{pmatrix}1&1\\1&1\end{pmatrix},
+\qquad e_0=(1,0).
+\]
+
+Use each operator for one unit of time. Put \(s=e^{-c}\). Then
+
+\[
+\|e^{-cB}e^{-cA}e_0\|^2
+=
+\frac{s^2(1+s^2)}2,
+\]
+
+whereas
+
+\[
+\|e^{-cA}e^{-cB}e_0\|^2
+=
+\frac{s^2(1+s)^2+(1-s)^2}{4}.
+\]
+
+Their difference is
+
+\[
+\frac{(1-s)^3(1+s)}4>0.
+\]
+
+Prepending and appending common identity-kernel stages gives identical initial kernels, terminal kernels and time integrals, but different terminal losses.
+
+Therefore replacing “initial \(\mu\)” by “trained \(\mu\)” is not a general solution.
+
+For stochastic feature learning, kernel/noise correlations also matter. A parameter SDE introduces an Itô correction involving \(D^2f\) and the parameter-noise covariance. Equation (22), with deterministic coefficients substituted from a mean path, is not automatically exact.
+
+## 10.2 Initialization statistics can miss the optimum by an arbitrary factor
+
+**[Proved counterexample, exact at every width.]** Consider one input and
+
+\[
+Y\in\{0,2\}
+\]
+
+with equal probabilities. Let
+
+\[
+f_N(\theta)
+=
+\frac1N\sum_{i=1}^N\phi_L(\theta_i),
+\qquad
+\phi_L(u)=u+Lu^p,
+\]
+
+where \(p\ge3\) is odd, \(L\ge0\), and \(\theta_i(0)=0\). Use the maximal-update metric \(D_N=NI_N\).
+
+At initialization,
+
+\[
+K_0=JD_NJ^\top=1.
+\]
+
+For every \(L\):
+
+- the positive residual measure is \(\frac12\delta_1\);
+- the initial normalized gradient-noise variance is \(1\);
+- the initial loss Hessian is identical;
+- the first-step gain and quadratic curvature are identical.
+
+One SGD step gives \(\theta_i=cY\). The expected excess held-out risk is
+
+\[
+R_L(c)
+=
+\frac14\left[
+1+\left(2c+L(2c)^p-1\right)^2
+\right].
+\]
+
+Its unique positive optimum is
+
+\[
+c_L^*=\frac{x_L}{2},
+\qquad
+x_L+Lx_L^p=1.
+\]
+
+For \(L=0\), \(c_0^*=1/2\). For \(L>0\),
+
+\[
+\boxed{
+\frac{c_L^*}{c_0^*}
+=
+x_L\le L^{-1/p}\longrightarrow0.
+}
+\tag{44}
+\]
+
+The discrepancy survives exactly at infinite width. Choosing \(p\) above any prescribed finite derivative order also makes those initialization derivatives identical.
+
+This refutes any universal multiplicative guarantee based on the initialization spectrum, noise and a fixed finite collection of local derivatives.
+
+It does **not** refute computation from the full graph: the graph contains \(L,p\), and the exact one-step graph calculation recovers the optimum.
+
+## 10.3 The leading kernel correction
+
+**[Proved: differentiable graph and fixed parameter metric.]** Let
+
+\[
+\theta_1=\theta_0-\eta v_0.
+\]
+
+If
+
+\[
+\|D^2K_g(\theta)\|\le L_g
+\]
+
+on that segment, then
+
+\[
+\boxed{
+K_g(\theta_1)
+=
+K_g(\theta_0)-\eta DK_g(\theta_0)[v_0]+R_g,
+\qquad
+\|R_g\|\le\frac{L_g}{2}\eta^2\|v_0\|^2.
+}
+\tag{45}
+\]
+
+For an ordinary scalar-output group kernel,
+
+\[
+K_g(x,x')
+=
+\sum_{i\in g}f_i(x)f_i(x'),
+\]
+
+its derivative contains
+
+\[
+DK_g[v](x,x')
+=
+\sum_{i\in g,j}v_j
+\left[
+f_{ij}(x)f_i(x')+
+f_i(x)f_{ij}(x')
+\right].
+\tag{46}
+\]
+
+Under gradient flow this produces a mixed three-point kernel coupling group \(g\) to every updated group.
+
+That is the cheapest **local-order correction**: compile the derivative of the kernel through the graph. It is not determined by the two-point tangent kernel alone. Higher-kernel hierarchies provide a formal way to organize such corrections, but their truncation theorems have assumptions that must be checked rather than transferred automatically to generic \(\mu\)P dynamics. [proceedings.mlr.press](https://proceedings.mlr.press/v119/huang20l.html?utm_source=chatgpt.com)
+
+### A rigorous spectral correction should use smooth functions
+
+**[Proved.]** Sharp spectral masses need not be differentiable. For
+
+\[
+S_g(z,t)
+=
+\frac12\langle e_t,(K_g(t)+zI)^{-1}e_t\rangle,
+\qquad z>0,
+\]
+
+write \(R_z=(K_g+zI)^{-1}\). Then
+
+\[
+\boxed{
+\dot S_g
+=
+\langle\dot e_t,R_ze_t\rangle
+-\frac12
+\langle R_ze_t,\dot K_gR_ze_t\rangle.
+}
+\tag{47}
+\]
+
+If you hold the initial residual fixed while changing only the kernel, omit the first term.
+
+For \(K_1=K_0+\Delta K\), both positive-semidefinite,
+
+\[
+S(z;K_1)-S(z;K_0)
+=
+-\frac12
+\langle R_0e_0,\Delta K R_0e_0\rangle
++\mathcal E,
+\]
+
+with
+
+\[
+\boxed{
+|\mathcal E|
+\le
+\frac{\|e_0\|^2\|\Delta K\|^2}{2z^3}.
+}
+\tag{48}
+\]
+
+This follows from the exact second-order resolvent identity.
+
+At \(z\asymp1/(cH)\), the remainder becomes demanding. A small absolute first-step kernel error need not be small at a long-horizon spectral resolution.
+
+## 10.4 One exactly updated kernel is still not universally sufficient
+
+**[Proved counterexample.]** Fix \(c_0\in(0,1)\), target \(Y=1\), and compare
+
+\[
+f_A(\theta)=\theta,
+\qquad
+f_B(\theta)
+=
+\theta+A\theta^p(\theta-c_0)^p,
+\]
+
+where \(p\) exceeds any prescribed finite jet order.
+
+At both \(\theta=0\) and \(\theta=c_0\), the values and the prescribed derivatives agree. At rate \(c_0\), both first updates reach \(\theta_1=c_0\), with identical first updated outputs and kernels.
+
+Both second parameter updates reach
+
+\[
+\theta_2=2c_0-c_0^2.
+\]
+
+But their second outputs differ by
+
+\[
+A\theta_2^p(\theta_2-c_0)^p,
+\]
+
+which can be arbitrarily large.
+
+Thus a first updated kernel is a useful diagnostic or approximation only with a remainder controlling the subsequent trajectory.
+
+## 10.5 A criterion guaranteeing that initialization predicts the rate within a factor
+
+**[Proved: uniform trajectory certificate.]** Suppose \(K_c(t)\) is a bounded positive-semidefinite deterministic path. Define
+
+\[
+d_c
+=
+c\int_0^H\|K_c(t)-K_0\|\,dt.
+\]
+
+Duhamel’s identity gives
+
+\[
+\|U_c(H,0)-e^{-cHK_0}\|\le d_c.
+\]
+
+Therefore
+
+\[
+\boxed{
+|R_{\mathrm{bias}}(c)-R_{\mathrm{bias},0}(c)|
+\le
+\|e_0\|^2d_c.
+}
+\tag{49}
+\]
+
+A directional version can replace the operator-norm integrand by its action on the frozen residual trajectory.
+
+Suppose all feature, noise, loss and discretization errors together yield a uniform certificate
+
+\[
+|R(c)-R_0(c)|\le\epsilon
+\]
+
+on the admissible rate domain. Let \(c_0\) minimize \(R_0\), and define
+
+\[
+\Delta_F
+=
+\inf_{c/c_0\notin(1/F,F)}
+[R_0(c)-R_0(c_0)].
+\]
+
+Then
+
+\[
+\boxed{
+\Delta_F>2\epsilon
+\quad\Longrightarrow\quad
+F^{-1}<c^*/c_0<F.
+}
+\tag{50}
+\]
+
+**Proof.** Optimality gives
+
+\[
+R_0(c^*)\le R_0(c_0)+2\epsilon.
+\]
+
+For model (Q), writing \(A=a(s c_0)^{-\alpha}\),
+
+\[
+R_0(c_0z)=A(z^{-\alpha}+\alpha z),
+\]
+
+so
+
+\[
+\boxed{
+\Delta_F
+=
+A\left[
+\min\left\{
+F^{-\alpha}+\alpha F,\;
+F^\alpha+\alpha/F
+\right\}
+-(1+\alpha)
+\right].
+}
+\tag{51}
+\]
+
+This is an explicit answer to “when does initialization predict the optimum within a stated factor?”
+
+A first-step check alone does not establish (49). A graph-derived trajectory tube, global derivative bounds, or a validated dynamical calculation can.
+
+## 10.6 The general theory-only replacement
+
+**[Proved conditional construction.]** Fix the data law, sampling process, optimizer state, schedule, horizon and admissible rate domain. Under an applicable Tensor Programs limit theorem and the necessary integrability conditions, compute the limiting state trajectory and evaluate
+
+\[
+\mathcal R_H(\boldsymbol c)
+=
+\mathbb E[\mathcal L_{\mathrm{test}}(\theta_H(\boldsymbol c))].
+\]
+
+This fits no constants and uses no finite-width training run. It does, however, calculate the training dynamics.
+
+Dynamical mean-field formulations retain two-time activation and gradient correlations precisely because these are needed to describe kernel evolution. Existing work shows both the construction and examples where static-kernel or leading-order approximations break down. [papers.nips.cc](https://papers.nips.cc/paper_files/paper/2022/hash/d027a5c93d484a4312cc486d399c62c1-Abstract-Conference.html?utm_source=chatgpt.com)
+
+For a validated recursion
+
+\[
+x_{t+1}=F_t(x_t,\boldsymbol c),
+\]
+
+with local approximation errors \(\delta_t\) and state Lipschitz constants \(L_t\),
+
+\[
+\boxed{
+E_H
+\le
+\sum_{t=0}^{H-1}
+\delta_t\prod_{j=t+1}^{H-1}L_j.
+}
+\tag{52}
+\]
+
+If the resulting risk is uniformly accurate to \(\epsilon\), and numerical optimization has tolerance \(\tau\), the selected constant vector has true regret at most
+
+\[
+\boxed{2\epsilon+\tau.}
+\tag{53}
+\]
+
+Fixed-time convergence at each fixed rate is not by itself uniform convergence of the whole risk surface. A theorem transferring minimizers needs that extra uniformity or a suitable compactness argument.
+
+---
+
+# 11. What the engine can honestly output
+
+## 11.1 A useful output classification
+
+| Regime | Output | Status and premises |
+|---|---|---|
+| Frozen quadratic response, stationary additive noise, independent group supports | Absolute \(c_g^*\) from (6), with confidence interval | **Proved**, conditional on model and statistical certificates |
+| Same regime with a certified power law | Closed form (38) | **Proved**, with finite-window and noise-saturation errors |
+| Frozen quadratic response, finite-horizon additive noise | Absolute optimum of (22) or (27) | **Proved model; numerical minimization**, possibly global |
+| Frozen features, ordinary SGD with fresh batches | Optimum of the moment recursion (29) or (31) | **Proved model; numerical optimization** |
+| Commuting overlapping groups with stationary additive noise | Joint optimum using (33)–(34) | **Proved convex model**, subject to identifiability |
+| Noncommuting frozen groups | Joint matrix-function objective (32), with the appropriate noise model | **Proved model; numerical optimization** |
+| Feature learning with a certified trajectory/model defect | Absolute or factor-certified optimum | **Proved**, through (50) or (53) |
+| Full applicable TP/DMFT dynamics with validated errors | Absolute optimum of the limiting training objective | **Proved conditional construction**, potentially expensive |
+| Initialization kernel substituted for full \(\mu\)P Adam dynamics | Prediction only | **Heuristic** |
+| Required certificates missing, or optimum not identifiable | Undetermined or set-valued | Correct engine behavior |
+
+There is no need to match groups between architectures in any row. Each architecture is solved independently.
+
+For a practical release demo, a well-posed first target is **one global multiplier for each architecture, along a predeclared vector of group multipliers**. The full joint operator then determines that scalar. Independent per-group optimality is a stronger claim and needs the group-interaction treatment above.
+
+## 11.2 A genuinely available result from your current first-step quantities
+
+**[Proved for an exact quadratic response; otherwise a local surrogate.]** If the held-out loss along a fixed optimizer direction has expansion
+
+\[
+L(c)=L(0)-Ac+\frac12Qc^2,
+\]
+
+then its one-step optimum is
+
+\[
+c_{\mathrm{one\ step}}^*=\frac AQ.
+\]
+
+For simultaneous group directions,
+
+\[
+L(\boldsymbol c)
+=
+L(0)-\boldsymbol A^\top\boldsymbol c
++\frac12\boldsymbol c^\top Q\boldsymbol c.
+\]
+
+The appropriate calculation is a joint quadratic program, not independent \(A_g/Q_{gg}\) ratios.
+
+This is an absolute, graph-and-data-derived **one-step** result. It should not be presented as a training-horizon optimum.
+
+## 11.3 Cost at the two requested shapes
+
+Let \(m=BL\) denote token rows in one pilot microbatch. The following counts assume an exact reduction to a scalar token kernel.
+
+**[Numerical: arithmetic counts, not benchmark timings.]**
+
+| Quantity | Small: \(B=4,L=32,D=4\) | Demo: \(B=2,L=256,D=12\) |
+|---|---:|---:|
+| Token rows \(m\) | 128 | 512 |
+| Entries in one dense \(m\times m\) kernel | 16,384 | 262,144 |
+| Storage for one float64 kernel | 128 KiB | 2 MiB |
+| Cubic scale \(m^3\) | 2,097,152 | 134,217,728 |
+| Entries for one covariance array per layer, \(Dm^2\) | 65,536 | 3,145,728 |
+
+**[Proved algorithmic scaling.]**
+
+- Forming one full scalar kernel requires \(m^2\) entries, or the corresponding structured oracle calculation.
+- Dense eigendecomposition costs \(O(m^3)\).
+- After decomposition, a scalar rate evaluation costs \(O(m)\).
+- The exact frozen-SGD moment recursion costs \(O(Hm^3)\) per candidate rate.
+- Independent decompositions for \(G\) groups multiply the corresponding costs by \(G\), unless structure is shared.
+
+The eigendecomposition is unlikely to be the main obstruction at \(m=512\). The unresolved cost is
+
+\[
+\boxed{
+\text{kernel/head-law computation}
++
+\text{population sample requirements}
++
+\text{dynamical correction}.
+}
+\]
+
+No honest wall-clock estimate for those terms follows from the dimensions alone.
+
+### The token count is not the independent sample count
+
+**[Proved qualification.]** Four sequences of length 32 are not automatically 128 independent samples. Treat each independent sequence as one block-valued sample, or provide a dependence/mixing theorem. The statistical pilot corpus can and usually should contain many more independent sequences than one training microbatch.
+
+Increasing the pilot corpus changes the Gram size and therefore the costs above.
+
+### Vocabulary \(50{,}304\) needs an algebraic closure theorem
+
+**[Proved qualification.]** A generic logit-space kernel has \(mV\) rows. At the demo shape,
+
+\[
+mV=512\cdot50{,}304=25{,}755{,}648.
+\]
+
+The table above is valid only if the class structure reduces exactly.
+
+For example, if
+
+\[
+K=K_{\mathrm{token}}\otimes I_{\mathrm{class}},
+\]
+
+the weight on token eigenvector \(v_j\) is
+
+\[
+\frac1{2m}\|R^\top v_j\|^2
+=
+\frac1{2m}v_j^\top(RR^\top)v_j,
+\]
+
+so the class dimension can be contracted through the residual Gram matrix.
+
+But exact class contractions for a first-step gain do not automatically prove closure under arbitrary kernel powers, exponentials or resolvents. That closure is a separate implementation prerequisite.
+
+### Unbiased primitive estimates are not unbiased optima
+
+**[Proved.]** If a head-law kernel estimate is unbiased,
+
+\[
+\mathbb E\widehat K=K,
+\]
+
+it does not follow that its eigenvalues, resolvents or selected rate are unbiased:
+
+\[
+\mathbb E[\varphi(\widehat K)]\ne\varphi(K)
+\]
+
+in general.
+
+Use certified kernel intervals, concentration bounds, or a validated estimator for the final nonlinear functional. Do not propagate the word “unbiased” automatically through eigendecomposition and root finding.
+
+## 11.4 A concrete compiler rule
+
+**[Heuristic design recommendation, using the proved components above.]**
+
+For each architecture independently:
+
+1. **Specify the objective.** Fix the horizon, schedule, optimizer state, data sampling law, evaluation law and admissible rate domain.
+2. **Compile operators in implementation units.** Produce each group’s response per unit base constant and the necessary cross-group information.
+3. **Select the strongest justified model.** Frozen spectral, finite-horizon additive noise, exact SGD moments, or TP/DMFT dynamics.
+4. **Compute finite-horizon functionals.** Prefer \(D(\rho)\), resolvents or the full moment objective over fitted \(M,\alpha\).
+5. **Attach separate errors.** Track data sampling, head-law integration, matrix-function calculation, dynamical approximation and finite-width approximation.
+6. **Optimize with a certificate.** Return a bracket, a regret guarantee or an identified set.
+7. **Form ratios afterward.** Divide independently obtained intervals; use common-factor cancellation only when proved.
+
+The engine’s output should include the model under which the rate is optimal. “Absolute optimum of the frozen quadratic surrogate” and “absolute optimum of the training objective” are different guarantees.
+
+---
+
+# 12. A pre-registered test that can falsify the prediction
+
+The following is a **heuristic experimental design**. Its purpose is to prevent a successful surrogate calculation from being mistaken for a successful prediction of full training.
+
+## 12.1 Freeze the prediction before any architecture sweep
+
+Pre-register:
+
+- Dense, GDN-hybrid and KDA-hybrid graphs and initializations.
+- Data distribution, tokenization and loss normalization.
+- Training horizon in **optimizer steps**, schedule and optimizer settings.
+- Group definitions and whether the target is a joint vector or a global multiplier.
+- Pilot-data budget and independence assumptions.
+- Which predictor is primary: initialization spectrum, first-step-corrected model, exact frozen-SGD model, or dynamical model.
+- Predicted constants, ratios, uncertainty intervals and all unverified premises.
+
+Do not choose the primary predictor after inspecting the sweeps.
+
+## 12.2 Separate the tests by mathematical premise
+
+| Test | What it checks |
+|---|---|
+| Synthetic quadratic model with known data law | Spectral normalization, target projections, noise formulas and solver correctness |
+| Frozen-feature model with actual data and SGD | Whether the empirical/population spectral and sampling-noise calculations are accurate |
+| Full network with SGD | Feature-learning and nonquadratic-loss approximation |
+| Full network with Adam | Optimizer response/state approximation in addition to the preceding issues |
+
+A failure in the first test is a calculation or implementation failure. A pass there followed by failure in full training is evidence against a modeling premise.
+
+## 12.3 Sweep and success criterion
+
+A concrete pre-registered scalar sweep is
+
+\[
+c=\widehat c\,2^{k/2},
+\qquad
+k=-6,\ldots,6,
+\]
+
+with paired data orders across rates and multiple seeds. If the optimum reaches an endpoint, extend the range by a predeclared geometric rule or report the result as censored.
+
+Report both:
+
+\[
+\left|\log_2\frac{\widehat c}{c_{\mathrm{sweep}}}\right|
+\]
+
+and the held-out loss regret at \(\widehat c\).
+
+A factor-two rate criterion is a reasonable predeclared practical target, but when the optimum is flat, the loss-regret criterion is more meaningful. Use the sweep’s confidence set of near-optimal rates rather than treating a noisy winning grid point as ground truth.
+
+For an asserted **per-group** optimum, conditional group sweeps and selected two-group sweeps are needed to expose interactions. A global multiplier sweep cannot validate independent optimality of every group.
+
+## 12.4 Diagnose the failed premise without changing the prediction
+
+After predictions are frozen, measure at predeclared checkpoints:
+
+- The residual-weighted derivative statistic.
+- Noise covariance and its saturation error.
+- The action of kernel drift on the predicted residual trajectory.
+- The quadratic-loss remainder.
+- Adam’s response/noise state.
+- Cross-group interaction terms.
+
+If the predicted rate fails, report both the failed prediction and the violated premise. A post-hoc explanation does not turn that prediction into a success.
+
+---
+
+## The result for your proposed release
+
+**[Proved conclusion.]** There is a complete route from **data law + frozen quadratic graph response** to an absolute rate, with no tuning and no cross-architecture matching:
+
+\[
+\boxed{
+\text{kernel}
+\;\longrightarrow\;
+\text{target projections}
+\;\longrightarrow\;
+D(\rho)
+\;\longrightarrow\;
+D(\rho^*)=b/B,
+}
+\]
+
+with the interval certificate (16). Power-law fitting is unnecessary.
+
+**[Proved conclusion.]** For ordinary SGD, a stronger route replaces the scalar noise approximation with the exact moment recursion (29) or (31). For overlapping groups, use the joint objective. These extensions are still graph-and-data calculations.
+
+**[Heuristic for the stated transformer demo unless further certified.]** Using the initialization kernel, initialization noise and one-step Adam constants to predict the full-horizon optimum of the dense, GDN and KDA models is an approximation. The counterexamples show that neither an absolute value nor a ratio has a universal factor guarantee from those quantities alone.
+
+The missing theorem is therefore not another architecture-matching theorem. It is a **validated dynamical reduction**: a proof that the compiled finite-horizon objective is uniformly close enough to each architecture’s actual training objective to preserve its minimizer. Equations (49)–(53) state exactly what such a certificate must deliver.
