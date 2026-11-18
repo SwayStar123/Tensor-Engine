@@ -35,7 +35,15 @@ TAP_INDEPENDENCE = Stated(
     "tap independence",
     "a short convolution's random taps are independent of the windows they sum at init: exact for its input (the "
     "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
-    "for the output gradients its backward sums (computed from a forward pass that used the taps)")
+    "for the output gradients its backward sums (computed from a forward pass that used the taps)",
+    consequence=("shortconv_window",))
+
+WINDOW_NONCANCELLATION = Stated(
+    "trained window noncancellation",
+    "taps trained on a window do not annihilate a change of it, so the window sum of a change is read at its attained "
+    "size (claims.SHORTCONV_WINDOW); it fails for zero-sum taps on a change shared by every position (a difference "
+    "filter on an upstream bias step), whose output change is zero once the window fills",
+    consequence=("shortconv_window",))
 
 SIGMA, GROWN = linear.SIGMA, linear.GROWN
 MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")
@@ -68,9 +76,11 @@ FORWARD = If(present_(SIGMA), window(SIGMA, X, 1, TAPS), tested(GROWN, TAPS))
 # backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix by its operator norm
 INIT_ON_CHANGE = Cat(window(SIGMA, DX, 1), If(present_(SHARE), window(SIGMA, Sum(DX, SHARE), 0), NOTHING))
 DELTA = with_taps(Acting(
-    Cat(If(present_(MU), aligned_window(tested(MU), window(MU, X, 1)), NOTHING),   # the taps' update on the window
+    Cat(If(present_(MU), Under((WINDOW_NONCANCELLATION,), aligned_window(tested(MU), window(MU, X, 1))),
+           NOTHING),                                                              # the taps' update on the window
         If(And(present_(DX), present_(SIGMA)), INIT_ON_CHANGE, NOTHING),
-        If(And(present_(DX), present_(GROWN)), aligned_window(window(GROWN, DX, 0), window(GROWN, DX, 1)), NOTHING)),
+        If(And(present_(DX), present_(GROWN)),
+           Under((WINDOW_NONCANCELLATION,), aligned_window(window(GROWN, DX, 0), window(GROWN, DX, 1))), NOTHING)),
     init=(1,), grown=(2,), decorrelates=True))
 # the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule

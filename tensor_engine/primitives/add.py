@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from .. import measurable, provenance, rulelang
-from ..assumptions import ORTHOGONAL_SUMMANDS
+from ..assumptions import CHANGE_TERMS_NOT_ANTI_ALIGNED, ORTHOGONAL_SUMMANDS
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
-from ..rulelang import DX, G, X, Change, Flag, If, Input, claim, present
+from ..rulelang import DX, G, X, Change, Flag, If, Input, Under, claim, present
 from .base import (KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO, Dependence, Primitive,
                    Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
                    union_restrictions, visible_keys, same_axes)
@@ -66,7 +66,8 @@ class Add(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
-        "add", forward=orthogonal_parts(a=X, b=Input(1)), delta=present("ADD_BOUND", a=DX, b=Change(1)),
+        "add", forward=orthogonal_parts(a=X, b=Input(1)),
+        delta=Under((CHANGE_TERMS_NOT_ANTI_ALIGNED,), present("ADD_BOUND", a=DX, b=Change(1))),
         backward=(claim("ADD_BACKWARD", g=G), claim("ADD_BACKWARD", g=G)))
     claims = rule_set.claims()
 

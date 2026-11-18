@@ -70,7 +70,7 @@ SPREAD_ROUTING = Stated(
     "selected weight in [a / (k b), b / (k a)] (claims.ROUTE_NORMALIZER); a selection bias may select scores far "
     "below their RMS, signed or zero-able scores' S may cancel or vanish, an uncapped growing part or logits of a "
     "growing signed sum spread the selected ratio with width",
-    consequence=("route_normalizer",))
+    consequence=("route_normalizer", "route_backward_values"))
 
 
 def spreads(op: Op) -> tuple[Stated, ...]:

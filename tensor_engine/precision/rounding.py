@@ -25,7 +25,10 @@ from .stagnation import INDEPENDENT_STEP, StepLaw
 
 NORMAL_RANGE = Stated("normal-range storage", "For the bound: the stepped values w + Δ are normal numbers of the "
                       "format (no subnormal spacing, no overflow), so the grid spacing is relative; Gaussian "
-                      "entries below min_normal violate it, materially for fp16, e5m2 and e4m3.")
+                      "entries below min_normal violate it, materially for fp16, e5m2 and e4m3. It also makes the "
+                      "rounding fraction c a multiple of 2^-53, so the executed 2^-53-grid uniform draw is the "
+                      "claim's continuous one (claims.STOCHASTIC_ROUNDING_VARIANCE).",
+                      consequence=("stochastic_rounding_variance",))
 RMS_READING = Stated("SR bound at RMS values", "The pointwise bound min(2u|x||Δ|, u^2 x^2) at x = w + Δ is read at "
                      "RMS values with |x| the stored weight RMS: the mean over entries is at most min(2u rms(x) "
                      "rms(Δ), u^2 rms(x)^2) (Cauchy-Schwarz) and rms(x)^2 = rms(w)^2 + rms(Δ)^2 under "

@@ -4,11 +4,11 @@ from __future__ import annotations
 from fractions import Fraction
 
 from .. import lineage, measurable, provenance, rulelang
-from ..assumptions import ORTHOGONAL_SUMMANDS
+from ..assumptions import CHANGE_TERMS_NOT_ANTI_ALIGNED, ORTHOGONAL_SUMMANDS
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
+from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Under, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, per_entry_support,
                    released_zeros_stated, rescaled, pairwise_contractions, param_along, scaled_tail, stored_std,
@@ -107,7 +107,7 @@ class Bias(Primitive):
     # (claims.BROADCAST_BACKWARD_SUM)
     rule_set = rulelang.RuleSet(
         "bias", forward=orthogonal_parts(a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
-        delta=present("ADD_BOUND", a=DX, b=UPDATE),
+        delta=Under((CHANGE_TERMS_NOT_ANTI_ALIGNED,), present("ADD_BOUND", a=DX, b=UPDATE)),
         backward=(claim("ADD_BACKWARD", g=G),),
         param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()

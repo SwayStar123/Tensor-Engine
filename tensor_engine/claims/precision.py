@@ -50,9 +50,10 @@ STOCHASTIC_ROUNDING_VARIANCE = Claim(
              "precision.rounding.RoundingNoise.variance and crossings (the bound)"),
     statement=("Stochastic rounding of x as `rounding.stochastic_round` computes it: a = floor(|x| / h) h and "
                "b = a + h for h the spacing at |x| (`rounding.neighbours`), then sign(x) b when U < (|x| - a) / h "
-               "and sign(x) a otherwise, for a draw U with P(U < c) = c (exact as executed: for float32 / float64 x, "
-               "c = (|x| - a) / h is a multiple of 2^-53, and the one premise, float64 `torch.rand` uniform on "
-               "{k 2^-53}, gives P(U < c) = c). "
+               "and sign(x) a otherwise, for a draw U with P(U < c) = c (the executed float64 `torch.rand` is uniform on "
+               "{k 2^-53}, so P(U < c) = c holds exactly only where c = (|x| - a) / h is a multiple of 2^-53: for "
+               "float32 / float64 x in the target format's normal range, `rounding.NORMAL_RANGE`; below it "
+               "(a subnormal spacing far above |x|) c is finer and the executed variance differs). "
                "Every outcome is a grid point, a <= |x| < b with no grid magnitude strictly between, and SR is "
                "unbiased with variance (|x| - a)(b - |x|). For normal x (|x| >= 2^emin) and any grid point w, "
                "u|x| < b - a <= 2u|x| and the variance is at most linear u|x||x - w| and at most square u^2 |x|^2 "

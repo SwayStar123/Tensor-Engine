@@ -644,6 +644,9 @@ ASSUMPTION_DISPOSITIONS = {
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
+    "trained window noncancellation": "conditional modelling assumption — trained taps can annihilate a change of their window (zero-sum taps on a change shared by every position)",
+    "change terms not anti-aligned": "conditional modelling assumption — tied changes (a bias step undoing its input's change, dx (w + dw) = -x dw) cancel; the max of the terms is then not attained",
+    "at least one step": "conditional modelling assumption — the step count ceil(D/B) is D/B up to 2 only for B <= D (proved in claims.SDE_STEPS)",
     "trained memory alignment": ("conditional modelling assumption — the Cauchy-Schwarz bound on a growing trained "
                                  "memory sum always holds; its attainment (the sum read aligned) is certified only "
                                  "under P53's memory-sum classification hypotheses"),

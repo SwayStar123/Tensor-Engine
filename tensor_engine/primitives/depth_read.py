@@ -55,7 +55,8 @@ UNCORRELATED = Stated(
     "independently initialised zero-mean random map and the stack's first entry (an embedding) is independent of them, "
     "so their cross moments vanish (claims.depthmix_mean reads the mean of n of them as n^-1/2 of their scale). A "
     "source not written by an independent random map (a zero-initialised last map, a shared component) makes the mean "
-    "larger, up to the sources' scale (the convex bound)")
+    "larger, up to the sources' scale (the convex bound)",
+    consequence=("depthmix_mean",))
 
 QUERY_UPDATE = Stated(
     "query update as a readout",

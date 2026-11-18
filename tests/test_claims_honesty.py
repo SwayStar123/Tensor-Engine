@@ -1,0 +1,294 @@
+"""Claims whose attained or exact reading rests on a stated premise: each premise's failure, executed through the
+shipped ops (two sizes), and the derivation (or the claim's conditions) naming the premise."""
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, Graph, derive_for
+from tensor_engine.graph import DENSE
+from tools import formalization_map
+
+
+@pytest.fixture
+def float64():
+    previous = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    yield
+    torch.set_default_dtype(previous)
+
+
+def rms(x):
+    return x.pow(2).mean().sqrt().item()
+
+
+def stated(graph, **kwargs):
+    return {s.name for s in derive_for(graph, ADAM, **kwargs).stated}
+
+
+def conditions(claim):
+    return formalization_map.conditions(formalization_map.CLAIMS[claim])
+
+
+def _unit(x):
+    return x / x.norm(dim=-1, keepdim=True)
+
+
+# ----- delta rule: write / erasure noncancellation (key, beta, decay gradients) -------------------------------------
+
+def _scan(q, k, v, decay, beta):
+    """`torch_ops.delta_rule` (erase, one head) with its autograd gradients."""
+    from tensor_engine.torch_ops import delta_rule
+    leaves = [x.clone().requires_grad_(True) for x in (q, k, v, decay, beta)]
+    out = delta_rule(*(x[:, :, None] for x in leaves[:3]), leaves[3][:, :, None], leaves[4][:, :, None], erase=True)
+    (out[:, :, 0] * torch.randn(out.shape[0], out.shape[1], out.shape[-1])).sum().backward()
+    return [x.grad for x in leaves]
+
+
+def test_a_self_read_with_no_write_strength_has_a_zero_decay_gradient(float64):
+    """q = k unit and beta = 1: o_t = v_t, so the decay's gradient is 0 though its write and erasure paths are not."""
+    torch.manual_seed(0)
+    for n in (32, 128):
+        k = _unit(torch.randn(8, 16, n))
+        v = torch.randn(8, 16, n)
+        decay = 0.9 + 0.1 * torch.rand(8, 16, n)
+        *_, d_decay, _ = _scan(k, k, v, decay, torch.ones(8, 16))
+        generic = _scan(_unit(torch.randn(8, 16, n)), k, v, decay, torch.sigmoid(torch.randn(8, 16)))[3]
+        assert rms(d_decay) < 1e-12 and rms(generic) > 1e-3, n
+
+
+def test_a_repeated_pair_with_beta_one_and_capped_decay_has_a_zero_beta_gradient_after_the_first_write(float64):
+    """k_t = k_0, v_t = v_0, beta = 1, decay 1: the prediction error v - X^T k is 0 from t = 1 on."""
+    torch.manual_seed(0)
+    n = 32
+    for T in (16, 64):
+        k = _unit(torch.randn(4, 1, n)).expand(4, T, n).contiguous()
+        v = torch.randn(4, 1, n).expand(4, T, n).contiguous()
+        *_, d_beta = _scan(_unit(torch.randn(4, T, n)), k, v, torch.ones(4, T, n), torch.ones(4, T))
+        assert rms(d_beta[:, 1:]) < 1e-12 and rms(d_beta[:, :1]) > 1e-3, T
+
+
+def test_the_delta_rule_states_the_write_erasure_premise_for_its_key_beta_and_decay_gradients():
+    from tests.test_liveness import delta_graph
+    assert "write/erasure path noncancellation" in stated(delta_graph(True, "channel", True))
+    for claim in ("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"):
+        assert "write/erasure path noncancellation" in conditions(claim), claim
+
+
+# ----- delta rule: the query and value gradients need the memory and the contraction ------------------------------
+
+def _read_gradients(q, k, v, beta):
+    from tensor_engine.torch_ops import delta_rule
+    q, v = q.clone().requires_grad_(True), v.clone().requires_grad_(True)
+    out = delta_rule(q, k, v, decay=None, beta=beta, erase=True)
+    (out * torch.randn_like(out)).sum().backward()
+    return q.grad.pow(2).mean().item(), v.grad[:, 0].pow(2).mean().item()
+
+
+def test_parallel_unit_keys_under_erasure_shrink_the_value_gradient_and_theta_three_grows_the_query_gradient(float64):
+    """Erasing a parallel key (Phi k = (1 - theta)^(t-s) k, theta = 1) drops the first value's gradient against the
+    non-erasing scan's exact Phi = I; theta = 3 outside the contraction grows it like 4^T."""
+    torch.manual_seed(0)
+    from tensor_engine.torch_ops import delta_rule
+    for dk in (32, 128):
+        q = _unit(torch.randn(8, 16, 1, dk))
+        v = torch.randn(8, 16, 1, 32)
+        parallel = _unit(torch.randn(8, 1, 1, dk)).expand(8, 16, 1, dk).contiguous()
+        _, erased = _read_gradients(q, parallel, v, None)
+        value = v.clone().requires_grad_(True)
+        (delta_rule(q, parallel, value, None, None, erase=False) * torch.randn(8, 16, 1, 32)).sum().backward()
+        assert value.grad[:, 0].pow(2).mean().item() / erased > 8, dk
+    grown = []
+    for T in (4, 8, 12):
+        k = _unit(torch.randn(4, 1, 1, 64)).expand(4, T, 1, 64).contiguous()
+        grown.append(_read_gradients(_unit(torch.randn(4, T, 1, 64)), k, torch.randn(4, T, 1, 16),
+                                     torch.full((4, T, 1), 3.0))[0])
+    assert grown[1] / grown[0] > 20 and grown[2] / grown[1] > 20, grown
+
+
+def test_the_delta_rule_states_the_memory_and_contraction_premises_behind_its_query_and_value_gradients():
+    from tests.test_liveness import delta_graph
+    names = stated(delta_graph(True, "channel", True))
+    for claim in ("delta_rule_backward_query", "delta_rule_backward_value"):
+        assert {"effective memory", "erasure within its contraction"} <= set(conditions(claim)), claim
+    assert {"effective memory", "erasure within its contraction"} <= names
+
+
+# ----- delta rule: the readout moment's aligned reading -------------------------------------------------------------
+
+def test_a_value_change_independent_of_the_scores_moves_the_read_like_the_root_of_the_memory(float64):
+    """Term 0 reads the count T; a change independent of q, k gives T^1/2 (term 1)."""
+    from tensor_engine.torch_ops import delta_rule
+    gen = torch.Generator().manual_seed(0)
+    n, ratios = 32, []
+    for T in (64, 1024):
+        q, k = (torch.randn(4, T, 1, n, generator=gen) / n ** 0.5 for _ in range(2))
+        v = torch.randn(4, T, 1, n, generator=gen)
+        dv = 1e-3 * torch.randn(4, T, 1, n, generator=gen)
+        ratios.append(rms(delta_rule(q, k, v + dv, None, None, erase=False)
+                          - delta_rule(q, k, v, None, None, erase=False)) / rms(dv))
+    slope = math.log(ratios[1] / ratios[0]) / math.log(1024 / 64)
+    assert 0.4 < slope < 0.6, (ratios, slope)
+
+
+def test_the_readout_moment_conditions_name_the_scores_and_the_trained_memory():
+    assert {"uncorrelated scores", "trained memory alignment"} <= set(conditions("delta_rule_readout_moment"))
+
+
+# ----- shortconv ----------------------------------------------------------------------------------------------------
+
+def test_zero_sum_taps_annihilate_a_change_shared_by_every_position(float64):
+    """A difference filter on a change constant over positions: 0 once the window fills; random taps attain it."""
+    from tensor_engine.primitives.shortconv import short_conv
+    gen = torch.Generator().manual_seed(0)
+    K = 4
+    for n, T in ((64, 16), (256, 64)):
+        x = torch.randn(4, T, n, generator=gen)
+        dx = (1e-3 * torch.randn(n, generator=gen)).expand(4, T, n)
+        zero_sum = torch.zeros(n, K)
+        zero_sum[:, 0], zero_sum[:, 1] = 2 ** -0.5, -(2 ** -0.5)
+        random = torch.randn(n, K, generator=gen) / K ** 0.5
+        change = lambda w: short_conv(x + dx, w) - short_conv(x, w)
+        assert rms(change(zero_sum)[:, K - 1:]) < 1e-12 and rms(change(random)[:, K - 1:]) > 1e-4 * rms(dx), n
+
+
+def test_the_short_convolution_states_window_noncancellation_at_a_fixed_kernel():
+    from tensor_engine.primitives.shortconv import conformance_graph
+    assert "trained window noncancellation" in stated(conformance_graph())
+    assert {"tap independence", "trained window noncancellation"} <= set(conditions("shortconv_window"))
+
+
+# ----- add / bias / gain: change terms that tie --------------------------------------------------------------------
+
+def test_tied_summand_changes_cancel(float64):
+    from tensor_engine import torch_ops
+    from tensor_engine.primitives.add import Add
+    torch.manual_seed(0)
+    for n in (256, 4096):
+        h, dh = torch.randn(64, n), torch.randn(64, n) / n ** 0.5
+        sum0, sum1 = (Add.run(None, None, [a, b], None, None) for a, b in ((h, -h), (h + dh, -h - dh)))
+        dbias = torch.randn(n) / n ** 0.5
+        x = torch.randn(64, n)
+        bias = torch_ops.bias(x - dbias, torch.zeros(n) + dbias) - torch_ops.bias(x, torch.zeros(n))
+        assert rms(dh) > 0 and rms(sum1 - sum0) < 1e-12 and rms(bias) < 1e-12, n
+
+
+def test_a_gain_change_whose_two_terms_tie_cancels(float64):
+    """dx (w + dw) = -x dw: dx w + x dw + dx dw = 0 while each term is at its factors' scale."""
+    from tensor_engine import torch_ops
+    torch.manual_seed(0)
+    for n in (256, 4096):
+        x, w, dw = torch.randn(64, n), torch.ones(n), torch.randn(n) / n ** 0.5
+        dx = -x * dw / (w + dw)
+        dy = torch_ops.gain(x + dx, w + dw) - torch_ops.gain(x, w)
+        assert rms(dx) > 0.1 * rms(x) * rms(dw) and rms(dy) < 1e-12, n
+
+
+def test_add_bias_and_gain_derivations_state_that_their_change_terms_are_not_anti_aligned():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W")
+    y = g.gain(g.bias(g.add(h, g.linear(h, d, "V"), "s"), "b", zero_init=False), "gain", (d,))
+    g.loss(g.linear(y, g.dim("out"), "O"))
+    assert "change terms not anti-aligned" in stated(g)
+    assert {"change terms not anti-aligned"} <= set(conditions("add_bound")) & set(conditions("gain_delta"))
+    assert {"product change moments", "multiplier scale bounds"} <= set(conditions("gain_delta"))
+
+
+# ----- depth read's mean ---------------------------------------------------------------------------------------------
+
+def test_a_shared_component_makes_the_mean_of_the_sources_exceed_their_root_scale(float64):
+    torch.manual_seed(0)
+    excess = {}
+    for sources in (16, 256):
+        shared = torch.randn(1, 512)
+        for label, values in (("independent", torch.randn(sources, 512)),
+                              ("shared", 0.7 * shared + 0.7 * torch.randn(sources, 512))):
+            excess[label, sources] = rms(values.mean(0)) * sources ** 0.5 / rms(values)
+    assert all(excess["independent", s] < 1.2 for s in (16, 256)), excess
+    assert excess["shared", 16] > 2.5 and excess["shared", 256] > 3 * excess["shared", 16], excess
+
+
+def test_the_depth_read_derivation_states_uncorrelated_sources():
+    from tensor_engine.primitives.depth_read import attnres_graph
+    assert "uncorrelated depth sources" in stated(attnres_graph(zero_init=True), init_independent_of=("depth",))
+    assert "uncorrelated depth sources" in conditions("depthmix_mean")
+
+
+# ----- sde steps -----------------------------------------------------------------------------------------------------
+
+def test_the_step_count_is_not_duration_over_batch_past_one_step():
+    D = 2 ** 12
+    for B in (2 ** 14, 2 ** 15):
+        steps = math.ceil(D / B)
+        assert steps == 1 and steps > 2 * D / B, B
+
+
+def test_the_schedule_states_at_least_one_step():
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.sde import TrainingScale, schedule
+    scheduled = schedule(Elementwise(memory_class="fixed"), TrainingScale.weak_force(), betas=(0.2, 1e-5))
+    assert "at least one step" in {a.name for a in scheduled.assumes}
+    assert {"at least one step"} <= set(conditions("sde_steps")) & set(conditions("sde_filter_partial_sum"))
+
+
+# ----- stochastic rounding -------------------------------------------------------------------------------------------
+
+def test_below_the_normal_range_the_executed_rounding_variance_exceeds_the_formula():
+    """float32 x = 2^-100 against fp16: c = x / spacing = 2^-76 is finer than the executed draw's 2^-53 grid."""
+    from tensor_engine.formats import FP16
+    from tensor_engine.precision import rounding
+    x = torch.tensor([2.0 ** -100], dtype=torch.float32)
+    magnitude, low, spacing = (v.item() for v in rounding.grid(x, FP16))
+    c, h = Fraction(magnitude - low) / Fraction(spacing), Fraction(spacing)
+    assert (c * 2 ** 53).denominator != 1
+    p_executed = Fraction(math.ceil(c * 2 ** 53), 2 ** 53)       # P(U < c), U uniform on {k 2^-53}
+    mean = p_executed * h
+    executed = p_executed * (1 - p_executed) * h * h + (mean - Fraction(magnitude)) ** 2
+    assert math.isclose(executed / Fraction(rounding.rounding_variance(x, FP16).item()), 2 ** 23, rel_tol=1e-9)
+
+
+def test_the_rounding_claim_is_conditional_on_normal_range_storage():
+    assert "normal-range storage" in conditions("stochastic_rounding_variance")
+
+
+# ----- keymask / route -----------------------------------------------------------------------------------------------
+
+def test_a_top_k_reselection_swaps_visible_keys_so_the_visible_change_is_unbounded(float64):
+    from tensor_engine.primitives.keymask import keymask
+    gen = torch.Generator().manual_seed(0)
+    for T in (12, 24):
+        s, selector = torch.randn(2, 3, T, T, generator=gen), torch.randn(2, 1, T, T, generator=gen)
+        ds, dselector = 1e-2 * torch.randn(2, 3, T, T, generator=gen), 0.5 * torch.randn(2, 1, T, T, generator=gen)
+        before = keymask(s, "topk", count=3, selector=selector)
+        after = keymask(s + ds, "topk", count=3, selector=selector + dselector)
+        kept = torch.isfinite(before) & torch.isfinite(after)
+        swapped = torch.isfinite(before) ^ torch.isfinite(after)
+        assert torch.allclose((after - before)[kept], ds[kept]) and swapped.any(), T
+
+
+def test_the_keymask_and_route_derivations_state_their_premises():
+    from tests.rulecheck_differential_shared import route_graph
+    from tests.step_constants_cases import _keymasked_attention
+    assert "selection fixed over a step" in stated(_keymasked_attention("topk", count=2))
+    assert "spread routing weights" in stated(route_graph())
+    assert "selection fixed over a step" in conditions("keymask_restriction")
+    assert "spread routing weights" in conditions("route_backward_values")
+
+
+def test_a_sharpened_router_concentrates_the_value_gradients_above_the_spread_reading(float64):
+    """The values' gradient c w_e g has mean square (k/N) mean(w^2) |g|^2: spread weights w = 1/k read it, one weight ~ 1
+    gives k times that."""
+    from tensor_engine.torch_ops import route
+    gen = torch.Generator().manual_seed(0)
+    N, D, P = 64, 16, 128
+    for k in (4, 16):
+        gout = torch.randn(P, D, generator=gen)
+        measured = {}
+        for label, scores in (("spread", 1 + 0.1 * torch.rand(P, N, generator=gen)),
+                              ("sharp", torch.cat([torch.ones(P, 1), 1e-6 * torch.ones(P, N - 1)], 1))):
+            values = torch.randn(P, N, D, generator=gen).requires_grad_(True)
+            (route(scores, values, k) * gout).sum().backward()
+            measured[label] = values.grad.pow(2).mean().item() / (k / N / k ** 2 * gout.pow(2).mean().item())
+        assert 0.9 < measured["spread"] < 1.2 and measured["sharp"] > 0.6 * k, (k, measured)

@@ -122,6 +122,12 @@ ISO_HORIZON = Stated(
     "optimality.",
     consequence=("sde_horizon_response",),
 )
+AT_LEAST_ONE_STEP = Stated(
+    "at least one step",
+    "The run has at least one step, batch <= tokens: the step count ceil(D/B) read at D/B (claims sde_steps, "
+    "sde_filter_partial_sum) satisfies D/B <= ceil(D/B) <= 2 D/B only there; past B = D it is 1, not D/B.",
+    consequence=("sde_steps", "sde_filter_partial_sum"),
+)
 DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
     "Delta is read at the parameter's own batch and tokens, as A: set by the data the parameter sees (statistical), "
@@ -966,7 +972,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
     decided: list[Decided] = []
-    assumptions = [ISO_HORIZON, dominance,
+    assumptions = [ISO_HORIZON, dominance, AT_LEAST_ONE_STEP,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
                           f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]

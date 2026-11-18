@@ -48,7 +48,8 @@ SELECTION_FIXED = Stated(
     "a top-k key mask's selected set is held fixed over an optimizer step: the change of the masked scores is the "
     "visible scores' change. The omitted re-selection term (a route's `route_flip`: the swapped keys' weights times "
     "the root of the swapped fraction, min(1, step / margin)) dominates where the selector's step vanishes over a "
-    "fixed margin. The selector receives no gradient through the selection (exact: it is piecewise constant)")
+    "fixed margin. The selector receives no gradient through the selection (exact: it is piecewise constant)",
+    consequence=("keymask_restriction",))
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:

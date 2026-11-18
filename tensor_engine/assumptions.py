@@ -561,6 +561,14 @@ ORTHOGONAL_SUMMANDS = Stated(
     consequence=("add_orthogonal_parts",),
 )
 
+CHANGE_TERMS_NOT_ANTI_ALIGNED = Stated(
+    "change terms not anti-aligned",
+    "A change that sums two live terms (a sum's two parts' changes, a gain's dx w and x dw) is read at the larger "
+    "term as attained, which needs them not to cancel: it fails for tied changes (b = -a, a bias step undoing the "
+    "input's change, dx (w + dw) = -x dw), whose sum is zero.",
+    consequence=("add_bound", "gain_delta"),
+)
+
 STREAM_WRITES_UNCORRELATED = Stated(
     "stream writes uncorrelated",
     "A residual's output is read at its stream's scale (the start plus the L writes, the writes' second moments "
@@ -604,7 +612,7 @@ MULTIPLIER_SCALE_BOUNDS = Stated(
     "two-sided RMS scale. The multiplier's own RMS does not establish them: zeros can erase a vector's "
     "support. Stated for learned gains, loaded tables, and a zero or non-finite factor or recorded entry; a "
     "constant or derived factor times nonzero finite recorded entries meets them by construction (`Scale.stated`).",
-    consequence=("gain_forward", "gain_backward"),
+    consequence=("gain_forward", "gain_backward", "gain_delta"),
 )
 
 CONTRACT_FORWARD_PRODUCT_LAW = Stated(
@@ -929,6 +937,7 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this "
     "makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the "
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
+    consequence=("gain_delta",),
 )
 
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:

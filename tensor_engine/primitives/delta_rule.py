@@ -63,7 +63,8 @@ UNCORRELATED_SCORES = Stated(
     "Once trained they are read aligned (`TRAINED_MEMORY`). With "
     "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
-    "whose features grow")
+    "whose features grow",
+    consequence=("delta_rule_readout_moment",))
 
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
@@ -77,7 +78,8 @@ EFFECTIVE_MEMORY = Stated(
     "biased keys, a per-channel decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), "
     "read at the init horizon. An erasing scan's decay horizon also needs theta in [0, 2] "
     "(claims.DELTA_RULE_DECAY_WEIGHTS (2))",
-    consequence=("delta_rule_state_bound", "delta_rule_unroll", "delta_rule_decay_weights", "delta_rule_state_cap"))
+    consequence=("delta_rule_state_bound", "delta_rule_unroll", "delta_rule_decay_weights", "delta_rule_state_cap",
+                 "delta_rule_backward_query", "delta_rule_backward_value"))
 
 FIRST_ORDER_CHANGE = Stated(
     "first-order change",
@@ -107,7 +109,9 @@ TRAINED_MEMORY = Stated(
     "and an L2 projection of its terms onto one common component whose size and the residual sum's second moment are "
     "bounded uniformly along the scaling: sqrt(H2) with no common component, H1 with one of order 1, "
     "sqrt(H2 + H1^2 / d) with one of order d^-1/2. Input geometry alone does not fix it, and the diffuse "
-    "averaged-loss classification is open")
+    "averaged-loss classification is open. A change independent of the scores moves the read like the CLT root, not "
+    "the count (claims.DELTA_RULE_READOUT_MOMENT term 1)",
+    consequence=("delta_rule_readout_moment",))
 
 CHANNEL_DECAY_ENERGY = Stated(
     "per-channel decay energy",
@@ -135,7 +139,7 @@ CONTRACTION_PREMISE = Stated(
     "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: the graph derives it only for a key "
     "L2-normalised without a gain over its feature axis and no write strength (`contracting`); a bounded activation's "
     "range does not decide beta, since unit scaling multiplies its output by a constant set at execution",
-    consequence=("delta_rule_contraction",))
+    consequence=("delta_rule_contraction", "delta_rule_backward_query", "delta_rule_backward_value"))
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
@@ -278,7 +282,10 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "do not cancel; the two paths tie in exponent for L2 keys and sigmoid beta, and the beta gradient is the "
     "prediction error (G^T k) . (v - X^T k), which the rule's inner regression reduces. It fails in particular when q "
     "is k and beta ||k||^2 = 1 identically (no write strength, a unit key): then o_t = v_t and the key's gradient is "
-    "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
+    "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`), and the decay gradient is zero (q = k "
+    "normalised, beta = 1); and when a key-value pair repeats with beta = 1 and the decay at its cap the prediction "
+    "error vanishes after the first write, so the beta gradient is zero at every later position",
+    consequence=("delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay"))
 
 
 def _kept(op, unit_scaled: bool = False) -> tuple[int, ...]:

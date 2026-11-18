@@ -304,8 +304,8 @@ ATTAINS_ENTRIES = {
     ('pool', 'delta', 'mul_delta', 2, 'dx0+gain+mu'): 'upper_only: second-order term; ' + _TIES,
     # ----- keymask: the identity on the visible scores -----
     ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'exact',
-    ('keymask', 'delta', 'keymask_restriction', 0, 'dx0'):
-        'upper_only: exact on the visible scores while a top-k selection is held fixed (SELECTION_FIXED)',
+    # the visible scores' change is attained; its upper side fails where a top-k selection swaps keys (SELECTION_FIXED)
+    ('keymask', 'delta', 'keymask_restriction', 0, 'dx0'): 'exact',
     ('keymask', 'backward', 'keymask_restriction', 0, 'in0: g'): 'exact',
     # ----- sink_softmax -----
     ('sink_softmax', 'forward', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',

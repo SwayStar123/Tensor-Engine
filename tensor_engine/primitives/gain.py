@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from .. import rulelang
-from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS
+from ..assumptions import CHANGE_TERMS_NOT_ANTI_ALIGNED, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
-from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
+from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Under, Var, broadcast_pick, claim, present
 from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
                    per_entry_support, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
                    mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, weight_gradient, same_axes)
@@ -79,8 +79,9 @@ class Gain(Primitive):
     rule_set = rulelang.RuleSet(
         "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
         # the constant init gain (term 0) and the grown gain (term 2) acting on the input's change
-        delta=Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
-                     init=(0,), grown=(2,), decorrelates=False),
+        delta=Under((CHANGE_TERMS_NOT_ANTI_ALIGNED,),
+                    Acting(present("GAIN_DELTA", sigma=Var("sigma"), dx=DX, mu=Var("mu"), x=X, grown=Var("grown")),
+                           init=(0,), grown=(2,), decorrelates=False)),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=SIGMA),),
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=X, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
