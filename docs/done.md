@@ -1,4 +1,7 @@
 # Done
+- **Built shares per member (2026-11-18).** A stacked weight's built part is seeded by one member's own rows
+  (`RuleSet.member_backward`); stacked and fused projections agree; moe experts lose granularity^-1/4; executed in
+  `experiments/built_share_members.py` (findings 2026-11-18).
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
   others read coherent as a stated upper bound, or (broadcast parameters) with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).

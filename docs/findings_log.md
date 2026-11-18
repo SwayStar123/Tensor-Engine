@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — A stacked weight's built share was read over every member's rows: per member it is the own rows'
+
+`provenance.built_parts` seeded a grouped (stacked) weight's built part with the stacked backward Σ_j W_j^T g_j, while
+the coherent gain reads one member's fans; only W_j^T g_j is coherent with W_j. Now each member's own rows seed it
+(`RuleSet.member_backward`; grouped broadcast: CLT over the member's rows, its gradient's RMS over the active members,
+claims.SPARSE_RMS). Per weight it already was (one weight's uses only).
+- **Executed** (`experiments/built_share_members.py`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
+  ratios 1–8). r² = |W0_j dx|² / (|W0_j|²_F |dx|² / fan_in) per member at its selected positions; null (independent
+  W) 0.99–1.03, slope 0.00 ± 0.08. Slopes of r² (old prediction → new; measured):
+  stacked per-head q along width 0.5 → 0 (Adam 0.05, SGD 0.02; fused q 0 → 0, measures the same 0.05 / 0.02);
+  latent experts' W_gate along granularity, SGD 0.5 → 0 (−0.00); positive control (member-private input, the
+  share whole) 1 → 1 (0.83–0.88; r² − 1: 1.02–1.12). r² does not move with T: the own share does not build up.
+- **Coefficients moved.** `projected_heads` stacked q: init n^-3/4 → n^-1/2, the fused one's (grid graphs added). Grid
+  `moe` / `moe_unnormalized`: experts' W_gate / W_up init lose granularity^-1/4 (every optimizer), and with sign-like
+  updates the embedding's and pre-norm's step is Θ(1), not max(g^-1/2, n^-1/2).
+- **Open: the hybrid demo is not fixed.** Its experts keep init g^-1/2 n^-1/2 and its KDA per-head q n^-1, though
+  measured gains are flat (`cl-hybrid-demo`). The member seed is diluted (ratio at w_down ~g^-1), but in w_gate's
+  built evaluation the stream's propagated channels stay Θ(1): every other contraction (wq, wk, …) acts on it with its
+  own whole share, and all shares stay whole. That needs the part built through both transposes (todo "Joint built
+  shares in a deep stream").
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
