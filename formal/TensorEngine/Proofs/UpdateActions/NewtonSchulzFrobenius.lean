@@ -60,7 +60,7 @@ theorem nsIter_frobenius_le_pow {p q : ℕ} (X : Matrix (Fin p) (Fin q) ℝ) (hF
   calc ∑ j, phi^[k] (d j) ≤ ∑ j, (Ops.nsA : ℝ) ^ (2 * k) * d j := Finset.sum_le_sum fun j _ =>
         phi_iterate_le_lin (RankCap.gram_eigs_mem X hF d hV hB j).1 (RankCap.gram_eigs_mem X hF d hV hB j).2 k
     _ = (Ops.nsA : ℝ) ^ (2 * k) * ∑ j, d j := by rw [Finset.mul_sum]
-    _ ≤ (Ops.nsA : ℝ) ^ (2 * k) * 1 := by gcongr
+    _ ≤ (Ops.nsA : ℝ) ^ (2 * k) * 1 := mul_le_mul_of_nonneg_left hsum (pow_nonneg (by unfold Ops.nsA; norm_num) _)
     _ = _ := mul_one _
 
 /-- **Rank-free Frobenius bound of the executed Muon direction** (any shape, entries, step count, eps ≥ 0): its squared
