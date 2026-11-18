@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — Init coherence read sums over width only: dims growing along other axes were read CLT
+
+`provenance.grows` counted width alone, so a sum over a dim growing along another axis (fx, depth, heads, experts) got
+no `Contraction` record and was read CLT, as was a contraction over it as a fixed dim (`Dependence.uncorrelated`, whose
+shared-mean case stated nothing). Terms sharing a nonzero mean execute coherent:
+- q . k over F (F ~ fx), relu / abs / square operands: derived fx^-1/2, executed RMS slope (fx 4 -> 16, 8 seeds)
+  -0.04 / -0.00 / -0.07; a feature sum of relu / abs: fx^-1/2 against -0.01 / +0.01. The zero-mean control: fx^-1/2
+  against -0.51.
+
+Now `grows` reads every axis (dilution, width-measured, only where every summed dim grows along width alone), and a fixed
+dim's shared mean states `operand coordinates uncorrelated` (#204's 5020aefb8). They derive fx^0. Regression:
+`tests/test_shared_mean.py`. Open, on master too (break-it): a tied transposed map W^T W h over f ~ fx derives fx^-1/2,
+executed slope -0.01 at fx 64 -> 256 (its Z-dot part, f/d of the CLT part, grows when f and d grow along different axes).
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
