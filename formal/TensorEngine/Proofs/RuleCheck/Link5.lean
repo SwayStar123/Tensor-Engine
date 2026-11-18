@@ -90,16 +90,16 @@ theorem deltaHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option
     (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (h N + h N) → ℝ) :
     DeltaHyp A r op p ctx (CQ Ω (fun N => h N + h N) X DX :: rest)
-      (CQ Ω (fun N => h N + h N) (fun N ω => Ops.rope (freq N) (scale N) (inverse N) (t N) (X N ω)) fun c N ω =>
-        Ops.rope (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
-          Ops.rope (freq N) (scale N) (inverse N) (t N) (X N ω)) :=
+      (CQ Ω (fun N => h N + h N) (fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) fun c N ω =>
+        Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
+          Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) :=
   DeltaHyp.passthrough (Or.inr (Or.inr (Or.inl hk))) (fun c => CQ_nonneg _ X DX c) 1 (fun c N _ => by
     simp only [chq_CQ]
     refine le_of_eq (EQ_eq_mul (n := fun N => h N + h N) (m := fun N => h N + h N) _ (DX c) (fun _ => 1) N
       (fun ω => ?_))
-    have he : Ops.rope (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
-        Ops.rope (freq N) (scale N) (inverse N) (t N) (X N ω)
-        = Ops.rope (freq N) (scale N) (inverse N) (t N) (DX c N ω) := by
+    have he : Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
+        Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)
+        = Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (DX c N ω) := by
       funext j; simp only [Pi.sub_apply]
       exact (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (X N ω) (DX c N ω)).2 j
     rw [he, one_mul, Ops.meanSquare_eq, Ops.meanSquare_eq,

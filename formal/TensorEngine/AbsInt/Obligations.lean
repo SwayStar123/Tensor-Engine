@@ -328,11 +328,10 @@ def obl_expand_copies : Prop :=
     KindSound (Ω := Ω) "expand" Pre.expandRepeat
 
 /-- `rope_rotation`: Hypotheses: One input of the output's size, no pretrained part; its entries the P N rows of h
-    N + h N features (a bijection onto row × feature), row p rotated by Ops.rope (freq N) (scale N) (inverse N) at
-    its position t N p (rotate-half; any inverse frequencies, position scale and direction); any law. Conclusion:
-    Exponent ξ (ROPE_ROTATION), exact per row: rotating each feature pair keeps every row's Σ x², so ms(y) = ms(x)
-    pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴));
-    no gmix. Deps the input's. Local. -/
+    N + h N features (a bijection onto row × feature), row p rotated by Ops.rope (base N) at its position t N p
+    (rotate-half, default frequencies); any law. Conclusion: Exponent ξ (ROPE_ROTATION), exact per row: rotating
+    each feature pair keeps every row's Σ x², so ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the
+    input's effective m4 (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's. Local. -/
 def obl_rope_rotation : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "rope" Pre.ropeRows

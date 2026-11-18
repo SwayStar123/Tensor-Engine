@@ -59,7 +59,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)
-- [x] Executable Lean definitions (`Ops.lean`: linear, linearT, linearWeightVjp, rmsnorm, contract, causal softmax, attend; `Ops/Rope.lean`: rope) + bridge lemmas to ℝ (`OpsReal.lean`)
+- [x] Executable Lean definitions (`Ops.lean`: linear, linearT, linearWeightVjp, rmsnorm, contract, causal softmax, attend, rope; `Ops/Rope.lean`: ropeFreq, the general rope) + bridge lemmas to ℝ (`OpsReal.lean`, `OpsReal/Rope.lean`)
 - [x] Ops for act (relu/tanh/sigmoid/silu/exact gelu), bias, gain, scale, mul, residual, normalized residual, lerp, offset, concat, expand, reshape (`Ops/Elementwise.lean`, differential test ≤ 1.1e-15)
 - [x] Float erf for the exact GELU (`Ops.floatErf`, `Ops/Gelu.lean`: Maclaurin series for |t| < 1, Laplace's continued
   fraction for erfc on 1 ≤ |t| < 6, ±1 beyond): numeric only, within ~2e-16 of torch forward and backward on a dense

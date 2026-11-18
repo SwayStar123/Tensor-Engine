@@ -102,14 +102,14 @@ def obl_keymask_step : Prop :=
 /-- `rope_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
     exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k, k ≥ 2. At init: One input of the output's
     size, no pretrained part; its entries the P N rows of h N + h N features (a bijection onto row × feature), row
-    p rotated by Ops.rope (freq N) (scale N) (inverse N) at its position t N p (rotate-half; any inverse
-    frequencies, position scale and direction); any law. The same positions at step t; the change's entries
-    measurable. Conclusion: Δout = rope(Δ) rowwise (linear); each pair keeps its squared norm and |a'|^k + |b'|^k
-    ≤ (a² + b²)^(k/2) ≤ 2^(k/2−1)(|a|^k + |b|^k), both ways, so E dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E
-    dmom_k(Δ): (2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ when two-sided, N0_Δ) at the input's channels (ROPE_ROTATION of the
-    change); exact at k = 2. Init: Exponent ξ (ROPE_ROTATION), exact per row: rotating each feature pair keeps
-    every row's Σ x², so ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the input's effective m4
-    (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's. Local. -/
+    p rotated by Ops.rope (base N) at its position t N p (rotate-half, default frequencies); any law. The same
+    positions at step t; the change's entries measurable. Conclusion: Δout = rope(Δ) rowwise (linear); each pair
+    keeps its squared norm and |a'|^k + |b'|^k ≤ (a² + b²)^(k/2) ≤ 2^(k/2−1)(|a|^k + |b|^k), both ways, so E
+    dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E dmom_k(Δ): (2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ when two-sided, N0_Δ) at
+    the input's channels (ROPE_ROTATION of the change); exact at k = 2. Init: Exponent ξ (ROPE_ROTATION), exact
+    per row: rotating each feature pair keeps every row's Σ x², so ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x).
+    Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's.
+    Local. -/
 def obl_rope_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     StepKindSound (Ω := Ω) "rope" Pre.ropeStep

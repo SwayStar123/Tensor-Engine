@@ -18,7 +18,9 @@
    * `causalSoftmaxRow`: exp(s_k - m) / sum_{j <= q} exp(s_j - m) for k <= q, 0 otherwise, with m the
      max over the unmasked keys (torch masks with -inf, whose exp is exactly 0, and subtracts the
      row max). Over ℝ the shift cancels (`OpsReal.causalSoftmaxRow_eq`).
-   Not here (see `TensorEngine/Ops/<Area>.lean`): `rope` (`Ops/Rope.lean`), `act`, `bias`/`gain`/`residual`, `normalized_residual`,
+   * `rope`: rotate-half layout (first half x1, second half x2; out = [x1 cos - x2 sin, x1 sin + x2 cos])
+     with angle_i = t * base^(-(2 i) / d), d = h + h, as torch computes it (`-arange(0, d, 2) / d`).
+   Not here (see `TensorEngine/Ops/<Area>.lean`): `act`, `bias`/`gain`/`residual`, `normalized_residual`,
    l2 norm, backward maps. The reshapes torch_ops does around these maps are not formalized (the
    differential tests pass flattened, row-major data, so those reshapes are tested, not proved).
 -/
@@ -115,5 +117,22 @@ def attend [Zero α] [Add α] [Mul α] {T : Nat} (p v : Fin T → α) : α :=
 def attendMap [Zero α] [Add α] [Mul α] {Tq Tk d : Nat} (p : Fin Tq → Fin Tk → α)
     (v : Fin Tk → Fin d → α) : Fin Tq → Fin d → α :=
   fun q c => attend (p q) fun k => v k c
+
+/-- RoPE inverse frequency of pair i, base^(-(2 i) / d) with d = h + h. -/
+def ropeInvFreq [Neg α] [Div α] [Scalar α] (base : α) (h : Nat) (i : Fin h) : α :=
+  Scalar.rpow base (-(Scalar.ofNat (2 * i.val)) / Scalar.ofNat (h + h))
+
+/-- RoPE angle of pair i at position t: t * invFreq_i. -/
+def ropeAngle [Mul α] [Neg α] [Div α] [Scalar α] (base : α) (t h : Nat) (i : Fin h) : α :=
+  Scalar.ofNat t * ropeInvFreq base h i
+
+/-- `torch_ops.rope` at position t (rotate-half): out = [x1 cos - x2 sin, x1 sin + x2 cos]. -/
+def rope [Add α] [Sub α] [Mul α] [Neg α] [Div α] [Scalar α] (base : α) (t h : Nat)
+    (x : Fin (h + h) → α) : Fin (h + h) → α :=
+  Fin.addCases (motive := fun _ => α)
+    (fun i => x (Fin.castAdd h i) * Scalar.cos (ropeAngle base t h i)
+      - x (Fin.natAdd h i) * Scalar.sin (ropeAngle base t h i))
+    (fun i => x (Fin.castAdd h i) * Scalar.sin (ropeAngle base t h i)
+      + x (Fin.natAdd h i) * Scalar.cos (ropeAngle base t h i))
 
 end TensorEngine.Ops

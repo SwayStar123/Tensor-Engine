@@ -5,7 +5,6 @@
    each one's executed op. -/
 import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.AbsInt.Pre.Shape
-import TensorEngine.Ops.Rope
 import TensorEngine.OpsReal
 
 namespace TensorEngine.AbsInt.Pre
@@ -69,15 +68,14 @@ def expandRepeat : Precond Ω := fun _ _ _ _ n _ ins od =>
       else 0) ∧ n.κ = passκ ∧ n.law = passLaw
 
 /-- RoPE: one input of the output's size, no pretrained part, its entries the `P N` rows of `h N + h N` features
-    (`ix` a bijection onto row × feature), row `p` rotated by `Ops.rope (freq N) (scale N) (inverse N)` at its
-    position `t N p` (`torch_ops.rope`: any inverse frequencies, position scale and direction), constants `passκ`,
-    law `ropeLaw`. -/
+    (`ix` a bijection onto row × feature), row `p` rotated by `Ops.rope (base N)` at its position `t N p`
+    (`torch_ops.rope`, default frequencies), constants `passκ`, law `ropeLaw`. -/
 def ropeRows : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ v, ∃ P h : ℝ → ℕ, ∃ ix : ∀ N, Fin (od N) ≃ Fin (P N) × Fin (h N + h N),
-      ∃ (freq : ∀ N, Fin (h N) → ℝ) (scale : ℝ → ℝ) (inverse : ℝ → Bool) (t : ∀ N, Fin (P N) → ℕ),
+      ∃ (base : ℝ → ℝ) (t : ∀ N, Fin (P N) → ℕ),
     ins.dims = [od] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
     n.exec = (fun N _ xs i => if hi : i < od N then
-      Ops.rope (freq N) (scale N) (inverse N) (t N (ix N ⟨i, hi⟩).1)
+      Ops.rope (base N) (t N (ix N ⟨i, hi⟩).1) (h N)
         (fun f => (xs.headD fun _ => 0) ((ix N).symm ((ix N ⟨i, hi⟩).1, f))) (ix N ⟨i, hi⟩).2 else 0) ∧
     n.κ = passκ ∧ n.law = ropeLaw
 

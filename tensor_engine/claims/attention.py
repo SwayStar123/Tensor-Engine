@@ -20,7 +20,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 ROPE_ROTATION = Claim(
     name="rope_rotation",
     used_by="rules.forward / rules.delta (rope)",
-    statement=("RoPE as executed (`Ops.rope`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its "
+    statement=("RoPE as executed (`Ops.ropeFreq`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its "
                "negative when inverse) for any inverse frequencies freq (the default base^(-2i/d) or a buffer), "
                "position scale, direction and position t preserves the sum of squares, sum_j rope(x)_j^2 = "
                "sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). "
@@ -28,17 +28,14 @@ ROPE_ROTATION = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (h : ℕ) (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x dx : Fin (h + h) → ℝ),
-  (∑ j, (Ops.rope freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
-    ∀ j, Ops.rope freq scale inverse t (fun j' => x j' + dx j') j - Ops.rope freq scale inverse t x j =
-      Ops.rope freq scale inverse t dx j
+  (∑ j, (Ops.ropeFreq freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
+    ∀ j, Ops.ropeFreq freq scale inverse t (fun j' => x j' + dx j') j - Ops.ropeFreq freq scale inverse t x j =
+      Ops.ropeFreq freq scale inverse t dx j
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
   (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
 """,
-    # the rules read it for every executed rope (`primitives.rope`), whose inverse, position scale and frequency
-    # buffer `Ops.rope` lacks
-    conditional_on=("the executed rope is `Ops.rope`'s forward rotation at default frequencies and natural positions",),
 )
 
 ATTEND_MEAN_PLUS_NOISE = Claim(
@@ -110,7 +107,7 @@ CONTRACT_INIT_FORWARD = Claim(
                "projections of an input with a Gaussian scale (`contract_init_forward_gaussian_scale`). "
                "Instantiations: q = W_q x with iid entries has conditional second-moment matrix "
                "(factor_q^2 |x|^2) I exactly (`contract_init_forward_gaussian`); a rotation within pairs "
-               "(RoPE, `Ops.rope`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an "
+               "(RoPE, `Ops.ropeFreq`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an "
                "RMS norm with a uniform gain after the Gaussian projection keeps the query row's (the row's law "
                "given x is invariant under coordinate sign flips and permutations, and the norm commutes with "
                "them: `qknorm_row_isotropy`; the key side needs only its trace); per-coordinate gains commute "

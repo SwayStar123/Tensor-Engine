@@ -55,7 +55,7 @@ def run : String → Parser (List Float)
     let t ← nat; let h ← nat; let scale ← float; let inverse ← nat; let hasFreq ← nat
     let freq ← if hasFreq == 1 then vector h else do let base ← float; pure (ropeInvFreq base h)
     let x ← matrix t (h + h)
-    pure (flatten fun (pos : Fin t) => rope freq scale (inverse == 1) pos.val (x pos))
+    pure (flatten fun (pos : Fin t) => ropeFreq freq scale (inverse == 1) pos.val (x pos))
   | op => throw s!"unknown op '{op}'"
 
 def main : IO Unit := mainWith run

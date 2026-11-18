@@ -90,7 +90,7 @@ theorem contract_witness (asm : String → Prop) :
 noncomputable def ropeNode (g : GOp) (P : ℝ → ℕ) : Node WΩ where
   op := g.toFOp
   exec := fun N _ xs i => if hi : i < P N * (1 + 1) then
-    Ops.rope (Ops.ropeInvFreq 10000 1) 1 false 1
+    Ops.rope 10000 1 1
       (fun f => (xs.headD fun _ => 0) (finProdFinEquiv.symm.symm ((finProdFinEquiv.symm ⟨i, hi⟩).1, f)))
       (finProdFinEquiv.symm ⟨i, hi⟩).2 else 0
   κ := passκ
@@ -405,14 +405,14 @@ theorem absint_witness_parallel (asm : String → Prop) :
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
           (by decide +kernel)
           (fun N _ => Nat.mul_pos (heads_pos N) two_pos) fan_dModel _⟩
-      · exact ⟨_, rope_kindSound, _, heads, fun _ => 1, fun _ => finProdFinEquiv.symm,
-          fun _ => Ops.ropeInvFreq 10000 1, fun _ => 1, fun _ => false, fun _ _ => 1, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨_, rope_kindSound, _, heads, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ _ => 1,
+          rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 3) (p := "W_k")
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
           (by decide +kernel)
           (fun _ _ => two_pos) fan_dModel _⟩
-      · exact ⟨_, rope_kindSound, _, fun _ => 1, fun _ => 1, fun _ => finProdFinEquiv.symm,
-          fun _ => Ops.ropeInvFreq 10000 1, fun _ => 1, fun _ => false, fun _ _ => 1, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨_, rope_kindSound, _, fun _ => 1, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000,
+          fun _ _ => 1, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, expand_kindSound, _, _, heads, fun N => copyIx (kvDim N) (heads N), rfl, rfl, rfl, heads_pos, rfl,
           rfl, rfl⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 6) (p := "W_v")
