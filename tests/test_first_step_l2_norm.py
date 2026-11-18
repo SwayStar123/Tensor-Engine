@@ -137,14 +137,17 @@ def test_a_clamped_head_norm_predicts_the_gain_of_the_map_before_it(optimizer, m
 
 
 def branches(head):
-    """x -> RMSNorm, then W_a (heads x head) -> RMSNorm over each head -> merged, plus W_b -> summed -> readout."""
+    """x -> RMSNorm, then W_a (heads x head) -> RMSNorm over each head -> merged, beside W_b -> concatenated ->
+    readout (a concatenation keeps each part's law, which a sum with the norm's coordinates would read as Gaussian)."""
     g = Graph()
     feats, heads_, size, d, out = (g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1),
                                    g.dim("out"))
+    both = g.dim("both", width=1)
     x = g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False)
     a = g.reshape(g.norm(g.linear(x, (heads_, size), "W_a"), "head_norm", over=(size,), gain=False), (d,), "merge")
-    g.loss(g.linear(g.add(a, g.linear(x, d, "W_b"), "sum"), out, "readout"))
-    return g, {**BASE, "head": head, "d": BASE["heads"] * head}
+    g.loss(g.linear(g.concat([a, g.linear(x, d, "W_b")], (both,), "joined"), out, "readout"))
+    d_size = BASE["heads"] * head
+    return g, {**BASE, "head": head, "d": d_size, "both": 2 * d_size}
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
