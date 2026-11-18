@@ -14,7 +14,9 @@ are fixed by one copy-sum reading (#296 reconciled with #208); open: seed 32's k
 A copy sum is mean zero only where negating one copy's slice of a draw negates that copy's gradient summand alone; the
 parity of the summed term was not enough: a shared bias in or after an odd gate, a shared random one before a shared
 matrix, a shared matrix as the separator, and a supplied broadcast mean below its bound were read CLT
-([log](findings_log.md#2026-11-18--a-copy-sums-mean-is-zero-only-where-one-copys-slice-flip-negates-its-summand-alone)).
+([log](findings_log.md#2026-11-18--a-copy-sums-mean-is-zero-only-where-one-copys-slice-flip-negates-its-summand-alone)),
+and the slice facts hold only for a draw's one read, a nonzero point and one parameter axis
+([log](findings_log.md#2026-11-18--slice-facts-hold-only-for-one-read-a-nonzero-point-and-one-parameter-axis)).
 
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
@@ -642,6 +644,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [One copy-sum reading: a copy's mean is zero only through its own odd draw and a readout](findings_log.md#2026-11-17--one-copy-sum-reading-a-copys-mean-is-zero-only-through-its-own-odd-draw-and-a-readout)
+- [Slice facts hold only for one read, a nonzero point and one parameter axis](findings_log.md#2026-11-18--slice-facts-hold-only-for-one-read-a-nonzero-point-and-one-parameter-axis)
 - [A copy sum's mean is zero only where one copy's slice flip negates its summand alone](findings_log.md#2026-11-18--a-copy-sums-mean-is-zero-only-where-one-copys-slice-flip-negates-its-summand-alone)
 - [Copies are one reading: identical, mean-zero only through an odd map, or a stated bound](findings_log.md#2026-11-16--copies-are-one-reading-identical-mean-zero-only-through-an-odd-map-or-a-stated-bound)
 - [A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess](findings_log.md#2026-11-16--a-depth-reads-query-gradient-pairs-each-key-with-its-own-feature-depth_stackdepthmuons-excess)

@@ -646,7 +646,8 @@ def _gate(g: Graph, dims, fn: str):
 
 
 COPY_SITES = {"expand": ("W1", "copies"), "bias": ("b", "b")}       # the parameter reading the sum, the sum's site
-COPY_BASE = {"d": 8, "f": 8, "o": 8, "one": 1, "classes": 8, "vocab": 16, "tokens": 16}
+COPY_BASE = {"d": 8, "f": 8, "o": 8, "e": 8, "F": 16, "h": 8, "one": 1, "classes": 8, "vocab": 16, "tokens": 16,
+             "t2": 16}
 COPY_SEEDS = validate.powered_seeds(46)        # 46 needed (the weight-read bias's gradient), rounded up
 
 
@@ -844,3 +845,127 @@ def test_a_sign_step_reads_a_shared_random_bias_through_a_matrix_as_a_common_par
                                   batch=2, seq=8, seeds=COPY_SEEDS)
     delta = [c for c in checks if c.name == "Wm" and c.quantity == "delta"]
     assert delta and validate.off(delta, MLP_SIZES) == []
+
+
+def _sliced_bias(per_entry: bool) -> Graph:
+    """One bias storage bz over F: its half (1/2, 1) shared by the copies inside their gate tanh(Wp tok + bz) over
+    (d, f), averaged over d into a readout; ``per_entry``: its other half added per entry to a second head's W3 x."""
+    from fractions import Fraction
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    big, half = g.dim("F", width=1), g.dim("h", width=1)
+    h = g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1")
+    copies = g.expand(h, (d, f), "copies", new=(0,))
+    z = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, f), "Wp")
+    u = g.bias(z, "shared", dims=(f,), zero_init=False, param_name="bz", param_slice=(Fraction(1, 2), Fraction(1)),
+               param_dims=(big,))
+    gate = g.act(u, "tanh", "gate")
+    gated = g.mul(copies, gate, "gated")
+    for t in (copies, z, u, gate, gated):
+        t.layout = ("batch", ONE, d, f)
+    logits = g.linear(g.feature_reduce(gated, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out")
+    if per_entry:
+        y = g.bias(g.linear(g.input("x2", (g.dim("t2", base_size=16),), "one_hot"), (half,), "W3"), "own",
+                   dims=(half,), zero_init=False, param_name="bz", param_slice=(Fraction(0), Fraction(1, 2)),
+                   param_dims=(big,))
+        logits = g.add(logits, g.linear(g.act(y, "tanh", "yt"), (k,), "W_o2"), "logits")
+    g.loss(logits)
+    return g
+
+
+@pytest.mark.parametrize("per_entry", [False, True], ids=["alone", "beside-a-per-entry-half"])
+def test_a_shared_slice_of_a_bias_storage_is_read_by_its_own_reads_executed(per_entry):
+    """A slice of a bias storage shared by the copies is a broadcast use (its slice's axis is the parameter's,
+    `Primitive.param_slice_attr`), never skipped, and is no draw added per entry because another slice of the same
+    storage is (`provenance.slice_facts` reads a storage by every read of it): W1's and bz's sums are bounds. Init
+    gradients against execution."""
+    graph = _sliced_bias(per_entry)
+    assert {c.site: _reading(c) for c in provenance.copy_sums(graph)} == {"copies": "bound", "shared": "bound"}
+    assert _executed_off(graph, gradient_scale="init") == []
+
+
+def _zero_factor(case: str) -> Graph:
+    """Copies of W1 x laid (f, d) times tanh(Wp tok) (a), contracted over d with y into a readout. ``case``
+    "zero_site": y = z0e tanh(Wp tok), z0e the copies of a zero-init Z0 tok2 (plus a's mean over d); "even" / "odd":
+    y = tanh(z0e + b)^2 / tanh(z0e + b) times tanh(Wp tok), b drawn per entry."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+
+    def laid(t):
+        t.layout = ("batch", ONE, f, d)
+        return t
+
+    def tok(name, n):
+        return g.input(name, (g.dim(n, base_size=16),), "one_hot")
+
+    z0 = laid(g.expand(g.linear(tok("tok2", "t2"), (f,), "Z0", zero_init=True), (f, d), "z0e", new=(1,)))
+    copies = laid(g.expand(g.linear(tok("x", "vocab"), (f,), "W1"), (f, d), "copies", new=(1,)))
+    tz = laid(g.act(laid(g.linear(tok("tok", "tokens"), (f, d), "Wp")), "tanh", "tz"))
+    a = laid(g.mul(copies, tz, "a"))
+    if case == "zero_site":
+        s = g.reshape(g.contract(laid(g.mul(z0, tz, "y")), tz, d, "s"), (one, f), "s2")
+        m = g.add(s, g.reshape(g.feature_reduce(a, d, (f, one), "am", "mean", (3,), True), (one, f), "am2"), "m")
+    else:
+        t = laid(g.act(laid(g.bias(z0, "b", dims=(f, d), zero_init=False)), "tanh", "tb"))
+        y = laid(g.mul(laid(g.mul(t, t, "tb2")) if case == "even" else t, tz, "y"))
+        m = g.reshape(g.contract(a, y, d, "s"), (one, f), "m")
+    g.loss(g.linear(m, (k,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("case, readings", [
+    ("zero_site", {"z0e": "bound", "copies": "mean-zero"}),
+    ("even", {"copies": "bound", "z0e": "bound"}),
+    ("odd", {"copies": "mean-zero", "z0e": "bound"})])
+def test_a_factor_zero_at_init_is_no_slice_fact_of_its_derivative_executed(case, readings):
+    """A factor or copied value exactly zero at init has slice facts of that point only, but the summand differentiates
+    through it (d(z0e h) / dz0e = h): read not derived (a bound), and a draw added per entry to a zero value is no
+    zero (`provenance.slice_facts`). The z0e copies' summands are tanh(Wp tok)^2 (even) or carry tanh'(b) (even);
+    W1's carry tanh(b)^2 tanh(Wp tok)^2 (even) or tanh(b) tanh(Wp tok)^2 (odd in b's slice: the CLT sum). Init
+    gradients against execution."""
+    graph = _zero_factor(case)
+    assert {c.site: _reading(c) for c in provenance.copy_sums(graph)} == readings
+    assert _executed_off(graph, gradient_scale="init") == []
+
+
+def test_a_per_entry_bias_read_twice_flips_with_neither_read():
+    """A bias drawn per entry but added in two gates (one parameter, two reads) cannot flip with each read's input:
+    it stays a draw of its own, and the gates odd in Wp and Wq only jointly with it leave W1's sum a bound."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    laid = []
+    copies = g.expand(g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1"), (d, f),
+                      "copies", new=(0,))
+    gated = copies
+    for n, w in ((1, "Wp"), (2, "Wq")):
+        z = g.linear(g.input(f"tok{n}", (g.dim(f"t{n}", base_size=16),), "one_hot"), (d, f), w)
+        u = g.bias(z, f"b{n}", dims=(d, f), zero_init=False, param_name="bz")
+        gate = g.act(u, "tanh", f"gate{n}")
+        gated = g.mul(gated, gate, f"gated{n}")
+        laid += [z, u, gate, gated]
+    for t in (copies, *laid):
+        t.layout = ("batch", ONE, d, f)
+    g.loss(g.linear(g.feature_reduce(gated, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"))
+    assert {c.site: _reading(c) for c in provenance.copy_sums(g)} == {"copies": "bound"}
+
+
+def test_copies_differing_only_through_a_shared_matrix_are_not_identical_executed():
+    """copies * tanh(Wm relu(Wp tok)): the per-copy Wp reaches the gate only through the shared matrix Wm, whose
+    leaves the lineage reads as copies, and relu leaves no slice flip: the copies differ (not `copies.exact_axes`), so
+    their sum is a bound, not identical. Init gradients against execution."""
+    g = Graph()
+    d, f, e, one, k = (g.dim("d", width=1), g.dim("f", width=1), g.dim("e", width=1), g.dim("one", base_size=1),
+                       g.dim("classes", base_size=8))
+    copies = g.expand(g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (e,), "W1"), (d, e),
+                      "copies", new=(0,))
+    z = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, f), "Wp")
+    inner = g.act(z, "relu", "inner")
+    z.layout = inner.layout = ("batch", ONE, d, f)
+    v = g.linear(inner, (e,), "Wm", over=(f,))
+    gate = g.act(v, "tanh", "gate")
+    gated = g.mul(copies, gate, "gated")
+    for t in (copies, v, gate, gated):
+        t.layout = ("batch", ONE, d, e)
+    g.loss(g.linear(g.feature_reduce(gated, d, (one, e), "mean", "mean", (2,), True), (k,), "W_out"))
+    assert {c.site: _reading(c) for c in provenance.copy_sums(g)} == {"copies": "bound", "Wm": "bound"}
+    assert _executed_off(g, gradient_scale="init") == []

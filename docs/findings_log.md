@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — Slice facts hold only for one read, a nonzero point and one parameter axis
+
+Round 3 of the copy-sum break-it (widths 64-256, 12 seeds) found the slice-flip reading too generous where its facts
+do not describe the summand: a bias storage zeroed by name because another slice of it is added per entry (W1 -1.5 vs
+exec -0.99); a factor or copied value exactly zero at init, whose facts are the point's although the summand
+differentiates through it (Z0 -0.5 vs -0.03; a per-entry bias added to a zero value read as an exact zero: W1 -0.5 vs
+-0.03); a sliced bias's axis linked as an attr, so its copy sum was skipped (bz -1.5 vs -0.97); copies differing only
+through a shared matrix's leaves read identical. Now a draw is taken as zero only at its one read, per entry, onto a
+nonzero value; a zero factor is not derived unless it reads none of the draw, a zero copied value never; flips must
+share one parameter axis; `Primitive.param_slice_attr` marks a sliced parameter's axis, and a sum whose count its rule
+does not place is a bound, never skipped; a non-affine operand that is not exact copies separates them. Grid exponents
+unchanged. `tests/test_copy_sum.py`, `tests/test_provenance.py`.
+
 ## 2026-11-18 — A copy sum's mean is zero only where one copy's slice flip negates its summand alone
 
 `provenance.separated` read a sum over copies mean zero where the summed forward term was odd in a per-copy weight

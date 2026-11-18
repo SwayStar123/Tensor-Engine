@@ -2149,3 +2149,22 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
     transposed = of(moved.producer).run(moved.producer, [values], None, ctx)
     result = of(scores.producer).run(scores.producer, [transposed, transposed if self_contract else values], None, ctx)
     torch.testing.assert_close(result, torch.full((1, 1, 1), 4.0 if self_contract else 0.0))
+
+
+@pytest.mark.parametrize("zero", [True, False])
+def test_a_broadcast_mean_is_an_exact_zero_only_where_a_normaliser_its_eps_sets_keeps_no_invariance(zero):
+    """A scalar gain before an rms norm: scale invariance makes its gradient zero, but not where the norm's input is
+    zero at init (a zero-init W0), so its eps sets it and the trained W0 grows it out of eps
+    (`onset.eps_dominated`): the broadcast mean is an exact zero exactly where the gain is `onset.gradient_free`."""
+    from tensor_engine.onset import gradient_free
+    graph = Graph()
+    d, f, k = graph.dim("d", width=1), graph.dim("f", width=1), graph.dim("classes", base_size=8)
+    x = graph.linear(graph.input("tok", (graph.dim("tokens", base_size=16),), "one_hot"), (d, f), "W0",
+                     zero_init=zero)
+    y = graph.gain(x, "g", ())
+    z = graph.norm(y, "n", gain=False, over=(f,), kind="rms")
+    for t in (x, y, z):
+        t.layout = ("batch", ONE, d, f)
+    graph.loss(graph.linear(z, (k,), "W_out", over=(d, f)))
+    mean = dict(broadcast_parameter_means(graph))["g"]
+    assert (mean.exponent is None) == ("g" in gradient_free(graph)) == (not zero)

@@ -659,6 +659,8 @@ class Primitive:
     affine: bool = False
     # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
     constant_param: bool = False
+    # the attr whose axis links index a slice of its parameter (`axis_links` names them so: another space than its own)
+    param_slice_attr: str | None = None
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False

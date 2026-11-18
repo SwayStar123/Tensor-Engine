@@ -1845,8 +1845,13 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                 linked = linked_slots(op, of(op).axis_links(op))
                 axes = broadcast_axes(op, linked)
                 count = total_size(tuple(op.output.dims[k] for k in axes))
-                if not axes or count != _summed_count(op):
-                    continue            # its gradient sums over a count no output axis carries (keys, sources)
+                if not axes:
+                    continue
+                if count != _summed_count(op):      # what its own reading sums is not these axes: not derived
+                    out.append(CopySum(op.output.name, _summed_count(op), tuple(op.output.dims[k] for k in axes),
+                                       False, bound=f"{op.kind} {op.output.name}: its gradient sums over "
+                                       f"{_summed_count(op)}, its unindexed output axes over {count}"))
+                    continue
             over = tuple(op.output.dims[k] for k in axes)
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
             try:
@@ -1878,9 +1883,12 @@ def copy_sums(graph: Graph) -> list[CopySum]:
 
 
 def broadcast_axes(op, linked: dict) -> tuple[int, ...]:
-    """The output axes of a parameter use no parameter axis indexes (``linked``: its `linked_slots`): its gradient sums
-    over them."""
-    return tuple(k for k in range(len(op.output.dims)) if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+    """The output axes of a parameter use no parameter axis indexes (``linked``: its `linked_slots`; a slice of it
+    through `Primitive.param_slice_attr`): its gradient sums over them."""
+    from .primitives import of
+    key = of(op).param_slice_attr
+    return tuple(k for k in range(len(op.output.dims))
+                 if not any(s[0] == "param" or s[:2] == ("attr", key) for s in linked.get(("out", k), ())))
 
 
 def _term_paths(graph: Graph, op, k: int, linked: dict) -> set[tuple[frozenset[str], bool]]:
@@ -2059,14 +2067,23 @@ COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 
 def slice_facts(graph: Graph):
-    """`measurable.analyse` (negating one slice of a draw: which entries flip alone) with each draw added per entry and
-    read once taken as zero: it flips along with its input's slice (x + b at -x, -b), as a zero one does."""
+    """`measurable.analyse` (negating one slice of a draw: which entries flip alone) with each draw added per entry to
+    a value nonzero at init, by its one read, taken as zero: it flips along with its input's slice (x + b at -x, -b),
+    as a zero one does (added to a zero value, it would be taken for an exact zero)."""
     from . import measurable
+    from .onset import zero_at_init
     from .primitives import of
     from .primitives.base import sign_symmetric_draw
-    joint = {op.param.name for op in graph.ops if op.param is not None and not op.has_copies
-             and sign_symmetric_draw(op) and of(op).rescaling(op).param_summand} - reread_params(graph)
-    return measurable.analyse(graph, (memoized_state() or {}).get("init", {}) | dict.fromkeys(joint, "zero"))
+    init = (memoized_state() or {}).get("init", {})
+    zeros = zero_at_init(graph, zero_params(graph, init))[1]
+    uses: dict[str, list] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            uses.setdefault(op.param.name, []).append(op)
+    joint = {name for name, ops in uses.items() if len(ops) == 1 and not any(
+        op.has_copies or zeros[op.inputs[0].name] or not sign_symmetric_draw(op)
+        or not of(op).rescaling(op).param_summand for op in ops)}
+    return measurable.analyse(graph, init | dict.fromkeys(joint, "zero"))
 
 
 def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
@@ -2128,14 +2145,16 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     (separated by its targets, `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean
     zero where `own_odd` finds a draw. Inputs given no gradient (`Primitive.backward_zero`) are not followed; a
     stream's last update carries the copies into its next block."""
-    from .copies import shared
-    from .onset import loss_upstream
+    from .copies import exact_axes, shared
+    from .onset import loss_upstream, zero_at_init
     from .primitives import of
     from .primitives.base import PARAM, Sums, backward_cuts, linked_slots
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
-    facts = slice_facts(graph)
+    provenance = init_provenance(graph)
+    facts, zeros, lineage = slice_facts(graph), zero_at_init(graph, provenance.zero)[1], provenance.lineage
+    exact = exact_axes(graph)
     site = t.producer
     constant = site.param is None or of(site).rescaling(site).param_summand     # a copy, an added parameter
     multiplied = not constant and PARAM in of(site).odd_slots(site)
@@ -2145,32 +2164,38 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
             return frozenset() if shared(op) else frozenset((op.param.name,))
         if slot[0] != "in" or of(op).affine:
             return frozenset()
-        return read_apart(graph, op.inputs[slot[1]], slot[2])
+        y, j = op.inputs[slot[1]], slot[2]
+        apart = read_apart(graph, y, j)
+        if apart or j in exact.get(y.name, ()):
+            return apart
+        # not exact copies (`copies.exact_axes`) though no source reads apart (a shared matrix's leaves): they differ
+        return lineage[y.name].keys() & random_sources(graph) or frozenset((y.name,))
 
-    def flipped(y, j, w) -> bool | None:
-        """Whether negating one copy's slice of ``w`` negates ``y``'s entry of that copy along axis ``j`` alone
-        (`measurable.Facts.sliced_along`: True), leaves ``y`` unchanged (independent: False), or neither (None)."""
-        return True if w in facts.sliced_along(y, j) else False if facts.independent(y, w) else None
+    def flipped(y, j, w) -> frozenset | None:
+        """The axes of ``w`` (`measurable.Facts.sliced`' pairs) negating one copy's slice along which negates ``y``'s
+        entry of that copy along axis ``j`` alone; empty where ``y`` is independent of ``w`` (zero at init: reading no
+        entry of it at all); None where neither."""
+        if zeros[y.name]:       # its slice facts hold at the point only; the summand differentiates through it
+            return None if w in lineage[y.name] else frozenset()
+        pairs = frozenset(pair for axis, pair, _ in facts.sliced[y.name].get(w, ()) if axis == j)
+        return pairs or (frozenset() if facts.independent(y, w) else None)
 
-    def own_odd(op, i, group) -> frozenset[str]:
-        """The draws negating one copy's slice of which (a symmetry of their law) negates that copy's gradient summand
-        at ``op`` and no other's: the summand is the summed term's derivative in the copy's value at ``t`` times
-        ``t``'s Jacobian, each factor flipping alone or not at all, an odd number flipping. The value's flip counts
-        where the Jacobian is constant (a copy; an added parameter: x + b is odd in x only at b = 0) and cancels the
-        Jacobian's where ``t``'s parameter multiplies (that parameter, shared by the copies, is no copy's draw). A
-        nonlinear sum of one operand is not read (empty)."""
-        ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
-        params = [s for s in group if s[0] == "param" and of(op).affine]
-        if len(ins) + len(params) < 2 and not of(op).affine:
-            return frozenset()
-        own, out = None if shared(op) else True, set()     # the summing op's own parameter: its slice per copy
+    def own_odd(op, ins, params) -> frozenset[str]:
+        """The draws negating one copy's slice of which along one of their axes (a symmetry of their law) negates that
+        copy's gradient summand at ``op`` and no other's: the summand is the summed term's (operands ``ins``, times the
+        op's parameter slots ``params``) derivative in the copy's value at ``t`` times ``t``'s Jacobian, each factor
+        flipping alone or not at all, an odd number flipping. The value's flip counts where the Jacobian is constant (a
+        copy; an added parameter: x + b is odd in x only at b = 0) and cancels the Jacobian's where ``t``'s parameter
+        multiplies (that parameter, shared by the copies, is no copy's draw)."""
+        out = set()
         for w in facts.flips:
-            value = flipped(t, axis, w)
+            value = None if zeros[t.name] else flipped(t, axis, w)      # at a zero value, facts are the point's
             if not constant:
-                value = False if multiplied and value is not None else None
-            factors = [value] + [flipped(y, j, w) for y, j in ins] + [own if op.param.name == w else False
-                                                                       for _ in params]
-            if None not in factors and sum(factors) % 2:
+                value = frozenset() if multiplied and value is not None else None
+            own = [frozenset((s[1:],)) if not shared(op) else None for s in params if op.param.name == w]
+            factors = [value, *(flipped(y, j, w) for y, j in ins), *own]
+            flips = [f for f in factors if f]
+            if None not in factors and len(flips) % 2 and frozenset.intersection(*flips):
                 out.add(w)
         return frozenset(out)
 
@@ -2195,7 +2220,12 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                     outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read) for m in outs]
                 if not outs:
-                    odd = own_odd(op, i, group)
+                    ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
+                    params = [s for s in group if s[0] == "param" and of(op).affine]
+                    if len(ins) + len(params) < 2 and not of(op).affine:
+                        paths.add((read, False))            # a nonlinear sum of one operand: not read
+                        continue
+                    odd = own_odd(op, ins, params)
                     paths.add((read | odd, bool(odd)))
     return paths
 
