@@ -1703,7 +1703,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             if not isinstance(g, Refusal) and g.rms == 0.0:
                 continue
             for i, gi in zip(ins, _backward(op, g, rules_[iid], stats[iid], sc)):
-                if isinstance(gi, Refusal) or rules_[iid] is None:
+                if isinstance(gi, Refusal) or isinstance(g, Refusal) or rules_[iid] is None:  # or a cut input's zero
                     if i is not None:
                         grads[i].append(gi)
                 elif i is not None:
