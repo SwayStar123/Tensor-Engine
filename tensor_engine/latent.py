@@ -66,7 +66,8 @@ RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correl
 class Latent:
     """One draw of the latent: each source instance's offset into ``normals`` (its per-use part) and ``common`` (its
     part every use shares), and each input row's offset of its chi^2 scale in ``normals`` (``scales``; None: a probe
-    recording which rows need one in ``wanted``); each source's shared fraction as the draws read it (``shared``)."""
+    recording which rows need one in ``wanted``); each source's shared fraction as the draw reads it (``shared``;
+    None: it varies within the draw)."""
     sources: dict[int, int]
     size: int
     scales: dict | None
@@ -116,8 +117,7 @@ class Latent:
                                             "sequences is no shared part (negative or above 1)")
         shared = min(max(shared, 0.0), 1.0)
         if self.shared.setdefault(iid, shared) != shared:
-            raise UnsupportedFirstStepError(op.kind, op, "a source whose shared part varies with the latent's draw: "
-                                            "a draw's density given a common draw is not derived")
+            self.shared[iid] = None     # varies within the draw: no density given a common draw
         size = sc.ctx.numel(op.output.dims)
         offset = self.sources[iid]
         normals = (math.sqrt(shared) * self.common[offset:offset + size]
@@ -353,16 +353,18 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     rho) u_j have density given c_i proportional to exp(-|u_j + kappa (c_g(j) - c_i)|^2 / 2), kappa = sqrt(rho / (1 -
     rho)) per source entry (rho = 1: c_g(j) = c_i only); its chi^2 scales do not depend on c. Weighed by the balance
     heuristic p_i(j) / sum_l p_l(j), the draws of every group give an unbiased conditional expectation (Veach's
-    multiple importance sampling), normalised per row exact on constants. rho = 0 pools every draw alike; rho = 1
-    reads each group's own."""
+    multiple importance sampling), normalised per row exact on constants. rho = 0 pools every draw alike; rho = 1, or
+    a rho varying with the draw (it reads upstream draws; the density given c is not derived), reads each group's own,
+    i.i.d. given c."""
     if len(latents) % GROUP:
         raise ValueError(f"{len(latents)} draws: not whole groups of {GROUP}")
     first = latents[0]
     kappa = np.zeros(first.size)
     starts = list(first.sources.values())
     for iid, start, end in zip(first.sources, starts, starts[1:] + [first.size]):
-        rho = first.shared[iid]
-        kappa[start:end] = math.inf if rho == 1.0 else math.sqrt(rho / (1.0 - rho))
+        rho = {d.shared[iid] for d in latents}
+        rho = rho.pop() if len(rho) == 1 else None
+        kappa[start:end] = math.inf if rho is None or rho == 1.0 else math.sqrt(rho / (1.0 - rho))
     groups = len(latents) // GROUP
     common = np.array([latents[i * GROUP].common for i in range(groups)])
     own = np.array([d.normals[:first.size] for d in latents])
