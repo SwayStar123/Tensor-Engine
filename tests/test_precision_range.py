@@ -354,7 +354,7 @@ def test_gradient_support_discharge_requires_declared_support(monkeypatch, undec
     optimizer = Chain(Elementwise(moment="factored"))
     d = derive_for(graph, optimizer)
     assert d.params["embed"].geometry.gradient_support is None
-    rows = [t for t in stored_tensors(d, optimizer, training=TrainingScale.weak_force())[0]
+    rows = [t for t in stored_tensors(d, optimizer, training=TrainingScale.iso_horizon())[0]
             if t.param == "embed" and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
     assert rows and all(t.range_law is not None for t in rows)
     assert all(isinstance(t.rms, Undetermined) or (t.open is not None and "batch" in t.open.axes) for t in rows)
@@ -375,7 +375,7 @@ def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(g
     from tensor_engine.torch_optim import EngineOptimizer
 
     optimizer = Chain(Elementwise(moment="factored"), gradient_coupled_l2=True)
-    training = TrainingScale.weak_force()
+    training = TrainingScale.iso_horizon()
     d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
     rules = parameterize(d, optimizer, gauge, training=training)
     tensors, stated = stored_tensors(d, optimizer, gauge, training=training)
@@ -421,7 +421,7 @@ def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(g
 def test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer(moment, graph):
     """The missing joint law applies to every partition, including dense gradients; no moment keeps the raw law."""
     optimizer = Chain(Elementwise(moment=moment), gradient_coupled_l2=True)
-    training = TrainingScale.weak_force()
+    training = TrainingScale.iso_horizon()
     d = derive_for(graph, optimizer)
     rows = [t for t in stored_tensors(d, optimizer, training=training)[0] if t.kind is Kind.SECOND_MOMENT]
     assert rows
@@ -474,7 +474,7 @@ def test_a_lookups_batch_law_on_its_read_columns_is_not_derived(detached_readout
                 for b in batches]
     share, read, column = (_slope([m[i] for m in measured], batches) for i in range(3))
     assert (share, read, column) == pytest.approx((1, -1, -2), abs=1e-10)
-    training = TrainingScale.weak_force()
+    training = TrainingScale.iso_horizon()
     for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
         graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
         if detached_readout:
@@ -624,7 +624,7 @@ def test_batch_and_duration_exponents():
     - one step: iso-horizon lr (B D^-1/2 for SGD, B^1/2 D^-1/2 for Adam) times the transform output at the filtered
       states, whose first moment averages its noise over the horizon to A ~ D^-1/2: SGD B D^-1/2 * D^-1/2, Adam
       B^1/2 D^-1/2 * (A / b = B^1/2 D^-1/2); both B / D, one step's share 1 / steps of an O(1) drift."""
-    training = TrainingScale.weak_force()
+    training = TrainingScale.iso_horizon()
     step = Mono.of(batch=1, tokens=-1)
     for optimizer in (SGD, ADAM):
         d = derive_for(mlp(2), optimizer)

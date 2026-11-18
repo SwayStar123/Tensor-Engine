@@ -13,7 +13,7 @@ HORIZON = Mono.of(batch=1, tokens=-1)      # h = B/D = 1/K
 def test_schedule_matches_the_proved_exponents(memory):
     """The claims hold at a frozen parameter and the weak force for every memory class (any beta schedule with beta2 >=
     bmin > 0): `sde.schedule` derives the same exponents and, under the default Gaussian innovations, cites them."""
-    exps = schedule(Elementwise(memory_class=memory), TrainingScale.weak_force())
+    exps = schedule(Elementwise(memory_class=memory), TrainingScale.iso_horizon())
     assert exps.lr == ADAM_SDE_LIMIT_CLASSES.exponent(horizon=HORIZON)[0] == Mono.of(batch="1/2", tokens="-1/2")
     assert exps.weight_decay_decoupled == ADAM_SDE_LIMIT_DECAY.exponent(horizon=HORIZON)[0] == HORIZON
     (cited,) = [item for item in exps.assumes if item.name == "iid Gaussian innovations, frozen parameter"]

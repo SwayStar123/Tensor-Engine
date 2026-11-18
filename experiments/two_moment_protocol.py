@@ -74,7 +74,7 @@ def shipped_path(batch: int, duration: int,
     graph = mlp(depth=1, biases=False)
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM,
-                         training=TrainingScale.weak_force() if training is None else training)
+                         training=TrainingScale.iso_horizon() if training is None else training)
     ratios = {"width": 1.0, "batch": batch / reference[0],
               "tokens": duration / reference[1]}
     model = GraphModel(graph, derivation, rules, Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
@@ -277,7 +277,7 @@ def seed_result(seed: int, batches: Sequence[int] = DEFAULT_BATCHES,
     """
     rows, regime = [], []
     statistic_names = group_names = None
-    selected_training = TrainingScale.weak_force() if training is None else training
+    selected_training = TrainingScale.iso_horizon() if training is None else training
     for batch in batches:
         for duration in durations:
             result = observe(batch, duration, seed, repetitions, selected_training,

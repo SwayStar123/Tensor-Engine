@@ -740,7 +740,7 @@ def _mlp() -> Graph:
 
 
 _MLP_BASE = {"in": 8, "hidden": 32, "out": 16}
-WEAK = TrainingScale.weak_force()
+WEAK = TrainingScale.iso_horizon()
 _DOMINANCE = WEAK.moments()[2]   # sde's two-moment dominance, the noise-count condition
 
 

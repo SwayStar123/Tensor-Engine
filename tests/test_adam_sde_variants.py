@@ -87,8 +87,8 @@ def test_ademamix_window_is_a_second_moment_with_memory():
 
 def test_ademamix_response_is_derived_wherever_the_second_moment_has_memory():
     transform = AdEMAMix(Elementwise(memory_class="fixed"), memory=10.0)
-    inside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.98))     # beta3^2 > beta2: no longer a limit
-    outside = schedule(transform, TrainingScale.weak_force(), betas=(0.9, 0.0))
+    inside = schedule(transform, TrainingScale.iso_horizon(), betas=(0.9, 0.98))     # beta3^2 > beta2: no longer a limit
+    outside = schedule(transform, TrainingScale.iso_horizon(), betas=(0.9, 0.0))
     assert inside.response_source == "derived"
     assert any("adam_sde_mixture_linear_response" in s.statement for s in inside.assumes)
     assert outside.response_source == "transform_declared"
@@ -97,7 +97,7 @@ def test_ademamix_response_is_derived_wherever_the_second_moment_has_memory():
 
 
 def test_adam_mini_offset_is_certified_by_the_centring_claim():
-    exps = schedule(Elementwise(moment="rows", memory_class="fixed"), TrainingScale.weak_force(), betas=(0.9, 0.99))
+    exps = schedule(Elementwise(moment="rows", memory_class="fixed"), TrainingScale.iso_horizon(), betas=(0.9, 0.99))
     assert exps.offset_certificate_status.value == "passed"
     assert exps.response_source == "transform_declared"
     assert any("adam_sde_centring" in s.statement for s in exps.assumes)

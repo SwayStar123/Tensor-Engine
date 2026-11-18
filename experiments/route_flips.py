@@ -13,7 +13,7 @@ flips give r^1/2 against the smooth part's r. The engine's route change carries 
 reading (`Assumptions.held_selection`) is H alone.
 
 Cases:
-* ``duration``: the engine's batch / duration schedule (`TrainingScale.weak_force`) scales every lr as tokens^-1/2 at
+* ``duration``: the engine's batch / duration schedule (`TrainingScale.iso_horizon`) scales every lr as tokens^-1/2 at
   fixed batch; on a router whose gap is pinned Theta(1) (`derive_for`'s ``init``) the score step vanishes along tokens;
 * ``width``: the engine's own router (init n^-1, lr n^-1), first step: gap ~ n^-1/2 against a Theta(1) step (p22,
   Theorem 13: p grows toward saturation);
@@ -46,7 +46,7 @@ from tensor_engine.validate import HeldSelection
 
 INPUTS, CLASSES, EXPERTS, TOP, SEQ = 16, 16, 8, 2, 128
 BATCH, BASE_TOKENS, BETAS = 64, 1e6, (0.9, 0.99)
-WEAK = TrainingScale.weak_force("experts")
+WEAK = TrainingScale.iso_horizon("experts")
 ROUTER = "router.weight"                # the router's use: its output is the logits
 TOKEN_RATIOS, WIDTHS = (16, 64, 256, 1024, 4096, 16384), (32, 64, 128, 256)
 

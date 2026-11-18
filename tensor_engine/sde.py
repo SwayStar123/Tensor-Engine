@@ -108,7 +108,8 @@ NO_JOINT_DRIFT_DIFFUSION_SCALING = (
 )
 NO_ISO_HORIZON_FAMILY = (
     "no iso-horizon family: the mean gradient and the step's gradient noise violate 2 * mean_gradient - "
-    "2 * step_noise = batch/tokens, so the run's drift and diffusion do not both stay Theta(1)"
+    "2 * step_noise = batch/tokens, so the run's drift and diffusion do not both stay Theta(1); the batch and duration "
+    "factors are set only for runs asserted to keep D / B_simple matched (`MATCHED_HORIZON`, `TrainingScale.iso_horizon`)"
 )
 
 ISO_HORIZON = Stated(
@@ -120,6 +121,15 @@ ISO_HORIZON = Stated(
     "needs its coefficients and corrector drift convergent across scales. Proved per class only (findings "
     "2026-11-10). The constant decay horizon is a trajectory-matching choice, not by itself a claim of final-loss "
     "optimality.",
+)
+MATCHED_HORIZON = Stated(
+    "matched D / B_simple runs",
+    "The base and the transferred run have the same D / B_simple at equal training fraction, B_simple = Sigma / G^2 "
+    "per entry (the simple critical batch, tr Sigma / |G|^2 over the parameter its proxy), read at the parameter's own "
+    "batch and tokens: a stated A on the iso-horizon family (A / sigma ~ D^-1/2) is this premise. Asserted, not derived "
+    "or checked; measured runs drift off it (findings 2026-11-18), and then the tokens powers of lr, eps and decay do "
+    "not hold, nor the duration part of a fixed-step batch transfer. At fixed tokens the batch power needs it too: "
+    "B_simple at matched training fraction must not move with B.",
 )
 DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
@@ -308,11 +318,12 @@ class TrainingScale:
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
 
     @classmethod
-    def weak_force(cls, *axes: str) -> "TrainingScale":
-        """The execution convention sigma fixed, A ~ sigma D^-1/2, Delta = Theta(1) (`schedule` reads D at the
-        parameter's own tokens, so this is each parameter's iso-horizon family), with noise dominant at the base point
-        (a convention asserted there, not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves
-        its effective batch along (`parameter_exposures`)."""
+    def iso_horizon(cls, *axes: str) -> "TrainingScale":
+        """The user's assertion that the base and transferred runs are matched-horizon (`MATCHED_HORIZON`) and
+        noise-dominated (B < B_simple) at both ends: sigma fixed, A ~ sigma D^-1/2 (read at each parameter's own tokens,
+        its iso-horizon family), Delta = Theta(1), A/sigma = 1/2 at the base point of batch, tokens and ``axes`` (the
+        axes a parameter's exposure moves its effective batch along, `parameter_exposures`). Neither premise is checked:
+        the transferred end's dominance and the matched horizon are asserted (findings 2026-11-18)."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
                    mean_noise_ratio=0.5)
 
@@ -374,13 +385,24 @@ class TrainingScale:
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
         relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
+        if self.mean_gradient == noise_b:
+            ends = "not compared (A and the step's noise share an exponent)"
+        elif self.mean_noise_ratio is None or not self.axis_ranges:
+            ends = "not checked (no ratio or no range stated)"
+        elif all(low == high for _, low, high in self.axis_ranges):
+            ends = "the ranges are one point, so only the base is checked and the transferred run's side is asserted"
+        else:
+            ends = "checked at the corners of the ranges, which suffice under the stated power laws"
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
                             f"units) stays on one side of 1 over the corners of {ranges} (log tolerance "
                             f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime holds, and a regime change's "
                             f"log D forgetting time is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
                             "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
-                            "scaled axes (not derived along width and depth).")
+                            "scaled axes (not derived along width and depth). In run terms (the root second moment's "
+                            "comparison): B on one side of B_simple = Sigma / G^2 per entry (below it: noise dominant) "
+                            "on the base and the transferred run alike; "
+                            f"{ends}.")
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
@@ -963,6 +985,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
+    # off the family no derived response holds (the docstring), so that is the reason over any dominance or joint-scaling
+    # one; a declared response is the user's own, and the user's explicit undetermined statements below win
+    off_family = not declared_response and not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon)
+    if moment_error and off_family:
+        moment_error = NO_ISO_HORIZON_FAMILY
     decided: list[Decided] = []
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
@@ -1109,8 +1136,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
     elif not fast:      # a fast readout rests on the fast-state limit and its certificate instead
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
-        # the gradient's own drift A and per-step covariance sigma^2/B: every response's 2m - Gamma reduces to it
-        if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):
+        if off_family:      # every response's 2m - Gamma reduces to the gradient's 2A - 2 sigma_step
             moment_error = moment_error or NO_ISO_HORIZON_FAMILY
         if scope is not None and scale.innovations is not None and stays_stated is None:
             assumptions.append(_gaussian_response_assumption(
@@ -1190,7 +1216,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if m is None:       # a mean-dominated slow or hybrid scale: the drift alone sets the rule (p15 (4.7))
         m = u
     elif not moment_error and not _has_joint_scaling(m, gamma, horizon):
-        moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
+        moment_error = NO_ISO_HORIZON_FAMILY if off_family else NO_JOINT_DRIFT_DIFFUSION_SCALING
     if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
@@ -1243,6 +1269,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             assumptions.append(cap)
     if shared and not isinstance(eps, Undetermined):
         assumptions.append(SHARED_DAMPING)
+    if not declared_response and is_mono(lr):
+        assumptions.append(MATCHED_HORIZON)
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))

@@ -344,7 +344,7 @@ def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
     """The executed momentum is geometric in beta1, so `_filter_gain` accepts it (checked directly: `schedule` skips it
     for Dual(sign)): slow Muon and every slow Dual kind derive (they were refused, or derived from a filter that never
     ran)."""
-    scale = TrainingScale.weak_force()
+    scale = TrainingScale.iso_horizon()
     for transform in (param.values[0] for param in SLOW_MOMENTUM):
         assert _filter_gain(transform_rule_data(transform), (Mono.of(batch=1, tokens=-1),) * 2, None)[1] is None
         rule = schedule(transform_rule_data(transform), scale)

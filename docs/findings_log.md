@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime
+
+Refines the entry below. Pre-registered regime test, `cl-batch-duration-regime`, `research/batch_duration_regime/REPORT.md`
+(same setup, 3 seeds, B_simple = tr Σ / |G|² from a global-norm probe, an indicator for Adam's per-coordinate premise).
+- **Duration:** the actual optimum moves as D^-0.37, D^-0.20, D^-0.11 over ×4 steps from 100 to 6400, against the engine's
+  D^-½; the miss (+0.25, +0.60, +0.78 ± 0.22 octave) does not close with K, nor with a constant lr. D / B_simple grows
+  ×1.3–4 per ×4 tokens on every pair, two probe seeds: no run is on the iso-horizon family.
+- **Batch at fixed tokens:** √B holds while B < B_simple at both ends (T1, T2 and its schedule variants), and fails
+  once the target is mean-dominated (T3: B / B_simple 2.5–3). The fixed-step batch miss (+0.85) is the duration miss
+  (+0.60) plus a passing √B step (+0.25).
+- **Cause:** no derivation step. `TrainingScale.weak_force` asserted A ∝ σ D^-½ for every run, which is the premise
+  D / B_simple matched; real runs violate it, and the engine arm (`ER`, `arms.engine_training`) applied it to every run,
+  so the engine's fixed-force refusal was never reached.
+
+Belief: the batch rule is right inside its regime; the duration rule is undetermined at CPU scale (no run on the family)
+and wrong as applied off it. The engine now says so (`cl-weak-force-premise`): the convention is `TrainingScale.iso_horizon`,
+an assertion; every determined schedule states `MATCHED_HORIZON` ("matched D / B_simple runs", `sde.py`), and two-moment
+dominance names B_simple and which end is only asserted. A scale off the family, the default included, is refused
+(`NO_ISO_HORIZON_FAMILY`), now before the missing A / σ hid it. Undetermined, not conditional, without the assertion:
+A's law along D is a property of the runs, which graph structure cannot fix. The 1 − β clocks still move off the
+family: they are the memory class's trajectory-matching choice (`BETA_CLOCK_KEPT`), not read from A. Open: a derived duration law off the family
+(O18).
+
 ## 2026-11-18 — Adam's batch and duration lr optima miss the engine's rule at the tiny-model operating point; the cause is open
 
 Pre-registered replication, `cl-model-kappa-replication`, `research/model_kappa_replication/REPORT.md`. Adam (0.9, 0.95),

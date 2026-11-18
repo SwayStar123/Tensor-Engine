@@ -363,6 +363,6 @@ def test_the_rendered_bfloat16_clock_keeps_representability_stated():
     assert state["v"].item() == 0.0
     assert step.item() == 2048.0 > math.sqrt(2)
 
-    scheduled = schedule(Elementwise(), TrainingScale.weak_force(), betas=betas, eps=eps)
+    scheduled = schedule(Elementwise(), TrainingScale.iso_horizon(), betas=betas, eps=eps)
     assert _clock(scheduled) == "decided"
     assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED

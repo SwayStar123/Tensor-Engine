@@ -97,7 +97,7 @@ def test_compounding_flush_reading_an_alignment_resting_gradient_states_it():
     alone = alone_on_alignment(d, ADAM)
     assert alone == {"W_q0", "W_k0", "W_q1", "W_k1"}
     assert_alignment_not_built(d, sorted(alone))
-    exponents = compounding.exponents(d, ADAM, training=TrainingScale.weak_force())
+    exponents = compounding.exponents(d, ADAM, training=TrainingScale.iso_horizon())
     for name in sorted(alone):
         e = exponents[name]
         assert e.flush.get("width") == d.params[name].grad.get("width")      # reads the aligned gradient's order
@@ -142,5 +142,5 @@ def test_a_gradient_coupled_l2_keeps_the_alignment_its_decay_reads():
     assert alone == {"W_q0", "W_k0", "W_q1", "W_k1"}
     assert_alignment_not_built(d, sorted(alone))
     assert {n for n, stated in d.param_stated.items() if TRAINED_ALIGNMENT in stated} == alone
-    rules = parameterize(d, coupled, training=TrainingScale.weak_force())
+    rules = parameterize(d, coupled, training=TrainingScale.iso_horizon())
     assert {n for n, rule in rules.items() if TRAINED_ALIGNMENT in rule.assumes} == alone

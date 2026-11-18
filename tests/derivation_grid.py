@@ -91,7 +91,7 @@ ASSUMPTIONS = {
 FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu", "moe"}
 
 TRAINING_SCALES = (       # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
-    None, TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"),
+    None, TrainingScale.iso_horizon(), replace(TrainingScale.iso_horizon(), stationary_response="centred"),
     # on the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range
     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                   mean_noise_ratio=100))

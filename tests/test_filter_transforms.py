@@ -355,7 +355,7 @@ def test_slow_ema_runs_on_the_first_moment_clock(memory):
     """`ADEMAMIX_CLOCK`: the duration rules are Adam's in every memory class, and the executed beta3 keeps
     (1 - beta3) / (1 - beta1) = 1 / memory however the rules rescale beta1 (so 1 - beta3 has 1 - beta1's exponent)."""
     from tensor_engine.sde import TrainingScale, schedule
-    scale = TrainingScale.weak_force()
+    scale = TrainingScale.iso_horizon()
     for transform in (AdEMAMix(Elementwise(memory_class=memory)), Corrected(Elementwise(memory_class=memory))):
         got, adam = schedule(transform, scale), schedule(Elementwise(memory_class=memory), scale)
         fields = ("steps", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")

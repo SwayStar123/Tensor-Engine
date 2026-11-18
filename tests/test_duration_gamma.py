@@ -447,7 +447,7 @@ def test_mean_curve_has_no_optimum_where_a_run_diverged():
 
 def test_engine_gamma_reads_the_duration_exponent_of_every_lr_and_refuses_undetermined_or_mixed(monkeypatch):
     geometry, _, d, _ = dg._derived("mup")
-    lrs = [s.lr for s in dg.parameter_schedules(d, geometry.optimizer, dg.TrainingScale.weak_force()).values()]
+    lrs = [s.lr for s in dg.parameter_schedules(d, geometry.optimizer, dg.TrainingScale.iso_horizon()).values()]
     assert SLOPE == dg.engine_gamma("mup") == -float(lrs[0].get("tokens")) and len({str(lr) for lr in lrs}) == 1
     with pytest.raises(ValueError, match="W_q"):
         dg.engine_gamma("hyperp")

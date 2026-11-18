@@ -181,7 +181,7 @@ def test_in_batch_scores_state_the_coupling_and_refuse_batch_rules():
     d = derive_for(traced.graph, ADAM)
     assert IN_BATCH_SCORES in d.stated
     assert list(traced.loss_roles.values()) == [("batch", "key")]
-    for training in (TrainingScale(), TrainingScale.weak_force()):
+    for training in (TrainingScale(), TrainingScale.iso_horizon()):
         with pytest.raises(DerivationError, match="batch and duration rules are not derived, even at the identity"):
             parameterize(d, ADAM, training=training)
 

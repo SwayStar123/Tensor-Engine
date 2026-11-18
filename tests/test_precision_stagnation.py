@@ -16,7 +16,7 @@ from tensor_engine.sde import TrainingScale, schedule
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
 FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "adam_fixed")
-WEAK = TrainingScale.weak_force()
+WEAK = TrainingScale.iso_horizon()
 CENTRED = TrainingScale(WEAK.mean_gradient, axis_ranges=WEAK.axis_ranges, mean_noise_ratio=WEAK.mean_noise_ratio,
                         stationary_response="centred")
 

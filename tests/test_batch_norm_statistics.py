@@ -89,7 +89,7 @@ def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     assert (BATCH_COUPLED_STATISTICS in d.stated) is coupled
     gains = [op.param.name for op in traced.graph.ops if op.kind == "norm" and op.param is not None]
     assert all((BATCH_COUPLED_STATISTICS in d.param_stated[name]) is coupled for name in gains)
-    rules = parameterize(d, ADAM, training=TrainingScale.weak_force())
+    rules = parameterize(d, ADAM, training=TrainingScale.iso_horizon())
     assert rules and all((BATCH_COUPLED_STATISTICS in rule.assumes) is coupled for rule in rules.values())
     without = {name for name, rule in parameterize(d, ADAM).items() if BATCH_COUPLED_STATISTICS in rule.assumes}
     assert without == (set(gains) if coupled else set())       # without batch rules: the gains its rules read

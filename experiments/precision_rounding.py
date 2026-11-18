@@ -160,7 +160,7 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
     steps_at_max, draws, roundings = (16, 4, 16) if quick else (64, 8, 64)
     graph = mlp(act="tanh")
     d = derive_for(graph, ADAM)
-    scale = TrainingScale.weak_force()
+    scale = TrainingScale.iso_horizon()
     rules = parameterize(d, ADAM, training=scale)
     names = [n for n, r in d.params.items() if r.mu is not None]
     max_batch = max(batches)

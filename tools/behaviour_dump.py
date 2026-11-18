@@ -132,8 +132,8 @@ def _calculus_dump() -> str:
         "normuon_hybrid": transform_rule_data(NORMUON.transform, memory_class="hybrid"),
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
     for label, transform in weak_transforms.items():
-        buf.append(f"sde weak {label}: {sde.schedule(transform, TrainingScale.weak_force())}")
-    displaced = replace(TrainingScale.weak_force(), displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
+        buf.append(f"sde weak {label}: {sde.schedule(transform, TrainingScale.iso_horizon())}")
+    displaced = replace(TrainingScale.iso_horizon(), displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
     for label in ("id", "adam", "lion"):
         for zero_init in (False, True):
             buf.append(f"sde displaced {label} zero_init={zero_init}: "

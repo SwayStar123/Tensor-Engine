@@ -17,7 +17,7 @@ from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBI
                                OPTIMUM_TRANSFER, H, HYBRID_LIMIT, Innovations, TrainingScale, Undetermined, schedule)
 
 FIXED_ADAM = Elementwise(memory_class="fixed")
-WEAK = TrainingScale.weak_force()
+WEAK = TrainingScale.iso_horizon()
 
 
 def _paths(values, probs, steps):

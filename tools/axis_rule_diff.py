@@ -8,7 +8,7 @@ fans: a parameter's width class is whether its fan_in / fan_out grow with "width
 input fan_out only, vector none of a matrix). The arm scales init and lr along width only and holds eps, weight decay,
 the betas and every multiplier (`arms._ordinary_groups`). An exponent is read along one axis at a time (an Envelope
 on that single-axis ray), not along a joint ray; "?" where undetermined. The engine rules are `parameterize`'s under
-the release protocol's Engine arm (`TrainingScale.weak_force`). A coefficient is the rule's ratio to its value at the
+the release protocol's Engine arm (`TrainingScale.iso_horizon`). A coefficient is the rule's ratio to its value at the
 first axis value: (value / values[0]) ** exponent; the O(1) base constants stay open. An axis the graph does not
 carry is an error.
 """

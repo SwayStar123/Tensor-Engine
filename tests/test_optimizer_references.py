@@ -222,7 +222,7 @@ def test_normalised_ema_lr_against_p16():
         memory = MemoryClass.FIXED if gamma == 0 else MemoryClass.SLOW
         data = transform_rule_data(replace(P16_READOUTS[readout], memory_class=memory),
                                    memory_clocks=MemoryClocks(clock, clock))
-        engine[(readout, gamma)] = schedule(data, TrainingScale.weak_force()).lr
+        engine[(readout, gamma)] = schedule(data, TrainingScale.iso_horizon()).lr
     _compare("P16_NORMALISED_EMA_LR", engine)
 
 

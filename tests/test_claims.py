@@ -598,7 +598,7 @@ def test_sde_computes_from_exactly_the_claims_it_reads_statically():
     horizon = Mono.of(batch=1, tokens=-1)
     iso = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                         mean_noise_ratio=1)
-    scales = (TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"), iso,
+    scales = (TrainingScale.iso_horizon(), replace(TrainingScale.iso_horizon(), stationary_response="centred"), iso,
               replace(iso, stationary_mean_response=Mono(), integrated_covariance=-horizon),
               replace(iso, displacement=Mono.of(tokens="-1/4")), replace(iso, regime_change=True))
     transforms = (Identity(), Elementwise(), Grafted(Identity(), Elementwise()), Orthogonal(),
@@ -805,7 +805,7 @@ def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apa
     assert used_by_references(text) == ["rules.forward", "Ops.sigmoid", "sde.regime", "Norm.gone"]
     assert resolves("rules.forward") and resolves("tensor_engine.step_constants")
     assert resolves("route.refresh_routed_support") and resolves("primitives.route")      # a module by its basename
-    assert resolves("Norm.predict") and resolves("TrainingScale.weak_force")              # a class found in any module
+    assert resolves("Norm.predict") and resolves("TrainingScale.iso_horizon")              # a class found in any module
     assert resolves("GrownMatrix.gauss") and not resolves("GrownMatrix.gone")             # instance attributes count
     # a class nested in a function body is no module attribute: its source members only, never an AttributeError
     assert resolves("ModuleTracer.is_leaf_module") and not resolves("ModuleTracer.gone")

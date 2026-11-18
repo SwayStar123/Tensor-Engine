@@ -391,7 +391,7 @@ def engine_training(derivation):
     """The batch / duration assumptions the engine arm derives its coefficients under."""
     exposures = parameter_exposures(derivation.graph, derivation.trained_uses)
     axes = {axis for exposure in exposures.values() for axis in exposure.scale.axes}
-    return TrainingScale.weak_force(*sorted(axes))
+    return TrainingScale.iso_horizon(*sorted(axes))
 
 
 def engine_roles(traced):
