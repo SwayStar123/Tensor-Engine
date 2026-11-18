@@ -126,11 +126,7 @@ theorem momBdd_of_clippable (h : Clippable X Xc T Λ P) :
       (measurable_gvarsT h.meas T))).abs.pow_const _).div_const _
   · have hT : MeasurePreserving (toIdx (S0 mat tr) n) (law (S0 mat tr) (wd n)) (matsLaw M n) :=
       toIdx_measurePreserving (S0 mat tr) n
-    have hF : Measurable fun Ws : Idx M n → ℝ =>
-        ENNReal.ofReal (StableDeg.mom (2 * (q + 1)) fun i => GenX.gvarsT mat tr X n T Ws i k) :=
-      ENNReal.measurable_ofReal.comp ((Finset.measurable_sum _ fun i _ => ((measurable_pi_apply k).comp
-        ((measurable_pi_apply i).comp (measurable_gvarsT h.meas T))).abs.pow_const _).div_const _)
-    rw [← hT.map_eq, lintegral_map hF hT.measurable]
+    refine le_trans (le_of_eq (hT.lintegral_comp_emb (toIdx_measurableEmbedding (S0 mat tr) n) _).symm) ?_
     refine (le_of_eq (lintegral_congr fun W => ?_)).trans (hB n hn)
     simp only [StableDeg.mom, stage_col]
 
