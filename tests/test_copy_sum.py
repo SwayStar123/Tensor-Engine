@@ -34,7 +34,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
 from tests.cached import copied
 from tests.slope_null import SETS, Mean, log_slope
-from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
+from tests.tp_checks import converged, limit_vs_finite, series_at, t_band, visible_rms
 
 
 def test_copy_common_is_derived_from_which_weights_train():
@@ -513,9 +513,9 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian entries (relative spread 1 / sqrt(32) = 0.18
     per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x
     (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x.
-    The law-of-large-numbers coefficient with a fixed slot within three standard errors of its seeds' difference (its
-    per-seed spread is 11% at 128 particles, 6% at 1024; ten seeds' means 0.0207 and 0.0193, a 1.7-sigma gap, possibly
-    a finite-particle share of the CLT part, not derived). Six seeds give the standard error few degrees of freedom."""
+    The law-of-large-numbers coefficient with a fixed slot within the 3-sigma band of its seeds' difference (`t_band`:
+    six seeds a side, Welch degrees of freedom; per-seed spread 11% at 128 particles, 6% at 1024), a band that excludes
+    the artifact's 2.8x; ten seeds' means 0.0207 and 0.0193 leave an unexplained 1.7-sigma gap (findings 2026-11-18)."""
     seeds = 3 if grow_slot else 6
     series = {v: [_series(True, optimizer, lr, v, seed, grow_slot)[0] for seed in range(seeds)] for v in virtuals}
     coarse, fine = virtuals
@@ -524,8 +524,10 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     assert 1 / bound < mean[fine] / mean[coarse] < bound
     if not grow_slot:
         lln = {v: [_rms(s, 0) for s in series[v]] for v in virtuals}
-        se = math.sqrt(sum(statistics.variance(x) / len(x) for x in lln.values()))
-        assert abs(statistics.fmean(lln[fine]) - statistics.fmean(lln[coarse])) <= 3 * se, lln
+        band = t_band([(statistics.variance(x) / len(x), len(x) - 1) for x in lln.values()])
+        means = {v: statistics.fmean(x) for v, x in lln.items()}
+        assert abs(means[fine] - means[coarse]) <= band, lln
+        assert band < (math.sqrt(fine / coarse) - 1) * means[coarse], (band, means)    # the artifact's 2.8x is outside
 
 
 @pytest.mark.slow

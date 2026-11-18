@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — copy_sum's fixed-slot law-of-large-numbers coefficient differs by 1.7σ between particle counts
+
+`test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]`: the step-1 coefficient over ten
+seeds is 0.0207 at 128 particles per base unit and 0.0193 at 1024, a 1.7σ gap. A finite-particle share of the CLT
+part leaking into it would fit the sign, but nothing derives it. The test's band (3σ at Welch degrees of freedom, six
+seeds a side) holds it and excludes the 2.8x CLT-reading artifact. Open.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

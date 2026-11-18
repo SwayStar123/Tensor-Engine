@@ -1459,7 +1459,7 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     choices = [runs[label][1] for label in gauges]
     assert len(choices[0]) == len(choices[1]) and all(map(torch.equal, *choices))
     assert bool(choices[0]) == (arch == "deepseek")
-    u, drift, weak, checked = torch.finfo(torch.float64).eps, {}, {}, []
+    u, drift, weak, residues = torch.finfo(torch.float64).eps, {}, {}, {}
     largest = {label: [max(level.values()) for level in runs[label][3]] for label in gauges}
     for label, (model, groups, alpha_of) in gauges.items():
         _, _, grads, levels = runs[label]
@@ -1477,13 +1477,16 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
                 assert residue < alpha * group["lr"], name     # below one Adam step: the bound can fire
                 decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
                 moved = (_effective(model)[name][1] - decayed).abs().max()
-                assert moved <= residue + (len(data) + 1) * u * starts[name].abs().max(), (label, name)
-                checked.append(name)
+                residues[label, name] = residue + (len(data) + 1) * u * starts[name].abs().max()
+                assert moved <= residues[label, name], (label, name)
             else:
                 drift[name] = drift.get(name, 0) + alpha * _adam_drift(steps, rho, group)
                 dominated = torch.stack([(step.root <= group["eps"]) & (step.root > 0) for step in moments]).any(0)
                 weak[name] = weak.get(name, dominated) | dominated
-    assert sorted(checked) == sorted([*dead, *dead])
+    assert set(residues) == {(label, name) for label in gauges for name in dead}
+    for name in dead:       # each gauge's own decay is checked above; the two gauges agree up to both residues
+        gap = (_effective(unit_model)[name][1] - _effective(mup_model)[name][1]).abs().max()
+        assert gap <= residues["unit", name] + residues["mup", name], name
     blind = {}
     for name, (_, read) in _effective(unit_model).items():
         if name not in dead:

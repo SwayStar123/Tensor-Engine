@@ -7,7 +7,8 @@ tensor is compared only where the series has converged at r (each lower order sm
 expansion in r^-1/2 is an asymptotic series, and a tensor whose leading order is small against its fluctuation, e.g. a
 normalised readout-like input, is only reached at larger r), and with a tolerance from the number of independent
 entries (a Gaussian's sample RMS fluctuates by 1/sqrt(2 N), which dominates for fixed-size tensors such as logits),
-or from the seeds' own scatter where entries share draws and fluctuate together (`Comparison.tolerance`).
+or, at six or more seeds a side, from the seeds' own scatter, which also covers entries that share draws and fluctuate
+together (`Comparison.tolerance`), plus a finite-width bias allowance that is an approximation, not derived (`BIAS`).
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 import torch
+from scipy import stats
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import Structure
@@ -57,6 +59,17 @@ def assert_matches(cmp, ratio, names=None, at_least=3, stated=(), slack: float =
             if abs(err) > tol + slack] == []
     assert [s for _, s in cmp.stated if s not in stated] == []
     assert [i for i in cmp.refusals if not any(s in i for s in refusals)] == []
+
+
+def assert_fires(errors, defect: float) -> None:
+    """Every band of ``errors`` (`Comparison.errors`) excludes the relative error ``defect`` of the fault the test
+    targets: the comparison can fire on it."""
+    assert errors and all(tol < abs(defect) for _, _, tol in errors), (defect, errors)
+
+
+def half_order(r: float) -> float:
+    """The relative error of an exponent off by 1/2 at width ratio r (fin / lim = r^-1/2), the smaller direction."""
+    return 1 - r ** -0.5
 
 
 def assert_converges(cmp, names=None):
@@ -138,6 +151,23 @@ def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[floa
     return (x.pow(2).mean().sqrt().item() if x.numel() else 0.0), x.numel()
 
 
+SIGMAS = 3              # the bands' normal quantile (two-sided 99.73%)
+SEED_SCATTER = 6        # seeds a side before their scatter is read (5 degrees of freedom: t quantile 5.5)
+# finite-width bias allowance: the series' unknown floor (`WINDOW` = 1 below the lead) and the moments' unrepresented
+# CLT corrections are both O(r^-1) relative, here 0.04 (r^-1 at r = 25) whatever r: an approximation, not derived
+BIAS = 0.04
+
+
+def t_band(terms) -> float:
+    """The `SIGMAS` band of a sum of independent mean errors, ``terms`` [(variance of the mean, degrees of freedom)]: a
+    Student t quantile at the Welch-Satterthwaite degrees of freedom times the standard error."""
+    var = sum(v for v, _ in terms)
+    if var == 0:
+        return 0.0
+    df = var ** 2 / sum(v * v / d for v, d in terms if v > 0)
+    return float(stats.t.ppf(stats.norm.cdf(SIGMAS), df)) * math.sqrt(var)
+
+
 @dataclass
 class Comparison:
     """limit RMS and finite RMS per width, per (step, tensor key)."""
@@ -150,17 +180,16 @@ class Comparison:
     seeds: tuple = (1, 1)
 
     def tolerance(self, key, r: float) -> float:
-        """Three standard errors of fin / lim - 1, plus 0.04 for the finite-width bias: the larger of independent
-        entries' (each seed's RMS off by 1/sqrt(2 N)) and the seeds' own scatter (delta method on the two means of
-        squares), the larger where entries share draws. Every comparison reads both; at the default 2 and 3 seeds the
-        scatter has few degrees of freedom, so 3 is a normal quantile on a rough estimate (the formula is its floor)."""
-        n = max(self.rows[key]["n"], 1)
-        entries = math.sqrt(1 / (2 * n * self.seeds[0]) + 1 / (2 * n * self.seeds[1]))
+        """A 3-sigma band on fin / lim - 1 plus `BIAS`. With at least `SEED_SCATTER` seeds a side, the seeds' own scatter
+        (delta method on the two means of squares; it also covers entries that share draws) at a Student t quantile
+        on its Welch degrees of freedom; otherwise independent entries' (each seed's RMS off by 1/sqrt(2 N)), which
+        understates entries that share draws: such tests run more seeds."""
         squares = self.rows[key]["squares"][r]
-        seeds = 0.0         # a side of one seed, or of zero mean, has no scatter to read: the formula alone
-        if all(len(v) > 1 and statistics.fmean(v) > 0 for v in squares):
-            seeds = 0.5 * math.sqrt(sum(statistics.variance(v) / len(v) / statistics.fmean(v) ** 2 for v in squares))
-        return 3 * max(entries, seeds) + 0.04
+        if min(map(len, squares)) >= SEED_SCATTER and all(statistics.fmean(v) > 0 for v in squares):
+            return t_band([(statistics.variance(v) / len(v) / statistics.fmean(v) ** 2 / 4, len(v) - 1)
+                           for v in squares]) + BIAS
+        n = max(self.rows[key]["n"], 1)
+        return SIGMAS * math.sqrt(1 / (2 * n * self.seeds[0]) + 1 / (2 * n * self.seeds[1])) + BIAS
 
     def errors(self, r: float, names=None, floor: float = 1e-3):
         """[(key, relative error fin / lim - 1, tolerance)] at width ratio r over the converged tensors."""

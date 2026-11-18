@@ -32,8 +32,8 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
-                        linear_cubic, log_slope, norm_on_tape, participation, record_muon, series_at)
+from .tp_checks import (GAIN, HI, LO, assert_fires, assert_muon_spectra, flat_failures, growing_rank, half_order,
+                        limit_vs_finite, linear_cubic, log_slope, norm_on_tape, participation, record_muon, series_at)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
 
@@ -1293,6 +1293,7 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
         checked = {(step, key[0]) for (step, key), *_ in errors}
         assert {(0, "norm")} | (set() if refused else {(0, "grad W_in"), (1, "W_in")}) <= checked
         assert not refused or not checked & {(0, "grad W_in"), (1, "W_in")}
+        assert_fires(errors, half_order(ratio))
         # every other row the comparison holds is one the limit left unresolved: its leading term is nonzero but a
         # lower order is not yet small at this ratio (Adam and Muon steps leave the clamped readout below its leading
         # order within the window), not a row missing or exactly zero
@@ -1305,7 +1306,8 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
 @pytest.mark.slow
 @pytest.mark.parametrize("opt", [ADAM, Chain(Orthogonal(rank=Mono()), "muon")], ids=["adam", "muon"])
 def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
-    """One learned gain shared by every block's grouped norm, trained by Adam or Muon."""
+    """One learned gain shared by every block's grouped norm, trained by Adam or Muon. Its gradient sums the three
+    blocks' (eight seeds a side: the seeds' scatter, which excludes one block's share, a third)."""
     graph = Graph()
     d_in, d, d_ff, d_out = graph.dim("in"), graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("out")
     h = graph.stream(graph.linear(graph.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
@@ -1319,10 +1321,11 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     # ratios (256, 512): the finite-width bias of the tied gain falls like 1/r (Muon's grad ln block 2: 0.098 at 128, 0.048 at 256)
     cmp = limit_vs_finite(graph, opt, {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}, torch.zeros(2, 4, dtype=torch.long),
                           targets, 1, inputs={"x": torch.randn(2, 4, 4, generator=gen)},
-                          ratios=(256, 512), virtual=32, limit_seeds=4, finite_seeds=4, gradients=True,
+                          ratios=(256, 512), virtual=32, limit_seeds=8, finite_seeds=8, gradients=True,
                           base_depth={"stream": 1}, other={"depth": 3.0})
     for ratio in cmp.ratios:
         errors = cmp.errors(ratio, {"grad ln", "stream"}, floor=0)
         checked = {(step, *key) for (step, key), *_ in errors}
         assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
         assert [(key, err, tol) for key, err, tol in errors if abs(err) > tol] == []
+        assert_fires([e for e in errors if e[0][1][0] == "grad ln"], 1 - 1 / 3)

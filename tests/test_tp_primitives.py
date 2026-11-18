@@ -22,7 +22,8 @@ from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives.rope import rotary
 
 from .cached import cache
-from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
+from .tp_checks import (assert_converges, assert_decided, assert_fires, assert_matches, data, half_order, limit_vs_finite,
+                        series_at)
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import UNDETERMINED
@@ -976,8 +977,12 @@ def test_hyper_residual_limit():
                    refusals=(UNDETERMINED,))
     # the mixing gates' gradient (a Sinkhorn projection) cancels in every kept order above its floor: block 0's is zero
     # (identical copies: `onset.block_null` derives it; the TP limit cannot prove it, copy exchangeability is not a
-    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128)
-    assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals} == {"S_res", "W_res"}
+    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128); their undetermined first Adam step leaves
+    # the second step's changes downstream undetermined (`Trace.refused`'s "delta" rows), none of the first's
+    changes = [why for why in cmp.refusals if " (change " in why]
+    assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals if why not in changes} == {
+        "S_res", "W_res"}
+    assert changes and all(" (change 2): " in why for why in changes), changes
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -1221,16 +1226,18 @@ def test_expand_over_growing_heads_limit():
 def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads():
     """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
-    network's r^-1/2 (2.7 times too small at r = 64). Block 0's gradients pass through block 1's query norm over head_dim = 8,
+    network's r^-1/2 (2.7 times too small at r = 64): the band, from the seeds' scatter (the entries share the one kv
+    head's draws), must exclude that. Block 0's gradients pass through block 1's query norm over head_dim = 8,
     which SGD's tail guard refuses (`norm._tail_guard`: order 8, threshold 8); block 1's are compared."""
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
-                          base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
+                          base_depth={"stream": 2}, limit_seeds=8, finite_seeds=16, gradients=True, lr=0.05)
     errors = cmp.errors(64, {"grad W_k", "grad W_v"})
     assert {key for key, _, _ in errors} == {(0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
-    assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
+    assert all(abs(err) <= tol for _, err, tol in errors), errors
+    assert_fires(errors, 1.7)
     assert not {(0, ("grad W_k", 0)), (0, ("grad W_v", 0))} & set(cmp.rows)
     assert any(r.startswith("q_norm@1: its input W_q: it vanishes with order 8") for r in cmp.refusals), cmp.refusals
 
@@ -1462,9 +1469,10 @@ def test_delta_rule_limit():
     base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs, limit_seeds=6,
                           finite_seeds=8)
-    # the read's entries share their few scalar scores (positions x heads of them): its sampling error is that of those
-    # (a step-2 error of 7% at six and eight seeds, 6-38% at two and three, over seeds and particle counts)
-    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4, slack=0.12)
+    # the read's entries share their few scalar scores (positions x heads of them): its sampling error is that of those,
+    # which the seeds' scatter reads (`Comparison.tolerance`)
+    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4)
+    assert_fires(cmp.errors(32, {"o", "merge", "beta", "decay", "q", "k"}), half_order(32))
 
 
 def test_compressed_attention_limit():
@@ -2154,8 +2162,10 @@ def test_feature_reduce_limit(act):
                           finite_seeds=16, gradients=act is not None)
     for ratio in cmp.ratios:
         assert_matches(cmp, ratio, names=["mean", "sum"], at_least=2 if act is None else 4)
+        assert_fires(cmp.errors(ratio, ["mean", "sum"]), half_order(ratio))      # a CLT sum read as LLN, or back
     if act is not None:
         assert_matches(cmp, 32, names=["grad act", "grad mean", "grad sum"], at_least=3)
+        assert_fires(cmp.errors(32, ["grad act", "grad mean", "grad sum"]), half_order(32))
 
 
 @pytest.mark.parametrize("operation", ["mean", "sum"])
@@ -2173,6 +2183,7 @@ def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its
                           inputs=inputs, limit_seeds=8, finite_seeds=16)
     for ratio in cmp.ratios:
         assert_matches(cmp, ratio, names=["reduced"], at_least=1)
+        assert_fires(cmp.errors(ratio, ["reduced"]), half_order(ratio))      # LLN along the copies read as CLT
 
 
 @pytest.mark.parametrize("branch", [None, "regroup", "regroup and a weight onto b", "regroup read by a square matrix"])
@@ -2201,6 +2212,7 @@ def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(bra
     cmp = limit_vs_finite(g, SGD, base, tokens, targets, 0, inputs=inputs, limit_seeds=8, finite_seeds=16)
     for ratio in cmp.ratios:
         assert_matches(cmp, ratio, names=["reduced"], at_least=1)
+        assert_fires(cmp.errors(ratio, ["reduced"]), half_order(ratio))      # the LLN sum read as CLT
     d = derive_for(g, SGD)
     result = limit_reference(d, base, lr=base_lr(g, SGD), steps=1, robust=0, virtual=32, sample=128)
     rows = [r for r in result.rows if r.name == "reduced"]
@@ -3259,6 +3271,7 @@ def test_pairwise_scores_through_growing_regroups_and_copies_match_finite_width(
         compared = cmp.errors(ratio, names, floor=0)        # the gradients fall below the default floor
         assert {(0, "grad scores")} <= {(step, key[0]) for (step, key), _, _ in compared} and len(compared) >= 3
         assert [(key, err, tol) for key, err, tol in compared if abs(err) > tol] == []
+        assert_fires(compared, half_order(ratio))
 
 
 def reshape_on_pairwise_scores(**kwargs):
