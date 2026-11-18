@@ -239,7 +239,8 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
-    positions = use_attrs(graph).get(op.output.name, op.attrs).get("positions", Mono())
+    positions = use_attrs(graph)[op.output.name]["positions"] if "declared_positions" in op.attrs else op.attrs.get(
+        "positions", Mono())
     examples = BATCH + positions + parameter_exposures(graph, (op.output.name,))[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}

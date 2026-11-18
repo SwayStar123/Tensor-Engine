@@ -1874,9 +1874,9 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     def compute() -> list[CopySum]:
         tracked, out = gradient_tracked(graph), []
         for op in (op for op in graph.ops if tracked[op.output.name]):
-            if op.param is not None and op.inputs and copy_sum_readers(graph, op.output.name, members=True):
-                linked = linked_slots(op, of(op).axis_links(op))
-                if axes := member_axes(op, linked):
+            if op.param is not None and op.param.group_dims and op.inputs:
+                axes = member_axes(op, linked_slots(op, of(op).axis_links(op)))
+                if axes and copy_sum_readers(graph, op.output.name, members=True):
                     apart = frozenset((op.param.name,)) if differs_at_init(op) else frozenset()
                     out += sums_of(op, axes, total_size(tuple(op.output.dims[k] for k in axes)),
                                    lambda k: separated(graph, op.output, k, apart), members=True)

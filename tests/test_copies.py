@@ -771,8 +771,7 @@ def test_a_fractional_update_on_an_input_sharing_its_fan_in_is_refused():
 
 def test_a_refreshed_cap_is_dropped_when_it_no_longer_applies_and_a_declared_one_stays():
     """`refresh_use_attrs` removes the attributes it set (``refreshed``, P_eff included) on the next refresh, never
-    declared ones, and rewrites nothing else: the builder's attributes keep their values (`use_attrs` reads
-    them without writing)."""
+    declared ones, and rewrites nothing it does not name (`use_attrs` reads the graph without writing)."""
     from tensor_engine.primitives.linear import use_attrs, refresh_use_attrs
     g = Graph(positions=Mono.of(width=2))
     inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
@@ -782,7 +781,8 @@ def test_a_refreshed_cap_is_dropped_when_it_no_longer_applies_and_a_declared_one
     assert op.attrs == built
     refresh_use_attrs(g)
     assert set(op.attrs["refreshed"]) == {"positions", "action_positions", "backward_action_positions"}
-    assert {key: op.attrs[key] for key in built} == built
+    assert {key: op.attrs[key] for key in built if key not in op.attrs["refreshed"]} == {
+        key: value for key, value in built.items() if key not in op.attrs["refreshed"]}
     op.attrs["declared_positions"] = ONE
     refresh_use_attrs(g)
     assert "action_positions" not in op.attrs and op.attrs["refreshed"] == ("positions",)

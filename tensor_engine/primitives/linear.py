@@ -209,8 +209,8 @@ def use_attrs(graph: Graph) -> dict[str, dict]:
 
 
 def refresh_use_attrs(graph: Graph) -> None:
-    """Sets each matrix use's `use_attrs` on it, for its rules to read, in place of the last ones
-    (``refreshed`` names them; nothing else on the op is rewritten). Run by `solve.derive` and `solve.evaluate` (as
+    """Sets each matrix use's `use_attrs` on it, for its rules to read, in place of the last ones and of the builder's
+    ``positions`` (every prefix axis a position); ``refreshed`` names them, nothing else on the op is rewritten. Run by `solve.derive` and `solve.evaluate` (as
     `route.refresh_routed_support`)."""
     derived = use_attrs(graph)
     for op in graph.ops:
@@ -362,11 +362,13 @@ class Linear(Primitive):
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
         prefix = x.dims[:-len(over)]
+        declared, positions = positions, positions + total_size(prefix)      # every prefix axis, until refreshed
         uses = graph._parameter_uses(x, over, uses, name, base_uses)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
-                             factor=scale, free_axes=free_axes, declared_positions=positions, uses=uses)
+                             factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared,
+                             uses=uses)
         p = graph.params[shared]
         if parameter_transpose is None:
             transpose = (p.out_dims, p.in_dims) != (out, over) and (p.in_dims, p.out_dims) == (out, over)
@@ -375,7 +377,8 @@ class Linear(Primitive):
             transpose, read = parameter_transpose, (p.out_dims, p.in_dims)
         p = graph._param(shared, *read, group_dims=p.group_dims, shared=True)     # every member, as declared
         return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
-                         factor=scale, free_axes=free_axes, declared_positions=positions, uses=uses)
+                         factor=scale, free_axes=free_axes, positions=positions, declared_positions=declared,
+                             uses=uses)
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
@@ -388,7 +391,8 @@ class Linear(Primitive):
                          shared=param_name is not None)
         positions = graph.positions if positions is None else positions
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
-                         declared_positions=positions, uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
+                         positions=positions, declared_positions=positions,
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=PARAM_ACTIVATION)

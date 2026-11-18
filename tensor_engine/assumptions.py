@@ -959,9 +959,11 @@ COMMON_PART_POSITIONS = Stated(
 SPAN_RANK_POSITIONS = Stated(
     "positions confined to a span",
     "A matrix use's inputs, at every position and prefix coordinate, lie in the column span of the weight U producing "
-    "them (`linear.span_rank`): its gradient sum_p g_p (U v_p)^T = (sum_p g_p v_p^T) U^T is read as that span's rank "
-    "of positions (U's columns as the inputs, the g-side sums as their gradients), not as the positions summed. "
-    "The rank is exact; the columns' reading as independent positions is the P_eff reading's.")
+    "them (`linear.span_rank`): its gradient sum_p g_p (U v_p)^T is exactly sum_{j <= r} G_j u_j^T, r rank-one terms "
+    "with input side U's columns u_j (G_j = sum_p g_p v_pj), each input a combination of them, so a sign step reads "
+    "r positions (claims.SIGN_UPDATE_COHERENCE), not the positions summed. The rank and the rewriting are exact; "
+    "reading the u_j as the claim's independent Gaussian inputs, independent of their G_j, is the P_eff reading's "
+    "hypothesis (`declared_positions`), here on U's columns at init.")
 EXACT_COPIES = Stated(
     "bitwise copies",
     "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "

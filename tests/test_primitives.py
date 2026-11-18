@@ -497,6 +497,23 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows,
     assert carrying == ({"B", "W"} if grows else {"W"})
 
 
+def test_a_routed_use_reading_a_fixed_rank_span_reads_its_rank_not_m():
+    """x -> B -> routed W, x of a fixed dim: W's inputs lie in B's column span (`linear.span_rank`), so its P_eff is
+    that fixed rank, not the routed M: no ROUTED_SIGN_COHERENCE (over a growing M) is read anywhere."""
+    from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import SPAN_RANK_POSITIONS
+    g = Graph(positions=Mono.of(positions=1))
+    d_in, d, out, h = g.dim("in"), g.dim("d", width=1), g.dim("out"), g.dim("h", width=1)
+    experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
+    x = g.input("x", d_in, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    w = g.linear(g.linear(x, d, "B"), (experts, h), "W")
+    g.loss(g.linear(g.route(scores, w, experts, top, "routed"), out, "R"))
+    d = derive_for(g, ADAM)
+    assert w.producer.attrs["positions"] == ONE and SPAN_RANK_POSITIONS in d.param_stated["W"]
+    assert not any(ROUTED_SIGN_COHERENCE in found for found in d.param_stated.values())
+
+
 def test_a_gated_claim_reads_its_regime_only_at_a_growing_count():
     """`Claim.over`: claims.CONTRACT_BACKWARD_KEYS's regime is about its sum over the keys: logged at a growing count,
     not at a fixed one; a coefficient read, with no count, fails closed; ``over`` names an exponent argument."""

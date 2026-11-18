@@ -76,7 +76,7 @@ class Grouped(Linear):
                          shared=param_name is not None)
         positions = graph.positions if positions is None else positions
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
-                         batched=batched, declared_positions=positions,
+                         batched=batched, positions=positions, declared_positions=positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     @staticmethod
@@ -89,7 +89,7 @@ class Grouped(Linear):
                          shared=param_name is not None)
         positions = graph.positions if positions is None else positions
         return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
-                         batched=True, kernel=kernel, declared_positions=positions,
+                         batched=True, kernel=kernel, positions=positions, declared_positions=positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     def capture_law(self, op, laws, scales):
