@@ -4,7 +4,8 @@ headline is the count still unchecked: every status but checked or irreducible, 
 or bounded one is counted beside it and never lowers it); computed, never hand-kept. A check counts only where it ran
 on the model and confirmed (`run_check`): grid and rank models on the shipped model, corpus models on their module.
 A coefficient whose capture obligation is undetermined does not rest on that obligation's premises (`Capture.stated`,
-as `derivation_rests_on` exports); it is reported undetermined instead.
+as `derivation_rests_on` exports); it is reported undetermined instead. An assumption dropped beside a parent that
+provably implies it (`Derivation.deduplicated`) is reported deduplicated, apart from the statuses.
 
     python tools/assumption_reach.py [--golden-only] [--jobs N] [--json PATH] [--compare BEFORE.json]
 """
@@ -153,7 +154,19 @@ def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dic
         if o.outcome is not Decision.FAILED and o.name not in decided_only():
             family(o.name)
     return {"stated": describe(rests_on(derivation, rules_list), model, runs),
-            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]}
+            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided],
+            "deduplicated": deduplicated(derivation)}
+
+
+def deduplicated(derivation) -> dict[str, dict]:
+    """Child name -> its family, the sorted parameters it was dropped at and the parents implying it there."""
+    found: dict[str, dict] = {}
+    for param, records in derivation.deduplicated.items():
+        for child, parent, _ in records:
+            entry = found.setdefault(child.name, {"family": family(child.name), "params": set(), "parents": set()})
+            entry["params"].add(param)
+            entry["parents"].add(parent.name)
+    return {name: {**e, "params": sorted(e["params"]), "parents": sorted(e["parents"])} for name, e in found.items()}
 
 
 @cache
@@ -268,6 +281,18 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     for data in dump.values():
         for o in data["decided"]:
             decided[o["name"], o["outcome"], o["reason"]] += 1
+    dropped: dict[str, dict] = defaultdict(lambda: {"models": set(), "pairs": set(), "parents": set()})
+    for model, data in dump.items():
+        for e in data["deduplicated"].values():
+            entry = dropped[e["family"]]
+            entry["models"].add(model)
+            entry["pairs"].update((model, param) for param in e["params"])
+            entry["parents"].update(e["parents"])
+    out += ["", "## Deduplicated", "", "dropped beside a parent that provably implies it at the same use "
+            "(`Stated.deduplicates`); not a discharge.", ""]
+    out += _table(["family", "models", "params", "parents"],
+                  [[f, len(e["models"]), len(e["pairs"]), ", ".join(sorted(e["parents"]))]
+                   for f, e in sorted(dropped.items())])
     out += ["", "## Decided obligations", "", "each obligation the engine decided, and the models deciding it so.", ""]
     out += _table(["obligation", "outcome", "reason", "models"], [[*key, n] for key, n in sorted(decided.items())])
     unconfirmed: dict[tuple, int] = defaultdict(int)

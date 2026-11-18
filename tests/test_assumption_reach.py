@@ -56,6 +56,9 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
     assert analysed["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in d.decided]
+    dropped = {(param, record.child.name) for param, records in d.deduplicated.items() for record in records}
+    assert {(param, name) for name, a in analysed["deduplicated"].items() for param in a["params"]} == dropped
+    assert bool(dropped) == (optimizer == "muon")
     # every assumption but a declared irreducible fact or one whose check ran here and confirmed is unchecked, and
     # each failure not stated besides
     run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
@@ -430,7 +433,7 @@ def dump_of(*entries):
     name = next(n for n in reach.inventory() if n.endswith(reach.PREFIX_MARK))
     dump = {}
     for model, instance, params in entries:
-        stated = dump.setdefault(model, {"stated": {}, "decided": []})["stated"]
+        stated = dump.setdefault(model, {"stated": {}, "decided": [], "deduplicated": {}})["stated"]
         stated[name.removesuffix(reach.PREFIX_MARK) + instance] = {
             "rung": Rung.STATED.value, "status": Rung.STATED.value, "family": name, "params": params}
     return name, dump
@@ -702,7 +705,8 @@ def test_decided_only_families_are_not_assumptions_in_the_family_table():
              "crossed-fan inits held"}
     assert names <= decided_only()
     assert not names & set(reach.inventory())
-    dump = {"m": {"stated": {}, "decided": [{"name": n, "outcome": "derived", "reason": "r"} for n in sorted(names)]}}
+    dump = {"m": {"stated": {}, "decided": [{"name": n, "outcome": "derived", "reason": "r"} for n in sorted(names)],
+                  "deduplicated": {}}}
     assert not names & reach.family_reach(dump).keys()
     text = reach.report(dump, True)
     families, decided = text.split("## Decided obligations")

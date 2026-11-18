@@ -1,6 +1,5 @@
 """`attained step magnitude` follows each executed step's damping (`calculus.Transform.needs_attained_step`), checked
 against the executed step; `Transform.keeps_row_space` and `Transform.unit_rows` are checked against it too."""
-import dataclasses
 
 import numpy as np
 import pytest
@@ -9,10 +8,10 @@ import torch
 import tensor_engine
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, ExactRank, Stated
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, ExactRank
 from tensor_engine.calculus import (ADAM, MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS,
                                     Chain, Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated,
-                                    Wrapper, executed_transforms, uncertified_capture, with_settings)
+                                    Wrapper, executed_transforms, with_settings)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
@@ -40,19 +39,16 @@ def _attained(graph, optimizer):
 
 
 def test_the_decision_per_executed_variant():
-    """Resting on it: damped (eps enters the step) or gradient-free (a sign or normalised step of degree 0, undamped
-    Lion, LARS), unless an assumption of its own entails attainment (Muon's input capture, about its executed damped
-    step; NorMuon's and AdaMuon's post-moment eps is a damping of their own that it does not cover). Only a step
-    that scales with the gradient (SGD) is exempt."""
+    """Resting on it: damped (eps enters the step; Muon's scale-free input capture does not cover its damping) or
+    gradient-free (a sign or normalised step of degree 0, undamped Lion, LARS). Only a step that scales with the
+    gradient (SGD) is exempt."""
     undamped = {t.name for t in VARIANTS if t.damping is None}
-    entailed = {t.name for t in VARIANTS if t.damping is not None and not t.needs_attained_step()}
-    needs = {t.name for t in VARIANTS if t.needs_attained_step()}
+    needs = {t.name for t in VARIANTS if t.needs_attained_step}
     assert undamped == {"sgd", "lion", "sgd_trust", "balanced", "mars_lion"}
-    assert entailed == {"muon", "muon_rms", "mars_muon"}
     assert needs == {"adam", "adam_factored", "adam_mini_rows", "adam_mini_columns", "shampoo", "soap", "adam_trust",
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
                      "adam_factored_clipped", "ademamix_adam", "mars_adam", "lion", "sgd_trust", "balanced",
-                     "mars_lion"}
+                     "mars_lion", "muon", "muon_rms", "mars_muon"}
     assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping is None} == {"sgd"}
 
 
@@ -86,48 +82,26 @@ def _gradient_free(transform) -> bool:
     return bool(torch.allclose(_step(transform, 2.0 ** 20), _step(transform), rtol=1e-6))
 
 
-def _discharged(transform, entailing):
-    """``transform`` with every part whose own assumptions include one of ``entailing`` executed at eps = 0 (an
-    entailing assumption covers its owner's damping), so only the other parts' damping can reach the step. A graft's
-    norm part has the uncertified capture (its shape is not executed)."""
-    if isinstance(transform, Grafted):
-        norm = _discharged(transform.norm, entailing & set(uncertified_capture(transform.norm.assumes)))
-        return Grafted(norm, _discharged(transform.direction, entailing))
-    own = transform.own_assumptions if isinstance(transform, Wrapper) else transform.assumes
-    if set(own) & entailing:
-        covered = dataclasses.replace(transform)        # a fresh instance: the shipped one stays untouched
-        execute = type(covered).execute
-        object.__setattr__(covered, "execute", lambda g, state, t, betas, eps, weight=None:
-                           execute(covered, g, state, t, betas, 0.0, weight=weight))
-        return covered
-    if isinstance(transform, Wrapper):
-        return dataclasses.replace(transform, inner=_discharged(transform.inner, entailing))
-    return transform
-
-
 def _check_attainment(graph, optimizer) -> set:
-    """Each parameter states `attained step magnitude` iff eps still reaches its executed step once the parts covered
-    by a stated assumption entailing attainment run undamped, or the step is gradient-free and none entails it.
-    Returns the (expected, entailing stated) pairs seen."""
+    """Each parameter states `attained step magnitude` iff eps reaches its executed step or the step is gradient-free.
+    Returns the expectations seen."""
     geometry = param_geometry(graph)
     stated = derive_for(graph, optimizer).param_stated
     assert stated, optimizer.name
     seen = set()
     for name, assumptions in stated.items():
         transform = optimizer.transform_for(graph.params[name], geometry[name])
-        entailing = {s for s in assumptions if ATTAINED_STEP_MAGNITUDE in s.entails}
-        expected = (_eps_enters(transform) and _eps_enters(_discharged(transform, entailing))
-                    or _gradient_free(transform) and not entailing)
+        expected = _eps_enters(transform) or _gradient_free(transform)
         assert (ATTAINED_STEP_MAGNITUDE in assumptions) == expected, (optimizer.name, name)
-        seen.add((expected, bool(entailing)))
+        seen.add(expected)
     return seen
 
 
-def test_every_executed_step_states_attainment_exactly_when_its_executed_damping_is_uncovered():
+def test_every_executed_step_states_attainment_exactly_when_its_executed_damping_reaches_it():
     """Computed from the execution and the stated assumptions, not from the transforms' declarations, so a mis-declared
     transform fails (`test_the_checks_catch_mis_declarations`)."""
     seen = set().union(*(_check_attainment(graph, optimizer) for graph, optimizer in _walk()))
-    assert seen == {(True, True), (True, False), (False, True), (False, False)}
+    assert seen == {True, False}
 
 
 def _executed_transforms():
@@ -168,23 +142,19 @@ def test_damped_is_what_the_executed_step_does(transform):
 
 
 def test_attainment_follows_the_damping_through_wrappers_and_grafts():
-    """A wrapper needs it if its inner or its own damping does, and only its own assumptions discharge it; a graft if
-    either part does (the norm sizes the step, the direction shapes it). Normalising afterwards (sphere, update RMS)
-    does not discharge it. Defined for every composition: a graft the rules reject (mixed damping scales) and a graft
-    part's entailing assumption, which covers that part only, do not leak through a wrapper. A graft's norm has the
-    uncertified capture whatever its direction (its shape is not executed), so Muon's norm damping rests on attainment;
-    a Newton-Schulz direction keeps its own certified capture."""
+    """A wrapper needs it if its inner or its own damping does; a graft if either part does (the norm sizes the step,
+    the direction shapes it). Normalising afterwards (sphere, update RMS) does not discharge it. Defined for every
+    composition, a graft the rules reject (mixed damping scales) included. Muon's certified input capture is
+    scale-free: its damping rests on attainment too."""
     small = mlp()
     every = set(small.params)
     vectors = {name for name, p in small.params.items() if not p.is_matrix}
     for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, ADAMUON, Sphere(ADAM), Sphere(MUON),
-                      Chain(Grafted(FIXED_ADAM, Orthogonal()))):
+                      Chain(Grafted(FIXED_ADAM, Orthogonal())), ROWS_MOMENT, NORMUON):
         assert _attained(small, optimizer) == every, optimizer.name
-    for optimizer in (ROWS_MOMENT, NORMUON):        # their unit-row head (`test_a_unit_row_moment_...`)
-        assert _attained(small, optimizer) == every - {"W_out"}, optimizer.name
     for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
                       Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
-        assert _attained(small, optimizer) == vectors, optimizer.name      # the vectors run Adam
+        assert _attained(small, optimizer) == every, optimizer.name
         stated = derive_for(small, optimizer).param_stated
         assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name in every - vectors), optimizer.name
     assert _attained(small, SGD) == set()
@@ -196,49 +166,37 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
                             (Grafted(FIXED_ADAM, Elementwise(damped=False)), every),
                             (Grafted(Orthogonal(), Orthogonal(rank="one")), every),
                             (Grafted(Orthogonal(), Identity(memory_class="fixed")), every),
-                            (Grafted(Identity(memory_class="fixed"), Orthogonal()), set())):
+                            (Grafted(Identity(memory_class="fixed"), Orthogonal()), every - vectors)):
         for optimizer in (Chain(graft), Chain(UnitRMS(graft, by="actual"), "rms")):
             assert _attained(small, optimizer) == attained, optimizer.name
     columns = Grafted(Orthogonal(), Dual(kind="columns"))
     assert UNCERTIFIED_INPUT_CAPTURE in UnitRMS(columns).assumes and ORTHOGONAL_INPUT_CAPTURE not in columns.assumes
-    assert columns.needs_attained_step() and UnitRMS(columns).needs_attained_step()
+    assert columns.needs_attained_step and UnitRMS(columns).needs_attained_step
     mixed = Grafted(Orthogonal(), FIXED_ADAM)
     # one eps added to ||M||_F (first-moment grade 1) and sqrt(v) (second-moment grade 1)
     assert [quantity.grade for quantity in mixed.damping] == [Grade(first=1), Grade(second=1)]
-    assert UnitRMS(mixed).needs_attained_step()
+    assert UnitRMS(mixed).needs_attained_step
     graph = deep_transformer(biases=True)
     kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
     assert {"sign", "spectral", "columns"} <= set(kinds.values())
-    # sign: gradient-free
-    assert _attained(graph, DUAL) == {name for name, kind in kinds.items() if kind != "spectral"}
+    # sign: gradient-free; spectral and columns: damped
+    assert _attained(graph, DUAL) == set(kinds)
     stated = derive_for(graph, DUAL).param_stated
     assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
 
 
-def test_a_wrappers_own_entailing_assumption_discharges_its_inner(monkeypatch):
-    """Only a wrapper's own assumptions discharge its need: one entailing attainment covers the damped Adam it clips."""
-    entailing = Stated("test step attained", "the clipped step is attained", entails=(ATTAINED_STEP_MAGNITUDE,))
-    clipped = Clipped(FIXED_ADAM)
-    assert clipped.needs_attained_step()
-    monkeypatch.setattr(Clipped, "own_assumptions", (entailing,))
-    assert not clipped.needs_attained_step() and not UnitRMS(clipped, by="actual").needs_attained_step()
-    stated = derive_for(mlp(), Chain(clipped, "clipped")).param_stated
-    assert all(entailing in s and ATTAINED_STEP_MAGNITUDE not in s for s in stated.values())
-
-
-def test_a_unit_row_moment_is_its_own_guard():
-    """A rows moment over Newton-Schulz of literal full row rank has a deterministic V, so its eps is a guard
-    (`unit_row_moment`, entailing attainment). On the MLP that is only the full-rank step's head, fan_out fixed below a
-    growing fan_in (NorMuon's too, at its default full rank). W_h1's equal fan exponents (d_ff against d in a
-    transformer) and a rank-one NorMuon's head, a fixed fan_out against a fixed rank cap, are not decided: they rest on
-    attainment."""
+def test_a_unit_row_moment_states_attainment_beside_it():
+    """A rows moment over Newton-Schulz of literal full row rank has a deterministic V (`unit_row_moment`): on the MLP
+    only the full-rank step's head, fan_out fixed below a growing fan_in (NorMuon's too, at its default full rank).
+    W_h1's equal fan exponents and a rank-one NorMuon's head, a fixed fan_out against a fixed rank cap, are not decided.
+    No proved entailment covers its eps: every matrix states attainment."""
     graph = mlp()
     matrices = {name for name, p in graph.params.items() if p.is_matrix}
     normuon_one = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
     for optimizer, unit in ((ROWS_MOMENT, {"W_out"}), (NORMUON, {"W_out"}), (normuon_one, set())):
         stated = derive_for(graph, optimizer).param_stated
         assert {name for name in matrices if UNIT_ROW_MOMENT in stated[name]} == unit, optimizer.name
-        assert {name for name in matrices if ATTAINED_STEP_MAGNITUDE in stated[name]} == matrices - unit, optimizer.name
+        assert all(ATTAINED_STEP_MAGNITUDE in stated[name] for name in matrices), optimizer.name
     geometry = param_geometry(graph)
     assert not PostSecondMoment(Orthogonal(), "entry").resolved(geometry["W_out"]).inner_unit_rows
     with pytest.raises(ValueError, match="unit inner rows"):
@@ -460,19 +418,18 @@ def test_capture_uses_rules_a_and_b_only_where_the_row_space_is_kept():
     depth = {name for name, c in normuon.capture.items() if c.depth is not None}
     assert depth and all(normuon.capture[n].depth.outcome is Outcome.CONDITIONAL for n in depth)
     assert all(adamuon.capture[n].depth.outcome is Outcome.UNDETERMINED for n in depth)
-    assert not UNCERTIFIED_INPUT_CAPTURE.entails and not SignOrthogonal().needs_attained_step()
+    assert SignOrthogonal().needs_attained_step       # a sign argument, as Lion's
     assert {t.name for t in VARIANTS if t.keeps_row_space} == {"sgd", "sgd_trust", "muon", "muon_rms",
                                                                "muon_rows_moment_rms", "mars_muon"}
 
 
-def test_a_graft_states_one_capture_its_directions():
-    """The graft's executed shape is its direction's: the norm part's capture is the uncertified one, which a direction
-    stating Muon's capture entails (`reduced`), so one capture is stated. Attainment still follows each part's own
-    damping."""
-    assert ORTHOGONAL_INPUT_CAPTURE.entails == (ATTAINED_STEP_MAGNITUDE, UNCERTIFIED_INPUT_CAPTURE)
+def test_a_graft_states_its_norms_uncertified_capture_beside_its_directions():
+    """The norm part's capture is the uncertified one; no proved entailment drops it beside the direction's certified
+    capture. Attainment follows each part's own damping."""
+    assert not ORTHOGONAL_INPUT_CAPTURE.entails
     sign_norm = Grafted(SignOrthogonal(), Orthogonal())
-    assert ORTHOGONAL_INPUT_CAPTURE in sign_norm.assumes and UNCERTIFIED_INPUT_CAPTURE not in sign_norm.assumes
-    assert sign_norm.needs_attained_step()
+    assert {ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE} <= set(sign_norm.assumes)
+    assert sign_norm.needs_attained_step
     onto_sgd = Grafted(Orthogonal(), Identity(memory_class="fixed"))
     assert UNCERTIFIED_INPUT_CAPTURE in onto_sgd.assumes and ORTHOGONAL_INPUT_CAPTURE not in onto_sgd.assumes
     assert onto_sgd.keeps_row_space
@@ -576,8 +533,8 @@ MUTATIONS = [
     (Kronecker, "keeps_row_space", True, lambda: _check_row_space(Kronecker())),
     (SignOrthogonal, "keeps_row_space", True, lambda: _check_row_space(SignOrthogonal())),
     (Identity, "keeps_row_space", False, lambda: _check_row_space(Identity())),
-    (PostSecondMoment, "needs_attained_step", lambda self, capture_kept=True: self.inner.needs_attained_step(),
-     lambda: _check_attainment(mlp(), NORMUON)),
+    (PostSecondMoment, "needs_attained_step", property(lambda self: False),
+     lambda: _check_attainment(mlp(), ROWS_MOMENT)),
     (Orthogonal, "unit_rows", lambda self, geometry: _unit_rows_at_equal_exponents(self, geometry), _check_unit_rows),
     (Grafted, "unit_rows", lambda self, geometry: self.direction.unit_rows(geometry), _check_forwarded_unit_rows),
     (Corrected, "zero_state_term", lambda self, betas: None, lambda: _check_row_space(Corrected(Orthogonal()))),

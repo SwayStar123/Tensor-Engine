@@ -326,7 +326,8 @@ class Claim:
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
-    its `premises`.
+    its `premises`. ``entails``: (parent, child) names of `Stated` assumptions it proves the first implies the second
+    (`Stated.entails`).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -355,6 +356,7 @@ class Claim:
     conditional_on: tuple[str, ...] = ()
     witness: History | None = None
     discharges: tuple[str, ...] = ()
+    entails: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -381,13 +383,13 @@ class Claim:
 
     @property
     def premises(self) -> frozenset[str]:
-        """Names of the assumptions its reading rests on: `regime`, `identity_under` and what they entail."""
+        """Names of the assumptions its reading rests on: `regime`, `identity_under` and what they provably entail."""
         out, todo = set(), [s for s in (self.regime, self.identity_under) if s is not None]
         while todo:
             item = todo.pop()
             if item.name not in out:
                 out.add(item.name)
-                todo += item.entails
+                todo += (child for child, _ in item.entails)
         return frozenset(out)
 
     @property
