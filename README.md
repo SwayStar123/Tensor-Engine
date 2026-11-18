@@ -92,8 +92,9 @@ class MLP(nn.Module):
 
 example = lambda model: (torch.randn(2, 8),)
 traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
-derivation = derive_for(traced.graph, ADAM)
-rules = parameterize(derivation, ADAM)
+adam = ADAM.with_base(betas=(0.9, 0.99), eps=1e-8)   # the base betas and eps every param group scales
+derivation = derive_for(traced.graph, adam)
+rules = parameterize(derivation, adam)               # each stepped rule records the base (`Rule.base`)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
 for assumption in derivation.stated:            # what the coefficients rest on
     print(f"{assumption.name}: {assumption.statement}")
@@ -101,8 +102,7 @@ for assumption in derivation.stated:            # what the coefficients rest on
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.init_(model, rules, scale)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
-optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8,
-                                                base_betas=(0.9, 0.99), optimizer=ADAM))
+optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=3e-3, optimizer=adam))
 x, y = torch.randn(32, 8), torch.randn(32, 2)
 for _ in range(3):
     optimizer.zero_grad()
@@ -110,8 +110,8 @@ for _ in range(3):
     optimizer.step()
 ```
 
-The base constants (`base_lr`, `base_eps`, ...) are the O(1) numbers the theory leaves open: tune them on a small
-model and reuse them at scale (section 3).
+The base constants (`base_lr`, the optimizer's base betas and eps via `with_base`, ...) are the O(1) numbers the theory
+leaves open: tune them on a small model and reuse them at scale (section 3).
 
 ### 1. Export the coefficients
 
@@ -119,7 +119,7 @@ model and reuse them at scale (section 3).
 import json
 from tensor_engine import export_rules
 
-rule_document = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases,
+rule_document = export_rules(derivation, rules, optimizer=adam, base_sizes=traced.bases,
                              include_provenance=True)
 json.dumps(rule_document)  # versioned, JSON-safe coefficients for another trainer
 ```
@@ -169,8 +169,7 @@ from tensor_engine import validate
 model = MLP(16)
 scale = {"width": 16}
 traced.init_(model, rules, scale)
-groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             base_weight_decay=0.01)
+groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_weight_decay=0.01)
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
@@ -193,7 +192,7 @@ axes raise. Pass non-architecture base values when tracing, for example `scale_b
 The example's batch x positions are read as the training step's uses per step and cap gradient ranks (uses below a
 width read rank one under HyperP, Shampoo and other full-rank rules), so trace with the training step's shape.
 The model must be built at `scale` (each parameter's sizes, each stack's depth), or setup refuses it. `param_groups`
-needs `base_betas` and, wherever a rule scales eps, `base_eps`. The base init std is read from the trace's base build under a fixed seed,
+renders betas and eps from the rules' recorded base (`Rule.base`, the optimizer's `with_base`). The base init std is read from the trace's base build under a fixed seed,
 so `init_` is reproducible across processes (only torch's CPU and CUDA RNGs are seeded, and restored after).
 
 `init_(..., init_law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of
@@ -207,7 +206,7 @@ once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` 
 checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
 fail explicitly with the operation or parameter name; there are no silent skips.
 
-`tensor_engine.codegen.generate(traced, model, rules, ..., base_betas=..., numeric_scales=derivation.numeric_scales,
+`tensor_engine.codegen.generate(traced, model, rules, ..., numeric_scales=derivation.numeric_scales,
 premises=coefficient_premises(derivation))` emits the same initialization, multipliers, numeric op constants, and parameter
 groups as standalone Python importing only torch, with each coefficient's premises (`QUALIFIED_BY`).
 `validate.conformance` performs the corresponding checks on a
@@ -241,8 +240,8 @@ def fit(width, base_lr):
     torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
     traced.init_(candidate, rules, {"width": width})
-    groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
-                                 base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
+    groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr,
+                                 base_weight_decay=base_weight_decay)
     traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
@@ -341,9 +340,9 @@ The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptim
 from tensor_engine import PRESETS, EngineOptimizer, derive_for
 
 geometry = PRESETS["hyperp"]
-rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
-groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=1e-8, base_betas=(0.9, 0.99),
-                             optimizer=geometry.optimizer)
+optimizer = geometry.optimizer.with_base(betas=(0.9, 0.99), eps=1e-8)
+rules = parameterize(derive_for(traced.graph, optimizer), optimizer, geometry.gauge)
+groups = traced.param_groups(model, rules, scale, base_lr=1.0, optimizer=optimizer)
 opt = EngineOptimizer(groups)
 ```
 

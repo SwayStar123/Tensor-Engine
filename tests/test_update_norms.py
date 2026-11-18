@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.calculus import BaseHyperparameters
 from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
@@ -25,7 +26,6 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
                                         NORMUON_STEP, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
@@ -192,7 +192,7 @@ def test_rms_matching_uses_each_stacked_members_shape():
     weight = torch.nn.Parameter(torch.zeros_like(gradient))
     weight.grad = gradient.clone()
     optimizer = EngineOptimizer([{"betas": (0.9, 0.99),
-        "params": [weight], "lr": 1.0, "eps": DEFAULT_EPS, "transform": UnitRMS(gamma=gamma),
+        "params": [weight], "lr": 1.0, "eps": BaseHyperparameters().eps, "transform": UnitRMS(gamma=gamma),
         "group_ndim": 1, "out_ndim": 1,
     }])
     optimizer.step()
@@ -216,7 +216,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     rows = graph.dim("rows")
     cols = graph.dim("cols")
     graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"))
-    optimizer = PRESETS["block_unit_rms"].optimizer
+    optimizer = PRESETS["block_unit_rms"].optimizer.with_base((0.9, 0.99), 1e-7)
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)
     sizes = {"members": 3, "rows": 4, "cols": 5}
@@ -224,7 +224,7 @@ def test_block_unit_rms_graph_groups_execute_each_member_separately():
     weight = model.params["W__0"]
     gradient = torch.randn(weight.shape, generator=torch.Generator().manual_seed(23))
     weight.grad = gradient.clone()
-    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1.0, optimizer=optimizer)
     group = next(group for group in groups if group["name"] == "W__0")
     before = weight.detach().clone()
     EngineOptimizer(groups).step()
@@ -269,7 +269,7 @@ def test_a_normalised_step_is_exactly_degree_zero_down_to_tiny_gradients(transfo
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": DEFAULT_EPS,
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": BaseHyperparameters().eps,
                            "transform": UnitRMS()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == UnitRMS(Orthogonal(momentum=0.5))
 
@@ -433,8 +433,9 @@ def test_frontier_assignments_derive_and_run():
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
-        graph, model = _tiny_model(assignment)
-        groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
+        run = assignment.with_base((0.9, 0.99), 1e-8)
+        graph, model = _tiny_model(run)
+        groups = param_groups(model, 1e-2, optimizer=run)
         names = {g["name"].rsplit("__", 1)[0]: g["transform"] for g in groups}
         assert names["W_q__0".rsplit("__", 1)[0]].name == "muon_rms"
         if assignment is DEEPSEEK_V41:
@@ -821,6 +822,7 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
     from tensor_engine.torch_optim import EngineOptimizer
     from tensor_engine.validate import _inputs, _mean_loss
     seq = 8
+    chain = chain.with_base((0.9, 0.99), 1e-8 / seq)       # eps per position, as `validate.measure`
     for graph, base, depth in ((zoo_mlp(), {"in": 16, "hidden": 32, "out": 8}, {}),
                                (deep_transformer(modern=True),
                                 {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"stream": 2})):
@@ -828,8 +830,7 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
         torch.manual_seed(0)
         shape = Shape(base, {"width": 2.0, "depth": 1.0}, depth)
         model = GraphModel(graph, d, parameterize(d, chain), shape)
-        groups = param_groups(model, 1e-2, 1e-8 / seq, optimizer=chain,     # eps per position, as `validate.measure`
-                              base_betas=(0.9, 0.99))
+        groups = param_groups(model, 1e-2, optimizer=chain)
         for group in groups:
             (p,) = group["params"]
             if p.dim() >= 2:
@@ -851,13 +852,14 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
 
 # ----- QK-Clip -------------------------------------------------------------------------------------------------------
 
-def _clip_model(qk_norm=False, width=2.0, blocks=2):
+def _clip_model(qk_norm=False, width=2.0, blocks=2, optimizer=MUON):
     from tensor_engine.torch_model import GraphModel, Shape
     graph = deep_transformer(modern=True, qk_norm=qk_norm)
-    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
     torch.manual_seed(0)
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    return graph, GraphModel(graph, d, parameterize(d, MUON), Shape(base, {"width": width, "depth": 1.0}, {"stream": blocks}))
+    return graph, GraphModel(graph, d, parameterize(d, optimizer),
+                             Shape(base, {"width": width, "depth": 1.0}, {"stream": blocks}))
 
 
 def test_clip_plan_is_read_from_the_graph():
@@ -1166,11 +1168,12 @@ def test_engine_optimizer_applies_the_clip_after_each_step():
     from tensor_engine.score_clip import ScoreClip
     from tensor_engine.torch_model import loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
-    _, model = _clip_model()
+    muon = MUON.with_base((0.9, 0.99), 1e-8)
+    _, model = _clip_model(optimizer=muon)
     tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(5))
     tau = 0.8 * _scores(model, tokens).max().item()
     clip = ScoreClip(model, tau=tau)
-    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON, base_betas=(0.9, 0.99)), score_clip=clip)
+    opt = EngineOptimizer(param_groups(model, 1e-2, optimizer=muon), score_clip=clip)
     for _ in range(3):
         opt.zero_grad()
         loss_fn(model(tokens)[0], tokens).backward()

@@ -4,8 +4,7 @@ import io
 
 import pytest
 import torch
-
-from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.calculus import BaseHyperparameters
 from tensor_engine import derive_for, parameterize
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
 from tensor_engine.geometry import HYPERP
@@ -15,6 +14,8 @@ from tensor_engine.update_norms import PostSecondMoment
 
 from tensor_engine.model_zoo.models import deep_transformer
 
+EPS = BaseHyperparameters().eps
+
 
 class Transformer:
     """A tiny HyperP transformer (Muon hidden matrices and Adam head on spheres) on a fixed token stream."""
@@ -22,12 +23,12 @@ class Transformer:
 
     def __init__(self):
         graph = deep_transformer(modern=True)
-        d = derive_for(graph, HYPERP, init_independent_of=("depth",))
+        hyperp = HYPERP.with_base((0.9, 0.99), 1e-8)
+        d = derive_for(graph, hyperp, init_independent_of=("depth",))
         torch.manual_seed(0)
         base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-        self.model = GraphModel(graph, d, parameterize(d, HYPERP), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
-        self.optimizer = EngineOptimizer(param_groups(self.model, 1e-2, 1e-8, optimizer=HYPERP,
-                                                      base_betas=(0.9, 0.99)))
+        self.model = GraphModel(graph, d, parameterize(d, hyperp), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+        self.optimizer = EngineOptimizer(param_groups(self.model, 1e-2, optimizer=hyperp))
         self.params = self.model.params
         generator = torch.Generator().manual_seed(1)
         self.data = [torch.randint(0, 32, (4, 16), generator=generator) for _ in range(self.steps)]
@@ -101,9 +102,9 @@ def test_weight_decay_on_a_sphere_is_refused():
     """The radius replaces decay on a sphere: a nonzero weight_decay there is an error, not silently ignored."""
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match="radius replaces decay"):
-        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "eps": DEFAULT_EPS, "sphere": True,
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "eps": EPS, "sphere": True,
                           "weight_decay": 0.1}])
-    EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "eps": DEFAULT_EPS, "sphere": True,
+    EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "eps": EPS, "sphere": True,
                       "weight_decay": 0.0}])
 
 
@@ -112,14 +113,14 @@ def test_a_group_memory_setting_is_refused(key):
     """The optimizer reads only the group's betas: a memory class or clocks on a group is an error, not ignored."""
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match=f"'{key}'.*rendered into the group's 'betas'"):
-        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "eps": DEFAULT_EPS, key: "fixed"}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam", "eps": EPS, key: "fixed"}])
 
 
 def test_load_refuses_sphere_decay():
     opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.randn(8, 6))], "lr": 1.0,
-                            "direction": "adam", "eps": DEFAULT_EPS, "sphere": True},
+                            "direction": "adam", "eps": EPS, "sphere": True},
                            {"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.randn(4))], "lr": 0.5,
-                            "direction": "adam", "eps": DEFAULT_EPS}])
+                            "direction": "adam", "eps": EPS}])
     saved = opt.state_dict()
     saved["param_groups"][0]["weight_decay"] = 0.1
     with pytest.raises(ValueError, match="radius replaces decay"):
@@ -132,7 +133,7 @@ def test_adam_ignores_the_muon_momentum_setting():
     are its betas), so changing it leaves the executed transform unchanged."""
     def optimizer(momentum):
         return EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
-                                 "sphere": True, "direction": "adam", "eps": DEFAULT_EPS, "momentum": momentum}])
+                                 "sphere": True, "direction": "adam", "eps": EPS, "momentum": momentum}])
 
     source, target = optimizer(0.95), optimizer(0.8)
     assert source.param_groups[0]["transform"] == target.param_groups[0]["transform"]
@@ -161,7 +162,7 @@ def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
     from tensor_engine import ManifoldPer, ManifoldStep
 
     parameter = torch.nn.Parameter(torch.ones(3, 4))
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "direction": "adam", "eps": DEFAULT_EPS,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": 0.1, "direction": "adam", "eps": EPS,
                                   "sphere": True,
                                   "per": ManifoldPer.ROW, "step": ManifoldStep.NORMALIZED}])
     group = optimizer.param_groups[0]
@@ -178,7 +179,7 @@ def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
 def test_a_sphere_group_takes_normalised_steps_by_default():
     """As `Sphere` does: a group that names no step is rescaled to lr * radius."""
     opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [torch.nn.Parameter(torch.randn(8, 8))], "lr": 1.0,
-                            "sphere": True, "direction": "adam", "eps": DEFAULT_EPS}])
+                            "sphere": True, "direction": "adam", "eps": EPS}])
     assert opt.param_groups[0]["step"] == "normalized"
 
 
@@ -199,7 +200,7 @@ def test_group_without_eps_is_refused_exactly_when_its_step_is_damped(transform)
     for missing in ({}, {"eps": None}):
         with pytest.raises(ValueError, match="'probe'.*no eps"):
             EngineOptimizer([{**group, **missing}])
-    EngineOptimizer([{**group, "eps": DEFAULT_EPS}]).step()
+    EngineOptimizer([{**group, "eps": EPS}]).step()
 
 
 @pytest.mark.parametrize("transform", [t for t in executed_transforms() if t.unit_ball() is not None],
@@ -231,7 +232,7 @@ def _betas_corrected(state: dict) -> set[float]:
 def test_second_moment_bias_correction_is_the_executed_one(transform):
     """Two executed steps at distinct betas (0.9, 0.99): the step divides by 1 - beta2^t exactly where its transform
     declares every kept second moment corrected (`second_moment_bias_corrected`; first moments run on beta1)."""
-    group = _group(transform, step="raw", eps=DEFAULT_EPS)
+    group = _group(transform, step="raw", eps=EPS)
     optimizer = EngineOptimizer([group])
     for _ in range(2):
         optimizer.step()

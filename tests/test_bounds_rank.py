@@ -489,18 +489,19 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
             return self.out(torch.tanh(self.b(torch.tanh(self.a(x)))))
 
     traced = trace(Net, lambda m: (torch.randn(1, 1, m.a.in_features),), (16, 32), {"x": "BTF"})
-    d = derive_for(traced.graph, LIFTED)
-    assert rank_one_lifts(d, "width", LIFTED)
-    rules = parameterize(d, LIFTED)
+    lifted = LIFTED.with_base((0.9, 0.95), LIFTED.base.eps)
+    d = derive_for(traced.graph, lifted)
+    assert rank_one_lifts(d, "width", lifted)
+    rules = parameterize(d, lifted)
 
     def run():
         return _module_measure(Net, lambda m: (torch.randn(batch, 1, m.a.in_features),), traced, d, rules,
-                               LIFTED, "width", (1, 2), base_lr=1e-3, base_eps=1e-8,
-                               base_betas=(0.9, 0.95), seeds=1, steps=1, device="cpu", stack_sizes={})
+                               lifted, "width", (1, 2), base_lr=1e-3, base_eps=1e-8, seeds=1, steps=1, device="cpu",
+                               stack_sizes={})
 
     if batch == 1:
         _, executed = run()
-        assert executed.first_step is LIFTED
+        assert executed.first_step is lifted
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):
             run()

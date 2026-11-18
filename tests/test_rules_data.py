@@ -395,7 +395,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         load_rules(data)
     with pytest.raises(DerivationError, match="W_h1: lr is undetermined:.*no scalar transfer rule"):
         param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, rules,
-                     {"width": 1, "batch": 1, "tokens": 1}, 1.0, base_betas=(0.9, 0.99))
+                     {"width": 1, "batch": 1, "tokens": 1}, 1.0)
 
 
 @pytest.mark.parametrize("optimizer,training,reason", [
@@ -442,7 +442,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 21
+    assert data["schema_version"] == 22
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

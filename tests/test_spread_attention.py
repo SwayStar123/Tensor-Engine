@@ -35,7 +35,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.softmax import softmax
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _ratios_of
 from tests.test_claims_attention_limit import _engine_graph
 
@@ -133,16 +133,16 @@ def _executed_scores(gram: np.ndarray, loss, width: int, seed: int, steps: int =
     `EngineOptimizer`; ``omit_last`` steps the optimizer on zeroed gradients at the last step."""
     size = len(gram)
     graph = _engine_graph()
-    derivation = derive_for(graph, SGD)
+    sgd = SGD.with_base((0.0, SGD.base.betas[1]), SGD.base.eps)    # beta1 = 0: plain SGD (P42 / P49)
+    derivation = derive_for(graph, sgd)
     shape = Shape({"d_in": size, "d_model": 1, "head_dim": 1, "heads": 1, "out": 1}, _ratios_of({"width": width, "seq": size}), {})
     torch.default_generator.manual_seed(seed)
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    model = GraphModel(graph, derivation, parameterize(derivation, sgd), shape).double()
     model.params["U__0"].requires_grad_(False)                       # frozen token representations
     with torch.no_grad():                                               # orthonormal columns: token Gram exactly C
         model.params["U__0"].copy_(torch.linalg.qr(model.params["U__0"])[0] * width ** 0.5)
     tokens = {"tokens": torch.tensor(np.linalg.cholesky(gram))[None]}
-    # beta1 = 0: the engine's SGD executes heavy-ball momentum at base_betas[0]; P42 / P49 step plain SGD
-    optimizer = EngineOptimizer(param_groups(model, lr, optimizer=SGD, base_betas=(0.0, DEFAULT_BETAS[1])))
+    optimizer = EngineOptimizer(param_groups(model, lr, optimizer=sgd))
     scores = []
     for step in range(steps):
         optimizer.zero_grad()

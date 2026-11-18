@@ -26,6 +26,7 @@ from tensor_engine.linting import lint
 from tensor_engine.onset import orders
 from tensor_engine.provenance import gradient_premises, nonlinear_gradients
 from tensor_engine.solve import above_somewhere, evaluate_resolved
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
@@ -258,6 +259,7 @@ def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seed
                      first_seed=0) -> float:
     """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
     g = normalised_projection()
+    optimizer = optimizer.with_base(optimizer.base.betas, BASE_EPS)       # the finite runs' base eps
     d = derive_for(g, optimizer)
     if not peak:
         for r in d.params.values():

@@ -339,7 +339,7 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
     from tensor_engine.sde import TrainingScale
     from tensor_engine.torch_bridge import param_groups
     batch, horizon = Mono.of(batch=1), Mono.of(batch=1, tokens=-1)
-    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
+    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch)).with_base((0.99, 0.999), 1e-8)
     graph = mlp(biases=False)
     training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                              mean_noise_ratio=1, stationary_mean_response=Mono(), integrated_covariance=-horizon)
@@ -347,7 +347,7 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
     with pytest.raises(DerivationError, match=r"W_h1: rendered beta1=-1\.0\d* is outside \[0, 1\)"):
         param_groups({"W_h1": nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                      {"width": 1, "batch": 200, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
-                     base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
+                     base_weight_decay=0.0)
 
 
 def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):

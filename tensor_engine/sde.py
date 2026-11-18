@@ -73,7 +73,8 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
     """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
-    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
+    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); betas and eps
+    are the optimizer's base (`Optimizer.base`); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
@@ -93,7 +94,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
-            scheduled = schedule(data, group, exposure=exposures[name],
+            scheduled = schedule(data, group, betas=optimizer.base.betas, eps=optimizer.base.eps,
+                                 exposure=exposures[name],
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")

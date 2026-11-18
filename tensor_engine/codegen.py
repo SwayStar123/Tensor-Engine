@@ -10,7 +10,7 @@ to it at run time:
 import:
 
     from tensor_engine.codegen import generate
-    code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
+    code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3,
                     factors=derivation.factors, premises=coefficient_premises(derivation),
                     numeric_scales=derivation.numeric_scales)
     code.write("mup_rules.py")
@@ -18,8 +18,7 @@ import:
     # in the training script
     import mup_rules
     mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
-    groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, {"width": 1024}, 3e-3, 1e-8,
-                                                 #                       base_betas=(0.9, 0.99))
+    groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, {"width": 1024}, 3e-3)
     mup_rules.apply_multipliers(model)           # gauge multipliers and free-module factors
     opt = torch.optim.AdamW(groups)
 
@@ -207,16 +206,15 @@ class Generated:
 
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
-             base_eps: float | None = None,
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
-             *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
+             *, numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]]) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
-    ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
-    `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
+    The betas and eps rendered are the rules' base (`Rule.base`). ``init_law``: as `Traced.init_`'s. ``premises``: the
+    derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")
@@ -255,8 +253,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         free[name] = factor.value(ratios)
 
     groups = [{k: v for k, v in group.items() if k != "params"}
-              for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
-                                               base_weight_decay=base_weight_decay, base_betas=base_betas)]
+              for group in traced.param_groups(model, rules, scale, base_lr,
+                                               base_weight_decay=base_weight_decay)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name

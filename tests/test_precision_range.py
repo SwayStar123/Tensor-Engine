@@ -374,7 +374,7 @@ def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(g
     from tensor_engine.torch_bridge import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
 
-    optimizer = Chain(Elementwise(moment="factored"), gradient_coupled_l2=True)
+    optimizer = Chain(Elementwise(moment="factored"), gradient_coupled_l2=True).with_base((0.5, 0.5), 2 ** -20)
     training = TrainingScale.weak_force()
     d = derive_for(lookup_mlp(vocab_grows=True), optimizer)
     rules = parameterize(d, optimizer, gauge, training=training)
@@ -387,8 +387,7 @@ def test_coupled_l2_moments_refuse_the_data_gradients_sparse_scale_and_support(g
         signs = torch.ones(n, n, dtype=torch.float64)
         signs[:, 1::2] = -1
         weight = torch.nn.Parameter(signs * rules["embed"].init_std.value(ratios))
-        groups = param_groups({"embed": weight}, rules, ratios, 2 ** -10, 2 ** -20,
-                              base_betas=(0.5, 0.5), base_weight_decay=1.0, optimizer=optimizer, graph=d.graph)
+        groups = param_groups({"embed": weight}, rules, ratios, 2 ** -10, base_weight_decay=1.0, optimizer=optimizer, graph=d.graph)
         (group,) = groups
         assert group["gradient_coupled_l2"] and group["weight_decay"] > 0
         assert group["betas"][1] == 0.5

@@ -824,9 +824,9 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     traced = traced_mhc()
     derivation = mhc_derivation(ADAM)
     model = MHC(64, depth=4)
-    generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                         premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                         base_betas=(0.9, 0.99)).load()
+    generated = generate(traced, model, parameterize(derivation, ADAM.with_base((0.9, 0.99), 1e-8)),
+                         {"width": 64, "depth": 4}, 1e-3, premises=coefficient_premises(derivation),
+                         numeric_scales=derivation.numeric_scales).load()
     constants = generated["NUMERIC_CONSTANTS"]
     assert constants
     for key, value in constants.items():
@@ -839,8 +839,8 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
     traced = traced_mhc()
     derivation = mhc_derivation(ADAM)
     with pytest.raises(ValueError, match="complete derived numeric constants"):
-        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                 premises=coefficient_premises(derivation), numeric_scales={}, base_betas=(0.9, 0.99))
+        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM.with_base((0.9, 0.99), 1e-8)),
+                 {"width": 64, "depth": 4}, 1e-3, premises=coefficient_premises(derivation), numeric_scales={})
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)

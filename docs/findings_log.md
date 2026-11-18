@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — No eps floor discharges `representable second moment`
+
+With the optimizer's base betas and eps the single source (`Optimizer.base`, `Rule.base`), the moving-beta bound is
+decided on the shipped path, conditional on `representable second moment`. #199's floor eps >= sqrt(tiny) / (1 - b2),
+taken at the rendered beta2 and state dtype, does not discharge it (executed,
+`tests/test_representable_second_moment.py`): (1 - b2) g^2 for g = 2^-14 still underflows float16 to zero at twice the
+floor; above the floor bfloat16's relative rounding (2^-8, stagnation, not underflow) puts a constant gradient's step at
+2.6x the exact step at rendered (0.999, 0.9999), outside what the real-arithmetic `adam_clock_bound` describes; and
+float16's floor is 0.78 at b2 = 0.99, growing like 1 / (1 - b2), so gradients below it step at ~g / eps (1/80 of the
+undamped step at RMS 1e-2), breaking `attained step magnitude`. The premise stays stated. A rounding-aware bound
+(relative error per op, not only underflow) is open.
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):

@@ -343,13 +343,14 @@ def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per
     p = g.softmax(biased, "probabilities", mask="none")
     g.loss(g.reshape(g.attend(p, v, "attended"), (classes,), "logits"))
     base = {"heads": 2, "channel": 2, "classes": 4, "rows": 3}
+    optimizer = optimizer.with_base(optimizer.base.betas, 1e-6)        # the limit's and the finite run's base eps
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
     gen = torch.Generator().manual_seed(3)
     inputs = {name: torch.randn(2, 3, 2, 2, generator=gen) for name in "qkv"}
     tokens, targets = torch.zeros(2, 3, dtype=torch.long), torch.tensor([[0, 1, 2], [3, 0, 1]])
     finite = finite_trace(g, d, rules, optimizer, base, {"width": 8.0}, tokens, targets, 2,
-                          inputs=inputs, base_eps=1e-6)
+                          inputs=inputs)
     model = LimitModel(g, d, rules, optimizer, base, virtual=2, sample=8, base_eps=1e-6)
     for step in range(3):
         values = model.forward(tokens, step=step, inputs=inputs)
@@ -999,7 +1000,7 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
                        seed=0, base_eps=None).train(tokens, targets, 2)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
-                       base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
+                       base_depth={"stream": 2}, base_lr=0.02, seed=0)
     from tensor_engine.onset import block_null
     null = block_null(graph)          # derived by the engine from the graph (`onset`): the read and, with exact
     assert null == {"S_pre", "W_pre", "S_res", "W_res"}     # column sums (eps = 0), the mixing gates
@@ -1847,6 +1848,7 @@ def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
     base = {"in": 4, "hidden": 6, "out": 3}
     buffers = {"omega": torch.tensor([0.8, 0.3, 0.02], dtype=torch.float64),
                "table": torch.linspace(0.4, 1.7, 36, dtype=torch.float64).reshape(6, 6)}
+    optimizer = optimizer.with_base(optimizer.base.betas, 0.03)
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)
     model = LimitModel(graph, derivation, rules, optimizer, base, buffers=buffers,
@@ -1857,7 +1859,7 @@ def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
             finite.params[key].copy_(series_at(value.value, 1) / finite.multiplier(key.rsplit("__", 1)[0]))
         for (name, _), storage in finite._fixed_buffer_names.items():
             setattr(finite, storage, buffers[name].clone())
-    opt = EngineOptimizer(param_groups(finite, 0.02, 0.03, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(finite, 0.02, optimizer=optimizer))
     gen = torch.Generator().manual_seed(42)
     tokens = torch.zeros(2, positions, dtype=torch.long)
     targets = torch.randint(0, 3, tokens.shape, generator=gen)

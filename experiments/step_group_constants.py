@@ -38,7 +38,8 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
-from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import _mean_loss, _ratios_of, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
@@ -90,8 +91,7 @@ class Gpt:
 
     def predicted(self, batch, data=None):
         return step_constants(GraphModel(self.graph, self.derivation, self.rules, self.shape), self.optimizer, batch=batch,
-                              seq_len=self.seq, data=data,
-                              betas=DEFAULT_BETAS)
+                              seq_len=self.seq, data=data)
 
     def inputs(self, ids):
         out = {}
@@ -121,7 +121,7 @@ class Gpt:
         keys = {k: p for k, p in model.params.items() if p.grad is not None}
         saved = {k: p.detach().clone() for k, p in keys.items()}
         grads = {k: p.grad.clone() for k, p in keys.items()}
-        pgroups = param_groups(model, lr, DEFAULT_EPS, optimizer=self.optimizer, base_betas=DEFAULT_BETAS)
+        pgroups = param_groups(model, lr, optimizer=self.optimizer)
         for g in pgroups:
             if g["name"].rsplit("__", 1)[0] not in set(names):
                 g["lr"] = 0.0
@@ -169,6 +169,8 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     base = base or {"in": 8, "hidden": 16, "out": 8}
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(derivation, optimizer)
+    damped = optimizer.with_base(optimizer.base.betas, BASE_EPS)       # the limit's base eps, for the finite run
+    damped_rules = parameterize(derivation, damped)
     classes = base["out"]
     key = (graph.loss_inputs[0].name, 0)                         # the logits
     data = []
@@ -191,10 +193,10 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     out = {"limit": float(np.mean(limit)), "limit_sd": float(np.std(limit) / math.sqrt(draws)), "widths": {}}
     for ratio in ratios:
         model = GraphModel(graph, derivation, rules, Shape(base, _ratios_of({"width": ratio}), {}))
-        predicted = step_constants(model, optimizer, batch=batch, seq_len=1, betas=DEFAULT_BETAS).gain()
+        predicted = step_constants(model, optimizer, batch=batch, seq_len=1).gain()
         measured, paired = [], []
         for seed, (tokens, targets) in enumerate(data):
-            run = finite_trace(graph, derivation, rules, optimizer, base, {"width": ratio}, tokens, targets, 1,
+            run = finite_trace(graph, derivation, damped_rules, damped, base, {"width": ratio}, tokens, targets, 1,
                                base_lr=lr, seed=seed)
             paired.append(gain_of(run["values"][0][key].double(), run["values"][1][key].double(),
                                   run["grads"][0][key].double()))

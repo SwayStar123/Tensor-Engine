@@ -12,7 +12,6 @@ from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import ERROR_RATE
 
 
@@ -281,7 +280,7 @@ def test_a_random_bias_enters_the_first_step_forward_statistics():
     from tensor_engine.step_constants import step_constants
     graph = _biased(appended=False)
     model = _model(graph, _BIASED_SHAPE)
-    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
     forward = steps.forward
     measured = _measured_products(graph, ("b", "b0", "sum"))
     for name in ("b", "b0", "sum"):
@@ -300,7 +299,7 @@ def test_a_zero_init_bias_leaves_the_statistics_unchanged():
     model = _model(graph, _BIASED_SHAPE)
     predicted = model.predicted_rms(_SEQ, with_rho=True)
     assert predicted["b"] == predicted["W"] and predicted["b0"] == predicted["zero"]
-    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
     x, y = steps.forward["W"][0], steps.forward["b"][0]
     assert steps.params[("b", 0)].law.stored_std == 0.0
     assert (y.rms, y.rho, y.rho_across, y.kurt, y.abs, y.uses) == (x.rms, x.rho, x.rho_across, x.kurt, x.abs, x.uses)
@@ -715,14 +714,14 @@ def test_a_tied_head_s_first_step_constants_refuse_naming_the_two_uses():
     from tensor_engine.step_constants import step_constants
     _, model = _refusal(_tied_head(_normed), _BASE)
     with pytest.raises(DerivationError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+        step_constants(model, ADAM, batch=2, seq_len=4)
     assert str(error.value) == (
         "first-step constants of head: it reads embed's own rows (`own_rows`); its init moment is derived, and neither "
         "the first step's joint gradient law of embed's two uses (whose sum this use's input correlates with the rows) "
         "nor its backward through them is: untie embed for first-step constants")
     _, model = _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)
     with pytest.raises(DerivationError, match=r"its init moment is not derived \(its input carries embed through"):
-        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+        step_constants(model, ADAM, batch=2, seq_len=4)
 
 
 def test_a_size_changing_slice_is_not_executed():
@@ -828,11 +827,13 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     engine's own executor (and in `tp.finite`, the finite side of the limit checks)."""
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.frontend import trace
+    from tensor_engine.tp import BASE_EPS
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.model_zoo.torch_models import GPT
     t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
     d = derive_for(t.graph, ADAM)
-    rules = parameterize(d, ADAM)
+    adam = ADAM.with_base(ADAM.base.betas, BASE_EPS)       # the finite trace's base eps
+    rules = parameterize(d, adam)
     base = {name: size for name, size in t.base_sizes.items() if name in t.graph.dims}
     blocks = {s: 1 for s in roles.blocks(t.graph)}
     model = GraphModel(t.graph, d, rules, Shape(base, {"width": 1.0}, blocks))
@@ -840,7 +841,7 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     (logits,), _ = model(torch.randint(0, 64, (2, 6)), record=True)
     assert logits.shape[:2] == (2, 6)
     tokens = torch.randint(0, 64, (2, 6))
-    trace_ = finite_trace(t.graph, d, rules, ADAM, base, {"width": 1.0}, tokens, tokens, 1, base_depth=blocks, seed=0)
+    trace_ = finite_trace(t.graph, d, rules, adam, base, {"width": 1.0}, tokens, tokens, 1, base_depth=blocks, seed=0)
     assert trace_["grads"][0] and all(torch.isfinite(g).all() for g in trace_["grads"][0].values())
 
 

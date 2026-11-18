@@ -1,4 +1,8 @@
 # Done
+- **Base betas and eps as the single source (2026-11-18; replaces #199's base half).** Every optimizer carries
+  `base` (`with_base`); `parameter_schedules` decides the moving-beta bound at it, rules record it (`Rule.base`) and
+  `param_groups` / `codegen` render only from it. `representable second moment` stays stated: no eps floor
+  discharges it.
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
   others read coherent as a stated upper bound, or (broadcast parameters) with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).

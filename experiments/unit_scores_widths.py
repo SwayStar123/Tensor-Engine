@@ -37,8 +37,8 @@ def data():
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
 
 
-def rules_for(opt, graph, naive: bool):
-    o = OPTS[opt]
+def rules_for(opt, graph, naive: bool, eps: float):
+    o = OPTS[opt].with_base(OPTS[opt].base.betas, eps)
     d = derive_for(graph, o, init_independent_of=("depth",))
     rules = parameterize(d, o)
     if naive:
@@ -73,7 +73,7 @@ def main():
     ap.add_argument("--limit", action="store_true", help="also run the infinite-width limit (slow)")
     args = ap.parse_args()
     g = unit(lambda: attention_graph(scale_heads=False), "scores")()
-    o, d, rules = rules_for(args.opt, g, args.naive)
+    o, d, rules = rules_for(args.opt, g, args.naive, args.eps)
     for k in ("W_q", "W_k"):
         print(f"{k}: lr {rules[k].lr}, init {rules[k].init_std}, multiplier {rules[k].multiplier}")
     tokens, targets = data()
@@ -83,7 +83,7 @@ def main():
         runs = []
         for s in range(args.seeds):
             f = finite_trace(g, d, rules, o, BASE, {"width": float(r)}, tokens, targets, steps, base_lr=LR[args.opt],
-                             base_eps=args.eps, seed=s)
+                             seed=s)
             runs.append(score_stats(f["values"], steps))
         table[r] = np.array(runs)
     print(f"\nscores: RMS at steps 0..{steps} | RMS of the change since init at steps 1..{steps} (mean over {args.seeds} seeds)")

@@ -19,6 +19,8 @@ from tensor_engine import ADAM, MUON, Assumptions, EngineOptimizer, derive_for, 
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import Route, route
 
+BASE_EPS = 1e-8
+
 
 class RoutedBlock(nn.Module):
     """A dense-execution top-k MoE block whose diagnostic tensors do not affect its traced forward."""
@@ -164,7 +166,7 @@ def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: in
     model = RoutedBlock(width, width)
     shape = {"width": width, "experts": width}
     traced.init_(model, rules, shape)
-    groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, shape, 2e-2, optimizer=optimizer)
     engine = EngineOptimizer(groups, momentum=0.0)
     router_before = model.router.weight.detach().clone()
     generator = torch.Generator().manual_seed(10_000 + seed)
@@ -215,7 +217,7 @@ def calibrate_null_contrast(measurements: list[Measurement], control: bool = Fal
 
 def run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4):
     results = {}
-    for optimizer in (ADAM, MUON):
+    for optimizer in (ADAM.with_base(ADAM.base.betas, BASE_EPS), MUON.with_base(MUON.base.betas, BASE_EPS)):
         measured = [measure(width, seed, optimizer, backward_steps, batch) for width in widths for seed in seeds]
         results[optimizer.name] = measured
         calibration = calibrate_null_contrast(measured)

@@ -379,7 +379,7 @@ def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
     from experiments import tp_convergence
 
     assert inspect.signature(LimitModel).parameters["base_eps"].default == BASE_EPS == 1.0
-    assert inspect.signature(finite_trace).parameters["base_eps"].default == BASE_EPS
+    assert not {"base_eps", "betas"} & set(inspect.signature(finite_trace).parameters)     # the rules' base
     seen = []
 
     class Limit:
@@ -389,8 +389,9 @@ def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
         def train(self, *args):
             return None
 
-    def finite(*args, **kwargs):
-        seen.append(("finite", kwargs["base_eps"]))
+    def finite(graph, d, rules, optimizer, *args, **kwargs):
+        assert {rule.base.eps for rule in rules.values() if rule.base is not None} == {optimizer.base.eps}
+        seen.append(("finite", optimizer.base.eps))
 
     monkeypatch.setattr(tp_convergence, "BASE_EPS", 0.37)
     monkeypatch.setattr(tp_convergence, "LimitModel", Limit)
@@ -453,21 +454,22 @@ def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
     side). The q / k norm gains' steps are undamped (eps at their r^-1/2 init gradient): that gradient's unknown part,
     read through an LLN sum, climbs r^1/2 a step, so step 4 is decided only with orders kept 3/2 below each lead."""
     g = deep_transformer()
-    d = derive_for(g, ADAM, init_independent_of=("depth",))
-    rules = parameterize(d, ADAM)
+    adam = ADAM.with_base(ADAM.base.betas, BASE_EPS)        # the limit's base eps
+    d = derive_for(g, adam, init_independent_of=("depth",))
+    rules = parameterize(d, adam)
     tokens, targets = _tf_data()
     ratios = {"depth": 4.0}
     names = ("res_attn", "res_mlp")
 
     def limit_sq(seed):                                             # its own scope: the run is freed on return
-        tr = LimitModel(g, d, rules, ADAM, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
+        tr = LimitModel(g, d, rules, adam, TF_BASE, {"stream": 1}, ratios, base_lr=0.02, virtual=128, sample=32,
                         seed=seed, window=Fraction(3, 2)).train(tokens, targets, 4)
         assert 0 < tr.fill < 0.1
         return {name: [(tr.values[4][(name, layer)] - tr.values[3][(name, layer)]).value_rms(16) ** 2
                        for layer in range(4)] for name in names}
 
     def finite_sq(seed):
-        f = finite_trace(g, d, rules, ADAM, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
+        f = finite_trace(g, d, rules, adam, TF_BASE, {"width": 16.0, **ratios}, tokens, targets, 4,
                          base_depth={"stream": 1}, base_lr=0.02, seed=seed)
         return {name: [rms(f["values"][4][(name, layer)] - f["values"][3][(name, layer)]) ** 2 for layer in range(4)]
                 for name in names}
@@ -498,7 +500,7 @@ def test_finite_width_converges_to_the_limit(opt, lr):
     traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
               .train(TOKENS, TARGETS, 2) for s in range(2)]
     fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr,
-                         base_eps=eps, seed=s)
+                         seed=s)
             for s in range(3)]
     for key in [("h0", 0), ("h1", 0), ("W_out", 0)]:
         lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
@@ -742,6 +744,7 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     participation does not grow with r), and `compare` refuses the derivation (`rank_regime_mismatches`: another rank
     regime than the limit's); the fixed ones compare with no disagreement."""
     opt = MUON if rank == "full" else Chain(Orthogonal(rank=rank), "muon")
+    opt = opt.with_base(opt.base.betas, BASE_EPS)       # the limit's base eps
     record = record_muon(monkeypatch)
     graph = mlp(depth=2)
     d = derive_for(graph, opt, init_independent_of=("depth",))

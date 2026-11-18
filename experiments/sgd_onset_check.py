@@ -58,7 +58,7 @@ def measured(d, optimizer, rules, ratios, seeds: int, steps: int, lr: float, bat
             torch.manual_seed(seed)
             shape = Shape(BASE, _ratios("width", ratio), {})
             model = GraphModel(graph, d, rules, shape)
-            opt = EngineOptimizer(param_groups(model, lr, BASE_EPS / seq, optimizer=optimizer, base_betas=(0.0, 0.99)))
+            opt = EngineOptimizer(param_groups(model, lr, optimizer=optimizer))
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             rows = {}
             for _ in range(steps):
@@ -89,7 +89,7 @@ def main():
     ap.add_argument("--lr", type=float, default=0.05)
     args = ap.parse_args()
     torch.set_num_threads(2)
-    optimizer = OPTIMIZERS[args.optimizer]
+    optimizer = OPTIMIZERS[args.optimizer].with_base((0.0, 0.99), BASE_EPS / 16)      # seq 16
     d = derive_for(at_measurement(M.transformer(), BASE, {}, batch=8, seq=16), optimizer)
     rules = parameterize(d, optimizer)
     pred = predicted(d, optimizer, rules, args.steps)

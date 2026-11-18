@@ -62,7 +62,7 @@ RATIOS = (1, 2, 4, 8)
 ARMS = ("engine", "standard")
 STEPS, LR, BATCH = 10, 2 ** -8, 32
 PROBE_BATCH, PROBE_SEED = 8, 7
-BETAS, EPS = (0.9, 0.99), 1e-12
+BETAS, EPS = (0.9, 0.99), 1e-12       # the engine arm's rules record them (`hdit_engine`'s Adam base)
 FOCUS = ("merge.proj", "split.proj", "split")
 DOUBLING_FOCUS = ("merge.proj", "split.proj", "mid.*.attn.out_proj", "mid.*.ff.down_proj")
 LONG_AXIS = 4                                   # more ratios than this: report the slope of each doubling
@@ -160,7 +160,7 @@ def build_arm(engine, arm, scale, seed, lr=LR):
     free_factors = 0
     if arm == "engine":
         traced.init_(model, rules, scale)
-        groups = traced.param_groups(model, rules, scale, lr, base_eps=EPS, base_betas=BETAS)
+        groups = traced.param_groups(model, rules, scale, lr)
         free_factors = len(traced.apply_multipliers(model, rules, scale, factors=derivation.factors))
         optimizer = torch.optim.Adam(groups, betas=BETAS)
     elif arm == "standard":

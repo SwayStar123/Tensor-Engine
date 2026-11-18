@@ -74,6 +74,7 @@ from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .buffers import BufferFamily
+from .calculus import BaseHyperparameters
 from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from .exponents import ONE, Envelope, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
@@ -823,10 +824,9 @@ class Traced:
         return built, ratios
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, base_betas: tuple[float, float]) -> list[dict]:
+                     optimizer=None, base_weight_decay: float | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
-        engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
+        engine-scaled lr, betas and eps (the rules' recorded base, `Rule.base`) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
         built, ratios = self._check_built_at(
@@ -835,10 +835,9 @@ class Traced:
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
         params = dict(model.named_parameters())
-        groups = param_groups(params, rules, ratios, base_lr, base_eps,
+        groups = param_groups(params, rules, ratios, base_lr,
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
-                              base_betas=base_betas,
                               member_shapes=member_shapes)
         for group in groups:
             group["name"] = original_parameter_name(group["name"])
@@ -1477,7 +1476,8 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
                         ONE if param.trainable else None, role=None, plain_step=True,
-                        status=Status.STEPPED if param.trainable else Status.FROZEN)
+                        status=Status.STEPPED if param.trainable else Status.FROZEN,
+                        base=BaseHyperparameters() if param.trainable else None)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}

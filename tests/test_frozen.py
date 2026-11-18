@@ -91,19 +91,18 @@ def test_parameterize_gives_frozen_parameters_no_optimizer_hyperparameters():
 def _model() -> GraphModel:
     g = lora()
     d = derive_for(g, ADAM)
-    return GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 4, "hidden": 8, "rank": 2, "out": 3}, {"width": 1.0}, {}))
+    return GraphModel(g, d, parameterize(d, ADAM.with_base((0.9, 0.99), 1e-8)),
+                      Shape({"in": 4, "hidden": 8, "rank": 2, "out": 3}, {"width": 1.0}, {}))
 
 
 def test_graph_model_freezes_and_param_groups_skip_frozen():
     model = _model()
     assert {k for k, p in model.params.items() if p.requires_grad} == {"A__0", "B__0"}
-    groups = param_groups(model.params, model.rules, {"width": 1.0}, 1e-3, 1e-8,
-                          engine_name=lambda k: k.rsplit("__", 1)[0], base_betas=(0.9, 0.99))
+    groups = param_groups(model.params, model.rules, {"width": 1.0}, 1e-3, engine_name=lambda k: k.rsplit("__", 1)[0])
     assert [g["name"] for g in groups] == ["A__0", "B__0"]
     # the engine flag alone (lr None) also excludes a parameter that requires grad
     params = {k: nn.Parameter(p.detach().clone()) for k, p in model.params.items()}
-    groups = param_groups(params, model.rules, {"width": 1.0}, 1e-3, 1e-8, engine_name=lambda k: k.rsplit("__", 1)[0],
-                          base_betas=(0.9, 0.99))
+    groups = param_groups(params, model.rules, {"width": 1.0}, 1e-3, engine_name=lambda k: k.rsplit("__", 1)[0])
     assert [g["name"] for g in groups] == ["A__0", "B__0"]
 
 
@@ -123,12 +122,11 @@ def test_frontend_reads_requires_grad():
     t = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     trainable = {name: p.trainable for name, p in t.graph.params.items()}
     assert trainable == {"fc1.weight": False, "fc1.bias": False, "fc2.weight": True}
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM.with_base((0.9, 0.99), 1e-8))
     model = Frozen(32)
     t.init_(model, rules, {"width": 32})                                       # the dropped zero bias stays zero
     assert torch.all(model.fc2.bias == 0)
-    assert [g["name"] for g in t.param_groups(model, rules, {"width": 32}, 1e-3, 1e-8,
-                                              base_betas=(0.9, 0.99))] == ["fc2.weight"]
+    assert [g["name"] for g in t.param_groups(model, rules, {"width": 32}, 1e-3)] == ["fc2.weight"]
 
 
 def test_frozen_zero_init_is_an_error():
@@ -271,12 +269,11 @@ def test_frontend_declares_pretrained_frozen_parameters():
 def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_parameters():
     pretrained = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
     derivation = derive_for(pretrained.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    rules = parameterize(derivation, ADAM.with_base((0.9, 0.99), 1e-8))
     model = Frozen(32)
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
-    generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3, base_eps=1e-8,
-                         premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales,
-                         base_betas=(0.9, 0.99))
+    generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3, premises=coefficient_premises(derivation),
+                         numeric_scales=derivation.numeric_scales)
     assert not ({"fc1.weight", "fc1.bias", "fc2.bias"} & {name for name, _, _ in generated.init})
     pretrained.init_(model, rules, {"width": 32})
     assert torch.equal(model.fc1.weight, before["fc1.weight"])

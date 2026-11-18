@@ -92,9 +92,10 @@ def trace_hdit(bases=BASES):
                  check=TRACE_CHECK)
 
 
-def hdit_engine(bases=BASES):
-    """``(traced, derivation, rules)`` of the 4-axis trace under Adam; refuses as `hf_transfer.derived_rules`."""
+def hdit_engine(bases=BASES, optimizer=ADAM):
+    """``(traced, derivation, rules)`` of the 4-axis trace under Adam (``optimizer``, whose base the rules record);
+    refuses as `hf_transfer.derived_rules`."""
     traced = trace_hdit(bases)
-    derivation = derive_for(traced.graph, ADAM)
-    rules = derived_rules(derivation, ADAM)
+    derivation = derive_for(traced.graph, optimizer)
+    rules = derived_rules(derivation, optimizer)
     return traced, derivation, rules

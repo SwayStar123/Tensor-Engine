@@ -40,12 +40,13 @@ TUNED_128 = {"adam": -6.7, "muon": -5.5, "shampoo": -6.3, "soap": -8.0, "lion": 
 def build(kind: str, width: float, lr: float, seed: int, base_eps: float = 1e-8):
     opt_kind, _, rules_from = kind.partition("@")
     descriptor = OPTIMIZERS[rules_from or opt_kind]
+    descriptor = descriptor.with_base(descriptor.base.betas, base_eps)
     graph = deep_transformer(modern=True)
     d = derive_for(graph, descriptor, init_independent_of=("depth",))
     rules = parameterize(d, descriptor)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    groups = chain_groups(param_groups(model, lr, base_eps, base_betas=(0.9, 0.99)), graph, opt_kind, base_eps)
+    groups = chain_groups(param_groups(model, lr), graph, opt_kind, base_eps)
     geometry = param_geometry(graph)
     hidden = {g["name"] for g in groups if both_fans_grow(None, geometry[g["name"].rsplit("__", 1)[0]])}
     return model, EngineOptimizer(groups), hidden

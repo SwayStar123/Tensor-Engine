@@ -31,7 +31,7 @@ from tensor_engine.model_zoo.hdit import HDiT
 
 LAYOUTS = {"x": "BCHW", "c_noise": "BF"}
 BASE = {"width_outer": 32, "width_mid": 64}
-LR, BETAS, EPS = 2 ** -8, (0.9, 0.99), 1e-12
+LR, BETAS = 2 ** -8, ADAM.base.betas
 QUANTITIES = ("merge W0x0", "merge dW.x0", "merge W0.dx", "merge dW.dx", "merge total", "merge kappa",
               "split W0x0", "split dW.x0", "split W0.dx", "split dW.dx", "split total", "split kappa",
               "lerp total", "merge grad share")
@@ -89,7 +89,7 @@ def run(builder, rules_of, scale, seed, steps, record):
     torch.manual_seed(seed)
     model = builder(**scale)
     traced.init_(model, rules, scale)
-    opt = torch.optim.Adam(traced.param_groups(model, rules, scale, LR, base_eps=EPS, base_betas=BETAS), betas=BETAS)
+    opt = torch.optim.Adam(traced.param_groups(model, rules, scale, LR), betas=BETAS)
     probe_batch, _ = batch(torch.Generator().manual_seed(1000), 16)
     data = torch.Generator().manual_seed(seed)
     probe = Probe(model)

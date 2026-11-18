@@ -13,7 +13,7 @@ from tensor_engine import ADAM, HYPERP, MUON, Graph, Sphere, derive_for, paramet
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, GradientScale
 from tensor_engine.errors import DerivationError
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
 
 BASE = {"in": 8, "hidden": 8, "out": 4, "rank": 2, "cat": 16, "cat2": 16}
@@ -62,6 +62,7 @@ def slopes(d, optimizer, reads: dict[str, tuple | None]) -> dict[str, np.ndarray
     """Per read name ``param`` or ``param[lo:hi]`` (a last-dim block) and step, the log-log slope in width of the
     executed eps / Q, averaged over seeds."""
     torch.set_num_threads(2)
+    optimizer = optimizer.with_base(optimizer.base.betas, BASE_EPS / SEQ)
     rules = parameterize(d, optimizer)
     logs = {name: np.zeros((len(RATIOS), STEPS)) for name in reads}
     for i, ratio in enumerate(RATIOS):
@@ -69,8 +70,7 @@ def slopes(d, optimizer, reads: dict[str, tuple | None]) -> dict[str, np.ndarray
             torch.manual_seed(seed)
             shape = Shape(BASE, _ratios("width", ratio), {})
             model = GraphModel(d.graph, d, rules, shape)
-            opt = EngineOptimizer(param_groups(model, 1e-3, BASE_EPS / SEQ, optimizer=optimizer,
-                                               base_betas=DEFAULT_BETAS))
+            opt = EngineOptimizer(param_groups(model, 1e-3, optimizer=optimizer))
             for k in range(STEPS):
                 inputs = _inputs(d.graph, shape, BATCH, SEQ)
                 targets = torch.randint(0, _classes(d.graph, shape), (BATCH, SEQ))

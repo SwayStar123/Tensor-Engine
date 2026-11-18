@@ -20,13 +20,12 @@ from .errors import DerivationError
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                 base_lr: float, base_eps: float | None = None, *, base_betas: tuple[float, float], optimizer=None,
-                 graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
+                 base_lr: float, *, optimizer=None, graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
-    parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
-    ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
+    parameter, `Param.trainable`, get none), with its engine-scaled lr, betas and eps (where the rule scales eps), from
+    the rule's recorded base (`Rule.base`, the optimizer's `calculus.Optimizer.base`). With an engine ``optimizer`` descriptor, also how the
     parameter is updated (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
 
     ``params``: name -> tensor (e.g. ``dict(model.named_parameters())``); each group is named by its key.
@@ -39,13 +38,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``weight_decay`` is the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
-    ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule.
+    Each beta (every trainable group has beta clock rules) is rendered by scaling its complement, ``1 - beta``, by its
+    rule. A given ``optimizer`` must declare the rules' base.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
-    if len(base_betas) != 2:
-        raise ValueError(f"base_betas must contain beta1 and beta2, got {base_betas}")
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph) if optimizer is not None else {}
     geometry = param_geometry(graph) if optimizer is not None else {}
@@ -61,13 +58,16 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             value = getattr(rule, coefficient)
             if isinstance(value, Undetermined):
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
-        if base_eps is None and rule.eps is not None:
-            raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
+        if rule.base is None:
+            raise ValueError(f"{name}: its stepped rule records no base betas and eps (`Rule.base`)")
+        if optimizer is not None and optimizer.base != rule.base:
+            raise ValueError(f"{name}: the optimizer declares base {optimizer.base}, the rule was derived at {rule.base}")
+        base_betas, base_eps = rule.base.betas, rule.base.eps
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
-        on_run_clock = clock == [horizon_bound_record(tuple(base_betas), base_eps)]
-        if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), base_eps)]:
+        on_run_clock = clock == [horizon_bound_record(base_betas, base_eps)]
+        if clock and not on_run_clock and clock != [clock_bound_record(base_betas, base_eps)]:
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
-                             f"({clock[0].reason}) than the groups' base_betas {base_betas} and base_eps {base_eps}")
+                             f"({clock[0].reason}) than its base {rule.base}")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):

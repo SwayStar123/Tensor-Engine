@@ -120,8 +120,7 @@ def train(task, traced, rules, width, lr, seed, param, device="cuda", scaled=fro
     model = task.build(width).to(device)
     if param == "engine":
         traced.init_(model, rules, {"width": width})
-        groups = traced.param_groups(model, rules, {"width": width}, lr, base_eps=1e-12,
-                                       base_betas=(0.9, 0.99))
+        groups = traced.param_groups(model, rules, {"width": width}, lr)
         for group in groups:
             if traced.engine_name(group["name"]) in scaled:
                 group["lr"] *= scale

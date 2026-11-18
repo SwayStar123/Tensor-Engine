@@ -61,10 +61,11 @@ def build(width: int, depth: int, seed: int, base_lr: float, corner: str = "deri
     graph, derivation = derive(corner)
     shape = Shape(BASE, {"width": width / BASE["d_model"], "depth": float(depth)}, {"stream": 1})
     torch.manual_seed(seed)
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).to(D)
+    adam = ADAM.with_base(ADAM.base.betas, BASE_EPS)
+    model = GraphModel(graph, derivation, parameterize(derivation, adam), shape).to(D)
     inputs = {k: v.to(D) if v.is_floating_point() else v for k, v in _inputs(graph, shape, 1, T).items()}
     targets = torch.randint(0, BASE["vocab"], (1, T))
-    return model, inputs, targets, param_groups(model, base_lr, BASE_EPS, optimizer=ADAM, base_betas=(0.9, 0.99))
+    return model, inputs, targets, param_groups(model, base_lr, optimizer=adam)
 
 
 def residuals(model) -> list:

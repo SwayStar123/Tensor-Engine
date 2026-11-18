@@ -101,9 +101,7 @@ def make_groups(cfg, model, info):
         rules,
         target_scale(cfg),
         base_lr,
-        cfg.eps,
         base_weight_decay=cfg.weight_decay,
-        base_betas=tuple(cfg.betas),
     )
     _require_adamw_executes_rules(rules, model, groups)
     roles = engine_roles(traced)
@@ -244,8 +242,13 @@ def _engine_key(cfg):
     )
 
 
+def _engine_adam(cfg):
+    """Adam at the config's base betas and eps (the engine arm's rules record them)."""
+    return ADAM.with_base(tuple(cfg.betas), cfg.eps)
+
+
 def _engine(cfg):
-    return _cached_engine(_engine_key(cfg), cfg.gauge)
+    return _cached_engine(_engine_key(cfg), cfg.gauge, _engine_adam(cfg))
 
 
 TRACE_BATCH = 8    # the traced sequences of every stage but coord, whose reference names its run's (`design.DESIGN`)
@@ -359,21 +362,21 @@ def engine_conformance(cfg, **options):
     """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
     builder, example = _builders(_engine_key(cfg))
     traced, derivation, rules = _engine(cfg)
-    return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
+    return module_conformance(builder, example, traced, derivation, rules, _engine_adam(cfg), **options)
 
 
 @lru_cache(maxsize=None)
-def _cached_engine(key, gauge):
+def _cached_engine(key, gauge, adam):
     builder, example = _builders(key)
     axes = dict(key[7])
     batch, tokens = key[8]
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
-    derivation = derive_for(traced.graph, ADAM)
+    derivation = derive_for(traced.graph, adam)
     if derivation.unresolved:
         raise RuntimeError(f"engine derivation issues: {derivation.unresolved}")
     gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
-    rules = parameterize(derivation, ADAM, gauge_object, training=engine_training(derivation))
+    rules = parameterize(derivation, adam, gauge_object, training=engine_training(derivation))
     for name, rule in rules.items():
         for coefficient in (
             "lr",

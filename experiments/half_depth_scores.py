@@ -25,6 +25,7 @@ SEEDS = (0, 1, 2)
 STEPS = 3
 T = 8
 LR = 0.01
+RUN = ADAM.with_base(ADAM.base.betas, BASE_EPS / T)     # base eps / seq
 NULL_DRAWS = 8
 KEY_AXIS = -2   # probs are (..., query, key, head)
 COLUMNS = ("score_rms", "dev", "null_dev", "null_dev_1", "own_dscores", "own_dprobs", "null_own", "lin_resid",
@@ -128,11 +129,10 @@ def train(graph, derivation, depth: int, seed: int, steps: int, base_weight_deca
     last; returns the final logits."""
     torch.manual_seed(seed)
     shape = Shape(BASE, {"width": 1.0, "depth": float(depth)}, {"stream": 1})
-    model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape).double()
+    model = GraphModel(graph, derivation, parameterize(derivation, RUN), shape).double()
     inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(graph, shape, 1, T).items()}
     targets = torch.randint(0, BASE["vocab"], (1, T))
-    optimizer = EngineOptimizer(param_groups(model, LR, BASE_EPS / T, optimizer=ADAM,     # base_eps / seq
-                                             base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay))
+    optimizer = EngineOptimizer(param_groups(model, LR, optimizer=RUN, base_weight_decay=base_weight_decay))
     start = {key: p.detach().clone() for key, p in model.params.items()}
     for step in range(steps + 1):
         if observe is not None:

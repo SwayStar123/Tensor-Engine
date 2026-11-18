@@ -149,16 +149,17 @@ def test_every_primitive_states_a_rule():
     assert not missing, f"primitives without a Lipschitz rule: {missing}"
 
 
-def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None):
+def build(graph, base=None, blocks: int = 1, seed: int = 0, derivation=None, ratios=None, optimizer=ADAM):
     """A float64 `GraphModel` (every growing base dim 6 unless given, a fixed one its exact extent; ``blocks`` base
-    blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``)."""
+    blocks per stream) at the axes' ``ratios`` (default 1: the base shape), derived under Adam (or ``derivation``),
+    its rules at ``optimizer``'s base."""
     d = derivation or derive(graph)
     streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
     sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
     shape = Shape(sizes | dict(base or {}),
                   {axis: 1.0 for axis in graph.scaling_axes} | dict(ratios or {}), dict.fromkeys(streams, blocks))
     torch.manual_seed(seed)
-    return GraphModel(graph, d, parameterize(d, ADAM), shape).double()
+    return GraphModel(graph, d, parameterize(d, optimizer), shape).double()
 
 
 HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6); rope needs an even head_dim
@@ -983,12 +984,13 @@ def test_projected_norms_hold_through_training(constraint):
     from tensor_engine.torch_model import param_groups
 
     manifold = {"stiefel": Stiefel(step="raw"), "spectral_ball": SpectralBall(), "sphere": Manifold(step="raw")}
-    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold[constraint])], constraint)
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold[constraint])],
+                           constraint).with_base((0.9, 0.99), 1e-8)
     graph = models.mlp(depth=3, act="tanh")
     d = derive(graph)
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
     model = model.double()
-    opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(model, 0.05, optimizer=optimizer))
     certificate = L.certify(model, SEQ)
     inputs = _draw_inputs(model, 4, SEQ)
     projected_any = False
@@ -1007,6 +1009,7 @@ def test_projected_norms_hold_through_training(constraint):
 
 
 BALL_VOCAB, BALL_DIM, BALL_CLASSES, BALL_RADIUS = 7, 6, 5, 0.5      # vocabulary, column length, head outputs, radius
+BALL_ADAM = ADAM.with_base((0.9, 0.99), 1e-8)     # the base the ball models' rules and groups share
 
 
 def _ball_table_model(p, tied, multiplier=1.0):
@@ -1021,17 +1024,17 @@ def _ball_table_model(p, tied, multiplier=1.0):
            g.linear(hidden, g.dim("classes", width=1), "head"))
     derivation = derive(g)
     assert not derivation.unresolved
-    rules = parameterize(derivation, ADAM)
+    rules = parameterize(derivation, BALL_ADAM)
     rules["table"] = dataclasses.replace(rules["table"], multiplier=Mono.of(scale=1))
     torch.manual_seed(0)
     sizes = {"vocab": BALL_VOCAB, "d": BALL_DIM, "classes": BALL_CLASSES}
     return GraphModel(g, derivation, rules, Shape(sizes, {"width": 1.0, "scale": multiplier}, {})).double()
 
 
-def _adam(model):
+def _adam(model, optimizer=None):
     from tensor_engine import EngineOptimizer
     from tensor_engine.torch_model import param_groups
-    return EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+    return EngineOptimizer(param_groups(model, 0.05, optimizer=optimizer or BALL_ADAM))
 
 
 def _ids(ids):
@@ -1136,7 +1139,7 @@ def test_projected_norms_read_the_max_norm_of_a_traced_nn_embedding_through_its_
     certificate, engine = L.certify_module(traced, TiedHead(16).double(), {"width": 16}, 5)
     (lookup,) = [n for n, (_, op, _) in certificate.weights.items() if "parameter_map" in op.attrs and op.param.ball]
     engine(tokens)
-    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, _adam(engine))
+    measured, projected = L.weight_norms(certificate, engine), L.projected_norms(certificate, engine, _adam(engine, ADAM))
     assert projected[lookup] == pytest.approx(BALL_RADIUS * 16 ** (-1 / 3), rel=1e-12)
     assert measured[lookup] < projected[lookup]
     assert {n for n in measured if projected[n] != measured[n]} == {lookup}
@@ -1171,7 +1174,7 @@ def test_mup_stiefel_certificates_do_not_grow_with_width(act):
     from tensor_engine.param_geometry import is_matrix, is_vector
     from tensor_engine.torch_model import param_groups
 
-    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, Stiefel())], "stiefel")
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, Stiefel())], "stiefel").with_base((0.9, 0.99), 1e-8)
     graph = models.mlp(depth=3, act=act, biases=False)
     d = derive_for(graph, optimizer)
     rules = parameterize(d, optimizer)
@@ -1179,7 +1182,7 @@ def test_mup_stiefel_certificates_do_not_grow_with_width(act):
     for ratio in (4, 8, 16, 32):
         torch.manual_seed(0)
         model = GraphModel(graph, d, rules, Shape({n: 8 for n in graph.dims}, {"width": float(ratio)}, {})).double()
-        opt = EngineOptimizer(param_groups(model, 0.01, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99)))
+        opt = EngineOptimizer(param_groups(model, 0.01, optimizer=optimizer))
         for p in model.parameters():
             p.grad = torch.zeros_like(p)
         opt.step()                                     # records each matrix's radius
@@ -1812,14 +1815,15 @@ def _norm_changes(graph, base, d, ratios, seed):
     init, aligned, many = [], [], []
     for ratio in ratios:
         for samples, count, measured in (((1, 2), 1, aligned), ((4, SEQ), 3, many)):
-            model = build(graph, base, derivation=d, seed=seed, ratios={"width": float(ratio)})
+            model = build(graph, base, derivation=d, seed=seed, ratios={"width": float(ratio)},
+                          optimizer=ADAM.with_base((0.9, 0.99), 1e-8))
             certificate = L.certify(model, SEQ)
             uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
                     for s, (_, op, layer) in certificate.weights.items()}
             if measured is aligned:
                 init.append({s: of(op).weight_norm(op, w, model.ctx) for s, (op, _, w) in uses.items()})
             sizes = {s: (w.numel(), bool((w == w.flatten()[0]).all())) for s, (_, _, w) in uses.items()}
-            opt = torch.optim.Adam(param_groups(model, 1e-2, 1e-8, base_betas=(0.9, 0.99)))
+            opt = torch.optim.Adam(param_groups(model, 1e-2))
             inputs = _draw_inputs(model, *samples)
             dead = set(liveness(model, inputs=inputs).dead)
             for _ in range(count):
@@ -1970,7 +1974,7 @@ def test_weight_scales_read_a_flat_step_s_spectrum():
                     for s, (_, op, layer) in certificate.weights.items()}
             tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
             loss_fn(model(tokens)[0], targets).backward()
-            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99)), momentum=0.0).step()
+            EngineOptimizer(param_groups(model, lr, optimizer=DUAL), momentum=0.0).step()
             changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
                             for s, (op, layer, w) in uses.items()})
         runs.append(changes)

@@ -1142,13 +1142,13 @@ class StepConstants:
         return {g: gains[reference] / gains[g] for g in gains}
 
 
-def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int = 1, seq_len: int = 1,
+def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1,
                    data: DataLaw | None = None, probe: SpectralProbe | None = None, base_lr: float = 1.0,
                    input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
-    primitives' and transforms' rules (module docstring). ``betas``: the group betas the first steps are read at (a momentum
-    filter's first step depends on them; reported in ``stated``). ``batch``, ``seq_len``: the sequences and positions of the
-    batch the mean loss averages over (`torch_model.loss_fn`, as `validate.measure`'s step: the mean over a parameter's
+    primitives' and transforms' rules (module docstring). The group betas the first steps are read at are the
+    optimizer's base (a momentum filter's first step depends on them; reported in ``stated``). ``batch``, ``seq_len``: the sequences and
+    positions of the batch the mean loss averages over (`torch_model.loss_fn`, as `validate.measure`'s step: the mean over a parameter's
     uses, `rules.param_activation`);
     ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
     structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
@@ -1163,7 +1163,6 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     from .primitives import of
     from .primitives.base import pairwise_contractions
     from .torch_model import param_groups
-    from .torch_optim import DEFAULT_EPS
 
     graph = model.graph
     if graph.depth_tied:
@@ -1276,8 +1275,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     backward: dict[str, list[float]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     # eps unused: only transform / lr / sphere / step are read
-    groups = {g["name"]: g for g in param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
-                                                 base_betas=betas)}
+    groups = {g["name"]: g for g in param_groups(model, base_lr, optimizer=optimizer)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]
@@ -1308,12 +1306,12 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                  logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not is_lookup_input(t) or t.name in input_stats}
-    theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
+    theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len,
                                                        data=data, base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats),
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
-                         betas=tuple(betas))
+                         betas=optimizer.base.betas)
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,

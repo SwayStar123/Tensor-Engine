@@ -6,8 +6,7 @@ from dataclasses import replace
 
 import pytest
 import torch
-
-from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.calculus import BaseHyperparameters
 from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sphere, SpectralBall, Stiefel,
                            derive_for, parameterize)
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
@@ -35,7 +34,7 @@ def _singular_values(p):
 
 def _group(p, constraint, direction="adam", lr=0.05, step="raw", **extra):
     sphere = constraint == "stiefel"
-    return {"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
+    return {"betas": (0.9, 0.99), "eps": BaseHyperparameters().eps, "params": [p], "lr": lr, "direction": direction, "sphere": sphere, "step": step,
             "constraint": constraint,
             **extra}
 
@@ -166,7 +165,7 @@ def test_ball_stacked_members_are_clipped_separately():
     ({"constraint": "oblique"}, "unknown constraint 'oblique'"),
 ])
 def test_invalid_constraint_combinations_raise(config, match):
-    group = {"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
+    group = {"betas": (0.9, 0.99), "eps": BaseHyperparameters().eps, "params": [_param(4, 3)], "lr": 0.1, "direction": "adam", **config}
     with pytest.raises(ValueError, match=match):
         EngineOptimizer([group])
 
@@ -290,14 +289,14 @@ def test_dual_composes_with_the_constraints(manifold):
     the executed matrices stay on the manifold (every singular value at s) or in the ball."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.validate import _draw_inputs
-    assignment = _assignment(DUAL, manifold)
+    assignment = _assignment(DUAL, manifold).with_base((0.9, 0.99), 1e-8)
     derivation, rules = _rules(assignment)
     matrices = ("W_in", "W_h1", "W_out")
     assert all(rules[name].lr is not None for name in matrices)
     torch.manual_seed(0)
     graph = mlp(2)
     model = GraphModel(graph, derivation, rules, Shape({n: 8 for n in graph.dims}, {"width": 1.0}, {})).double()
-    groups = param_groups(model, 0.05, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 0.05, optimizer=assignment)
     assert {g["name"]: (g["direction"], g.get("constraint")) for g in groups if g["name"][:-3] in matrices} == {
         f"{name}__0": ("dual", manifold.constraint) for name in matrices}
     init = {name: torch.linalg.svdvals(model.params[f"{name}__0"].detach()) for name in matrices}

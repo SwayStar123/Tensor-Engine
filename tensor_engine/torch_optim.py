@@ -36,8 +36,6 @@ from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .tangent import steepest
 
 
-DEFAULT_EPS = 1e-12      # the base eps of measured steps (callers pass it to the groups explicitly)
-DEFAULT_BETAS = (0.9, 0.99)      # the base betas of measured steps
 CONSTRAINTS = (None, "stiefel", "spectral_ball")
 TANGENT_DEFAULTS = {"tangent_gap": 1e-3, "tangent_iterations": 5000}      # a tangent group's (`tangent.steepest`)
 
@@ -94,7 +92,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                    if not isinstance(g, dict) or "betas" not in g]
         if missing:
             raise ValueError(f"EngineOptimizer: groups {missing} carry no betas (each transform step reads its "
-                             "group's); build groups with Traced.param_groups(..., base_betas=...)")
+                             "group's); build groups with Traced.param_groups(...)")
         self.score_clip = score_clip
         defaults = dict(momentum=momentum, sphere=False, constraint=None,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,

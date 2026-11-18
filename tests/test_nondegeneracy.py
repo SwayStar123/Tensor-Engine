@@ -496,7 +496,7 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     assert ("s" in nd.onset(graph).unused) is invariant
     d = derive_for(graph, ADAM)
     assert (d.params["s"].mu is None and set(d.unstepped) == {"s"}) is invariant
-    rules = parameterize(d, ADAM)
+    rules = parameterize(d, ADAM.with_base((0.9, 0.99), 1e-8))
     s = rules["s"]
     coefficients = (s.lr, s.eps, s.weight_decay, s.one_minus_beta1, s.one_minus_beta2)
     assert (coefficients == (None,) * 5 and s.assumes == (LOSS_INVARIANT_PARAMETER,)) is invariant
@@ -509,8 +509,8 @@ def test_a_gain_rescaling_a_norms_whole_input_gets_no_optimizer_coefficients(pla
     torch.nn.functional.cross_entropy(logits, torch.arange(8)).backward()
     grads = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items()}
     assert (grads["s"] < 1e-12 * grads["embed"]) is invariant
-    groups = param_groups(model.params, rules, {"width": 1.0}, 1e-3, 1e-8, engine_name=lambda k: k.rsplit("__", 1)[0],
-                          base_betas=(0.9, 0.99), base_weight_decay=0.1)
+    groups = param_groups(model.params, rules, {"width": 1.0}, 1e-3, engine_name=lambda k: k.rsplit("__", 1)[0],
+                          base_weight_decay=0.1)
     assert ("s__0" in [g["name"] for g in groups]) is not invariant
 
 

@@ -38,8 +38,9 @@ def one_thread():
 def stepped(preset, betas=(0.9, 0.99), decayed=False):
     """The sweep's model in float64 and its optimizer after one step, with ratios and a token batch; ``decayed``: every
     other group takes coupled weight decay."""
-    model, _ = setup({**KEY, "preset": preset})
-    groups = param_groups(model.double(), 1.0, 1e-12, optimizer=PRESETS[preset].optimizer, base_betas=betas)
+    model, _ = setup({**KEY, "preset": preset}, betas)
+    optimizer = PRESETS[preset].optimizer
+    groups = param_groups(model.double(), 1.0, optimizer=optimizer.with_base(betas, optimizer.base.eps))
     for g in groups[::2] if decayed else ():
         g["weight_decay"] = 0.1
     ratios, opt = [g["lr"] for g in groups], EngineOptimizer(groups)

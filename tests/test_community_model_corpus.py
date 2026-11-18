@@ -488,16 +488,17 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = traced_case(name)
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    adam = ADAM.with_base((0.9, 0.99), 1e-8)
+    derivation = derive_for(traced.graph, adam)
+    rules = parameterize(derivation, adam)
     scale, model = {"width": 32}, case.build(32)
     tied = [n for n, p in model.named_parameters(remove_duplicate=False) if traced.engine_name(n) not in rules]
     assert tied == []
     traced.init_(model, rules, scale)
-    groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
+    groups = traced.param_groups(model, rules, scale, 1e-3)
     assert len(groups) == len(list(model.parameters()))
-    assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                            premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales).groups
+    assert codegen.generate(traced, model, rules, scale, 1e-3, premises=coefficient_premises(derivation),
+                            numeric_scales=derivation.numeric_scales).groups
     traced.apply_multipliers(model, rules, scale)
 
 

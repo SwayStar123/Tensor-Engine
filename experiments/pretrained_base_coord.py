@@ -63,8 +63,14 @@ def finetune_build(width: int, depth: int, smoke: bool = False):
     )
 
 
+def at_eps(optimizer):
+    """``optimizer`` at the experiment's base eps (the rules and groups record it)."""
+    return optimizer.with_base(optimizer.base.betas, EPS)
+
+
 @lru_cache
 def setup(optimizer, gauge, smoke=False, adapters=True):
+    optimizer = at_eps(optimizer)
     builder = finetune_build if adapters else pretrain_build
     seq = SMOKE_SEQ if smoke else SEQ
     trace_widths = (16, 32) if smoke else (32, 64)
@@ -83,8 +89,7 @@ def scale_of(traced, width, depth):
 
 
 def groups(traced, rules, model, width, optimizer, lr, depth=DEPTH):
-    result = traced.param_groups(model, rules, scale_of(traced, width, depth), lr, EPS, optimizer=optimizer,
-                                 base_betas=(0.9, 0.99))
+    result = traced.param_groups(model, rules, scale_of(traced, width, depth), lr, optimizer=at_eps(optimizer))
     return [group for group in result if group["params"][0].requires_grad]
 
 
@@ -113,7 +118,7 @@ def run_contract(arm, width, depth=DEPTH, smoke=False):
     adam_traced, adam_derivation, _ = setup(ADAM, PRESETS["mup"].gauge, smoke, adapters=True)
     if adam_derivation.unresolved:
         raise RuntimeError(f"Adam derivation issues: {adam_derivation.unresolved}")
-    adam_rules = parameterize(adam_derivation, ADAM, PRESETS["mup"].gauge)
+    adam_rules = parameterize(adam_derivation, at_eps(ADAM), PRESETS["mup"].gauge)
     adapted = finetune_build(width, depth, smoke)
     adam_groups = groups(adam_traced, adam_rules, adapted, width, ADAM, LR, depth)
     parameter_outputs = {result.param: op.output.name for op in adam_derivation.graph.ops
@@ -203,7 +208,7 @@ def run(arm, width, seed, pretrain_steps, finetune_steps, batch, depth=DEPTH, sm
     adam_traced, adam_derivation, _ = setup(ADAM, PRESETS["mup"].gauge, smoke, adapters=True)
     if adam_derivation.unresolved:
         raise RuntimeError(f"Adam derivation issues: {adam_derivation.unresolved}")
-    adam_rules = parameterize(adam_derivation, ADAM, PRESETS["mup"].gauge)
+    adam_rules = parameterize(adam_derivation, at_eps(ADAM), PRESETS["mup"].gauge)
     model = finetune_build(width, depth, smoke)
     adam_traced.init_(model, adam_rules, scale_of(adam_traced, width, depth))
     load_base(model, base.state_dict())

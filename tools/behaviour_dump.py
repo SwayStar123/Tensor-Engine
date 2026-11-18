@@ -227,6 +227,7 @@ def _mono(d):
     return None if d is None else Mono.from_dict({a: Fraction(p) for a, p in d.items()})
 
 
+EXECUTION_BASE = (0.9, 0.99), 1e-8      # the base betas and eps the execution cases run at (`Rule.base` of the frozen rules)
 RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
@@ -281,6 +282,7 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
+    from tensor_engine.calculus import BaseHyperparameters
     from tensor_engine.parameterization import Rule, Status
     from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
@@ -288,7 +290,8 @@ def _load_frozen():
     for key, entry in raw.items():
         rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
                          plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS},
-                         status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
+                         status=Status.STEPPED if r["lr"] is not None else Status.FROZEN,   # unrecorded; unread
+                         base=BaseHyperparameters(*EXECUTION_BASE) if r["lr"] is not None else None)
                  for n, r in entry["rules"].items()}
         scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
@@ -441,7 +444,7 @@ def model_section(frozen) -> list[str]:
                 unit = gauge_name == "unit"
                 torch.manual_seed(0)
                 model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
-                groups = param_groups(model, 0.01, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
+                groups = param_groups(model, 0.01, optimizer=opt.with_base(*EXECUTION_BASE))
                 out += [_group_line(g) for g in groups]
                 out += [f"  op_scale {op.output.name}@{layer} {_fl(v)}" for (op, layer), v in model.op_scale.items()]
                 token_dim = next(t.dims[0] for t in graph.tensors.values() if t.encoding == "one_hot")

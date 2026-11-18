@@ -59,7 +59,8 @@ def _replicas() -> dict[str, Replica]:
 
 
 def _optimizer(arm: str):
-    return {"adam": ADAM, "muon": MUON, "hyperp": PRESETS["hyperp"].optimizer}[arm]
+    optimizer = {"adam": ADAM, "muon": MUON, "hyperp": PRESETS["hyperp"].optimizer}[arm]
+    return optimizer.with_base(optimizer.base.betas, ADAM_EPS if arm == "adam" else ENGINE_EPS)
 
 
 def example(rep: Replica) -> tuple[torch.Tensor]:
@@ -93,12 +94,11 @@ def make(model: str, arm: str, sizes: dict, seed: int, lr: float):
     traced.init_(net, rules, {**widths, **depths})
     net = net.to(DEVICE)
     if arm == "adam":
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99))
+        groups = traced.param_groups(net, rules, {**widths, **depths}, lr)
         opt = torch.optim.AdamW([g for g in groups if g["params"][0].requires_grad], betas=(0.9, 0.99),
                                 weight_decay=0.0)
     else:
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ENGINE_EPS, optimizer=_optimizer(arm),
-                                     base_betas=(0.9, 0.99))
+        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, optimizer=_optimizer(arm))
         opt = EngineOptimizer([g for g in groups if g["params"][0].requires_grad])
     return net, opt
 

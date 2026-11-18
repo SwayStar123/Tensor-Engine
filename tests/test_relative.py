@@ -111,7 +111,7 @@ def test_a_zero_init_or_a_weight_outgrowing_its_init_is_undetermined(optimizer):
     assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
     params = {name: torch.nn.Parameter(torch.zeros(2)) for name in ("b_in",)}
     with pytest.raises(DerivationError, match="b_in: lr is undetermined"):
-        param_groups(params, rules, {"width": 1.0}, 1e-2, base_betas=(0.9, 0.99))
+        param_groups(params, rules, {"width": 1.0}, 1e-2)
     r = d.params["W_h1"]
     assert isinstance(_weight_scale(dataclasses.replace(r, mu=r.sigma + Mono.of(width=Fraction(1, 4))), Mono()),
                       Undetermined)
@@ -141,25 +141,26 @@ def test_derived_trust_ratio_groups_step_by_their_lr_relative_to_each_weight(cas
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
 
+    lamb = LAMB.with_base((0.9, 0.99), 1e-8)
     torch.manual_seed(0)
     if case == "mlp":
         graph = mlp(zero_bias=False)
-        d = derive_for(graph, LAMB)
-        model = GraphModel(graph, d, parameterize(d, LAMB), Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 2.0}, {}))
+        d = derive_for(graph, lamb)
+        model = GraphModel(graph, d, parameterize(d, lamb), Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 2.0}, {}))
         inputs = torch.randint(0, 8, (5,))
 
         def loss(m, x):
             return m(x)[0][0].square().mean()
     else:
         graph = deep_transformer(modern=True)
-        d = derive_for(graph, LAMB, init_independent_of=("depth",))
+        d = derive_for(graph, lamb, init_independent_of=("depth",))
         base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-        model = GraphModel(graph, d, parameterize(d, LAMB), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+        model = GraphModel(graph, d, parameterize(d, lamb), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
         inputs = torch.randint(0, 32, (4, 16))
 
         def loss(m, tokens):
             return loss_fn(m(tokens)[0], tokens)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=LAMB, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=lamb)
     for group in groups:
         r = d.params[group["name"].rsplit("__", 1)[0]]
         assert group["lr"] == pytest.approx(1e-2 * (r.mu - r.sigma).value(model.shape.ratios))
@@ -176,7 +177,7 @@ def test_lamb_on_started_matrices_derives_on_standard_models(graph):
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
 
-    lamb, inner = started_matrices(LAMB), Chain(LAMB.transform.inner)
+    lamb, inner = started_matrices(LAMB).with_base((0.9, 0.99), 1e-8), Chain(LAMB.transform.inner)
     d = derive_for(graph, lamb, init_independent_of=("depth",))
     rules, plain = parameterize(d, lamb), parameterize(derive_for(graph, inner, init_independent_of=("depth",)), inner)
     started = {name for name, p in graph.params.items() if p.is_matrix and not p.zero_init}
@@ -196,7 +197,7 @@ def test_lamb_on_started_matrices_derives_on_standard_models(graph):
             return m(x)[0][0].square().mean()
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, ratios, {"stream": 2} if "vocab" in graph.dims else {}))
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=lamb, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=lamb)
     assert {g["name"].rsplit("__", 1)[0] for g in groups if g["transform"].weight_relative} == started
     ratios = _relative_changes(model, EngineOptimizer(groups), inputs, loss)
     assert {name.rsplit("__", 1)[0] for _, name in ratios} == started

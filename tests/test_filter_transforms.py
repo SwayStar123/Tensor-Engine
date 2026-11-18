@@ -301,19 +301,20 @@ def test_derived_groups_execute_the_papers_step(chain, betas, model):
     from tensor_engine.torch_optim import EngineOptimizer
     from tests.test_calculus import _tiny_model
 
+    run = chain.with_base(betas, 1e-8)
     if model == "transformer":
-        net = _tiny_model(chain)[1].double()
+        net = _tiny_model(run)[1].double()
         tokens = [torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(s)) for s in range(4)]
         loss = lambda step: loss_fn(net(tokens[step])[0], tokens[step])   # noqa: E731
     else:
         graph = mlp()
-        d = derive_for(graph, chain)
+        d = derive_for(graph, run)
         torch.manual_seed(0)
-        net = GraphModel(graph, d, parameterize(d, chain),
+        net = GraphModel(graph, d, parameterize(d, run),
                          Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 2.0}, {})).double()
         xs = [torch.randint(0, 8, (5,), generator=torch.Generator().manual_seed(s)) for s in range(4)]
         loss = lambda step: net(xs[step])[0][0].pow(2).mean()              # noqa: E731
-    groups = param_groups(net, 1e-2, 1e-8, optimizer=chain, base_betas=betas)
+    groups = param_groups(net, 1e-2, optimizer=run)
     assert {type(g["transform"]) for g in groups} == {type(chain.transform)}
     opt = EngineOptimizer(groups)
     start = {k: p.detach().clone() for k, p in net.params.items()}

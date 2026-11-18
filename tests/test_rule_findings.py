@@ -210,7 +210,7 @@ def _score_steps(T: int, seed: int, optimizer) -> np.ndarray:
     torch.manual_seed(seed)
     base = {"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8}
     model = GraphModel(graph, d, rules, Shape(base, {"seq": T / 16, "width": 1}, {})).double()
-    groups = param_groups(model, 1e-2, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 1e-2, optimizer=optimizer)
     tokens, targets = torch.randint(0, 64, (1, T)), torch.randint(0, 64, (1, T))
     (y,), before = model(tokens, record=True)
     loss_fn([y], targets).backward()
@@ -520,13 +520,14 @@ def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int =
                                 seed: int = 0) -> dict[int, dict[str, float]]:
     """Radial share of every norm (in execution order) of the zoo transformer (qk-norm) after engine-Adam steps on a
     learnable task (next token = token + 1)."""
-    graph, d, rules = _derived(_qk_transformer, ADAM, (stream,), init_independent_of=("depth",))
+    adam = ADAM.with_base((0.9, 0.99), 1e-8)
+    graph, d, rules = _derived(_qk_transformer, adam, (stream,), init_independent_of=("depth",))
     base = {"vocab": 16, "d_model": widths[0], "heads": widths[0] // 8, "head_dim": 8, "d_ff": 2 * widths[0]}
     result = {}
     for n in widths:
         torch.manual_seed(seed)
         model = GraphModel(graph, d, rules, Shape(base, {"width": n / widths[0], "depth": 1.0}, {"stream": 2})).to(DT)
-        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+        opt = EngineOptimizer(param_groups(model, 1e-2, optimizer=adam))
         g = _gen(100 + seed)
         for _ in range(steps):
             tokens = torch.randint(0, 16, (4, 8), generator=g)
@@ -628,7 +629,7 @@ def _second_order_step(derived, shape: Shape, param: str, forward, loss, parts) 
     output change into (input x, its change dx, first-order part, second-order part) of ``param``'s op."""
     graph, d, rules = derived
     model = GraphModel(graph, d, rules, shape).double()
-    groups = param_groups(model, 0.03, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.99))
+    groups = param_groups(model, 0.03, optimizer=ADAM)
     (lr,) = [g["lr"] for g in groups if g["name"].startswith(f"{param}__")]
     opt = EngineOptimizer(groups)
     w0 = model.params[f"{param}__0"].detach().clone()
@@ -865,8 +866,9 @@ def _sde_displacement(T: int, positions_grow: bool, seed: int, base_steps: int =
     p = T / _POS_B0
     torch.manual_seed(0)
     shape = Shape(_POS_BASE, {"width": 1, "positions": p if positions_grow else 1, "batch": p, "tokens": 1}, {})
-    model = GraphModel(*_derived(_positions_graph, ADAM, training=WEAK), shape).to(DT)
-    opt = EngineOptimizer(param_groups(model, 2e-3, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.98)), momentum=None)
+    adam = ADAM.with_base((0.9, 0.98), ADAM.base.eps)
+    model = GraphModel(*_derived(_positions_graph, adam, training=WEAK), shape).to(DT)
+    opt = EngineOptimizer(param_groups(model, 2e-3, optimizer=adam), momentum=None)
     gen = _gen(seed)
     probe = torch.randn(1, 256, _POS_BASE["in"], generator=_gen(99), dtype=DT)
     with torch.no_grad():
@@ -927,7 +929,7 @@ def _sgd_positions_step(T: int, seed: int, targets: str) -> float:
     teacher (gradient coherent over positions) or noise around the current output (incoherent)."""
     torch.manual_seed(seed)
     model = GraphModel(*_derived(_positions_graph, SGD), Shape({**_POS_BASE, "hidden": 16}, {"width": 1}, {})).to(DT)
-    opt = EngineOptimizer([g for g in param_groups(model, 1e-4, optimizer=SGD, base_betas=(0.9, 0.99))
+    opt = EngineOptimizer([g for g in param_groups(model, 1e-4, optimizer=SGD)
                            if g["name"].startswith("W_h1")])
     gen = _gen(seed)
     x = torch.randn(2, T, _POS_BASE["in"], generator=gen, dtype=DT)
@@ -990,7 +992,7 @@ def _root_v_over_one_use(batch: int, tokens: int, seed: int, base_batch: int = 8
     batch / tokens ratios, on pure-noise targets; sigma_1 is the one-sample gradient RMS at the final state."""
     model = _mlp_model(batch, tokens)
     gen = _gen(seed)
-    opt = EngineOptimizer(param_groups(model, 3e-3, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.99)), momentum=None)
+    opt = EngineOptimizer(param_groups(model, 3e-3, optimizer=ADAM), momentum=None)
     for _ in range(base_steps * tokens // batch):
         x = torch.randn(base_batch * batch, 1, _MLP_BASE["in"], generator=gen, dtype=DT)
         opt.zero_grad()
@@ -1104,10 +1106,10 @@ def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4
     """Mean squares of the trained part dW^T g' on h's and on c's slice: one engine step of W_out, then g' on a fresh
     batch."""
     shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+    optimizer = optimizer.with_base(optimizer.base.betas, validate.BASE_EPS / positions)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), shape)
-    opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS / positions, optimizer=optimizer,
-                                       base_betas=(0.9, 0.99)))
+    opt = EngineOptimizer(param_groups(model, 1e-3, optimizer=optimizer))
 
     def gradient(record: bool):
         inputs = validate._inputs(graph, shape, batch, positions)
@@ -1201,6 +1203,7 @@ def _diluted_concat() -> tuple[Graph, Tensor, Dim]:
 def _gradient_slices(graph, optimizer, d, batch: int = 4, positions: int = 8) -> np.ndarray:
     """Rms of y's gradient at init and of its change after one engine step on the same batch (the grown part), on h's
     and c's slice (rows: init, change; columns: h, c), pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
+    optimizer = optimizer.with_base(optimizer.base.betas, validate.BASE_EPS / positions)
     out = []
     for ratio in CONCAT_RATIOS:
         shape = _SumShape({**CONCAT_BASE, "m": CONCAT_BASE["h"], "c": 8, "cat": CONCAT_BASE["h"] + 8},
@@ -1209,8 +1212,7 @@ def _gradient_slices(graph, optimizer, d, batch: int = 4, positions: int = 8) ->
         for seed in range(3):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, parameterize(d, optimizer), shape)
-            opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS / positions, optimizer=optimizer,
-                                               base_betas=(0.9, 0.99)))
+            opt = EngineOptimizer(param_groups(model, 1e-3, optimizer=optimizer))
             inputs = validate._inputs(graph, shape, batch, positions)
             targets = torch.randint(0, shape.size(graph, "out"), (batch, positions))
 
@@ -1345,14 +1347,14 @@ def test_a_shared_input_proportional_consumer_keeps_the_statement():
 def _step_change_slopes(graph, optimizer, d, names: tuple[str, ...], steps: int = 4) -> list[float]:
     """Width slopes of the rms change of each tensor in ``names`` over the last of ``steps`` engine steps on one batch,
     pooled over 3 seeds, at each of `CONCAT_RATIOS`."""
+    optimizer = optimizer.with_base(optimizer.base.betas, validate.BASE_EPS / 8)
     energy = np.zeros((len(CONCAT_RATIOS), len(names)))
     for row, ratio in enumerate(CONCAT_RATIOS):
         shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
         for seed in range(3):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, parameterize(d, optimizer), shape)
-            opt = EngineOptimizer(param_groups(model, 1e-2, validate.BASE_EPS / 8, optimizer=optimizer,
-                                               base_betas=(0.9, 0.99)))
+            opt = EngineOptimizer(param_groups(model, 1e-2, optimizer=optimizer))
             inputs = validate._inputs(graph, shape, 4, 8)
             targets = torch.randint(0, shape.size(graph, "out"), (4, 8))
             seen = []

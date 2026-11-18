@@ -52,7 +52,7 @@ def _forward(weights, x, scale: float, eps: float) -> torch.Tensor:
 
 
 @functools.cache
-def _engine_blueprint(norm_eps: float):
+def _engine_blueprint(norm_eps: float, adam):
     graph = Graph()
     n, out = graph.dim("width", width=1), graph.dim("out")
     stream = graph.stream(graph.input("x", n), "stream", depth=Mono.of(depth=1))
@@ -63,19 +63,20 @@ def _engine_blueprint(norm_eps: float):
     derivation = derive(graph, init_independent_of=("depth",))
     if derivation.unresolved:
         raise ValueError(f"engine derivation failed: {derivation.unresolved}")
-    rules = parameterize(derivation, ADAM)
+    rules = parameterize(derivation, adam)
     residual = next(op for op in graph.ops if op.kind == "residual")
     return graph, derivation, rules, residual
 
 
 def _engine(depth: int, width: int, seed: int, cfg: SearchConfig, *, tied: bool = False):
     """Build the audited stack entirely through the engine's derivation and executor path."""
-    graph, derivation, rules, residual = _engine_blueprint(cfg.norm_eps)
+    adam = ADAM.with_base(ADAM.base.betas, cfg.adam_eps)
+    graph, derivation, rules, residual = _engine_blueprint(cfg.norm_eps, adam)
     shape = Shape({"width": 1, "out": 1}, {"width": float(width), "depth": float(depth)}, {"stream": 1})
     with torch.random.fork_rng():
         torch.manual_seed(seed)
         model = GraphModel(graph, derivation, rules, shape).to(dtype=DTYPE)
-    groups = [group for group in param_groups(model, cfg.train_lr, cfg.adam_eps, ADAM, base_betas=(0.9, 0.99))
+    groups = [group for group in param_groups(model, cfg.train_lr, adam)
               if not group["name"].startswith("head")]
     weights = tuple((model.params[GraphModel.key("Wa", layer)], model.params[GraphModel.key("Wb", layer)])
                     for layer in range(depth))

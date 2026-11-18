@@ -495,10 +495,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     not on the O(1) step bound; its oracle hypotheses are not readable from a schedule.
   - b1 > b2 with b1² < b2 (1 < κ < 2) on the step clock: decided by `adam_horizon_bound` under `RUN_WITHIN_STEPS`,
     though `adam_clock_bound`'s all-time K bound needs no run shape and has an O(1) constant; route it there.
-  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges are
-    reachable only via
-    `schedule(betas=, eps=)`, conditional on `representable second moment` at rendered coefficients and state dtype
-    (`parameter_schedules` and the optimizer descriptor carry no base betas or eps), and `ademamix
+  - moving-beta step bounds (P45, task 114d): the `adam_clock_bound` and `adam_horizon_bound` discharges reach the
+    shipped path through `Optimizer.base`, conditional on `representable second moment` at rendered coefficients and
+    state dtype (no eps floor discharges it, findings 2026-11-18), and `ademamix
     slow-moment bound` (a transform assumption) is never discharged; per-step-beta `adamDirS`, `ademamixDir` and
     `slowDir` are Python-checked mirrors without a Lean differential; kappa in (1, 2) toward h -> 0, the bounded-horizon certificate
     (P45 R8), the AdEMAMix warmup refutation (R6) and P47's stochastic L^p bound are not in Lean.

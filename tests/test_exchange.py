@@ -70,8 +70,8 @@ def losses(d, rules, optimizer, shape, steps=6, scale=1.0, degree=1):
     try:
         torch.manual_seed(0)
         model = GraphModel(d.graph, d, rules, shape)
-        opt = EngineOptimizer(param_groups(model, 0.1 / scale ** degree, 1e-3, optimizer=optimizer, base_weight_decay=0.1,
-                                           base_betas=(0.9, 0.99)))
+        opt = EngineOptimizer(param_groups(model, 0.1 / scale ** degree, optimizer=based(optimizer),
+                                           base_weight_decay=0.1))
         out = []
         for step in range(steps):
             torch.manual_seed(100 + step)
@@ -99,6 +99,11 @@ GRADIENT_SIZES = tuple(10.0 ** k for k in range(-4, 5, 2))
 CONSTANTS = {"lr": 1e-2, "eps": 1e-3, "weight_decay": 0.1, "betas": (0.9, 0.99)}
 
 
+def based(optimizer):
+    """``optimizer`` at the base betas and eps these trajectories run (the rules record them)."""
+    return optimizer.with_base(CONSTANTS["betas"], CONSTANTS["eps"])
+
+
 def trajectory(graph, rules, name, optimizer, ratios, scale):
     """``name``'s weight, and after each step its group takes alone, rendered from ``rules`` at ``ratios`` and
     `CONSTANTS` in float64, on random gradients of each of the `GRADIENT_SIZES` over ``scale``."""
@@ -108,8 +113,8 @@ def trajectory(graph, rules, name, optimizer, ratios, scale):
     init = 0.0 if rule.init_std is None else rule.init_std.value(ratios)
     weight = torch.nn.Parameter(torch.randn(shape, generator=generator, dtype=torch.float64) * init)
     step = EngineOptimizer(torch_bridge.param_groups(
-        {name: weight}, rules, ratios, CONSTANTS["lr"], CONSTANTS["eps"], base_betas=CONSTANTS["betas"],
-        optimizer=optimizer, graph=graph, base_weight_decay=CONSTANTS["weight_decay"]))
+        {name: weight}, rules, ratios, CONSTANTS["lr"], optimizer=based(optimizer), graph=graph,
+        base_weight_decay=CONSTANTS["weight_decay"]))
     path = [weight.detach().clone()]
     for size in GRADIENT_SIZES:
         magnitudes = 10.0 ** (6 * torch.rand(shape, generator=generator, dtype=torch.float64) - 3)
@@ -123,9 +128,9 @@ def trajectory(graph, rules, name, optimizer, ratios, scale):
 def executed_pairs(graph, optimizer):
     """Paired trajectories at each order point and shift s (m = s along each moved axis alone)."""
     d, others = points(graph, optimizer)
-    rules = parameterize(d, optimizer)
+    rules = parameterize(d, based(optimizer))
     for other in others:
-        moved = parameterize(other, optimizer)
+        moved = parameterize(other, based(optimizer))
         for name, m in exchange._moved_scales(d, other).items():
             axes = {a for rule in (rules[name], moved[name]) for f in exchange.COEFFICIENTS
                     if isinstance(v := getattr(rule, f), Mono | Envelope) for a in v.axes}
@@ -347,13 +352,13 @@ def test_certified_points_train_identically_at_two_depths(optimizer):
     midpoint's departs."""
     d, others = points(GRAPHS["deep_alpha_half"](), optimizer)
     assert d.exchange_certificates
-    rules = parameterize(d, optimizer)
+    rules = parameterize(d, based(optimizer))
     for ratio in (1 / 16, 16):
         shape = Shape(BASE, _ratios("depth", ratio), {"stream": 2})
         mid = losses(d, rules, optimizer, shape)
         for other in others:
-            assert mid == losses(other, parameterize(other, optimizer), optimizer, shape)
-    other = parameterize(others[0], optimizer)
+            assert mid == losses(other, parameterize(other, based(optimizer)), optimizer, shape)
+    other = parameterize(others[0], based(optimizer))
     broken = {**other, "q_norm": replace(other["q_norm"], lr=rules["q_norm"].lr)}
     assert gap(mid, losses(others[0], broken, optimizer, shape)) > 1e-6
 
@@ -364,9 +369,9 @@ def test_a_width_exchange_of_matrices_trains_identically_at_two_widths(optimizer
     assert [c.params for c in d.exchange_certificates] == [("W_k", "W_q")]
     for ratio in (1 / 16, 16):
         shape = Shape({**BASE, "d_model": 32, "head_dim": 16}, _ratios("width", ratio), {})
-        mid = losses(d, parameterize(d, optimizer), optimizer, shape)
+        mid = losses(d, parameterize(d, based(optimizer)), optimizer, shape)
         for other in others:
-            assert mid == losses(other, parameterize(other, optimizer), optimizer, shape)
+            assert mid == losses(other, parameterize(other, based(optimizer)), optimizer, shape)
 
 
 def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart():
@@ -381,8 +386,8 @@ def test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart(
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["W_k, W_q"]
     for ratio in (2, 3):
         shape = Shape(BASE, _ratios("width", ratio), {})
-        mid = losses(d, parameterize(d, NORMUON), NORMUON, shape)
-        assert min(gap(mid, losses(other, parameterize(other, NORMUON), NORMUON, shape)) for other in others) > 1e-6
+        mid = losses(d, parameterize(d, based(NORMUON)), NORMUON, shape)
+        assert min(gap(mid, losses(other, parameterize(other, based(NORMUON)), NORMUON, shape)) for other in others) > 1e-6
 
 
 def test_the_executed_check_can_fire():
@@ -403,8 +408,8 @@ def test_clipping_inside_a_graft_keeps_the_statement_and_trains_apart():
     assert d.uncertified_exchanges == {("U", "W"): REFUSED}
     assert [s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT] == ["U, W"]
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 2), {})
-    mid = losses(d, parameterize(d, optimizer), optimizer, shape)
-    assert min(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape)) for o in others) > 1e-6
+    mid = losses(d, parameterize(d, based(optimizer)), optimizer, shape)
+    assert min(gap(mid, losses(o, parameterize(o, based(optimizer)), optimizer, shape)) for o in others) > 1e-6
 
 
 def test_a_clip_beyond_the_sampled_gradients_keeps_the_statement_by_its_declaration():
@@ -452,8 +457,8 @@ def test_a_far_clip_in_a_grafts_norm_trains_apart_once_it_binds():
     d, others = points(pair("contract"), optimizer)
     assert not d.exchange_certificates
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 4), {})
-    mid = losses(d, parameterize(d, optimizer), optimizer, shape, scale=1e7)
-    assert max(gap(mid, losses(o, parameterize(o, optimizer), optimizer, shape, scale=1e7)) for o in others) > 1e-3
+    mid = losses(d, parameterize(d, based(optimizer)), optimizer, shape, scale=1e7)
+    assert max(gap(mid, losses(o, parameterize(o, based(optimizer)), optimizer, shape, scale=1e7)) for o in others) > 1e-3
 
 
 def test_a_far_clip_under_a_post_second_moment_trains_apart_once_it_binds():
@@ -465,8 +470,8 @@ def test_a_far_clip_under_a_post_second_moment_trains_apart_once_it_binds():
     assert not d.exchange_certificates
     shape = Shape({"in": 8, "k": 4, "d": 16}, _ratios("width", 4), {})
     for scale, apart in ((1.0, False), (1e9, True)):
-        mid = losses(d, parameterize(d, optimizer), optimizer, shape, steps=8, scale=scale, degree=0)
-        moved = [losses(o, parameterize(o, optimizer), optimizer, shape, steps=8, scale=scale, degree=0)
+        mid = losses(d, parameterize(d, based(optimizer)), optimizer, shape, steps=8, scale=scale, degree=0)
+        moved = [losses(o, parameterize(o, based(optimizer)), optimizer, shape, steps=8, scale=scale, degree=0)
                  for o in others]
         if apart:
             assert max(gap(mid, path) for path in moved) > 1e-3
@@ -520,13 +525,13 @@ def test_a_certificate_holds_for_its_optimizer_only():
     apart under NorMuon (`test_a_step_whose_eps_damps_two_grades_keeps_the_statement_and_trains_apart`)."""
     d, others = points(qk(), ADAM)
     assert d.exchange_certificates
-    own, foreign = parameterize(d, ADAM), parameterize(d, NORMUON)
+    own, foreign = parameterize(d, based(ADAM)), parameterize(d, based(NORMUON))
     traded = d.exchange_certificates[0]
     assert all(traded.stated not in own[name].assumes for name in traded.params)
     assert all(traded.stated in foreign[name].assumes for name in traded.params)
     shape = Shape(BASE, _ratios("width", 2), {})
     mid = losses(d, foreign, NORMUON, shape)
-    assert max(gap(mid, losses(o, parameterize(o, NORMUON), NORMUON, shape)) for o in others) > 1e-6
+    assert max(gap(mid, losses(o, parameterize(o, based(NORMUON)), NORMUON, shape)) for o in others) > 1e-6
 
 
 def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
@@ -537,11 +542,11 @@ def test_a_certificate_holds_for_any_optimizer_with_its_update_data():
     traded = d.exchange_certificates[0]
     same = Chain(Elementwise(), "adam_rebuilt")
     assert same is not ADAM and same.name != ADAM.name
-    rules = parameterize(d, same)
-    assert rules == parameterize(d, ADAM)
+    rules = parameterize(d, based(same))
+    assert rules == parameterize(d, based(ADAM))
     assert all(traded.stated not in rules[name].assumes for name in traded.params)
     shape = Shape(BASE, _ratios("width", 16), {})
     mid = losses(d, rules, same, shape)
-    assert all(mid == losses(o, parameterize(o, same), same, shape) for o in others)
+    assert all(mid == losses(o, parameterize(o, based(same)), same, shape) for o in others)
     differing = Chain(Elementwise(damped=False), "undamped")
     assert all(traded.stated in parameterize(d, differing)[name].assumes for name in traded.params)

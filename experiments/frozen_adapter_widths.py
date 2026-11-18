@@ -59,7 +59,7 @@ def fine_tune(d, opt, ratio: float, seed: int, steps: int, pre_steps: int, lr: f
         torch.manual_seed(seed)
         merged = {name: rules_pre[name] if name in pretrained else rules[name] for name in d.graph.params}
         base_model = GraphModel(pre, d_pre, merged, shape)
-        groups = [g for g in param_groups(base_model, pre_lr, 1e-12, optimizer=opt, base_betas=(0.9, 0.99))
+        groups = [g for g in param_groups(base_model, pre_lr, optimizer=opt)
                   if g["name"].rsplit("__", 1)[0] in pretrained]
         o = EngineOptimizer(groups)
         for _ in range(pre_steps):
@@ -70,7 +70,7 @@ def fine_tune(d, opt, ratio: float, seed: int, steps: int, pre_steps: int, lr: f
             for key, p in model.params.items():
                 if key.rsplit("__", 1)[0] in pretrained:
                     p.copy_(base_model.params[key])
-    o = EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=opt, base_betas=(0.9, 0.99)))
+    o = EngineOptimizer(param_groups(model, lr, optimizer=opt))
     changes = []
     with torch.no_grad():
         _, prev = model(tokens, record=True)

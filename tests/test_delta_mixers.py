@@ -196,7 +196,8 @@ def coord_rows(case_, widths, seeds, monkeypatch):
     """The release's coord reading (`coord.measure`, `coord.criteria`) of a user module: the gated tensors' forward and
     ``STEPS``-step change RMS across ``widths``, judged at the release's slope tolerance. Multiplier values are
     isolated from other tests."""
-    build, traced, derivation, rules = case_
+    build, traced, derivation, _ = case_
+    rules = parameterize(derivation, ADAM.with_base((0.9, 0.95), BASE_EPS / SEQ))
     base_model = build(traced.bases["width"])
     base_positions = _node_positions(_symbolic_trace(base_model, example(base_model)), traced.stacks)
     names = [*(stack_stream(prefix) for prefix in traced.stacks), *(t.name for t in traced.graph.loss_inputs)]
@@ -209,8 +210,7 @@ def coord_rows(case_, widths, seeds, monkeypatch):
             torch.manual_seed(seed)
             model, _ = _initialised(build(width), example, traced, derivation, rules, {"width": width}, "cpu",
                                     "gaussian")
-            groups = traced.param_groups(model, rules, {"width": width}, 1e-3, BASE_EPS / SEQ,
-                                         base_betas=(0.9, 0.95))
+            groups = traced.param_groups(model, rules, {"width": width}, 1e-3)
             tokens = torch.randint(0, VOCAB, (2, SEQ + 1))
             samples.append(measure(model, groups, tokens, STEPS, traced.stacks, positions))
         rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}

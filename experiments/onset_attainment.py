@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import ADAM, derive_for, limit_reference
 from tensor_engine.onset import orders
 from tensor_engine.tp.compare import scalar_exp
-from tensor_engine.validate import fit, measure
+from tensor_engine.validate import BASE_EPS, fit, measure
 
 from .fuzz.graphs import Recipe, build, measure_kwargs
 from .tp_engine_check import base_lr
@@ -27,7 +27,6 @@ LIMIT = {"steps": 6, "robust": 0, "virtual": 32, "sample": 128}
 WIDTH_STEPS = (5, 20)
 RATIOS = (4, 8, 16, 32, 64)     # r = 1 meets width-1 exact zeros (two unit keys coincide)
 SEEDS = 3
-WIDTH_EPS = 1e-4
 # `Orders` quantity -> (the limit's row quantity, its step minus the `Orders` step, `measure`'s quantity)
 ROWS = {"delta": ("delta", 0, "delta"), "tensor_grad": ("grad", -1, "grad"), "grad": (None, 0, "param"),
         "update": ("update", 0, None)}
@@ -74,7 +73,7 @@ def slopes(graph, optimizer, kwargs: dict, lr: float, step: int) -> dict:
     """Each measured quantity's mean width slope over `SEEDS` at update ``step`` (None: exactly zero at some width)."""
     _, _, data, executed = measure(graph, optimizer, "width", RATIOS, kwargs["base"], kwargs["base_depth"],
                                    seq=kwargs["seq"], batch=kwargs["batch"], positions=kwargs["positions"],
-                                   base_lr=lr, base_eps=WIDTH_EPS, seeds=SEEDS, step=step)
+                                   base_lr=lr, seeds=SEEDS, step=step)
     x = np.array(executed.x)
     return {key: fit(x, [data[r][key] for r in RATIOS], POWER.get(key[0], 1)).slope
             if all(v > 0 for r in RATIOS for v in data[r][key]) else None for key in data[RATIOS[0]]}
@@ -95,7 +94,7 @@ def main() -> None:
         width = {step: slopes(graph, optimizer, kwargs, lr, step) for step in WIDTH_STEPS}
         steps = range(2, LIMIT["steps"] + 1)
         print(f"{label}: onset's fixed point {ahead.fixed_point()}; the limit at steps {list(steps)}; finite width "
-              f"r = {RATIOS}, {SEEDS} seeds, eps {WIDTH_EPS}, at steps {WIDTH_STEPS}")
+              f"r = {RATIOS}, {SEEDS} seeds, eps {BASE_EPS}, at steps {WIDTH_STEPS}")
         for quantity, names in sorted(ahead.trained_alignment.items()):
             row, shift, measured = ROWS[quantity]
             for name in sorted(names):

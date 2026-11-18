@@ -27,6 +27,7 @@ BASE_BATCH = 4
 BASE_TOKENS = 512
 BASE_LR = 0.01
 BASE_EPS = 1e-10
+RUN = MUON.with_base(MUON.base.betas, BASE_EPS)
 BASE_WEIGHT_DECAY = 0.1
 FIXED_SCALE = TrainingScale(
     stationary_response="centred",
@@ -55,11 +56,10 @@ class ExecutedCondition:
 def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> ExecutedCondition:
     if tokens % batch:
         raise ValueError(f"tokens {tokens} must be divisible by batch {batch}")
-    rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
+    rules = parameterize(DERIVATION, RUN, training=FIXED_SCALE)
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
     model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY,
-                          base_betas=(0.9, 0.99))
+    groups = param_groups(model, BASE_LR, optimizer=RUN, base_weight_decay=BASE_WEIGHT_DECAY)
     selected = []
     for group in groups:
         parameter = group["params"][0]

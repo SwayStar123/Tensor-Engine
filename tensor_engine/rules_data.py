@@ -11,7 +11,7 @@ from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Pr
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import Tensor
-from .calculus import DecayRadius
+from .calculus import BaseHyperparameters, DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
                                parameterize)
 from .roles import ParamRole
@@ -22,7 +22,7 @@ from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -99,6 +99,18 @@ def _load_stated(item, where: str) -> Stated:
     if decided.irreducible is None:
         raise ValueError(f"{where}.irreducible: the recorded {record['owner']} does not supply {stated.name!r}")
     return decided
+
+
+def _load_base(data, name: str, status: Status) -> BaseHyperparameters | None:
+    """A stepped rule's recorded base betas and eps (`Rule.base`); none on another."""
+    if (data is None) != (status is not Status.STEPPED):
+        raise ValueError(f"{name}.base: a stepped rule, and only one, records its base betas and eps")
+    if data is None:
+        return None
+    if (not isinstance(data, Mapping) or set(data) != {"betas", "eps"} or not isinstance(data["betas"], list)
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (*data["betas"], data["eps"]))):
+        raise ValueError(f"{name}.base: expected {{betas: [beta1, beta2], eps}}")
+    return BaseHyperparameters(tuple(data["betas"]), data["eps"])
 
 
 def _decided(item: Decided) -> dict:
@@ -429,6 +441,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "shape": rule.shape,
             "status": rule.status.value,
             "plain_step": rule.plain_step,
+            "base": None if rule.base is None else {"betas": list(rule.base.betas), "eps": rule.base.eps},
             "gradient_coupled_l2": rule.gradient_coupled_l2,
             "exposure": {"scale": _mono_data(rule.exposure.scale),
                          "constant": {"numerator": rule.exposure.constant.numerator,
@@ -622,7 +635,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             role=role,
                             plain_step=parameter["plain_step"],
                             qualified_by=kept,
-                            status=rule_status)
+                            status=rule_status, base=_load_base(parameter["base"], name, rule_status))
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"

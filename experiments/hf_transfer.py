@@ -53,6 +53,7 @@ AXIS = {"W": 0, "L": 1}                       # index into a (width, depth) cond
 SEEDS = (1, 2, 3)
 VOCAB, TRACE_LEN, IMAGE, CLASSES = 256, 16, 32, 10
 BETAS, EPS, WEIGHT_DECAY, CLIP = (0.9, 0.95), 1e-8, 0.1, 1.0
+ENGINE_ADAM = ADAM.with_base(BETAS, EPS)      # the engine arms' optimizer: its rules record the groups' base
 WARMUP, FLOOR = 0.02, 0.1                      # warmup fraction of steps; cosine floor as a fraction of peak
 LOG2_STEP = verdicts.STEP                      # grid spacing in log2 lr
 VAL_SEED, TEST_SEED, SPLIT_SEED = 1000, 1001, 2000
@@ -538,8 +539,8 @@ def engine(model: str, p: Protocol):
     else:
         traced = trace(lambda width, depth: build_vit(width, depth, p), lambda m: (torch.randn(2, 3, IMAGE, IMAGE),),
                        None, {"image": "BCHW"}, axes={"width": widths, "depth": (1, 2)})
-    derivation = derive_for(traced.graph, ADAM)
-    rules = derived_rules(derivation, ADAM)
+    derivation = derive_for(traced.graph, ENGINE_ADAM)
+    rules = derived_rules(derivation, ENGINE_ADAM)
     check_adamw_executable(rules)
     return traced, derivation, rules
 
@@ -606,8 +607,7 @@ def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: d
     traced, derivation, rules = setup
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=derivation.factors)
-    groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY,
-                                 base_betas=BETAS)
+    groups = traced.param_groups(net, rules, scale, lr, base_weight_decay=WEIGHT_DECAY)
     for group in groups:
         vector = group["params"][0].ndim < 2
         if arm == DIAGNOSTIC:                  # SP's eps and decay in every group; init, lr and betas stay the engine's

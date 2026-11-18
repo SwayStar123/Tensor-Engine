@@ -1660,6 +1660,7 @@ class _AuxReadMoE(route_flips.MoE):
 def _never_selected_rows(model_class, opt):
     """Over five steps of ``opt``'s engine rules (float64, one position, k = 2 of 8): the router rows of the members
     never selected divided entrywise by their init rows, and the router's rule."""
+    opt = opt.with_base(route_flips.BETAS, 1e-8)
     traced, d = _traced_derivation(model_class, opt)
     rendered = parameterize(d, opt)
     scale = {"width": 64}
@@ -1667,8 +1668,7 @@ def _never_selected_rows(model_class, opt):
         torch.manual_seed(0)
         model = model_class(64)
         traced.init_(model, rendered, scale)
-        groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
-                                     optimizer=opt)
+        groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, optimizer=opt)
         traced.apply_multipliers(model, rendered, scale, factors=d.factors)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
@@ -1807,7 +1807,7 @@ def test_an_input_moved_by_another_reader_keeps_boundary_avoidance(ratio):
         model.params["U__0"].copy_(coefficients[:, None] * signs[None, :] / root)
         model.params["V__0"].copy_(torch.arange(1, 9, dtype=torch.float64).reshape(8, 1, 1))
     u0 = model.params["U__0"].detach().clone()
-    optimizer = EngineOptimizer(param_groups(model, eta, optimizer=SGD, base_betas=(0.9, 0.99)))
+    optimizer = EngineOptimizer(param_groups(model, eta, optimizer=SGD))
     x = {"x": torch.ones(1, 1, 1, dtype=torch.float64)}
     optimizer.zero_grad()
     (h, routed), rec = model(None, inputs=x, record=True)
@@ -2318,10 +2318,11 @@ def test_a_softmax_router_renormalised_at_top_one_is_held_at_its_init(normalize)
     the library path keeps it at its derived init with no optimizer group (it still selects, against the balancing
     bias). Read raw (Switch), it trains."""
     t = _trace("softmax", normalize, k=1)
-    rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
+    adam = ADAM.with_base((0.9, 0.99), 1e-8)
+    rules_ = parameterize(derive_for(t.graph, ADAM), adam)
     assert rules_["router.weight"].init_std is not None and (rules_["router.weight"].lr is None) is normalize
     groups = t.param_groups(MoE(32, 4, 1, router="softmax", normalize=normalize), rules_, {"width": 32, "experts": 4},
-                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+                            1e-2, optimizer=adam)
     assert ("router.weight" in {g["name"] for g in groups}) is not normalize
 
 
@@ -2329,9 +2330,9 @@ def test_traced_param_groups_step_each_member():
     from tensor_engine.torch_optim import EngineOptimizer
     t = _trace("sigmoid")
     model = MoE(32, 4)
-    d = derive_for(t.graph, MUON)
-    groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON,
-                            base_betas=(0.9, 0.99))
+    muon = MUON.with_base((0.9, 0.99), 1e-8)
+    d = derive_for(t.graph, muon)
+    groups = t.param_groups(model, parameterize(d, muon), {"width": 32, "experts": 4}, 1e-2, optimizer=muon)
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
     assert by_name["router.weight"]["group_ndim"] == 0

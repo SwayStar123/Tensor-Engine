@@ -28,7 +28,7 @@ import os
 import pickle
 import time
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -58,8 +58,7 @@ BASES = bases_root()      # pretrained GPT bases for the LoRA task
 PRETRAINING = "mup"                           # the preset the bases are pretrained with (`xarch_pretrain`)
 TUNED = ("sp", "mup", "hyperp", "hyperp_spectral")
 WARMUP = 0.05
-SPHERE_EPS = 1e-12                           # base eps of the engine sphere arms (as every engine experiment)
-ADAM_EPS = 1e-8                              # base eps of the Adam arms (PyTorch's default)
+ADAM_EPS = 1e-8                              # base eps of the Adam arms (PyTorch's default); the sphere arms' is the default
 
 if DEVICE == "cuda":
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -225,6 +224,8 @@ def engine(task_name: str, preset: str):
     init and grown part are the plain model's under that optimizer (`Graph.freeze(pretrained=...)`)."""
     task = TASKS[task_name]
     geometry = PRESETS[preset]
+    if preset == "mup":
+        geometry = replace(geometry, optimizer=geometry.optimizer.with_base(geometry.optimizer.base.betas, ADAM_EPS))
     traced = trace_task(task_name, PRESETS[PRETRAINING].optimizer if task.pretrained else None)
     d = derive_for(traced.graph, geometry.optimizer)
     if d.unresolved:
@@ -317,14 +318,12 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
         scale = {"width": width, **depths}
-        groups = trainable(traced.param_groups(model, rules, scale, lr, ADAM_EPS, base_weight_decay=wd,
-                                               base_betas=(0.9, 0.99)))
+        groups = trainable(traced.param_groups(model, rules, scale, lr, base_weight_decay=wd))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
 
     # engine sphere arms (HyperP geometry)
-    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, SPHERE_EPS,
-                                           optimizer=geometry.optimizer, base_betas=(0.9, 0.99)))
+    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, optimizer=geometry.optimizer))
     if groups_hook is not None:
         groups_hook(groups, model)
     opt = (SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer)(groups)

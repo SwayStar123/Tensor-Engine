@@ -44,7 +44,7 @@ OUT = Path("results/prop_prefix")
 D = torch.float64
 IN = 4
 ADAM_EPS = 1e-4                                                            # base Adam eps: an O(1) constant the engine leaves open
-OPTIMIZERS = {"sgd": SGD, "adam": ADAM}
+OPTIMIZERS = {"sgd": SGD, "adam": ADAM.with_base(ADAM.base.betas, ADAM_EPS)}
 STATS = ("kQ", "pref", "disp", "own_L", "align_abs", "align_null", "neg_frac")
 CONTROLS = ("N1", "N2", "P1")
 ARM = ("alpha", "opt", "ray", "P", "lr", "frozen")
@@ -177,8 +177,7 @@ def input_readers(graph: Graph) -> set[str]:
 def optimizer_for(model: GraphModel, opt: str, lr: float, frozen: bool = False) -> EngineOptimizer:
     """The shipped groups and optimizer; ``frozen`` sets the input embedding's lr to 0."""
     embedding = input_readers(model.graph)
-    groups = param_groups(model, lr, ADAM_EPS if opt == "adam" else None, optimizer=OPTIMIZERS[opt],
-                          base_betas=(0.9, 0.99))
+    groups = param_groups(model, lr, optimizer=OPTIMIZERS[opt])
     for group in groups:
         if frozen and group["name"].rsplit("__", 1)[0] in embedding:
             group["lr"] = 0.0

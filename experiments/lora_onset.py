@@ -22,7 +22,7 @@ from tests.tp_models import lora_stack
 
 BASE = {"vocab": 8, "d_model": 16, "rank": 2}
 BASE_DEPTH = {"stream": 2}
-ARMS = {"adam": (ADAM, 0.02, 1e-12, 4), "muon": (MUON, 0.02, 1e-12, 4), "sgd": (SGD, 0.5, None, 8)}
+ARMS = {"adam": (ADAM, 0.02, 4), "muon": (MUON, 0.02, 4), "sgd": (SGD, 0.5, 8)}
 JUDGED = {"adam": 4, "muon": 4, "sgd": 4}
 PREREGISTERED_INIT_NULL = {
     "W_up_A": -0.5, "W_down_A": -0.5, "W_up": 0.0, "W_down": 0.0, "unembed": 0.0,
@@ -52,14 +52,14 @@ def predictions(opt, steps: int) -> tuple[dict, dict]:
     return out, steady
 
 
-def run(opt, lr: float, eps, steps: int, ratio: float, seed: int) -> dict:
+def run(opt, lr: float, steps: int, ratio: float, seed: int) -> dict:
     """{(quantity, name, step): RMS} at one width, plus ("init", name, 0) for the init values."""
     d = derive_for(lora_stack(), opt)
     gen = torch.Generator().manual_seed(1000 + seed)
     tokens = torch.arange(BASE["vocab"])[:, None]
     targets = torch.randint(0, BASE["vocab"], (BASE["vocab"], 1), generator=gen)
     tr = finite_trace(d.graph, d, parameterize(d, opt), opt, BASE, {"width": ratio}, tokens, targets, steps,
-                      base_depth=BASE_DEPTH, base_lr=lr, base_eps=eps, seed=seed)
+                      base_depth=BASE_DEPTH, base_lr=lr, seed=seed)
     out = {}
     names = {name for name, _ in tr["values"][0]}
     for name in names:
@@ -113,7 +113,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     record = {}
     for arm in args.arms:
-        opt, lr, eps, steps = ARMS[arm]
+        opt, lr, steps = ARMS[arm]
         steps = args.steps or steps
         predicted, steady = predictions(opt, max(8, steps))
         if args.predict:
@@ -122,7 +122,7 @@ def main():
                 if k <= steps:
                     print(f"  {q:6s} {name:12s} step {k}: {e}   (steady {steady[(q, name)]})")
             continue
-        per_seed = [{r: run(opt, lr, eps, steps, r, s) for r in args.ratios} for s in args.seeds]
+        per_seed = [{r: run(opt, lr, steps, r, s) for r in args.ratios} for s in args.seeds]
         measured = slopes(per_seed, args.ratios)
         rows = []
         null_analyses = {}
@@ -143,7 +143,7 @@ def main():
                                  for label, nulls in null_analyses.items()},
                        "rms": {"|".join(map(str, key)): [[s[r][key] for r in args.ratios] for s in per_seed]
                                for key in per_seed[0][args.ratios[0]]}, "ratios": args.ratios}
-        print(f"\n=== {arm} (lr {lr}, eps {eps}); init slopes", flush=True)
+        print(f"\n=== {arm} (lr {lr}); init slopes", flush=True)
         for label, nulls in null_analyses.items():
             print(f"  {label} null")
             for n, x, m, ok in nulls:

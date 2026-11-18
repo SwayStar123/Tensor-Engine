@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from experiments.hdit_diffusion import (BASES, CIFAR_FILES, Images, build_hdit, eval_batch, hdit_engine,
                                         load_cifar, loss_fn, step_batch, trace_hdit)
-from experiments.hf_transfer import (BETAS, COLORS, EPS, LOG2_STEP, MARKERS, SEEDS, TEST_SEED, VAL_SEED, WEIGHT_DECAY,
+from experiments.hf_transfer import (COLORS, ENGINE_ADAM, LOG2_STEP, MARKERS, SEEDS, TEST_SEED, VAL_SEED, WEIGHT_DECAY,
                                      Fit, arm_fits, arm_stats, check_adamw_executable, claim, claim_line, code_version,
                                      design_line, drive, engine_verdict, finite, fit_condition, fmt, grid_centres,
                                      grid_index, json_safe, losses, loss_row, lr_factor, mean, optimum_shift,
@@ -271,7 +271,7 @@ def trace_engine(p: Protocol):
 
 def derive_engine(p: Protocol) -> Derived:
     """Derive once (about 90 s for four axes); refuses issues, undetermined rules and rules AdamW cannot execute."""
-    traced, derivation, rules = hdit_engine(engine_bases(p))
+    traced, derivation, rules = hdit_engine(engine_bases(p), ENGINE_ADAM)
     check_adamw_executable(rules)
     stated = "\n".join(f"- {item}" for item in derivation.stated)
     coupled = "\n".join(f"- {name}: {how.text()}" for name, how in derivation.coupled.items()) or "-"
@@ -330,7 +330,7 @@ def engine_groups(p: Protocol, setup: Setup, net: nn.Module, cond: tuple, lr: fl
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=factors)
     net.to(p.device)
-    groups = traced.param_groups(net, rules, scale, lr, base_eps=EPS, base_weight_decay=WEIGHT_DECAY, base_betas=BETAS)
+    groups = traced.param_groups(net, rules, scale, lr, base_weight_decay=WEIGHT_DECAY)
     for group in groups:
         if group["params"][0].ndim < 2:
             group["weight_decay"] = 0.0

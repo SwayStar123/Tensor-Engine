@@ -51,10 +51,16 @@ def _exponents(lr=Mono()) -> dict[str, float]:
             "perturbation_norm": init + float(d.grad[gain].get("width")) + norm(gain), "flips": init}
 
 
+def _adam(widths):
+    """Adam with the base eps chosen so the width-independent eps coefficient is 1e-12 (``widths[0]``: the base width)."""
+    return ADAM.with_base(ADAM.base.betas, 1e-12 / widths[0])
+
+
 def _draw(seed, widths=WIDTHS, orthogonal_scale=1.0):
     graph, z_name = _graph()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    adam = _adam(widths)
+    derivation = derive_for(graph, adam)
+    rules = parameterize(derivation, adam)
     readout_op = next(op for op in graph.ops if op.param is not None and op.param.name == "readout")
     names = (
         "rms", "aligned", "orthogonal", "linearization", "logit_norm",
@@ -84,8 +90,7 @@ def _draw(seed, widths=WIDTHS, orthogonal_scale=1.0):
         gradient = gain.grad.detach().clone()
         grad_rms = gradient.square().mean().sqrt().item()
 
-        # base_eps is the value at the base width; choose it so the width-independent coefficient is 1e-12.
-        groups = param_groups(model, 1.0, 1e-12 / widths[0], optimizer=ADAM, base_betas=(0.9, 0.99))
+        groups = param_groups(model, 1.0, optimizer=adam)
         gain_group = next(group for group in groups if group["name"] == "gain__0")
         assert gain_group["lr"] == 1.0
         assert np.isclose(gain_group["eps"], 1e-12 / width, rtol=1e-12, atol=0)
@@ -188,8 +193,8 @@ def _remainders_vanish(draws, size, expected):
                for name, m in means.items())
 
 
-def _first_gain_step(model, gain, gradient, base_lr, base_eps):
-    groups = param_groups(model, base_lr, base_eps, optimizer=ADAM, base_betas=(0.9, 0.99))
+def _first_gain_step(model, gain, gradient, base_lr, optimizer):
+    groups = param_groups(model, base_lr, optimizer=optimizer)
     gain_group = next(group for group in groups if group["name"] == "gain__0")
     for group in groups:
         if group is not gain_group:
@@ -205,8 +210,9 @@ def _first_gain_step(model, gain, gradient, base_lr, base_eps):
 def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
                         widths=(64, 128, 256, 512)):
     graph, z_name = _graph()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    adam = _adam(widths)
+    derivation = derive_for(graph, adam)
+    rules = parameterize(derivation, adam)
     generator = torch.Generator().manual_seed(seed)
     names = (
         "logits", "aligned", "orthogonal", "linearization", "loss",
@@ -218,7 +224,7 @@ def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
         shape = Shape({"hidden": widths[0], "out": 4}, {"width": width / widths[0]}, {})
         torch.manual_seed(seed * 1009 + width)
         model = GraphModel(graph, derivation, rules, shape).double()
-        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM, base_betas=(0.9, 0.99))
+        groups = param_groups(model, 0.03, optimizer=adam)
         optimizer = EngineOptimizer(groups)
         for step_index in range(train_steps):
             optimizer.zero_grad()
@@ -281,7 +287,7 @@ def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
         ).double().mean()
         diagnostic_lr = gain_lr * (width / widths[0]) ** gain_lr_power
         saved = gain.detach().clone()
-        _first_gain_step(model, gain, gradient, diagnostic_lr, 1e-12 / widths[0])
+        _first_gain_step(model, gain, gradient, diagnostic_lr, adam)
         with torch.no_grad():
             (after,), changed = model(None, record=True, inputs={"x": x})
             loss_after = F.cross_entropy(after[:, 0], target)
@@ -293,7 +299,7 @@ def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
 
         with torch.no_grad():
             gain.copy_(saved)
-        _first_gain_step(model, gain, independent_gradient, diagnostic_lr, 1e-12 / widths[0])
+        _first_gain_step(model, gain, independent_gradient, diagnostic_lr, adam)
         with torch.no_grad():
             (independent_after,), independent_changed = model(
                 None, record=True, inputs={"x": x},
