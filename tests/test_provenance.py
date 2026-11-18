@@ -2145,7 +2145,7 @@ def test_contract_does_not_attain_from_an_unmapped_reshape(self_contract):
 
 
 @pytest.mark.parametrize(("extent", "recorded"), [(None, True), (2, True), (1, False)])
-def test_a_read_of_copies_records_their_correlation_unless_one_entry_spans_the_axis(extent, recorded):
+def test_a_read_of_copies_records_their_correlation_unless_the_axis_has_one_entry(extent, recorded):
     """Copies of a nonzero mean read by a weighted sum over a fixed dim correlate along it, unless the dim has exactly
     one entry (`lineage.repeated_along`): an unknown or larger extent still records."""
     g = Graph()
