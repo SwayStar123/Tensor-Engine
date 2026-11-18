@@ -431,7 +431,7 @@ def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
     found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
     why = refused(found["W_v"])
-    assert ("on@0: its input o (it vanishes with order 1), through v: it moves the degenerate rows by O(|row|) over a "
+    assert ("on@0: its input o (it vanishes with order 1), through W_v: it moves the degenerate rows by O(|row|) over a "
             "factor vanishing with order 5, at most 8") in why, why
 
 
