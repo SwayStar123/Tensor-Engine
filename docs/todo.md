@@ -30,7 +30,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   under every coupling; random scalars in probability only) done; G1 and
   G6 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G1's a.s. conclusion with random scalars on
   the given space (P68 R2), initial vectors together with random scalars, A3(1) parameter-only moments, G5a's limit identification for
-  Borel φ, G9, G10 (math refereed, P67–P76), G6 remainders, the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
+  Borel φ, G9 (G9a done but ε-free norms; G9b `vardim_forward_rate`), G10 (math refereed, P67–P76), G6 remainders, the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`

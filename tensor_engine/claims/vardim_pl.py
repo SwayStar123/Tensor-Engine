@@ -8,7 +8,8 @@ from .core import Claim, claim_exports
 from .vardim_recursion import real_ratio_limit
 
 AREA = "VardimPL"
-LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.FeedbackWitness", "TensorEngine.Proofs.VardimPL.MasterWitness")
+LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.FeedbackWitness", "TensorEngine.Proofs.VardimPL.MasterWitness",
+                "TensorEngine.Proofs.VardimPL.Transfer")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
 _USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "
          "tests; no engine rule consumes it.")
@@ -372,9 +373,40 @@ VardimReal.PLProgram VardimReal.gegluSpec 5 2 1 ∧ (∀ L, ¬ VardimReal.PLProg
 """,
 )
 
+EXECUTED_FROZEN_GAP = Claim(
+    name="executed_frozen_gap",
+    used_by=("Ingredient of cdc_plus_master_real_ratios (P71 Theorem 1 with moment feedback at real ratios); no engine "
+             "rule consumes it."),
+    statement=(
+        "P71 Proposition 12 on the shipped evaluator: for a program whose inputs and moment maps are jointly "
+        "pseudo-Lipschitz of any degree in (moments, history row) (VardimReal.FeedbackPLProgram) and widths "
+        "n_c(m)/m -> rho_c > 0, the executed program and the program frozen at the limit scalars alpha "
+        "(VardimReal.Spec.freeze, Spec.alpha), run on the same weights, agree asymptotically: for every instruction k "
+        "and natural q >= 1 the empirical gap moment (1/n) sum_i |h_i^k - hbar_i^k|^q (VardimReal.gapMoment) tends to "
+        "zero, and every scalar mu_b tends to alpha_b, in probability. No rank hypothesis. Proof, in instruction "
+        "order: P71 Lemma 11 (VardimReal.rowGap_sq_le, Cauchy-Schwarz in place of Hoelder) bounds a jointly "
+        "pseudo-Lipschitz map's squared empirical gap by the growth budgets of both executions (bounded in "
+        "probability by uniform_moments_feedback; the frozen program is again a feedback program, "
+        "FeedbackPLProgram.freeze) times the scalar and vector gaps it reads; a matrix moves the L^2 gap by its "
+        "operator norm (operator event); higher orders by Cauchy-Schwarz against tight moments; a scalar's gap is "
+        "a Lemma 11 gap plus the frozen fluctuation, which vanishes by netsor_master_vardim_real_pl."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
+  VardimReal.FeedbackPLProgram S T L p → ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → C → ℕ,
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+    (∀ k < T, ∀ q : ℕ, 1 ≤ q → Programs.CvP (fun m => VardimReal.law S (n m))
+      (fun m W => VardimReal.gapMoment S (n m) W (S.alpha ρ) k q) 0) ∧
+    ∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
+      (S.alpha ρ b)
+""",
+)
+
 CLAIMS = (NETSOR_MASTER_VARDIM_REAL_PL, VARDIM_PL_LAW_STABILITY, TRUNCATION_L1, PL_MASTER_WITNESSES,
           UNIFORM_MOMENTS_FEEDBACK, FEEDBACK_WITNESS_MOMENTS, UNIFORM_MOMENTS_PL, PL_WITNESS_MOMENTS,
-          LIPSCHITZ_PROGRAM_MOMENTS, CLIPPING_DEFECT, ADAPTIVE_CLIPPING, EVENT_POINCARE, PROGRAM_ESTIMATES)
-EXTRA_THEOREMS: tuple[str, ...] = ()
+          LIPSCHITZ_PROGRAM_MOMENTS, CLIPPING_DEFECT, ADAPTIVE_CLIPPING, EVENT_POINCARE, PROGRAM_ESTIMATES,
+          EXECUTED_FROZEN_GAP)
+EXTRA_THEOREMS = ("VardimReal.rowGap_sq_le", "VardimReal.avg_transfer_sq_le", "VardimReal.FeedbackPLProgram.freeze_pl",
+                  "VardimReal.FeedbackPLProgram.freeze", "VardimReal.frozenGap_cvp_pl")
 
 __all__ = claim_exports(globals())
