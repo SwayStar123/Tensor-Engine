@@ -469,6 +469,7 @@ GRAPHS = {
     "frontier_grouped": grouped_block,
     "frontier_grouped_routed": grouped_routed_graph,
     "frontier_grouped_routed_zero": lambda: grouped_routed_graph(zero_init=True),
+    "frontier_private_members_zero": lambda: M.private_members(zero_init=True),
     "frontier_shortconv": shortconv_graph,
     "frontier_shortconv_growing": growing_shortconv_graph,
     "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),

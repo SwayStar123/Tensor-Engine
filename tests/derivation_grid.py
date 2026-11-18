@@ -39,6 +39,7 @@ GRAPHS = {
     "readout_stack": lambda: M.readout_into_stack(),
     "heads_stacked": lambda: M.projected_heads(),
     "heads_fused": lambda: M.projected_heads(fused=True),
+    "private_members": M.private_members,
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
 }
 
