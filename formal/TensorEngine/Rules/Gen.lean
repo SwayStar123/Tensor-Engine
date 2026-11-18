@@ -63,6 +63,7 @@ import TensorEngine.Rules.Claims.GainBackward
 import TensorEngine.Rules.Claims.GainDelta
 import TensorEngine.Rules.Claims.GainForward
 import TensorEngine.Rules.Claims.GainParamGradient
+import TensorEngine.Rules.Claims.GroupedMemberSum
 import TensorEngine.Rules.Claims.HyperDepthBound
 import TensorEngine.Rules.Claims.HyperDepthSumCoherent
 import TensorEngine.Rules.Claims.HyperStreamDeviation
@@ -250,6 +251,14 @@ def groupedMembers : Expr :=
 def groupedActive : Expr :=
   (.need (.var .activeMembers) "the members a routed group's gradient reaches")
 
+/-- `primitives.grouped.MEMBER` -/
+def groupedMember : Expr :=
+  (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.var .paramFanOut) (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)
+
+/-- `primitives.grouped.MEMBER_SUM` -/
+def groupedMemberSum : Expr :=
+  (.claim Claims.GROUPED_MEMBER_SUM (.cons "members" groupedMembers (.cons "mean" groupedMember (.cons "noise" groupedMember .nil))) false)
+
 /-- `primitives.linear.POSITIONS` -/
 def linearPositions : Expr :=
   (.orElse (.attr .actionPositions) (.ite (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support)))) (.maxOf (.claim Claims.ROUTED_EFFECTIVE_POSITIONS (.cons "positions" linearDensePositions (.cons "top" (.attr .support) (.cons "members" (.var .supportOverSize) .nil))) false)) linearDensePositions))
@@ -260,7 +269,7 @@ def linearBackwardPositions : Expr :=
 
 /-- `primitives.grouped.BROADCAST_BACKWARD` -/
 def groupedBroadcastBackward : Expr :=
-  (.seq groupedActive (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.sum groupedMembers (.var .paramFanOut)) (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" groupedActive (.cons "total" groupedMembers (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.updateGains (.var .paramFanOut) (.var .paramFanIn) (.var .structure) linearBackwardPositions (.var .rank) "whole")) .none)))
+  (.seq groupedActive (.cat (.ite (.absent (.var .sigma)) .none (.ite (.flag .coherentMembers) (.term groupedMemberSum 0 none) (.term groupedMemberSum 1 none))) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" groupedActive (.cons "total" groupedMembers (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.updateGains (.var .paramFanOut) (.var .paramFanIn) (.var .structure) linearBackwardPositions (.var .rank) "whole")) .none)))
 
 /-- `primitives.hyper_residual.FEATURES` -/
 def hyperResidualFeatures : Expr :=

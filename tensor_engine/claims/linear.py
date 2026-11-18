@@ -347,8 +347,40 @@ LINEAR_ZERO_INIT_GROWN = Claim(
 """,
 )
 
+GROUPED_MEMBER_SUM = Claim(
+    name="grouped_member_sum",
+    used_by="rules.backward (grouped, broadcast input: its gradient summed over the members)",
+    statement=("The input gradient of a broadcast group (y_c = W_c x for each of G members, `grouped`) is the sum "
+               "over the members of each one's executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`). "
+               "With each member's term t_c = m + xi_c (xi_c in L^2, mean zero, pairwise uncorrelated: "
+               "E[xi_c xi_c'] = 0 for c != c'; m a part common to the members, e.g. the Stein term of a map even "
+               "in each member's weight): E[dx_j^2] = G^2 m^2 + sum_c E[xi_c^2], as for any sum over copies "
+               "(`broadcast_backward_sum`). The exponent reading takes the members' terms at one scale N^member "
+               "(`linear_backward_random` with a member's fan-out): max(members + member, members/2 + member), "
+               "the first where the members' sum is read coherent (identical, or an upper bound: "
+               "`provenance.copy_sums`), else the CLT sum of mean-zero terms (each odd in its member's own draw)."),
+    terms=((("members", F(1)), ("mean", F(1))), (("members", F(1, 2)), ("noise", F(1)))),
+    counts=("members",),
+    terms_kind="identity",
+    term_constants=(1.0, 1.0),          # G^2 m^2 + G s^2 at equal moments
+    lean_identity=PROBABILITY + """
+  (G m n : ℕ) (k μ : ℝ) (W : Fin G → Fin m → Fin n → Ω → ℝ) (g : Fin G → Fin m → Ω → ℝ) (j : Fin n),
+  (∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2) →
+  (∀ c c', c ≠ c' → ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
+      * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0) →
+  (∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0) →
+  ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2
+    = (G : ℝ) ^ 2 * μ ^ 2 + ∑ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2
+""",
+    lean_scaling="""
+∀ (N k μ σ : ℝ), 0 < N →
+  (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
+    = (N ^ ({c0_members} * k + {c0_mean} * μ)) ^ 2 + (N ^ ({c1_members} * k + {c1_noise} * σ)) ^ 2
+""",
+)
+
 CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS,
-          LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED)
+          LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED, GROUPED_MEMBER_SUM)
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)

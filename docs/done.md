@@ -1,4 +1,8 @@
 # Done
+- **O1 open items from #296's break-it (2026-11-18).** A broadcast group's members' backward is a copy sum
+  (claims.GROUPED_MEMBER_SUM, Lean-proved); P_eff counts a fixed-rank span's rank (`linear.span_rank`); the incomparable
+  P_eff cap refuses only sign steps; identical copies cannot be read below coherent; typed unlinked-axes catch; P_eff
+  pure (`linear.use_attrs`).
 - **One copy-sum reading (#296 reconciled with #208, 2026-11-17).** `provenance.copy_sums` reads a copy's mean zero
   only through its own odd draw (#296's `separated`) and a readout of every loss input it reaches (#208's `read_out`);
   a parameter use's sum is read through its broadcast mean only; `Rules.Forward` rebuild back under 32000.

@@ -749,14 +749,14 @@ def test_the_linear_prefix_rule_reads_the_broadcast_axes():
 
 
 def test_a_convolution_over_copies_reads_one_copy_s_fan_in_as_its_action_p_eff():
-    """The conv use's `refresh_positions` (fan-in x's dims times the kernel window): over x copied along a growing c,
+    """The conv use's `refresh_use_attrs` (fan-in x's dims times the kernel window): over x copied along a growing c,
     with P_eff growing faster, the sign step's P_eff is the fan-in of the same convolution over one copy."""
-    from tensor_engine.primitives.linear import refresh_positions
+    from tensor_engine.primitives.linear import refresh_use_attrs
     g = Graph(positions=Mono.of(width=2))
     inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
     copied = g.conv(_fan_in_copies(g, inner), out, kernel, "conv").producer
     one = g.conv(g.input("x_one", (inner,), encoding="dense"), out, kernel, "conv_one").producer
-    refresh_positions(g)
+    refresh_use_attrs(g)
     assert copied.attrs["action_positions"] == one.param.fan_in
     assert "action_positions" not in one.attrs and copied.attrs["positions"] == one.attrs["positions"]
 
@@ -770,23 +770,23 @@ def test_a_fractional_update_on_an_input_sharing_its_fan_in_is_refused():
 
 
 def test_a_refreshed_cap_is_dropped_when_it_no_longer_applies_and_a_declared_one_stays():
-    """`refresh_positions` removes the attributes it set (``refreshed``, P_eff included) on the next refresh, never
-    declared ones, and rewrites nothing else: the builder's attributes keep their values (`effective_positions` reads
+    """`refresh_use_attrs` removes the attributes it set (``refreshed``, P_eff included) on the next refresh, never
+    declared ones, and rewrites nothing else: the builder's attributes keep their values (`use_attrs` reads
     them without writing)."""
-    from tensor_engine.primitives.linear import effective_positions, refresh_positions
+    from tensor_engine.primitives.linear import use_attrs, refresh_use_attrs
     g = Graph(positions=Mono.of(width=2))
     inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
     op = g.conv(_fan_in_copies(g, inner), out, kernel, "conv").producer
     built = dict(op.attrs)
-    effective_positions(g)
+    use_attrs(g)
     assert op.attrs == built
-    refresh_positions(g)
+    refresh_use_attrs(g)
     assert set(op.attrs["refreshed"]) == {"positions", "action_positions", "backward_action_positions"}
     assert {key: op.attrs[key] for key in built} == built
     op.attrs["declared_positions"] = ONE
-    refresh_positions(g)
+    refresh_use_attrs(g)
     assert "action_positions" not in op.attrs and op.attrs["refreshed"] == ("positions",)
     op.attrs.update(declared_positions=Mono.of(width=2), backward_action_positions=Mono.of(width=1))
-    refresh_positions(g)
+    refresh_use_attrs(g)
     assert op.attrs["refreshed"] == ("positions", "action_positions")
     assert op.attrs["backward_action_positions"] == Mono.of(width=1)

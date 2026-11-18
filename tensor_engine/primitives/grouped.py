@@ -6,9 +6,11 @@ mixture-of-experts experts (with `route`), a block-diagonal (grouped) projection
 written as a group over heads (per-head Muon): the same function as a linear map, with a different matrix structure.
 
 Every rule is the linear map's on one member (`primitives.linear`: the fans exclude the group), except the backward of
-a broadcast use: its input's gradient sums the members' contributions, dx = sum_g W_g^T dy_g. Written as one stacked
-(G out x in) matrix this is a linear backward, so its random part reads claims.LINEAR_BACKWARD_RANDOM with the stacked
-fan-out G x out. Its grown part (the members' accumulated updates) acts along the shared input's directions, aligned
+a broadcast use: its input's gradient sums the members' contributions, dx = sum_g W_g^T dy_g (claims.GROUPED_MEMBER_SUM),
+each member's random part claims.LINEAR_BACKWARD_RANDOM over its own fan-out: a CLT sum over the members where their
+terms are mean zero (each odd in its member's own draw), coherent where `provenance.copy_sums` reads the members' sum
+identical or bounded (``coherent_members``, `linear.use_attrs`: after a map even in the member's weight, its Stein
+term is common to them). Its grown part (the members' accumulated updates) acts along the shared input's directions, aligned
 across members (claims.SPARSE_ALIGNED_SUM's regime); when only k of the G members receive a gradient at a position (a
 routed group: `Graph.route` sets the op's ``support`` = k from the dims), that aligned sum is supported on the k active
 members: (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums
@@ -19,20 +21,25 @@ from __future__ import annotations
 import functools
 
 from .. import rulelang
+from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
+from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Term, Under, Var, claim
 from . import linear
 from .linear import Linear, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
-# the stacked (G out x in) matrix's random part: CLT over its G x out rows; each member's grown part on its own gradient,
-# aligned over the active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are
-# read first: a group routed over another dim is not supported.
+# the members' random parts summed (claims.GROUPED_MEMBER_SUM over each one's LINEAR_BACKWARD_RANDOM): coherent where
+# the members' sum is read so, else CLT over them; each member's grown part on its own gradient, aligned over the
+# active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are read first: a
+# group routed over another dim is not supported.
+MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
+MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=MEMBERS, mean=MEMBER, noise=MEMBER)
 BROADCAST_BACKWARD = Do(ACTIVE, Cat(
     If(Absent(linear.SIGMA), NOTHING,
-       claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Sum(MEMBERS, Var("param_fan_out")), g=G, factor=K)),
+       If(Flag("coherent_members"), Term(MEMBER_SUM, 0),
+          Under((UNCORRELATED_COPY_GRADIENTS,), Term(MEMBER_SUM, 1), MEMBERS))),
     If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 

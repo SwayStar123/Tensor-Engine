@@ -643,6 +643,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Members and spans: a group's backward is a copy sum, a span's rank counts positions](findings_log.md#2026-11-18--members-and-spans-a-groups-backward-is-a-copy-sum-a-spans-rank-counts-positions)
 - [One copy-sum reading: a copy's mean is zero only through its own odd draw and a readout](findings_log.md#2026-11-17--one-copy-sum-reading-a-copys-mean-is-zero-only-through-its-own-odd-draw-and-a-readout)
 - [A draw read at every layer never flips with one read's input](findings_log.md#2026-11-18--a-draw-read-at-every-layer-never-flips-with-one-reads-input)
 - [Slice facts hold only for one read, a nonzero point and one parameter axis](findings_log.md#2026-11-18--slice-facts-hold-only-for-one-read-a-nonzero-point-and-one-parameter-axis)

@@ -79,6 +79,7 @@ structure OpInfo where
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
   selectsAll : Bool := false         -- route: k = N at every size (`route._exposure`)
   privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
+  coherentMembers : Bool := false    -- grouped: its members' input-gradient sum read coherent (`linear.use_attrs`)
   -- act: reads its input under assumptions.subgaussian_input (`act.subgaussian_read`)
   subgaussianInput : Bool := false
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]

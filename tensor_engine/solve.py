@@ -72,7 +72,7 @@ from . import absorption, copies, crossover, fixpoint, measurable, parts, primit
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.concat import contracts_joined_axis
-from .primitives.linear import refresh_positions
+from .primitives.linear import refresh_use_attrs
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -1157,7 +1157,9 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
     strong: set[str] = set()
     edges: set[tuple[int, int]] = set()
     uses: set[str] = set()
-    bounded = {c.site for c in bounded_copy_sums(graph, a)}     # a coherent sum over copies not identical: a bound
+    bounded = bounded_copy_sums(graph, a)       # a coherent sum over copies not identical: a bound
+    inputs = {c.site for c in bounded if c.members or graph.tensors[c.site].producer.param is None}   # its input's
+    own = {c.site for c in bounded if not c.members and graph.tensors[c.site].producer.param is not None}
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
@@ -1165,8 +1167,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
             p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.trainable else None, None)
         with claims_used() as used:
             gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
-        summed = op.output.name in bounded          # an expand's input, a broadcast parameter's own gradient
-        cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if summed and p is None
+        cut = _unattained_inputs(graph, op, used) | (frozenset(range(len(op.inputs))) if op.output.name in inputs
                                                       else frozenset())
         edges |= {(id(op), i) for i in cut}
         attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs))
@@ -1174,7 +1175,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> tuple:
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if summed or _unattained_inputs(graph, op, used):
+            if op.output.name in own or _unattained_inputs(graph, op, used):
                 uses.add(op.output.name)
             elif op.output in attained:
                 strong.add(op.param.name)
@@ -3839,7 +3840,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             init: dict[str, Mono | str] | None, start: Propagation | None = None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``)."""
-    refresh_positions(graph)
+    refresh_use_attrs(graph)
     refresh_routed_support(graph)
     absorption.refresh(graph)
     _check_broadcast_means(graph, assumptions)
@@ -4583,7 +4584,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 def _check_fractional_fan_in(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a fractional update coherence (`Beta`) on a trained matrix use whose input is copies along a growing
     fan-in axis (`provenance.shared_along`): they add coherently, which a fraction read over the whole fan-in leaves
-    out (a sign step's P_eff is capped for it, `linear.refresh_positions`; aligned and flat read none apart, an
+    out (a sign step's P_eff is capped for it, `linear.refresh_use_attrs`; aligned and flat read none apart, an
     independent update is not built from the input)."""
     from .primitives.linear import use_axes
     for op in graph.ops:
@@ -4598,10 +4599,10 @@ def _check_fractional_fan_in(graph: Graph, assumptions: Assumptions) -> None:
 
 def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses a sign step on a trained matrix use whose P_eff is the min of two incomparable powers
-    (`linear.effective_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
+    (`linear.use_attrs`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
     P_eff."""
-    from .primitives.linear import effective_positions
-    for name, attrs in effective_positions(graph).items():
+    from .primitives.linear import use_attrs
+    for name, attrs in use_attrs(graph).items():
         op = graph.tensors[name].producer
         if "incomparable" in attrs and op.param.trainable and rules.param_structure(op, assumptions) == Structure.SIGN:
             raise DerivationError(f"{name}: {attrs['incomparable']} are incomparable: a sign step's P_eff, their min, "
@@ -5773,7 +5774,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     (`Derivation.unsettled`, its rows the last iterate's: no prediction).
     """
     from .provenance import memoized, memoized_state     # cycle: provenance imports solve
-    refresh_positions(graph)
+    refresh_use_attrs(graph)
     absorption.refresh(graph)
     with nullcontext() if memoized_state() is not None else memoized({}):   # the graph is unchanged from here
         return _evaluate(graph, scales, assumptions, factors, unsettled)
@@ -6861,9 +6862,9 @@ def _copies_stated(a: Assumptions) -> tuple:
 
 
 def _stated_copy_sums(graph: Graph, a: Assumptions) -> list:
-    """The expands' sums over copies ``a`` reads coherent as a bound (`provenance.bounded_copy_sums`; a parameter
-    use's bound is its broadcast mean's statement, `_broadcast_param_stated`)."""
-    return [c for c in bounded_copy_sums(graph, a) if graph.tensors[c.site].producer.param is None]
+    """The expands' and uses' members' sums over copies ``a`` reads coherent as a bound (`provenance.bounded_copy_sums`;
+    a parameter use's bound is its broadcast mean's statement, `_broadcast_param_stated`)."""
+    return [c for c in bounded_copy_sums(graph, a) if c.members or graph.tensors[c.site].producer.param is None]
 
 
 def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
@@ -6871,7 +6872,7 @@ def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tup
     (`provenance.copy_sum_readers`)."""
     result: dict[str, tuple[Stated, ...]] = {}
     for c in _stated_copy_sums(graph, a):
-        for name in copy_sum_readers(graph, c.site):
+        for name in copy_sum_readers(graph, c.site, c.members):
             result[name] = result.get(name, ()) + (coherent_copies_stated(c),)
     return result
 
@@ -6909,11 +6910,11 @@ def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
     means = dict(assumptions.broadcast_means or ())
     if left := [c for c in copy_sums(graph) if (c.bound or c.identical) and c.site not in ignored
                 and not (reads_copies_coherent(graph, c, assumptions)
-                         and (c.site not in means or ONE.le(means[c.site].exponent)))]:
+                         and (c.members or c.site not in means or ONE.le(means[c.site].exponent)))]:
         why = left[0].bound or f"{left[0].site}: its copies are identical (nothing separates them)"
         raise CoherentCopySum(f"{why}; the assumptions leave it out or read it below Theta(1) (leave init_coherent / "
                               "broadcast_means None to read it coherent)",
-                              frozenset().union(*(copy_sum_readers(graph, c.site) for c in left)))
+                              frozenset().union(*(copy_sum_readers(graph, c.site, c.members) for c in left)))
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:

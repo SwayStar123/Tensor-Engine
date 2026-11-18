@@ -10,6 +10,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttnCalc2.Grown
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.LinearRows
 
 open MeasureTheory ProbabilityTheory
@@ -337,5 +338,19 @@ theorem linear_lookup_identity_holds : linear_lookup_identity := by
   · rw [linear_single]
     simp
   · rw [hsq]
+
+theorem grouped_member_sum_scaling_holds : grouped_member_sum_scaling := by
+  intro N k μ σ hN
+  simp only [← Real.rpow_add hN, rpow_sq_eq hN]
+  congr 2 <;> ring
+
+/-- The members' terms `μ + ξ_c` (ξ_c = t_c - μ) summed with unit weights: `Elementwise.mean_plus_noise_weighted_orth`. -/
+theorem grouped_member_sum_identity_holds : grouped_member_sum_identity := by
+  intro Ω _ _ G m n k μ W g j hL2 horth hmean
+  have h := Elementwise.mean_plus_noise_weighted_orth G (fun _ => (1 : ℝ)) μ
+    (fun c ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) hL2 horth hmean
+  simp only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one,
+    add_sub_cancel] at h
+  exact h
 
 end TensorEngine

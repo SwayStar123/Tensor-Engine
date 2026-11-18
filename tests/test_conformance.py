@@ -345,7 +345,7 @@ def _copied_along(prefix: bool, copies: bool) -> Graph:
 def test_an_adam_step_counts_an_input_copied_along_an_axis_once(prefix, copies):
     """W's Adam step changes its output as derived where W's input is a copy along the use's prefix (one position of
     the weight gradient, not c) or along W's fan-in (a sign step acts on the copies coherently: P_eff capped at the
-    distinct fan-in, `linear.refresh_positions`); an input independent along the same axis keeps its P_eff (the negative
+    distinct fan-in, `linear.refresh_use_attrs`); an input independent along the same axis keeps its P_eff (the negative
     control)."""
     base = {"c": 8, "in": 8 if prefix else 4, "d": 8, "one": 1, "classes": 8}
     checks = [c for c in conformance(_copied_along(prefix, copies), ADAM, "width", ratios=(1, 4, 16), base=base,
@@ -369,7 +369,7 @@ def _grouped_fan_in(copies: bool) -> Graph:
 
 @pytest.mark.parametrize("copies", [True, False], ids=["copies", "independent"])
 def test_a_grouped_adam_step_caps_its_p_eff_at_a_copied_fan_in(copies):
-    """The grouped use's `refresh_positions` (no prefix, fan-in from the members' input on): copies along the fan-in
+    """The grouped use's `refresh_use_attrs` (no prefix, fan-in from the members' input on): copies along the fan-in
     cap the sign step's P_eff at its one distinct coordinate; an independent input keeps P_eff (negative control)."""
     checks = conformance(_grouped_fan_in(copies), ADAM, "width", ratios=(1, 4, 16), batch=1, seq=4, seeds=16,
                          base={"in": 4, "c": 8, "o": 8, "members": 4, "classes": 8}, positions=Mono.of(width=1))

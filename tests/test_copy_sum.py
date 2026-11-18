@@ -787,7 +787,7 @@ def _reading(c) -> str:
 def _executed_off(graph: Graph, **scale) -> list[str]:
     """The init gradients of the trained parameters reading a copy sum and Adam's first change of their outputs (a sign
     step acts on a common part coherently, `provenance.shared_along`), against execution (`validate.off`)."""
-    readers = set().union(*(provenance.copy_sum_readers(graph, c.site) for c in provenance.copy_sums(graph)))
+    readers = set().union(*(provenance.copy_sum_readers(graph, c.site, c.members) for c in provenance.copy_sums(graph)))
     outputs = {op.output.name for op in graph.ops if op.param is not None and op.param.name in readers}
     checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
                                   seeds=COPY_SEEDS, **scale)
@@ -1081,3 +1081,37 @@ def test_only_underived_axis_links_make_a_copy_sum_a_bound(monkeypatch):
         else:
             with pytest.raises(DerivationError, match="boom"):
                 provenance.copy_sums(graph)
+
+
+def _grouped_members(fn: str, readout: bool) -> Graph:
+    """tok -> E (fixed d; growing d with ``readout``) -> a broadcast group of G members (growing) -> ``fn`` -> the members
+    averaged into a fixed readout, or (``readout``) merged into a readout over G h."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=8, **({"width": 1} if readout else {}))
+    members, h, k = g.dim("G", width=1), g.dim("h", base_size=8), g.dim("classes", base_size=8)
+    one = g.dim("one", base_size=1)
+    y = g.act(g.grouped(g.linear(g.input("tok", (vocab,), "one_hot"), (d,), "E"), members, (h,), "W_g"), fn, "a")
+    if readout:
+        g.loss(g.linear(g.reshape(y, (g.dim("merged", width=1),), "merge"), (k,), "W_out"))
+    else:
+        y.layout = ("batch", ONE, members, h)
+        g.loss(g.linear(g.feature_reduce(y, members, (one, h), "mean", "mean", (2,), True), (k,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("fn, readout, reading", [("abs", False, "bound"), ("abs", True, "mean-zero"),
+                                                  ("tanh", True, "mean-zero")])
+def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, reading):
+    """dx = sum_c W_c^T dy_c over a broadcast group's members (claims.GROUPED_MEMBER_SUM) is a sum over copies
+    separated by each member's own W_c (`provenance.copy_sums`' members): after a map even in W_c (abs) averaged into a
+    fixed readout, its Stein term is common to the members: coherent, a bound (read CLT: E's grad -1/2 against the
+    executed -0.22, rising); a readout over the members' rows, odd in each one's slice, keeps the CLT sum. E's init
+    gradient against execution."""
+    graph = _grouped_members(fn, readout)
+    (c,) = provenance.copy_sums(graph)
+    assert c.members and _reading(c) == reading
+    base = {"vocab": 16, "d": 8, "G": 8, "h": 8, "classes": 8, "merged": 64, "one": 1}
+    checks = validate.conformance(graph, SGD, "width", ratios=(1, 2, 4, 8), base=base, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    grads = [c for c in checks if c.name == "E" and c.quantity in ("grad", "param")]
+    assert grads and validate.off(grads, MLP_SIZES) == []

@@ -41,7 +41,7 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
 ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
-# an update action's P_eff (`refresh_positions`), else the weight gradient's (`Linear.gradient_positions`)
+# an update action's P_eff (`refresh_use_attrs`), else the weight gradient's (`Linear.gradient_positions`)
 POSITIONS = Else(Attr("action_positions"),
                  If(ROUTED_MEMBER,
                     MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
@@ -164,9 +164,11 @@ def use_axes(op) -> tuple[list[int], list[int]]:
     return prefix, fan_in
 
 
-def effective_positions(graph: Graph) -> dict[str, dict]:
-    """Per matrix use (by output name), the attributes its P_eff reading derives from its builder's
-    ``declared_positions`` (a pure function of the graph): ``positions``, the declared count times the growing prefix
+def use_attrs(graph: Graph) -> dict[str, dict]:
+    """Per matrix use (by output name), the attributes its rules read that derive from the graph (a pure function of
+    it): ``coherent_members``, its input gradient's sum over its members read coherent (identical, or a bound:
+    `provenance.copy_sums`, claims.GROUPED_MEMBER_SUM); and its P_eff from its builder's ``declared_positions``:
+    ``positions``, the declared count times the growing prefix
     axes its input reads apart (one along which it shares a part, `provenance.shared_along`, is one position; `span_rank`
     caps it); a shared fan-in axis adds coherently under a sign step, whose P_eff is then capped at the fan-in read
     apart: claims.SIGN_UPDATE_COHERENCE's max(f - p/2, f/2) at p = min(P_eff, distinct) (``action_positions``; the
@@ -175,6 +177,7 @@ def effective_positions(graph: Graph) -> dict[str, dict]:
     a min that is no one power, which only a sign step reads (`solve._check_sign_positions` refuses it there)."""
     def compute():
         out = {}
+        members = {c.site for c in provenance.copy_sums(graph) if c.members and (c.identical or c.bound)}
         for op in graph.ops:
             if "declared_positions" not in op.attrs:
                 continue
@@ -199,16 +202,17 @@ def effective_positions(graph: Graph) -> dict[str, dict]:
                               if key not in declared}
                 else:
                     attrs["incomparable"] = f"P_eff {positions} and its fan-in's coordinates read apart {distinct}"
-            out[op.output.name] = {"positions": positions} | attrs
+            out[op.output.name] = {"positions": positions} | attrs | (
+                {"coherent_members": True} if op.output.name in members else {})
         return out
-    return provenance.cached(("effective positions",), graph, compute)
+    return provenance.cached(("use attrs",), graph, compute)
 
 
-def refresh_positions(graph: Graph) -> None:
-    """Sets each matrix use's `effective_positions` on it, for its rules to read, in place of the last ones
+def refresh_use_attrs(graph: Graph) -> None:
+    """Sets each matrix use's `use_attrs` on it, for its rules to read, in place of the last ones
     (``refreshed`` names them; nothing else on the op is rewritten). Run by `solve.derive` and `solve.evaluate` (as
     `route.refresh_routed_support`)."""
-    derived = effective_positions(graph)
+    derived = use_attrs(graph)
     for op in graph.ops:
         for key in op.attrs.pop("refreshed", ()):
             del op.attrs[key]
@@ -268,7 +272,7 @@ class Linear(Primitive):
         # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
         declared = frozenset({"transpose", "factor", "free_axes", "positions", "declared_positions", "action_positions",
                               "backward_action_positions", "common_part", "span_rank", "incomparable",
-                              "refreshed"})
+                              "coherent_members", "refreshed"})
         if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
             return None
         if is_lookup_input(op.inputs[0]):
