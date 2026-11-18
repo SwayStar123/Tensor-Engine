@@ -6,6 +6,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-16)
 
+Every pair of a transformer block's crossover reaches composes (measured non-additive), so path composition leaves gate 1a.1's multi-reach null family as wide as before; DeepSeek's streams (14 and 28 reaches, measured pre-#238) are past `coord.MAX_FACTORS` and undetermined ([log](findings_log.md#2026-11-11--a-transformer-blocks-crossover-reaches-all-compose-path-composition-leaves-the-1a1-family-unchanged)).
+
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
 without a key axis is read and executed differently. Five live under-statements, found by the fuzzer ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
@@ -668,6 +670,7 @@ before they are relied on.
 - [TP update cancellation and uncertainty states](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)
 - [TP selector uncertainty needs more than first-order errors](findings_log.md#2026-11-12--tp-selector-uncertainty-needs-more-than-first-order-errors)
 - [Particle-noise flags have no established calibration boundary](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)
+- [A transformer block's crossover reaches all compose: path composition leaves the 1a.1 family unchanged](findings_log.md#2026-11-11--a-transformer-blocks-crossover-reaches-all-compose-path-composition-leaves-the-1a1-family-unchanged)
 - [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
 - [The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term](findings_log.md#2026-11-11--the-particle-noise-test-is-anti-conservative-at-64-per-unit-its-o1n2-term)
 - [Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies](findings_log.md#2026-11-13--copy-axis-under-states-removed-a-broadcast-bias-a-fixed-head-norm-of-copies-a-contract-of-copies)

@@ -153,8 +153,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     reaches of llama's stream change, vs (−0.0017, 0) at one) and held the decayed means at the old design (8 × 128
     uses); task 125's design puts every reaching crossover below width 128 and certifies d⊙K ∩ K = {0} per row
     (`design.certificate`), so the gap is the decay test's seeds, not its null. A 136.7 s `polar_support` run certified
-    no departure at numerical D² 6476 vs threshold 11.39. A tighter family from which crossovers compose
-    multiplicatively on a path (option iii) is a separate task. Certificate exhaustion is inside the level since the
+    no departure at numerical D² 6476 vs threshold 11.39. Path composition (task 126) does not close it: every pair of
+    Llama's block reaches measures non-additive (`tests/test_stream_reaches_compose.py`) and past one step any pair may
+    couple, so no family pruning applies at the gate. DeepSeek's `enc.stream` / `dec.stream` read 14 / 28 tied reaches
+    (μP and Engine; measured on #170's head, pre-#238), past `coord.MAX_FACTORS` = 9, so `mix_atoms` leaves them
+    undetermined; pruning cannot lower these counts. Certificate exhaustion is inside the level since the
     screen reads a certified outer wedge (change log 2026-11-11, outer wedge); it costs power only (four tied reaches
     of integer exponents: a row at exact T± 108, threshold 5.1, undetermined). Both readings are ad hoc runs (no
     script) on the old per-draw certificate; re-check on `coord.family_slopes` (change log 2026-11-15).

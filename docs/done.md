@@ -127,6 +127,8 @@
   the engine's rules along an axis against SP and the release muP arm. Open: goal 1 (task 131's moe1 / moe4) stays
   blocked (`docs/todo.md`); goal 3, module conformance along g, is not done; the routed-change row at the training
   reading measures -0.32 against the engine's 0, unexplained.
+- **Path composition (task 126, 2026-11-11).** Refuted for the gate: every pair of Llama's block reaches measures
+  non-additive and past one step any pair may couple, so `PATH_MIX`'s products stay; the measurement is a test.
 - **Task 117 (2026-11-11): solver statements certified, rules unchanged.** Grid (165): previous-solve fixed point 93
   -> 9 models (`frozen_reads.greatest`, Lean per derivation), exchange midpoint 10 -> 0 (`exchange.certify`, per update
   descriptor), held inits 115 -> 104 (`solve._float_held`, chained onto certified reads). Grid derive +12 %.

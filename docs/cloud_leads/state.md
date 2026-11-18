@@ -12,7 +12,7 @@ first), #180's fix branch, #198 (114e, stacked on #180 / #179), #199 (118, on #1
 - In the self-check: TP gaps #187 -> #188 -> #191 -> #193 -> #194 -> #195 -> #196 (73865bc3), #198 (114e),
   #199 (118), #200 (116, Lean split), #201 (121: no removal; is P51 1A the route? then a fresh formalisation lead).
 - Running: 105 (attention score scale), 106 (moonshots 4), 111 (test cache), 117 (solver certificates), 119-122
-  (Fable mechanisms; 121 reported). After #174: task 115. After #170: a task for (iii), the path-composition family.
+  (Fable mechanisms; 121 reported). After #174: task 115. Task for (iii), the path-composition family: done by cl-revive-209 (refuted).
 - P51 answered and refereed (pro-answers: pro_answers/p51.txt, verify/p51.md); gpt-6-pro queue empty.
 - Accounts: pikachu, chansey, charmander, eevee, psyduck, onix.
 
