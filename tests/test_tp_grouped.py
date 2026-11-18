@@ -19,12 +19,15 @@ def _derived(graph, optimizer):
 
 def _check_muon(optimizer, record, derivation, not_polar, not_flat):
     """``not_polar``: per step, the kinds of matrix with a gradient value below a^-K (`assert_muon_spectra`): from
-    step 2 the momentum history's weak directions; at step 1 a stack member's, a head block's, a fixed block's decaying
-    spectrum. ``not_flat``: the parameters whose finite gradient's participation does not grow like their counted
-    rank (`flat_failures`, both steps): every matrix whose counted rank grows, since B P is fixed. The limit's rank is
-    finite, so no exponent of these tests moves. ``derivation``: the one the runs used (`_derived`)."""
+    step 2 the momentum history's weak directions (all of them); at step 1 at most these, a stack member's, a head
+    block's, a fixed block's decaying spectrum, whose smallest values straddle a^-K across draws (grouped stack: 4e-4
+    to 1e-2 against 2.1e-3 over seeds and particle counts). ``not_flat``: the parameters whose finite gradient's
+    participation does not grow like their counted rank (`flat_failures`, both steps): every matrix whose counted rank
+    grows, since B P is fixed. The limit's rank is finite, so no exponent of these tests moves. ``derivation``: the one
+    the runs used (`_derived`)."""
     if optimizer is MUON:
-        assert assert_muon_spectra(record, 2) == not_polar
+        found = assert_muon_spectra(record, 2)
+        assert found[1] <= not_polar[1] and found[2] == not_polar[2], found
         assert set(flat_failures(record, derivation.graph, MUON)) == {(name, t) for name in not_flat for t in (1, 2)}
         assert_engine_polar(derivation)
     else:

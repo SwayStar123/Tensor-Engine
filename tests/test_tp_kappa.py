@@ -390,8 +390,9 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial
     """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
     E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
     (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
-    readout is not."""
-    found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=8)
+    readout is not. 16 particles per unit: the particle bound's smallest count (half of it) saturates W_q's and W_k's
+    Gaussian bases at 8 (`program.SATURATED`), a refusal that would precede the one asserted."""
+    found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
     for name, via in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
         why = refused(found[name])
         assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it (via ") \
@@ -463,7 +464,8 @@ def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
 
 def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too():
     """Two layers of one block: W_m sits after the delta rule's output norm in its layer, but feeds the next layer's
-    copy of it through the stream, so its gradient crosses it; the readout after the blocks does not."""
+    copy of it through the stream, so its gradient crosses it; the readout after the blocks does not. 16 particles per
+    unit, as `test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused`."""
     g = Graph()
     heads, dk, dv, d = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
@@ -476,7 +478,7 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     derivation = derive_for(g, ADAM)
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1.0}),
                                                                              {"stream": 2}))
-    found = first_steps(model, ADAM, **PROBE, replicas=2, virtual=8, groups={"W_m", "W_out"})
+    found = first_steps(model, ADAM, **PROBE, replicas=2, virtual=16, groups={"W_m", "W_out"})
     assert "the gradient through it reads E ||x||^-2" in refused(found["W_m"]), found["W_m"]
     assert _not_crossing(found["W_out"]), found["W_out"]
 

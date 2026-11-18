@@ -1221,14 +1221,18 @@ def test_expand_over_growing_heads_limit():
 def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads():
     """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
-    network's r^-1/2 (2.7 times too small at r = 64)."""
+    network's r^-1/2 (2.7 times too small at r = 64). Block 0's pass through block 1's query norm over head_dim = 8,
+    which SGD's tail guard refuses (`norm._tail_guard`: order 8, threshold 8); block 1's are compared."""
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
                           base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
     errors = cmp.errors(64, {"grad W_k", "grad W_v"})
-    assert len(errors) >= 3 and all(abs(err) <= tol + 0.15 for _, err, tol in errors)
+    assert {key for key, _, _ in errors} == {(0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
+    assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
+    assert not {(0, ("grad W_k", 0)), (0, ("grad W_v", 0))} & set(cmp.rows)
+    assert any(r.startswith("q_norm@1: its input W_q: it vanishes with order 8") for r in cmp.refusals), cmp.refusals
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
