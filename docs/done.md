@@ -1,4 +1,9 @@
 # Done
+- **O6 credits (2026-11-18).** 42 → 44 of 187: activation changes read through their own two-sided claims:
+  `act_leaky_relu_change` (s^2 ms(d) <= ms(Δ) <= ms(d), unconditional), `act_saturating_change` (tanh / sigmoid, MVT
+  floor on the in-range part, stated `activation change in range`), `act_relu_change` (relu u - relu(-u) = u: a
+  sign-symmetric (x, d) keeps >= 1/4, or an active share; stated `relu change unmasked`); `rope_rotation` restated over
+  the executed op (`Ops.ropeFreq`: frequency buffer, position scale, inverse), differential-tested.
 - **O6 audit (2026-11-18).** 64 → 42 of 184 credited: the solver states every claim term it reads as attained where
   ATTAINS lists it upper_only (`upper-only terms read attained`), and the map demotes those claims; new stated premises
   `path-sum noncancellation`, `broadcast copies uncorrelated`, `at least one full step` (sde_steps), `swamping read at
