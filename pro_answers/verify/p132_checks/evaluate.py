@@ -4,7 +4,7 @@ import json, math, os, sys
 import tiny
 from sweep import Runs, ray_sweep, HALF, equal_movement_lrs
 
-SEEDS = (1, 2)
+SEEDS = tuple(int(s) for s in os.environ.get("SEEDS", "1,2").split(","))
 
 
 def load(a, d):

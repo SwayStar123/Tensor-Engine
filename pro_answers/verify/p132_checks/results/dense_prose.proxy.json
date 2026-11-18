@@ -1,0 +1,26 @@
+{
+ "attn_o": {
+  "snr_per_sample": 0.40855745303303315,
+  "sign_coherence": 0.1428903341293335
+ },
+ "attn_qkv": {
+  "snr_per_sample": 0.3430810073424525,
+  "sign_coherence": 0.07614409923553467
+ },
+ "emb": {
+  "snr_per_sample": 0.18740803864294675,
+  "sign_coherence": -0.006303846836090088
+ },
+ "mlp_in": {
+  "snr_per_sample": 0.2645330423090464,
+  "sign_coherence": 0.1080375611782074
+ },
+ "mlp_out": {
+  "snr_per_sample": 0.6126925901135288,
+  "sign_coherence": 0.19596409797668457
+ },
+ "unemb": {
+  "snr_per_sample": 0.43575951257677964,
+  "sign_coherence": 0.37067705392837524
+ }
+}

@@ -1,0 +1,21 @@
+| dense | kappaT | 0.283 | 2.4074 | -0.0104 ± 0.0009 | +0.0407 ± 0.0217 (other_free_ratios) |
+| dense | kappaT+emb(alpha_hat) | 0.4 | 2.4214 | +0.0036 ± 0.0043 | +0.0547 ± 0.0166 (other_free_ratios) |
+| dense | kappaT+emb(alpha=3) | 0.4 | 2.4676 | +0.0498 ± 0.0139 | +0.1009 ± 0.0070 (other_free_ratios) |
+| gdn | kappaT | 0.141 | 2.5511 | +0.1691 ± 0.0040 | +0.2887 ± 0.0323 (free) |
+| gdn | kappaT+emb(alpha_hat) | 0.2 | 2.5569 | +0.1749 ± 0.0660 | +0.2945 ± 0.0943 (free) |
+| gdn | kappaT+emb(alpha=3) | 0.2 | 2.4943 | +0.1124 ± 0.0138 | +0.2320 ± 0.0422 (free) |
+| kda | kappaT | 0.2 | 2.3798 | +0.1026 ± 0.0153 | +0.1174 ± 0.0000 (uniform@D_dense) |
+| kda | kappaT+emb(alpha_hat) | 0.2 | 2.3884 | +0.1113 ± 0.0012 | +0.1261 ± 0.0165 (uniform@D_dense) |
+| kda | kappaT+emb(alpha=3) | 0.283 | 2.3093 | +0.0321 ± 0.0226 | +0.0470 ± 0.0073 (uniform@D_dense) |
+dense prose kappa_sec std 0.94 range 3.00
+dense prose kappa_end_sec std 0.56 range 1.74
+dense code kappa_sec std 0.27 range 0.78
+dense code kappa_end_sec std 0.62 range 1.56
+gdn prose kappa_sec std 2.21 range 8.10
+gdn prose kappa_end_sec std 1.62 range 4.82
+gdn code kappa_sec std 2.05 range 6.25
+gdn code kappa_end_sec std 1.50 range 4.77
+kda prose kappa_sec std 1.21 range 3.62
+kda prose kappa_end_sec std 0.92 range 2.41
+kda code kappa_sec std 1.24 range 3.81
+kda code kappa_end_sec std 1.23 range 3.82

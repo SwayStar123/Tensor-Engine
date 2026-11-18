@@ -1,0 +1,7 @@
+dense spearman rho* prose vs code -0.14 log2 ratio std 0.91
+gdn spearman rho* prose vs code 0.93 log2 ratio std 0.57
+kda spearman rho* prose vs code 0.98 log2 ratio std 0.1
+K 2.6 (21) bound 1.022
+K 5.7 (21) bound 1.069
+K 26.0 (21) bound 1.246
+K 97.0 (21) bound 1.49

@@ -77,7 +77,7 @@ def ray_sweep(R, make, D0, tag):
 
 def coordinate_descent(R, lrs, best):
     lrs = dict(lrs)
-    for f in (2.0, 2.0):
+    for f in (2.0,) * int(os.environ.get("CD_PASSES", 2)):
         for g in sorted(lrs):
             for direction in (f, 1 / f):
                 moved = False

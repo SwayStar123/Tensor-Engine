@@ -113,6 +113,8 @@ class LM(nn.Module):
 
     def forward(self, x):
         h = self.emb(x)
+        if hasattr(self, "row_scale"):
+            h = h * self.row_scale[x].unsqueeze(-1)
         for l in self.layers:
             h = l(h)
         return self.head(F.rms_norm(h, (D_MODEL,)))
@@ -145,9 +147,15 @@ def groups(model):
     return out
 
 
-def build(arch, seed):
+def build(arch, seed, row_scale=None):
+    """``row_scale`` s_v: embedding row v stored as W'_v = W_v / s_v, so Adam's step on row v is s_v times the lr."""
     torch.manual_seed(seed)
-    return LM(arch)
+    m = LM(arch)
+    if row_scale is not None:
+        m.register_buffer("row_scale", row_scale.clone())
+        with torch.no_grad():
+            m.emb.weight.div_(row_scale.unsqueeze(-1))
+    return m
 
 
 def evaluate(model, val, n=12):
@@ -156,9 +164,9 @@ def evaluate(model, val, n=12):
                    for x, y in batches(val, n, 32, 12345)) / n
 
 
-def train(arch, data, lrs, seed, steps=400, return_model=False):
+def train(arch, data, lrs, seed, steps=400, return_model=False, row_scale=None):
     tr, val = data
-    model = build(arch, seed)
+    model = build(arch, seed, row_scale)
     gs = groups(model)
     opt = torch.optim.Adam([{"params": gs[g], "lr": lrs[g], "base": lrs[g]} for g in gs], betas=(0.9, 0.95), eps=1e-8)
     warm = steps // 20
