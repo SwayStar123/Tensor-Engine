@@ -92,6 +92,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
+    (d) residual-branch groups under Adam are read by Gaussian readout elimination (`tp.head_state`). Open there:
+    KDA's shared low-rank decay bottleneck (not a per-unit map: its stack is refused); repeated stream blocks and tied
+    sites (cross-site gradient covariance); `_averaged` fixed-size parameters; break-it of the `KAPPA_STEP_EXPANSION`
+    removal; the covariance-state engine (exact C, P, D in place of particles, P126).
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`

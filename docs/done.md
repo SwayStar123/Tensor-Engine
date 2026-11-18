@@ -2028,3 +2028,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
 - **κ arm (d), Adam Gaussian elimination (2026-11-18):** `tp.adam_gauss`: per-head Gaussian readout elimination through Adam/sign (P118 Th 2, P119 §3–4, referee α² and d_h/d_v fixes), certified range-projected determinant integral, matrix-free transport, class-contracted gain and distinct-head curvature U-statistic; not yet wired into `tp.kappa`.
+- **κ arm (d), Gaussian elimination wired (2026-11-18):** `tp.branches` + `tp.head_state`: residual-branch groups under
+  entrywise Adam (projections, W_out, per-unit parameters; from the graph and the limit rule) read by `tp.adam_gauss` on
+  the LimitModel's init covariance state (fresh unit draws, adjoint sweep by random cotangents, two copies for gain and
+  the curvature U-statistic); exact a, b nested over V/2, V, 2V. Attention κ and E[a] match the executed Adam step at
+  width 16; at uniform attention W_q is defined and W_k a structural zero; delta-rule q/k paths stay refused.
