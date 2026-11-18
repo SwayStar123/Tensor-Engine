@@ -336,7 +336,8 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   the trigger is a 3-seed point estimate, and the sum of one-at-a-time regrets omits the groups' cross terms; a
   non-finite sum tunes.
   On GDN → KDA these are the decay gate (`f_down`, `f_up`, `decay_bias` of each delta block); on dense → hybrid, the
-  delta mixers' unmatched groups. Cost: 5 + 3 runs per pair, counted.
+  delta mixers' unmatched groups. Cost: 5 + 3 runs per pair with Theorem I's groups, counted. Δ reads B's Engine at the
+  proxy on the first look's seeds (W2), so D waits for those runs.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
   only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
   zero-shot value A's global optimum.

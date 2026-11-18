@@ -530,9 +530,9 @@ def residual_tuned(rows, pair, regrets):
     replacement regret's seed mean (``regrets``: {seed: {group: reg_h(b)}}) is not within B's Δ (`margin`: above it,
     not finite, or no Δ)."""
     groups = arm_d.residual(pair)
-    delta = margin(rows, pair["B"])
     if not groups:
-        return False, delta
+        return False, None
+    delta = margin(rows, pair["B"])
     summed = sum(sum(regret[h] for h in groups) for regret in regrets.values()) / len(regrets)
     return delta is None or not summed <= delta, delta
 
@@ -689,9 +689,10 @@ def cost_table(seeds=COMPARED_SEEDS):
     hours = {(variant, phase): 0.0 for variant in VARIANTS for phase in phases}
     for phase, c, runs in planned(seeds):
         hours[variant_of(c), phase] += sweep.config_gpu_hours(c) * runs
-    arm_d_costs = arm_d_cost()
-    firing = {name: pair for name, pair in arm_d.inputs().items() if arm_d_costs[name]["fires"]}
-    for cost in arm_d_cost(firing).values():
+    pairs = arm_d.inputs()
+    alone = {name: arm_d_cost({name: pair})[name] for name, pair in pairs.items()}
+    counted = arm_d_cost({name: pair for name, pair in pairs.items() if alone[name]["fires"]})
+    for cost in counted.values():
         for variant, runs in cost["runs"].items():
             hours[variant, "D"] += sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) * runs
     lines = [f"{seeds} compared seeds (Engine, SP), {MUP_SEEDS} (μP):", "",
@@ -705,10 +706,11 @@ def cost_table(seeds=COMPARED_SEEDS):
                  + " and ".join(f"${with_margin * usd:,.0f} at ${usd:g}" for usd in USD_PER_GPU_HOUR)
                  + f" per GPU-hour. TOKENS 2^{math.log2(TOKENS):g}. MFU assumed (`sweep._assumed_mfu`, H100 peak "
                  f"{sweep.PROTOCOL['peak_flops']:.3g} FLOP/s) until the smoke phase measures it.")
-    lines.append("\nArm (d), phase D (`arm_d_cost`, each pair less the earlier pairs' runs; counted only where the pair "
-                 "can fire): " + "; ".join(
-        f"{name} {cost['gpu_hours']:.1f} GPU-h, {cost['wall_hours']:.1f} h wall-clock on {ARM_D_GPUS} GPUs "
-        f"({'fires' if cost['fires'] else 'cannot fire'})" for name, cost in arm_d_costs.items()) + ".")
+    lines.append("\nArm (d), phase D (`arm_d_cost`; counted only where the pair fires, less the earlier firing pairs' "
+                 "runs): " + "; ".join(
+        f"{name} alone {cost['gpu_hours']:.1f} GPU-h, {cost['wall_hours']:.1f} h wall-clock on {ARM_D_GPUS} GPUs "
+        + (f"(fires; {counted[name]['gpu_hours']:.1f} GPU-h counted)" if name in counted else "(cannot fire)")
+        for name, cost in alone.items()) + ".")
     return "\n".join(lines)
 
 
@@ -743,7 +745,7 @@ def main(argv=None):
         print("\n".join(f"{name} {PAIRS[name][0]} → {PAIRS[name][1]}: " + (
             f"{result['verdict']}, B's own optimum {result['shift']:+.3g} octaves from A's" if "verdict" in result
             else f"undetermined ({result['why']})") for name, result in found.items()))
-        return int(any(result.get("verdict") != "go" for result in found.values()))    # fail closed
+        return int(not found or any(result.get("verdict") != "go" for result in found.values()))    # fail closed
     if args.command == "jobs":
         path, count, notes = write_jobs(args.root, args.phase)
         print("\n".join([*notes, f"{path}: {count} runs"]))

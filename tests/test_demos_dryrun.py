@@ -1331,10 +1331,10 @@ def test_arm_d_residual_tune_scans_one_multiplier_on_theorem_is_groups_when_thei
     fresh = [c for c in scan if c["name"] not in grid]    # the scan's m = 0 is d1's grid point at A's centre
     assert len(fresh) == len(scan) - 1
     assert listed_in(fresh) == [steps] and listed_in(seeds) == [steps + 1] and len(rounds) == steps + 2
-    for run in seeds:
+    for c in seeds:
         shifts = {h: d0.get(h, 0.0) + (fit if h in members else 0.0) for h in {*d0, *members}}
-        assert run["group_lr"] == pytest.approx(shifts) and run["log2_lr"] == centre
-    assert sorted(run["seed"] for run in seeds) == list(plan.ARM_D_SEEDS)
+        assert c["group_lr"] == pytest.approx(shifts) and c["log2_lr"] == centre
+    assert sorted(c["seed"] for c in seeds) == list(plan.ARM_D_SEEDS)
     expected = statistics.fmean(loss(planned["runs"]["residual"][s]) - loss(planned["runs"]["a"][s])
                                 for s in plan.ARM_D_SEEDS)
     assert found["R"][0] == pytest.approx(expected)
@@ -1410,3 +1410,14 @@ def test_every_hybrid_pair_is_held_back_by_the_delta_mixers_first_step(name):
 def test_arm_d_inputs_are_current():
     """arm_d_inputs.json and PROTOCOL.md's arm (d) block equal a regeneration (every variant's proxy trace)."""
     assert architecture_part.stale() == [], "stale: python -m experiments.demos.architecture_part --write"
+
+
+def test_a_pair_without_theorem_is_groups_neither_tunes_nor_waits_for_delta(monkeypatch):
+    """No residual group: no tune, and Δ (whose runs come from W2) is not read, so phase D never waits on it."""
+    pair = _changing(_export(), new={"unmatched": None, "matches": [_match("gate", 2.0)]})
+    assert arm_d.residual(pair) == []
+
+    def pending(rows, variant):
+        raise verdicts.Pending("Δ lacks runs", [])
+    monkeypatch.setattr(plan, "margin", pending)
+    assert plan.residual_tuned([], pair, {s: {} for s in plan.ARM_D_SEEDS}) == (False, None)

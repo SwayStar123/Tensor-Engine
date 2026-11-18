@@ -45,14 +45,14 @@ python -m experiments.demos.plan mfu --root $RELEASE_ROOT       # measured MFU a
 for phase in P Px; do
     torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run $phase && [ -z "$(ls -A $RELEASE_ROOT/failed 2>/dev/null)" ] || break
 done
-python -m experiments.demos.plan checkpoint --root $RELEASE_ROOT &&    # stage 1's go / no-go; exit 1 unless every pair goes
+[ -z "$(ls -A $RELEASE_ROOT/failed 2>/dev/null)" ] && python -m experiments.demos.plan checkpoint --root $RELEASE_ROOT &&    # stage 1's go / no-go; exit 1 unless every pair goes
 for phase in W1 Wx W2 X D; do
     torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run $phase && [ -z "$(ls -A $RELEASE_ROOT/failed 2>/dev/null)" ] || break
 done
 python -m experiments.demos.analyze --root $RELEASE_ROOT
 ```
 
-The width loop runs only if every pair goes. On a no-go, an undetermined proxy optimum or a pending run, it stops: that pair's zero-shot headline is expected to fail (`../PROTOCOL.md`,
+The width loop runs only if no P / Px run failed and every pair goes. On a no-go, an undetermined proxy optimum or a pending run, it stops: that pair's zero-shot headline is expected to fail (`../PROTOCOL.md`,
 "Stage-1 checkpoint"), and whether to spend the width stages is your decision (run the `for phase in W1 ...` loop by
 hand). They also answer the width-transfer question, which does not depend on it.
 
