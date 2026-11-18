@@ -692,9 +692,9 @@ class Linear(Primitive):
                  if a is not None]
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
         # a Gaussian weight independent of its input, or a sum over a growing fan-in, gives Gaussian outputs (the mark
-        # cleared); rows of one norm (orthogonal, at most fan-in rows) reading a direction uniform over the whole fan-in
-        # give each output that direction's coordinate law, rescaled; otherwise a fixed fan-in's output law is not
-        # derived: kept marked, read as Gaussian (`_rule` states it)
+        # cleared); orthonormal rows (orthogonal, at most fan-in of them) reading a direction uniform over the whole
+        # fan-in give each output that direction's coordinate law, rescaled; otherwise a fixed fan-in's output law is
+        # not derived: kept marked, read as Gaussian (`_rule` states it)
         rotated = (ctx.init_law == InitLaw.ORTHOGONAL and rows <= fan_in and x.direction == fan_in
                    and x.row == frozenset(summed_side(op)) and x.rms > 0)
         return StepRule(backward, gradient=gradient, inherit=True,
