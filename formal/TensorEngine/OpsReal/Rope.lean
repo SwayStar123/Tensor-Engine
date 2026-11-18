@@ -13,15 +13,19 @@ theorem ropeFreq_left {h : ℕ} (freq : Fin h → ℝ) (scale : ℝ) (inverse : 
     ropeFreq freq scale inverse t x (Fin.castAdd h i)
       = x (Fin.castAdd h i) * Real.cos (ropeTurn freq scale inverse t i)
         - x (Fin.natAdd h i) * Real.sin (ropeTurn freq scale inverse t i) := by
-  cases inverse <;> simp only [ropeFreq, ropeTurn, Bool.false_eq_true, ↓reduceIte, Fin.addCases_left, cos_real,
-    sin_real, Real.cos_neg, Real.sin_neg] <;> ring
+  cases inverse
+  · simp only [ropeFreq, ropeTurn, Bool.false_eq_true, ↓reduceIte, Fin.addCases_left, cos_real, sin_real]
+  · simp only [ropeFreq, ropeTurn, ↓reduceIte, Fin.addCases_left, cos_real, sin_real, Real.cos_neg, Real.sin_neg]
+    ring
 
 theorem ropeFreq_right {h : ℕ} (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x : Fin (h + h) → ℝ)
     (i : Fin h) :
     ropeFreq freq scale inverse t x (Fin.natAdd h i)
       = x (Fin.castAdd h i) * Real.sin (ropeTurn freq scale inverse t i)
         + x (Fin.natAdd h i) * Real.cos (ropeTurn freq scale inverse t i) := by
-  cases inverse <;> simp only [ropeFreq, ropeTurn, Bool.false_eq_true, ↓reduceIte, Fin.addCases_right, cos_real,
-    sin_real, Real.cos_neg, Real.sin_neg] <;> ring
+  cases inverse
+  · simp only [ropeFreq, ropeTurn, Bool.false_eq_true, ↓reduceIte, Fin.addCases_right, cos_real, sin_real]
+  · simp only [ropeFreq, ropeTurn, ↓reduceIte, Fin.addCases_right, cos_real, sin_real, Real.cos_neg, Real.sin_neg]
+    ring
 
 end TensorEngine.Ops
