@@ -50,9 +50,10 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import NamedTuple
@@ -86,7 +87,8 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict,
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, upper_only_attained, with_held)
+                          path_sum_noncancellation, previous_solve_fixed_point, readout_coherence,
+                          upper_only_attained, with_held)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
@@ -259,6 +261,7 @@ class Build:
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
     upper_attained: dict = field(compare=False)    # its attained readings of upper_only terms (`_upper_only_uses`)
+    path_sums: dict = field(compare=False)    # its gradients attained as sums over several paths (`path_sums`)
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -1120,7 +1123,7 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
     depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
     results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once per
     graph, assumptions (`rule_memo.token`) and zero set within a `rule_memo` scope."""
-    weak, unattained, _ = _gradient_attainment(graph, a, zero)
+    weak, unattained, _, _ = _gradient_attainment(graph, a, zero)
     return set(weak), set(unattained)
 
 
@@ -1128,6 +1131,12 @@ def attained_backward_reads(graph: Graph, a: Assumptions, zero: set[str]) -> tup
     """The (op, direction, claim, inputs) readings `unattained_gradients` takes as attained: a backward result for
     those inputs, or (``inputs`` empty) a parameter gradient, on an attained path."""
     return _gradient_attainment(graph, a, zero)[2]
+
+
+def path_sums(graph: Graph, a: Assumptions, zero: set[str]) -> dict[str, tuple[str, ...]]:
+    """The gradients `unattained_gradients` reads attained as a sum over several attained paths: one line each, to the
+    parameters resting on it (a tensor's nearest, `findings.nearest_params`; a parameter used several times)."""
+    return _gradient_attainment(graph, a, zero)[3]
 
 
 def _gradient_attainment(graph: Graph, a: Assumptions, zero: set[str]):
@@ -1138,6 +1147,8 @@ def _gradient_attainment(graph: Graph, a: Assumptions, zero: set[str]):
 
 def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]):
     attained: set[Tensor] = set(graph.loss_inputs)
+    paths: Counter = Counter(graph.loss_inputs)     # the attained paths each tensor's gradient sums (the loss's seed one)
+    uses: dict[str, list] = {}                      # each parameter's attained uses
     strong: set[str] = set()
     reads: list = []
     for op in reversed(graph.ops):
@@ -1151,6 +1162,7 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]):
         cut = _unattained_inputs(graph, op, used)
         through = frozenset(i for i, gx in enumerate(gxs) if reached and i not in cut and gx is not None)
         attained.update(op.inputs[i] for i in through)
+        paths.update(op.inputs[i] for i in through)
         if through:
             reads += [(op, "backward", claim, through) for claim in _distinct(used)]
         if p is not None:
@@ -1158,8 +1170,13 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]):
                 rules.param_activation(op, ones, a, ONE)
             if reached and not _unattained_inputs(graph, op, used):
                 strong.add(op.param.name)
+                uses.setdefault(op.param.name, []).append(op)
                 reads += [(op, "param_activation", claim, frozenset()) for claim in _distinct(used)]
-    return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}, tuple(reads)
+    from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
+    sums = {f"tensor {t.name}: {n} paths": params for t, n in paths.items()
+            if n > 1 and (params := nearest_params(graph, t.name))}
+    sums |= {f"parameter {name}: {len(ops)} uses": (name,) for name, ops in uses.items() if len(ops) > 1}
+    return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}, tuple(reads), sums
 
 
 def _distinct(used) -> list:
@@ -1683,28 +1700,34 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
                  frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
-                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), upper_attained=upper_attained)
+                 capped=frozenset(ctx.capped), known_read=frozenset(known.read), upper_attained=upper_attained,
+                 path_sums=path_sums(graph, a, zero))
 
 
-def _upper_only_uses(reads, structure: InitStructure) -> dict[str, str]:
+def _upper_only_uses(reads, structure: InitStructure) -> dict[tuple[str, str], dict]:
     """The ``reads`` (op, direction, claim, inputs: None for every one) of a claim the solver takes as attained where the
-    attainment table lists it upper_only for the op (`attainment.upper_only_reasons`): one line each, to its op's
-    output."""
+    attainment table lists it upper_only for the op (`attainment.upper_only_reasons`): (line, its op's output) -> the
+    (claim, reason) pairs."""
     uses = {}
     for op, direction, claim, inputs in reads:
         for reason in upper_only_reasons(op, claim, direction, lambda: structure.met(op), inputs):
-            uses[f"{op.output.name} ({op.kind} {direction}): {claim.name}: {reason}"] = op.output.name
+            uses.setdefault((f"{op.output.name} ({direction} reads {claim.name})", op.output.name), {})[
+                claim.name, reason] = None
     return uses
 
 
-def _state_upper_only(graph: Graph, d: Derivation, uses: dict[str, str]) -> None:
+def _state_upper_only(graph: Graph, d: Derivation, uses: dict) -> None:
     """State `upper_only_attained` for ``uses`` (`_upper_only_uses`), on the parameters nearest each."""
     from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
-    if not uses:
-        return
-    statement = upper_only_attained(uses)
+    if uses:
+        _state_on(d, upper_only_attained([line for line, _ in uses], {k for reasons in uses.values() for k in reasons}),
+                  {p for _, t in uses for p in nearest_params(graph, t)})
+
+
+def _state_on(d: Derivation, statement: Stated, params) -> None:
+    """State ``statement`` in ``d`` and on each of ``params``."""
     d.stated += (statement,)
-    for name in sorted({p for t in set(uses.values()) for p in nearest_params(graph, t)}):
+    for name in sorted(params):
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 
@@ -4660,6 +4683,9 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
     _state_upper_only(graph, derivation, built.upper_attained)
+    if built.path_sums:
+        _state_on(derivation, path_sum_noncancellation(built.path_sums),
+                  {p for params in built.path_sums.values() for p in params})
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))

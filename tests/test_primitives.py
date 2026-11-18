@@ -504,9 +504,9 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     assert _carriers(g) == set()
 
 
-def test_backward_regimes_fail_closed_on_a_parameter_reading_an_unstated_regime(monkeypatch):
-    """A parameter's own gradient reading (`rules.param_activation`) may rest only on regimes its op's `stated` gives the
-    parameter: a linear whose reading rests on another makes `backward_regimes` raise instead of dropping it."""
+def test_backward_regimes_give_a_parameter_its_own_readings_regimes(monkeypatch):
+    """A parameter's own gradient reading (`rules.param_activation`) rests on its regimes: a linear whose reading rests
+    on one its op does not state gives it to that parameter alone (`backward_regimes`)."""
     from tensor_engine import ADAM, derive_for
     from tensor_engine.assumptions import Stated
     from tensor_engine.claims.core import read_under
@@ -514,15 +514,16 @@ def test_backward_regimes_fail_closed_on_a_parameter_reading_an_unstated_regime(
     from tensor_engine.provenance import backward_regimes
     graph = _readout_chain()
     d = derive_for(graph, ADAM)
-    backward_regimes(graph, d.assumptions, d.scales)                     # the shipped readings pass
     other, original = Stated("unstated reading", "a regime no op states"), Linear.param_activation
+    assert not any(other in found for found in backward_regimes(graph, d.assumptions, d.scales).values())
 
     def reading(self, op, xs, a, factor=ONE):
-        read_under(other)
+        if op.param.name == "V":
+            read_under(other)
         return original(self, op, xs, a, factor)
     monkeypatch.setattr(Linear, "param_activation", reading)
-    with pytest.raises(RuntimeError, match=r"V's gradient reading at .* rests on \['unstated reading'\]"):
-        backward_regimes(graph, d.assumptions, d.scales)
+    regimes = backward_regimes(graph, d.assumptions, d.scales)
+    assert {name for name, found in regimes.items() if other in found} == {"V"}
 
 
 @pytest.mark.parametrize("graph", [M.deep_transformer(), M.deep_transformer(stream="normalized"), M.hdit_graph()],
