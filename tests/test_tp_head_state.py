@@ -116,11 +116,14 @@ def _zero_query() -> Graph:
 
 def test_uniform_attention_leaves_the_query_gain_defined_and_the_key_a_structural_zero():
     """P118 §1.2 at fixed head_dim: a uniform row (q = 0) still has dO/dq = (1/d) sum_u p k_j (v_u - o) != 0, so W_q's
-    E[a] is positive (not refused); dO/dk carries q, so W_k's first step is exactly zero: a structural zero."""
-    found = first_steps(_model(_zero_query()), ADAM, **PROBE, replicas=4, virtual=16, groups={"W_q", "W_k"})
+    E[a] is positive (not refused); dO/dk carries q, so W_k's first step is exactly zero: a structural zero. The
+    embedding, outside the branches, keeps the finite-difference path and its stated step expansion."""
+    found = first_steps(_model(_zero_query()), ADAM, **PROBE, replicas=4, virtual=16, groups={"W_q", "W_k", "embed"})
     query = _estimate(found["W_q"])
     assert isinstance(query, FirstStep) and query.a > 0 and bool((query.replicas[:, 0::2] > 0).all()), found["W_q"]
     assert found["W_k"] == Undetermined(kappa._STRUCTURAL_ZERO)
+    embed = _estimate(found["embed"])       # not a branch site: finite differences, the step's expansion stated
+    assert embed.stencils == 2 and KAPPA_STEP_EXPANSION in embed.stated and KAPPA_GAUSSIAN_HEADS not in embed.stated
 
 
 def _delta_stack() -> Graph:
