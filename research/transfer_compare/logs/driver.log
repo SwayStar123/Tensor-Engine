@@ -468,3 +468,13 @@ engine gdn 512 -9.0 1 0.1787
 engine gdn 512 -9.0 2 0.1904
 engine gdn 512 -8.5 1 0.1778
 engine gdn 512 -8.5 0 0.1807
+engine gdn 512 -8.5 2 0.1891
+engine gdn 512 -8.0 0 0.1881
+engine gdn 512 -8.0 1 0.1854
+engine gdn 512 -8.0 2 0.1977
+engine gdn 512 -7.5 0 0.1984
+engine gdn 512 -7.5 1 0.1896
+engine gdn 512 -7.5 2 0.2115
+engine gdn 512 -7.0 0 0.2119
+engine gdn 512 -7.0 1 0.2018
+engine gdn 512 -7.0 2 0.2165
