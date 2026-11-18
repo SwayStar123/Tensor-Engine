@@ -991,9 +991,9 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
     coincident = model.coincident_rows(x.name)
     tail = {4: "the gradient through it reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated at order 4 "
                "or below and not sampled by the particles",
-            8: "a step not scale-invariant in the gradient on a step row equal to a held-out one (shared tokens, "
-               "positive probability under the data law) moves that row by ~ ||x||^-1: b reads E ||x||^-4 and its "
-               "variance E ||x||^-8, eps-dominated at order 8 or below and not sampled by the particles"}
+            8: "on a step row equal to a held-out one (a shared token or position, positive probability) moves "
+               "that row by ~ ||x||^-1: b reads E ||x||^-4 and its variance E ||x||^-8, eps-dominated at order 8 or "
+               "below and not sampled by the particles"}
     kinds, refused = {}, set()      # per slot of the producer: its row's kind; the slots a refusal goes through
     for threshold in (4, 8):
         if order is not None and order > threshold or threshold == 8 and not coincident:
@@ -1003,8 +1003,9 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
         if rows is None:
             if threshold == 4:
                 model.tape.refuse_gradient(out, f"{name}: its input {x.name}: {why}: {tail[4]}")
-            else:
-                _refuse_steps(model, op.output, {"linear"}, f"{name}: its input {x.name}: {why}: {tail[8]}")
+            elif linear := _stepping(model, op.output, {"linear"}):
+                model.refuse_steps(linear, f"{name}: its input {x.name}: {why}: a step not scale-invariant in the "
+                                           f"gradient ({', '.join(linear)}) {tail[8]}")
             continue
         for i, (t, row) in enumerate(zip(producer.inputs, rows)):
             kinds.setdefault(i, row.kind)
@@ -1013,7 +1014,8 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
                 if threshold == 4 and which == "all":
                     model.refuse_gradient_of(t, producer, layer, message)
                     refused.add(i)
-                elif _refuse_steps(model, t, steps if which == "all" else steps & {which}, message):
+                elif stepping := _stepping(model, t, steps if which == "all" else steps & {which}):
+                    model.refuse_steps(stepping, message)
                     refused.add(i)
     for i, kind in kinds.items():
         if i not in refused and kind in ("radial", "gate") and model.behind(producer.inputs[i].name):
@@ -1022,13 +1024,11 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
         model.rests_on(op.output.name, NORMALISER_TAIL)
 
 
-def _refuse_steps(model, t, kinds: set[str], message: str) -> bool:
-    """Refuse the updates of the groups behind tensor ``t`` whose step is of one of ``kinds``: "linear" (not
-    scale-invariant in the gradient, `Transform.homogeneity`) or "bounded"; whether there was one."""
-    steps = [p for p in sorted(model.behind(t.name)) if (h := model.hyper[p].transform) is not None
-             and ("linear" if h.homogeneity is None or h.homogeneity.gradient else "bounded") in kinds]
-    model.refuse_steps(steps, message)
-    return bool(steps)
+def _stepping(model, t, kinds: set[str]) -> list[str]:
+    """The groups behind tensor ``t`` whose step is of one of ``kinds``: "linear" (not scale-invariant in the gradient,
+    `Transform.homogeneity`) or "bounded"."""
+    return [p for p in sorted(model.behind(t.name)) if (h := model.hyper[p].transform) is not None
+            and ("linear" if h.homogeneity is None or h.homogeneity.gradient else "bounded") in kinds]
 
 
 def _row_verdict(row, threshold: float, coincident: bool) -> list[tuple[str, str]]:
