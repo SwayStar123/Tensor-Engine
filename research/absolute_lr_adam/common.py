@@ -108,7 +108,7 @@ def mlp_class(s):
     return type("SwiGLUx", (WideSwiGLU,), {"mult": s["ffn"]}) if s["ffn"] != 1 else llama.SwiGLU
 
 
-def lr_at(step, base, steps):
+def lr_at(step, base, steps=dc.STEPS):
     """`demo_common.lr_at` (2% warmup, cosine to 10%) over ``steps``."""
     w = max(1, int(dc.WARMUP_FRAC * steps))
     if step < w:
