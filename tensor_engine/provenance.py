@@ -1825,10 +1825,10 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     K^2 m^2 + K s^2): an ``expand``'s backward over `Primitive.copy_axes`, a trained parameter use's over its output
     axes no parameter axis indexes (`broadcast_axes`: a vector's copies, a matrix's prefix), where its own gradient
     reading sums that count (`_summed_count`); along each summed axis that grows (each if none does). Copies nothing
-    separates (`separated`) have identical gradients (coherent); copies whose summed term is odd on every path in each
-    copy's own draw of a sign-symmetric weight are mean zero at init up to a Stein term, an r^-1/2 one where every loss
-    input they reach reads them out into fixed outputs (`read_out`; CLT, experiments/copy_gradient.py); otherwise the
-    coherent reading is an upper bound (``bound``). ``common``: training builds a common part (`_trained_after`,
+    separates (`separated`) have identical gradients (coherent); copies whose gradient summand is odd on every path in
+    each copy's own draw of a sign-symmetric weight are mean zero at init up to a Stein term, an r^-1/2 one where every
+    loss input they reach reads them out into fixed outputs (`read_out`; CLT, experiments/copy_gradient.py); otherwise
+    the coherent reading is an upper bound (``bound``). ``common``: training builds a common part (`_trained_after`,
     `solve._copy_stated`)."""
     from .onset import gradient_tracked
     from .primitives import of
@@ -1870,7 +1870,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                 bound = (f"{op.kind} {op.output.name}: its copies' gradients are neither identical nor of mean zero "
                          "(on every path odd in each copy's own draw of a sign-symmetric weight, and every loss input "
                          "they reach read out by a contraction into fixed outputs; not "
-                         f"{', '.join(unread) or 'odd on every path: unseparated, apart by data, an even map, a shared odd factor'}"
+                         f"{', '.join(unread) or 'odd on every path: unseparated, apart by data, an even map or derivative, a shared odd factor or added draw'}"
                          "), so their mean and its size are not derived")
             common = op.param is None and bound is None and _trained_after(graph, op)
             out.append(CopySum(op.output.name, count, over, False, common, bound))
@@ -2115,19 +2115,27 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     random sources separating them (an op's parameter drawn per entry along them, an operand of a non-affine op read
     apart, `read_apart`; empty: none) and whether they are mean zero. A path ends at the loss (separated by its
     targets, `TARGETS`) or at an op summing the copies (`Sums.NONE` regroups them instead), mean zero where each
-    copy's summed term is odd in its own draw of a separating sign-symmetric weight (`own_odd`) that neither the copies
-    nor a factor met on the way reads shared (`held`): its gradient, the term's derivative, is then too. Inputs given
-    no gradient (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next
+    copy's gradient summand is odd in its own draw of a separating sign-symmetric weight (`own_odd`) that neither the
+    copies nor a factor met on the way reads shared (`held`). The summand is the summed term's derivative in the copy's
+    value at ``t`` (of the term's parity times the value's: an odd map's derivative is even) times ``t``'s Jacobian in
+    what is summed: constant for a copy or an added parameter (`Rescaling.param_summand`: x + b is odd in x only at
+    b = 0), of the value's parity for a parameter it is odd in (`Primitive.odd_slots`), else mixed. Inputs given no
+    gradient (`Primitive.backward_zero`) are not followed; a stream's last update carries the copies into its next
     block."""
     from .copies import shared
     from .onset import loss_upstream
     from .primitives import of
-    from .primitives.base import Sums, backward_cuts, linked_slots, sign_symmetric_draw
+    from .primitives.base import PARAM, Sums, backward_cuts, linked_slots, sign_symmetric_draw
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
     provenance = init_provenance(graph)
     weights = {op.param.name for op in graph.ops if op.param is not None and sign_symmetric_draw(op)}
+    site, value = t.producer, provenance.parity[t.name]
+    if site.param is None or of(site).rescaling(site).param_summand:
+        summand = value
+    else:
+        summand = par_even(value) if PARAM in of(site).odd_slots(site) else par_generic(value)
 
     def sources(op, slot) -> frozenset[str]:
         if slot[0] == "param":
@@ -2137,16 +2145,18 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
         return read_apart(graph, op.inputs[slot[1]], slot[2])
 
     def own_odd(op, i, group) -> frozenset[str]:
-        """The weights each copy's summed term at ``op`` is odd in through its own entries: the term (the summed input,
-        times the op's parameter if affine, else its other linked operands) odd in their flip, and no factor reading
-        one shared along the copies (`shared_reads`). A nonlinear sum of one operand is not read (empty)."""
+        """The weights each copy's gradient summand at ``op`` is odd in through its own entries: the summed term (the
+        summed input, times the op's parameter if affine, else its other linked operands) times ``summand``, odd in
+        their flip and not mixed in their own values' (a draw added alike to every copy, `own_mixed`, flips with no
+        one copy's), and no factor reading one shared along the copies (`shared_reads`). A nonlinear sum of one operand
+        is not read (empty)."""
         ins = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in" and (s[1] == i or not of(op).affine)]
         params = [{w: -1} for s in group if s[0] == "param" and of(op).affine for w in sources(op, s) & weights]
         if len(ins) + len(params) < 2 and not of(op).affine:
             return frozenset()
-        term = reduce(par_mul, [provenance.parity[y.name] for y, _ in ins] + params)
+        term = reduce(par_mul, [provenance.parity[y.name] for y, _ in ins] + params + [summand])
         shared = (shared_reads(graph, y, j) for y, j in ins)
-        return frozenset(w for w in weights if term.get(w) == -1).difference(*shared)
+        return frozenset(w for w in weights if term.get(w) == -1 and term.get(w + OWN) != 0).difference(*shared)
 
     def held(y, j) -> frozenset[str]:
         """The weights ``y`` is odd in other than through entries of its own along axis ``j`` (None: no axis of ``y``
