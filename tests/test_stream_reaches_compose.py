@@ -1,7 +1,7 @@
 """`crossover.PATH_MIX` keeps the products of every subset of a row's tied reaches. The shipped Llama shows why no
 pair may be dropped: with D(S) the block output's change after the gate's steps of AdamW training only the parameters
 in S (the others restored after every step), the second difference D({a,b}) - D({a}) - D({b}) of every pair of the
-stream row's reaches is nonzero, so some term of the change reads both (findings 2026-11-11)."""
+stream row's reaches is nonzero, so no pairwise factorisation of the change drops an atom (findings 2026-11-11)."""
 import argparse
 import copy
 import itertools
@@ -13,7 +13,7 @@ from experiments.release import coord
 from experiments.release.arms import build, predicted
 from experiments.release.train import training_loss
 
-NON_ADDITIVE = 1e-3     # smallest pair 1.2e-2 at one step (1 x 32 design); float64 noise ~1e-16
+NON_ADDITIVE = 1e-3     # at widths[0] (width 128, 1 x 32 design) the smallest pair measures 1.2e-2 at one step; noise ~1e-16
 
 
 def _change(model0, groups0, inputs, targets, train, steps):
@@ -60,7 +60,7 @@ def test_every_pair_of_llamas_stream_reaches_shares_a_term(steps):
     torch_names = {traced.engine_name(n): n for n, _ in model0.named_parameters()}
     params = {op.output.name: torch_names[op.param.name] for op in graph.ops if op.param is not None}
     carriers = [params[r.crossover.tensor] for r in reached]
-    assert len(carriers) == 5
+    assert len(set(carriers)) == len(reached) > 1     # one distinct parameter per mixed reach the derivation reports
     tokens = coord.draw_tokens(cfg, "cpu")
     inputs, targets = tokens[:, :-1], tokens[:, 1:]
     changes = {}

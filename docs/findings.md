@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-16)
 
-Every pair of a transformer block's crossover reaches composes (measured non-additive), so path composition leaves gate 1a.1's multi-reach null family as wide as before; DeepSeek's streams (14 and 28 reaches, measured pre-#238) are past `coord.MAX_FACTORS` and undetermined ([log](findings_log.md#2026-11-11--a-transformer-blocks-crossover-reaches-all-compose-path-composition-leaves-the-1a1-family-unchanged)).
+Every mixed-reach pair of Llama's block has a nonzero second difference, so gate 1a.1's family keeps `PATH_MIX`'s products ([log](findings_log.md#2026-11-11--a-transformer-blocks-crossover-reaches-all-compose-path-composition-leaves-the-1a1-family-unchanged)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax

@@ -3,6 +3,34 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-11 — A transformer block's crossover reaches all compose: path composition leaves the 1a.1 family unchanged
+
+Task 126. A seed-count analysis read Llama's stream reaches as serial chains (wv→wo, w1→w2, w3→w2) with parallel
+attention and MLP writes and estimated a wedge 880× narrower (ad hoc, pre-#238; not in a test). Measured by
+`tests/test_stream_reaches_compose.py` (shipped Llama, one block, AdamW, other parameters restored after each step;
+width 128 (`widths[0]`), task 125's 1 × 32 design): the second difference D({a,b}) − D({a}) − D({b}) of the block output's
+change, relative to D({a,b}), is nonzero for all 10 pairs of the stream row's 5 mixed reaches, minimum 1.2e-2 at one
+step (wo·w2) and 0.22 at ten (the gate's steps). So no pairwise factorisation drops an atom, and `PATH_MIX`'s products
+stay.
+
+Ad hoc run at widths 128 / 512 on #170's head (pre-#238), not by this test (relative second difference):
+
+| pair | 128, 1 step | 128, 10 steps | 512, 1 step | 512, 10 steps |
+|---|---|---|---|---|
+| wv·wo | 6.2 % | 55.6 % | 3.1 % | 48.0 % |
+| w1·w3 | 4.8 % | 49.8 % | 4.1 % | 46.0 % |
+| wo·w1 | 0.88 % | 11.9 % | 0.51 % | 7.1 % |
+| wv·w2 | 1.07 % | 17.3 % | 0.56 % | 12.1 % |
+| wo·w2 | 1.09 % | 15.9 % | 0.49 % | not run |
+
+Also ad hoc, pre-#238, not in a test: past one step any two changes may couple even with separate losses (traced toy
+models: a KL objective between outputs 11 %, a global gradient clip 0.1 %, a loss on a second returned tensor 3 %);
+at one step, changes meeting only at affine ops measured additive (1e-15). Llama `blocks.stream`: 45 distinct atoms,
+section −3.07..+0.032, 5-reach certification 131-155 s, undetermined. DeepSeek (μP and Engine, #170's head, pre-#238):
+`enc.stream` and `dec.stream` read 14 and 28 tied reaches, past `coord.MAX_FACTORS` = 9, so they are undetermined;
+its other mixed rows read 2–8 reaches. Open: the across-sublayer second difference falls with width (about n^-0.4,
+ad hoc, pre-#238), a width-dependent Gram outside `PATH_MIX`'s model.
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
@@ -458,31 +486,6 @@ neither that draw nor a larger particle count bounds the unidentified u/N^2 rema
 The former 128-per-unit cutoff is removed. `compare` retains the diagnostic statistics and flags, but every flag
 is `unresolved (particle_noise_uncalibrated: ...)`. Regressions: `test_particle_noise_calls_remain_unresolved_without_a_remainder_bound`
 and `test_a_positive_limit_term_with_two_count_bias_is_not_certified_as_noise`. No new measurements were run locally.
-
-## 2026-11-11 — A transformer block's crossover reaches all compose: path composition leaves the 1a.1 family unchanged
-
-Task 126 (mechanism 3 of the cl-seed-ideas seed-count analysis). The analysis read Llama's stream reaches as three
-serial chains (wv→wo, w1→w2, w3→w2) with parallel attention and MLP writes, and estimated a wedge 880 times narrower.
-Measured on the shipped Llama (one block, AdamW, every other parameter restored after each step), the second
-difference D({a,b}) − D({a}) − D({b}) of the block output's change, relative to D({a,b}):
-
-| pair | width 128, 1 step | 128, 10 steps | 512, 1 step | 512, 10 steps |
-|---|---|---|---|---|
-| wv·wo | 6.2 % | 55.6 % | 3.1 % | 48.0 % |
-| w1·w3 | 4.8 % | 49.8 % | 4.1 % | 46.0 % |
-| wo·w1 | 0.88 % | 11.9 % | 0.51 % | 7.1 % |
-| wv·w2 | 1.07 % | 17.3 % | 0.56 % | 12.1 % |
-| wo·w2 | 1.09 % | 15.9 % | 0.49 % | — |
-
-The MLP reads the stream after attention's write (a norm, SiLU and a product in between). Past one step any two
-changes may couple even with separate losses: traced toy models measured it through a KL objective between outputs
-(11 %), a global gradient clip (0.1 %) and a loss on a second returned tensor (3 %); at one step, changes meeting only
-at affine ops measured additive (1e-15). A family keeping only path-composed products therefore removes nothing at
-the gate's ten steps: `PATH_MIX`'s full product stays (Llama `blocks.stream`: 45 distinct atoms, section
-−3.07..+0.032; the 5-reach certification 131-155 s, undetermined). DeepSeek (μP and Engine, measured on #170's
-head, pre-#238): its gated streams read 14 (`enc.stream`) and 28 (`dec.stream`) tied reaches, past `coord.MAX_FACTORS` = 9, and
-are refused as undetermined; its other mixed rows read 2–8 reaches (up to 378 atoms) and are unchanged. Open: the
-across-sublayer second difference falls with width (about n^-0.4), a width-dependent Gram outside `PATH_MIX`'s model.
 
 ## 2026-11-11 — The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term
 
