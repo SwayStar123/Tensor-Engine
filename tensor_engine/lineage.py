@@ -288,6 +288,9 @@ def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int
     overlapping entries (an own piece alone reads distinct entries along an axis it reads its frame along and does
     not repeat, and so do two of one frame and use that read it by one map; two spread pieces of one region and
     coupling read as one does)."""
+    if extent == 1:                 # one coordinate: none differ along it
+        return []
+
     def spans(p):
         r0, r1 = p.region[axis]
         return extent is None or (r1 - r0) * extent > 1

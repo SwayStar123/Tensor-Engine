@@ -62,7 +62,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -232,12 +232,24 @@ class Dependence:
     means: tuple[int, ...] = ()
 
 
-class UnsupportedFirstStepError(DerivationError):
+CARRIES, MAPS = "carries", "maps"           # `Primitive.first_step_profile`
+
+
+class UnsupportedFirstStepError(FirstStepRefused):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
     def __init__(self, kind: str, op, reason: str | None):
         attrs = "" if op is None else f" with attributes {op.attrs!r}"
         super().__init__(f"first-step coefficients of op kind {kind!r}{attrs}: {reason}")
+
+
+class GatedStatistic(UnsupportedFirstStepError):
+    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
+    (`latent`) upstream of ``op`` instead."""
+
+    def __init__(self, kind: str, op, reason: str | None):
+        super().__init__(kind, op, reason)
+        self.op = op
 
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
@@ -658,6 +670,10 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
+    # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
+    # sets each input's); None: a profiled gradient is refused
+    first_step_profile: str | None = None
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
@@ -731,6 +747,18 @@ class Primitive:
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
+        return ()
+
+    def vanishing_order(self, op: Op, orders, n: float) -> float | None:
+        """A lower bound on k with P(|y_S| <= rho) ~ rho^k near 0 for the output y over any statistic S of ``n`` of its
+        feature entries (`norm._tail_guard`; math.inf: a growing one), given ``orders`` (`norm.Orders`: an input's
+        order, entry counts); None: not derived (the normaliser's backward is refused)."""
+        return None
+
+    def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
+        """Input slots along which a change moves the output by O(|output|) on every position where the output's
+        vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
+        and eps-free along them there (`norm._tail_guard`). Default none."""
         return ()
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
@@ -959,7 +987,9 @@ class Primitive:
         return None
 
     def noncancelling(self, op: Op) -> bool:
-        """Whether an axis-sum of the output has the entries' two-sided scale."""
+        """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
+        positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
+        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved)."""
         return False
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
@@ -1150,8 +1180,15 @@ class Primitive:
         gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
-        states why in ``first_step_excluded``."""
+        states why in ``first_step_excluded`` (a refusal); one with neither has a missing rule."""
+        if self.first_step_excluded is None:
+            raise NotImplementedError(f"{self.kind}: no first-step rule and no stated exclusion")
         raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+
+    def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
+        """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
+        correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse."""
+        return frozenset()
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
@@ -1496,8 +1533,8 @@ def refuse_unknown_gain(op: Op) -> None:
     kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
     gain times a normalised Gaussian has kurtosis 9, not 3)."""
     if op.param is not None and (unknown := unknown_value(op)):
-        raise DerivationError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
-                              f"{unknown} at init, read as a known value")
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                               f"{unknown} at init, read as a known value")
 
 
 def constant_start(op: Op, shape, scale, ctx):

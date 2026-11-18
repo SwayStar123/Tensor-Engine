@@ -41,7 +41,7 @@ from .primitives import of
 from .primitives.base import Moments, weight_std
 from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation
+from .solve import Derivation, forward_scales
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
@@ -124,7 +124,7 @@ class GraphModel(torch.nn.Module):
         init RMS (`unit_op_scales`), so every tensor starts at unit scale."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
-        self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
+        self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
@@ -153,8 +153,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             if "buffer" not in op.attrs:
                 continue
-            copies = shape.blocks(graph, self.in_block[op]) if op in self.in_block else 1
-            for layer in range(copies):
+            for layer in range(self.copies(op)):
                 key = op.attrs["buffer"], layer
                 if key not in self._fixed_buffer_names:
                     storage = f"_fixed_buffer_{len(self._fixed_buffer_names)}"
@@ -204,7 +203,8 @@ class GraphModel(torch.nn.Module):
                            ratios=self.shape.ratios, position_extents=self.graph.position_extents,
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
-                           factor_scale=self.factor_scale)
+                           factor_scale=self.factor_scale, forward_scale=self.forward_scale,
+                           init_growth=self.init_growth)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -433,12 +433,15 @@ class GraphModel(torch.nn.Module):
         for op in self.graph.ops:
             if op.param is None:
                 continue
-            copies = self.shape.blocks(self.graph, self.in_block[op]) if op in self.in_block else 1
-            for layer in range(copies):
+            for layer in range(self.copies(op)):
                 key = self._key(op, layer)
                 if key not in params:
                     params[key] = self._init(op)
         return params
+
+    def copies(self, op: Op) -> int:
+        """How many layers run ``op``: its stream's block count, else 1."""
+        return self.shape.blocks(self.graph, self.in_block[op]) if op in self.in_block else 1
 
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
@@ -470,6 +473,43 @@ class GraphModel(torch.nn.Module):
     def factor_scale(self, op: Op) -> Mono:
         """How `factor` grows: the fixed factor's scale, or the derived one's."""
         return op.factor if op.factor is not None else self.factor_scales[op.output.name]
+
+    def forward_scale(self, name: str) -> Mono | None:
+        """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation, or where the rules
+        fail a forward requirement: no scale is then read). A zero-init parameter is read at its grown part, an upper
+        bound: safe where a larger scale gates (logits); `init_growth` where it would drop a flag (sum parts)."""
+        return None if self._init_forward is None else self._init_forward[name]
+
+    def init_growth(self, name: str) -> Mono | None:
+        """`forward_scale` where no zero-init parameter lies upstream (None there: the forward rules read its grown
+        part, not its init)."""
+        return None if name in self._grown_reads else self.forward_scale(name)
+
+    @cached_property
+    def _grown_reads(self) -> frozenset[str]:
+        """The tensors downstream of a zero-init parameter."""
+        zero = {name for name, p in self.graph.params.items()
+                if p.zero_init or (name in self.rules and self.rules[name].init_std is None)}
+        reads = set()
+        for op in self.graph.ops:
+            if (op.param is not None and op.param.name in zero) or any(t.name in reads for t in op.inputs):
+                reads.add(op.output.name)
+        return frozenset(reads)
+
+    @cached_property
+    def _init_forward(self) -> dict[str, Mono] | None:
+        """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
+        if self.derivation is None:
+            return None
+        d = self.derivation
+        scales = {}
+        for name, s in d.scales.items():
+            rule = self.rules.get(name)
+            if rule is not None:
+                s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
+            scales[name] = s
+        found, violations = forward_scales(d, scales, d.assumptions)
+        return None if violations else found
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph."""

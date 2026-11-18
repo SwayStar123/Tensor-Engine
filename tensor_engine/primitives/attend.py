@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
@@ -21,7 +22,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
-from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
+from .base import (MAPS, RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
                    rescaled, same_axes, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
@@ -42,6 +43,7 @@ OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_
 
 class Attend(Primitive):
     kind = "attend"
+    first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
@@ -240,8 +242,6 @@ class Attend(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
@@ -251,7 +251,7 @@ class Attend(Primitive):
         # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
         # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
         score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
-        law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
+        law = row_law(visible, score_rms, ATTEND_DEGREE, constant, mask.sink)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
@@ -284,13 +284,39 @@ class Attend(Primitive):
                 raise UnsupportedFirstStepError(op.kind, op, "a value gradient with no energy carries no covariance")
             between = attend_between_sequence_covariance(law, gu.across_matrix)
             values = Uses(raw / scale, between / scale)
+            # the values' features are the output's: a mix over positions keeps their profile
             return (dprobs, replace(
                 mixed_gaussian(sc, v, g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean,
-                uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale)))
-        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
+                uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale),
+                profile=g.profile))
+        noisy = xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms, xs[0].random_gram)
+        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
+                        gated=True if noisy else None,
+                        random_gram=xs[1].random_gram)     # the weights' noise is the gate's, not a Gram's
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
+
+
+def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
+    """Whether the output's per-head factor p^T G p keeps weight noise shared along a growing value axis (a random
+    Gram G, `Stat.random_gram`, gates in the caller whatever p). Zero logits at init (the executed ``score_rms``) are
+    read first and stay ungated. Heads are independent (a copied q / k / v gates upstream) unless the logits read a
+    fixed-size draw (``shared_draw``): then gated unless the logits' init scale (`GraphModel.forward_scale`; none read:
+    gated) vanishes; otherwise gated unless it vanishes along each growing value axis. The logits' RMS stands for their
+    noise: Theta(1) deterministic logits (ALiBi, positional) gate too, conservatively. A growing key count never
+    reaches here: correlated p and v over growing keys are refused earlier. The logits are read through the weights'
+    chain (`weights_logits`) without mix's direct-input test: dropout on attention weights is refused earlier."""
+    from ..step_constants import vanishes
+    probs, values = op.inputs
+    grows = [axis for axis, power in total_size(values.dims[len(probs.dims):]).powers if power > 0]
+    if not (grows or shared_draw) or not np.any(np.asarray(score_rms) > 0):
+        return False
+    logits = weights_logits(probs)
+    scale = None if logits is None or ctx.forward_scale is None else ctx.forward_scale(logits.name)
+    if scale is None:
+        return True
+    return not vanishes(ctx, scale) if shared_draw else any(scale.get(axis) >= 0 for axis in grows)
 
 
 def _factors(step):
@@ -362,7 +388,7 @@ def _transport_uses(uses, law: RowLaw, scale):
     return Uses(within / scale, across / scale)
 
 
-def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
+def mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
     """The rows' mean off-diagonal covariance over their mean power, as consumers read it (exact for equal live powers):
     the mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
     (L - 1) / (T - 1) for L such rows of T; ``single`` for one row."""
@@ -377,7 +403,7 @@ def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
 
 def attend_overlap(law: RowLaw) -> float:
     overlap = law.pairs("a", "a", [], "tu")
-    return _mean_cosine(overlap, np.diag(overlap), 0.0)
+    return mean_cosine(overlap, np.diag(overlap), 0.0)
 
 
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
@@ -385,7 +411,7 @@ def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
     # its row mass (below 1 with a sink)
     energy, overlap, mass = attend_moments(queries, keys, round(score_rms, 3), mask)
     power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho * mass,
+    return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
                                                                      power, 1.0)
 
 

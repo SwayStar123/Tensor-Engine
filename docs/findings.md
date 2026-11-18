@@ -32,6 +32,16 @@ Every stored parameter gradient sums those vectors, so RBI stays stated everywhe
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 
+Gate 2.1's compared seeds run in weighted-Bonferroni looks (8 / 16 / 24 / 40): fewer seeds where noise is low at the same
+level; shape-reading estimators and a 3-seed blinded pilot fail the double-well or divergence laws ([log](findings_log.md#2026-11-13--gate-21s-seeds-weighted-bonferroni-looks-beat-a-blinded-pilot-shape-reading-estimators-fail-the-double-well)).
+
+A norm's first-step backward averages 1/(m + eps) over chi² where its rows are derived i.i.d. Gaussian (n/(n − 2)
+more energy, which flipped QK-norm's κ ratio at head_dim 8), reads a normalised row's fixed m exactly, and
+reads m at its mean only over a growing group free of per-use factors and low atoms, else refuses (attention weights are
+such factors where their noise or the values' Gram stays random); per-use gate factors that cannot cancel are read
+conditioned on the gates' latent (shared and per-use parts), RQMC with its standard error; a normalised read of several
+streams loses a direction no share carries, so a directed read after it refuses (mHC stacks) ([streams](findings_log.md#2026-11-16--a-normalised-read-of-several-streams-loses-a-direction-no-share-carries); [attend](findings_log.md#2026-11-15--attend-gates-where-its-weights-noise-or-the-values-gram-stays-random); [latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent); [mHC](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law); [rule](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused); [older](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)).
+
 Formalisation credit counts only claims shown to cover the engine's reads: declared exact, or found total by Lean
 from the statement (counts: `formalization_map.md`); deriving totality raised the credited count, and most
 undeclared read claims do assume something of their inputs ([log](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total), [drop](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)).
@@ -186,6 +196,10 @@ of a single-part fixed mask and zero key / value / query positions as constant k
 law (`softmax.SCORE_ROWS`: exact given its fixed-seed 20000-draw moment tables; key-centring exact for equicorrelated keys
 only; rows seeing constant and correlated keys reject). Plain forward `predict` reads zero positions as Gaussian keys.
 Executed, the query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel.
+A pool's first step reads its blocks as softmax rows (gains within 0.95–1.09 of execution on independent value and
+logit inputs); values and logits as Gaussian maps of one input at uniform weights carry the derived factor
+a + b · paired/energy (≈ 1 + r/D_eff) on the logit map's gradient energy (`pool.POOLED_SHARED_INPUT`; SGD 1.02 of
+execution, 0.73 without it); random logits or an input not reached through Gaussian maps (a normed stream) are refused.
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21); T = 16's W_v and
@@ -569,6 +583,10 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC first steps** (task 134): κ derives on Sinkhorn-mixed streams from second moments along the stream axis and a
+  quadrature of the executed Sinkhorn (SGD 0.62–1.50, Adam 0.77–1.25 at three and four blocks); a norm of gated reads
+  or writes is refused since 2026-11-14 (`Stat.gated`), which refuses `multi_stream` and `hyper_residual` blocks
+  ([log](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)).
 - **mHC copy flow:** copy axes are positions; executed Sinkhorn keeps row copies, makes column-constant logits a
   constant matrix at any eps and row-constant ones only at eps = 0 ([log](findings_log.md#2026-11-08--copy-axes-are-positions-a-row-constant-sinkhorn-is-constant-only-at-eps--0)). Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
@@ -638,6 +656,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
+- [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo](findings_log.md#2026-11-17--kimi-k3s-frozen-rows-hid-three-issue-kinds-a-case-splits-memory-was-its-memo)
 - [A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend](findings_log.md#2026-11-17--a-pools-logit-maps-carry-its-biass-init-noise-deviation-not-a-finite-size-bend)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
@@ -667,6 +687,24 @@ before they are relied on.
 - [A depth stack's gradients: every entry was read at the typical entry's](findings_log.md#2026-11-15--a-depth-stacks-gradients-every-entry-was-read-at-the-typical-entrys)
 - [A parameter's gradient is its uses' mean times their positions over the loss's](findings_log.md#2026-11-15--a-parameters-gradient-is-its-uses-mean-times-their-positions-over-the-losss)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
+- [A normalised read of several streams loses a direction no share carries](findings_log.md#2026-11-16--a-normalised-read-of-several-streams-loses-a-direction-no-share-carries)
+- [mHC's gated norms derive conditioned on the gates' latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent)
+- [mHC's gated norms need a joint law, not the gate law](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law)
+- [attend gates where its weights' noise or the values' Gram stays random](findings_log.md#2026-11-15--attend-gates-where-its-weights-noise-or-the-values-gram-stays-random)
+- [κ's particle bias is a series in K/N; paired ratios across architectures](findings_log.md#2026-11-16--κs-particle-bias-is-a-series-in-kn-paired-ratios-across-architectures)
+- [κ's bound covers the limit, not a finite width whose logits are saturated; refusals per dependency](findings_log.md#2026-11-15--κs-bound-covers-the-limit-not-a-finite-width-whose-logits-are-saturated-refusals-per-dependency)
+- [κ's stencil must stay analytic; the particle bias is 1/V from V = 4](findings_log.md#2026-11-15--κs-stencil-must-stay-analytic-the-particle-bias-is-1v-from-v--4)
+- [κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it](findings_log.md#2026-11-14--κ-from-the-tp-limit-held-out-bounded-the-delta-rules-output-norm-refuses-the-gradient-through-it)
+- [κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale](findings_log.md#2026-11-14--κ-is-b--a-of-the-losss-quadratic-model-ratios-only-under-a-jacobian-only-rescale)
+- [One rule for a norm's statistic: per-use factors and atoms at 0 are refused](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused)
+- [A norm statistic scaled by gates reaching 0 is refused, not read at its mean](findings_log.md#2026-11-14--a-norm-statistic-scaled-by-gates-reaching-0-is-refused-not-read-at-its-mean)
+- [Pool's shared input derived: the logit map's energy is a + b · paired / energy](findings_log.md#2026-11-14--pools-shared-input-derived-the-logit-maps-energy-is-a--b--paired--energy)
+- [The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it](findings_log.md#2026-11-12--the-demo-qk-pairs-κ-ratios-match-the-measured-first-step-the-final-norm-gains-κ-is-041-of-it)
+- [mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)
+- [QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)
+- [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
+- [Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff](findings_log.md#2026-11-12--pools-first-step-block-rows-hold-one-inputs-values-and-logits-break-gradient-independence-by-r--1d_eff)
+- [A feature slice's zero padding is a per-row law: the diluted mean square alone doubles Adam's gain](findings_log.md#2026-11-12--a-feature-slices-zero-padding-is-a-per-row-law-the-diluted-mean-square-alone-doubles-adams-gain)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
 - [The share certificate rests on a nested-share premise; the descent can return the largest fixed point](findings_log.md#2026-11-13--the-share-certificate-rests-on-a-nested-share-premise-the-descent-can-return-the-largest-fixed-point)

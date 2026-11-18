@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
+from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
@@ -21,6 +21,7 @@ def inserts_constant(transform) -> bool:
 
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
+    first_step_excluded = "spatial transform requires first-step gradient statistics"
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
@@ -152,10 +153,7 @@ class SpatialTransform(Gather, Primitive):
         raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
 
     def predict(self, op, xs, ctx):
-        raise DerivationError(f"{op.output.name}: spatial-transform moment statistics are not implemented")
-
-    def first_step(self, op, xs, y, sc):
-        raise DerivationError(f"{op.output.name}: spatial transform requires first-step gradient statistics")
+        raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Series     # tp imports torch, which primitives load lazily

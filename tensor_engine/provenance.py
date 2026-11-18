@@ -874,7 +874,8 @@ class Correlated:
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
     ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
-    its shared input (`overlap.overlap`), None where not derived."""
+    its shared input (`overlap.overlap`), None where not derived; ``along``: (operand, dim) of a reading of one
+    operand's entries along a dim as uncorrelated."""
     op: str
     kind: str
     reason: str
@@ -888,6 +889,7 @@ class Correlated:
     count: Mono | None = None
     across: bool = False
     overlap: Mono | None = None
+    along: tuple[int, str] | None = None
 
     def __str__(self) -> str:
         return f"{self.op}: {self.kind} {self.reason}"
@@ -1014,18 +1016,18 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
                    f"init, but they share a mean or mix of the sign-symmetric data {_names(mean[1])}", mean[1])
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
-            if i in coherent:
-                continue
             t = op.inputs[i]
             dim = t.dims[axis]
+            if i in coherent or dim.extent == 1:    # one entry: nothing to correlate (`lineage.repeated_along`)
+                continue
             repeated = sorted(set(lineage.repeated_along(lineages[t.name], axis, dim.extent))
                               | prov.undetermined)
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
-                       f"{_names(repeated)} at more than one coordinate along it", repeated)
+                       f"{_names(repeated)} at more than one coordinate along it", repeated, along=(i, dim.name))
             elif (mean := feature_mean(t, prov))[0] != ZERO:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but no flip of "
-                       f"{_names(mean[1]) or 'a source'} makes them odd: they may share a nonzero mean", mean[1])
+                       f"{_names(mean[1]) or 'a source'} makes them odd: they may share a nonzero mean", mean[1], along=(i, dim.name))
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:

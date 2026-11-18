@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import lineage, rulelang
 from ..capture import Law
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, PositionMap, Primitive, Sums, own_first, rescaled, same_axes
+from .base import (MAPS, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled,
+                   same_axes)
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -24,11 +27,15 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 
 class Rope(Primitive):
     kind = "rope"
+    first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
 
     def position_map(self, op):
         return PositionMap(keeps=True)        # a rotation by each position's angle
+
+    def vanishing_order(self, op, orders, n):
+        return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -190,7 +197,15 @@ class Rope(Primitive):
 
         from ..step_constants import StepRule, gaussian_read
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
-        return StepRule(lambda g: (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),))
+        def backward(g):
+            # a pair (i, i + d/2) of one scale rotates into that scale exactly; two scales mix by position-dependent
+            # angles, no fixed profile
+            pairs = None if g.profile is None else g.profile.reshape(-1, 2, sc.ctx.size(op.attrs["over"]) // 2)
+            if pairs is not None and not np.allclose(pairs[:, 0], pairs[:, 1]):
+                raise UnsupportedFirstStepError(self.kind, op, "rotated pairs of different gradient scales "
+                                                               "(`Stat.profile`): their mix varies with the position")
+            return (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),)
+        return StepRule(backward)
 
     def limit(self, op, model, xs, layer, name):
         frequencies = _frequencies(op, model.context(op))
@@ -200,9 +215,9 @@ class Rope(Primitive):
                 raise ValueError(f"rope {op.output.name}: expected {width // 2} frequencies, got {frequencies.shape}")
             model.check_table(op, frequencies, (op.attrs["over"],), (width // 2,))
         else:
+            from ..assumptions import buffer_law
             from ..buffers import RotaryFrequencies
-            model.issue(f"rope {op.output.name}: assumed joint buffer law: "
-                        f"{RotaryFrequencies(op.attrs.get('base', ROPE_BASE)).law}")
+            model.rests_on(name, buffer_law(RotaryFrequencies(op.attrs.get("base", ROPE_BASE)).law))
         return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

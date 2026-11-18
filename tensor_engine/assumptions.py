@@ -633,6 +633,51 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
+FACTORISED_RATE_SPLIT = Stated(
+    "factorised rate split",
+    "A group matched to the m factors of one composed map (`roles.factor_chains`), or the reverse, conserves its "
+    "first-order output rate over them, split flat as C1's shared mode (docs/research/cross_arch_constants.md): "
+    "sum_i kappa_i c_i = kappa_g c_g, each factor carrying 1/m of it. A matching policy, not derived: the split among "
+    "the factors is a flat direction to first order only. A gain or norm weight between the factors is a separate "
+    "multiplier, matched on its own, outside the conserved sum.",
+)
+
+KAPPA_AT_INIT = Stated(
+    "kappa at init",
+    "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
+    "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
+    "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
+    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
+    "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
+    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
+    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
+    "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
+)
+
+KAPPA_STEP_EXPANSION = Stated(
+    "kappa step expansion",
+    "`tp.kappa`'s step bound: kappa at step h is kappa + sum_j k_j h^(2j) with |k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
+    "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
+    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
+    "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
+    "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
+)
+
+
+def buffer_law(law: str) -> Stated:
+    """The joint law a fixed buffer's declared width family is read under (`tp.program`'s particles sample it)."""
+    return Stated("joint buffer law", f"assumed joint buffer law: {law}")
+
+
+KAPPA_PARTICLE_BIAS = Stated(
+    "kappa particle bias",
+    "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
+    "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
+    "from V/2, V, 2V. With a sampled readout the coefficients are affine in its classes K (a readout Gram read as a "
+    "particle average: E[G J G] = (1 + 1/N) J + tr(J) I / N, N its particles), so K / N < 1/2 at V/2 is required; a "
+    "sign-like step on particle averages, whose bias is not such a series, is refused. Not derived.")
+
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
@@ -1608,6 +1653,22 @@ NORM_EPS_DOMINANCE = Stated(
     "structurally.",
     check="norm_eps_dominance",
     remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
+# The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
+NORMALISER_TAIL = Stated(
+    "normaliser input tail",
+    "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
+    "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
+    "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
+    "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
+    "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+
+# `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
+DELTA_RULE_ROWS = Stated(
+    "delta-rule output rows",
+    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
+    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
+    "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
+    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
 
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",
@@ -1784,6 +1845,12 @@ class DataLaw:
                                         and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
                                         and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
                 raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
+
+    @classmethod
+    def zipf(cls, classes: int) -> "DataLaw":
+        """Uniform tokens, targets Zipf-distributed (p_i proportional to 1 / i) over ``classes``."""
+        weights = [1 / (i + 1) for i in range(classes)]
+        return cls(targets=tuple(w / math.fsum(weights) for w in weights))
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":

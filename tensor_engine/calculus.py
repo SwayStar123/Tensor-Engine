@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .errors import DerivationError, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
+from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, is_mono, mono_min
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
@@ -760,7 +760,7 @@ class Transform:
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
         the claims of area StepConstants; ``betas``: the param group's (an uncorrected EMA's first term reads them,
         `AdEMAMix`). A transform without a rule says so."""
-        raise DerivationError(f"first-step coefficients of transform {self}")
+        raise FirstStepRefused(f"first-step coefficients of transform {self}")
 
     def step_scale_filter(self, betas) -> Filter:
         """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
@@ -2279,7 +2279,7 @@ class Orthogonal(Transform):
         one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2). The exact polar factor
         maps every nonzero s_j to 1: `spectral_response` at power 0."""
         if not law.matrix:
-            raise DerivationError("first-step coefficients of Muon on a vector")
+            raise FirstStepRefused("first-step coefficients of Muon on a vector")
         return self.orthogonaliser.rules.first_step(law)
 
     def action_ratio(self, law, betas):
@@ -2523,7 +2523,7 @@ class Kronecker(Transform):
         `solve.size_eps`); a step still eps-damped by a deficit (`EPS_DAMPED_ONSET`) is loose by deficit^(2 (e_left +
         e_right)) ((eps / s_j^2)^(e_left + e_right)). Unexecuted blocks have no such first step."""
         if self.block is not None:
-            raise DerivationError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
+            raise FirstStepRefused("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
         from .step_constants import spectral_response
         return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
 
@@ -2762,7 +2762,7 @@ class Rotated(Transform):
         filling the zero entries). One-sided or blocked rotations are not executed: the rotated gradient is then S V^T
         with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
-            raise DerivationError("first-step coefficients of one-sided or blocked SOAP (not executed)")
+            raise FirstStepRefused("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response
         return spectral_response(law, 0.0)
 
@@ -3589,13 +3589,17 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
+def update_descriptor(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple:
+    """One parameter's resolved optimizer data, recorded by `parameterize`."""
+    return (optimizer.transform_for(param, geometry), optimizer.manifold_for(param, geometry),
+            optimizer.gradient_coupled_l2_for(param, geometry), optimizer.memory_clocks_for(param, geometry))
+
+
 def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
     """Each stepped parameter's update as data: the transform it runs, its manifold, gradient-coupled L2 and declared
     memory clocks. Everything `parameterize` reads of ``optimizer`` for the parameter (lr, eps, weight decay, the records
     and step `exchange` checks, the schedules) is a function of these, so equal data render equal rules."""
-    return {name: (optimizer.transform_for(r.param, r.geometry), optimizer.manifold_for(r.param, r.geometry),
-                   optimizer.gradient_coupled_l2_for(r.param, r.geometry),
-                   optimizer.memory_clocks_for(r.param, r.geometry))
+    return {name: update_descriptor(optimizer, r.param, r.geometry)
             for name, r in params.items() if r.mu is not None}
 
 

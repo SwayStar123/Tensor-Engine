@@ -29,7 +29,6 @@ class ExperimentIdentity:
     experts: int
     tokens: int
     batch: int
-    gauge: str
     role_lr: str
     engine_hold_betas: bool
     transfer_source: str
@@ -43,7 +42,7 @@ class ExperimentIdentity:
         config = row["config"]
         required = (
             "stage", "arch", "arm", "width", "depth", "experts", "tokens",
-            "batch_seqs", "gauge", "role_lr", "engine_hold_betas",
+            "batch_seqs", "role_lr", "engine_hold_betas",
             "transfer_source", "duration_factor", "reference",
         )
         missing = [field for field in required if field not in config]
@@ -55,7 +54,7 @@ class ExperimentIdentity:
         return cls(
             config["stage"], config["arch"], config["arm"], config["width"],
             config["depth"], config["experts"], config["tokens"],
-            config["batch_seqs"], config["gauge"],
+            config["batch_seqs"],
             json.dumps(config["role_lr"], sort_keys=True),
             config["engine_hold_betas"], config["transfer_source"],
             config["duration_factor"], json.dumps(config["reference"], sort_keys=True),
@@ -451,16 +450,14 @@ def main(argv=None):
     if not exploratory:
         lines.append("No exploratory results are available.")
     else:
-        for gauge in ("mup", "unit"):
-            vectors = {}
-            for arch in ("llama", "deepseek"):
-                own = [r for r in exploratory if r.get("arch") == arch and r.get("gauge") == gauge and r.get("transfer_source") == "own"]
-                if own:
-                    vectors[arch] = json.loads(ExperimentIdentity.from_row(own[0]).role_lr)
-            shifts = {role: math.log2(vectors["deepseek"][role] / vectors["llama"][role]) for role in vectors.get("llama", {}) if role in vectors.get("deepseek", {})}
-            if shifts:
-                lines.append(f"- {gauge} role shifts (octaves): " + ", ".join(f"{role}={value:.6g}" for role, value in sorted(shifts.items())))
-                lines.append(f"- {gauge} H1 sum: {sum(abs(value) for value in shifts.values()):.6g}")
+        vectors = {}
+        for arch in ("llama", "deepseek"):
+            own = [r for r in exploratory if r.get("arch") == arch and r.get("transfer_source") == "own"]
+            if own:
+                vectors[arch] = json.loads(ExperimentIdentity.from_row(own[0]).role_lr)
+        shifts = {role: math.log2(vectors["deepseek"][role] / vectors["llama"][role]) for role in vectors.get("llama", {}) if role in vectors.get("deepseek", {})}
+        if shifts:
+            lines.append("- role shifts (octaves): " + ", ".join(f"{role}={value:.6g}" for role, value in sorted(shifts.items())))
         try:
             design = arch_design(rows, "deepseek")
             delta, count = design["delta"], design["seeds"]
@@ -469,23 +466,22 @@ def main(argv=None):
         except ValueError as error:
             lines.append(f"- transfer gaps undetermined: {error}.")
         else:
-            for gauge in ("mup", "unit"):
-                try:
-                    own = compared_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]), count)
-                except ValueError as error:
-                    lines.append(f"- {gauge} own: {error}.")
-                    continue
+            try:
+                own = compared_seeds(seed_losses([r for r in exploratory if r.get("arch") == "deepseek" and r.get("transfer_source") == "own"]), count)
+            except ValueError as error:
+                lines.append(f"- own: {error}.")
+            else:
                 for source in ("llama-zero", "llama-retuned"):
-                    runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
+                    runs = [r for r in exploratory if r.get("stage") == "X" and r.get("arch") == "deepseek" and r.get("transfer_source") == source]
                     try:
                         transferred = compared_seeds(seed_losses(transfer_point(runs, source)), count)
                     except ValueError as error:
-                        lines.append(f"- {gauge} {source}: {error}.")
+                        lines.append(f"- {source}: {error}.")
                         continue
                     report = paired_report(transferred, own, delta) if own and transferred else (
                         "every seed-1 run diverged" if runs and not transfer_point(runs, source) else "missing"
                     )
-                    lines.append(f"- {gauge} {source} vs own, seeds 2..{count + 1}: {report}.")
+                    lines.append(f"- {source} vs own, seeds 2..{count + 1}: {report}.")
         lines.append(f"- Exploratory GPU-hours: {sum(float(r['gpu_seconds']) for r in exploratory) / 3600:.6g}.")
     (out / "exploratory.md").write_text("\n".join(lines) + "\n")
     if a.bench:

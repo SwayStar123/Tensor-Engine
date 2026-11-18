@@ -3,6 +3,7 @@ parameter of dims ``dims`` (a suffix of the operands' dims, or one scalar)."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from .. import provenance, rulelang
 from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
@@ -12,8 +13,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from .base import (POSITION_WISE, Dependence, Primitive, per_entry_support, Sums, equal, own_sum, rescaled,
-                   weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
+                   weight_std, param_axes, same_axes, suffix_axes, per_entry_support)
 
 
 # the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
@@ -22,6 +23,7 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 class Lerp(Primitive):
     kind = "lerp"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
     elementwise = True
@@ -143,20 +145,17 @@ class Lerp(Primitive):
     def predict(self, op, xs, ctx):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
         (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
-        from .base import weight_std
         (ra, pa), (rb, pb) = xs
         s2 = weight_std(op, ctx) ** 2
         power = (1 + s2) * ra * ra + s2 * rb * rb
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
 
     def first_step(self, op, xs, y, sc):
-        from dataclasses import replace
-
+        from ..use_kernels import mean_offdiagonal
         import numpy as np
 
-        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient, sum_kurtosis
-        from ..use_kernels import mean_offdiagonal
-        from .base import weight_std
+        from ..step_constants import (GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient,
+                                      scaled, sum_flags, sum_kurtosis)
         a, b = xs
         ctx = sc.ctx
         s = weight_std(op, ctx)                                           # the weight's init std (`predict`)
@@ -197,7 +196,8 @@ class Lerp(Primitive):
             return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * float((weights * np.abs(f)).sum()),
                            kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2)
         return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
-                        abs_mean=abs_mean, kurt=kurt, uses=uses)
+                        abs_mean=abs_mean, kurt=kurt, uses=uses,      # (1 - w) a + w b
+                        **sum_flags([scaled(a, math.sqrt(1 + s * s)), scaled(b, s)]))
 
     def limit(self, op, model, xs, layer, name):
         """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the

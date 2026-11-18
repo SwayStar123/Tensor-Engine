@@ -360,8 +360,7 @@ def _stage2(runs, root):
         ))
         key = (
             row["stage"], row["arch"], row["arm"], row["width"], row["depth"],
-            row["tokens"], row["batch_seqs"], row.get("gauge", "mup"),
-            scan_role, role_lr, row.get("transfer_source", ""),
+            row["tokens"], row["batch_seqs"], scan_role, role_lr, row.get("transfer_source", ""),
             row.get("duration_factor", 1.0),
         )
         curves.setdefault(key, []).append(row)
@@ -375,13 +374,13 @@ def _stage2(runs, root):
     for key, values in curves.items():
 
         def coordinate(row):
-            return math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
+            return math.log2(row["role_lr"][key[7]]) if key[7] else row["log2_lr"]
 
         by_lr = {}
         for row in values:
             by_lr.setdefault(coordinate(row), []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
-        stage, source = key[0], key[10]
+        stage, source = key[0], key[9]
         seeds = defaultdict(set)
         for row in values:
             seeds[row["seed"]].add(coordinate(row))
@@ -405,8 +404,7 @@ def _stage2(runs, root):
         neighbour_lrs = set(xs[max(0, best - 1) : min(len(xs), best + 2)])
         if stage in ("W", "L", "D", "P"):
             curve_complete = all(seeds[seed] >= neighbour_lrs for seed in (1, 2, 3))
-        elif stage == "T" or source == "llama-retuned" or (stage == "X" and not key[8] and not source):
-            # grids with seeds 2 and 3 at the best point: tuned SP, retuned transfer, the unit gauge's global grid
+        elif stage == "T" or source == "llama-retuned":    # seeds 2 and 3 at the best point: tuned SP, retuned transfer
             curve_complete = seeds[1] >= set(xs) and all(xs[best] in seeds[seed] for seed in (2, 3))
         else:
             curve_complete = seeds[1] >= set(xs)
@@ -438,10 +436,8 @@ def _stage2(runs, root):
         for arm in ("sp", "engine"):
             required.extend(("D", arch, arm, factor) for factor in (0.25, 1.0, 4.0))
         required.append(("T", arch, "sp", None))
-        required.append(("X-global", arch, "unit", None))    # the μP gauge's global grid is P
-        for gauge in ("mup", "unit"):
-            required.extend(("X-role", arch, gauge, role) for role in TUNED_ROLES)
-    required.extend(("X-retuned", "deepseek", gauge, None) for gauge in ("mup", "unit"))
+        required.extend(("X-role", arch, None, role) for role in TUNED_ROLES)
+    required.append(("X-retuned", "deepseek", None, None))
 
     def present(item):
         kind, arch, value, detail = item
@@ -451,12 +447,10 @@ def _stage2(runs, root):
         if kind in ("P", "T"):
             return any(key[0] == kind and key[1] == arch and key[2] == value for key in landscape_keys)
         if kind == "D":
-            return any(key[0] == "D" and key[1] == arch and key[2] == value and key[11] == detail for key in landscape_keys)
-        if kind == "X-global":
-            return any(key[0] == "X" and key[1] == arch and key[7] == value and not key[8] and not key[10] for key in landscape_keys)
+            return any(key[0] == "D" and key[1] == arch and key[2] == value and key[10] == detail for key in landscape_keys)
         if kind == "X-role":
-            return any(key[0] == "X" and key[1] == arch and key[7] == value and key[8] == detail for key in landscape_keys)
-        return any(key[0] == "X" and key[1] == arch and key[7] == value and key[10] == "llama-retuned" for key in landscape_keys)
+            return any(key[0] == "X" and key[1] == arch and key[7] == detail for key in landscape_keys)
+        return any(key[0] == "X" and key[1] == arch and key[9] == "llama-retuned" for key in landscape_keys)
 
     coverage = all(present(item) for item in required)
     stability = (

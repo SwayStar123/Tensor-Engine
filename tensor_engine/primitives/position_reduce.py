@@ -7,7 +7,7 @@ from typing import Literal, get_args
 from .. import provenance
 from ..assumptions import Stated
 from ..capture import averaged
-from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import SUMMED, Dim, count_value
 from ..lipschitz import OpBound, const, no_rule
@@ -42,6 +42,7 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
+    first_step_excluded = "position reduction requires first-step gradient statistics"
     carries_copies = True                   # reduces over positions, alike for every slice of its dims
     affine = True
     claims = ("EQUICORRELATED_SUM",)
@@ -209,10 +210,7 @@ class PositionReduce(Primitive):
             op, op.attrs["size"].value(ctx.ratios), count)
 
     def predict(self, op, xs, ctx):
-        raise DerivationError(f"{op.output.name}: position reduction moments require position covariance statistics")
-
-    def first_step(self, op, xs, y, sc):
-        raise DerivationError(f"{op.output.name}: position reduction requires first-step gradient statistics")
+        raise FirstStepRefused(f"{op.output.name}: position reduction moments require position covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)

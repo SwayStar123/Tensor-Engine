@@ -130,7 +130,7 @@ tolerance Δ.
 - **Proxy to target (assumption, stated):** Δ and n come from P's val loss, the target verdicts use test loss at T. κ
   carrying over is an assumption (transfer fixes the optimum's location, not the curvature at another scale);
   σ does for SP and shrinks with width for the Engine (σ_init), so n is conservative there. One Δ per architecture
-  serves both exploratory gauges.
+  serves the exploratory arm.
 - **Undetermined:** no positive κ_lcb in any look walked, no interior minimum, or a diverged Engine seed 2.. at P's
   anchor gives no Δ; a zero or non-finite spread, or a diverged seed 1 or SP seed, gives Δ but no n. The verdicts
   needing them FAIL and the target phase is not generated. While the next look's runs are absent Δ is pending.
@@ -393,16 +393,16 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   | target cost at the median n | r = 0.1 | 0.25 | 0.5 | 1 |
   |---|---|---|---|---|
   | T multiplier (3n + 7)/13 | 14.2 | 89.6 | 481 | 8534 |
-  | T GPU-h small / medium | 3.1k / 34k | 19k / 217k | 104k / 1.2M | 1.9M / 21M |
-  | T GPU-h large | 130k | 825k | 4.4M | 79M |
-  | extra P GPU-h, median, Llama / DeepSeek | 14 / 22 | 70 / 110 | 145 / 227 | 145 / 227 |
+  | T GPU-h small / medium | 2.4k / 31k | 15k / 194k | 81k / 1.0M | 1.4M / 19M |
+  | T GPU-h large | 122k | 768k | 4.1M | 73M |
+  | extra P GPU-h, median, Llama / DeepSeek | 9 / 13 | 47 / 67 | 98 / 139 | 98 / 139 |
 
   A target set is 5 SP grid + n SP + n Engine + n β control + 2 transfer = 3n + 7 runs per architecture (one n for
-  both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.78 / 1.22 GPU-h per
-  Llama / DeepSeek P run (`sweep.run_gpu_hours`); the
-  exploratory arm's n-dependent DeepSeek P-shape runs are 6n (2 gauges × own, zero-shot and retuned seeds), 6n + 75 in
-  all. From r ≈ 0.25 the budget is far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority
-  alone needs about 20% fewer). r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
+  both) against the Compute table's 13-run target set, at its per-run T cost; no contingency; 0.52 / 0.75 GPU-h per
+  Llama / DeepSeek P run (`sweep.run_gpu_hours`); the exploratory arm's n-dependent DeepSeek P-shape runs are 3n
+  (own, zero-shot and retuned seeds), 3n + 32 in all (arms (d) and d-init add about 42). From r ≈ 0.25 the budget is
+  far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority alone needs about 20% fewer). r is
+  measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
   target phase; the budget decision is the user's then. Accepting the counts, or registering a wider Δ with a source
   before any stage, is that decision.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
@@ -443,8 +443,10 @@ data, tokenizer and tokens per parameter.
   some DeepSeek groups have no Llama counterpart.
 - Pre-registered expectation (H0): the transferred constants lose to DeepSeek's own by more than Δ, and at
   least one role's optimum shifts by ≥ 1 octave.
-- Stated hypothesis (H1, the u-μP intuition): under the unit-scaling gauge (`UnitInit`), the per-role optima are
-  closer across the two architectures than under the μP gauge.
+- Not tested: the u-μP intuition that per-role optima are closer across architectures under unit scaling. The
+  engine's `UnitInit` gauge only moves each scale between init and forward multiplier; on this all-AdamW arm it
+  trains the μP gauge's trajectory for the same base constants (`docs/research/cross_arch_constants.md`
+  Proposition 4; change log 2026-11-12), so its optima are μP's by construction.
 
 Each outcome is informative:
 - (b) or (c) non-inferior to (a) within Δ is evidence that this pair of tasks shares its constants.
@@ -467,10 +469,8 @@ projections `hc.fn` and `collapse.fn` fall in "out" by their scaling class; this
 **Constants.** Each role r gets an lr multiplier m_r on top of the engine's per-group lr; its default is 1. Every
 other base constant (init, ε, wd, betas) stays as in the Engine arm.
 
-**Procedure.** All runs are at the P shapes, P token counts and P batch, in the μP gauge (MultiplierFree), and again
-in the unit gauge.
-1. Global base lr per architecture: P's grid (μP gauge, already in the plan). For the unit gauge, a 9-point grid
-   plus seeds 2 and 3 at its best point.
+**Procedure.** All runs are at the P shapes, P token counts and P batch, in the μP gauge (MultiplierFree).
+1. Global base lr per architecture: P's grid (already in the plan).
 2. Per-role scans per architecture, at its own global optimum: one coordinate pass over roles in the fixed order in,
    hidden, write, out, vector. Each pass is m_r ∈ {¼, ½, 1, 2, 4}, seed 1, with the roles already scanned held at
    their fitted optima (parabola over the best point ± 1, rounded to half-octaves). The resulting vector m*, plus
@@ -481,13 +481,12 @@ in the unit gauge.
    - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2..n_ds at its best.
    - (a), (b) and the best of (c) use seeds 2..n_ds + 1, n_ds DeepSeek's count ("Paired verdicts"; seed 1 chose (c)'s
      point and the role scans' m*).
-   - (d) Theory-converted constants: the recipe of `docs/research/cross_arch_conversion.md` §6, μP gauge only,
-     specified below. It is pre-registered here before any exploratory run.
+   - (d) Theory-converted constants: the recipe of `docs/research/cross_arch_conversion.md` §6, specified below,
+     with its variant d-init. It is pre-registered here before any exploratory run.
 4. Report:
    - the paired gaps (b − a) and (c − a) in val loss, with their TOST verdicts at DeepSeek's Δ;
-   - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves;
-   - the H1 comparison: the sum over roles of |shift| in each gauge.
-5. If (b) or (c) is non-inferior to (a) within DeepSeek's Δ in val loss, seeds 2..n_ds + 1, in either gauge, run one
+   - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves.
+5. If (b) or (c) is non-inferior to (a) within DeepSeek's Δ in val loss, seeds 2..n_ds + 1, run one
    DeepSeek target-scale run (T shape, seed 1) with the transferred constants, next to the Engine DeepSeek target run.
    This runs in Stage 3 for MEDIUM.
 
@@ -502,13 +501,15 @@ The inputs:
 - **e_h:** the exposure, k/N for routed experts and 1 otherwise, read from the engine's rule output, never from
   names or configs.
 - **κ:** measured on both models at corresponding checkpoints: step 200 of the seed-1 P run at each architecture's
-  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ is the directional
-  derivative of the logits along the group's unit-constant Adam update direction u_h (taken from the checkpoint's
-  optimizer state) on a fixed probe batch of 16 val windows:
-  - D(ε) = ‖f(θ + ε u_h) − f(θ)‖ / ε, with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for i = 0…6;
-  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and return 2 D(ε_{i+1}) − D(ε_i);
-  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, or if any D(ε_i) is zero or
-    non-finite.
+  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ = b / a, the loss's
+  curvature over its decrease along the group's unit-constant Adam update direction u_h (taken from the checkpoint's
+  optimizer state; the note's §2), from finite differences of the loss L on a fixed probe batch of 16 val windows,
+  in float64 (change log 2026-11-14, confirmed by the owner):
+  - a(ε) = (L(θ − ε u_h) − L(θ + ε u_h)) / 2ε, b(ε) = (L(θ + ε u_h) − 2 L(θ) + L(θ − ε u_h)) / ε², D(ε) = b(ε) / a(ε),
+    with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for i = 0…6;
+  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and return (4 D(ε_{i+1}) − D(ε_i)) / 3;
+  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, or if any a(ε_i) or b(ε_i)
+    is non-positive or non-finite.
   - The gradient-spectral probe of the note's §3 is refuted and is not used.
 
 The unconverted set U is each group counted once among:
@@ -545,9 +546,40 @@ Reported signatures:
 Arm (d) runs only when the engine exports the role key with branch membership and gates, and each rule's exposure
 (the note's §5 "missing" column). Until then it stays registered but not run; nothing is computed ad hoc.
 
-**Cost.** About 100 GPU-h at the proxy (both gauges, both architectures), plus about 25 GPU-h for arm (d): κ
-measurement, plus about 30 DeepSeek P runs (d0, d1, and the replacement runs for each group). It runs inside Stage 2, because P is
-shared by every variant. The optional target run costs one DeepSeek T run (41 GPU-h for medium, 8.5 for small).
+**Variant d-init: engine init κ** (registered 2026-11-12). Arm (d) with κ_g and κ_h taken from the engine instead of
+measured. It tests whether the init-κ ratio predicts the conversion as well as the measured step-200 κ.
+- **Inputs:** `tensor_engine.architecture_part(llama, deepseek, ADAM, betas=…, batch=…, seq_len=…)`
+  (`tensor_engine.cross_arch`) on the two P models' `GraphModel`s, at the Engine arm's betas, P batch and sequence
+  length. Per DeepSeek group h it gives the matched Llama groups g, each match's ratio κ_g / κ_h at init
+  (`KAPPA_AT_INIT`: b / a of the first step's quadratic model, given only where structure certifies a Jacobian-only
+  rescale, else undetermined with the reason, as where the engine refuses a primitive), the exposure ratios e_h / e_g,
+  the factorised share φ_h, `shares` and the gates. It is theory only; c*_A,g and α̂ stay as in (d).
+- **Conversion** (the export's first-order rule, κ_h c_h = φ_h Σ_g κ_g c_g, under `FACTORISED_RATE_SPLIT`):
+  c_B,h = φ_h · Σ_g c*_A,g · (κ_g / κ_h) · (e_h / e_g)^(1/(α̂+1)), with φ_h = 1/m for one of m factors of a composed
+  map and 1 otherwise. With one match, φ_h = 1 and e_g = 1 this is (d)'s formula.
+- **κ in one definition per arm:** (d) takes both sides' κ at step 200, d-init the engine's init ratio, so each ratio
+  κ_g / κ_h compares like with like.
+- **U:** (d)'s unmatched and gated groups, plus the matched groups with an undetermined engine ratio (these keep their
+  zero-shot constant).
+- **Runs:** d0-init and d1-init as (d)'s d0 and d1, 3 seeds; the replacement regrets are (d)'s (they do not depend on
+  κ), so D = d0-init − a.
+- **Rule:** (d)'s pass / fail / void rule and its secondary rule, unchanged. Reported next to (d): both verdicts and
+  the paired gap d0-init − d0.
+- It runs when at least one matched non-gated group has a determined engine ratio κ_g / κ_h; otherwise it stays
+  registered but not run, as (d) does. Llama → DeepSeek certifies no Jacobian-only rescale, so as registered it does
+  not run (change log 2026-11-14).
+
+Neither (d) nor d-init has runner code yet: no sweep phase, κ probe or conversion code exists.
+
+**Cost** (at the 3-seed pilot, n_ds = 3; 0.52 / 0.75 GPU-h per Llama / DeepSeek P run, `sweep.run_gpu_hours`):
+- steps 2–3, arms (a)–(c): 28 Llama runs (25 role scans, 3 at m*) and 3n_ds + 32 = 41 DeepSeek runs (25 role scans,
+  n_ds each for (a) and (b), 7 + n_ds for (c)), about 45 GPU-h;
+- arm (d): about 30 DeepSeek P runs (d0, d1, and the replacement runs for each group), about 23 GPU-h, plus the κ
+  measurement;
+- d-init: 12 DeepSeek P runs (d0-init 3, d1-init 7 + 2), about 9 GPU-h; the export runs on CPU.
+
+About 77 GPU-h in all. It runs inside Stage 2, because P is shared by every variant. The optional target run costs one
+DeepSeek T run (33 GPU-h for medium, 6.2 for small).
 
 ## Validation ladder (go / no-go before MEDIUM)
 
@@ -606,8 +638,8 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 `tests/test_release_tools.py` checks this copy. Nothing in it is measured; Stage 1b's throughput replaces the MFU.
 - **GPU-hours per run** (`sweep.config_gpu_hours`) = FLOPs per token × tokens / (peak × MFU), the FLOP model
   `arms.flops_per_token`:
-  - Llama: 6·(non-embedding + head params) + 6·L·T·d.
-  - DeepSeek: 6·(active non-embedding + head params) + 42·L·T·d (materialised attention). Active means 2 of the 8
+  - Llama: 6·(non-embedding params, the untied head among them) + 6·L·T·d.
+  - DeepSeek: 6·(active non-embedding params, head included) + 42·L·T·d (materialised attention). Active means 2 of the 8
     routed experts, since the MoE is sparse.
 - **Assumed MFU:** Llama 25% (d ≤ 512), 35% (d ≤ 1024), 40% (wider); DeepSeek half of that.
 - **Tokens:** W and L D_W; the others 20 × total params (embeddings and all experts included, counted exactly on the
@@ -619,9 +651,9 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
   parity run. A row counts its own P and D, which MEDIUM reuses from the pilot (the same runs).
 - **Contingency** (assumed): +15% for grid extensions and failed or requeued jobs.
 - **Not in the totals:** Stages 1a / 1b; P's κ looks and T beyond 3 seeds ("Noise floor and power"); the
-  exploratory arm, about 125 GPU-h in Stage 2 (including arm (d)) for every variant at the 3-seed pilot (its
-  n-dependent DeepSeek P-shape runs add 6n at the chosen n), plus at most one DeepSeek T run in Stage 3.
-- **W's compared seeds:** each adds 144 / 288 / 576 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
+  exploratory arm, about 77 GPU-h in Stage 2 (including arm (d) and d-init) for every variant at the 3-seed pilot
+  (its n-dependent DeepSeek P-shape runs are 3n at the chosen n), plus at most one DeepSeek T run in Stage 3.
+- **W's compared seeds:** each adds 103 / 205 / 410 GPU-h (small / medium / large: 7 lrs × 4 widths × 2 arms × 2
   architectures).
 - **Gate 1a.1** (Stage 1a, not in the totals): a measurement is one one-block model, 10 steps at the registered
   design (Llama 1 × 32 tokens, DeepSeek 1 × 32) and two recording forwards; measurements = seeds × widths × 3 arms.
@@ -635,9 +667,9 @@ The table is generated: `python -m experiments.release.sweep --compute-table` pr
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (8.2 GPU-h/run) | d1024 L4, 234M, 4.69B tok (8.5 GPU-h/run) | 3735 | 287 | 273 | 90 | 225 | **5302** | 6.9 |
-| medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (145.3 GPU-h/run) | d1536 L6, 594M, 11.9B tok (40.5 GPU-h/run) | 7470 | 804 | 273 | 90 | 2416 | **12712** | 16.6 |
-| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (549.5 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (158.4 GPU-h/run) | 14941 | 2062 | 273 | 90 | 9203 | **30554** | 39.8 |
+| small (+ parity run) | 1.05B | 512 / 512 | d1024 L16, 283M, 5.67B tok (6.8 GPU-h/run) | d1024 L4, 234M, 4.69B tok (6.2 GPU-h/run) | 2658 | 202 | 174 | 57 | 174 | **3754** | 4.9 |
+| medium | 2.1B | 1024 / 512 | d2048 L24, 1.29B, 25.8B tok (134.1 GPU-h/run) | d1536 L6, 594M, 11.9B tok (32.8 GPU-h/run) | 5315 | 609 | 174 | 57 | 2170 | **9573** | 12.5 |
+| large | 4.2B | 1024 / 1024 | d2560 L32, 2.51B, 50.2B tok (522.3 GPU-h/run) | d2048 L8, 1.24B, 24.9B tok (136.8 GPU-h/run) | 10630 | 1574 | 174 | 57 | 8568 | **24154** | 31.5 |
 
 - Each run uses whole nodes (4 GPUs); a stage runs at most 8 nodes at once (`sweep.MAX_NODES`).
 - A Slurm array holds at most MaxArraySize elements (indices 0..MaxArraySize − 1): Slurm's default 1001
@@ -722,7 +754,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 
 6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the
    CPU mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then the 2-node
-   requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
+   requeue job (sized to two slices' work at the assumed MFU, `requeue.slices`, so it runs in two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
 
    ```bash
    bash experiments/release/slurm/stage1b.sh
@@ -739,7 +771,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
    ```
 
-8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 5302 GPU-h; ≥ 6.9 days on 32 GPUs:
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 3754 GPU-h; ≥ 4.9 days on 32 GPUs:
    phases run in sequence, each as long as its longest run, ≈ 2 h for the targets on one node). `advance.sh` submits
    one phase at a time (one array per node count and MaxArraySize slice, together ≤ 8 nodes) and a follow-up job
    (≤ 30 min) that submits the next; a failure
@@ -769,8 +801,8 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
    ```
 
-9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 12712 GPU-h, less the P and D
-   it shares with the pilot; ≥ 16.6 days on 32 GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 9573 GPU-h, less the P and D
+   it shares with the pilot; ≥ 12.5 days on 32 GPUs, the Llama target ≈ 8 h per run on 4 nodes). Gate 2.4 reads FLAG
    unless the Engine is non-inferior to the β control within Δ; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
 
    ```bash
@@ -1409,6 +1441,30 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   - Run on this branch: the Lean builds of `Proofs/GateLevel/Looks.lean` and `DecayBound.lean`. Not yet run: the
     selector pilots and the calibrations. Blocking before any gate seed: calibrate both decay bounds' levels at 1 × 32's
     measured per-seed distribution (few uses inflate the level under `assumptions.GAUSSIAN_GATE_SEEDS`).
+- 2026-11-12, before any exploratory run (unit gauge dropped; d-init added; task 134): the unit-gauge runs were
+  vacuous. Off the trace base `UnitInit` stores weight / α under a forward multiplier α with lr / α, ε α, wd α, so on
+  this all-AdamW arm it trains the μP trajectory (Proposition 4; exact in real arithmetic, noise-level in bf16; pinned
+  in fp64 by `tests/test_release_train.py::test_unit_gauge_trains_the_mup_trajectory`). Dropped from the procedure and
+  code; H1 is untested (it needs unit-scaled ops). Added d-init, (d) with the engine's init κ, to test whether it
+  predicts the conversion as well as the measured κ. Cost recomputed from run counts: the old 166 GPU-h was an
+  undercount (arm (d): 30 runs × 1.22 = 37 GPU-h, not 25); about 123 now.
+- 2026-11-12, before any release stage ran (FLOP model; task 131): `arms.flops_per_token` counted the untied head
+  twice: `parameter_counts`' non-embedding count already holds `out.weight` / `head.weight`, and a further
+  6·vocab·width added it again. Fixed at the cause (the model's matmuls once each; a toy model counted by hand checks
+  it). Compute: totals with contingency small 5302 → 3754, medium 12712 → 9573, large 30554 → 24154 GPU-h; per run
+  T 8.2 / 8.5 → 6.8 / 6.2 (small), P 0.78 / 1.22 → 0.52 / 0.75 GPU-h (Llama / DeepSeek); a W compared seed 144 / 288 /
+  576 → 103 / 205 / 410. Gate 1a.1's estimates move by under 2%. Run node counts (`sweep._resources`) follow the
+  same model. The exploratory arm (d-init included) 123 → 77 GPU-h.
+- 2026-11-14, before any exploratory run (arm (d) and d-init κ; an independent review of #233; **confirmed by the
+  owner 2026-11-14 (for now: arm (d) re-registers with frozen predictions once exact κ via the TP limit lands)**,
+  arm (d) being registered): (1) arm (d)'s κ was the directional derivative ‖Δf‖ of the logits. The
+  optimal-constant conversion needs b / a of the loss's quadratic model along the step (c* ∝ a / b; the note's §2),
+  which ‖Δf‖ gives only at equal alignment with −∇_f L; κ is now b / a by central finite differences of the loss
+  (exact, no Gauss-Newton), on the same halving protocol with an ε² Richardson step. (2) d-init read κ at init as the
+  aligned first step, wrong by the same alignment factor; it now reads each match's ratio, which the engine gives only
+  where structure certifies a Jacobian-only rescale (its rms closure omits use correlations, so equal alignment is
+  never derived otherwise). U and the run condition follow: a match without a determined ratio is unconverted, and
+  d-init runs only with at least one determined ratio, which Llama → DeepSeek does not have.
 - 2026-11-15, before any release stage ran (lack-of-fit certificate, a ~13 s search per rejecting draw): a certificate's
   shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
   so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a

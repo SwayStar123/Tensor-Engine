@@ -81,19 +81,43 @@ def step_norm_mean_identity : Prop :=
     (0 < K → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
       |σ| * (Real.sqrt 2 * Real.Gamma (((K : ℝ) + 1) / 2) / Real.Gamma ((K : ℝ) / 2)))
 
-/-- The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated, mean zero, second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in expectation. The identity takes P as fixed (deterministic): the weights' dependence on the scores, which the engine averages over the assumed score law by quadrature, is not part of it.
+/-- The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in expectation. The identity takes P as fixed (deterministic): the weights' dependence on the scores, which the engine averages over the assumed score law by quadrature, is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients).
-    Read by (generated): primitives.softmax.Softmax.first_step. -/
+    Read by (generated): primitives.feature_softmax.member_moments, primitives.pool.Pool.first_step, primitives.softmax.Softmax.first_step. -/
 def softmax_backward_second_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
     (∀ k, MemLp (dP k) 2) →
     (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
-    (∀ k, ∫ ω, dP k ω = 0) →
     (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
     ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
       = σ ^ 2 * (Ops.causalSoftmaxRow q s k) ^ 2 *
           (1 - 2 * Ops.causalSoftmaxRow q s k + ∑ j, (Ops.causalSoftmaxRow q s j) ^ 2)
+
+/-- The sink softmax backward map as executed (`Ops.causalSinkBackRow` / `Ops.causalSinkBackSink`, row q of `sink_softmax`: softmax over the q + 1 unmasked keys and a sink slot of logit b, the slot's weight dropped, so its incoming gradient is 0; P = `Ops.causalSinkRow`, P_sink = `Ops.causalSinkWeight`) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2. (1) The scores' gradient dS_k = P_k (dP_k - Sum_j P_j dP_j) has E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2), `softmax_backward_second_moment`'s form at weights summing to 1 - P_sink. (2) The sink logit's gradient db = -P_sink Sum_j P_j dP_j has E db^2 = sigma^2 P_sink^2 Sum_j P_j^2. The weights are fixed (deterministic): the engine averages them over the assumed score law by quadrature. No mean-zero hypothesis: the identities are second moments of linear maps of the gradients.
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of sink attention (part 1: the score gradient of uncorrelated weight gradients; part 2, the sink logit's, is generalised to correlated values by `sink_moments`, checked against it in tests).
+    Read by (generated): primitives.sink_softmax.SinkSoftmax.first_step. -/
+def sink_softmax_backward_second_moment_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
+    (∀ k, MemLp (dP k) 2) →
+    (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
+    (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
+    (∀ k, ∫ ω, (Ops.causalSinkBackRow q s b (fun k' => dP k' ω) k) ^ 2
+      = σ ^ 2 * (Ops.causalSinkRow q s b k) ^ 2 *
+          (1 - 2 * Ops.causalSinkRow q s b k + ∑ j, (Ops.causalSinkRow q s b j) ^ 2)) ∧
+    ∫ ω, (Ops.causalSinkBackSink q s b (fun k' => dP k' ω)) ^ 2
+      = σ ^ 2 * (Ops.causalSinkWeight q s b) ^ 2 * ∑ j, (Ops.causalSinkRow q s b j) ^ 2
+
+/-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not part of it.
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
+    Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
+def weighted_sum_fourth_moment_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
+    iIndepFun v → (∀ k, MemLp (v k) 4) → (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
+    (∀ k, ∫ ω, v k ω ^ 4 = κ) →
+    ∫ ω, (∑ k, c k * v k ω) ^ 4 = 3 * (∑ k, c k ^ 2) ^ 2 + (κ - 3) * ∑ k, c k ^ 4
 
 /-- The change of a logit by a step of a weight with m rows used at K positions, exactly, in the positions model of `positions_sign_action` (T3). Row i has backward signals g_i (a vector over the K positions, any, with w_i = Var G_i != 0), the K positions' inputs at coordinate j are linear images of independent standard Gaussians (covariance S = A A^T across positions, coordinates independent), the Jacobian entries J_i from the row's output to a logit are any reals, and s is the step function (|s| <= 1: the sign, Adam's damped first step). The change of the logit at position q is Sum_j Sum_i J_i x_qj s(G_ij). (1) Its second moment is EXACTLY n (n - 1) (Sum_i J_i mu_i)^2 + Sum_j E (term_j)^2 with mu_i = (gamma_i / w_i) coherentMean s w_i (for the sign sqrt(2/pi) gamma_i / sqrt(w_i), gamma_i = Sum_k g_ik S_qk): the sum over coordinates is a sum of independent terms (`sum_sq_indep`); the first part is the COHERENT energy (the rows' means add before they are squared), the second is nonnegative, so the second moment is at least the coherent part, and each term is at most (Sum_i |J_i|)^2 S_qq. (2) For Jacobian entries W_k,vi (position k, logit v, row i) with covariance E W_k,vi W_k',wi' = sigma^2 rho_kk' [v = w, i = i'] (second moments only) and row signals g_ki = Sum_w W_k,wi l_kw of the loss gradient l, the Jacobian and the row's gamma are correlated: E W_q,vi gamma_qi = sigma^2 Sum_k S_qk rho_qk l_kv (linearity). Consequence used by the engine (stated as `first-step coherence ratios`, not a Lean theorem: the rows' Jacobian entries independent, gamma^2 / w replaced by its mean tr(S Gamma S) / sum(Gamma o S), loss gradients independent across positions): the coherent part of the logit change at q is kappa (l_q + Sum_k r_qk l_k) with r_qk = S_qk rho_qk, its energy over all positions is (aligned energy) (1 + (K - 1) r^2) with r^2 the mean square of the r_qk, and with the uses' correlations S (inputs) and M = the Gram matrix of the Jacobians (M_kk' = Sum_t J_tk^T J_tk', the backward correlation of an i.i.d. loss gradient) it is aligned energy x K tr((S M)^2) / tr(S M)^2. A Jacobian shared between uses with correlation q scales the shared part: 1 + q^2 (R - 1). A readout (Jacobian = identity) has no cross-row coherence: its coherent energy is in the incoherent term. Approximations: Gaussian inputs, Gaussian Jacobian entries independent over rows and logits, the realised Gram matrix of the inputs random with variance (1 + S^2) / n (`use_kernels.finite_width`), one step.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the function-space energy of a step beyond its aligned part (`ParamStep.shared_factor`, `StepConstants.function_space`).

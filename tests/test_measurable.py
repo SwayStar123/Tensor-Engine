@@ -34,7 +34,7 @@ from tensor_engine.provenance import Parity
 from tensor_engine.provenance import local_sources
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-from tensor_engine.validate import _draw_inputs, at_measurement
+from tensor_engine.validate import at_measurement, draw_inputs
 from tests.derivation_grid import GRAPHS
 
 # hdit is left out: its encoder norm's offset is a fixed table (a buffer), which GraphModel does not execute
@@ -56,7 +56,7 @@ def build(graph, base=None, base_depth=None, batch=BATCH, seq=SEQ):
     depth = base_depth or {stream: DEPTH for stream in roles.blocks(d.graph)}
     torch.manual_seed(0)
     model = GraphModel(d.graph, d, parameterize(d, SGD), Shape(base, AxisRatios(), depth)).double()
-    return model, _draw_inputs(model, batch, seq)
+    return model, draw_inputs(model, batch, seq)
 
 
 def copies(model, name: str) -> list[str]:

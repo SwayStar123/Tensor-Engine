@@ -34,7 +34,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
+from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
 from tests.test_delta_mixers_gate import BASE as KDA_BASE, mixer
 
 RAY = {"width": Fraction(1)}
@@ -131,7 +131,7 @@ def run_case(case: str, optimizer, ratios, seeds: int, steps: int, eps_scale: fl
                 targets = torch.randint(0, _classes(graph, shape), (batch, seq)) if single else None
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                mean_loss(graph, logits, targets, batch).backward()
                 opt.step()
                 for group in opt.param_groups:
                     states, grads = group_states(opt, group)
