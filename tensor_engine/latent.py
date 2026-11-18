@@ -9,7 +9,7 @@ shared component, its fraction rho the input's use correlation) plus an independ
 draw the statistics concentrate again: each composition sets the sources to it (`Stat.value`), executes the ops on
 values (their `run`, Jacobians by autograd) and composes the rest by the rules. Draws come in groups of `GROUP` sharing
 the common part. Given it the uses' draws are i.i.d., so a step's K uses read conditional expectations given the
-common draw: each reads every draw, weighted by its exact Gaussian density given that common draw (`_conditional`), and
+common draw: each reads every draw, weighted by its exact Gaussian density given that common draw (`conditional`), and
 the gains integrate them over the common draws (`mixed_law`).
 
 The integrand at a draw is the whole composition, evaluated at points: no bound on its regularity is derived (no rule
@@ -36,7 +36,8 @@ from .use_kernels import Block, Coherence, Uses
 
 LATENT_QUADRATURE = Stated(
     "latent first-step quadrature",
-    "per-use factors are read conditioned on their Gaussian sources (`latent`) by randomized QMC over groups of per-use "
+    "per-use factors are read conditioned on their Gaussian sources (`latent`) by randomized QMC over groups of per-use"
+    " "
     "draws sharing a common draw: the composition at a draw has no derived regularity bound, so no quadrature of it "
     "is certified. Its error is a 95% t-interval (t_7) over 8 independent scramblings fresh after a pilot set the "
     "points (refused above `HALF_WIDTH`, a policy of half the 15% sign-gain budget): valid as the scramblings' "
@@ -356,6 +357,8 @@ def conditional(latents: Sequence[Latent]) -> np.ndarray:
     heuristic p_i(j) / sum_l p_l(j), the draws of every group give an unbiased conditional expectation (Veach's
     multiple importance sampling), normalised per row exact on constants. rho = 0 pools every draw alike; rho = 1
     reads each group's own."""
+    if len(latents) % GROUP:
+        raise ValueError(f"{len(latents)} draws: not whole groups of {GROUP}")
     first = latents[0]
     kappa = np.zeros(first.size)
     starts = list(first.sources.values())
@@ -457,7 +460,7 @@ def _weights(laws: Sequence[GradientLaw]) -> np.ndarray:
 
 
 def _laws(draws) -> dict:
-    """Each parameter use's law mixed over ``draws`` ((latent, composition) pairs), conditioned on their common draws."""
+    """Each parameter use's law mixed over ``draws`` ((latent, composition) pairs), given their common draws."""
     weights = conditional([at for at, _ in draws])
     return {key: mixed_law([e.law for e in held], weights) for key, held in _entries([c for _, c in draws]).items()}
 
@@ -500,8 +503,8 @@ def mixed_law(laws: Sequence[GradientLaw], weights: np.ndarray) -> GradientLaw:
         c = law.coherence
         return (law.rows, law.multiplier, law.uses, law.matrix, law.dense, law.stored_std, c is None,
                 None if c is None else c.batch, tuple(col.count for col in law.columns))
-    if weights.shape[1] != len(laws) or any(structure(law) != structure(first) or not _same(law.delta.profile, first.delta.profile)
-                                for law in laws):
+    if weights.shape[1] != len(laws) or any(
+            structure(law) != structure(first) or not _same(law.delta.profile, first.delta.profile) for law in laws):
         raise FirstStepRefused("gradient laws over the latent's draw groups of different structure or signal profile")
 
     def mean(f) -> float:
@@ -553,13 +556,13 @@ def mixed_law(laws: Sequence[GradientLaw], weights: np.ndarray) -> GradientLaw:
                     for c, (col, root_c) in enumerate(zip(first.columns, roots)))
     population = mean(lambda law: law.mean)
     spread = mean(lambda law: law.mean_sd ** 2 + law.mean ** 2) - population ** 2
-    weights = _weights(laws)
+    shares = _weights(laws)
     coherence = None if first.coherence is None else Coherence(**{
-        f.name: _blend([getattr(law.coherence, f.name) for law in laws], weights) for f in fields(Coherence)
+        f.name: _blend([getattr(law.coherence, f.name) for law in laws], shares) for f in fields(Coherence)
         if f.name not in ("effective_uses", "batch")}, effective_uses=effective / first.copies,
         batch=first.coherence.batch)
     return replace(first, columns=columns, delta=delta, x=x, mean=population, mean_sd=math.sqrt(max(spread, 0.0)),
-                   corr=_blend([law.corr for law in laws], weights), coherence=coherence, root=root)
+                   corr=_blend([law.corr for law in laws], shares), coherence=coherence, root=root)
 
 
 def _blend(values: Sequence, weights: np.ndarray):
@@ -579,14 +582,13 @@ def _blend(values: Sequence, weights: np.ndarray):
 
 def _amplitude_square(weights: np.ndarray, energy: np.ndarray) -> np.ndarray:
     """E[s|c]^2 per common draw and row from the draws' energies s^2 (draws x rows): the conditional mean's square less
-    its spread sum_j w_j^2 (s_j - mean)^2 / (1 - sum_j w_j^2) (for equal weights the mean product of two distinct
-    draws, unbiased)."""
+    its variance q sum_j w_j (s_j - mean)^2 / (1 - q), q = sum_j w_j^2 (for equal weights the mean product of two
+    distinct draws, unbiased); a row of one draw (q = 1: rho near 1, no per-use spread to read) its square."""
     amplitude = np.sqrt(energy)
     mean = weights @ amplitude
-    square = weights ** 2
-    concentration = square.sum(1, keepdims=True)
-    spread = square @ energy - 2.0 * mean * (square @ amplitude) + concentration * mean ** 2
-    return mean ** 2 - spread / (1.0 - concentration)
+    q = (weights ** 2).sum(1, keepdims=True)
+    spread = np.maximum(weights @ energy - mean ** 2, 0.0)
+    return mean ** 2 - np.where(q < 1.0, q * spread / np.where(q < 1.0, 1.0 - q, 1.0), 0.0)
 
 
 def _excess(weights: np.ndarray, energy: np.ndarray, excess: np.ndarray) -> np.ndarray:

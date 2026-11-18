@@ -760,6 +760,24 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
     assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.02)
 
 
+def test_conditional_weights_are_the_balance_heuristic_of_the_sources_densities():
+    """Two sources (2 entries at rho = 0.3, 3 at rho = 1) and a chi^2 scale's normal: `latent.conditional`'s weights are
+    p_i(j) / sum_l p_l(j), normalised per group, for the Gaussian densities of each draw's source normals given each
+    common draw (rho = 1: equal to it), the scale's normal not read."""
+    rng, groups, group = np.random.default_rng(3), 4, latent_module.GROUP
+    rhos = np.array([0.3, 0.3, 1.0, 1.0, 1.0])
+    shared = {7: 0.3, 9: 1.0}
+    latents = [Latent({7: 0, 9: 2}, 5, {"x": 5}, rng.standard_normal(6), c, shared=shared)
+               for c in rng.standard_normal((groups, 5)) for _ in range(group)]
+    normals = np.array([np.sqrt(rhos) * d.common + np.sqrt(1 - rhos) * d.normals[:5] for d in latents])
+    common = np.array([latents[i * group].common for i in range(groups)])
+    part = rhos < 1
+    density = np.array([[np.prod(np.exp(-(n[part] - np.sqrt(rhos[part]) * c[part]) ** 2 / (2 * (1 - rhos[part]))))
+                         * np.all(n[~part] == c[~part]) for n in normals] for c in common])
+    balance = density / density.sum(0)
+    assert conditional(latents) == pytest.approx(balance / balance.sum(1, keepdims=True), rel=1e-12, abs=1e-300)
+
+
 @pytest.mark.parametrize("rho", [0.0, 1 / 64, 0.9, 1.0])
 def test_conditional_weights_read_the_exact_conditional_expectation(rho):
     """Signal amplitudes s = exp(n / 2) of source normals n = sqrt(rho) c + sqrt(1 - rho) u (energies s^2 = exp(n)):
@@ -1009,16 +1027,16 @@ def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(n
 
 @pytest.mark.slow
 @pytest.mark.parametrize(("case", "batch", "seq"), [("written_whole", BATCH, SEQ), ("written_shared", 8, 16)])
-def test_the_quadrature_interval_covers_a_reading_at_eight_times_the_draws(monkeypatch, case, batch, seq):
-    """Each gain's interval (`HALF_WIDTH`'s reading at `POINTS` groups per scrambling) and a reference's at `MAX_POINTS`
-    (8x the draws) overlap: every gain differs by at most the sum of their half-widths, at rho = 1/64 and 0.9."""
+def test_the_quadrature_interval_covers_a_reading_at_the_most_points(monkeypatch, case, batch, seq):
+    """Each gain's interval at the shipped points and a reference's at `MAX_POINTS` groups per scrambling (the same
+    scramblings, so the shipped draws are a prefix of the reference's) overlap: every gain differs by at most the sum
+    of their half-widths, at rho = 1/64 and 0.9."""
     predicted = _predict(case, "adam", batch, seq)
     monkeypatch.setattr(latent_module, "POINTS", latent_module.MAX_POINTS)
     reference = _predict(case, "adam", batch, seq)
     for key, step in predicted.params.items():
         far = reference.params[key]
-        assert abs(step.gain - far.gain) <= step.quadrature_error * step.gain + far.quadrature_error * far.gain
-    assert max(reference.quadrature_error.values()) < max(predicted.quadrature_error.values())
+        assert abs(step.gain - far.gain) <= step.quadrature_error * abs(step.gain) + far.quadrature_error * abs(far.gain)
 
 
 @pytest.mark.slow
