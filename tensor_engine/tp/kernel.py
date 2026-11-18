@@ -103,7 +103,9 @@ def _mean(values, weights: np.ndarray, enumerated: bool) -> tuple[float, float]:
 class _Probe:
     """One replica's forward on the step and held-out batches (``step`` step batch elements first), the loss input's
     ``key`` and ``axes``, its r^0 softmax ``p`` and residual seed (p - y) w per (batch element, position, class), w each
-    row's weight: the step batch's mean, ``held`` (each held-out element's weight) over positions."""
+    row's weight: the step batch's mean, ``held`` (each held-out element's weight) over positions; y a step row's
+    one-hot target, on a held-out row the target law's mean (its targets integrated exactly, as `kappa`'s held-out
+    loss: the data law draws them independently of the inputs)."""
     recursion: Recursion
     key: tuple
     axes: tuple
@@ -153,7 +155,10 @@ def _replica(limit: LimitModel, batches, held: np.ndarray, data: DataLaw) -> _Pr
         raise KernelRefused(_NO_GRADIENT)
     p = torch.softmax(torch.from_numpy(f0), -1).numpy()
     weight = np.concatenate((np.full(step, 1 / step), held))[:, None, None] / tokens.shape[1]
-    residual = (p - np.eye(p.shape[-1])[targets.numpy()]) * weight
+    classes = p.shape[-1]
+    mean = np.full(classes, 1 / classes) if data.targets is None else np.asarray(data.targets, dtype=np.float64)
+    y = np.concatenate((np.eye(classes)[targets[:step].numpy()], np.broadcast_to(mean, p[step:].shape)))
+    residual = (p - y) * weight
     return _Probe(recursion, key, law.axes, p, residual, step, held)
 
 
