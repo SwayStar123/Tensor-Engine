@@ -113,7 +113,7 @@ def keymask_restriction_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     N ^ ξ = N ^ ((1 : ℝ) * ξ)
 
-/-- Off-diagonal scores S_qk = factor sum_c u_c v_c (q != k) of a self-contraction of fresh-map rows u = W h_q, v = W h_k, given h. A row with E[W_i W_j] = sigma^2 delta_ij gives E[u_c v_c] = rho = sigma^2 <h_q, h_k>. Then E[S] = factor d rho and E[S^2] >= (factor d rho)^2: the RMS is at least the diagonal factor d s^2 times |C_qk| (s^2 = sigma^2 |h|^2, C the input's normalised Gram), so P >= E[C^2]. With uncorrelated products across coordinates, E[S^2] = factor^2 (d m + d (d - 1) rho^2), m = E[(u_c v_c)^2]; the 1/d floor of P = max(E[C^2], 1/d) needs m >= s^4 (Gaussian rows: m = s^4 + 2 rho^2, not formalized; stated where the floor sets P). Exponent reading: x + overlap, overlap the exponent of P^1/2 (`overlap.gram`).
+/-- Off-diagonal scores S_qk = factor sum_c u_c v_c (q != k) of a self-contraction of fresh-map rows u = W h_q, v = W h_k, given h. A row with E[W_i W_j] = sigma^2 delta_ij gives E[u_c v_c] = rho = sigma^2 <h_q, h_k>. Then E[S] = factor d rho and E[S^2] >= (factor d rho)^2: the RMS is at least the diagonal factor d s^2 times |C_qk| (s^2 = sigma^2 |h|^2, C the input's normalised Gram), so P >= E[C^2]. With uncorrelated products across coordinates, E[S^2] = factor^2 (d m + d (d - 1) rho^2), m = E[(u_c v_c)^2]. Two distinct rows of an i.i.d. table (a lookup's distinct ids: independent entries, mean 0, variance sigma^2) give rho = 0, m = sigma^4 and E[S^2] = factor^2 d sigma^4, the 1/d floor of P = max(E[C^2], 1/d). Exponent reading: x + overlap, overlap the exponent of P^1/2 (`overlap.gram`).
     Used by: the keymask primitive's forward where it is the first mask to hide every query's own position from a self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL).
     Read by (generated): primitives.keymask.Keymask.rule_set.forward. -/
 def keymask_hidden_diagonal_identity : Prop :=
@@ -122,7 +122,7 @@ def keymask_hidden_diagonal_identity : Prop :=
       (∀ i j, Integrable (fun ω => W i ω * W j ω)) →
       (∀ i j, ∫ ω, W i ω * W j ω = if i = j then σ ^ 2 else 0) →
       ∫ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = σ ^ 2 * ∑ i, x i * y i) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
       (d : ℕ) (factor ρ : ℝ) (u v : Fin d → Ω → ℝ),
       (∀ c, Integrable (fun ω => u c ω * v c ω)) →
       (∀ c, ∫ ω, u c ω * v c ω = ρ) →
@@ -131,7 +131,12 @@ def keymask_hidden_diagonal_identity : Prop :=
       ∀ m : ℝ, (∀ c c', Integrable (fun ω => u c ω * v c ω * (u c' ω * v c' ω))) →
         (∀ c, ∫ ω, u c ω * v c ω * (u c ω * v c ω) = m) →
         (∀ c c', c ≠ c' → ∫ ω, u c ω * v c ω * (u c' ω * v c' ω) = ρ ^ 2) →
-        ∫ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * ((d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2)
+        ∫ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * ((d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2)) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (d : ℕ) (factor σ : ℝ) (u v : Fin d → Ω → ℝ),
+      iIndepFun (Sum.elim u v) → (∀ i, Measurable (Sum.elim u v i)) → (∀ i, MemLp (Sum.elim u v i) 2) →
+      (∀ i, ∫ ω, Sum.elim u v i ω = 0) → (∀ i, ∫ ω, Sum.elim u v i ω ^ 2 = σ ^ 2) →
+      ∫ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * ((d : ℝ) * σ ^ 4)
 
 /-- Exponent reading of `keymask_hidden_diagonal_identity` (coefficients generated from the engine). -/
 def keymask_hidden_diagonal_scaling : Prop :=

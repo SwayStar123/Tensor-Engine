@@ -14,7 +14,7 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
   own, `objective`), and its discrete change over a step is a stated assumption.
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
-scores, nothing to the selector); where it first hides a self-contraction's diagonal, x + P^1/2
+scores, nothing to the selector); where it alone hides a self-contraction's diagonal, x + P^1/2
 (claims.KEYMASK_HIDDEN_DIAGONAL, `hidden_diagonal`). The visible counts, the keys each query sees
 (claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) and the queries that see each key
 (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream softmax / attend rules read (their ``keys`` / ``queries``,
@@ -37,7 +37,7 @@ from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EF
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..lipschitz import no_rule, scaled
-from ..overlap import Role, floored, gram, producer, through
+from ..overlap import Role, gram, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
                    visible_counts, same_axes)
@@ -330,14 +330,14 @@ def _contracted(pairs: Op) -> tuple:
 
 
 def _hiding(op: Op) -> Op | None:
-    """The contraction behind ``op`` where ``op`` is the first keymask to hide the diagonal of a self-contraction (one
-    tensor at both sides) and every earlier one shows it; None otherwise (a top-k on the chain included)."""
+    """The contraction behind ``op`` where ``op``, block causality, is the one mask on a self-contraction (one tensor at
+    both sides, so read coherent whatever the assumptions); None otherwise. A window before it can leave no key
+    visible (k > q - w and k < q // r)."""
     behind = _behind(op)
     if behind is None:
         return None
     pairs, masks = behind
-    shown = [Keymask.own_position(m) for m in masks]
-    hides = pairs.inputs[0] is pairs.inputs[1] and shown == [True] * (len(masks) - 1) + [False]
+    hides = pairs.inputs[0] is pairs.inputs[1] and masks == (op,) and Keymask.own_position(op) is False
     return pairs if hides else None
 
 
@@ -349,13 +349,6 @@ def hidden_diagonal(op: Op) -> Mono | None:
     return None if pairs is None else gram(pairs.inputs[0], _contracted(pairs))
 
 
-def gram_attained(op: Op) -> bool:
-    """Whether the hidden diagonal's P is the operand's Gram, not the 1/|contracted| fluctuation floor
-    (`overlap.floored`), whose lower side rests on the rows' fourth moment."""
-    pairs = _hiding(op)
-    return pairs is not None and not floored(pairs.inputs[0], _contracted(pairs))
-
-
 def _from_data(t: Tensor) -> bool:
     """Whether ``t`` carries a graph input position by position: through fresh maps and lookups (`overlap.Role` MAP,
     LOOKUP) and ops returning their input (`overlap.through`), so its position q reads only the input's position q."""
@@ -365,22 +358,26 @@ def _from_data(t: Tensor) -> bool:
 
 
 def keeps_input_scale(op: Op, assumptions) -> bool:
-    """Whether the visible scores are derived at the input scores' scale (claims.KEYMASK_RESTRICTION attained): a
-    pairwise contraction's (`_behind`) with entries alike (neither one tensor nor init-coherent,
-    `rules.init_coherent`; unresolved ``assumptions`` fail closed); or, a self-contraction of a graph input carried
-    position by position (`_from_data`) and no top-k on the chain, a coherent diagonal an earlier mask hid or ``op``
-    shows among a fixed count of keys (a growing count averages it down)."""
+    """Whether the visible scores are derived at the input scores' scale (claims.KEYMASK_RESTRICTION attained), the
+    masks on the chain (`_behind`) provably leaving each row a key (all windows, all block causality, or one top-k):
+    entries alike (neither one tensor past `overlap.through` nor init-coherent, `rules.init_coherent`; unresolved
+    ``assumptions`` fail closed); or windows showing the coherent diagonal among a fixed count of keys (a growing
+    count averages it down); or block causality on a self-contraction of a graph input carried position by position
+    (`_from_data`) whose diagonal an earlier mask hid."""
     behind = _behind(op)
     if behind is None:
         return False
     pairs, masks = behind
-    a, b = pairs.inputs
+    shown = [Keymask.own_position(m) for m in masks]
+    windows, blocks = (all(s is kind for s in shown) for kind in (True, False))
+    if not (windows or blocks or masks == (op,) and op.attrs["mode"] == "topk"):
+        return False
+    a, b = (through(t) for t in pairs.inputs)
     if not (a is b or assumptions.init_coherent is None or rules.init_coherent(pairs, assumptions)):
         return True
-    shown = [Keymask.own_position(m) for m in masks]
-    if a is not b or None in shown or not _from_data(a):
-        return False
-    return False in shown[:-1] or (shown[-1] and op.attrs["keys"] == ONE)
+    if windows:
+        return op.attrs["keys"] == ONE
+    return blocks and len(masks) > 1 and a is b and _from_data(a)
 
 
 def conformance_graph() -> Graph:

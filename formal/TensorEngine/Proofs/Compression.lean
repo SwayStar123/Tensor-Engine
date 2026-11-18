@@ -6,6 +6,7 @@
    softmax-weighted sum in one logit (`wsum_hasDerivAt`). The convex combination's second moment is
    `weighted_mean_plus_noise_uncorr` (Proofs/Sums.lean) with a constant mean. -/
 import Mathlib.Probability.Moments.Basic
+import Mathlib.Probability.Independence.Integration
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
@@ -384,8 +385,54 @@ lemma sum_sq_integral {Ω : Type*} [MeasureSpace Ω] {d : ℕ} (P : Fin d → Ω
   simp only [h, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   ring
 
+/-- Two distinct rows of an i.i.d. table (all `2d` entries independent, mean 0, second moment σ²): the products
+    `u c * v c` have E[P_c P_c] = σ⁴ and E[P_c P_c'] = 0 for c ≠ c', so E[(Σ_c u_c v_c)²] = d σ⁴. -/
+lemma independent_rows_sq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {d : ℕ}
+    (σ : ℝ) (u v : Fin d → Ω → ℝ) (hind : iIndepFun (Sum.elim u v))
+    (hmeas : ∀ i, Measurable (Sum.elim u v i)) (hL2 : ∀ i, MemLp (Sum.elim u v i) 2)
+    (hmean : ∀ i, ∫ ω, Sum.elim u v i ω = 0) (hvar : ∀ i, ∫ ω, Sum.elim u v i ω ^ 2 = σ ^ 2) :
+    ∫ ω, (∑ c, u c ω * v c ω) ^ 2 = (d : ℝ) * σ ^ 4 := by
+  set f := Sum.elim u v with hf
+  have hP : ∀ c, (fun ω => u c ω * v c ω) = f (.inl c) * f (.inr c) := fun c => rfl
+  have hpair : ∀ c, IndepFun (f (.inl c)) (f (.inr c)) := fun c => hind.indepFun Sum.inl_ne_inr
+  have hint1 : ∀ c, Integrable (f (.inl c) * f (.inr c)) := fun c =>
+    (hpair c).integrable_mul ((hL2 _).integrable one_le_two) ((hL2 _).integrable one_le_two)
+  have hmean1 : ∀ c, ∫ ω, (f (.inl c) * f (.inr c)) ω = 0 := fun c => by
+    rw [(hpair c).integral_mul_eq_mul_integral (hmeas _).aestronglyMeasurable (hmeas _).aestronglyMeasurable]
+    simp [hmean]
+  have hsq : ∀ c, IndepFun (fun ω => f (.inl c) ω ^ 2) (fun ω => f (.inr c) ω ^ 2) := fun c =>
+    (hpair c).comp (measurable_id.pow_const 2) (measurable_id.pow_const 2)
+  have hcross : ∀ c c', c ≠ c' → IndepFun (f (.inl c) * f (.inr c)) (f (.inl c') * f (.inr c')) :=
+    fun c c' h => hind.indepFun_mul_mul hmeas _ _ _ _ (by simp [h]) Sum.inl_ne_inr Sum.inr_ne_inl (by simp [h])
+  have e4 : ∀ c ω, u c ω * v c ω * (u c ω * v c ω) = f (.inl c) ω ^ 2 * f (.inr c) ω ^ 2 := fun c ω => by
+    simp only [hf, Sum.elim_inl, Sum.elim_inr]
+    ring
+  have h := sum_sq_integral (fun c ω => u c ω * v c ω) (σ ^ 4) 0 (fun c c' => ?_) (fun c => ?_)
+    (fun c c' hcc => ?_)
+  · rw [h]
+    ring
+  · by_cases hcc : c = c'
+    · subst hcc
+      simp only [e4]
+      exact (hsq c).integrable_mul (hL2 _).integrable_sq (hL2 _).integrable_sq
+    · exact (hcross c c' hcc).integrable_mul (hint1 c) (hint1 c')
+  · simp only [e4]
+    rw [(hsq c).integral_fun_mul_eq_mul_integral ((hmeas _).pow_const 2).aestronglyMeasurable
+      ((hmeas _).pow_const 2).aestronglyMeasurable]
+    have h1 := hvar (.inl c)
+    have h2 := hvar (.inr c)
+    simp only [hf] at h1 h2 ⊢
+    rw [h1, h2]
+    ring
+  · have hi := (hcross c c' hcc).integral_mul_eq_mul_integral (hint1 c).aestronglyMeasurable
+      (hint1 c').aestronglyMeasurable
+    simp only [Pi.mul_apply] at hi hmean1
+    refine hi.trans ?_
+    rw [hmean1 c, hmean1 c']
+    ring
+
 theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identity := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · intro Ω _ _ n σ W x y hint hcov
     have e : ∀ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = ∑ i, ∑ j, W i ω * W j ω * (x i * y j) :=
       fun ω => by
@@ -413,6 +460,11 @@ theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identit
         fun ω => by ring
       simp_rw [e]
       rw [integral_const_mul, sum_sq_integral (fun c ω => u c ω * v c ω) m ρ hint2 hdiag hoff]
+  · intro Ω _ _ d factor σ u v hind hmeas hL2 hmean hvar
+    have e : ∀ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * (∑ c, u c ω * v c ω) ^ 2 :=
+      fun ω => by ring
+    simp_rw [e]
+    rw [integral_const_mul, independent_rows_sq σ u v hind hmeas hL2 hmean hvar]
 
 theorem keymask_hidden_diagonal_scaling_holds : keymask_hidden_diagonal_scaling := by
   intro N ξ o hN

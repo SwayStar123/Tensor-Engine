@@ -476,6 +476,9 @@ GRAPHS = {
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
     "frontier_keymask_hidden_diagonal": self_masked_attention,
+    # a self-contraction's diagonal shown (window) and value dependent (top-k): `Keymask.own_position`'s other arms
+    "frontier_keymask_shown_diagonal": lambda: self_masked_attention("window"),
+    "frontier_keymask_selected_diagonal": lambda: self_masked_attention("topk"),
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
     "frontier_attnres": attnres_graph,

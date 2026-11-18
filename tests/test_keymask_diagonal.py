@@ -63,15 +63,32 @@ def test_visible_scores_of_a_self_contraction_are_derived_and_measured(mode, ids
     assert fired([replace(check, engine=competing)], SMALL_SIZES)
 
 
-def _mixed_chain() -> Graph:
-    """A self-contraction of an operand mixing positions (an average over a window of 2), two block masks."""
+def _mixed_chain(second: str = "blocks") -> Graph:
+    """A self-contraction of an operand mixing positions (an average over a window of 2), masked by block causality
+    then ``second`` (block causality, or a window), or by a window alone ("window")."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("tokens", g.dim("vocab", width=1)), d, "W_in")
     inner = g.contract(g.linear(h, d, "W_q"), g.linear(h, d, "W_k"), over=d, name="inner")
     a = g.attend(g.softmax(g.keymask(inner, "win", "window", count=2), "p0", mask="none"), h, "mixed")
-    m = g.keymask(g.keymask(g.contract(a, a, over=d, name="scores"), "mask0", "blocks", block=g.dim("b1")),
-                  "mask", "blocks", block=g.dim("b2"))
+    scores = g.contract(a, a, over=d, name="scores")
+    if second == "window":
+        m = g.keymask(scores, "mask", "window", count=4)
+    else:
+        m = g.keymask(g.keymask(scores, "mask0", "blocks", block=g.dim("b1")), "mask", "blocks", block=g.dim("b2"))
+    g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"))
+    return g
+
+
+def _hidden_twice(second: str) -> Graph:
+    """Block causality on a self-contraction of a lookup, then ``second``: block causality (the diagonal hidden
+    earlier, every row past the first blocks keeps a key) or a window of one key (it shows only k = q, hidden)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("tokens", g.dim("vocab", width=1)), d, "W_in")
+    hidden = g.keymask(g.contract(h, h, over=d, name="scores"), "mask0", "blocks", block=g.dim("block"))
+    m = (g.keymask(hidden, "mask", "window", count=1) if second == "window"
+         else g.keymask(hidden, "mask", "blocks", block=g.dim("block2")))
     g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"))
     return g
 
@@ -107,24 +124,28 @@ def _softcapped() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("make, restriction, hidden", [
-    (lambda: self_masked_attention("blocks"), False, False),        # hidden diagonal, Gram derived, collisions set P
-    (lambda: self_masked_attention("window"), False, False),        # a fixed window shows the diagonal
-    (lambda: self_masked_attention("blocks", False, False), False, False),  # a fixed-size dense input: Gram derived
-    (lambda: self_masked_attention("blocks", False, True), True, False),    # a dense input growing: Gram underived
-    (lambda: self_masked_attention("topk"), True, False),           # a top-k selection's diagonal is value dependent
-    (_growing_window, True, False),                                 # a growing window averages the diagonal down
-    (_mixed_chain, True, False),                                    # a position-mixing operand
-    (_softcapped, True, False),                                     # an undeclared op between scores and mask
-    (_position_ids, False, True),                                   # P's 1/d floor: the Gaussian fourth moment
+@pytest.mark.parametrize("make, restriction", [
+    (lambda: self_masked_attention("blocks"), False),               # hidden diagonal, Gram derived, collisions set P
+    (lambda: self_masked_attention("window"), False),               # a fixed window shows the diagonal
+    (lambda: self_masked_attention("blocks", False, False), False), # a fixed-size dense input: Gram derived
+    (lambda: self_masked_attention("blocks", False, True), True),   # a dense input growing: Gram underived
+    (lambda: self_masked_attention("topk"), True),                  # a top-k selection's diagonal is value dependent
+    (_growing_window, True),                                        # a growing window averages the diagonal down
+    (_mixed_chain, True),                                           # a position-mixing operand, hidden earlier
+    (lambda: _mixed_chain("window"), False),                        # its coherent diagonal shown: any operand
+    (lambda: _hidden_twice("blocks"), False),                       # a diagonal hidden earlier
+    (lambda: _hidden_twice("window"), True),                        # no key provably visible
+    (_softcapped, True),                                            # an undeclared op between scores and mask
+    (_position_ids, False),                                         # P's 1/d floor: distinct rows of an i.i.d. table
 ])
-def test_premises_are_stated_only_where_not_derived(make, restriction, hidden):
+def test_premises_are_stated_only_where_not_derived(make, restriction):
+    """keymask_restriction's premise is stated exactly where the structure does not derive the visible scale; the
+    hidden-diagonal reading (wherever it is read) states none."""
     g = make()
     d = derive_for(g, ADAM)
     text = " ".join(s.statement for s in d.stated if s.name == "upper-only terms read attained")
-    for name in [n for n in ("mask0", "mask") if n in g.tensors]:
-        assert (f"{name} (forward reads keymask_restriction)" in text) == restriction, name
-    assert ("mask (forward reads keymask_hidden_diagonal)" in text) == hidden
+    assert ("mask (forward reads keymask_restriction)" in text) == restriction
+    assert "forward reads keymask_hidden_diagonal" not in text
 
 
 @requires_lean

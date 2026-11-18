@@ -222,9 +222,9 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "sigma^2 <h_q, h_k>. Then E[S] = factor d rho and E[S^2] >= (factor d rho)^2: the RMS is at least the "
                "diagonal factor d s^2 times |C_qk| (s^2 = sigma^2 |h|^2, C the input's normalised Gram), so P >= "
                "E[C^2]. With uncorrelated products across coordinates, E[S^2] = factor^2 (d m + d (d - 1) rho^2), m = "
-               "E[(u_c v_c)^2]; the 1/d floor of P = max(E[C^2], 1/d) needs m >= s^4 (Gaussian rows: m = s^4 + 2 "
-               "rho^2, not formalized; stated where the floor sets P). Exponent reading: x + overlap, overlap the "
-               "exponent of P^1/2 (`overlap.gram`)."),
+               "E[(u_c v_c)^2]. Two distinct rows of an i.i.d. table (a lookup's distinct ids: independent entries, "
+               "mean 0, variance sigma^2) give rho = 0, m = sigma^4 and E[S^2] = factor^2 d sigma^4, the 1/d floor of "
+               "P = max(E[C^2], 1/d). Exponent reading: x + overlap, overlap the exponent of P^1/2 (`overlap.gram`)."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
 (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -232,7 +232,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
     (∀ i j, Integrable (fun ω => W i ω * W j ω)) →
     (∀ i j, ∫ ω, W i ω * W j ω = if i = j then σ ^ 2 else 0) →
     ∫ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = σ ^ 2 * ∑ i, x i * y i) ∧
-  ∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (d : ℕ) (factor ρ : ℝ) (u v : Fin d → Ω → ℝ),
     (∀ c, Integrable (fun ω => u c ω * v c ω)) →
     (∀ c, ∫ ω, u c ω * v c ω = ρ) →
@@ -241,7 +241,12 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
     ∀ m : ℝ, (∀ c c', Integrable (fun ω => u c ω * v c ω * (u c' ω * v c' ω))) →
       (∀ c, ∫ ω, u c ω * v c ω * (u c ω * v c ω) = m) →
       (∀ c c', c ≠ c' → ∫ ω, u c ω * v c ω * (u c' ω * v c' ω) = ρ ^ 2) →
-      ∫ ω, {_S} ^ 2 = factor ^ 2 * ((d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2)
+      ∫ ω, {_S} ^ 2 = factor ^ 2 * ((d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2)) ∧
+  ∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (d : ℕ) (factor σ : ℝ) (u v : Fin d → Ω → ℝ),
+    iIndepFun (Sum.elim u v) → (∀ i, Measurable (Sum.elim u v i)) → (∀ i, MemLp (Sum.elim u v i) 2) →
+    (∀ i, ∫ ω, Sum.elim u v i ω = 0) → (∀ i, ∫ ω, Sum.elim u v i ω ^ 2 = σ ^ 2) →
+    ∫ ω, {_S} ^ 2 = factor ^ 2 * ((d : ℝ) * σ ^ 4)
 """,
     lean_scaling="""
 ∀ (N ξ o : ℝ), 0 < N →

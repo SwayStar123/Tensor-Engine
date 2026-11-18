@@ -53,12 +53,17 @@ def producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
     return None if carries is None or tuple(c.role for c in carries) != roles else (op, carries)
 
 
+def _collision(ids: Tensor) -> Mono | None:
+    """The chance two positions hold one id (`LookupLaw.collision`; None: never, position indices)."""
+    collision = LOOKUP_ENCODINGS[ids.encoding].collision
+    return None if collision is None else collision(ids.size)
+
+
 def _lookup(ids: Tensor, contracted: tuple) -> Mono | None:
     """P^1/2 of a fresh lookup's normed rows: P ~ max(pi, 1 / |contracted|) (p36 3(b)), pi the chance two positions hold
     one id (`LookupLaw.collision`); None where the two are not ordered on every ray."""
-    collision = LOOKUP_ENCODINGS[ids.encoding].collision
-    rows = -total_size(contracted)
-    p = rows if collision is None else collision(ids.size)
+    rows, collision = -total_size(contracted), _collision(ids)
+    p = rows if collision is None else collision
     if rows.le(p):
         return p * Fraction(1, 2)
     return rows * Fraction(1, 2) if p.le(rows) else None
@@ -75,17 +80,6 @@ def gram(t: Tensor, contracted: tuple) -> Mono | None:
     t = through(t)
     fixed = t.producer is None and t.encoding == DENSE and not any(t.size.get(axis) > 0 for axis in t.size.axes)
     return ONE if fixed else None
-
-
-def floored(t: Tensor, contracted: tuple) -> bool:
-    """Whether `gram`'s P is its 1 / |contracted| floor, not E[C^2]: a fresh lookup whose ids' collision chance is
-    absent (position indices) or below the floor on some ray."""
-    looked = producer(t, Role.LOOKUP)
-    if looked is None:
-        return False
-    ids = looked[0].inputs[0]
-    collision = LOOKUP_ENCODINGS[ids.encoding].collision
-    return collision is None or not (-total_size(contracted)).le(collision(ids.size))
 
 
 def _shared_input(op: Op) -> tuple[Tensor, tuple] | None:
@@ -128,8 +122,4 @@ def mean_collision(op: Op) -> Mono | None:
     """The mean-square collision floor pi in m = w^T C w, through the same exact carries as P."""
     shared = _shared_input(op)
     looked = None if shared is None else producer(shared[0], Role.LOOKUP)
-    if looked is None:
-        return None
-    ids = looked[0].inputs[0]
-    collision = LOOKUP_ENCODINGS[ids.encoding].collision
-    return None if collision is None else collision(ids.size)
+    return None if looked is None else _collision(looked[0].inputs[0])
