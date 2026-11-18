@@ -740,8 +740,8 @@ class Linear(Primitive):
             raise KernelRefused(f"{name}: a Gaussian matrix between fixed axes gives a random fixed tensor at r^0 (an "
                                 "integral over its entries)")
         if not measurable.independent_of_weight(model.facts, op):
-            raise KernelRefused(f"{name}: a readout whose weight is no draw its input is independent of (tied, say): its "
-                                "backward is not independent of the forward")
+            raise KernelRefused(f"{name}: a readout whose weight is read upstream of its input (tied) or is no random "
+                                "draw: its backward is not independent of the forward")
         order = exp + x.exp + Fraction(sum(model.grows(d) for d in p.in_dims), 2) + f.exp
         if order >= 0:
             raise KernelRefused(f"{name}: its output's fluctuation is of order r^{order}: a fixed tensor "

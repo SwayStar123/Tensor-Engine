@@ -49,7 +49,7 @@ def _particles(name: str, group: str, virtual: int) -> torch.Tensor:
                    for _ in range(2)]
         line, f0, loss = kappa._stepped(model, group, rules, optimizer, PROBE["betas"], virtual, r, PROBE["data"],
                                         *batches, {})
-        step = kappa._pilot(line, f0) if step is None else step
+        step = kappa._pilot(line.forward, f0) if step is None else step
         run = kappa._replica(line, f0, loss, step)
         cs = (step, step / 2)
         b = [(run.losses[i][0] - 2 * run.loss + run.losses[i][1]) / c ** 2 for i, c in enumerate(cs)]

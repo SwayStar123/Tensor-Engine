@@ -110,11 +110,17 @@ def _bias_readout() -> LimitModel:
 ])
 def test_the_limits_readout_step_is_zero_exactly_on_signature_balanced_residuals(targets, zero):
     """Two tokens (signatures of the readout's input), two classes at uniform limit logits: the first SGD step of the
-    readout W_out (features: the token's) and of its bias (feature 1: one signature) is exactly zero iff every
-    signature's residuals 1/K - [y = k] sum to zero."""
+    readout W_out (features: the token's) and of its bias (feature 1: one signature) is exactly zero at the order the
+    unbalanced residuals' step leads at iff every signature's residuals 1/K - [y = k] sum to zero (the limit keeps the
+    lower orders the init logits' r^-1/2 fluctuation feeds)."""
     tokens = torch.tensor([[0, 0, 1, 1], [1, 1, 0, 0]])
-    steps = _bias_readout().train(tokens, torch.tensor(targets), 1).updates[0]
-    assert {name for name in ("W_out", "b_out") if steps[f"{name}__0"] is None} == zero, steps
+
+    def leads(y):
+        steps = _bias_readout().train(tokens, torch.tensor(y), 1).updates[0]
+        return {name: None if steps[f"{name}__0"] is None else steps[f"{name}__0"][0] for name in ("W_out", "b_out")}
+    generic, found = leads([[0, 0, 0, 0], [0, 0, 0, 1]]), leads(targets)
+    assert None not in generic.values(), generic
+    assert {name for name, e in found.items() if e is None or e < generic[name]} == zero, (found, generic)
 
 
 @pytest.mark.parametrize("seed", range(3))
