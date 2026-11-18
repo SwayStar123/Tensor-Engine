@@ -10,6 +10,8 @@ namespace TensorEngine
 #print axioms vardim_pl_law_stability_identity_holds
 #print axioms truncation_l1_identity_holds
 #print axioms pl_master_witnesses_identity_holds
+#print axioms uniform_moments_feedback_identity_holds
+#print axioms feedback_witness_moments_identity_holds
 #print axioms uniform_moments_pl_identity_holds
 #print axioms pl_witness_moments_identity_holds
 #print axioms lipschitz_program_moments_identity_holds
@@ -17,5 +19,11 @@ namespace TensorEngine
 #print axioms adaptive_clipping_closes_moments_identity_holds
 #print axioms event_poincare_moments_identity_holds
 #print axioms lipschitz_program_estimates_identity_holds
+#print axioms executed_frozen_gap_identity_holds
+#print axioms VardimReal.rowGap_sq_le
+#print axioms VardimReal.avg_transfer_sq_le
+#print axioms VardimReal.FeedbackPLProgram.freeze_pl
+#print axioms VardimReal.FeedbackPLProgram.freeze
+#print axioms VardimReal.frozenGap_cvp_pl
 
 end TensorEngine

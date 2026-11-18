@@ -29,14 +29,6 @@ lemma norm_append_le (r : Fin K0 → ℝ) (s : Fin B → ℝ) : ‖Fin.append r 
   · rw [Fin.append_right]
     exact (norm_le_pi_norm s b).trans (le_max_right _ _)
 
-lemma continuous_append : Continuous fun p : (Fin K0 → ℝ) × (Fin B → ℝ) => Fin.append p.1 p.2 := by
-  refine continuous_pi fun k => ?_
-  refine Fin.addCases (fun a => ?_) (fun b => ?_) k
-  · simp only [Fin.append_left]
-    exact (continuous_apply a).comp continuous_fst
-  · simp only [Fin.append_right]
-    exact (continuous_apply b).comp continuous_snd
-
 /-- The embedding s ↦ 0 ⧺ s. -/
 def embR (K0 B : ℕ) : (Fin B → ℝ) →L[ℝ] (Fin (K0 + B) → ℝ) :=
   LinearMap.toContinuousLinearMap

@@ -170,10 +170,6 @@ section Scalar
 variable {M r : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   {φ ψ : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {c : ℕ → Fin r → ℝ} {c₀ : Fin r → ℝ}
 
-lemma joinS_append (f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ} (x : Fin r → ℝ)
-    (m u : Fin k → ℝ) : joinS f k (Fin.append x m) u = atS f x k m u := by
-  simp only [joinS, atS, Fin.append_left, Fin.append_right]
-
 lemma pl_of_stableLipAt {q : ℕ} (f : (k : ℕ) → (Fin r → ℝ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {k : ℕ}
     {m : Fin k → ℝ} (h : StableLipAt q (joinS f k) (Fin.append c₀ m)) :
     ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (atS f c₀ k m) L p := by

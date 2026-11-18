@@ -20,20 +20,20 @@ namespace TensorEngine.Programs.NoRank
 open Limits (PseudoLipschitz)
 open StableDeg (tailPow)
 
-variable {M a : ℕ}
+variable {M a k : ℕ}
 
 /-- h(m; u) as a function of the stacked vector (m, u). -/
-abbrev stacked (h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ) (v : Fin (a + a) → ℝ) : ℝ :=
-  h (fun b => v (Fin.castAdd a b)) (fun c => v (Fin.natAdd a c))
+abbrev stacked (h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ) (v : Fin (a + k) → ℝ) : ℝ :=
+  h (fun b => v (Fin.castAdd k b)) (fun c => v (Fin.natAdd a c))
 
-lemma append_sub (m m' u u' : Fin a → ℝ) :
-    (Fin.append m u : Fin (a + a) → ℝ) - Fin.append m' u' = Fin.append (m - m') (u - u') := by
+lemma append_sub (m m' : Fin a → ℝ) (u u' : Fin k → ℝ) :
+    (Fin.append m u : Fin (a + k) → ℝ) - Fin.append m' u' = Fin.append (m - m') (u - u') := by
   funext i
   refine Fin.addCases (fun b => ?_) (fun c => ?_) i <;> simp only [Pi.sub_apply, Fin.append_left, Fin.append_right]
 
 /-- The pseudo-Lipschitz bound of a jointly pseudo-Lipschitz function, in the moments and row separately. -/
-lemma jointPL_bound {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
-    (m m' u u' : Fin a → ℝ) :
+lemma jointPL_bound {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
+    (m m' : Fin a → ℝ) (u u' : Fin k → ℝ) :
     |h m u - h m' u'| ≤ |L| * (1 + ‖m‖ + ‖u‖ + ‖m'‖ + ‖u'‖) ^ p * (‖m - m'‖ + ‖u - u'‖) := by
   have h1 := Limits.PseudoLipschitz.abs_const hh (Fin.append m u) (Fin.append m' u')
   simp only [stacked, Fin.append_left, Fin.append_right] at h1
@@ -41,14 +41,14 @@ lemma jointPL_bound {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} 
   have n1 := norm_append_le m u
   have n2 := norm_append_le m' u'
   have n3 := norm_append_le (m - m') (u - u')
-  have hp : (1 + ‖(Fin.append m u : Fin (a + a) → ℝ)‖ + ‖(Fin.append m' u' : Fin (a + a) → ℝ)‖) ^ p
+  have hp : (1 + ‖(Fin.append m u : Fin (a + k) → ℝ)‖ + ‖(Fin.append m' u' : Fin (a + k) → ℝ)‖) ^ p
       ≤ (1 + ‖m‖ + ‖u‖ + ‖m'‖ + ‖u'‖) ^ p := pow_le_pow_left₀ (by positivity) (by linarith) p
   exact h1.trans (mul_le_mul (mul_le_mul_of_nonneg_left hp (abs_nonneg L)) n3 (norm_nonneg _) (by positivity))
 
 /-- The row-by-row bound: on ‖m − m0‖ ≤ 1 and R ≥ 1, with q = 2p + 2, the squared difference is controlled on rows
     of norm at most R by the distances, and otherwise by the q-th powers of the rows beyond R. -/
-lemma sq_diff_le {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
-    {R : ℝ} (hR : 1 ≤ R) {m m0 : Fin a → ℝ} (hm : ‖m - m0‖ ≤ 1) (u u' : Fin a → ℝ) :
+lemma sq_diff_le {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
+    {R : ℝ} (hR : 1 ≤ R) {m m0 : Fin a → ℝ} (hm : ‖m - m0‖ ≤ 1) (u u' : Fin k → ℝ) :
     (h m u' - h m0 u) ^ 2 ≤ 2 * L ^ 2 * (2 + 2 * ‖m0‖ + 2 * R) ^ (2 * p) * (‖m - m0‖ ^ 2 + ‖u - u'‖ ^ 2)
       + 9 * L ^ 2 * (4 + 2 * ‖m0‖) ^ (2 * p) * ((if R < ‖u‖ then ‖u‖ ^ (2 * p + 2) else 0)
           + (if R < ‖u'‖ then ‖u'‖ ^ (2 * p + 2) else 0)) := by
@@ -117,12 +117,12 @@ lemma sq_diff_le {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p 
           + (if R < ‖u'‖ then ‖u'‖ ^ (2 * p + 2) else 0)) := mul_le_mul_of_nonneg_left h4 (by positivity)
     linarith
 
-lemma tailPow_nonneg (q : ℕ) (R : ℝ) {n : ℕ} (G : Fin n → Fin a → ℝ) : 0 ≤ tailPow q R G :=
+lemma tailPow_nonneg (q : ℕ) (R : ℝ) {n : ℕ} (G : Fin n → Fin k → ℝ) : 0 ≤ tailPow q R G :=
   div_nonneg (sum_nonneg fun _ _ => by split_ifs <;> positivity) (Nat.cast_nonneg n)
 
 /-- The mean square of the difference, with q = 2p + 2. -/
-lemma ms_diff_le {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
-    {R : ℝ} (hR : 1 ≤ R) {m m0 : Fin a → ℝ} (hm : ‖m - m0‖ ≤ 1) {n : ℕ} (G G' : Fin n → Fin a → ℝ) :
+lemma ms_diff_le {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
+    {R : ℝ} (hR : 1 ≤ R) {m m0 : Fin a → ℝ} (hm : ‖m - m0‖ ≤ 1) {n : ℕ} (G G' : Fin n → Fin k → ℝ) :
     Stab.ms (fun i => h m (G' i) - h m0 (G i))
       ≤ 2 * L ^ 2 * (2 + 2 * ‖m0‖ + 2 * R) ^ (2 * p)
           * (‖m - m0‖ ^ 2 + ∑ s, Stab.ms (fun i => G i s - G' i s))
@@ -169,11 +169,11 @@ lemma mul_div_lt {B ε : ℝ} (hB : 0 ≤ B) (hε : 0 < ε) : B * (2 * (ε / (4 
   rw [e]
   exact mul_lt_of_lt_one_right (by positivity) hlt
 
-variable {G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin a → ℝ}
+variable {G G' : (n : ℕ) → (Idx M n → ℝ) → Fin n → Fin k → ℝ}
 
 /-- **Joint stability.** For arrays with close columns and tight (2p+2)-th tails, and moments m → m0, a jointly
     pseudo-Lipschitz h(m; G'_i) − h(m0; G_i) → 0 in mean square in probability. -/
-theorem msToZero_jointPL {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
+theorem msToZero_jointPL {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
     {m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ} {m0 : Fin a → ℝ}
     (hd : ∀ s, Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s))
     (hm : ∀ b, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws b) (m0 b))
@@ -236,7 +236,7 @@ theorem msToZero_jointPL {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : 
     rw [add_assoc, add_assoc, ← add_assoc (δ / 2 / 2), ENNReal.add_halves, ENNReal.add_halves]
 
 /-- The averages of the jointly pseudo-Lipschitz difference vanish in probability too. -/
-theorem cvp_avg_jointPL {h : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
+theorem cvp_avg_jointPL {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hh : PseudoLipschitz (stacked h) L p)
     {m : (n : ℕ) → (Idx M n → ℝ) → Fin a → ℝ} {m0 : Fin a → ℝ}
     (hd : ∀ s, Stab.MsToZero (fun n Ws i => G n Ws i s - G' n Ws i s))
     (hm : ∀ b, CvP (fun n => matsLaw M n) (fun n Ws => m n Ws b) (m0 b))

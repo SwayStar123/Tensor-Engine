@@ -13,6 +13,8 @@ namespace TensorEngine
 #print axioms netsor_bplike_witness_identity_holds
 #print axioms netsor_moment_master_rate_identity_holds
 #print axioms netsor_moment_master_stable_as_identity_holds
+#print axioms netsor_moment_master_complete_identity_holds
+#print axioms netsor_moment_norm_complete_identity_holds
 #print axioms netsor_rank_stability_rate_identity_holds
 #print axioms netsor_asrankstab_bridge_identity_holds
 #print axioms netsor_asrankstab_witness_identity_holds
