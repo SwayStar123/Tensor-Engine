@@ -17,17 +17,17 @@ def _derived(graph, optimizer):
     return derive_for(graph, optimizer, init_independent_of=("depth",))
 
 
-def _check_muon(optimizer, record, derivation, not_polar, not_flat):
+def _check_muon(optimizer, record, derivation, not_polar, not_flat, straddling=frozenset()):
     """``not_polar``: per step, the kinds of matrix with a gradient value below a^-K (`assert_muon_spectra`): from
-    step 2 the momentum history's weak directions (all of them); at step 1 at most these, a stack member's, a head
-    block's, a fixed block's decaying spectrum, whose smallest values straddle a^-K across draws (grouped stack: 4e-4
-    to 1e-2 against 2.1e-3 over seeds and particle counts). ``not_flat``: the parameters whose finite gradient's
+    step 2 the momentum history's weak directions; at step 1 a stack member's, a head block's, a fixed block's decaying
+    spectrum. ``straddling``: step-1 kinds whose smallest values straddle a^-K across draws, allowed either way
+    (grouped stack: 4e-4 to 1e-2 against 2.1e-3 over seeds and particle counts). ``not_flat``: the parameters whose finite gradient's
     participation does not grow like their counted rank (`flat_failures`, both steps): every matrix whose counted rank
     grows, since B P is fixed. The limit's rank is finite, so no exponent of these tests moves. ``derivation``: the one
     the runs used (`_derived`)."""
     if optimizer is MUON:
         found = assert_muon_spectra(record, 2)
-        assert found[1] <= not_polar[1] and found[2] == not_polar[2], found
+        assert not_polar[1] <= found[1] <= not_polar[1] | straddling and found[2] == not_polar[2], found
         assert set(flat_failures(record, derivation.graph, MUON)) == {(name, t) for name in not_flat for t in (1, 2)}
         assert_engine_polar(derivation)
     else:
@@ -66,7 +66,8 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     d = _derived(grouped_block(), optimizer)
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           derivation=d)
-    _check_muon(optimizer, record, d, {1: {"grown"}, 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"})
+    _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"},
+                straddling={"grown"})
     assert_matches(cmp, 32, at_least=6)
 
 

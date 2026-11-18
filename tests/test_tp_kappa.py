@@ -390,8 +390,8 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial
     """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
     E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
     (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
-    readout is not. 16 particles per unit: the particle bound's smallest count (half of it) saturates W_q's and W_k's
-    Gaussian bases at 8 (`program.SATURATED`), a refusal that would precede the one asserted."""
+    readout is not. 16 particles per unit: at 8 the particle bound's smallest count (half of it) saturates W_q's, W_k's
+    and W_v's Gaussian bases (`program.SATURATED`), refusals that would precede W_in's asserted one."""
     found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
     for name, via in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
         why = refused(found[name])

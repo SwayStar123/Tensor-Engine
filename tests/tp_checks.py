@@ -152,11 +152,12 @@ class Comparison:
     def tolerance(self, key, r: float) -> float:
         """Three standard errors of fin / lim - 1, plus 0.04 for the finite-width bias: the larger of independent
         entries' (each seed's RMS off by 1/sqrt(2 N)) and the seeds' own scatter (delta method on the two means of
-        squares), the larger where entries share draws; at few seeds the latter is a rough estimate."""
+        squares), the larger where entries share draws. Every comparison reads both; at the default 2 and 3 seeds the
+        scatter has few degrees of freedom, so 3 is a normal quantile on a rough estimate (the formula is its floor)."""
         n = max(self.rows[key]["n"], 1)
         entries = math.sqrt(1 / (2 * n * self.seeds[0]) + 1 / (2 * n * self.seeds[1]))
         squares = self.rows[key]["squares"][r]
-        seeds = 0.0         # a side of one seed, or of zero mean, has no scatter to read
+        seeds = 0.0         # a side of one seed, or of zero mean, has no scatter to read: the formula alone
         if all(len(v) > 1 and statistics.fmean(v) > 0 for v in squares):
             seeds = 0.5 * math.sqrt(sum(statistics.variance(v) / len(v) / statistics.fmean(v) ** 2 for v in squares))
         return 3 * max(entries, seeds) + 0.04

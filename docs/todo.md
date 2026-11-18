@@ -187,6 +187,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
   entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
   the slots' input law (a linear map of d data features: at most d, less what centring removes).
+- **SGD's normaliser-tail threshold is too broad.** `norm._tail_guard` refuses at order ≤ 8 whenever any group's step
+  is linear, also for gradients read once (order > 4 suffices) or feeding only Adam groups (findings 2026-11-18).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by

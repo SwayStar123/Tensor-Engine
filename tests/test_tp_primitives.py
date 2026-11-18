@@ -1213,15 +1213,15 @@ def test_expand_over_growing_heads_limit():
     cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=32,
                           limit_seeds=3, finite_seeds=4, gradients=True)
     assert_matches(cmp, 64, at_least=2, slack=0.1)
-    # without the sum's factor the shared value's gradient is 59% off at r = 16, with it 13% (tolerance 14%)
+    # without the sum's factor the shared value's gradient is 59% off at r = 16: the band must exclude that
     errors = cmp.errors(16, {"grad W_v"})
-    assert errors and all(abs(err) <= tol + 0.1 for _, err, tol in errors)
+    assert errors and all(abs(err) <= tol + 0.1 < 0.59 for _, err, tol in errors), errors
 
 
 def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads():
     """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
-    network's r^-1/2 (2.7 times too small at r = 64). Block 0's pass through block 1's query norm over head_dim = 8,
+    network's r^-1/2 (2.7 times too small at r = 64). Block 0's gradients pass through block 1's query norm over head_dim = 8,
     which SGD's tail guard refuses (`norm._tail_guard`: order 8, threshold 8); block 1's are compared."""
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)

@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
+
+`norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step
+is linear in the gradient, because SGD's κ coefficient b reads that gradient twice (E ||x||^-4, estimate variance
+E ||x||^-8). The step-0 gradient's own RMS needs only order > 4, and gradients feeding only Adam groups never read it
+twice: GQA's block-0 W_k / W_v through q_norm@1 (head_dim 8) are refused although well defined
+(`test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads`). Sound but too broad; open.
+
 ## 2026-11-18 — A product of two copied streams misses the executed Adam step
 
 `tests/test_first_step_mhc.py` `_gated_mix`: copies mixed by a Sinkhorn, times copies of a second embedding, read out.

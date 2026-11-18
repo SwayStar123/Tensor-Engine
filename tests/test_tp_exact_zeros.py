@@ -332,7 +332,8 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
 @pytest.mark.slow
 def test_the_first_read_gate_gradient_is_the_eps_term():
     """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
-    network computes (three seeds, width ratio 32), at the first step."""
+    network computes (eight seeds each, width ratio 32, a band of about 40%: their scatter), at the first step; without
+    the term the gradient is zero."""
     tokens, targets = _tokens()
     graph = conformance_graph()
     for op in graph.ops:
