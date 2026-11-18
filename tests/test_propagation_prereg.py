@@ -18,7 +18,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CASE_KEYS, DATA, DEEPSEEK_ISSUES, DERIVED, OLD, Issue
+from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, MOE_ISSUES, OLD, ROUTE_UNSPLIT_ISSUE, Issue
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -94,10 +94,19 @@ STEP_SIZED_USES = {
 # the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the coupled
 # derivation fails its evaluation, so the routers' crossed inits are held (`Checked.HELD`); master's capped-share issues
 # are gone (the uses are read coarsened, and stated)
-GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`DEEPSEEK_ISSUES`; "
+GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`MOE_ISSUES`; "
                   "master's V4 derivation gives them too, re-run 2026-11-15; its frontier issue tests fail on both "
                   "replicas, their expectations predating them)")
 
+# The K3 rows were last regenerated on 2026-10-16 (b253b86d); the reduced replica, bisected over master's engine
+# commits, gives no issue at #109, the held inits from ed320f8b on and the grown maps from #190 on, the same at #251's
+# parent as at #251 (findings 2026-11-17)
+KIMI_GROWN_AND_HELD = ("DeepSeek's two kinds (`GROWN_AND_HELD`) on K3's routed experts and routers: #190 refutes the "
+                       "w_in / w_gate sign updates' tested gain; from ed320f8b (Task 110) the coupled rules' evaluation "
+                       "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
+KIMI_UNSPLIT_AND_HELD = ("from ed320f8b (Task 110) each route refuses its scores' upstream parameters, whose Muon "
+                         "(polar, flat) update has no coherent / own split (`route._unsplit`), and the routers' crossed "
+                         "inits are held as under Adam")
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
@@ -205,7 +214,7 @@ def _deepseek_changes(version, optimizer):
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     if capped:
-        changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in DEEPSEEK_ISSUES[version]],
+        changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"]],
                                 GROWN_AND_HELD)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
@@ -248,6 +257,13 @@ def _kimi_changes(optimizer, stacked):
             changes[("uses", name, "input")] = (None, f"{body}.w_down.weight", EXPERT_USE_REASONS["input"])
     _router_changes(changes, ("sigmoid_2", "sigmoid_8", "sigmoid_14", "sigmoid_19"),
                     [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer, depth)
+    held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"kimi_k3/{optimizer}"]]
+    if optimizer == "adam":
+        changes[("issues",)] = ([], held, KIMI_GROWN_AND_HELD)
+    else:
+        _, degenerate, reason = changes[("issues",)]
+        refused = [Issue(ROUTE_UNSPLIT_ISSUE, f"route{f'_{i}' if i else ''}") for i in range(4)]
+        changes[("issues",)] = ([], refused + degenerate + held, f"{reason}; {KIMI_UNSPLIT_AND_HELD}")
     return changes
 
 

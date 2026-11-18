@@ -100,7 +100,7 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import TOL, FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
@@ -2434,7 +2434,7 @@ def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str
     if memo is None:
         return run()
     key = _memo_key(rows, variables, order, axis, pinned, desiderata)
-    named = (key, tuple(str(why) for _, why in rows))      # an infeasibility's conflict names its rows: kept by reason
+    named = (key, _whys(rows))      # an infeasibility's conflict names its rows: kept by reason
     certificates, requests = _solve_certificates.get(), _branch_requests.get()
     failure = None
     hit = key if key in memo else named if named in memo else None
@@ -2464,8 +2464,22 @@ def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str
 
 
 def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
-    return (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
-            axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
+    return (tuple(expr for expr, _ in rows), _shared(tuple(variables)), _shared(tuple(order)),
+            axis if isinstance(axis, str) else tuple(sorted(axis.items())), _shared(tuple(pinned.items())), desiderata)
+
+
+def _shared(value):
+    """The `derive` call's one object equal to ``value`` (`_solve_memo`): what a case split's solves repeat."""
+    memo = _solve_memo.get()
+    return value if memo is None else memo.setdefault(("shared", value), value)
+
+
+def _names(variables) -> list[str]:
+    return list(_shared(tuple(f"{v.kind}[{v.owner}]" for v in variables)))
+
+
+def _whys(rows) -> tuple[str, ...]:
+    return _shared(tuple(_shared(str(why)) for _, why in rows))
 
 
 def _require_result_coordinates(result, order, pinned, axis):
@@ -2480,31 +2494,37 @@ def _desideratum_level(alternatives, point):
     return max(bound - dot(form, point) for form, bound in alternatives)
 
 
-def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
-    """Each ``expr <= 0`` of ``rows`` as (exact form, bound, float form, float bound) along ``weights``; shared
-    read-only within a `derive` call (`_solve_memo`) per expression, ``index`` and ``weights`` (a row is a function of
-    the expression's value: an `Envelope` constant is read at ``weights``, where equal envelopes agree)."""
-    def form(expr) -> tuple:
+def _row_entries(rows, index: dict[Var, int], weights) -> list[tuple[tuple, Row]]:
+    """Each ``expr <= 0`` of ``rows`` as ((exact form, bound, float form, float bound), (exact form, bound)) along
+    ``weights``; shared read-only within a `derive` call (`_solve_memo`) per expression, ``index`` and ``weights`` (a row
+    is a function of the expression's value: an `Envelope` constant is read at ``weights``, where equal envelopes agree),
+    so the certificates of a case split's solves hold each exact row once."""
+    def entry(expr) -> tuple[tuple, Row]:
         bound = -expr.const.at(weights)
-        return ({index[v]: Fraction(c) for v, c in expr.coeffs}, bound,
-                {index[v]: float(c) for v, c in expr.coeffs}, float(bound))
+        exact = {index[v]: Fraction(c) for v, c in expr.coeffs}
+        return (exact, bound, {index[v]: float(c) for v, c in expr.coeffs}, float(bound)), (exact, bound)
 
     memo = _solve_memo.get()
     if memo is None:
-        return [form(expr) for expr in rows]
+        return [entry(expr) for expr in rows]
     known = memo.setdefault(("rows", tuple(index.items()), tuple(weights.items())), {})     # expression -> row
-    forms = []
+    entries = []
     for expr in rows:
         found = known.get(expr)
         if found is None:
-            found = known[expr] = form(expr)
-        forms.append(found)
-    return forms
+            found = known[expr] = entry(expr)
+        entries.append(found)
+    return entries
 
 
-def _exact_rows(rows, index: dict[Var, int], weights) -> list:
-    """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
-    return [(exact, bound) for exact, bound, _, _ in _row_forms(rows, index, weights)]
+def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
+    """`_row_entries`' (exact form, bound, float form, float bound) rows."""
+    return [form for form, _ in _row_entries(rows, index, weights)]
+
+
+def _exact_rows(rows, index: dict[Var, int], weights) -> list[Row]:
+    """`_row_entries`' exact (form, bound) rows."""
+    return [exact for _, exact in _row_entries(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -2522,8 +2542,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
         exact_rows = _exact_rows([expr for expr, _ in branch_rows], index, weights)
         witness = infeasibility_witness(exact_rows, len(variables), requested_pins)
         empty_point = [requested_pins.get(i, Fraction(0)) for i in range(len(variables))]
-        certificate = SolveCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
-                                       [str(why) for _, why in branch_rows], exact_rows,
+        certificate = SolveCertificate(str(axis), _names(variables), list(_whys(branch_rows)), exact_rows,
                                        sorted(requested_pins), empty_point, [], objectives=[],
                                        pin_values=requested_pins, weights=dict(weights), infeasible=witness)
         problems = verify_certificate(certificate, rows=exact_rows, objectives=[], pins=requested_pins)
@@ -2592,9 +2611,8 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                     [result.get(v, best[1][v]) for v in variables])
     if result is not None and any(result[v] != value for v, value in pinned.items()):
         raise CertificateValidationError(f"[{axis}] invalid search certificate: solver result violates a requested pin")
-    search = SearchCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
-                               [str(why) for _, why in rows + plain], exact_base, objectives, requested_pins,
-                               alternatives, [item.why for item in disjunctions], tree, result_point,
+    search = SearchCertificate(str(axis), _names(variables), list(_whys(rows + plain)), exact_base, objectives,
+                               requested_pins, alternatives, [item.why for item in disjunctions], tree, result_point,
                                ([_desideratum_level(exact, result_point) for exact in alternatives]
                                 if result_point is not None else []), dict(weights))
     problems = verify_certificate(search, rows=exact_base, objectives=objectives, pins=requested_pins)
@@ -2755,7 +2773,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         return _lexicographic_solve(rows, variables, order, axis, pinned, point, constraint_set)
     certificates = _solve_certificates.get()
     key = ("lexmax", _memo_key(rows, variables, order, axis, pinned, ()), tuple(type(x) for x in pinned.values()),
-           None if certificates is None else (str(axis), tuple(str(why) for _, why in rows)))
+           None if certificates is None else (str(axis), _whys(rows)))
     if key not in memo:
         values: list = []
         emitted = None if certificates is None else []
@@ -2776,12 +2794,10 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
 
 def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
-    """A copy of a certificate that shares no container with it."""
-    copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
+    """A copy of a certificate with its own lists and dicts; the rows' forms and the steps' duals inside them are
+    read-only and shared (as `_row_entries` shares the forms)."""
+    return replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
                                    if isinstance(value := getattr(certificate, f.name), (list, dict))})
-    copy.rows = [(dict(form), bound) for form, bound in certificate.rows]
-    copy.steps = [(target, dict(dual)) for target, dual in certificate.steps]
-    return copy
 
 
 def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -2795,8 +2811,9 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    forms = _row_forms([expr for expr, _ in rows], index, weights)
-    exact_rows = [(exact, bound) for exact, bound, _, _ in forms]
+    entries = _row_entries([expr for expr, _ in rows], index, weights)
+    forms = [form for form, _ in entries]
+    exact_rows = [exact for _, exact in entries]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
@@ -2878,8 +2895,8 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         requested_objectives = [index[v] for v in order if v not in pinned]
         certificate = SolveCertificate(
             label=str(axis),
-            names=[f"{v.kind}[{v.owner}]" for v in variables],
-            whys=[str(why) for _, why in rows],
+            names=_names(variables),
+            whys=list(_whys(rows)),
             rows=exact_rows,
             pins=sorted(index[v] for v in pinned if v in index),
             point=primal,
