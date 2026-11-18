@@ -956,6 +956,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
+            if t.name in prov.deterministic:    # fixed at init: its coordinates correlate nothing
+                continue
             dim = t.dims[axis]
             shared = lineage.repeated_along(lineages[t.name], axis, dim.extent) or mean_sources(t, prov)
             if shared:
