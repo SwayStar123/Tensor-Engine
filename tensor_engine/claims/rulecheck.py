@@ -150,7 +150,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "(CONCAT_FORWARD). The contraction link still uses the unconditional form of contract_init_forward, so it "
         "does not instantiate the self score covered by the Python rule; that needs the conditional link. Change: "
         "add, bias (its step in the shared channel), offset, reshape, rope, scale, every "
-        "activation the act rule routes to ACT_LIPSCHITZ but leaky_relu, softplus / sqrt_softplus "
+        "activation the act rule routes to ACT_LIPSCHITZ, tanh / sigmoid (ACT_SATURATING_CHANGE's upper side; not "
+        "leaky_relu's ACT_LEAKY_RELU_CHANGE, its slope is not in `OpInfo`), softplus / sqrt_softplus "
         "(ACT_SOFTPLUS_LIPSCHITZ, given rare threshold straddles), exp (ACT_EXP_LIPSCHITZ, entries and changed "
         "entries in [-R, R]; on a sub-Gaussian input ACT_EXP_SUBGAUSSIAN_CHANGE, the MGF bound at 4 and the "
         "change's kurtosis per entry), sqrt (ACT_SQRT_LIPSCHITZ, entries and changed entries at "
@@ -597,7 +598,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
     "act_softplus_change_le", "deltaHyp_act_softplus_of_claim", "deltaHyp_act_exp_of_claim",
-    "deltaHyp_act_sqrt_of_claim",
+    "deltaHyp_act_sqrt_of_claim", "act_saturating_change_le", "deltaHyp_act_saturating_of_claim",
     "deltaHyp_gain_of_claim", "EQ_softmaxBack_le", "deltaHyp_softmax_of_claim", "ms_add3_le", "EQ_add3_le",
     "linearChange_bounds", "deltaHyp_linear_of_actions", "propAction_of_claim",
     "sqrt_ms_add_le", "sqrt_ms_diff_sq_le", "rmsnorm_change_le", "normChange_bounds", "deltaHyp_normRms_of_lip",

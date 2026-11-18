@@ -17,7 +17,8 @@ from scipy import stats
 from tensor_engine import ADAM, SGD, constants, derive_for, min_width, parameterize
 from tensor_engine.constants import act_rms
 from tensor_engine.claims import elementwise, rates
-from tensor_engine.claims.elementwise import ACT_LIPSCHITZ
+from tensor_engine.claims.elementwise import ACT_SATURATING_CHANGE
+from tensor_engine.primitives.act import _lipschitz_claim
 from tensor_engine.claims.rates import (FIRST_LAYER_RATE, MLP_INIT_RATE, MLP_INIT_RATE_HOMOGENEOUS,
                                         RESIDUAL_INIT_WINDOW, FirstLayerConstants)
 from tensor_engine.claims.rates_pair import MLP_TRAINING_STEP_RATE
@@ -67,7 +68,7 @@ def lean_constants(model, name, act, q):
     claim's constants, with no margin on q."""
     sigma = chain_sigma(model, name)
     last = len(sigma) - 1
-    lipschitz = ACT_LIPSCHITZ.value(f"lipschitz_{act}")
+    lipschitz = _lipschitz_claim(act).value(f"lipschitz_{act}")
     phi0 = abs(float(_NUMPY[act](np.array(0.0))))
 
     def bound(n):
@@ -222,7 +223,7 @@ def test_moment_enclosure_does_not_assume_monotonicity(monkeypatch):
 def test_moment_enclosure_contains_the_quadrature_over_the_range(act):
     """E phi(rZ)^p of the registry's activations at every r of a wide root range lies in `_moment`'s enclosure of it,
     which is only as wide as the Lipschitz radius needs for a narrow range (relative 1e-8 at the margin's own width)."""
-    phi = min_width.Nonlin(act, ACT_LIPSCHITZ.value(f"lipschitz_{act}"), abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0)))))
+    phi = min_width.Nonlin(act, _lipschitz_claim(act).value(f"lipschitz_{act}"), abs(float(_NUMPY.get(act, lambda z: z)(np.array(0.0)))))
     margin = Fraction(1, 10 ** 9)
     for q in ((Fraction(1, 4), Fraction(9, 4)), (1 - margin, 1 + margin)):
         for p in (2, 4):
@@ -288,8 +289,9 @@ def test_width_reads_its_claim(monkeypatch):
     assert after["W_in"]["init"] == before["W_in"]["init"]                       # the first-layer claim has it
     monkeypatch.undo()
 
-    constants = tuple((key, Fraction(2) if key == "lipschitz_tanh" else v) for key, v in ACT_LIPSCHITZ.constants)
-    patch_claim(monkeypatch, elementwise, "ACT_LIPSCHITZ", dataclasses.replace(ACT_LIPSCHITZ, constants=constants))
+    constants = tuple((key, Fraction(2) if key == "lipschitz_tanh" else v) for key, v in ACT_SATURATING_CHANGE.constants)
+    patch_claim(monkeypatch, elementwise, "ACT_SATURATING_CHANGE",
+                dataclasses.replace(ACT_SATURATING_CHANGE, constants=constants))
     steeper = min_width.min_widths(model, factor, delta)
     assert steeper["W_h2"]["init"].width > before["W_h2"]["init"].width
     assert steeper["W_in"]["init"].width == before["W_in"]["init"].width        # phi-free
@@ -364,7 +366,7 @@ def kernel_reference(act, rms):
                      / (r * mpmath.sqrt(2 * mpmath.pi)))
 
 
-@pytest.mark.parametrize("act", sorted(fn for fn in _MP_ACT if f"lipschitz_{fn}" in dict(ACT_LIPSCHITZ.constants)))
+@pytest.mark.parametrize("act", sorted(fn for fn in _MP_ACT if f"lipschitz_{fn}" in dict(_lipschitz_claim(fn).constants)))
 def test_kernel_is_as_accurate_as_the_certificate_assumes(act):
     """`min_width.MARGIN` (1e-9) is the relative widening of every q_l, and its justification is that `predicted_rms`'s
     q_l is accurate to ~1e-15: the predicted mean square after the activation, at pre-activation RMS from 1e-4 to 50, is
@@ -538,7 +540,7 @@ def residual_oracle(model, depth, act, factor, delta):
     sigma = model.weight_std(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
     scale = next(op for op in model.graph.ops if op.kind == "scale")
     c = model.ctx.factor(scale)
-    lip = float(ACT_LIPSCHITZ.value(f"lipschitz_{act}"))
+    lip = float(_lipschitz_claim(act).value(f"lipschitz_{act}"))
     if act == "relu":
         moments = lambda q: (q / 2, 1.5 * q ** 2)
     else:

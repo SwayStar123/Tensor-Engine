@@ -296,6 +296,8 @@ namespace TensorEngine
 #print axioms Rules.deltaHyp_act_softplus_of_claim
 #print axioms Rules.deltaHyp_act_exp_of_claim
 #print axioms Rules.deltaHyp_act_sqrt_of_claim
+#print axioms Rules.act_saturating_change_le
+#print axioms Rules.deltaHyp_act_saturating_of_claim
 #print axioms Rules.deltaHyp_gain_of_claim
 #print axioms Rules.EQ_softmaxBack_le
 #print axioms Rules.deltaHyp_softmax_of_claim

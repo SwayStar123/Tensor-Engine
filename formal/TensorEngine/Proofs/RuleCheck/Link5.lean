@@ -120,9 +120,9 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
 
 /-- An activation claims.ACT_LIPSCHITZ covers: its change in each channel. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
-    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨
-      op.fn = "identity" ∨ op.fn = "relu6" ∨ op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨
-      op.fn = "sin" ∨ op.fn = "bounded_decay" ∨ op.fn = "abs")
+    (hf : op.fn = "relu" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "identity" ∨ op.fn = "relu6" ∨
+      op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin" ∨ op.fn = "bounded_decay" ∨
+      op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
@@ -131,6 +131,18 @@ theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
   DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) ((7 / 4) ^ 2) (fun c N _ => by
     simp only [chq_CQ]
     exact EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
+
+/-- tanh or sigmoid, from claims.ACT_SATURATING_CHANGE (its upper side, no premise): its change in each channel. -/
+theorem deltaHyp_act_saturating_of_claim {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "tanh" ∨ op.fn = "sigmoid")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
+    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
+      (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
+        actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) :=
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => by
+    simp only [chq_CQ]
+    exact EQ_le_one _ (DX c) (hDX c) 1 N (fun ω => act_saturating_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
 
 /-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: its change in each channel, given that the expected fraction
     of entries straddling torch's threshold 20 is at most `K` times the change's expected mean square (`hs`:

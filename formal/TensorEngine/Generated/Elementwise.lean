@@ -269,16 +269,12 @@ def act_gaussian_moments_identity : Prop :=
     1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
-/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
+/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.Scalar.sin`, `Ops.absAct`, and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz; leaky_relu, tanh and sigmoid read their two-sided change claims act_leaky_relu_change and act_saturating_change). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change can saturate the map and be smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
     Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
-      ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
-    Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
-      ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
@@ -294,14 +290,67 @@ def act_lipschitz_identity : Prop :=
     Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
       ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.absAct (x i + d i) - Ops.absAct (x i))
-      ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
-    ∀ s : ℝ, 0 ≤ s → s ≤ 1 → Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
       ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d
 
 /-- Exponent reading of `act_lipschitz_identity` (coefficients generated from the engine). -/
 def act_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N →
     (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- Leaky ReLU at negative slope s in [0, 1] as executed (`Ops.leakyRelu s`) moves by between s and 1 times its input's move: s |a - b| <= |phi(a) - phi(b)| <= |a - b| for all a, b (each piece has slope 1 or s, and across the kink phi(a) - phi(b) = a - s b lies between s (a - b) and a - b). Hence for every x and change d: s^2 ms(d) <= ms(phi(x + d) - phi(x)) <= ms(d). Deterministic, no premise: the delta rule's [dx] is attained within s^2 at every slope s > 0 the engine runs (s = 0 is relu, refused as a member, `activations.member`).
+    Used by: rules.delta (act, leaky_relu: the output's change is the input's within the slope s, at every slope the engine runs); Act.netsor (its Lipschitz constant).
+    Read by (generated): primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+def act_leaky_relu_change_identity : Prop :=
+  ∀ s : ℝ, 0 ≤ s → s ≤ 1 →
+    (∀ a b : ℝ, s * |a - b| ≤ |Ops.leakyRelu s a - Ops.leakyRelu s b| ∧
+      |Ops.leakyRelu s a - Ops.leakyRelu s b| ≤ (1 : ℝ) * |a - b|) ∧
+    ∀ (n : ℕ) (x d : Fin n → ℝ),
+      s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+        ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d
+
+/-- Exponent reading of `act_leaky_relu_change_identity` (coefficients generated from the engine). -/
+def act_leaky_relu_change_scaling : Prop :=
+  ∀ (N δ s : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → 0 ≤ s → s ≤ 1 → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+    s ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+        ≤ (1 : ℝ) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- tanh and sigmoid as executed (`Ops.tanhAct`, `Ops.sigmoid`). Their derivatives 1 - tanh^2 and sigma (1 - sigma) are at most 1 and 1/4 everywhere and, on |y| <= R, at least c(R) = 1 - tanh(R)^2 resp. sigma(R) (1 - sigma(R)), both positive for every R (the derivatives are even and decrease in |y|). By the mean value theorem: |f(a) - f(b)| <= L |a - b| for all a, b, and c(R) |a - b| <= |f(a) - f(b)| for |a|, |b| <= R. Hence for every x, change d and R: c(R)^2 ms(d_R) <= ms(f(x + d) - f(x)) <= L^2 ms(d), d_R the change on the entries with |x_i|, |x_i + d_i| <= R (0 elsewhere). Deterministic. Exponent reading: where ms(d_R) >= rho ms(d), rho and R independent of N (`assumptions.ACT_CHANGE_IN_RANGE`; rho = 1 when every entry stays in the range), ms(d) = N^(2 delta) gives c(R)^2 rho N^(2 delta) <= ms(Delta) <= L^2 N^(2 delta): the rule's [dx] is attained. A change on saturated entries only is not (tanh' -> 0), which the premise excludes.
+    Used by: rules.delta (act, tanh and sigmoid: the output's change is the input's within constants, on a change that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); Act.netsor (their Lipschitz constants).
+    Read by (generated): primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+def act_saturating_change_identity : Prop :=
+  (∀ R : ℝ, 0 < 1 - Ops.tanhAct R ^ 2 ∧ 0 < Ops.sigmoid R * (1 - Ops.sigmoid R)) ∧
+    (∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ (1 : ℝ) * |a - b| ∧
+      |Ops.sigmoid a - Ops.sigmoid b| ≤ ((1 : ℝ) / 4) * |a - b|) ∧
+    (∀ R a b : ℝ, |a| ≤ R → |b| ≤ R →
+      (1 - Ops.tanhAct R ^ 2) * |a - b| ≤ |Ops.tanhAct a - Ops.tanhAct b| ∧
+        Ops.sigmoid R * (1 - Ops.sigmoid R) * |a - b| ≤ |Ops.sigmoid a - Ops.sigmoid b|) ∧
+    ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ),
+      (1 - Ops.tanhAct R ^ 2) ^ 2 * Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)
+          ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
+          ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
+      (Ops.sigmoid R * (1 - Ops.sigmoid R)) ^ 2 * Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)
+          ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
+          ≤ ((1 : ℝ) / 4) ^ 2 * Ops.meanSquare n d
+
+/-- Exponent reading of `act_saturating_change_identity` (coefficients generated from the engine).
+    Conditional: at each tanh / sigmoid input, a share rho > 0 of the change's mean square lies on entries that stay in a range |x| <= R before and after the step (rho, R independent of N): ms(d 1[|x|, |x + d| <= R]) >= rho ms(d). Then claims.ACT_SATURATING_CHANGE bounds ms(Delta) below by c(R)^2 rho ms(d), c(R) = 1 - tanh(R)^2 (tanh), sigma(R) (1 - sigma(R)) (sigmoid), so the delta rule's [dx] is attained. Not derived from the graph: it holds with rho = 1 where the input's entries are bounded, and for an O(1) input whose O(1) change does not concentrate on its saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or the change sits on a vanishing share of the entries -/
+def act_saturating_change_scaling : Prop :=
+  ∀ (N δ R ρ : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+    ρ * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0) →
+    (1 - Ops.tanhAct R ^ 2) ^ 2 * ρ * (N ^ ((1 : ℝ) * δ)) ^ 2
+        ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
+        ≤ (1 : ℝ) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2 ∧
+      (Ops.sigmoid R * (1 - Ops.sigmoid R)) ^ 2 * ρ * (N ^ ((1 : ℝ) * δ)) ^ 2
+        ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
+        ≤ ((1 : ℝ) / 4) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
 
 /-- The executed backward maps of the activations act_backward bounds (identity's `id`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, `Ops.reluVjp`, `Ops.sinVjp`, `Ops.geluTanhVjp`, `Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`, `Ops.absVjp` (dy sgn(x), torch's sgn 0 = 0), `Ops.leakyReluVjp s`; what torch autograd of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py) are the vector-Jacobian products of the executed activations: for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). Off the kinks only, where torch's subgradient choice is not a derivative: relu, abs and leaky ReLU need x_i != 0, relu6 x_i not in {0, 6}, hardswish and hardsigmoid x_i not in {-3, 3}, bounded_decay exp(-5 sigmoid(x_i)) != 1 - 2^-24 (its float32 cap). hardsigmoid's executed slope is ATen's float32 fl32(1/6) = (1 + 2^-25) / 6, so its backward is the VJP times 1 + 2^-25 (the derivative is 67108864 / 67108866 times it). Deterministic. No exponent reading.
     Used by: rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations routed to act_backward, off their kinks). -/

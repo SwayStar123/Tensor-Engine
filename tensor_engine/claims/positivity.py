@@ -757,13 +757,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
     ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
-    ('act', 'delta', 'act_lipschitz', 0, 'leaky_relu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
     ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
-    ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
-    ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_leaky_relu_change', 0, 'leaky_relu: dx0'): 'lower: act_leaky_relu_change',   # s^2 ms(d)
+    ('act', 'delta', 'act_saturating_change', 0, 'sigmoid: dx0'): 'lower: act_saturating_change',   # its regime
+    ('act', 'delta', 'act_saturating_change', 0, 'tanh: dx0'): 'lower: act_saturating_change',
     ('act', 'delta', 'act_exp_lipschitz', 0, 'exp: dx0'): 'lower: act_exp_lipschitz',    # read on a bounded input
     # E d^2 <= 2 k e^(4v) E (exp(x + d) - exp x)^2 (the MGF bound at -4 and the change's kurtosis)
     ('act', 'delta', 'act_exp_subgaussian_change', 0, 'exp (subgaussian): dx0'): 'lower: act_exp_subgaussian_change',

@@ -7,6 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
+from ..assumptions import ACT_CHANGE_IN_RANGE
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
@@ -565,10 +566,9 @@ ACT_GAUSSIAN_MOMENTS = Claim(
 # smallest); one constant per activation, "lipschitz_<registry name>"
 ACT_LIPSCHITZ_CONSTANTS = (
     ("lipschitz_identity", F(1)), ("lipschitz_relu", F(1)), ("lipschitz_relu6", F(1)),
-    ("lipschitz_hardsigmoid", F(1, 6)), ("lipschitz_hardswish", F(3, 2)), ("lipschitz_tanh", F(1)),
+    ("lipschitz_hardsigmoid", F(1, 6)), ("lipschitz_hardswish", F(3, 2)),
     ("lipschitz_gelu", F(5, 4)), ("lipschitz_gelu_tanh", F(7, 4)), ("lipschitz_silu", F(3, 2)),
-    ("lipschitz_sigmoid", F(1, 4)), ("lipschitz_sin", F(1)), ("lipschitz_bounded_decay", F(5, 4)),
-    ("lipschitz_abs", F(1)), ("lipschitz_leaky_relu", F(1)))
+    ("lipschitz_sin", F(1)), ("lipschitz_bounded_decay", F(5, 4)), ("lipschitz_abs", F(1)))
 
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
@@ -577,17 +577,18 @@ ACT_LIPSCHITZ = Claim(
              "Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
                "`lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` "
-               "(ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.tanhAct`, `Ops.gelu`, "
-               "`Ops.geluTanh`, `Ops.silu`, `Ops.sigmoid`, `Ops.Scalar.sin`, `Ops.absAct`, `Ops.leakyRelu s` at every "
-               "slope s in [0, 1], and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at "
-               "the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz). silu's, gelu's and "
+               "(ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.gelu`, `Ops.geluTanh`, "
+               "`Ops.silu`, `Ops.Scalar.sin`, `Ops.absAct`, and `Ops.boundedDecay`, the decay gate "
+               "min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a "
+               "constant is 1-Lipschitz; leaky_relu, tanh and sigmoid read their two-sided change claims "
+               "act_leaky_relu_change and act_saturating_change). silu's, gelu's and "
                "gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds "
                "of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). "
                "The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, "
                "`OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), "
                "which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's "
                "output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 "
-               "ms(d). Deterministic, no assumption on the size of d (a large change saturates tanh / sigmoid and is "
+               "ms(d). Deterministic, no assumption on the size of d (a large change can saturate the map and be "
                "smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a "
                "non-vanishing fraction of the entries."),
     terms=((("dx", F(1)),),),
@@ -595,10 +596,6 @@ ACT_LIPSCHITZ = Claim(
     lean_identity="""
 ∀ (n : ℕ) (x d : Fin n → ℝ),
   Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ {k_lipschitz_relu} ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
-    ≤ {k_lipschitz_tanh} ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
-    ≤ {k_lipschitz_sigmoid} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ {k_lipschitz_silu} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ {k_lipschitz_gelu} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ {k_lipschitz_identity} ^ 2 * Ops.meanSquare n d ∧
@@ -614,13 +611,94 @@ ACT_LIPSCHITZ = Claim(
   Ops.meanSquare n (fun i => Ops.boundedDecay (x i + d i) - Ops.boundedDecay (x i))
     ≤ {k_lipschitz_bounded_decay} ^ 2 * Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.absAct (x i + d i) - Ops.absAct (x i))
-    ≤ {k_lipschitz_abs} ^ 2 * Ops.meanSquare n d ∧
-  ∀ s : ℝ, 0 ≤ s → s ≤ 1 → Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
-    ≤ {k_lipschitz_leaky_relu} ^ 2 * Ops.meanSquare n d
+    ≤ {k_lipschitz_abs} ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling="""
 ∀ (N δ : ℝ), 0 < N →
   (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_LEAKY_RELU_CHANGE = Claim(
+    name="act_leaky_relu_change",
+    bounds=Bounds.EXACT,
+    used_by=("rules.delta (act, leaky_relu: the output's change is the input's within the slope s, at every slope the "
+             "engine runs); Act.netsor (its Lipschitz constant)"),
+    statement=("Leaky ReLU at negative slope s in [0, 1] as executed (`Ops.leakyRelu s`) moves by between s and 1 times "
+               "its input's move: s |a - b| <= |phi(a) - phi(b)| <= |a - b| for all a, b (each piece has slope 1 or s, "
+               "and across the kink phi(a) - phi(b) = a - s b lies between s (a - b) and a - b). Hence for every x and "
+               "change d: s^2 ms(d) <= ms(phi(x + d) - phi(x)) <= ms(d). Deterministic, no premise: the delta rule's "
+               "[dx] is attained within s^2 at every slope s > 0 the engine runs (s = 0 is relu, refused as a member, "
+               "`activations.member`)."),
+    terms=((("dx", F(1)),),),
+    constants=(("lipschitz_leaky_relu", F(1)),),
+    lean_identity="""
+∀ s : ℝ, 0 ≤ s → s ≤ 1 →
+  (∀ a b : ℝ, s * |a - b| ≤ |Ops.leakyRelu s a - Ops.leakyRelu s b| ∧
+    |Ops.leakyRelu s a - Ops.leakyRelu s b| ≤ {k_lipschitz_leaky_relu} * |a - b|) ∧
+  ∀ (n : ℕ) (x d : Fin n → ℝ),
+    s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+      ≤ {k_lipschitz_leaky_relu} ^ 2 * Ops.meanSquare n d
+""",
+    lean_scaling="""
+∀ (N δ s : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → 0 ≤ s → s ≤ 1 → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+  s ^ 2 * (N ^ ({c0_dx} * δ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+      ≤ {k_lipschitz_leaky_relu} ^ 2 * (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+# the change's entries that stay in |x| <= R before and after the step (the rest set to 0)
+_IN_RANGE = "(fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)"
+
+ACT_SATURATING_CHANGE = Claim(
+    name="act_saturating_change",
+    bounds=Bounds.EXACT,
+    used_by=("rules.delta (act, tanh and sigmoid: the output's change is the input's within constants, on a change "
+             "that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); Act.netsor (their "
+             "Lipschitz constants)"),
+    statement=("tanh and sigmoid as executed (`Ops.tanhAct`, `Ops.sigmoid`). Their derivatives 1 - tanh^2 and "
+               "sigma (1 - sigma) are at most 1 and 1/4 everywhere and, on |y| <= R, at least c(R) = 1 - tanh(R)^2 "
+               "resp. sigma(R) (1 - sigma(R)), both positive for every R (the derivatives are even and decrease in "
+               "|y|). By the mean value theorem: |f(a) - f(b)| <= L |a - b| for all a, b, and c(R) |a - b| <= "
+               "|f(a) - f(b)| for |a|, |b| <= R. Hence for every x, change d and R: c(R)^2 ms(d_R) <= ms(f(x + d) - "
+               "f(x)) <= L^2 ms(d), d_R the change on the entries with |x_i|, |x_i + d_i| <= R (0 elsewhere). "
+               "Deterministic. Exponent reading: where ms(d_R) >= rho ms(d), rho and R independent of N "
+               "(`assumptions.ACT_CHANGE_IN_RANGE`; rho = 1 when every entry stays in the range), ms(d) = N^(2 delta) "
+               "gives c(R)^2 rho N^(2 delta) <= ms(Delta) <= L^2 N^(2 delta): the rule's [dx] is attained. A change "
+               "on saturated entries only is not (tanh' -> 0), which the premise excludes."),
+    terms=((("dx", F(1)),),),
+    constants=(("lipschitz_tanh", F(1)), ("lipschitz_sigmoid", F(1, 4))),
+    regime=ACT_CHANGE_IN_RANGE,
+    lean_identity=f"""
+(∀ R : ℝ, 0 < 1 - Ops.tanhAct R ^ 2 ∧ 0 < Ops.sigmoid R * (1 - Ops.sigmoid R)) ∧
+  (∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ {{k_lipschitz_tanh}} * |a - b| ∧
+    |Ops.sigmoid a - Ops.sigmoid b| ≤ {{k_lipschitz_sigmoid}} * |a - b|) ∧
+  (∀ R a b : ℝ, |a| ≤ R → |b| ≤ R →
+    (1 - Ops.tanhAct R ^ 2) * |a - b| ≤ |Ops.tanhAct a - Ops.tanhAct b| ∧
+      Ops.sigmoid R * (1 - Ops.sigmoid R) * |a - b| ≤ |Ops.sigmoid a - Ops.sigmoid b|) ∧
+  ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ),
+    (1 - Ops.tanhAct R ^ 2) ^ 2 * Ops.meanSquare n {_IN_RANGE}
+        ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
+        ≤ {{k_lipschitz_tanh}} ^ 2 * Ops.meanSquare n d ∧
+    (Ops.sigmoid R * (1 - Ops.sigmoid R)) ^ 2 * Ops.meanSquare n {_IN_RANGE}
+        ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
+        ≤ {{k_lipschitz_sigmoid}} ^ 2 * Ops.meanSquare n d
+""",
+    lean_scaling=f"""
+∀ (N δ R ρ : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+  ρ * Ops.meanSquare n d ≤ Ops.meanSquare n {_IN_RANGE} →
+  (1 - Ops.tanhAct R ^ 2) ^ 2 * ρ * (N ^ ({{c0_dx}} * δ)) ^ 2
+      ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
+      ≤ {{k_lipschitz_tanh}} ^ 2 * (N ^ ({{c0_dx}} * δ)) ^ 2 ∧
+    (Ops.sigmoid R * (1 - Ops.sigmoid R)) ^ 2 * ρ * (N ^ ({{c0_dx}} * δ)) ^ 2
+      ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
+      ≤ {{k_lipschitz_sigmoid}} ^ 2 * (N ^ ({{c0_dx}} * δ)) ^ 2
 """,
 )
 
@@ -1376,6 +1454,7 @@ CLAIMS: tuple[Claim, ...] = (
     ACT_ABS_FORWARD, ACT_LEAKY_RELU_FORWARD, ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD,
     ACT_EXP_SUBGAUSSIAN_FORWARD, ACT_EXP_SUBGAUSSIAN_CHANGE, ACT_EXP_SUBGAUSSIAN_BACKWARD,
     ACT_SQRT_FORWARD, ACT_SQRT_LIPSCHITZ, ACT_SQRT_BACKWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
+    ACT_LEAKY_RELU_CHANGE, ACT_SATURATING_CHANGE,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_ORTHOGONAL_PARTS, ADD_BOUND, ADD_BACKWARD,

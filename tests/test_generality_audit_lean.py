@@ -21,14 +21,11 @@ def _routed(direction: str, claim: str) -> list[str]:
 
 
 # GA2-L-9: the rule-check links do not yet cover the leaky_relu family (`Rules.OpInfo` carries no slope, so
-# `Rules.actOp` has one function per name: no forward, ACT_LIPSCHITZ, ReluClaims or backward link).
+# `Rules.actOp` has one function per name: no forward, change or backward link).
 L9_OPEN = {
     "link8_vjp": {"leaky_relu"},
     "forward:ACT_LEAKY_RELU_FORWARD": {"leaky_relu"},
-    "delta:act_change_le": {"leaky_relu"},
-    "delta:deltaHyp_act_of_claim": {"leaky_relu"},
-    "relu_claims:actFn_zero": {"leaky_relu"},
-    "relu_claims:reluClaims_of_real": {"leaky_relu"},
+    "delta_route:ACT_LEAKY_RELU_CHANGE": {"leaky_relu"},
     "backward_route:ACT_BACKWARD": {"leaky_relu"},
 }
 
@@ -215,8 +212,7 @@ def test_act_backward_adjoint_states_every_backward_routed_map():
 
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     """A relu6 row's status rests only on relu6 entries: its init rows are attained by its own lower claim, no other
-    activation's, and its change (a Lipschitz bound, ACT_LIPSCHITZ) is upper-only as for every non-identity
-    activation."""
+    activation's, and its change (a Lipschitz bound, ACT_LIPSCHITZ) is upper-only, as relu's."""
     table = attainment.attains_table()
     _, sets = nd.witnesses(lambda: derive_for(mlp(act="relu6"), ADAM))
     rows = [r for ws in sets for r in ws.rows if r.op_kind == "act" and r.why.startswith("term of ")]

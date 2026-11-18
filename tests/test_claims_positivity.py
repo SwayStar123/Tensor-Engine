@@ -1055,3 +1055,16 @@ def test_an_act_bound_the_solver_reads_attained_is_attained_in_the_table(claim):
     assert not CLAIMS[claim].unattained and CLAIMS[claim].terms_kind == "bound"
     entries = {key[4]: how for key, (how, _) in attainment.attains_table().items() if key[2] == claim}
     assert entries and set(entries.values()) <= {"lower", "exact"}, entries
+
+
+def test_two_sided_change_claims_retire_the_lipschitz_upper_only_reading():
+    """leaky_relu's and tanh's changes read their two-sided claims, attained in the table (tanh under its stated range
+    premise), so the solver no longer states act_lipschitz as an upper-only term read attained; relu's change still
+    reads act_lipschitz, upper-only, and states it."""
+    def stated(act):
+        return {s.name: s.statement for s in derive_for(M.mlp(act=act), ADAM).stated}
+    upper = "upper-only terms read attained"
+    leaky, tanh, relu = stated("leaky_relu"), stated("tanh"), stated("relu")
+    assert "act_lipschitz" not in leaky.get(upper, "") and "act_lipschitz" not in tanh.get(upper, "")
+    assert ": act_lipschitz: " in relu[upper]
+    assert "activation change in range" in tanh and "activation change in range" not in leaky

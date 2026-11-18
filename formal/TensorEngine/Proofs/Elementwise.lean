@@ -499,27 +499,13 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     exact max_le (by rwa [e] at h) (by positivity)
   have hsin : ∀ a b : ℝ, |Scalar.sin a - Scalar.sin b| ≤ 1 * |a - b| := fun a b => by
     simpa using Real.abs_sin_sub_sin_le a b
-  have htanh : ∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ 1 * |a - b| := fun a b =>
-    abs_sub_le_of_deriv hasDerivAt_tanh' (f' := fun y => 1 - Real.tanh y ^ 2)
-      (fun y => by
-        rw [abs_le]
-        have := Real.tanh_sq_lt_one y
-        constructor <;> nlinarith [sq_nonneg (Real.tanh y)]) a b
-  have hsig : ∀ a b : ℝ, |Ops.sigmoid a - Ops.sigmoid b| ≤ 1 / 4 * |a - b| := fun a b => by
-    simp only [sigmoid_real]
-    exact abs_sub_le_of_deriv Real.hasDerivAt_sigmoid (f' := fun y => Real.sigmoid y * (1 - Real.sigmoid y))
-      (fun y => by
-        have h0 := Real.sigmoid_pos y
-        have h1 := Real.sigmoid_lt_one y
-        rw [abs_of_nonneg (by nlinarith)]
-        nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]) a b
   have hdecay : ∀ a b : ℝ, |Ops.boundedDecay a - Ops.boundedDecay b| ≤ 5 / 4 * |a - b| := fun a b => by
     rw [boundedDecay_real, boundedDecay_real]
     refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
     simp only [sub_self, abs_zero]
     exact max_le (decay_lipschitz a b) (by positivity)
-  exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d, meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
-    meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
+  exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d,
+    meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
     by simpa using Gelu.lipschitz n x d,
     meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
     meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,
@@ -528,8 +514,128 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     meanSquare_change_le (f := Ops.Scalar.sin) hsin n x d,
     meanSquare_change_le (f := Ops.boundedDecay) hdecay n x d,
     meanSquare_change_le (f := Ops.absAct) (fun a b => by simpa [absAct_real] using abs_abs_sub_abs_le_abs_sub a b)
-      n x d,
-    fun s h0 h1 => meanSquare_change_le (f := Ops.leakyRelu s) (leakyRelu_lipschitz h0 h1) n x d⟩
+      n x d⟩
+
+/-! ### Two-sided changes: leaky ReLU everywhere, tanh and sigmoid on a bounded range -/
+
+/-- Leaky ReLU at a slope s ≤ 1 moves by at least s times its input's move. -/
+private lemma leakyRelu_change_ge {s : ℝ} (h1 : s ≤ 1) (a b : ℝ) :
+    s * |a - b| ≤ |Ops.leakyRelu s a - Ops.leakyRelu s b| := by
+  have key : ∀ a b : ℝ, b ≤ a → s * (a - b) ≤ Ops.leakyRelu s a - Ops.leakyRelu s b := fun a b hab => by
+    simp only [leakyRelu_real]
+    split_ifs <;> nlinarith [mul_nonneg (sub_nonneg.2 h1) (sub_nonneg.2 hab)]
+  rcases le_total b a with h | h
+  · rw [abs_of_nonneg (sub_nonneg.mpr h)]
+    exact (key a b h).trans (le_abs_self _)
+  · rw [abs_sub_comm a b, abs_sub_comm (Ops.leakyRelu s a), abs_of_nonneg (sub_nonneg.mpr h)]
+    exact (key b a h).trans (le_abs_self _)
+
+/-- Mean value theorem, lower side: a derivative at least c on [-R, R] moves f by at least c |a - b| there. -/
+private lemma le_abs_sub_of_deriv {f f' : ℝ → ℝ} {c R : ℝ} (hf : ∀ y, HasDerivAt f (f' y) y)
+    (hc : ∀ y, |y| ≤ R → c ≤ f' y) {a b : ℝ} (ha : |a| ≤ R) (hb : |b| ≤ R) : c * |a - b| ≤ |f a - f b| := by
+  have key : ∀ a b : ℝ, |a| ≤ R → |b| ≤ R → b ≤ a → c * (a - b) ≤ f a - f b := fun a b ha hb hab => by
+    refine (convex_Icc (-R) R).mul_sub_le_image_sub_of_le_deriv
+      (fun y _ => (hf y).continuousAt.continuousWithinAt)
+      (fun y _ => (hf y).differentiableAt.differentiableWithinAt) (fun y hy => ?_) b (abs_le.mp hb) a (abs_le.mp ha)
+      hab
+    rw [interior_Icc] at hy
+    rw [(hf y).deriv]
+    exact hc y (abs_le.mpr ⟨hy.1.le, hy.2.le⟩)
+  rcases le_total b a with h | h
+  · rw [abs_of_nonneg (sub_nonneg.mpr h)]
+    exact (key a b ha hb h).trans (le_abs_self _)
+  · rw [abs_sub_comm a b, abs_sub_comm (f a), abs_of_nonneg (sub_nonneg.mpr h)]
+    exact (key b a hb ha h).trans (le_abs_self _)
+
+private lemma tanh_monotone : Monotone Real.tanh :=
+  monotone_of_deriv_nonneg (fun x => (hasDerivAt_tanh' x).differentiableAt) fun x => by
+    rw [(hasDerivAt_tanh' x).deriv]
+    nlinarith [Real.tanh_sq_lt_one x]
+
+/-- tanh' = 1 - tanh² is at least its value at R on [-R, R]. -/
+private lemma tanh_deriv_ge {R y : ℝ} (hy : |y| ≤ R) : 1 - Real.tanh R ^ 2 ≤ 1 - Real.tanh y ^ 2 := by
+  have h := pow_le_pow_left₀ (tanh_nonneg' (abs_nonneg y)) (tanh_monotone hy) 2
+  rw [← abs_tanh_eq, sq_abs] at h
+  linarith
+
+/-- σ' = σ (1 - σ) is at least its value at R on [-R, R]: it is even and decreases on [0, ∞), where σ ≥ 1/2. -/
+private lemma sigmoid_deriv_ge {R y : ℝ} (hy : |y| ≤ R) :
+    Real.sigmoid R * (1 - Real.sigmoid R) ≤ Real.sigmoid y * (1 - Real.sigmoid y) := by
+  have e : Real.sigmoid y * (1 - Real.sigmoid y) = Real.sigmoid |y| * (1 - Real.sigmoid |y|) := by
+    rcases le_total 0 y with h | h
+    · rw [abs_of_nonneg h]
+    · rw [abs_of_nonpos h, Real.sigmoid_neg]
+      ring
+  have hm := Real.sigmoid_monotone hy
+  have hh := Real.sigmoid_monotone (abs_nonneg y)
+  rw [Real.sigmoid_zero] at hh
+  rw [e]
+  nlinarith [mul_nonneg (sub_nonneg.2 hm) (by linarith : (0 : ℝ) ≤ Real.sigmoid R + Real.sigmoid |y| - 1)]
+
+private lemma sigmoid_change_le (a b : ℝ) : |Ops.sigmoid a - Ops.sigmoid b| ≤ 1 / 4 * |a - b| := by
+  simp only [sigmoid_real]
+  exact abs_sub_le_of_deriv Real.hasDerivAt_sigmoid (f' := fun y => Real.sigmoid y * (1 - Real.sigmoid y))
+    (fun y => by
+      have h0 := Real.sigmoid_pos y
+      have h1 := Real.sigmoid_lt_one y
+      rw [abs_of_nonneg (by nlinarith)]
+      nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]) a b
+
+/-- A lower bound c |a - b| ≤ |f a - f b| (c ≥ 0) on [-R, R] bounds ms(f(x + d) - f(x)) below by c² times the mean
+    square of the change on the entries that stay in the range. -/
+private lemma meanSquare_change_ge {f : ℝ → ℝ} {c R : ℝ} (hc : 0 ≤ c)
+    (h : ∀ a b, |a| ≤ R → |b| ≤ R → c * |a - b| ≤ |f a - f b|) (n : ℕ) (x d : Fin n → ℝ) :
+    c ^ 2 * Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)
+      ≤ Ops.meanSquare n (fun i => f (x i + d i) - f (x i)) :=
+  mul_meanSquare_le _ _ _ fun i => by
+    split_ifs with hi
+    · have := pow_le_pow_left₀ (mul_nonneg hc (abs_nonneg _)) (h _ _ hi.2 hi.1) 2
+      rwa [mul_pow, sq_abs, sq_abs, add_sub_cancel_left] at this
+    · rw [zero_pow two_ne_zero, mul_zero]
+      exact sq_nonneg _
+
+theorem act_leaky_relu_change_identity_holds : act_leaky_relu_change_identity := by
+  intro s h0 h1
+  refine ⟨fun a b => ⟨leakyRelu_change_ge h1 a b, leakyRelu_lipschitz h0 h1 a b⟩, fun n x d =>
+    ⟨mul_meanSquare_le _ d _ fun i => ?_, meanSquare_change_le (leakyRelu_lipschitz h0 h1) n x d⟩⟩
+  have := pow_le_pow_left₀ (mul_nonneg h0 (abs_nonneg _)) (leakyRelu_change_ge h1 (x i + d i) (x i)) 2
+  rwa [mul_pow, sq_abs, sq_abs, add_sub_cancel_left] at this
+
+theorem act_leaky_relu_change_scaling_holds : act_leaky_relu_change_scaling := by
+  intro N δ s n x d _ h0 h1 hd
+  rw [one_mul δ, ← hd]
+  exact (act_leaky_relu_change_identity_holds s h0 h1).2 n x d
+
+theorem act_saturating_change_identity_holds : act_saturating_change_identity := by
+  have htanh : ∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ 1 * |a - b| := fun a b => by
+    simpa using abs_tanh_sub_le a b
+  have tlo : ∀ R a b : ℝ, |a| ≤ R → |b| ≤ R →
+      (1 - Ops.tanhAct R ^ 2) * |a - b| ≤ |Ops.tanhAct a - Ops.tanhAct b| := fun R a b ha hb =>
+    le_abs_sub_of_deriv hasDerivAt_tanh' (fun y hy => tanh_deriv_ge hy) ha hb
+  have slo : ∀ R a b : ℝ, |a| ≤ R → |b| ≤ R →
+      Ops.sigmoid R * (1 - Ops.sigmoid R) * |a - b| ≤ |Ops.sigmoid a - Ops.sigmoid b| := fun R a b ha hb => by
+    simp only [sigmoid_real]
+    exact le_abs_sub_of_deriv Real.hasDerivAt_sigmoid (fun y hy => sigmoid_deriv_ge hy) ha hb
+  have tpos : ∀ R : ℝ, 0 < 1 - Ops.tanhAct R ^ 2 := fun R => by
+    simp only [tanhAct_real]
+    linarith [Real.tanh_sq_lt_one R]
+  have spos : ∀ R : ℝ, 0 < Ops.sigmoid R * (1 - Ops.sigmoid R) := fun R => by
+    simp only [sigmoid_real]
+    exact mul_pos (Real.sigmoid_pos R) (sub_pos.mpr (Real.sigmoid_lt_one R))
+  exact ⟨fun R => ⟨tpos R, spos R⟩, fun a b => ⟨htanh a b, sigmoid_change_le a b⟩,
+    fun R a b ha hb => ⟨tlo R a b ha hb, slo R a b ha hb⟩, fun n R x d =>
+      ⟨meanSquare_change_ge (f := Ops.tanhAct) (tpos R).le (tlo R) n x d,
+        meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
+        meanSquare_change_ge (f := Ops.sigmoid) (spos R).le (slo R) n x d,
+        meanSquare_change_le (f := Ops.sigmoid) sigmoid_change_le n x d⟩⟩
+
+theorem act_saturating_change_scaling_holds : act_saturating_change_scaling := by
+  intro N δ R ρ n x d _ hd hρ
+  obtain ⟨-, -, -, h⟩ := act_saturating_change_identity_holds
+  obtain ⟨t1, t2, s1, s2⟩ := h n R x d
+  rw [one_mul δ, ← hd]
+  exact ⟨(mul_assoc _ _ _).le.trans ((mul_le_mul_of_nonneg_left hρ (sq_nonneg _)).trans t1), t2,
+    (mul_assoc _ _ _).le.trans ((mul_le_mul_of_nonneg_left hρ (sq_nonneg _)).trans s1), s2⟩
 
 /-! ### exp on a bounded range -/
 

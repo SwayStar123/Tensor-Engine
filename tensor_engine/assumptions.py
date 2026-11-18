@@ -1485,6 +1485,17 @@ SOFTPLUS_RARE_STRADDLE = Stated(
     "log1p(e^20) rounds to 20.0: the jump exists only over R and in float64",
     consequence=("act_softplus_lipschitz",))
 
+ACT_CHANGE_IN_RANGE = Stated(
+    "activation change in range",
+    "at each tanh / sigmoid input, a share rho > 0 of the change's mean square lies on entries that stay in a range "
+    "|x| <= R before and after the step (rho, R independent of N): ms(d 1[|x|, |x + d| <= R]) >= rho ms(d). Then "
+    "claims.ACT_SATURATING_CHANGE bounds ms(Delta) below by c(R)^2 rho ms(d), c(R) = 1 - tanh(R)^2 (tanh), "
+    "sigma(R) (1 - sigma(R)) (sigmoid), so the delta rule's [dx] is attained. Not derived from the graph: it holds with "
+    "rho = 1 where the input's entries are bounded, and for an O(1) input whose O(1) change does not concentrate on its "
+    "saturated or largest entries; it fails where training drives the input into saturation (|x| growing with N) or "
+    "the change sits on a vanishing share of the entries",
+    consequence=("act_saturating_change",))
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, "
