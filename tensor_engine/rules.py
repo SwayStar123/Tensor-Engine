@@ -612,6 +612,12 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     return primitives.of(op).backward(op, xs, g, p, factor, a)
 
 
+def member_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None,
+                    a: Assumptions) -> Mono | None:
+    """Input 0's gradient scale through one member's own rows of the op's matrix (`Primitive.member_backward`)."""
+    return primitives.of(op).member_backward(op, xs, g, p, factor, a)
+
+
 def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions, numeric_scales,
                   sym) -> tuple[list, list]:
     """The gradients of the inputs and their centered parts along the copy axes, given the copies' state ``sym``
