@@ -1,0 +1,15 @@
+done probe b64_s400_cw -7.5 s1
+done probe b16_s1600_cw -8.0 s1
+done probe b256_s100_cw -8.0 s1
+done probe b4_s6400_cw -8.0 s1
+done probe b256_s400_cw -7.0 s1
+done probe b16_s1600_cn -8.0 s1
+done probe b64_s400_cn -8.0 s1
+done probe b16_s6400_cw -7.0 s1
+done probe b16_s400_cw -8.5 s1
+done probe b64_s400_kw -8.5 s1
+done probe b16_s1600_kw -9.0 s1
+done probe b16_s400_cn -8.5 s1
+done probe b16_s100_cw -8.5 s1
+done probe b4_s400_cw -9.0 s1
+done probe b16_s400_kw -9.0 s1
