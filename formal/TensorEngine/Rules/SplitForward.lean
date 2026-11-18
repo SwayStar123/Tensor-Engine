@@ -5,7 +5,8 @@ import TensorEngine.Rules.Model
 
 namespace TensorEngine.Rules
 
-/-- `solve._incoherent`: `ctx` without `op` among the outputs coherent at init. -/
+/-- `solve._incoherent`: `ctx` without `op` among the outputs coherent at init. Entries are matched by output name (as
+    `initCoherent`); solve matches by source, so a structural copy of `op`'s output stays coherent there only. -/
 def incoherentCtx (op : OpInfo) (ctx : Ctx) : Ctx :=
   { ctx with assumptions := { ctx.assumptions with
       initCoherent := ctx.assumptions.initCoherent.map (·.filter (·.1 != op.outputName)) } }

@@ -78,7 +78,7 @@
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Split keys: own (`;`-separated monos, the own component's scales) and means (`i>m|m;i>m`: write input index and its
-   scales), `_` absent.
+   scales; `-` an empty list), `_` absent.
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by

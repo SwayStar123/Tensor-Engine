@@ -567,6 +567,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # `solve._forward`'s own / write-mean split (`Rules/SplitForward.lean`) and its decompositions from the claims
     "splitForward_nil", "splitForward_sound", "splitHyp_linear_own_of_claim", "splitHyp_residual_means_of_claim",
     "splitHyp_linear_own_signs", "splitHyp_residual_means_signs",
+    "SplitWitness.linear_own_instance", "SplitWitness.residual_means_instance",
     # round 6: kernel-reducible exponents, lower bounds and the norm's delta, concrete networks
     "Exp.sortAxes_eq_merge", "Exp.mem_sortAxes", "eq_pure_of_run", "pureLike_updateGains", "pureLike_propagationGain",
     "pureLike_alignedGain", "pureLike_effectiveCount", "Mlp2.evaluate_eq", "mlp2_relu_adam_bounds",

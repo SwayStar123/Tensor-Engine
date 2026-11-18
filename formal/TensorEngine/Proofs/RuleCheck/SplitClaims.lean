@@ -85,8 +85,9 @@ theorem linear_split_bound {n P Z c2 M kf sd c m4 : ℝ} (hn1 : 1 ≤ n) (hnP : 
     N ≥ 1 the input is x_j = c W_ij + z_j (the coefficient c deterministic; row i's entries orthogonal, second moment
     sd², fourth moment m4 ≤ M sd⁴, squares uncorrelated; the remainder z mean zero, in L², independent of the row),
     n of order at most N^fan_in (and positive). One of solve's own scales, `o`, bounds the own component's mean square
-    (c sd)²; the others read the zero component. Then `SplitHyp` holds for the output entry's second moment
-    E[(Ops.linear kf W x)_i²]. -/
+    (c sd)² (the hypothesis `ho`, not derived here from `solve._own_scales`); the others read the zero component. The
+    independence, deterministic c and orthogonality hold at init, not in general after training. Then `SplitHyp` holds
+    for the output entry's second moment E[(Ops.linear kf W x)_i²]. -/
 theorem splitHyp_linear_own_of_claim (op : OpInfo) (hk : op.kind = "linear") (os : List Exp) (o σ k : Exp)
     (hos : o ∈ os) (μ : Option Exp)
     (ctx : Ctx) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = true) (qrest : List (ℝ → ℝ))
