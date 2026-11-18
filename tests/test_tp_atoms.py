@@ -311,15 +311,15 @@ def test_a_relu_readout_stratum_is_refused_not_passed():
     d = derive_for(graph, ADAM)
     for labels, refused in (([0, 1, 0], True), ([0, 0, 1], False)):
         sign = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0, base_eps=None)
-        issues = sign.train(torch.tensor([[0, 0, 1]]), torch.tensor([labels]), 1).issues
-        assert any(i.startswith("W_out__0") and "a stratum's rows cancel" in i for i in issues) == refused, issues
+        found = sign.train(torch.tensor([[0, 0, 1]]), torch.tensor([labels]), 1).refusals
+        assert any(i.startswith("W_out__0") and "a stratum's rows cancel" in i for i in found) == refused, found
 
 
-def _sign_issues(graph: Graph, base: dict, tokens, labels) -> list[str]:
-    """`LimitModel` issues of one pure sign step (no eps) on the batch ``tokens`` with targets ``labels``."""
+def _sign_refusals(graph: Graph, base: dict, tokens, labels) -> list[str]:
+    """`Trace.refusals` of one pure sign step (no eps) on the batch ``tokens`` with targets ``labels``."""
     d = derive_for(graph, ADAM)
     sign = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0, base_eps=None)
-    return sign.train(torch.tensor(tokens), torch.tensor(labels), 1).issues
+    return sign.train(torch.tensor(tokens), torch.tensor(labels), 1).refusals
 
 
 def test_a_map_after_the_readout_refuses_the_sign_atoms():
@@ -347,10 +347,10 @@ def test_a_hidden_tie_is_read_off_its_jacobian_rows():
               g.linear(g.input("pos", g.dim("ctx"), encoding="position_index"), n, "P"), "sum")
     g.loss(g.linear(x, d_out, "W_out"))
     base = {"in": 1, "ctx": 2, "hidden": WIDTH, "out": 2}
-    tied = _sign_issues(g, base, [[0, 0]], [[0, 1]])
+    tied = _sign_refusals(g, base, [[0, 0]], [[0, 1]])
     assert any(i.startswith("W_in__0") and "its rows cancel" in i for i in tied), tied
     assert not any(i.startswith("W_out__0") for i in tied), tied
-    assert not any(i.startswith("W_in__0") for i in _sign_issues(g, base, [[0, 0]], [[0, 0]]))
+    assert not any(i.startswith("W_in__0") for i in _sign_refusals(g, base, [[0, 0]], [[0, 0]]))
     limit = _limit(g, base)
     atlas = Atlas(limit, DataLaw(tokens=(1.0,), targets=(0.5, 0.5)), 1, 2, 2, frozenset())
     assert atlas.kinds(Role.of(limit, "W_in")).whole and not atlas.kinds(Role.of(limit, "W_out")).readout
@@ -365,9 +365,9 @@ def test_a_kink_stratum_spanning_two_classes_is_refused():
     h = g.bias(g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0"), "b", zero_init=False)
     g.loss(g.linear(h, d_out, "W_out"))
     base = {"in": 2, "hidden": WIDTH, "out": 2}
-    split = _sign_issues(g, base, [[0, 1]], [[0, 1]])
+    split = _sign_refusals(g, base, [[0, 1]], [[0, 1]])
     assert any(i.startswith("W_out__0") and "a stratum's rows cancel" in i for i in split), split
-    assert not any(i.startswith("W_out__0") for i in _sign_issues(g, base, [[0, 1]], [[0, 0]]))
+    assert not any(i.startswith("W_out__0") for i in _sign_refusals(g, base, [[0, 1]], [[0, 0]]))
     limit = _limit(g, base)
     kinds = Atlas(limit, DataLaw(tokens=(0.5, 0.5), targets=(0.5, 0.5)), 1, 2, 2, frozenset()).kinds(
         Role.of(limit, "W_out"))
