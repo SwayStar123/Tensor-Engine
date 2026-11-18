@@ -3,6 +3,53 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — The engine's batch and duration lr rules miss at the tiny-model operating point; the cause is open
+
+Pre-registered replication, `cl-model-kappa-replication`, `research/model_kappa_replication/REPORT.md`. Adam (0.9, 0.95),
+Llama width 128, depth 4, char TinyShakespeare, 400 steps, batch 16, 3 seeds, CPU. The engine arm applies its rules at
+the target's sizes. The rule is `TrainingScale.weak_force` (`sde.py:311`): A ∝ σ D^-½ with noise dominant at the base
+point, "a convention asserted there, not derived". Under it lr ∝ √B · tokens^-½.
+- **Batch ×4 at fixed steps (tokens ×4):** the engine gives lr ×1; the optimum of the engine base moved +0.85 ± 0.10
+  octave (global lr +0.55 ± 0.05). That is about √B alone, as if the tokens^-½ factor were absent.
+- **Duration ×4 (400 → 1600 steps):** the engine gives lr ×½ (tokens^-½, with its β and wd clocks); the engine-arm optimum
+  moved −0.40, an error of +0.60 ± 0.07 (global lr: −0.32 ± 0.24).
+- **Depth d2 → d8:** the engine's rules transferred within +0.16 ± 0.16, against −0.68 ± 0.21 for one global lr.
+
+Not a verdict on the SDE rule: the operating point may sit outside the regime its assumptions describe. Candidates, none
+tested:
+1. **Too few steps.** `ISO_HORIZON` (`sde.py:114`) needs the normalised force, noise covariance and clocks to have
+   converged. The Lean frozen-parameter bounds are explicit only for K = D/B ≥ φ² and give drift from K ≈ 2.4·10⁴ at
+   φ = 1 (findings 2026-10-31). These runs have K = 400 steps (warmup, then cosine decay).
+2. **Force convention.** A ∝ D^-½ with A/σ = ½ at the base is asserted. Optimum-transfer
+   (`OPTIMUM_TRANSFER`, `sde.py:129`) is stated for the matched lr, not shown at this scale.
+3. **Batch against the critical batch.** `weak_force` reads the step as noise-dominated at every batch in the range
+   (`TrainingScale.moments`, `sde.py:369`). If B = 16 is already above this model's critical batch the step is
+   force-dominated, which the stated range excludes.
+
+Operating point: tiny width, 400-step runs, 3 seeds, one optimiser; the shifts are parabola-vertex optima. Open: whether the shift persists at longer horizons and larger widths (todo O18).
+
+## 2026-11-18 — A model-level loss-rate κ does not predict optimal-lr shifts
+
+Two tests, same setup (Adam, width 128, depth 4, 400 steps, batch 16, 3 seeds). κ is the first-step loss rate at the
+source's operating lr; the predictor is lr_g(B) = r_g(B) · c*_A · κ_A / κ_B (engine rules × 1/κ_model).
+- **First test, `cl-rules-model-kappa`, `research/rules_model_kappa/REPORT.md`:** 11/12 pairs within ½ octave, rms 0.31;
+  κ alone also 11/12. The report's own caveat: the κ definition was one of two tried, chosen after the results.
+- **Pre-registered replication, `cl-model-kappa-replication`, `research/model_kappa_replication/REPORT.md`:** 9 new pairs.
+  Engine rules × 1/κ passes 3/9 (rms 0.62); one global lr passes 5/9 (rms 0.46); the engine rules alone 5/9. The
+  shuffled-prediction null gives p = 0.92 for rules × κ (0.33 against 0.44). All five registered hypotheses fail (H3's control fires, at the wrong size).
+- **Where κ misreads:** tying (the optimum drops 0.6 octave while κ rises), MLP swaps (gelu), logit multipliers
+  (out2 / out4 / out8: κ overshoots by 0.6–1.1 octave, the truth is about 35–60 % of log₂(1/m)), and an Adam
+  bias-correction change (the control, κ moves 0.84–0.86 octave with the optimum fixed). The registered curvature
+  correction f has the wrong sign at init.
+- **Controls:** a ×4 lr-unit change moves κ only 0.54–0.62 octave, ×16 0.07 (global) and 0.41 (engine), and ×64 gives
+  κ ≤ 0 (undetermined). κ is not an exact lr-unit invariant at the registered step.
+
+Belief: a model-level loss-rate κ is not a predictor of optimal-lr shifts. The first test's 11/12 most likely mixed the
+post-hoc choice of definition with a pair set dominated by common-Jacobian rescalings (width, res4, the mixers), which κ
+absorbs by construction; this is argued, not tested. It holds for depth and for such rescalings and fails on structural
+changes, batch and duration. The engine has no whole-model κ path, and none should be added. Operating point: tiny width,
+short runs, 3 seeds.
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):

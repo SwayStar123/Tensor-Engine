@@ -115,6 +115,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
+  - **O18 Batch / duration regime check.** At width 128, 400 steps, 3 seeds Adam's optimum misses the engine's rule by
+    +0.85 (batch ×4) and +0.60 octave (duration ×4) (findings 2026-11-18). Measure whether the shift persists at longer
+    horizons and larger widths, and whether B = 16 is above the critical batch, to tell a regime miss from a rule error.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion

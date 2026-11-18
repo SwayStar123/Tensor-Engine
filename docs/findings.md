@@ -4,7 +4,10 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-16)
+## Current beliefs (summary; updated 2026-11-18)
+
+A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 rested on a post-hoc definition and rescalings κ absorbs ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
+At tiny width, 400 steps, 3 seeds, Adam's measured optimum moved +0.85 ± 0.10 octave under batch ×4 (engine lr ×1) and +0.60 ± 0.07 above the engine's ×½ under duration ×4; depth transferred (+0.16 ± 0.16). Operating-point regime unresolved: too few steps, the asserted weak-force convention, or batch above critical (O18; [log](findings_log.md#2026-11-18--the-engines-batch-and-duration-lr-rules-miss-at-the-tiny-model-operating-point-the-cause-is-open)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -635,6 +638,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The engine's batch and duration lr rules miss at the tiny-model operating point; the cause is open](findings_log.md#2026-11-18--the-engines-batch-and-duration-lr-rules-miss-at-the-tiny-model-operating-point-the-cause-is-open)
+- [A model-level loss-rate κ does not predict optimal-lr shifts](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)
