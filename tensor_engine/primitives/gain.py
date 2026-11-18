@@ -28,6 +28,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)

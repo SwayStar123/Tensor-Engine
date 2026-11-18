@@ -15,6 +15,7 @@ from .dependence import pointwise
 
 class Add(Primitive):
     kind = "add"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     elementwise = True

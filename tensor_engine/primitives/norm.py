@@ -136,6 +136,7 @@ KINDS = get_args(Kind)
 
 class Norm(Primitive):
     kind = "norm"
+    reads_moments = True
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
     layout_preserving = True

@@ -60,6 +60,7 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 
 class Dropout(Primitive):
     kind = "dropout"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
     elementwise = True
     layout_preserving = True

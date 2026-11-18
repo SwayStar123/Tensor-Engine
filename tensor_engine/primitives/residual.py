@@ -73,6 +73,7 @@ class _DerivedScales(dict):
 
 class Residual(Primitive):
     kind = "residual"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
     layout_preserving = True

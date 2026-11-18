@@ -19,6 +19,7 @@ from .dependence import pointwise
 
 class Offset(Primitive):
     kind = "offset"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     layout_preserving = True

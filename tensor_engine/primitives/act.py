@@ -22,17 +22,11 @@ from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   Tail, UnsupportedFirstStepError, bounded, data_premises, entry_floor, entry_tail, own_first, passes,
-                   rescaled, subgaussian, same_axes)
+                   Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
+                   same_axes)
 from .dependence import pointwise
 
 FN = Str("fn")
-NORMALISED_COORDINATES = Stated(
-    "normalised coordinates read as Gaussian",
-    "an activation reads the entries of a normalisation over a growing group of n > 2 Gaussian degrees of freedom "
-    "(coordinates of a uniform direction times its length: kurtosis 3n / (n + 2), not 3) as Gaussian of their RMS; its "
-    "moments err by O(1/n) at the shape (`Stat.direction`). At n <= 2 the coordinate has atoms (n = 1) or an unbounded "
-    "density (n = 2), and over a fixed group the gap stays at every width: both refused")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 
 
@@ -432,14 +426,6 @@ class Act(Primitive):
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis, act_moment)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
-        if (direction := xs[0].direction) is not None:
-            if direction.fixed or direction.dof <= 2:
-                group = ", a fixed group" if direction.fixed else ""
-                raise UnsupportedFirstStepError(self.kind, op, "its input's entries are coordinates of a uniform "
-                                                f"direction over {direction.dof:g} degrees of freedom "
-                                                f"(`Stat.direction`){group}: not Gaussian, and the activation's "
-                                                "moments over that law are not derived (`NORMALISED_COORDINATES`)")
-            sc.state(NORMALISED_COORDINATES)
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
 

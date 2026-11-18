@@ -45,6 +45,7 @@ def _random_bias_along(op, x, std: float, ctx):
 
 class Bias(Primitive):
     kind = "bias"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     flip_sum = True             # x + b
     sums = Sums.DECLARED

@@ -6,9 +6,9 @@ within budget."""
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, SGD, Graph, derive_for
-from tensor_engine.primitives.act import NORMALISED_COORDINATES
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.step_constants import NORMALISED_COORDINATES
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 from tests.test_first_step_l2_norm import BATCH, BASE, GAIN_BUDGET, SEQ
@@ -87,3 +87,30 @@ def test_a_fixed_group_norm_feeding_an_activation_is_refused(optimizer):
     g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
     with pytest.raises(UnsupportedFirstStepError, match=r"over 8 degrees of freedom \(`Stat.direction`\), a fixed"):
         predict(g, optimizer, {**BASE, "heads": 4, "head": 8, "d": 32}, {"width": 1.0}, BATCH, SEQ)
+
+
+def qk_normalised(head_grows):
+    """Attention whose q and k are L2-normalised over each head (`F.normalize`, GDN's form), scores q . k over it."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    heads_, head = (g.dim("heads"), g.dim("head", width=1)) if head_grows else (g.dim("heads", width=1), g.dim("head"))
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "x_norm", gain=False)
+    q, k = (g.norm(g.linear(x, (heads_, head), f"W_{c}"), f"{c}_norm", over=(head,), gain=False, kind="l2", clamp=True)
+            for c in "qk")
+    scores = g.contract(q, k, over=head, name="scores", scale=Mono.of(width=-1) if head_grows else Mono())
+    o = g.attend(g.softmax(scores, "probs"), g.linear(x, (heads_, head), "W_v"), "attn")
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "readout"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_scores_of_normalised_q_k_over_a_fixed_head_are_refused(optimizer):
+    """q . k over a fixed head of 8 normalised coordinates is not Gaussian at any width: the scores' rule (which reads
+    its operands' entries as Gaussian) refuses, and with the logits reading it every use is refused. Over a growing
+    head the reading is stated (O(1/n)) and every use derived."""
+    base = {"vocab": 64, "d": 32, "heads": 4, "head": 8}
+    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'contract'.*over 8 degrees of freedom .*a fixed"):
+        predict(qk_normalised(False), optimizer, base, {"width": 1.0}, 2, 4)
+    constants = predict(qk_normalised(True), optimizer, base, {"width": 1.0}, 2, 4)
+    assert NORMALISED_COORDINATES in constants.stated and not constants.refused
+    assert set(constants.params) == {(n, 0) for n in ("embed", "W_q", "W_k", "W_v", "readout")}

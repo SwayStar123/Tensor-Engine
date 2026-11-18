@@ -12,6 +12,7 @@ from .base import POSITION_WISE, Dependence, OwnGains, Primitive, Sums, rescaled
 
 class Zero(Primitive):
     kind = "zero"
+    reads_moments = True
     layout_preserving = True
     affine = True
     builders = ("zero",)

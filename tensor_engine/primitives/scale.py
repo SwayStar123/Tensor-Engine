@@ -38,6 +38,7 @@ def _known_scale(op) -> bool:
 
 class Scale(Primitive):
     kind = "scale"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
     elementwise = True
     layout_preserving = True

@@ -111,6 +111,7 @@ def _keeps_positions(op) -> bool:
 
 class Reshape(Gather, Primitive):
     kind = "reshape"
+    reads_moments = True
     first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True

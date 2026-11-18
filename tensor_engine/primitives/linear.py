@@ -166,6 +166,7 @@ def spatial(op, ctx) -> dict:
 
 class Linear(Primitive):
     kind = "linear"
+    reads_moments = True
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
     sums = Sums.DECLARED
     equivariant = True
@@ -633,8 +634,8 @@ class Linear(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..init_law import InitLaw
         from ..along import INDEPENDENT, structured
-        from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, PointMass, GradientLaw, StepRule, dense_columns,
-                                      mixed_gaussian, scaled, union_mass, varies, with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, INHERITED, SCALED_ROWS, PointMass, GradientLaw, StepRule,
+                                      dense_columns, mixed_gaussian, scaled, union_mass, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
@@ -694,7 +695,9 @@ class Linear(Primitive):
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
                         gated=True if per_use else None, atom=None, row_atom=row_atom,
-                        direction=None)
+                        # a Gaussian weight independent of its input, or a sum over a growing fan-in, gives Gaussian
+                        # outputs; a fixed fan-in of a direction's coordinates otherwise keeps them not Gaussian
+                        direction=None if growing or independent else INHERITED)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

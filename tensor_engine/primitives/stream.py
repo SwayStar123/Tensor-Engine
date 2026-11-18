@@ -12,6 +12,7 @@ from .dependence import pointwise
 
 class Stream(Primitive):
     kind = "stream"
+    reads_moments = True
     first_step_profile = CARRIES  # `Stat.profile`: the identity
     layout_preserving = True
     equivariant = True

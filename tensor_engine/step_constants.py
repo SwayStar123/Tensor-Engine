@@ -116,6 +116,15 @@ def raised(x: "Stat", floor: float) -> dict:
             for k, a in (("atom", x.atom), ("row_atom", x.row_atom))}
 
 
+NORMALISED_COORDINATES = Stated(
+    "normalised coordinates read as Gaussian",
+    "a first-step rule that reads its input entries' law as Gaussian (any but `Primitive.reads_moments`) reads the "
+    "entries of a normalisation over a growing group of n > 2 Gaussian degrees of freedom (coordinates of a uniform "
+    "direction times its length: kurtosis 3n / (n + 2), not 3) as Gaussian of their RMS; its moments err by O(1/n) at "
+    "the shape (`Stat.direction`). At n <= 2 the coordinate has atoms (n = 1) or an unbounded density (n = 2), and over "
+    "a fixed group (or a dot product over one) the gap stays at every width: both refused")
+
+
 @dataclass(frozen=True)
 class Direction:
     """A tensor's entries as coordinates of a uniform direction over ``dof`` Gaussian degrees of freedom (a
@@ -1761,7 +1770,15 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     """An op's first-step rule on its inputs' statistics (`Primitive.first_step`), with the executed output scale
     ``factor``, and its output's statistics."""
     from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
+    if not of(op).reads_moments and (direction := Direction.of([x.direction for x in xs])) is not None:
+        if direction.fixed or direction.dof <= 2:
+            group = ", a fixed group" if direction.fixed else ""
+            raise UnsupportedFirstStepError(op.kind, op, "an input whose entries are coordinates of a uniform direction "
+                                            f"over {direction.dof:g} degrees of freedom (`Stat.direction`){group}, "
+                                            "read as Gaussian: its law is not derived (`NORMALISED_COORDINATES`)")
+        sc.state(NORMALISED_COORDINATES)
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     rule = of(op).first_step(op, xs, y, sc)

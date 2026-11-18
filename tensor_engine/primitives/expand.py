@@ -24,6 +24,7 @@ from .dependence import Gather
 
 class Expand(Gather, Primitive):
     kind = "expand"
+    reads_moments = True
     sums = Sums.DECLARED
     equivariant = True
     affine = True
