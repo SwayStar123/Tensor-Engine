@@ -6,7 +6,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-18)
 
-A stacked weight's built share is its own member's: per-head and fused projections get one rule. Inside a
+A stacked weight's built share is its own member's, its part and whole read on the init backward (the trained
+whole under-read it): per-head and fused projections get one rule. Inside a
 deep stream every contraction's share still reads whole (the hybrid demo's experts, KDA per-head q), against flat
 measured gains ([log](findings_log.md#2026-11-18--a-stacked-weights-built-share-was-read-over-every-members-rows-per-member-it-is-the-own-rows)).
 
