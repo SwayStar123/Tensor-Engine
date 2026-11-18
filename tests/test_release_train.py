@@ -1354,14 +1354,25 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
                                                     else [min(layer, len(null) - 1)])):
             dead.add(name)
     data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
-    losses, levels = {}, {}
+    losses, levels, drift = {}, {}, {}
     for label, model, groups in (("mup", mup_model, mup_groups), ("unit", unit_model, unit_groups)):
         optimizer = torch.optim.AdamW(groups)
         losses[label], levels[label] = [], []
+        stored = {name: tensor for name, (tensor, _) in _effective(model).items()}
+        by_name = {group["name"]: group for group in groups}
         for batch in data:
             losses[label].append(_backward(model, batch).item())
             levels[label].append(_rounding_level(model, batch, alphas if label == "unit" else {}))
             optimizer.step()
+            for name, tensor in stored.items():
+                if name in by_name and tensor in optimizer.state:
+                    group, state = by_name[name], optimizer.state[tensor]
+                    m_hat = state["exp_avg"].abs() / (1 - group["betas"][0] ** state["step"])
+                    alpha = alphas.get(name, 1.0) if label == "unit" else 1.0
+                    # Adam's step sensitivity to gradient rounding: d/dg g/(|g|+eps) = eps/(|g|+eps)^2
+                    step = (alpha ** 2 * group["lr"] * max(levels[label]) * group["eps"]
+                            / (m_hat + group["eps"]) ** 2)
+                    drift[name] = drift.get(name, 0) + step.detach()
     assert losses["unit"] == pytest.approx(losses["mup"], rel=1e-12)
     u = torch.finfo(torch.float64).eps
     for label, model, groups in (("mup", mup_model, mup_groups), ("unit", unit_model, unit_groups)):
@@ -1378,7 +1389,8 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
         if name in dead:
             continue
         reference = _effective(mup_model)[name][1]
-        assert (read - reference).norm() <= 1e-9 * (reference - starts[name]).norm() + 1e-12, name
+        bound = 1e-9 * (reference - starts[name]).norm() + 1e-12 + torch.as_tensor(drift.get(name, 0.0)).norm()
+        assert (read - reference).norm() <= bound, name
 
 
 @pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])
