@@ -1,0 +1,8 @@
+tok3 |q|2=8 rho=1/2 idx=(6, 6, 5, 5): deg4(8v) w=2.61e-04  deg6(10v) w=8.40e-06  deg8(12v) w=4.54e-07
+tok3 |q|2=8 rho=1/2 idx=(0, 1, 2, 3): deg4(8v) w=1.92e-04  deg6(10v) w=5.30e-06  deg8(12v) w=2.36e-07
+tok3 |q|2=26 rho=1/2 idx=(6, 6, 5, 5): deg4(8v) w=4.83e-02  deg6(10v) w=1.61e-02  deg8(12v) w=7.45e-03
+tok3 |q|2=26 rho=1/2 idx=(0, 1, 2, 3): deg4(8v) w=1.88e-02  deg6(10v) w=4.93e-03  deg8(12v) w=2.15e-03
+rand |q|2=8 rho=1/2 idx=(6, 6, 5, 5): deg4(8v) w=4.14e-04  deg6(10v) w=1.48e-05  deg8(12v) w=8.54e-07
+rand |q|2=8 rho=1/2 idx=(0, 1, 2, 3): deg4(8v) w=3.00e-04  deg6(10v) w=9.45e-06  deg8(12v) w=4.91e-07
+rand |q|2=26 rho=1/2 idx=(6, 6, 5, 5): deg4(8v) w=1.03e-01  deg6(10v) w=4.18e-02  deg8(12v) w=2.41e-02
+rand |q|2=26 rho=1/2 idx=(0, 1, 2, 3): deg4(8v) w=4.10e-02  deg6(10v) w=1.29e-02  deg8(12v) w=6.27e-03

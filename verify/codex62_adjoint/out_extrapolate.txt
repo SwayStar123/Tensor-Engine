@@ -1,0 +1,6 @@
+T=256 rand |q|2=8 r=509 sol: kappa=23 J=932 log10(nodes)=1665 | astra: maxV=1.00 log10(nodes)=909
+T=256 rand |q|2=26 r=509 sol: kappa=23 J=932 log10(nodes)=1665 | astra: maxV=1.00 log10(nodes)=909
+T=256 tok64 |q|2=8 r=124 sol: kappa=12 J=413 log10(nodes)=362 | astra: maxV=1.00 log10(nodes)=221
+T=256 tok64 |q|2=26 r=124 sol: kappa=12 J=413 log10(nodes)=362 | astra: maxV=1.00 log10(nodes)=221
+T=256 identity |q|2=8 r=509 sol: kappa=23 J=932 log10(nodes)=1665 | astra: maxV=1.00 log10(nodes)=909
+T=256 identity |q|2=26 r=509 sol: kappa=23 J=932 log10(nodes)=1665 | astra: maxV=1.00 log10(nodes)=909

@@ -1,0 +1,11 @@
+astra cost at (7,6): sum t^a s^b = 10277  x t^2 s^2 = 18128628
+sol K=I illustration: 249^11 = 2.281e+26  astra B(1) = 61 61^11 = 4.351e+19
+sol (5) floor-width bound at sigma^2=0.08: 1.78e+03
+sol (5) floor-width bound at sigma^2=0.13: 1.51e+05
+sol (5) floor-width bound at sigma^2=0.27: 3.18e+09
+sol (5) floor-width bound at sigma^2=0.43: 1.11e+14
+sol (5) floor-width bound at sigma^2=0.65: 1.53e+20
+sol width bound (4d+d^2)/(1-2d) = 0.0004884153932005495  5/8192 = 0.0006103515625
+astra width bound r=509: 0.00025272693290578907
+astra strip constant e^{1/2}/cos(1/2)^4 = 2.7796831927740766  sol e^{1/2}(8/7)^4 = 2.812645699620043 cos(1/2) = 0.8775825618903728
+astra mesh: 8/(e^{6pi}-1) = 5.209929742793134e-08  tail 2e^-18 = 3.045995948942526e-08

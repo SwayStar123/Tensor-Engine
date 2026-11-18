@@ -1,0 +1,18 @@
+sol sec.4: E_alpha[e^{nU}] vs N(0,8) value e^{4n^2}
+  n=-3  alpha=0: -7.7788e-62  alpha=1/2: 0.0  (rel. dev.)
+  n=-2  alpha=0: -1.5558e-61  alpha=1/2: 1.5558e-61  (rel. dev.)
+  n=-1  alpha=0: 0.0  alpha=1/2: 1.5558e-61  (rel. dev.)
+  n=+0  alpha=0: 0.0  alpha=1/2: 0.0  (rel. dev.)
+  n=+1  alpha=0: 0.0  alpha=1/2: 1.5558e-61  (rel. dev.)
+  n=+2  alpha=0: -1.5558e-61  alpha=1/2: 1.5558e-61  (rel. dev.)
+  n=+3  alpha=0: -7.7788e-62  alpha=1/2: 0.0  (rel. dev.)
+  (42)^2 I: alpha=0 0.988711774585  alpha=1/2 0.680555555555  Gaussian N(0,8) 0.702224455224
+  ratio 1.452801  > 20/17 = 1.1764706: True
+  claims: sum_k>=1 e^-4k^2 = 0.0183158 < 1/15; alpha=0 target > 15/17: True; alpha=1/2 < 3/4: True
+  min_U Z_t over the atoms |U|<=40: 1.0
+  Gaussian instance: Var X_t7 = 36*8 = 288, K_77 = 8*64*49/|q|^2 = [Fraction(3136, 1), Fraction(12544, 13)]
+astra sec.2:
+  total masses 1 1
+  E-O moments k=0..6: [Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(0, 1), Fraction(-7864320, 1), Fraction(-1934622720, 1)]
+  first mismatching bivariate moment degrees: 10 e.g. [(5, 5), (5, 6), (6, 5)]
+  I+ = 1.994741e-03, I- = 8.532221e-05, ratio = 23.3789 > 289/32 = 9.0312: True
