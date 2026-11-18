@@ -10,7 +10,7 @@
 | kda | kappa | 0.05 | 0.05486 | 0.2681 +- 0.0104 |
 | kda | engine | 0.0007071 | 0.0006816 | 0.2788 +- 0.0010 |
 
-| arch | free reference (coordinate-tuned) | loss | regret of best D (paired) | uniform | engine |
+| arch | free reference (best of all configurations) | loss | regret of best D (paired) | uniform | engine |
 |---|---|---|---|---|---|
 | dense | {"embed": 4, "head": 0.5} | 0.2589 | +0.0121 +- 0.0018 | +0.0066 +- 0.0078 | +0.0128 +- 0.0080 |
 | gdn | {"embed": 4} | 0.2512 | +0.0076 +- 0.0037 | +0.0032 +- 0.0090 | +0.0257 +- 0.0134 |

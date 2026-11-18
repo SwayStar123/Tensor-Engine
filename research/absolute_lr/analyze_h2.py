@@ -63,7 +63,7 @@ def main():
             out[f"{a}/{f}"] = dict(lr=lr, c=c, loss=m, se=se)
             print(f"| {a} | {f} | {lr:.4g} | {c:.4g} | {m:.4f} +- {se:.4f} |")
     refs = {}
-    print("\n| arch | free reference (coordinate-tuned) | loss | regret of best D (paired) | uniform | engine |")
+    print("\n| arch | free reference (best of all configurations) | loss | regret of best D (paired) | uniform | engine |")
     print("|---|---|---|---|---|---|")
     for a in ARCHS:
         free = defaultdict(dict)
