@@ -51,18 +51,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     1200 s on master.
   - **O5 Deferred root causes.** Adam's ε sized at the trained gradient (KDA's decay gate n^-1/2 short; R1 above);
     KDA's per-channel decay energy stated, not computed (P54).
-  - **O6 Lean for the engine's own claims first.** 64 of the 184 claims the engine reads are credited. Open, each
-    needing new theory: `act_lipschitz` (the solver reads an act change as attained through `Claim.unattained` where
-    ATTAINS says upper_only; routing it through the table (`cl-act-attains-table`) drops the tanh non-laziness
-    desideratum, so it needs change lower bounds: deterministic for tanh / sigmoid / leaky_relu on the stated range,
-    under a Gaussian-independence premise for the kinked ones); the same silent lower read for credited "bound" claims
-    with upper_only entries (`add_bound`, `mul_delta`, `gain_delta`, `lerp_*`, `delta_rule_*`, `shortconv_window`,
-    ...) and `act_softplus_backward` / `act_sqrt_backward` (a check in `_demoted` would demote them);
-    `linear_backward_random` (P51 Theorem 1A, task 123); `add_orthogonal_parts` / `residual_uncorrelated_writes` (the
-    undecided uses: grown, pretrained or even parts); `mul_forward` (independence, decided nowhere in the zoo; a GLU lemma
-    for an entrywise f); `gain_*` (op flag `bounded_multiplier`, Lean rule-model work); `lipschitz_composition`
-    (certify's grid constants; prove the tight ones); `delta_rule_contraction` and the decay gate's float32 contraction
-    certificate (`_upstream`: the unit-gauge write strength). R3 (TP master theorems) resumes after.
+  - **O6 Lean for the engine's own claims first.** 42 of the 184 claims the engine reads are credited after the
+    audit (`cl-o6-audit`; 64 before: every engine read beyond its Lean statement is now stated and its claim demoted).
+    Open, each needing new theory: change lower bounds for the remaining kinked / flat activations (relu6,
+    hardsigmoid, hardswish, abs, gelu, silu, sin) and attainment for the demoted "bound" claims (`add_bound`,
+    `gain_*`, `lerp_*`, `delta_rule_*`, `shortconv_window`, `concat_forward` backward, `fixed_sum_annihilation`,
+    `depthmix_mean` with comparable sources, `keymask_restriction` on a mask dropping dominant entries: the engine's
+    score factor there reads the diagonal, executed n^-1/2 low); `linear_lookup` is demoted by table entries for an
+    input change no lookup has (role-level reachability); `upper_only_reasons` reads op kind and direction, not the
+    term's role (over-states); the witness capture's KeyError on the token-memory delta-rule graphs
+    (`test_every_witness_row_reads_an_attains_role`, which also fails on base for act rows);
+    `linear_backward_random` (P51 Theorem 1A, task 123); `add_orthogonal_parts` / `residual_uncorrelated_writes`;
+    `mul_forward` (a GLU lemma for an entrywise f); `lipschitz_composition` (certify's grid constants; prove the
+    tight ones); `delta_rule_contraction` and the decay gate's float32 certificate. R3 resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).

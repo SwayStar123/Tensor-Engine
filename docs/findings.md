@@ -6,9 +6,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-12)
 
-Upper-only rule terms (act changes, softplus / sqrt gradients, some credited "bound" claims) are read as
-attained by the solver's desiderata without a stated premise; act changes need change lower bounds before the table can
-gate them ([log](findings_log.md#2026-11-17--the-solver-reads-upper-only-terms-as-attained-without-stating-it)).
+Every engine read of a credited claim beyond its Lean statement is stated: upper-only terms read attained, path
+sums, broadcast copies, B <= D, RMS swamping; 64 → 42 credited. keymask_restriction's score factor is wrong where a
+mask drops dominant entries ([log](findings_log.md#2026-11-18--the-audit-22-credited-claims-were-read-beyond-their-lean-statements)).
 
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
@@ -611,6 +611,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The audit: 22 credited claims were read beyond their Lean statements](findings_log.md#2026-11-18--the-audit-22-credited-claims-were-read-beyond-their-lean-statements)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
