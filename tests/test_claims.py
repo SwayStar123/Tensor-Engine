@@ -9,6 +9,7 @@ import os
 import pkgutil
 import re
 import tomllib
+from contextlib import contextmanager
 from fractions import Fraction
 from dataclasses import replace
 from pathlib import Path
@@ -391,20 +392,21 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
 
 
-def _softplus_mlp():
-    """A trained softplus MLP: its act delta reads claims.ACT_SOFTPLUS_LIPSCHITZ."""
+def _act_mlp(*fns):
+    """A trained MLP with one hidden layer per activation in ``fns``: each act's delta reads its own change claim."""
     from tensor_engine import Graph
     g = Graph()
-    hidden = g.dim("hidden", width=1)
-    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "V"), "softplus")
+    h = g.input("x", g.dim("in"), encoding="dense")
+    for i, fn in enumerate(fns):
+        h = g.act(g.linear(h, g.dim(f"hidden{i}", width=1), f"V{i}"), fn)
     g.loss(g.linear(h, g.dim("out"), "R"))
     return g
 
 
-def test_every_reader_of_a_regime_claim_states_the_regime():
+def test_every_reader_of_a_regime_claim_states_the_regime(monkeypatch):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
-    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
-    reads the claim states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
+    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds whose own rule reads the claim
+    in the derivation states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
     upstream of that input; some reader has one). A reader outside the primitives, or one without such an op here,
     fails: extend the graphs or this test."""
     import inspect
@@ -431,17 +433,26 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
         g.loss(g.linear(g.route(scores, g.grouped(h, group, n, "W_e"), group, top, "routed"), out, "R"))
         return g
 
+    def l2_gain():                                  # a trained gain on a unit-L2 norm: its gradient reads the L2 output
+        g = Graph()
+        n = g.dim("hidden", width=1)
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "V")
+        g.loss(g.linear(g.norm(h, "l2", kind="l2"), g.dim("out"), "R"))
+        return g
+
     runs = [(deep_transformer(), ADAM), (deep_transformer(stream="normalized"), ADAM), (hdit_graph(), ADAM),
             (experts(), ADAM), (deep_transformer(), SGD), (experts(), SGD), (routed(), ADAM),
             (hyper_residual.conformance_graph(), ADAM),   # mix and hyper_residual: claims.COEFFICIENT_GRADIENT
             (attention_block(), ADAM),                    # growing keys: the contraction's backward sums grow
-            (_softplus_mlp(), ADAM),                      # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            (_act_mlp("softplus"), ADAM),                 # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            (_act_mlp("relu", "tanh", "sigmoid"), ADAM),  # act: claims.ACT_RELU_CHANGE, ACT_SATURATING_CHANGE
+            (l2_gain(), ADAM),                            # norm's parameter gradient: claims.L2_NORM_OUTPUT
             (completep_transformer(), ADAM)]              # centred norms: claims.LAYER_NORM_BACKWARD
     read_in = []                                    # per run: its graph, derivation and the claims it read
     for graph, optimizer in runs:
-        with claims_used() as read:
+        with claims_used() as read, _rule_reads(monkeypatch) as by_op:
             derivation = derive_for(graph, optimizer)
-        read_in.append((graph, derivation, {claim.name for claim in read}))
+        read_in.append((graph, derivation, {claim.name for claim in read}, by_op))
     regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
     assert regime_claims
     for claim in regime_claims:
@@ -451,12 +462,12 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                 f"{claim.name} is read by {label}, outside the primitives: state its regime there"
             home = f"tensor_engine.primitives.{module}"
             kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(graph, op, derivation) for graph, derivation, read in read_in if claim.name in read
+            ops = [(graph, op, derivation, by_op) for graph, derivation, read, by_op in read_in if claim.name in read
                    for op in graph.ops if op.kind in kinds]
             assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
             if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
                 readers_ = [(graph, op, derivation, _inputs_reading(claim, op, derivation))
-                            for graph, op, derivation in ops]
+                            for graph, op, derivation, _ in ops]
                 readers_ = [reader for reader in readers_ if reader[3]]
                 assert readers_, f"no op of {sorted(kinds)} reads {claim.name} in its backward ({label})"
                 checked = 0
@@ -469,9 +480,34 @@ def test_every_reader_of_a_regime_claim_states_the_regime():
                             f"of it states `{claim.regime.name}`"
                 assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
             else:
-                for _, op, derivation in ops:
+                phase = label.rsplit(".", 1)[1]
+                ops = [(op, derivation) for _, op, derivation, by_op in ops if claim.name in by_op.get((op, phase), ())]
+                assert ops, f"no op of {sorted(kinds)} reads {claim.name} in its {phase} ({label})"
+                for op, derivation in ops:
                     assert claim.regime in of(op).stated(op, derivation.assumptions), \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
+
+
+@contextmanager
+def _rule_reads(monkeypatch):
+    """By (op, rule) the names of the claims the derivation's forward, delta and parameter-gradient rule calls read
+    for that op (a nested call's reads are its own op's), still logged in the enclosing `claims_used` blocks."""
+    from tensor_engine.claims.core import claims_used, log_claim_reads
+    by_op: dict = {}
+
+    def recording(phase, rule):
+        def run(op, *args, **kwargs):
+            with claims_used() as used:
+                out = rule(op, *args, **kwargs)
+            by_op.setdefault((op, phase), set()).update(claim.name for claim in used)
+            log_claim_reads(used, None)
+            return out
+        return run
+
+    with monkeypatch.context() as patch:
+        for phase in ("forward", "delta", "param_activation"):
+            patch.setattr(rules, phase, recording(phase, getattr(rules, phase)))
+        yield by_op
 
 
 def _inputs_reading(claim, op, derivation) -> list[int]:
@@ -596,7 +632,7 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     from tensor_engine.primitives.route import moe_block
 
     read_in = []                                    # per graph: its derivation and the claims it read
-    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block(),
+    for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _act_mlp("softplus"), moe_block(),
                   attention_block(),               # attend's overlap read: claims.ATTENTION_SCORE_SCALE_MOMENT
                   prenorm_mlp_stack()):            # relu's change: claims.ACT_RELU_CHANGE
         for optimizer in (ADAM, SGD):
