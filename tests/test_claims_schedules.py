@@ -89,8 +89,12 @@ def _mutate_coordinate(claim, coordinate):
 def _expected_fixed(claims, source):
     b = Mono.of(batch="-1/2", tokens="-1/2")
     grade = _fixed_data().output.grade
+    # the family (A against the step's noise, through the same matching claim) refuses first where it fails
+    off_family = source != "stated" and claims["SDE_FIXED_MATCHING"].exponent(
+        mean_response=-D, integrated_covariance=b * 2)[0] != B - D
     if source == "underived":
-        unknown = sde.Undetermined("root second moment b: A/sigma at the base point is not stated")
+        unknown = sde.Undetermined(sde.NO_ISO_HORIZON_FAMILY if off_family
+                                   else "root second moment b: A/sigma at the base point is not stated")
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), "moment dominance")
     if source == "derived":
         # the weak force (A = sigma D^-1/2): the joint law reads the fixed EMA, whose DC gain is Theta(1) (gain 0) and
@@ -112,7 +116,7 @@ def _expected_fixed(claims, source):
     matching = claims["SDE_FIXED_MATCHING"].exponent(
         mean_response=m, integrated_covariance=gamma)[0]
     if matching != B - D:
-        unknown = sde.Undetermined(sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
+        unknown = sde.Undetermined(sde.NO_ISO_HORIZON_FAMILY if off_family else sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
         return (unknown, unknown, unknown, unknown, Mono(), Mono(), response_source)
     lr = claims["SDE_HORIZON_RESPONSE"].exponent(horizon=B - D, response=m, displacement=DISPLACEMENT)[0]
     # a zero init: the weight's trained scale is the displacement
