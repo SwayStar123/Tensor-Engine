@@ -9,7 +9,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive, Sums, own_first, rescaled, same_axes
+from .base import Dependence, PositionMap, Primitive, Sums, own_first, rescaled, same_axes
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -26,6 +26,9 @@ class Rope(Primitive):
     kind = "rope"
 
     builders = ("rope",)
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # a rotation by each position's angle
 
     def axis_links(self, op):
         return same_axes(op, [0])

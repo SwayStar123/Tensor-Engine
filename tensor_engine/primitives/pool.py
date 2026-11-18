@@ -21,8 +21,9 @@ the weights' change are the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE)
 values' gradient is the weight times g (g - size, exact per entry: every value entry feeds one output entry); the
 weights' change acts on the values coherently over the block in training (activation alignment, as attention's). The
 bias B is a vector parameter (no fan-in): a logit, O(1) at init and O(1) per step at most; its gradient per position
-is the logits'. The number of the pooled tensor's positions is T / r: the per-op ``positions`` of a linear reading it
-(the P_eff its weight gradient sums over) is the graph's over the ratio, which the builder of that linear must pass.
+is the logits'. The number of the pooled tensor's positions is T / r (`position_count`, whence a parameter before the
+pool reads the mean loss's r, `solve.mean_shares`); the per-op ``positions`` of a linear reading it (the P_eff its
+weight gradient sums over) is the graph's over the ratio, which the builder of that linear must pass.
 """
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ from .. import provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from ..capture import Law, averaged
+from ..counts import broadcast
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
@@ -86,6 +88,11 @@ class Pool(Primitive):
 
     def position_map(self, op):
         return PositionMap(changes=True)
+
+    def position_count(self, op, counts):
+        # T / r blocks of the values' and logits' T positions
+        kept = broadcast(counts)
+        return None if kept is None else kept._replace(scale=kept.scale - semantics.quantity(SIZE, op))
 
     def output_layout(self, op):
         # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size
@@ -280,21 +287,20 @@ class Pool(Primitive):
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
         base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
-        before = ("the step is the mean loss's over the T / r pooled positions (`validate`): r times the mean over "
-                  "the T uses of a parameter before the pool, which its per-use gradient (`rules.param_activation`) "
-                  "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
-        pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
-                  "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
-        # hand-derived offsets (the lineage the engine does not carry, docs/todo.md): r, and (T / r)^-1/2, along
-        # compression. W_z measures +1.29, outside +1 + the allowance (1.25): it passes on the k se margin only
-        offsets = {before: 1.0, pooled: 0.5}
+        # gradients through the logits, p_j (v_j - out) g, are centred over each block: at init their mean over the
+        # P_eff = T / r blocks is noise, +1/2 along compression. The logit weights approach it from below (a block's
+        # coherent W_v term competes: +0.24 / +0.29 here, inside the allowance, so not a seen deviation, `stale`)
+        graph = conformance_graph()
+        offsets = {op.param.name: float(-self.gradient_positions(op, graph).get("compression") / 2)
+                   for op in graph.ops if op.kind == self.kind and op.param is not None}
+        pooled = ("a gradient through the logits, p_j (v_j - out) g, is centred over each block: at init its mean over "
+                  "the batch x P_eff = T / r blocks is noise, P_eff^-1/2 above the coherent reading "
+                  "(`rules.param_activation`; measured +0.57 to +0.71)")
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14)),
                                deviations=lambda: tuple(
-                                   Deviation("param", name, "lower", reason, axis="compression", offset=offsets[reason])
-                                   for name, reason in (("W_in", before), ("W_v", before), ("W_v2", before),
-                                                        ("W_z", before), ("W_z2", before), ("pooled_bias", pooled),
-                                                        ("pooled_overlap_bias", pooled))))
+                                   Deviation("param", name, "lower", pooled, axis="compression", offset=offset)
+                                   for name, offset in offsets.items()))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

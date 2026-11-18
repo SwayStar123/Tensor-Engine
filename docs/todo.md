@@ -64,8 +64,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
-  - **O7 Stale wrong-exponent xfails.** GA2-Q-1
-    pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
+  - **O7 Stale wrong-exponent xfails.** The position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.

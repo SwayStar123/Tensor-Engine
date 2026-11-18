@@ -3070,6 +3070,56 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
         _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
 
 
+@pytest.mark.parametrize("layout", ["BTF", "TBF"])
+def test_an_input_layout_reads_its_positions_at_their_recorded_extent(layout):
+    """A dense input's layout names its position axis by its recorded extent (`Graph.position_extents`), in the
+    executor's layout too: its position count, and a per-position loss's, grow as seq (not the graph's default seq)."""
+    from tensor_engine.counts import Positions, position_counts
+
+    class PerPosition(nn.Module):
+        def __init__(self, seq):
+            super().__init__()
+            self.seq, self.up = seq, nn.Linear(4, 3, bias=False)
+
+        def forward(self, x):
+            return self.up(x).sum(-1)
+
+    def example(m):
+        x = torch.randn(2, m.seq, 4)
+        return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
+    traced = trace(PerPosition, example, None, {"x": layout}, axes={"seq": (8, 16)})
+    x = traced.graph.tensors["x"]
+    assert x.layout[layout.index("T")] == ("input", "x", layout.index("T"))
+    counts = position_counts(traced.graph)
+    assert counts["x"] == counts[traced.graph.loss_inputs[0].name] == Positions(None, Mono.of(seq=1))
+
+
+def test_embedded_inputs_read_their_positions_at_their_recorded_extent():
+    """Token, segment and arange position ids name their position axes by their recorded extent, one entry for one
+    extent: the token and segment lookups' sum keeps their layout, and every use's count is the loss's."""
+    from tensor_engine.counts import Positions, position_counts
+    from tensor_engine.solve import mean_shares
+
+    class Embedded(nn.Module):
+        def __init__(self, seq):
+            super().__init__()
+            self.seq, self.tok, self.seg, self.pos = seq, nn.Embedding(32, 4), nn.Embedding(2, 4), nn.Embedding(64, 4)
+            self.out = nn.Linear(4, 3)
+
+        def forward(self, idx, segment):
+            return self.out(self.tok(idx) + self.seg(segment) + self.pos(torch.arange(idx.shape[1]))).sum(-1)
+
+    traced = trace(Embedded, lambda m: (torch.randint(0, 32, (2, m.seq)), torch.randint(0, 2, (2, m.seq))), None,
+                   {"idx": "BT", "segment": "BT"}, axes={"seq": (8, 16)})
+    g = traced.graph
+    assert g.tensors["tok_ids"].layout[1] == g.tensors["seg_ids"].layout[1] == g.tensors["pos_ids"].layout[0]
+    assert g.tensors["add"].layout == ("batch", g.tensors["tok_ids"].layout[1], *g.tensors["add"].dims)
+    counts = position_counts(g)
+    assert {counts[name] for name in ("tok_ids", "seg_ids", "pos_ids", g.loss_inputs[0].name)} == {
+        Positions(None, Mono.of(seq=1))}
+    assert set(mean_shares(g).values()) == {Mono()}
+
+
 @pytest.mark.parametrize(("dim", "size"), [(1, Mono.of()), (2, Mono.of(position=1))])
 def test_l2_materializes_a_position_axis_among_several(dim, size):
     """An inserted size-1 axis and the real position axis are both position axes: each is reduced where it is stored."""
