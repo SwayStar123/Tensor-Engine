@@ -237,6 +237,29 @@ def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_tot
     assert fm._demoted(replace(claim, bounds=Bounds.UPPER), "rule", total) == fm.ONE_SIDED
 
 
+
+def test_an_upper_bound_read_attained_where_the_table_says_upper_only_is_one_sided(monkeypatch):
+    """`read_past_bound`: an UPPER claim with empty `unattained` is read attained on delta / backward / param_activation,
+    so an upper_only entry there demotes it, unless it is unattained or a premise names it (then conditional)."""
+    from dataclasses import replace
+    from tensor_engine.claims import ADD_BACKWARD
+    claim = replace(ADD_BACKWARD, name="synthetic_upper", bounds=Bounds.UPPER, terms_kind="bound")
+
+    def demoted(how, side, **changes):
+        monkeypatch.setattr(fm, "attains_table", lambda: {("op", side, claim.name, 0, "in0: g"): (how, "why")})
+        fm._upper_only_reads.cache_clear()
+        return fm._demoted(replace(claim, **changes), "rule", NO_TOTAL)
+    try:
+        for side in fm.ATTAINED_SIDES:
+            assert demoted("upper_only", side) == fm.ONE_SIDED
+            assert demoted("upper_only", side, unattained="not attained") == "rule"
+            assert demoted("upper_only", side, conditional_on=("a premise",)) == fm.CONDITIONAL
+            assert demoted("exact", side) == "rule"
+        assert demoted("upper_only", "forward") == "rule"        # forward readings consult the table itself
+    finally:
+        monkeypatch.undo()
+        fm._upper_only_reads.cache_clear()
+
 _STATEMENTS = {     # theorem -> its `hypothesis` (kind, text) and `conclusion` (head) lines
     "plain": ([], ["Eq", "Iff", "HasDerivAt"]),
     "scaled_scaling_holds": ([("base", "0 < N")], ["Eq"]),

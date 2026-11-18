@@ -31,6 +31,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import attainment
+from tensor_engine.claims.core import Bounds
 from tensor_engine.onset import DegenerateInit, zero_at_init
 from tensor_engine.provenance import memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
@@ -1050,10 +1051,14 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     assert "init stream/branch orthogonality" not in tied
 
 
-@pytest.mark.parametrize("claim", ["act_bounded_forward", "act_backward"])
-def test_an_act_bound_the_solver_reads_attained_is_attained_in_the_table(claim):
-    """The solver reads these claims' lower side as attained (empty `Claim.unattained`); their "bound" reading is honest
-    only while every activation's entry is a lower bound (premises stated through READINGS) or exact."""
-    assert not CLAIMS[claim].unattained and CLAIMS[claim].terms_kind == "bound"
-    entries = {key[4]: how for key, (how, _) in attainment.attains_table().items() if key[2] == claim}
-    assert entries and set(entries.values()) <= {"lower", "exact"}, entries
+@pytest.mark.parametrize("name", sorted(CLAIMS))
+def test_an_upper_bound_the_solver_reads_attained_is_attained_in_the_table_or_conditional(name):
+    """The solver reads an UPPER claim's delta / backward / param_activation terms as attained wherever its `unattained`
+    is empty; that is honest only where the table lists none of those readings upper_only, or a stated premise the
+    claim names carries the attained side (`formalization_map.conditions`)."""
+    from tools import formalization_map as fm
+    claim = CLAIMS[name]
+    upper_only = sorted(key for key, (how, _) in attainment.attains_table().items()
+                        if key[2] == name and key[1] in fm.ATTAINED_SIDES and how == "upper_only")
+    read_attained = claim.bounds is Bounds.UPPER and not claim.unattained
+    assert not (read_attained and upper_only) or fm.conditions(claim), upper_only

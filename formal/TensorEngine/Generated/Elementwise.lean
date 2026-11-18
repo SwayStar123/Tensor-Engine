@@ -475,7 +475,7 @@ def add_bound_scaling : Prop :=
     2 * ((N ^ α) ^ 2 + (N ^ β) ^ 2) = 2 * ((N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * β)) ^ 2)
 
 /-- The backward map of a sum as executed (`Ops.biasAdd`) passes the gradient through unchanged to both summands: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i + y_i) is sum_i dy_i v_i, and likewise in y (the gradient w.r.t. a broadcast bias also sums over the copies: `broadcast_backward_adjoint`). Deterministic. Exponent g.
-    Used by: rules.backward (bias / add / offset, and the stream input of a residual: [g]).
+    Used by: rules.backward (bias / add / offset, and the stream input of a plain residual: [g]).
     Read by (generated): primitives.bias.Bias.rule_set.backward, primitives.add.Add.rule_set.backward, primitives.offset.Offset.rule_set.backward, primitives.residual.Residual.rule_set.backward. -/
 def add_backward_identity : Prop :=
   ∀ (n : ℕ) (dy x y v w : Fin n → ℝ),

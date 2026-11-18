@@ -107,8 +107,8 @@ theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
 
 /-! ### the normalised (nGPT) residual -/
 
-/-- `backward` of a normalised residual: claims.NORMALIZED_RESIDUAL_BACKWARD, to the stream g, to the branch
-    g + factor + step (`qa` the learned step's squared scale). -/
+/-- `backward` of a normalised residual: claims.NORMALIZED_RESIDUAL_STREAM_BACKWARD to the stream (g) and
+    claims.NORMALIZED_RESIDUAL_BACKWARD to the branch (g + factor + step, `qa` the learned step's squared scale). -/
 theorem backward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (xs : List Exp) (g k σs : Exp) (μ gr : Option Exp) (a : Assumptions) (s : Effects) (out : List (Option Exp))
     (s' : Effects) (h : (backward op xs g (some ⟨some σs, μ, gr⟩) (some k) a).run s = .ok (out, s'))
@@ -116,7 +116,7 @@ theorem backward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residu
     (h0 : Nonneg qg ∧ Nonneg kk ∧ Nonneg qa) (K : ℝ)
     (hids : ∀ N : ℝ, 1 ≤ N → qgs N ≤ K * qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * qa N * qg N)) :
     ∃ ms mb, out = [some ms, some mb] ∧ Upper A r qgs ms ∧ Upper A r qgb mb := by
-  simp [backward, hk, hn, need, residualFactor, Claim.exponent, Claim.termValue, ADD_BACKWARD,
+  simp [backward, hk, hn, need, residualFactor, Claim.exponent, Claim.termValue, NORMALIZED_RESIDUAL_STREAM_BACKWARD,
     NORMALIZED_RESIDUAL_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   refine ⟨_, _, rfl, upper_of_val_eq (upper_of_single hg K hids h0.1) (by simp), ?_⟩

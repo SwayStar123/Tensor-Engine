@@ -937,7 +937,7 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "this bounds the derived change) and no change concentrated where the other factor is small, as a gate can do (this "
     "makes the largest term attained). In a summed bilinear op Cauchy-Schwarz bounds each kept index's sum, but the "
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
-    consequence=("gain_delta",),
+    consequence=("gain_delta", "lerp_delta"),    # their entrywise products' mean squares read as products of scales
 )
 
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -1550,7 +1550,9 @@ BOUNDED_RADIAL_SHARE = Stated(
     "bounded radial share",
     "the output gradient's radial share stays below a constant c < 1, so the input gradient is the output gradient times "
     "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
-    "its direction (a loss on it) breaks this: over-estimate, stable")
+    "its direction (a loss on it) breaks this: over-estimate, stable; likewise a normalised (nGPT) residual's stream and "
+    "branch gradients, which pass only the tangential part of the gradient at its renormalisation",
+    consequence=("normalized_residual_backward", "normalized_residual_stream_backward"))
 
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",

@@ -27,7 +27,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
 6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
    Lean's verdict on a root's statement) while its reading is exact; one whose ``terms_kind`` declares that side
-   ("bound", "lower": the rules read it as that bound) keeps its bridge.
+   ("bound", "lower": the rules read it as that bound) keeps its bridge, unless the solver reads an upper bound's
+   upper_only ATTAINS entry as attained (`read_past_bound`).
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
    undischarged `Stated` naming it in ``consequence`` or serving as its regime: `conditions`) or a degenerate
    witness.
@@ -93,7 +94,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_stem
-from tensor_engine.claims.core import TERMS_BOUNDS, History
+from tensor_engine.claims.attainment import attains_table
+from tensor_engine.claims.core import TERMS_BOUNDS, Bounds, History
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -940,6 +942,23 @@ def claim_category(claim, area: str, readers: tuple[str, ...], mentions: tuple[s
     return "research"
 
 
+# the sides whose readings the solver takes as attained unless the claim is unattained (`solve._split_terms`,
+# `solve.unattained_gradients`); forward readings consult the ATTAINS table itself
+ATTAINED_SIDES = ("delta", "backward", "param_activation")
+
+
+@cache
+def _upper_only_reads() -> frozenset[str]:
+    return frozenset(key[2] for key, (how, _) in attains_table().items() if key[1] in ATTAINED_SIDES
+                     and how == "upper_only")
+
+
+def read_past_bound(claim) -> bool:
+    """An upper bound the solver reads as attained (empty `Claim.unattained`) on a side where ATTAINS lists it
+    upper_only."""
+    return claim.bounds is Bounds.UPPER and not claim.unattained and claim.name in _upper_only_reads()
+
+
 def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
     if bridge not in ENGINE:
         return bridge
@@ -949,6 +968,8 @@ def _demoted(claim, bridge: str, total: frozenset[str]) -> str:
         return CONDITIONAL
     if claim.one_sided and TERMS_BOUNDS.get(claim.terms_kind) is not claim.bounds:
         return ONE_SIDED            # read as exact (its terms_kind declares no side), proved on one side only
+    if read_past_bound(claim):
+        return ONE_SIDED            # its lower side read where the table says it is not attained
     return bridge
 
 

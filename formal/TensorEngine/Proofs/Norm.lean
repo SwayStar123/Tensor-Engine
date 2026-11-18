@@ -572,4 +572,16 @@ theorem normalized_residual_backward_identity_holds : normalized_residual_backwa
   · intro hbound
     exact (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
 
+theorem normalized_residual_stream_backward_scaling_holds : normalized_residual_stream_backward_scaling := by
+  intro N γ hN
+  simp only [rpow_sq_eq hN]
+  congr 2; ring
+
+theorem normalized_residual_stream_backward_identity_holds : normalized_residual_stream_backward_identity := by
+  intro n eps factor hi step x br dy
+  exact ⟨meanSquare_mul_right (fun i => rmsnormVjp eps dy (normResidualMix factor step x br) i)
+      (fun i => 1 - factor * step i),
+    (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy (normResidualMix factor step x br) i)
+      (fun i => 1 - factor * step i)).2⟩
+
 end TensorEngine

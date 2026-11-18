@@ -1286,6 +1286,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: the stream's own change plus the blocks' changes: ties with the branch terms can "
          'cancel'),
     ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
+    ('residual', 'backward', 'normalized_residual_stream_backward', 0, 'in0: g'):
+        ("upper_only: through the stream's RMS norm, which drops the gradient's radial part (exact factor at init up"
+         ' to 1 - 1/n as in rms_norm_backward_lower_init)'),
     ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
         ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
          ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
