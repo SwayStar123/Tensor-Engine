@@ -52,7 +52,7 @@ import torch.nn.functional as F
 
 from .. import roles
 from .. import torch_ops as ops
-from ..assumptions import NORM_EPS_DOMINANCE, DataLaw, Stated, buffer_law
+from ..assumptions import NORM_EPS_DOMINANCE, Stated, buffer_law
 from ..buffers import BufferFamily
 from ..calculus import Transform, with_settings
 from ..errors import LimitRefusal
@@ -65,7 +65,7 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..provenance import source
 from ..sde import Undetermined
-from ..solve import upstream_ops, upstream_params
+from ..solve import upstream_params
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
@@ -361,13 +361,12 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW,
-                 data: DataLaw | None = None):
+                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
-        self.graph, self.rules, self.optimizer, self.data = graph, rules, optimizer, data
+        self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
@@ -880,14 +879,23 @@ class LimitModel:
         self.zero_gradients[tensor] = why
 
     def coincident_rows(self, tensor: str) -> bool:
-        """Whether a held-out row of ``tensor`` can equal a step row with positive probability: it reads token ids
-        (a finite law, `data`'s, sum_t p_t^2 > 0; no law given: not assumed otherwise) and no continuous input."""
-        inputs = {t.name: t for op in upstream_ops([self.graph.tensors[tensor]]) for t in op.inputs
-                  if t.producer is None}.values()
-        if not inputs or not all(ops.ENCODINGS[t.encoding].from_ids for t in inputs):
-            return False
-        law = None if self.data is None else self.data.tokens
-        return law is None or math.fsum(p * p for p in law) > 0
+        """Whether a held-out row of ``tensor`` can equal a step row with positive probability: every graph input its
+        first row reads (along each op's `Primitive.first_row_inputs`) is identical across sequences with positive
+        probability (`Encoding.identical_across`: a position index always, token ids under any finite law, sum_t p_t^2
+        > 0); a continuous input reaching it rules it out. Dropping what only later rows read can only add
+        coincidence: the refusals it feeds stay sound beyond the first row."""
+        pending, seen, inputs = [self.graph.tensors[tensor]], set(), {}
+        while pending:
+            t = pending.pop()
+            if t.name in seen:
+                continue
+            seen.add(t.name)
+            if t.producer is None:
+                inputs[t.name] = t
+            else:
+                pending.extend(t.producer.inputs[i] for i in of(t.producer).first_row_inputs(t.producer))
+        return all(ops.ENCODINGS[t.encoding].identical_across(
+            int(self.layout.base[t.dims[0].name]) if t.dims else 1, self.positions) > 0 for t in inputs.values())
 
     def init_input(self, name: str, x: Series) -> Series:
         """At init, record ``x`` as the input of the rule producing ``name``; return the recorded one."""

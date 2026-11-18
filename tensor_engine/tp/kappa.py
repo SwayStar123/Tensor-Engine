@@ -228,7 +228,7 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, data
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
-                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed, data=data)
+                       betas=betas, virtual=virtual, sample=SAMPLE * virtual, seed=seed)
     take_unreached()
     try:
         limit.forward(tokens, step=0, inputs=inputs)
@@ -629,9 +629,25 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     held-out logits' slope on the same stencil, Richardson-extrapolated alike; refused
     (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
     logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    rows, controls = executed_stencils(model, optimizer, group, betas=betas, batch=batch, seq_len=seq_len,
+                                       seeds=seeds, data=data)
+    y, gn = _adjusted(rows[:, :4], controls), rows[:, 4]
+    try:
+        _quadratic(y)
+    except LimitRefusal as e:
+        raise UnsupportedMeasurementError(str(e)) from None
+    kappa, psi, _ = _delta(_richardson, y)
+    a, b = (4 * y[:, 2] - y[:, 0]) / 3, (4 * y[:, 3] - y[:, 1]) / 3
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b), gn.mean().item(), _se(gn))
+
+
+def executed_stencils(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
+                      data: DataLaw) -> tuple[torch.Tensor, torch.Tensor]:
+    """`executed`'s per-seed rows (a, b at h, a, b at h / 2, b's Gauss-Newton part; seeds x 5), unadjusted, and their
+    controls (`_controls`; seeds x 3)."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
-    rows, controls, gns, h = [], [], [], None
+    rows, controls, h = [], [], None
     law = _laws(model.graph, model.shape.base, data)[1]
     for seed in seeds:
         torch.manual_seed(seed)
@@ -668,16 +684,8 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             plus, minus = loss(up).item(), loss(down).item()
             row += [(minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2]
             slopes.append((_flat(up) - _flat(down)) / (2 * c))
-        rows.append(row)
-        gns.append(_gauss_newton(loss, logits, (4 * slopes[1] - slopes[0]) / 3))
-    y = _adjusted(torch.tensor(rows, dtype=torch.float64), torch.stack(controls))
-    try:
-        _quadratic(y)
-    except LimitRefusal as e:
-        raise UnsupportedMeasurementError(str(e)) from None
-    kappa, psi, _ = _delta(_richardson, y)
-    a, b, gn = (4 * y[:, 2] - y[:, 0]) / 3, (4 * y[:, 3] - y[:, 1]) / 3, torch.tensor(gns, dtype=torch.float64)
-    return Executed(kappa, _se(psi), a.mean().item(), _se(a), b.mean().item(), _se(b), gn.mean().item(), _se(gn))
+        rows.append(row + [_gauss_newton(loss, logits, (4 * slopes[1] - slopes[0]) / 3)])
+    return torch.tensor(rows, dtype=torch.float64), torch.stack(controls)
 
 
 def _gauss_newton(loss, logits: list[torch.Tensor], fdot: torch.Tensor) -> float:

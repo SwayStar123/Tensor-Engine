@@ -113,6 +113,17 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   estimator problem, not $\epsilon$-domination. Moving $v$
   alone is $O(|o|)$. $\mathbb Eb$ truly diverges only when $\dot o$ is transverse to the support of $o$'s law at 0
   (e.g. $o=s\,v$ plus a zero-initialised branch adding $c\,u$, $u\perp v$): $\sim\epsilon^{-1/2}$.
+  Per slot (P85's table, refereed; `DeltaRule.degenerate_rows`, `norm._row_verdict`): at position 0, $q,k$ move $s$
+  across 0 (transverse: the kernel $K=\epsilon/(\epsilon+Us^2)^{3/2}$, mass $2/\sqrt U$, width
+  $\sqrt{\epsilon/U}$, $U=|v_0|^2/d_v$ random), $\beta_0$ scales $s$ (a gate: exactly 0 off coincidence,
+  $\Theta(\sqrt\epsilon)$ on it, reading $\mathbb EU^{-3/2}$ under SGD, $\mathbb EU^{-1}$ bounded), the decay is
+  absent, $v_0$ is radial with tail order $d_v$; beyond position 0, $v$ and a per-head decay are radial with order
+  $d_v-t$, an erasing $\beta$, $q$, $k$ open. Transverse: SGD on coincident rows diverges ($a\sim\epsilon^{-1/2}$);
+  otherwise finite iff $d_v\ge2$, its value the 1-D quadrature over $s$ at the actual $\epsilon$ (`tp.row0`,
+  Taylor models in interval arithmetic: the refereed 30-digit fixtures within its bound; the $\epsilon\to0$ limit
+  misses by $\Gamma\epsilon^{1/3}$, 0.9-8% at $10^{-6}$), which the particle program does not run yet, so refused.
+  With more than one position, positions $1..3$ (order $2..4$; $1..7$ under the order-8 rule) refuse $q,k$ and an
+  erasing $\beta$ regardless.
 - *Estimator and refusals (κ undetermined, with the reason).* Per-sample tangents (or differences at
   $h\lesssim\sqrt\epsilon/|\dot s|$) have variance $\sim\epsilon^{-3/2}/H$ at $k=1$. Central differences of the
   replica-averaged loss with common random numbers at $h\gg\sqrt\epsilon/|\dot s|$ do not: per-sample $L$ is bounded,
@@ -183,17 +194,18 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   along the producers over the queried entries (`Primitive.vanishing_order`, `norm.Orders`: a Gaussian matrix's image
   $\min(n,k_{\rm fan\,in})$, the delta rule's output $k_t\ge\min(t+1,d_k,d_v)$ at position $t$,
   `DELTA_RULE_ROWS`); at $k\le4$ or underived, the gradient pulled back through it is refused (`Tape.refuse_gradient`: its gradient reads
-  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled) except along its producer's inputs radial on the
-  degenerate positions (`Primitive.radial_inputs`: a change moving $o$ by $O(|o|)$, so $J(o)$ times it is bounded;
-  the gradient through the others is refused), and so is every group whose step reads a refused gradient:
-  refusals are tracked per dependency (`Node.refused`), and a group is refused where its stepped logits read one. At
-  $k\le8$ a step not scale-invariant (`Transform.homogeneity`) on rows that can coincide with held-out ones (token
-  inputs, `LimitModel.coincident_rows`; no `DataLaw`: assumed) moves such a row by $J^\top g$ itself, so its $b$
-  reads $\mathbb E\|o\|^{-4}$: those groups' updates alone are refused (`LimitModel.refuse_steps`; off the inputs
-  radial at 8), their gradients not (at the demos' $d_k=8$, `F.normalize` under SGD has a log-divergent
-  $\mathrm{Var}\,b$). For the delta rule
-  $o_t=V_tw$, $w_s=\beta_sq_t\cdot P(t,s)k_s$: on positions $t+1\le4<\min(d_k,d_v)$ $V_t$ is injective, so $v$ and
-  a per-head decay are radial; an erasing $\beta$ and a per-channel decay only at position 0; $q$, $k$ never.
+  $\mathbb E\|o\|^{-2}$, $\epsilon$-dominated and unsampled), and so is every group whose step reads a refused
+  gradient: refusals are tracked per dependency (`Node.refused`), and a group is refused where its stepped logits
+  read one. At $k\le8$ a step not scale-invariant (`Transform.homogeneity`) on rows that can coincide with held-out
+  ones (`LimitModel.coincident_rows`: every graph input the first row reads is identical across sequences with
+  positive probability, token ids or a position index) moves such a row by $J^\top g$ itself, so its $b$ reads
+  $\mathbb E\|o\|^{-4}$: those groups' updates alone are refused (`LimitModel.refuse_steps`), their gradients not
+  (at the demos' $d_k=8$, `F.normalize` under SGD has a log-divergent $\mathrm{Var}\,b$). Where the producer derives
+  its degenerate rows (`Primitive.degenerate_rows`), each input slot is decided by its row as above
+  (`norm._row_verdict`), refusing the gradient or those steps through that slot alone. For the delta rule beyond
+  position 0, $o_t=V_tw$: $v$ and a never-vanishing per-head decay move $o_t$ by $O(|o_t|/\sigma_{\min}(V_t))$
+  (radial, order $d_v-t$), a never-vanishing $\beta$ too without erasure; $q$, $k$, an erasing $\beta$ and a
+  per-channel decay are open.
   Upstream of $q$, $k$, and every group of the block when it repeats, stays refused: the stream's gradient through
   $W_q^\top$ reads $\mathbb E\|J^\top g\|^2\sim\epsilon^{-1/2}$ at $k=1$. A sampled row below $\epsilon$ whose
   law (median over the particles) is not is a tail draw, not refused. Validated on token embedding → delta rule →

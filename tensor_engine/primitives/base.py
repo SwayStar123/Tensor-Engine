@@ -59,7 +59,7 @@ import math
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
 from ..errors import DerivationError, FirstStepRefused, KernelRefused, LimitRefusal
@@ -188,6 +188,18 @@ def _stored_transposed(op: Op) -> bool:
         raise DerivationError(f"{op.param.name}: orthogonal init of a matrix stored in the raw layout "
                               f"{parameter_map.storage_shape}")
     return tuple(parameter_map.axes) == (1, 0)
+
+
+@dataclass(frozen=True)
+class Row:
+    """How a change of one input moves an op's output on its degenerate rows (those whose vanishing order,
+    `Primitive.vanishing_order`, may be at most a normaliser's threshold; `norm._tail_guard`): ``kind`` "absent" (it
+    does not enter them), "radial" (by O(|row|) over a factor whose tail vanishes with ``order``), "gate" (scaling the
+    row's score s in o = s v: P85's gate), "transverse" (moving s across its zero set: P85's kernel K(s), `tp.row0`) or
+    "open" (no row theory); ``value`` the size d_v of the value s multiplies (gate, transverse)."""
+    kind: Literal["absent", "radial", "gate", "transverse", "open"]
+    order: float = math.inf
+    value: int = 0
 
 
 class UndeclaredSums(DerivationError):
@@ -744,11 +756,14 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
-    def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
-        """Input slots along which a change moves the output by O(|output|) on every position where the output's
-        vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
-        and eps-free along them there (`norm._tail_guard`). Default none."""
-        return ()
+    def first_row_inputs(self, op: Op) -> tuple[int, ...]:
+        """Input slots the output's first position reads (`LimitModel.coincident_rows`); default all."""
+        return tuple(range(len(op.inputs)))
+
+    def degenerate_rows(self, op: Op, orders, threshold: float, positions: int) -> tuple[Row, ...] | None:
+        """Per input slot, its `Row` on the output's positions (of ``positions``) whose vanishing order may be at most
+        ``threshold`` (``orders``: `norm.Orders`); None: not derived (the gradient through them is refused)."""
+        return None
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged

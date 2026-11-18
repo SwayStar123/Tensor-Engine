@@ -16,7 +16,7 @@ from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
-from tensor_engine.primitives.norm import _degenerate, _reach
+from tensor_engine.primitives.norm import Orders, _degenerate, _reach, _row_verdict
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
@@ -395,17 +395,19 @@ def _delta_readout(eps: float = 1e-12) -> Graph:
 DELTA_BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
 
 
-def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused():
-    """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
-    E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
-    (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
-    readout is not. 16 particles per unit: at 8 the particle bound's smallest count (half of it) saturates W_q's, W_k's
-    and W_v's Gaussian bases (`program.SATURATED`), refusals that would precede W_in's asserted one."""
+def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_through_q_or_k_is_refused_and_v_is_not():
+    """The delta rule's output vanishes with order min(t + 1, d_k, d_v) at position t (`DeltaRule.degenerate_rows`):
+    over SEQ = 4 positions every one is degenerate (order <= 4). Its per-head RMS norm's backward along q or k moves
+    those rows across their zero set, which no row theory derives beyond position 0: W_q, W_k and W_in upstream of
+    them are refused, naming the input; v moves them by O(|o| / sigma_min(V_t)), its tail of order d_v - 3 = 5 > 4:
+    W_v is not refused for it, nor is the readout, whose gradient does not cross it. 16 particles per unit: at 8 the
+    particle bound's smallest count (half of it) saturates W_q's, W_k's and W_v's Gaussian bases (`program.SATURATED`),
+    refusals that would precede W_in's asserted one."""
     found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
-    for name, via in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
+    for name, through in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
         why = refused(found[name])
-        assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it (via ") \
-            and f"(via {via})" in why, (name, why)
+        assert f"on@0: its input o (it vanishes with order 1), through {through}: no theory of these rows" in why, \
+            (name, why)
     assert _not_crossing(found["W_v"]) and _not_crossing(found["W_out"]), (found["W_v"], found["W_out"])
 
 
@@ -426,15 +428,14 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
 
 
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
-    """SGD's step moves a held-out token row equal to a step row through its own gradient, so its b reads the norm's
-    tail twice: the threshold doubles to 8 = min(dk, dv), past which the delta rule's positions have no derived order
-    (no input radial), so W_v's update is refused as well (the one stepped group the message names)."""
+    """SGD on token rows that can coincide: its step moves a held-out row equal to a step row through its own
+    gradient, so b reads the norm's tail twice and the threshold doubles to 8; v's tail of order d_v - 3 = 5 is at most
+    it, so W_v's update is refused as well (`LimitModel.refuse_steps`)."""
     found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
     why = refused(found["W_v"])
-    assert why.startswith("on@0: its input o: it vanishes with order 1: a step not scale-invariant in the gradient "
-                          "(W_v) on a step row equal to a held-out one"), why
-    assert "at order 8 or below" in why
+    assert ("on@0: its input o (it vanishes with order 1), through W_v: it moves the degenerate rows by O(|row|) over a "
+            "factor vanishing with order 5, at most 8") in why, why
 
 
 def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
@@ -450,33 +451,38 @@ def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
     assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, None)[2].sum() == 3 * 4
 
 
-@pytest.mark.parametrize("decay, beta, erase, threshold, radial", [
-    ("head", True, True, 4, {"v", "decay"}),
-    ("channel", True, True, 4, {"v"}),
-    ("head", True, False, 4, {"v", "decay", "beta"}),
-    ("head", True, True, 8, set()),
+class _Eights(Orders):
+    """`Orders` with every dim of 8 entries."""
+
+    def numel(self, dims) -> int:
+        return 8 ** len(dims)
+
+
+@pytest.mark.parametrize("decay, erase, threshold, kept", [
+    ("head", True, 4, {"v", "decay"}),
+    ("channel", True, 4, {"v"}),
+    ("head", False, 4, {"v", "decay", "beta"}),
+    ("head", True, 8, set()),
 ], ids=["head-decay", "channel-decay", "no-erase", "threshold-at-dv"])
-def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
-    """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold, beta too without
-    erasure; an erasing beta and a per-channel decay do not; nothing once the threshold reaches min(dk, dv) = 8, where
-    those positions' orders are not derived."""
+def test_the_delta_rules_slots_kept_beyond_position_0(decay, erase, threshold, kept):
+    """Over four positions, v and a per-head decay scale o_t's coefficients (`DeltaRule.degenerate_rows`: radial, order
+    d_v - 3 = 5), beta too without erasure; an erasing beta and a per-channel decay do not (open); none is kept once
+    the threshold reaches 8 (`norm._row_verdict`)."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
     q, k, v = (g.linear(h, (heads, d), f"W_{n}") for n, d in (("q", dk), ("k", dk), ("v", dv)))
     rates = g.act(g.linear(h, (heads, dk) if decay == "channel" else (heads,), "W_a"), "sigmoid", name="a")
-    b = g.act(g.linear(h, (heads,), "W_b"), "sigmoid", name="b") if beta else None
-    o = g.delta_rule(q, k, v, rates, b, "o", erase=erase)
-    op = o.producer
-    orders = SimpleNamespace(numel=lambda dims: {"dk": 8, "dv": 8}[dims[0].name])
-    slots = op.attrs["slots"]
-    assert {slots[i] for i in of(op).radial_inputs(op, orders, threshold)} == radial
+    b = g.act(g.linear(h, (heads,), "W_b"), "sigmoid", name="b")
+    op = g.delta_rule(q, k, v, rates, b, "o", erase=erase).producer
+    rows = of(op).degenerate_rows(op, _Eights(None), threshold, 4)
+    assert {s for s, row in zip(op.attrs["slots"], rows) if not _row_verdict(row, threshold, False)} == kept, rows
 
 
 def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too():
     """Two layers of one block: W_m sits after the delta rule's output norm in its layer, but feeds the next layer's
     copy of it through the stream, so its gradient crosses it; the readout after the blocks does not. 16 particles per
-    unit, as `test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused`."""
+    unit, as `test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_through_q_or_k_is_refused_and_v_is_not`."""
     g = Graph()
     heads, dk, dv, d = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
