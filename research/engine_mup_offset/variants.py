@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "transfer_compare")
 from arms import BATCH, DEPTH, EPS, SP_INIT_STD, TOKENS, construct, engine, mup_shapes  # noqa: E402
 
 INIT = ("init_input", "init_output", "init_hidden")
-VARIANTS = {"engine": (), "eps": ("eps",), "depth": ("depth",), "init": INIT, "all": ("eps", "depth", *INIT),
-            **{s: (s,) for s in INIT}}
+VARIANTS = {"engine": (), "eps": ("eps",), "depth": ("depth",), "init": INIT, "init_depth": ("depth", *INIT),
+            "all": ("eps", "depth", *INIT), **{s: (s,) for s in INIT}}
 
 
 def build(variant, arch, width, seed, base_lr):

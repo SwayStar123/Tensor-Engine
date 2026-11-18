@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE.parents[0] / "transfer_compare"))
 from analyze import boot_optimum, optimum  # noqa: E402
 from driver import SEEDS, best_grid, seed_means  # noqa: E402
 
-ORDER = ("engine", "eps", "depth", "init_input", "init_output", "init_hidden", "init", "all")
+ORDER = ("engine", "eps", "depth", "init_input", "init_output", "init_hidden", "init", "init_depth", "all")
 ENDPOINTS = {"engine": "engine", "mup": "all"}
 
 
