@@ -648,8 +648,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). At training gradient scale: "
     "`trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
-                   "transpose_sandwich_limit", "transpose_event_program",
-                   "transpose_sum_program"),
+                   "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )

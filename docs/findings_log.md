@@ -3,12 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-18 — The 4.5 sum bound covers fan-ins of distinct matrices, not stored gradient sums
+## 2026-11-18 — The §4.5 sum bound covers fan-ins of distinct matrices, not stored gradient sums
 
 P51 §4.5 is in Lean (`transpose_sum_program`, `Proofs/TransposeBounds/Sum*.lean`; research, read by no rule): at a site
 whose consumers are distinct matrices with one input dimension d, ordered globally, a sum of their transposed vectors
-satisfies (1 − ε) D ≤ |g|² ≤ (1 + R + ε) D with probability ≥ 1 − δ, if d ≥ 1024 J (1 + R) u / ε² and u ≥ capS (every
-use at the site, so tokens and batch rows raise the width). A stored parameter gradient's batch, position and copy sums
+satisfies (1 − ε) D ≤ |g|² ≤ (1 + R + ε) D with probability ≥ 1 − δ, if d ≥ 1024 J (1 + R) (capS ln 9 + ln(4V/δ)) / ε² (capS counts every
+use at the site, so tokens and batch rows raise the width; a norm-free residual skip has J = depth). At 10⁶ uses, J = 2,
+ε = 0.1 that is about 4.5e11 (1 + R): unsatisfiable at realistic widths. A stored parameter gradient's batch, position and copy sums
 are not such a site, and a norm Jacobian on the stream, a source used twice at a site and multi-step programs are
 excluded, so `summed backward noncancellation` stays stated; the stored-gradient reading still needs P51 1B or a new
 lemma.

@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-16)
+## Current beliefs (summary; updated 2026-11-18)
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -27,8 +27,7 @@ programs (Lean, P51 1A), only while every forward use of W0 precedes its transpo
 a tied embedding or checkpointing) and only at d_w ≥ 64 ln 9 (1 + ρ) cap / ε² or more (1.4·10¹⁰ (1 + ρ) at 10⁶
 uses, ε = 0.1);
 it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)).
-Every stored parameter gradient sums those vectors, so RBI stays stated everywhere until a lemma covers them ([log](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)).
-The §4.5 sum bound (Lean `transpose_sum_program`, research, no rule reads it) covers a fan-in of distinct matrices only, not stored batch, position or copy sums ([log](findings_log.md#2026-11-18--the-45-sum-bound-covers-fan-ins-of-distinct-matrices-not-stored-gradient-sums)), so the stored-gradient reading still needs P51 1B or a new lemma.
+Every stored parameter gradient sums those vectors, so RBI stays stated everywhere until a lemma covers them ([log](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)). The §4.5 sum bound (Lean `transpose_sum_program`, research, no rule reads it) covers a fan-in of distinct matrices only (not stored batch, position or copy sums), and its width condition d ≳ 1024 J (1 + R)(capS ln 9 + ln(4V/δ))/ε² is unsatisfiable at realistic widths ([log](findings_log.md#2026-11-18--the-45-sum-bound-covers-fan-ins-of-distinct-matrices-not-stored-gradient-sums)), so the stored-gradient reading still needs P51 1B or a new lemma.
 
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
@@ -636,6 +635,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The §4.5 sum bound covers fan-ins of distinct matrices, not stored gradient sums](findings_log.md#2026-11-18--the-45-sum-bound-covers-fan-ins-of-distinct-matrices-not-stored-gradient-sums)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)

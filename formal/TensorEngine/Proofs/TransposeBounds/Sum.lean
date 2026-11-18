@@ -72,7 +72,7 @@ lemma measurableSet_siteBad (hX : Meas X) (S : Finset (Fin K)) (ε R : ℝ) (d a
     u/dv ≤ ε²/(1024 J (1 + R_v)) with |site v| ≤ J, then with probability ≥ 1 − δ every site has
     (1 − ε) D_v ≤ ‖g_v‖² ≤ (1 + R_v + ε) D_v and ⟨y_v, g_v⟩² ≤ (1 − (1 − ε)/(1 + R_v)) ‖y_v‖² ‖g_v‖², for
     g_v = `siteGrad`, D_v = `siteIn`, R_v = `siteRho`. capS counts every use of every consumer (each token and batch
-    row), so the width needed grows with them. A norm-free residual stream's skip unrolls into such a sum; a norm
+    row), so the width needed grows with them. A norm-free residual stream's skip unrolls into such a sum, with J = depth, so the width needed grows with depth; a norm
     Jacobian on the stream (pre-norm blocks) does not, nor do copies and fold sums, stored batch and position sums, a
     source used twice at one site (`hdist`), tied embeddings and multi-step programs (`GOrdered` fails), or trained
     matrices. -/

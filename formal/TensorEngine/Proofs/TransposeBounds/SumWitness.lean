@@ -10,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.TransposeBounds
 
-/-- A fixed forward input, a forward input read from the first output, then two supported inputs with moment
+/-- A fixed forward input, the random forward input (the target y, read from the first output), then two supported inputs with moment
     feedback. -/
 def sumWitX : InMap := fun {_} a G i =>
   if a = 0 then (if (i : ℕ) < 2 ^ 19 then 1 else 0)
@@ -44,8 +44,8 @@ def sumWitMat : ℕ → Fin 2 := fun t => if t = 1 ∨ t = 3 then 1 else 0
 def sumWitTr : ℕ → Bool := fun t => decide (t = 2 ∨ t = 3)
 
 /-- Two certified sources, one forward and one transposed use each, and one site summing the transposed uses.
-    Here N = 2^20, m = 2^15, d = 2^19, R = 1/8, cap = 1, capS = J = 2, u = 7, ε = δ = 1/2; the second forward
-    input is random (sin of the first output). -/
+    Here N = 2^20, m = 2^15, d = 2^19, R = 1/8, cap = 1, capS = J = 2, u = 7, ε = δ = 1/2; the target y is the random second
+    forward input (sin of the first output), so it depends on W. -/
 theorem sum_program_witness :
     matsLaw 2 (2 ^ 20) {W | ∃ _v : Fin 1, ¬ (
       (1 - (1 / 2 : ℝ)) *
@@ -56,11 +56,11 @@ theorem sum_program_witness :
           ({2, 3} : Finset (Fin 4)) W j ^ 2)
         ≤ (1 + (1 / 8 : ℝ) + 1 / 2) *
           siteIn sumWitMat sumWitTr sumWitX (fun _ => 2 ^ 15) ({2, 3} : Finset (Fin 4)) W ∧
-      (∑ j, topV (2 ^ 19) (xin sumWitX (gvarsT sumWitMat sumWitTr sumWitX (2 ^ 20) 4 W) 0) j *
+      (∑ j, topV (2 ^ 19) (xin sumWitX (gvarsT sumWitMat sumWitTr sumWitX (2 ^ 20) 4 W) 1) j *
           siteGrad sumWitMat sumWitTr sumWitX (fun _ => 2 ^ 15) (2 ^ 19)
             ({2, 3} : Finset (Fin 4)) W j) ^ 2
         ≤ (1 - (1 - (1 / 2 : ℝ)) / (1 + 1 / 8)) *
-          (∑ j, topV (2 ^ 19) (xin sumWitX (gvarsT sumWitMat sumWitTr sumWitX (2 ^ 20) 4 W) 0) j ^ 2) *
+          (∑ j, topV (2 ^ 19) (xin sumWitX (gvarsT sumWitMat sumWitTr sumWitX (2 ^ 20) 4 W) 1) j ^ 2) *
           ∑ j, siteGrad sumWitMat sumWitTr sumWitX (fun _ => 2 ^ 15) (2 ^ 19)
             ({2, 3} : Finset (Fin 4)) W j ^ 2)}
       ≤ ENNReal.ofReal (1 / 2) := by
@@ -83,7 +83,7 @@ theorem sum_program_witness :
       rcases htt with rfl | rfl
       · simp [xin, sumWitX, hi']
       · simp [xin, sumWitX, hi'])
-    1 (by decide) (V := 1) (fun _ => ({2, 3} : Finset (Fin 4))) (fun _ => 2 ^ 19) (fun _ => 0)
+    1 (by decide) (V := 1) (fun _ => ({2, 3} : Finset (Fin 4))) (fun _ => 2 ^ 19) (fun _ => 1)
     (fun _ => by norm_num)
     (fun _ => by decide)
     (fun _ => by decide)
@@ -91,7 +91,7 @@ theorem sum_program_witness :
       simp only [sumWitTr, decide_eq_false_iff_not] at hts
       simp only [sumWitTr, decide_eq_true_eq] at htt
       omega)
-    (fun v G _ => ⟨0, mem_image.2 ⟨2, by decide, by decide⟩, by decide, rfl⟩)
+    (fun v G _ => ⟨1, mem_image.2 ⟨3, by decide, by decide⟩, by decide, rfl⟩)
     2 2 (fun _ => by decide) (fun _ => by decide) (by norm_num)
     (u := 7) (ε := 1 / 2) (δ := 1 / 2)
     (by norm_num) (by norm_num) (by norm_num) ?_ ?_
