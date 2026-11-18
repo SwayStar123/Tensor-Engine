@@ -1,0 +1,3520 @@
+{
+ "dense": {
+  "family": "dense",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": 43.7548,
+    "kappa_clt_std": 123.992,
+    "kappa_rel_lr": 1.0
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.23118,
+    "kappa_clt_std": 9.70589,
+    "kappa_rel_lr": 35.5389
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 126.027,
+    "kappa_clt_std": 492.602,
+    "kappa_rel_lr": 0.347186
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 62.9554,
+    "kappa_clt_std": 242.075,
+    "kappa_rel_lr": 0.695013
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 103.353,
+    "kappa_clt_std": 516.329,
+    "kappa_rel_lr": 0.423353
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 193.45,
+    "kappa_clt_std": 806.54,
+    "kappa_rel_lr": 0.226181
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.801698,
+    "kappa_clt_std": 8.28813,
+    "kappa_rel_lr": 54.5777
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 210.356,
+    "kappa_clt_std": 1256.4,
+    "kappa_rel_lr": 0.208004
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 205.248,
+    "kappa_clt_std": 1221.26,
+    "kappa_rel_lr": 0.21318
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 339.224,
+    "kappa_clt_std": 2025.23,
+    "kappa_rel_lr": 0.128985
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.17055,
+    "kappa_clt_std": 6.46344,
+    "kappa_rel_lr": 37.3797
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 122.119,
+    "kappa_clt_std": 342.255,
+    "kappa_rel_lr": 0.358296
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 59.5675,
+    "kappa_clt_std": 156.663,
+    "kappa_rel_lr": 0.734541
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 98.3414,
+    "kappa_clt_std": 342.472,
+    "kappa_rel_lr": 0.444928
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 186.291,
+    "kappa_clt_std": 608.004,
+    "kappa_rel_lr": 0.234873
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.773245,
+    "kappa_clt_std": 6.09064,
+    "kappa_rel_lr": 56.5859
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 202.475,
+    "kappa_clt_std": 923.101,
+    "kappa_rel_lr": 0.2161
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 197.829,
+    "kappa_clt_std": 897.668,
+    "kappa_rel_lr": 0.221175
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 329.152,
+    "kappa_clt_std": 1488.61,
+    "kappa_rel_lr": 0.132932
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.11618,
+    "kappa_clt_std": 4.82557,
+    "kappa_rel_lr": 39.2005
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 118.068,
+    "kappa_clt_std": 263.523,
+    "kappa_rel_lr": 0.37059
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 56.9524,
+    "kappa_clt_std": 114.565,
+    "kappa_rel_lr": 0.76827
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 92.948,
+    "kappa_clt_std": 254.742,
+    "kappa_rel_lr": 0.470745
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 181.401,
+    "kappa_clt_std": 487.97,
+    "kappa_rel_lr": 0.241205
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.750442,
+    "kappa_clt_std": 4.8802,
+    "kappa_rel_lr": 58.3054
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 196.296,
+    "kappa_clt_std": 740.073,
+    "kappa_rel_lr": 0.222902
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 191.842,
+    "kappa_clt_std": 718.822,
+    "kappa_rel_lr": 0.228077
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 319.702,
+    "kappa_clt_std": 1192.03,
+    "kappa_rel_lr": 0.136861
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.05232,
+    "kappa_clt_std": 3.84323,
+    "kappa_rel_lr": 41.5794
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 112.307,
+    "kappa_clt_std": 215.308,
+    "kappa_rel_lr": 0.3896
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 54.0381,
+    "kappa_clt_std": 90.0472,
+    "kappa_rel_lr": 0.809703
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 88.1178,
+    "kappa_clt_std": 201.994,
+    "kappa_rel_lr": 0.496549
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 174.58,
+    "kappa_clt_std": 405.689,
+    "kappa_rel_lr": 0.250629
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.729872,
+    "kappa_clt_std": 4.11565,
+    "kappa_rel_lr": 59.9486
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 191.475,
+    "kappa_clt_std": 624.741,
+    "kappa_rel_lr": 0.228514
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 186.51,
+    "kappa_clt_std": 605.549,
+    "kappa_rel_lr": 0.234598
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 309.731,
+    "kappa_clt_std": 1004.19,
+    "kappa_rel_lr": 0.141267
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 5.20669,
+    "kappa_clt_std": 9.15749,
+    "kappa_rel_lr": 8.40357
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": 811.718,
+    "kappa_clt_std": 823.501,
+    "kappa_rel_lr": 0.0539039
+   }
+  },
+  "global": {
+   "gain": 245.366,
+   "aligned": 5578.66,
+   "rms": 48.5288,
+   "curvature": 2318.81,
+   "greedy": 0.105815,
+   "shift_aligned_log2": -0.0,
+   "shift_greedy_log2": 0.0
+  },
+  "stated": [
+   "kappa at init",
+   "data law",
+   "independent tokens and targets",
+   "normalisation statistic at its mean",
+   "independent score rows",
+   "masked-row effects unconfirmed",
+   "first-step coherence ratios",
+   "first-step betas"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment.",
+   "data law": "token inputs uniform; targets uniform",
+   "independent tokens and targets": "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the data, approximate for text, whose next token depends on its context (`DataLaw`)",
+   "normalisation statistic at its mean": "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the radial part at those uses is not carried (measured ~1e-6 of the gain)",
+   "independent score rows": "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is unverified",
+   "masked-row effects unconfirmed": "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). A blanket flag: the engine does not know which statistics fall below that error",
+   "first-step coherence ratios": "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not proved, not exact at a fixed number of uses.",
+   "first-step betas": "base betas=(0.9, 0.95), rendered per group by its clock rules; a momentum filter's first step reads them"
+  },
+  "seconds": {
+   "trace_and_derive": 4.0,
+   "first_step": 20.6,
+   "first_step_clt_std": 20.1
+  }
+ },
+ "gdn": {
+  "family": "gdn",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   }
+  },
+  "global": null,
+  "stated": [
+   "kappa at init"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  },
+  "seconds": {
+   "trace_and_derive": 6.4,
+   "first_step": 0.0,
+   "first_step_clt_std": 0.0
+  }
+ },
+ "kda": {
+  "family": "kda",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.f_down.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.f_up.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.f_down.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.f_up.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.f_down.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.f_up.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   }
+  },
+  "global": null,
+  "stated": [
+   "kappa at init"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  },
+  "seconds": {
+   "trace_and_derive": 6.7,
+   "first_step": 0.0,
+   "first_step_clt_std": 0.0
+  }
+ },
+ "dense_w32": {
+  "family": "dense",
+  "width": 32,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   },
+   "out.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+   }
+  },
+  "global": null,
+  "stated": [
+   "kappa at init"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  },
+  "seconds": {
+   "trace_and_derive": 0.0,
+   "first_step": 0.0,
+   "first_step_clt_std": 0.0
+  }
+ },
+ "dense_res4": {
+  "family": "dense_res4",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": 41.2175,
+    "kappa_clt_std": 76.234,
+    "kappa_rel_lr": 1.06156
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.279344,
+    "kappa_clt_std": 1.58128,
+    "kappa_rel_lr": 156.634
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 30.3264,
+    "kappa_clt_std": 96.0212,
+    "kappa_rel_lr": 1.4428
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 15.1593,
+    "kappa_clt_std": 47.2516,
+    "kappa_rel_lr": 2.88633
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 22.3561,
+    "kappa_clt_std": 75.5253,
+    "kappa_rel_lr": 1.95717
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 44.8772,
+    "kappa_clt_std": 144.752,
+    "kappa_rel_lr": 0.97499
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.195681,
+    "kappa_clt_std": 1.98498,
+    "kappa_rel_lr": 223.603
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 51.3487,
+    "kappa_clt_std": 301.557,
+    "kappa_rel_lr": 0.852111
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 50.0932,
+    "kappa_clt_std": 291.792,
+    "kappa_rel_lr": 0.873468
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 82.7915,
+    "kappa_clt_std": 483.882,
+    "kappa_rel_lr": 0.528494
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.278257,
+    "kappa_clt_std": 1.51398,
+    "kappa_rel_lr": 157.246
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 30.347,
+    "kappa_clt_std": 92.6965,
+    "kappa_rel_lr": 1.44182
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 14.9579,
+    "kappa_clt_std": 45.3632,
+    "kappa_rel_lr": 2.9252
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 22.4439,
+    "kappa_clt_std": 71.9903,
+    "kappa_rel_lr": 1.94952
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 44.4129,
+    "kappa_clt_std": 140.182,
+    "kappa_rel_lr": 0.985182
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.194687,
+    "kappa_clt_std": 1.91916,
+    "kappa_rel_lr": 224.744
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 50.9829,
+    "kappa_clt_std": 291.559,
+    "kappa_rel_lr": 0.858225
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 49.8049,
+    "kappa_clt_std": 282.114,
+    "kappa_rel_lr": 0.878524
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 82.8664,
+    "kappa_clt_std": 467.833,
+    "kappa_rel_lr": 0.528016
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.277202,
+    "kappa_clt_std": 1.45193,
+    "kappa_rel_lr": 157.844
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 30.2566,
+    "kappa_clt_std": 89.5996,
+    "kappa_rel_lr": 1.44612
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 14.8882,
+    "kappa_clt_std": 43.6153,
+    "kappa_rel_lr": 2.93889
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 22.3029,
+    "kappa_clt_std": 68.7418,
+    "kappa_rel_lr": 1.96184
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 44.41,
+    "kappa_clt_std": 135.851,
+    "kappa_rel_lr": 0.985247
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.19451,
+    "kappa_clt_std": 1.85812,
+    "kappa_rel_lr": 224.949
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 50.8814,
+    "kappa_clt_std": 282.291,
+    "kappa_rel_lr": 0.859937
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 49.7212,
+    "kappa_clt_std": 273.135,
+    "kappa_rel_lr": 0.880003
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 82.8598,
+    "kappa_clt_std": 452.944,
+    "kappa_rel_lr": 0.528058
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.272052,
+    "kappa_clt_std": 1.39453,
+    "kappa_rel_lr": 160.832
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 29.6248,
+    "kappa_clt_std": 86.7074,
+    "kappa_rel_lr": 1.47697
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 14.6759,
+    "kappa_clt_std": 41.9932,
+    "kappa_rel_lr": 2.9814
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 22.1273,
+    "kappa_clt_std": 65.7466,
+    "kappa_rel_lr": 1.97741
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 43.8232,
+    "kappa_clt_std": 131.739,
+    "kappa_rel_lr": 0.998439
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.194301,
+    "kappa_clt_std": 1.80135,
+    "kappa_rel_lr": 225.191
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 50.9738,
+    "kappa_clt_std": 273.675,
+    "kappa_rel_lr": 0.858378
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 49.6503,
+    "kappa_clt_std": 264.782,
+    "kappa_rel_lr": 0.88126
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 82.4527,
+    "kappa_clt_std": 439.091,
+    "kappa_rel_lr": 0.530665
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 5.20407,
+    "kappa_clt_std": 9.0347,
+    "kappa_rel_lr": 8.4078
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": 811.298,
+    "kappa_clt_std": 812.144,
+    "kappa_rel_lr": 0.0539318
+   }
+  },
+  "global": {
+   "gain": 89.7702,
+   "aligned": 2041.02,
+   "rms": 22.3816,
+   "curvature": 493.23,
+   "greedy": 0.182005,
+   "shift_aligned_log2": 1.45063,
+   "shift_greedy_log2": 0.782434
+  },
+  "stated": [
+   "kappa at init",
+   "data law",
+   "independent tokens and targets",
+   "normalisation statistic at its mean",
+   "independent score rows",
+   "masked-row effects unconfirmed",
+   "first-step coherence ratios",
+   "first-step betas"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment.",
+   "data law": "token inputs uniform; targets uniform",
+   "independent tokens and targets": "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the data, approximate for text, whose next token depends on its context (`DataLaw`)",
+   "normalisation statistic at its mean": "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the radial part at those uses is not carried (measured ~1e-6 of the gain)",
+   "independent score rows": "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is unverified",
+   "masked-row effects unconfirmed": "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). A blanket flag: the engine does not know which statistics fall below that error",
+   "first-step coherence ratios": "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not proved, not exact at a fixed number of uses.",
+   "first-step betas": "base betas=(0.9, 0.95), rendered per group by its clock rules; a momentum filter's first step reads them"
+  },
+  "seconds": {
+   "trace_and_derive": 3.1,
+   "first_step": 13.2,
+   "first_step_clt_std": 18.7
+  }
+ },
+ "dense_noqk": {
+  "family": "dense_noqk",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": 42.2221,
+    "kappa_clt_std": 123.332,
+    "kappa_rel_lr": 1.0363
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.835756,
+    "kappa_clt_std": 9.62638,
+    "kappa_rel_lr": 52.3536
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 36.1491,
+    "kappa_clt_std": 482.562,
+    "kappa_rel_lr": 1.2104
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 18.0437,
+    "kappa_clt_std": 237.138,
+    "kappa_rel_lr": 2.42494
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 88.6381,
+    "kappa_clt_std": 514.892,
+    "kappa_rel_lr": 0.493634
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 163.891,
+    "kappa_clt_std": 804.369,
+    "kappa_rel_lr": 0.266975
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.783412,
+    "kappa_clt_std": 8.25911,
+    "kappa_rel_lr": 55.8516
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 205.552,
+    "kappa_clt_std": 1251.98,
+    "kappa_rel_lr": 0.212865
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 200.573,
+    "kappa_clt_std": 1217.01,
+    "kappa_rel_lr": 0.218149
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 331.497,
+    "kappa_clt_std": 2018.18,
+    "kappa_rel_lr": 0.131992
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.794492,
+    "kappa_clt_std": 6.41873,
+    "kappa_rel_lr": 55.0727
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 35.6738,
+    "kappa_clt_std": 335.894,
+    "kappa_rel_lr": 1.22652
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 17.3831,
+    "kappa_clt_std": 153.747,
+    "kappa_rel_lr": 2.51709
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 84.7721,
+    "kappa_clt_std": 341.923,
+    "kappa_rel_lr": 0.516146
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 159.626,
+    "kappa_clt_std": 607.122,
+    "kappa_rel_lr": 0.274108
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.765142,
+    "kappa_clt_std": 6.0783,
+    "kappa_rel_lr": 57.1852
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 200.348,
+    "kappa_clt_std": 921.218,
+    "kappa_rel_lr": 0.218394
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 195.762,
+    "kappa_clt_std": 895.865,
+    "kappa_rel_lr": 0.22351
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 325.713,
+    "kappa_clt_std": 1485.62,
+    "kappa_rel_lr": 0.134335
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.758109,
+    "kappa_clt_std": 4.79678,
+    "kappa_rel_lr": 57.7157
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 34.9283,
+    "kappa_clt_std": 258.972,
+    "kappa_rel_lr": 1.2527
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 16.8292,
+    "kappa_clt_std": 112.585,
+    "kappa_rel_lr": 2.59993
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 80.5879,
+    "kappa_clt_std": 254.565,
+    "kappa_rel_lr": 0.542945
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 157.032,
+    "kappa_clt_std": 487.67,
+    "kappa_rel_lr": 0.278636
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.751523,
+    "kappa_clt_std": 4.87588,
+    "kappa_rel_lr": 58.2215
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 196.575,
+    "kappa_clt_std": 739.411,
+    "kappa_rel_lr": 0.222586
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 192.123,
+    "kappa_clt_std": 718.191,
+    "kappa_rel_lr": 0.227744
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 320.17,
+    "kappa_clt_std": 1190.98,
+    "kappa_rel_lr": 0.136661
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.716031,
+    "kappa_clt_std": 3.82299,
+    "kappa_rel_lr": 61.1074
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 33.5324,
+    "kappa_clt_std": 211.807,
+    "kappa_rel_lr": 1.30485
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 16.1168,
+    "kappa_clt_std": 88.583,
+    "kappa_rel_lr": 2.71486
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 76.8836,
+    "kappa_clt_std": 201.994,
+    "kappa_rel_lr": 0.569104
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 152.506,
+    "kappa_clt_std": 405.689,
+    "kappa_rel_lr": 0.286905
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.73907,
+    "kappa_clt_std": 4.11565,
+    "kappa_rel_lr": 59.2025
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 193.887,
+    "kappa_clt_std": 624.741,
+    "kappa_rel_lr": 0.225672
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 188.861,
+    "kappa_clt_std": 605.549,
+    "kappa_rel_lr": 0.231677
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 313.636,
+    "kappa_clt_std": 1004.19,
+    "kappa_rel_lr": 0.139508
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 5.20762,
+    "kappa_clt_std": 9.15749,
+    "kappa_rel_lr": 8.40207
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": 811.869,
+    "kappa_clt_std": 823.501,
+    "kappa_rel_lr": 0.0538939
+   }
+  },
+  "global": {
+   "gain": 215.637,
+   "aligned": 4902.73,
+   "rms": 49.0089,
+   "curvature": 2364.92,
+   "greedy": 0.0911814,
+   "shift_aligned_log2": 0.186333,
+   "shift_greedy_log2": -0.214733
+  },
+  "stated": [
+   "kappa at init",
+   "data law",
+   "independent tokens and targets",
+   "normalisation statistic at its mean",
+   "independent score rows",
+   "masked-row effects unconfirmed",
+   "first-step coherence ratios",
+   "first-step betas"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment.",
+   "data law": "token inputs uniform; targets uniform",
+   "independent tokens and targets": "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the data, approximate for text, whose next token depends on its context (`DataLaw`)",
+   "normalisation statistic at its mean": "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the radial part at those uses is not carried (measured ~1e-6 of the gain)",
+   "independent score rows": "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is unverified",
+   "masked-row effects unconfirmed": "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). A blanket flag: the engine does not know which statistics fall below that error",
+   "first-step coherence ratios": "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not proved, not exact at a fixed number of uses.",
+   "first-step betas": "base betas=(0.9, 0.95), rendered per group by its clock rules; a momentum filter's first step reads them"
+  },
+  "seconds": {
+   "trace_and_derive": 3.0,
+   "first_step": 24.4,
+   "first_step_clt_std": 0.5
+  }
+ },
+ "dense_ffn4": {
+  "family": "dense_ffn4",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": 43.8412,
+    "kappa_clt_std": 123.992,
+    "kappa_rel_lr": 0.998029
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.23476,
+    "kappa_clt_std": 9.70589,
+    "kappa_rel_lr": 35.4359
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 126.272,
+    "kappa_clt_std": 492.602,
+    "kappa_rel_lr": 0.346512
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 63.0772,
+    "kappa_clt_std": 242.075,
+    "kappa_rel_lr": 0.693671
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 103.726,
+    "kappa_clt_std": 516.329,
+    "kappa_rel_lr": 0.421831
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 193.944,
+    "kappa_clt_std": 806.54,
+    "kappa_rel_lr": 0.225605
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.801062,
+    "kappa_clt_std": 8.28813,
+    "kappa_rel_lr": 54.621
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 419.494,
+    "kappa_clt_std": 2512.8,
+    "kappa_rel_lr": 0.104304
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 410.509,
+    "kappa_clt_std": 2442.52,
+    "kappa_rel_lr": 0.106587
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1361.66,
+    "kappa_clt_std": 8100.91,
+    "kappa_rel_lr": 0.0321334
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.17128,
+    "kappa_clt_std": 6.46344,
+    "kappa_rel_lr": 37.3564
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 121.502,
+    "kappa_clt_std": 342.255,
+    "kappa_rel_lr": 0.360116
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 59.9471,
+    "kappa_clt_std": 156.663,
+    "kappa_rel_lr": 0.72989
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 98.7478,
+    "kappa_clt_std": 342.472,
+    "kappa_rel_lr": 0.443096
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 186.303,
+    "kappa_clt_std": 608.004,
+    "kappa_rel_lr": 0.234858
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.775347,
+    "kappa_clt_std": 6.09064,
+    "kappa_rel_lr": 56.4325
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 406.491,
+    "kappa_clt_std": 1846.2,
+    "kappa_rel_lr": 0.10764
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 397.176,
+    "kappa_clt_std": 1795.34,
+    "kappa_rel_lr": 0.110165
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1316.18,
+    "kappa_clt_std": 5954.46,
+    "kappa_rel_lr": 0.0332438
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.12983,
+    "kappa_clt_std": 4.82557,
+    "kappa_rel_lr": 38.7269
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 119.342,
+    "kappa_clt_std": 263.523,
+    "kappa_rel_lr": 0.366634
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 57.6755,
+    "kappa_clt_std": 114.565,
+    "kappa_rel_lr": 0.758638
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 93.0216,
+    "kappa_clt_std": 254.742,
+    "kappa_rel_lr": 0.470372
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 183.915,
+    "kappa_clt_std": 487.97,
+    "kappa_rel_lr": 0.237908
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.751194,
+    "kappa_clt_std": 4.8802,
+    "kappa_rel_lr": 58.247
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 393.685,
+    "kappa_clt_std": 1480.15,
+    "kappa_rel_lr": 0.111142
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 385.143,
+    "kappa_clt_std": 1437.64,
+    "kappa_rel_lr": 0.113607
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1274.7,
+    "kappa_clt_std": 4768.13,
+    "kappa_rel_lr": 0.0343256
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1.07066,
+    "kappa_clt_std": 3.84323,
+    "kappa_rel_lr": 40.8671
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 114.311,
+    "kappa_clt_std": 215.308,
+    "kappa_rel_lr": 0.38277
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 55.3331,
+    "kappa_clt_std": 90.0472,
+    "kappa_rel_lr": 0.790753
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 88.5733,
+    "kappa_clt_std": 201.994,
+    "kappa_rel_lr": 0.493995
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 176.962,
+    "kappa_clt_std": 405.689,
+    "kappa_rel_lr": 0.247255
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.732324,
+    "kappa_clt_std": 4.11565,
+    "kappa_rel_lr": 59.7479
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 383.691,
+    "kappa_clt_std": 1249.48,
+    "kappa_rel_lr": 0.114037
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 374.061,
+    "kappa_clt_std": 1211.1,
+    "kappa_rel_lr": 0.116972
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 1242.78,
+    "kappa_clt_std": 4016.76,
+    "kappa_rel_lr": 0.0352072
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 5.21443,
+    "kappa_clt_std": 9.15749,
+    "kappa_rel_lr": 8.3911
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": 811.728,
+    "kappa_clt_std": 823.501,
+    "kappa_rel_lr": 0.0539033
+   }
+  },
+  "global": {
+   "gain": 487.19,
+   "aligned": 11076.7,
+   "rms": 80.9702,
+   "curvature": 6455.31,
+   "greedy": 0.0754711,
+   "shift_aligned_log2": -0.989538,
+   "shift_greedy_log2": -0.487548
+  },
+  "stated": [
+   "kappa at init",
+   "data law",
+   "independent tokens and targets",
+   "normalisation statistic at its mean",
+   "independent score rows",
+   "masked-row effects unconfirmed",
+   "first-step coherence ratios",
+   "first-step betas"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment.",
+   "data law": "token inputs uniform; targets uniform",
+   "independent tokens and targets": "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the data, approximate for text, whose next token depends on its context (`DataLaw`)",
+   "normalisation statistic at its mean": "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the radial part at those uses is not carried (measured ~1e-6 of the gain)",
+   "independent score rows": "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is unverified",
+   "masked-row effects unconfirmed": "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). A blanket flag: the engine does not know which statistics fall below that error",
+   "first-step coherence ratios": "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not proved, not exact at a fixed number of uses.",
+   "first-step betas": "base betas=(0.9, 0.95), rendered per group by its clock rules; a momentum filter's first step reads them"
+  },
+  "seconds": {
+   "trace_and_derive": 5.4,
+   "first_step": 18.4,
+   "first_step_clt_std": 0.5
+  }
+ },
+ "dense_out8": {
+  "family": "dense_out8",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": 5.46597,
+    "kappa_clt_std": 15.3883,
+    "kappa_rel_lr": 8.00495
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.15361,
+    "kappa_clt_std": 1.19958,
+    "kappa_rel_lr": 284.843
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 15.7517,
+    "kappa_clt_std": 61.3935,
+    "kappa_rel_lr": 2.77778
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 7.86882,
+    "kappa_clt_std": 30.1745,
+    "kappa_rel_lr": 5.56053
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 12.8783,
+    "kappa_clt_std": 63.5715,
+    "kappa_rel_lr": 3.39756
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 24.078,
+    "kappa_clt_std": 99.0628,
+    "kappa_rel_lr": 1.81721
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.100202,
+    "kappa_clt_std": 1.03206,
+    "kappa_rel_lr": 436.666
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 26.2923,
+    "kappa_clt_std": 156.511,
+    "kappa_rel_lr": 1.66417
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 25.6529,
+    "kappa_clt_std": 152.01,
+    "kappa_rel_lr": 1.70565
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 42.3978,
+    "kappa_clt_std": 252.079,
+    "kappa_rel_lr": 1.03201
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.146033,
+    "kappa_clt_std": 0.796283,
+    "kappa_rel_lr": 299.623
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 15.2635,
+    "kappa_clt_std": 42.6742,
+    "kappa_rel_lr": 2.86663
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 7.44558,
+    "kappa_clt_std": 19.5514,
+    "kappa_rel_lr": 5.87661
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 12.2512,
+    "kappa_clt_std": 41.9477,
+    "kappa_rel_lr": 3.57147
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 23.1828,
+    "kappa_clt_std": 74.1669,
+    "kappa_rel_lr": 1.88738
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.096648,
+    "kappa_clt_std": 0.759114,
+    "kappa_rel_lr": 452.723
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 25.3079,
+    "kappa_clt_std": 115.121,
+    "kappa_rel_lr": 1.7289
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 24.7261,
+    "kappa_clt_std": 111.808,
+    "kappa_rel_lr": 1.76958
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 41.1399,
+    "kappa_clt_std": 185.413,
+    "kappa_rel_lr": 1.06356
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.139237,
+    "kappa_clt_std": 0.592101,
+    "kappa_rel_lr": 314.247
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 14.7574,
+    "kappa_clt_std": 32.8628,
+    "kappa_rel_lr": 2.96494
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 7.11889,
+    "kappa_clt_std": 14.3108,
+    "kappa_rel_lr": 6.1463
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 11.5766,
+    "kappa_clt_std": 31.0032,
+    "kappa_rel_lr": 3.77959
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 22.5702,
+    "kappa_clt_std": 59.1191,
+    "kappa_rel_lr": 1.93861
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.0937996,
+    "kappa_clt_std": 0.608427,
+    "kappa_rel_lr": 466.471
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 24.5361,
+    "kappa_clt_std": 92.339,
+    "kappa_rel_lr": 1.78328
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 23.9782,
+    "kappa_clt_std": 89.5399,
+    "kappa_rel_lr": 1.82477
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 39.9594,
+    "kappa_clt_std": 148.485,
+    "kappa_rel_lr": 1.09498
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.131257,
+    "kappa_clt_std": 0.469439,
+    "kappa_rel_lr": 333.352
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": 14.0375,
+    "kappa_clt_std": 26.851,
+    "kappa_rel_lr": 3.11699
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": 6.75476,
+    "kappa_clt_std": 11.2559,
+    "kappa_rel_lr": 6.47762
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": 10.9724,
+    "kappa_clt_std": 24.4071,
+    "kappa_rel_lr": 3.98771
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": 21.7176,
+    "kappa_clt_std": 48.8089,
+    "kappa_rel_lr": 2.01472
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.0912298,
+    "kappa_clt_std": 0.513058,
+    "kappa_rel_lr": 479.611
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": 23.9339,
+    "kappa_clt_std": 77.9527,
+    "kappa_rel_lr": 1.82815
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": 23.312,
+    "kappa_clt_std": 75.4097,
+    "kappa_rel_lr": 1.87692
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": 38.7136,
+    "kappa_clt_std": 125.053,
+    "kappa_rel_lr": 1.13022
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": 0.650306,
+    "kappa_clt_std": 1.12812,
+    "kappa_rel_lr": 67.2834
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": 101.38,
+    "kappa_clt_std": 101.405,
+    "kappa_rel_lr": 0.431592
+   }
+  },
+  "global": {
+   "gain": 30.5502,
+   "aligned": 696.623,
+   "rms": 6.03569,
+   "curvature": 35.8691,
+   "greedy": 0.851712,
+   "shift_aligned_log2": 3.00147,
+   "shift_greedy_log2": 3.00882
+  },
+  "stated": [
+   "kappa at init",
+   "data law",
+   "independent tokens and targets",
+   "normalisation statistic at its mean",
+   "independent score rows",
+   "masked-row effects unconfirmed",
+   "first-step coherence ratios",
+   "first-step betas"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment.",
+   "data law": "token inputs uniform; targets uniform",
+   "independent tokens and targets": "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the data, approximate for text, whose next token depends on its context (`DataLaw`)",
+   "normalisation statistic at its mean": "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the radial part at those uses is not carried (measured ~1e-6 of the gain)",
+   "independent score rows": "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is unverified",
+   "masked-row effects unconfirmed": "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). A blanket flag: the engine does not know which statistics fall below that error",
+   "first-step coherence ratios": "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not proved, not exact at a fixed number of uses.",
+   "first-step betas": "base betas=(0.9, 0.95), rendered per group by its clock rules; a momentum filter's first step reads them"
+  },
+  "seconds": {
+   "trace_and_derive": 4.4,
+   "first_step": 0.6,
+   "first_step_clt_std": 0.5
+  }
+ },
+ "gdn_w32": {
+  "family": "gdn",
+  "width": 32,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.b_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.a_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.g_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.b_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.a_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.g_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.b_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.a_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.g_proj.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "out.weight": {
+    "lr_factor": 4.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   }
+  },
+  "global": null,
+  "stated": [
+   "kappa at init"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  },
+  "seconds": {
+   "trace_and_derive": 0.0,
+   "first_step": 0.0,
+   "first_step_clt_std": 0.0
+  }
+ },
+ "gdn_res4": {
+  "family": "gdn_res4",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   }
+  },
+  "global": null,
+  "stated": [
+   "kappa at init"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  },
+  "seconds": {
+   "trace_and_derive": 6.9,
+   "first_step": 0.0,
+   "first_step_clt_std": 0.0
+  }
+ },
+ "gdn_bias2": {
+  "family": "gdn_bias2",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   }
+  },
+  "global": null,
+  "stated": [
+   "kappa at init"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  },
+  "seconds": {
+   "trace_and_derive": 7.0,
+   "first_step": 0.0,
+   "first_step_clt_std": 0.0
+  }
+ },
+ "gdn_bias8": {
+  "family": "gdn_bias8",
+  "width": 128,
+  "engine_arm_refusal": null,
+  "groups": {
+   "tok.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.0.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.1.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.q_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.k_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.v_conv": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.b_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.a_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.decay_bias": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.g_proj.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.2.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.attn_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wq.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wk.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wv.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mixer.wo.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp_norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w1.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w3.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "blocks.3.mlp.w2.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "norm.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   },
+   "out.weight": {
+    "lr_factor": 1.0,
+    "kappa": "first-step constants refused: first-step coefficients of normalize: an L2 norm",
+    "kappa_clt_std": "first-step constants refused: first-step coefficients of normalize: an L2 norm"
+   }
+  },
+  "global": null,
+  "stated": [
+   "kappa at init"
+  ],
+  "stated_text": {
+   "kappa at init": "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  },
+  "seconds": {
+   "trace_and_derive": 8.8,
+   "first_step": 0.0,
+   "first_step_clt_std": 0.0
+  }
+ }
+}

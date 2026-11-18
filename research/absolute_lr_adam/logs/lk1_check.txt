@@ -1,0 +1,3 @@
+  warnings.warn(
+{"variant": "dense", "seed": 1, "m": 1, "O": 2080, "noise_secs": 6.311713933944702, "kernel_secs": 371.5273859500885}
+{"kind": "LK1", "arch": "dense", "seed": 1, "lr": 0.00390625, "val": 24.64831781387329, "ode_secs": 46.04455351829529, "secs": 47.11534667015076}

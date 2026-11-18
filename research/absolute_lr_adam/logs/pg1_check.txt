@@ -1,0 +1,3 @@
+/usr/local/lib/python3.13/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+{"kind": "PG1", "arch": "dense", "lr": 0.00390625, "seed": 1, "unhit": 256, "val": 24.648353099822998, "secs": 28.380531072616577, "setup_secs": 6.896242618560791}
