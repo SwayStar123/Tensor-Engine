@@ -24,8 +24,7 @@ from typing import Callable
 
 import numpy as np
 from numpy.polynomial import Chebyshev, Polynomial
-from scipy.special import gammaln, loggamma, ndtr, ndtri, roots_legendre
-from scipy.stats import binom
+from scipy.special import bdtr, gammaln, loggamma, ndtr, ndtri, roots_legendre
 
 from .errors import FirstStepRefused
 
@@ -375,7 +374,7 @@ class Moments:
         fewer than k of the other n - 1 entries exceed z (P121 (94))."""
         route = self.route
         nodes = route.points(d)[0]
-        selected = binom.cdf(route.k - 1, route.n - 1, ndtr(-route.z / route.sigma))
+        selected = bdtr(route.k - 1, route.n - 1, ndtr(-route.z / route.sigma))
         return route.n * float(np.sum(route.weights * (value(mark, nodes, True) * selected
                                                          + value(mark, nodes, False) * (1 - selected))))
 
