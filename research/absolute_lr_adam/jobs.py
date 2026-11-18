@@ -22,8 +22,9 @@ def one(job):
     p = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), kind, arch, repr(2.0 ** (h / 2)), str(seed)],
                        capture_output=True, text=True)
     line = [l for l in p.stdout.splitlines() if l.startswith("{")]
-    line = line[0] if line else json.dumps(dict(kind=kind, arch=arch, lr=2.0 ** (h / 2), seed=seed,
-                                                val=float("inf"), diverged=True, error=p.stderr[-300:]))
+    if p.returncode or not line:
+        raise RuntimeError(f"run.py {kind} {arch} h{h} s{seed} failed: {p.stderr[-500:]}")
+    line = line[0]
     with open(os.path.join(RESULTS, f"{kind}.jsonl"), "a") as f:
         f.write(line + "\n")
 

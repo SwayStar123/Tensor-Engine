@@ -36,6 +36,9 @@ PAIRS = [("dense_d8", "dense_d2"), ("dense_b64", "dense"), ("dense_s1600", "dens
          ("gdn_r11", "gdn")]
 CONTROLS = [("dense_unit4", "dense"), ("dense_nobc", "dense")]
 RETRO = [("dense_out8", "dense")]                     # seen in the first test: not pre-registered
+# post hoc (REPORT.md): lr unit x16 / x64, schedule / the same; training is bit-identical to dense (power-of-two
+# scalings), so the measured shift is dense's own, 0 exactly
+POSTHOC = [("dense_unit16", "dense"), ("dense_unit64", "dense")]
 SDE = {"dense_b64", "dense_s1600"}                    # kappa~_B = kappa_A (the graph, init and source-ratio rules are A's)
 PREDICTORS = ("global", "rules", "kappa", "rules*kappa", "kappa+f", "rules*kappa+f", "rules*kappa_naive")
 ARM = {"global": "global", "rules": "engine", "kappa": "global", "rules*kappa": "engine", "kappa+f": "global",
@@ -82,7 +85,7 @@ def per_seed_prediction(name, variant, ref, log2c):
             return f"no kappa for {arm} {variant} / {ref} seed {s}"
         sde = name.startswith("rules*kappa") and not name.endswith("naive") and variant in SDE
         x = 0.0 if sde else -math.log2(kappa_at(arm, variant, s, log2c) / kappa_at(arm, ref, s, log2c))
-        if name.endswith("+f"):
+        if name.endswith("+f") and not sde:
             if (arm, variant, s) not in F or (arm, ref, s) not in F:
                 return "f undetermined (not a dense-family pair)"
             fa, fb = F[arm, ref, s], F[arm, variant, s]
@@ -98,6 +101,8 @@ def mean_se(xs):
 
 
 def measured(arm, variant, ref):
+    if (variant, ref) in POSTHOC:
+        return 0.0, 0.0
     a, b = OPT[arm].get(variant), OPT[arm].get(ref)
     if a is None or b is None or a["se"] is None or b["se"] is None or min(a["nseeds"], b["nseeds"]) < 3:
         return None
@@ -143,7 +148,7 @@ def summarise(table, name):
     es = [e[name] for e in table.values() if not isinstance(e[name], str)]
     if not es:
         return f"{name:18s} no pairs"
-    line = (f"{name:18s} pass {sum(abs(e[0]) <= 0.5 for e in es)}/{len(es)}; "
+    line = (f"{name:18s} pass {sum(abs(e[0]) <= 0.5 for e in es)}/{len(table)} ({len(table) - len(es)} undetermined); "
             f"rms error {math.sqrt(np.mean([e[0] ** 2 for e in es])):.2f}")
     if name not in ("global", "rules") and len(es) > 2:
         a, sh, p = shuffled([(e[3], e[2]) for e in es])
@@ -187,7 +192,7 @@ def report():
     print("| pair | measured shift global | measured shift engine | " + " | ".join(PREDICTORS[2:]) + " (predicted) |")
     print("|---" * (3 + len(PREDICTORS) - 2) + "|")
     tables = {}
-    for variant, ref in PAIRS + CONTROLS + RETRO:
+    for variant, ref in PAIRS + CONTROLS + RETRO + POSTHOC:
         tables[variant, ref] = row(variant, ref)
         r = tables[variant, ref]
         ms = [measured(arm, variant, ref) for arm in ("global", "engine")]
@@ -197,7 +202,8 @@ def report():
     print("\n| pair | " + " | ".join(PREDICTORS) + " |")
     print("|---" * (1 + len(PREDICTORS)) + "|")
     for (variant, ref), r in tables.items():
-        tag = " (control)" if (variant, ref) in CONTROLS else " (retro)" if (variant, ref) in RETRO else ""
+        tag = (" (control)" if (variant, ref) in CONTROLS else " (retro)" if (variant, ref) in RETRO
+               else " (post hoc control)" if (variant, ref) in POSTHOC else "")
         print(f"| {variant}{tag} | " + " | ".join(cell(r[k]) for k in PREDICTORS) + " |")
     test = {p: e for p, e in tables.items() if p in PAIRS}
     print("\nTest pairs (9):")
@@ -206,10 +212,10 @@ def report():
     print("Axis pairs (depth, batch, duration):")
     for k in PREDICTORS[:4]:
         print(summarise({p: test[p] for p in PAIRS[:3]}, k))
-    for name, ok in (("undetermined", lambda e: isinstance(e, str)),):
-        bad = {(p, k): e for p, r in tables.items() for k, e in r.items() if ok(e)}
-        for (p, k), e in bad.items():
-            print(f"{name}: {p[0]} / {k}: {e}")
+    for (variant, _), r in tables.items():
+        for k, e in r.items():
+            if isinstance(e, str):
+                print(f"undetermined: {variant} / {k}: {e}")
 
 
 if __name__ == "__main__":

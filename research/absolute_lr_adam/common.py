@@ -53,6 +53,9 @@ VARIANTS = {
     "gdn_r11": {"mixers": ("gdn", "attention")},
     "dense_unit4": {"lr_unit": 4.0},
     "dense_nobc": {"bias_correction": False},
+    # post hoc (REPORT.md): larger lr units, still bit-identical training to dense
+    "dense_unit16": {"lr_unit": 16.0},
+    "dense_unit64": {"lr_unit": 64.0},
 }
 DEFAULTS = {"width": dc.WIDTH, "mixers": ("attention",), "qk_norm": True, "res": 1.0, "ffn": 1, "out": 1.0,
             "decay_bias": llama.DECAY_BIAS, "vocab": dc.VOCAB, "depth": dc.DEPTH, "head_dim": dc.HEAD_DIM,
