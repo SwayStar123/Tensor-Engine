@@ -77,7 +77,7 @@ def _builder(name):
     def build(width):
         swiglu = type("SwiGLUx", (common.WideSwiGLU,), {"mult": s["ffn"]}) if s["ffn"] != 1 else llama.SwiGLU
         with common._patched(DECAY_BIAS=s["decay_bias"], SwiGLU=swiglu):
-            model = llama.Llama(width, dc.DEPTH, dc.VOCAB, dc.SEQ, head_dim=dc.HEAD_DIM, qk_norm=s["qk_norm"],
+            model = llama.Llama(width, dc.DEPTH, s["vocab"], dc.SEQ, head_dim=dc.HEAD_DIM, qk_norm=s["qk_norm"],
                                 mixers=s["mixers"], fast=False)
         if s["res"] != 1.0:
             cls = type("Block", (common.ScaledBlock,), {"res": s["res"]})

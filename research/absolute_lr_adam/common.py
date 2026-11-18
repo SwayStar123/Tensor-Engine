@@ -20,7 +20,8 @@ from demo_common import (BATCH, BETAS, EPS, STEPS, WD, Frozen, batch, ce, lr_at,
 HYBRID = ("gdn", "gdn", "gdn", "attention")
 KDA = ("kda", "kda", "kda", "attention")
 # width, mixers, qk_norm, res (every block's mixer and FFN output x res), ffn (FFN hidden / Llama's 11w/4),
-# out (logit multiplier), decay_bias (delta mixers' decay-logit init)
+# out (logit multiplier), decay_bias (delta mixers' decay-logit init), vocab (embedding and output classes; padding
+# classes never occur in the data)
 VARIANTS = {
     "dense": {},
     "gdn": {"mixers": HYBRID},
@@ -34,9 +35,10 @@ VARIANTS = {
     "gdn_res4": {"mixers": HYBRID, "res": 0.25},
     "gdn_bias2": {"mixers": HYBRID, "decay_bias": 2.0},
     "gdn_bias8": {"mixers": HYBRID, "decay_bias": -8.0},
+    "dense_pad8": {"vocab": 8 * dc.VOCAB},
 }
 DEFAULTS = {"width": dc.WIDTH, "mixers": ("attention",), "qk_norm": True, "res": 1.0, "ffn": 1, "out": 1.0,
-            "decay_bias": llama.DECAY_BIAS}
+            "decay_bias": llama.DECAY_BIAS, "vocab": dc.VOCAB}
 
 
 def spec(variant):
@@ -89,7 +91,7 @@ def make_model(variant, seed, fast=True):
     swiglu = type("SwiGLUx", (WideSwiGLU,), {"mult": s["ffn"]}) if s["ffn"] != 1 else llama.SwiGLU
     torch.manual_seed(seed)
     with _patched(DECAY_BIAS=s["decay_bias"], SwiGLU=swiglu):
-        model = llama.Llama(s["width"], dc.DEPTH, dc.VOCAB, dc.SEQ, head_dim=dc.HEAD_DIM, qk_norm=s["qk_norm"],
+        model = llama.Llama(s["width"], dc.DEPTH, s["vocab"], dc.SEQ, head_dim=dc.HEAD_DIM, qk_norm=s["qk_norm"],
                             mixers=s["mixers"], fast=fast)
     if s["res"] != 1.0:
         cls = type("Block", (ScaledBlock,), {"res": s["res"]})
