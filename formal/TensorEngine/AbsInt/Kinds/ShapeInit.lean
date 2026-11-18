@@ -185,8 +185,8 @@ theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (base : 
     refine Finset.sum_congr rfl fun i hi => ?_
     simp only [y, Finset.mem_range.mp hi, ↓reduceDIte]
   refine ⟨by rw [hx, hy]; exact Finset.sum_congr rfl fun p _ =>
-    by rw [Ops.rope_eq_ropeFreq]
-       exact (rope_rotation_identity_holds h (Ops.ropeInvFreq base h) 1 false (t p) _ 0).1, ?_⟩
+    (by simpa only [Ops.rope_eq_ropeFreq] using (rope_rotation_identity_holds h (Ops.ropeInvFreq base h) 1 false
+      (t p) (fun g => x (ix.symm (p, g))) 0).1), ?_⟩
   rw [hx, hy, Finset.mul_sum]
   exact Finset.sum_le_sum fun p _ => rope_sum_four_le _ _ _ _
 
