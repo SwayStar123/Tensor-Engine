@@ -306,8 +306,8 @@ def _shared_scale(scaled, regime: Regime, fmt: Format, width: float, upstream, r
 
 
 def _swamped(t: int, bound: str, rho: Fraction) -> Fraction | str:
-    """log2 K where a term stops being sure to move (``bound`` "move") or surely stalls ("stall"): |result| / |term|
-    = K^rho reaches 2^t / c for c = `ROUND_NEAREST_STALL`'s ``bound`` (exact for a power-of-two c)."""
+    """log2 K where a term stops being sure to move ("move") or stalls at RMS values ("stall"): |result| / |term| =
+    K^rho reaches 2^t / c for c = `ROUND_NEAREST_STALL`'s ``bound`` (exact for a power-of-two c)."""
     c = ROUND_NEAREST_STALL.value(bound)
     log2 = math.log2(c)
     if log2.is_integer() and Fraction(2) ** int(log2) == c:
@@ -330,8 +330,8 @@ def _accumulation(d, fmt: Format, upstream) -> list[tuple]:
     for e in errors:
         if not _along(e.sum.length, 1):
             continue
-        swamps = (f"round to nearest may swamp a typical term from K = 2^{_swamped(t, 'move', e.rho)}, surely from "
-                  f"2^{_swamped(t, 'stall', e.rho)}" if e.rho is not None else f"swamping: {e.why}")
+        swamps = (f"round to nearest may swamp a typical term from K = 2^{_swamped(t, 'move', e.rho)}, and, for RMS-size terms "
+                  f"and sums, from 2^{_swamped(t, 'stall', e.rho)}" if e.rho is not None else f"swamping: {e.why}")
         items.append(("accumulation", upstream(e.op),
                       f"{e.sum.what} sums of K terms in a {fmt.name} accumulator (u = 2^-{t}): relative error "
                       f"u K^(1/2) rms, u K worst; {swamps}",
