@@ -269,6 +269,10 @@ ASSUMPTION_DISPOSITIONS = {
     "broadcast copies uncorrelated": ("conditional modelling assumption — a broadcast parameter's gradient read with no "
                                       "mean over its copies is read as their CLT sum (`rulelang.broadcast_pick`); a "
                                       "part common to the copies adds coherently"),
+    "at least one full step": ("conditional transfer regime — the schedule reads K = D/B steps, so B <= D at every "
+                               "size it is applied at; undecidable from the size ratios"),
+    "swamping read at RMS values": ("conditional modelling approximation — round-to-nearest stall / move bounds read "
+                                    "at RMS term and partial-sum sizes, with normal partial sums"),
     "path-sum noncancellation": ("conditional modelling assumption — a gradient summed over several attained paths is "
                                  "read attained where one path is (`solve.path_sums`); paths meeting with opposite "
                                  "signs can cancel it"),
