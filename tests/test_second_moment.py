@@ -275,8 +275,9 @@ def test_rules_keep_adams_exponents():
 def test_first_step_of_a_vector_block_and_the_loud_matrix_case():
     """A gain vector in one block steps by g / RMS(g), whose gain sqrt(numel) ||g|| and size sqrt(numel) are closed form
     (batch 2 x 4 positions); Adam-mini's matrix blocks and Adafactor on several uses have none, so each is the drawn step
-    of its own transform (`step_constants.drawn_step`; accuracy against the executed step: tests/test_step_constants_3.py)."""
-    graph = deep_transformer(modern=True)
+    of its own transform (`step_constants.drawn_step`; accuracy against the executed step: tests/test_step_constants_3.py).
+    Without QK-norm: scores over a fixed head of normalised coordinates are refused (`NORMALISED_COORDINATES`)."""
+    graph = deep_transformer(modern=True, qk_norm=False)
     mixed = Assignment([(is_vector, ADAM_MINI, None), (is_matrix, ADAM, None)], "adam_mini vectors")
     steps = step_constants(_model(graph, mixed, MODELS["deep_modern"][1]), mixed, batch=2, seq_len=4, betas=DEFAULT_BETAS).params
     gains = [step for step in steps.values() if not step.law.matrix]
