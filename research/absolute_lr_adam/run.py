@@ -9,6 +9,9 @@ kinds:
         gradient (state-carrying through m_hat), the minibatch-noise variance s0^2 is frozen at init (README.md, (R))
   PD<m> the deterministic (noise-free) frozen-feature dynamics on a fixed pilot of m sequences, full-batch, with the
         same response (s0 from training-batch noise): the mean-field ODE of F2B, discretised by the same schedule
+  EK    the network in the engine arm (engine init, per-group rules, `engine_arm.py`), group constants c_g = D/kappa_g,
+        D = lr * KAPPA_UNIT (so that lr is the dense reference's tok.weight lr): predictor (b)
+  ER    the engine arm with every c_g = lr (the engine's per-group rules at one shared base): (b)'s fallback
   PG<m> PD<m> with the response saturated per tensor instead of per coordinate (`group_response`): the response the
         logit-space construction (`logit_ode.py`) can carry, run in parameter space as its check
 """
@@ -21,6 +24,7 @@ import torch
 
 from common import BATCH, BETAS, EPS, STEPS, WD, Frozen, batch, ce, lr_at, make_model, pilot_set, val_set
 
+KAPPA_UNIT = 43.7548   # the dense reference's tok.weight kappa (results/engine_table.json): EK's lr unit
 NOISE_BATCHES = 128   # init minibatches estimating the per-coordinate gradient mean and noise variance
 
 
@@ -88,11 +92,18 @@ def run(kind, variant, lr, seed):
     xv, yv = val_set()
     t0 = time.time()
     out = dict(kind=kind, arch=variant, lr=lr, seed=seed)
-    if kind == "true":
-        opt = torch.optim.AdamW(model.parameters(), lr=lr, betas=BETAS, eps=EPS, weight_decay=WD)
+    if kind in ("true", "EK", "ER"):
+        if kind == "true":
+            opt = torch.optim.AdamW(model.parameters(), lr=lr, betas=BETAS, eps=EPS, weight_decay=WD)
+        else:
+            from engine_arm import build
+            model, groups = build(variant, seed, lr * KAPPA_UNIT if kind == "EK" else lr,
+                                  "kappa" if kind == "EK" else "rules")
+            opt = torch.optim.AdamW(groups)
+        base = [gp["lr"] for gp in opt.param_groups]
         for s in range(STEPS):
-            for gp in opt.param_groups:
-                gp["lr"] = lr_at(s, lr)
+            for gp, b in zip(opt.param_groups, base):
+                gp["lr"] = b * lr_at(s, 1.0)
             x, y = batch(gen, BATCH)
             opt.zero_grad()
             loss = ce(model(x), y)

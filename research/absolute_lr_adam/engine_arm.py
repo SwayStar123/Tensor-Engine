@@ -1,17 +1,22 @@
 """The engine arm of the ratio test's variants, with per-group base constants from the engine's first-step kappa.
 
 As `experiments/release/arms.py` (cl-131-demos): trace -> `derive_for(graph, ADAM)` -> `parameterize(..., MultiplierFree(),
-training=arms.engine_training)`; the model gets `traced.init_` and `traced.apply_multipliers` at the target scale and one
-AdamW group per parameter from `traced.param_groups`: lr = base x rule.lr(ratios) (`torch_bridge.param_groups`).
-Here the base differs per group: c_g = D / kappa_g ("kappa") or D ("rules"). kappa_g is
-`StepConstants.function_space({g})["aligned"]` (`KAPPA_AT_INIT`): the group's first-step output change along -dL/df per
-unit BASE lr (its `ParamStep.lr` is rule.lr(ratios)), so c_g kappa_g = D is the same output step for every group.
-kappa is read on the engine-init `GraphModel` with the base init std the trace recorded (as `min_width` builds it), so it
-describes the model `build` trains; `architecture_part.graph_model` leaves base_std unset (CLT base gains): `kappas(...,
-traced_std=False)` gives that reading.
+training=arms.engine_training)`; the model gets the engine init and multipliers at its scale and one AdamW group per
+parameter: lr = base x rule.lr(ratios), eps = 1e-8 x rule.eps(ratios), weight decay 0.1 x rule.weight_decay(ratios),
+betas (0.9, 0.95) rendered by the clock rules (`torch_bridge.param_groups`). Here the base differs per group:
+c_g = D / kappa_g ("kappa") or D ("rules"). kappa_g is `StepConstants.function_space({g})["aligned"]` (`KAPPA_AT_INIT`):
+the group's first-step output change along -dL/df per unit BASE lr (its `ParamStep.lr` is the rule's lr factor), so
+c_g kappa_g = D is one output step for every group. kappa is read on the engine-init `GraphModel` with the base init std
+the trace recorded (as `min_width` builds it), i.e. the model `build` trains; `architecture_part.graph_model` leaves
+base_std unset (CLT base gains): `kappas(..., traced_std=False)` gives that reading.
 
-Each family is traced with a width axis (base 128, as arms.py's `trace_axes`), so dense_w32 / gdn_w32 are their family's
-rules at width 32 (ratio 1/4). Batch and tokens are carried at the run's values (ratios 1).
+Width: each family is traced once at widths 128 and 256 (third build 512), as arms.py traces a width axis; a variant's
+coefficients are its rules at ratio width / 128 (Monos are pure power laws, 1 at the base). Width 32 lies outside the
+traced family: GQA's kv heads, max(1, heads / 4), stay 1 below width 128, so wk / wv are (32, 32), not the rule's
+(8, 32), and the engine cannot trace the family at base 32 (one head, one kv head: rope "requires exactly one verified
+position axis, got [1, 2]"). So the width-32 arm is the base-128 rules extrapolated (`Arm.mismatched` names the off-trace
+shapes; Adam's lr / init / eps exponents here read fan-in, which is the width for wk / wv too); its kappa is undetermined
+(the first-step constants refuse the reshape the trace's kv width cannot execute).
 
     PYTHONPATH=<cl-131-demos> P131_DATA=<tinyshakespeare> python engine_arm.py    # the table and the sanity steps
 """
@@ -20,6 +25,7 @@ import functools
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 
@@ -42,22 +48,26 @@ from tensor_engine.torch_model import GraphModel, Shape  # noqa: E402
 
 CACHE = os.path.join(HERE, "cache")
 TABLE = os.path.join(HERE, "results", "engine_table.json")
-BASE_WIDTH = 128
-TRACE_WIDTHS = (BASE_WIDTH, 2 * BASE_WIDTH)
+REFERENCE_WIDTH = 128
 TOKENS = dc.STEPS * dc.BATCH * dc.SEQ
 SCALE_BASES = {"batch": dc.BATCH, "tokens": TOKENS}      # the run's own values: batch / duration ratios are 1
 BASE_EPS = 1e-8                                         # the engine arm's base eps (arms: cfg.eps), scaled by rule.eps
 REFERENCE = "dense"
+TRANSFERRED = ("lr", "eps", "weight_decay", "init_std")
 
 
 def family(variant):
-    """The traced variant whose graph ``variant`` is at another width: its spec without the width."""
+    """The width-128 variant ``variant`` is at another width of: its spec without the width."""
     s = {k: v for k, v in common.VARIANTS[variant].items() if k != "width"}
     return next(name for name, other in common.VARIANTS.items() if other == s)
 
 
-def scale(variant):
-    return {"width": common.spec(variant)["width"], **SCALE_BASES}
+def width(variant):
+    return common.spec(variant)["width"]
+
+
+def scale(w):
+    return {"width": w, **SCALE_BASES}
 
 
 def _builder(name):
@@ -93,17 +103,18 @@ def _torch_sdpa():
 
 @functools.lru_cache(maxsize=None)
 def engine(name):
-    """(traced, derivation, rules) of a family as arms.`_cached_engine` derives them, issues included (a few seconds)."""
+    """(traced, derivation, rules) of a width-128 variant traced at widths 128 and 256 (and the trace's third build,
+    512), as arms.`_cached_engine` derives them, issues included (a few seconds)."""
     with torch.random.fork_rng(devices=[]), _torch_sdpa():
         traced = trace(_builder(name), lambda model: (torch.randint(0, dc.VOCAB, (dc.BATCH, dc.SEQ)),), None,
-                       {"idx": "BT"}, axes={"width": TRACE_WIDTHS}, scale_bases=SCALE_BASES)
+                       {"idx": "BT"}, axes={"width": (REFERENCE_WIDTH, 2 * REFERENCE_WIDTH)}, scale_bases=SCALE_BASES)
     derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(),
                                             training=arms.engine_training(traced, derivation))
 
 
 def refusal(name):
-    """Why arms.`engine` would refuse the family (an unresolved issue or an undetermined coefficient), or None."""
+    """Why arms.`engine` would refuse the trace (an unresolved issue or an undetermined coefficient), or None."""
     _, derivation, rules = engine(name)
     if derivation.unresolved:
         return f"engine derivation issues: {derivation.unresolved}"
@@ -114,32 +125,97 @@ def refusal(name):
     return None
 
 
-def graph_model(variant, traced_std=True):
-    traced, derivation, rules = engine(family(variant))
-    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    shape = Shape(base, traced.ratios(scale(variant)), dict(traced.graph.base_depths))
-    base_std = {n: v for n, (kind, v) in traced.base_init.items() if kind == "normal"} if traced_std else None
-    return GraphModel(traced.graph, derivation, rules, shape, base_std)
+class Arm:
+    """A variant's engine arm on its family's base-128 trace, every coefficient at ``rel`` (the ratios to width 128).
+    At width 128 (``rel`` 1) it is arms.py's arm. At another width ``mismatched`` lists the parameters whose stored shape
+    is not the trace's at ``rel`` (module docstring): their coefficients are the rule's extrapolation."""
+
+    def __init__(self, variant):
+        self.variant, self.name, self.width = variant, family(variant), width(variant)
+        self.traced, self.derivation, self.rules = engine(self.name)
+        self.rel = self.traced.ratios(scale(self.width))
+        if self.derivation.factors:
+            raise RuntimeError(f"{variant}: derived module factors {sorted(self.derivation.factors)}")
+        self.factor = {(param, c): x if x is None or isinstance(x, Undetermined) else x.value(self.rel)
+                       for param, rule in self.rules.items() for c in TRANSFERRED for x in (getattr(rule, c),)}
+        model = _builder(self.name)(self.width)
+        self.mismatched = {}
+        for name, p in model.named_parameters():
+            param = self.traced.graph.params[self.traced.engine_name(name)]
+            dims = (*param.group_dims, *param.out_dims, *param.in_dims)
+            want = sorted(round(self.traced.base_sizes[d.name] * d.size.value(self.rel)) for d in dims)
+            if want != sorted(p.shape):
+                self.mismatched[name] = f"stored {tuple(p.shape)}, the trace's at width {self.width}: {want}"
+
+    def stepped(self):
+        return [n for n, rule in self.rules.items() if rule.status is Status.STEPPED]
+
+    @torch.no_grad()
+    def init_(self, model):
+        """`Traced.init_` at width 128; elsewhere its plan by hand: the recorded base init x rule.init_std(rel), random
+        ones Gaussian."""
+        if self.width == REFERENCE_WIDTH:
+            self.traced.init_(model, self.rules, scale(self.width))
+            return
+        for name, p in model.named_parameters():
+            engine_name = self.traced.engine_name(name)
+            rule = self.rules[engine_name]
+            if rule.status is Status.UNREACHED or self.traced.graph.params[engine_name].pretrained:
+                continue
+            kind, value = self.traced.base_init[engine_name]
+            if rule.init_std is None or (kind == "const" and value == 0):
+                p.zero_()
+            elif kind == "const":
+                p.fill_(value * rule.init_std.value(self.rel))
+            elif kind == "normal":
+                p.normal_(0.0, value * rule.init_std.value(self.rel))
+            else:
+                raise RuntimeError(f"{name}: base init kind {kind!r}")
+
+    def groups(self, model, c):
+        """One AdamW group per trainable parameter, as `torch_bridge.param_groups` renders them at ``rel`` with base
+        lr ``c[engine name]``, eps 1e-8, decay 0.1, betas (0.9, 0.95)."""
+        groups = []
+        for name, p in model.named_parameters():
+            g = self.traced.engine_name(name)
+            rule = self.rules[g]
+            if not p.requires_grad or rule.lr is None:
+                continue
+            for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
+                if isinstance(getattr(rule, coefficient), Undetermined):
+                    raise arms.EngineRefusal(f"{g}: {coefficient} is undetermined")
+            betas = tuple(1 - (1 - b) * f.value(self.rel)
+                          for b, f in zip(common.BETAS, (rule.one_minus_beta1, rule.one_minus_beta2)))
+            groups.append({"params": [p], "name": name, "lr": c[g] * rule.lr.value(self.rel), "betas": betas,
+                           "eps": BASE_EPS * rule.eps.value(self.rel),
+                           "weight_decay": 0.0 if rule.weight_decay is None else common.WD * rule.weight_decay.value(self.rel),
+                           "engine": g})
+        return groups
+
+    def graph_model(self, traced_std=True):
+        """The engine-init `GraphModel` at ``rel`` (base_std: the trace's recorded base init std)."""
+        traced = self.traced
+        base = {n: size for n, size in traced.base_sizes.items() if n in traced.graph.dims}
+        base_std = ({p: value for p, (kind, value) in traced.base_init.items() if kind == "normal"}
+                    if traced_std else None)
+        return GraphModel(traced.graph, self.derivation, self.rules, Shape(base, self.rel, dict(traced.graph.base_depths)),
+                          base_std)
 
 
-def _first_step(variant, traced_std):
-    """The variant's `StepConstants` at the run's first step (uniform tokens, `DataLaw()`), or the refusal's text."""
-    try:
-        return step_constants(graph_model(variant, traced_std), ADAM, betas=dc.BETAS, batch=dc.BATCH, seq_len=dc.SEQ)
-    except FirstStepRefused as error:
-        return f"first-step constants refused: {error}"
+@functools.lru_cache(maxsize=None)
+def arm(variant):
+    return Arm(variant)
 
 
 def _engine_commit():
-    import subprocess
-    root = os.path.dirname(os.path.dirname(os.path.abspath(arms.__file__)))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(arms.__file__))))
     return subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
 
 @functools.lru_cache(maxsize=None)
 def readings(variant, traced_std=True):
-    """{"kappa": {stepped group: kappa or why undetermined}, "stated", "global" (`function_space` of every group at one
-    base, or None), "seconds"}; cached as JSON under cache/ per engine commit (the first step takes ~20 s)."""
+    """{"kappa": {stepped group: kappa or why undetermined}, "stated": [[name, statement]], "global" (`function_space` of
+    every group at one base constant, or None), "seconds"}; cached as JSON under cache/ per engine commit (~20 s)."""
     path = os.path.join(CACHE, f"first_step_{variant}_{'traced' if traced_std else 'clt'}_std.json")
     commit = _engine_commit()
     if os.path.exists(path):
@@ -148,17 +224,19 @@ def readings(variant, traced_std=True):
         if found["commit"] == commit:
             return found
     start = time.time()
-    constants = _first_step(variant, traced_std)
-    _, _, rules = engine(family(variant))
-    stepped = [name for name, rule in rules.items() if rule.status is Status.STEPPED]
+    a = arm(variant)
+    try:
+        constants = step_constants(a.graph_model(traced_std), ADAM, betas=dc.BETAS, batch=dc.BATCH, seq_len=dc.SEQ)
+    except FirstStepRefused as error:
+        constants = f"first-step constants refused: {error}"
     if isinstance(constants, str):
-        out = {"kappa": dict.fromkeys(stepped, constants), "stated": [[KAPPA_AT_INIT.name, KAPPA_AT_INIT.statement]],
+        out = {"kappa": dict.fromkeys(a.stepped(), constants), "stated": [[KAPPA_AT_INIT.name, KAPPA_AT_INIT.statement]],
                "global": None}
     else:
         have = {name for name, _ in constants.params}
         whole = constants.function_space()
         out = {"kappa": {name: constants.function_space({name})["aligned"] if name in have
-                         else "no first step at init (zero gradient there, or not stepped)" for name in stepped},
+                         else "no first step at init (zero gradient there, or not stepped)" for name in a.stepped()},
                "stated": [[s.name, s.statement] for s in dict.fromkeys((KAPPA_AT_INIT, *constants.stated))],
                "global": {k: whole[k] for k in ("gain", "aligned", "rms", "curvature", "greedy")}}
     out.update(seconds=round(time.time() - start, 1), commit=commit)
@@ -174,11 +252,10 @@ def kappas(variant, traced_std=True):
 
 
 def lr_factors(variant):
-    """{stepped engine group: rule.lr at the variant's ratios} (the lr per unit base constant)."""
-    traced, _, rules = engine(family(variant))
-    ratios = traced.ratios(scale(variant))
-    return {name: rule.lr.value(ratios) if not isinstance(rule.lr, Undetermined) else rule.lr.reason
-            for name, rule in rules.items() if rule.status is Status.STEPPED}
+    """{stepped engine group: its lr per unit base constant at the variant's width}."""
+    a = arm(variant)
+    return {n: (a.factor[n, "lr"] if not isinstance(a.factor[n, "lr"], Undetermined) else a.factor[n, "lr"].reason)
+            for n in a.stepped()}
 
 
 def constants(variant, D, mode):
@@ -195,27 +272,30 @@ def constants(variant, D, mode):
 
 
 def build(variant, seed, D, mode, fast=True):
-    """(model, AdamW param groups): ``common.make_model`` with the engine arm's init and multipliers at the variant's
-    scale, one group per parameter with lr = c_g x rule.lr(ratios), betas and eps rendered by the rules from (0.9, 0.95)
-    and 1e-8, weight decay 0.1 x rule.weight_decay (0 where none)."""
-    name = family(variant)
-    why = refusal(name)
-    if why:
+    """(model, AdamW param groups): ``common.make_model`` with the engine arm's init and multipliers (none: the
+    multiplier-free gauge) at the variant's width, one group per parameter (`Arm.groups`); at width 128 checked equal to
+    `Traced.param_groups`' (the engine arm's) up to the per-group base."""
+    a = arm(variant)
+    if why := refusal(a.name):
         raise arms.EngineRefusal(why)
     c = constants(variant, D, mode)
-    traced, derivation, rules = engine(name)
     model = common.make_model(variant, seed, fast=fast)
-    at = scale(variant)
-    traced.init_(model, rules, at)
-    traced.apply_multipliers(model, rules, at, factors=derivation.factors)
-    groups = traced.param_groups(model, rules, at, 1.0, BASE_EPS, base_weight_decay=common.WD, base_betas=common.BETAS)
-    arms._require_adamw_executes_rules(rules, model, groups)
-    for group in groups:
-        group["engine"] = traced.engine_name(group["name"])
-        group["lr"] *= c[group["engine"]]
+    a.init_(model)
+    if a.traced.parameter_multipliers(model, a.rules, a.rel):
+        raise RuntimeError(f"{variant}: the engine arm has multipliers")
+    groups = a.groups(model, c)
+    arms._require_adamw_executes_rules(a.rules, model, groups)
+    if a.width == REFERENCE_WIDTH:
+        engine_groups = a.traced.param_groups(model, a.rules, scale(a.width), 1.0, BASE_EPS,
+                                              base_weight_decay=common.WD, base_betas=common.BETAS)
+        for mine, theirs in zip(groups, engine_groups, strict=True):
+            same = (mine["params"][0] is theirs["params"][0] and mine["name"] == theirs["name"]
+                    and math.isclose(mine["lr"], c[mine["engine"]] * theirs["lr"])
+                    and all(mine[k] == theirs[k] for k in ("eps", "weight_decay", "betas")))
+            if not same:
+                raise RuntimeError(f"{variant}: group {mine['name']} differs from the engine arm's")
     ids = [id(p) for group in groups for p in group["params"]]
-    trainable = {id(p) for p in model.parameters() if p.requires_grad}
-    if len(ids) != len(set(ids)) or set(ids) != trainable:
+    if len(ids) != len(set(ids)) or set(ids) != {id(p) for p in model.parameters() if p.requires_grad}:
         raise RuntimeError(f"{variant}: groups do not hold every trainable parameter exactly once")
     return model, groups
 
@@ -225,19 +305,21 @@ def _number(x):
 
 
 def table():
-    """{variant: its engine arm's refusal, per stepped group the lr rule factor, kappa (traced and CLT base std) and the
+    """{variant: its engine arm's refusal, per stepped group the lr factor, kappa (traced and CLT base std) and the
     kappa-mode relative lr; the global readings; what kappa rests on}."""
     out = {}
     for variant in common.VARIANTS:
-        name = family(variant)
         start = time.time()
-        engine(name)
+        a = arm(variant)
         traced_seconds = time.time() - start
         found, clt, factors = readings(variant), readings(variant, traced_std=False), lr_factors(variant)
         out[variant] = {
-            "family": name, "width": common.spec(variant)["width"], "engine_arm_refusal": refusal(name),
-            "groups": {g: {"lr_factor": _number(factors[g]), "kappa": _number(found["kappa"][g]),
-                           "kappa_clt_std": _number(clt["kappa"][g])} for g in factors},
+            "family": a.name, "width": a.width, "shape_mismatch": a.mismatched,
+            "engine_arm_refusal": refusal(a.name),
+            "groups": {g: {"lr_factor": _number(factors[g]), "eps": _number(BASE_EPS * a.factor[g, "eps"]),
+                           "weight_decay": _number(common.WD * (a.factor[g, "weight_decay"] or 0.0)),
+                           "kappa": _number(found["kappa"][g]), "kappa_clt_std": _number(clt["kappa"][g])}
+                       for g in factors},
             "global": found["global"] and {k: _number(v) for k, v in found["global"].items()},
             "stated": [n for n, _ in found["stated"]], "stated_text": dict(found["stated"]),
             "seconds": {"trace_and_derive": round(traced_seconds, 1), "first_step": found["seconds"],
@@ -266,6 +348,7 @@ def render(data):
         head = (f"== {variant} (family {entry['family']}, width {entry['width']}; trace+derive {sec['trace_and_derive']} s, "
                 f"first step {sec['first_step']} s)")
         lines.append(head + (f"\n   ENGINE ARM REFUSES: {entry['engine_arm_refusal']}" if entry["engine_arm_refusal"] else ""))
+        lines += [f"   SHAPE OFF THE TRACE: {n}: {why}" for n, why in entry["shape_mismatch"].items()]
         g = entry["global"]
         if g:
             lines.append(f"   all groups at one base: aligned {g['aligned']:.4g} (shift {g['shift_aligned_log2']:+.3f} oct), "
@@ -293,15 +376,14 @@ def sanity():
             except (ValueError, arms.EngineRefusal) as error:
                 out[f"{variant}/{mode}"] = f"refused: {error}"
                 continue
-            opt = torch.optim.AdamW([{k: v for k, v in g.items() if k not in {"engine", "gradient_coupled_l2"}}
-                                     for g in groups])
+            opt = torch.optim.AdamW(groups)
             losses = []
             for _ in range(3):
                 loss = common.ce(model(x), y)
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
-                losses.append(float(loss))
+                losses.append(loss.item())
             out[f"{variant}/{mode}"] = losses
             print(f"{variant}/{mode}: {losses}", flush=True)
             if not all(map(math.isfinite, losses)):
