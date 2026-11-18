@@ -1,0 +1,55 @@
+== S1 spectral identities
+PASS  S1 (3) gradient measure = 2*lambda*mu  max dev 7.95e-16
+PASS  S1 (8) resolvent identity  1.928011e-01 vs 1.928011e-01
+PASS  S1 D(rho) = H<h,exp(-2 rho H C)h>  1.327987e-02 vs 1.327987e-02
+== S2 frozen quadratic optimum
+PASS  S2 equilibrated noise: (6) root = exact discrete optimum within 5%  (6) 0.2000 vs (27) 0.1957, rem bound e^(-2 rho H lambda_n) = 3.4e-04
+PASS  S2 (27) exact discrete risk = MC (non-commuting Gamma)  MC 1.26929±0.00323 vs (27) 1.27056
+PASS  S2 control: nu taken in the wrong basis misses MC  wrong 1.28648
+      rho*: (6) root 0.3916 | argmin(22) 0.7944 | argmin(27) exact 0.7934 | (38) power law 0.3936 | wrong omega-weighted 0.0611
+PASS  S2 (38) power-law closed form = (6) root when mu is a power law (within 2%)  0.3936 vs 0.3916
+PASS  S2 (22) continuous = (27) discrete optimum within 2%  
+PASS  S2 caveat (24): unequilibrated noise, (6) root below exact optimum, (24) sign predicts it  (6)/(27) = 0.494; (24) at root -1.63 (<0: true slope below b/B)
+PASS  S2 control: gradient-weighted measure is off by >2x  0.0611
+PASS  S2 (23) remainder identity  rem/noise 7.223
+== S3 SGD moments (31) and additive-noise error
+PASS  S3 issue 2: at eta=0.8 n/lmax exact moments and MC diverge, additive-init-noise model stays finite  exact 2.62e+21, MC median 6.81e+11, additive 1.894
+PASS  S3 (31) exact train risk = MC SGD  MC 0.15338±0.00062 vs (31) 0.15321
+PASS  S3 (31)+held-out augmentation = MC SGD  MC 0.26615±0.00026 vs 0.26648
+PASS  S3 control: init-frozen additive noise misses MC  additive 0.25595
+      held-out optimum eta*: exact moments 0.074, additive-init-noise 0.053 (units n/lambda_max)
+      MC held-out around exact optimum: 0.2701 0.2667 0.2644 0.2653 0.2675 (exact: 0.2701 0.2665 0.2647 0.2648 0.2676 )
+PASS  S3 MC argmin agrees with exact-moment argmin within one quarter-octave  MC argmin offset 0
+PASS  S3b counterexample (30): optimum 1/(1+(1/p-1)/B)  MC 0.505 vs 0.500 (C=1 twin: 1)
+== S4 overlapping groups
+PASS  S4 (7.1) excess risk formula  
+PASS  S4 (7.1) alone optimum 1/2, both-at-alone gives c1+c2=1 (regret 1/4)  
+      alone optima 0.105, 0.125; joint (0.053, 0.088); risk separate 0.3206 vs joint 0.3136 vs init 0.4826
+PASS  S4 separately computed optima applied together lose to the joint optimum  regret 0.0070
+      best global multiplier along the separate vector: 0.595 (risk 0.3144)
+== S5 Adam vs SGD
+PASS  S5 (9.1) sign directions (1,1) and (sqrt2,0)  
+PASS  S5 kernel identical (axis)  
+      axis: Adam argmin lr 0.01562, frozen-P Adam 0.01562, SGD argmin 0.5
+        Adam curve 0.2884 0.2764 0.2613 0.2435 0.2252 0.2109 0.2095 0.2320 0.2887 0.3890 0.5367 0.7185 0.9006
+        frozenP    0.2892 0.2780 0.2642 0.2483 0.2319 0.2179 0.2106 0.2154 0.2369 0.2788 0.3444 0.4379 0.5622
+PASS  S5 kernel identical (rotated)  
+      rotated: Adam argmin lr 0.01105, frozen-P Adam 0.01562, SGD argmin 0.5
+        Adam curve 0.2774 0.2636 0.2481 0.2328 0.2210 0.2161 0.2197 0.2307 0.2479 0.2708 0.2983 0.3307 0.3729
+        frozenP    0.2792 0.2665 0.2524 0.2382 0.2260 0.2182 0.2163 0.2204 0.2295 0.2426 0.2597 0.2810 0.3075
+PASS  S5 SGD curves identical under rotation (same seed)  
+PASS  S5 Adam curves differ under rotation (kernel does not determine Adam)  max rel diff 1.415
+== S6 counterexamples and bounds
+PASS  S6 (5.4) R from (22) and signs -,+,-,+ (multimodal)  [np.float64(-1.0), np.float64(1.0), np.float64(-1.0), np.float64(1.0)]
+PASS  S6 (10.1) time-ordering formulas c=0.3  0.42500 0.43258
+PASS  S6 (10.1) time-ordering formulas c=1.0  0.07683 0.16320
+PASS  S6 (10.1) time-ordering formulas c=2.5  0.00339 0.21261
+PASS  S6 (44) L=0 p=3: c*=0.5000 vs x_L/2=0.5000, x_L<=L^-1/p  
+PASS  S6 (44) L=10 p=3: c*=0.1965 vs x_L/2=0.1965, x_L<=L^-1/p  
+PASS  S6 (44) L=10000.0 p=5: c*=0.0766 vs x_L/2=0.0767, x_L<=L^-1/p  
+PASS  S6 (10.4) equal theta_2 = 2c0-c0^2, outputs differ  f_B-f_A at step 2 = 2.02e+03
+PASS  S6 (48) resolvent remainder <= bound (200 draws)  max ratio 0.128
+PASS  S6 (49) |R-R0| <= |e0|^2 d_c (200 draws, piecewise-constant path)  max ratio 0.345
+PASS  S6 (11) |D^-D| <= bound in >= 90% of draws  q90 err 0.0119 vs bound 20.4 (conservative by 1719x)
+PASS  S6 (35) stationary 1/2 tr(CQ) = tr(P Sigma)/(4B) (continuous-time; discrete within 5%)  0.015173 vs 0.01561
+FAIL count: 0 []
