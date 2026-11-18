@@ -273,9 +273,9 @@ ASSUMPTION_DISPOSITIONS = {
                                "size it is applied at; undecidable from the size ratios"),
     "swamping read at RMS values": ("conditional modelling approximation — round-to-nearest stall / move bounds read "
                                     "at RMS term and partial-sum sizes, with normal partial sums"),
-    "path-sum noncancellation": ("conditional modelling assumption — a gradient summed over several attained paths is "
-                                 "read attained where one path is (`solve._unattained_gradients_of`); paths meeting "
-                                 "with opposite signs can cancel it"),
+    "path-sum noncancellation": ("conditional modelling assumption — a gradient summed over several attained paths "
+                                 "is read attained where one path is (`solve._unattained_gradients_of`); paths "
+                                 "meeting with opposite signs can cancel it"),
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "

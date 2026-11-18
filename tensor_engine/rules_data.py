@@ -7,7 +7,8 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
+from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied,
+                          with_parts)
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
 from .graph import Tensor
@@ -429,8 +430,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "capture": None if rule.capture is None else _capture(rule.capture),
             "entries": entries,
         }
-    stated = tuple(dict.fromkeys((*derivation.stated,
-                                 *(item for rule in rules.values() for item in rule.assumes))))
+    stated = with_parts(derivation.stated, (item for rule in rules.values() for item in rule.assumes))
     rests_on = [_stated(item) for item in stated]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]

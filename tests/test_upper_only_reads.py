@@ -7,7 +7,7 @@ import torch
 from tensor_engine import ADAM, Graph, derive, derive_for, primitives, torch_ops
 from tensor_engine.claims import CLAIMS, attainment
 from tensor_engine.findings import nearest_params
-from tensor_engine.model_zoo.models import mlp, topk_moe
+from tensor_engine.model_zoo.models import gpt, mlp, multi_stream, topk_moe
 from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.lerp import Lerp
@@ -87,12 +87,46 @@ def test_a_backward_entry_naming_an_input_counts_only_where_the_gradient_reaches
 
 
 @pytest.mark.parametrize("name, demoted", [("act_lipschitz", True), ("normalized_residual_forward", True),
-                                           ("gain_forward", False), ("rms_norm_backward", False)])
+                                           ("coefficient_gradient", True), ("gain_forward", False)])
 def test_claims_read_upper_only_somewhere_are_demoted(name, demoted):
     """act_lipschitz has upper_only entries; normalized_residual_forward's lower entry reads upper_only where its
-    structural conditions fail; gain_forward is exact; rms_norm_backward is read unattained, so never as attained."""
+    structural conditions fail; coefficient_gradient is unattained only where an op's `unattained_inputs` cuts it
+    (below); gain_forward is exact."""
     assert bool(attainment.read_upper_only(CLAIMS[name])) == demoted
     assert (STATEMENT in conditions(CLAIMS[name])) == demoted
+
+
+def test_a_claim_unattained_at_some_uses_is_demoted_where_it_is_read_attained():
+    """coefficient_gradient carries `Claim.unattained`, yet multi_stream's mixing ops read it attained (their
+    `unattained_inputs` is empty): its upper-only reads are stated and the map demotes it."""
+    graph = multi_stream(blocks=2)
+    d = derive_for(graph, ADAM)
+    read = {line.split(" ")[0] for line in lines(d) if "reads coefficient_gradient" in line}
+    assert CLAIMS["coefficient_gradient"].unattained and read
+    assert all(not primitives.of(op).unattained_inputs(op, CLAIMS["coefficient_gradient"], graph)
+               for op in graph.ops if op.output.name in read)
+    assert STATEMENT in conditions(CLAIMS["coefficient_gradient"])
+
+
+@pytest.mark.parametrize("make", [gpt, lambda: multi_stream(blocks=2), lambda: topk_moe(True), mlp])
+def test_each_statement_is_stated_once(make):
+    """Per-parameter parts of a statement (`solve._state_each`) stay on their parameters: one statement per name."""
+    names = [s.name for s in derive_for(make(), ADAM).stated]
+    assert len(names) == len(set(names))
+
+
+@pytest.mark.parametrize("trained", [False, True])
+def test_a_path_sum_is_stated_where_a_trained_gradient_passes(trained):
+    """x, read by two linears, sums two gradient paths: stated where x is a trained layer's output, not where it is a
+    data input no trained parameter's gradient passes."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.act(g.linear(g.input("data", d_in), n, "W0"), "tanh", name="x") if trained else g.input("x", d_in)
+    a, b = (g.act(g.linear(x, n, w), "tanh", name=w.lower()) for w in ("A", "B"))
+    g.loss(g.linear(g.add(a, b, name="s"), d_out, "W_out"))
+    d = derive_for(g, ADAM)
+    sums = [s.statement for s in d.stated if s.name == "path-sum noncancellation"]
+    assert any("tensor x: 2 paths" in s for s in sums) == trained
 
 
 F64 = dict(dtype=torch.float64)

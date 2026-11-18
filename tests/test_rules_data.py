@@ -18,7 +18,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
 from tensor_engine.parameterization import Status
-from tensor_engine.sde import ISO_HORIZON, TrainingScale
+from tensor_engine.sde import AT_LEAST_ONE_STEP, ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 
@@ -71,8 +71,8 @@ def test_training_assumptions_reach_rules_export():
     training = TrainingScale()
     rules = parameterize(derivation, ADAM, training=training)
     assumptions = next(iter(rules.values())).assumes
-    assert assumptions[0] == ISO_HORIZON
-    assert assumptions[1].name == "two-moment dominance"
+    assert assumptions[:2] == (ISO_HORIZON, AT_LEAST_ONE_STEP)
+    assert assumptions[2].name == "two-moment dominance"
     data = export_rules(derivation, rules, optimizer=ADAM, training=training,
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))

@@ -357,6 +357,13 @@ class BroadcastMean:
     training_only: bool = False
 
 
+def with_parts(stated: tuple[Stated, ...], parts) -> tuple[Stated, ...]:
+    """``stated`` and the per-parameter statements ``parts`` none of it names: a derivation-wide statement covers its
+    per-parameter parts (`solve._state_each`)."""
+    named = {s.name for s in stated}
+    return tuple(dict.fromkeys(stated + tuple(s for s in parts if s.name not in named)))
+
+
 def attained_divisors(names) -> Stated:
     """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`)."""
     return Stated("attained divisors",

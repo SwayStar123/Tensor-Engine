@@ -89,7 +89,7 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           attained_change_uncancelled, attained_divisors, entry_name, held, joint_rule, name_fields,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           path_sum_noncancellation, previous_solve_fixed_point, readout_coherence,
-                          upper_only_attained, with_held)
+                          upper_only_attained, with_held, with_parts)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Var, axes_carried, carries_axis, exact_key, free,
                         freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, same_on_axes, swept,
@@ -1181,7 +1181,7 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]):
 
 
 def _distinct(used) -> list:
-    """The claims of ``used`` once each (a claim's hash reads all its terms)."""
+    """The claims of ``used`` once each, by identity (a claim's hash reads all its terms)."""
     return list({id(claim): claim for claim in used}.values())
 
 
@@ -1729,7 +1729,7 @@ def _upper_only_uses(reads, structure: InitStructure) -> dict[ClaimRead, tuple[s
 def _state_upper_only(graph: Graph, d: Derivation, uses: dict, upstream: Callable[[], dict]) -> None:
     """State `upper_only_attained` for ``uses`` (`_upper_only_uses`): a forward or change reading on the parameters
     nearest its op, a gradient one on the parameters whose gradient flows through it (``upstream``,
-    `provenance.gradient_upstream`)."""
+    `provenance.gradient_upstream`; a gradient no trained parameter's gradient passes is not stated)."""
     from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
 
     def carriers(read: ClaimRead):
@@ -1739,15 +1739,17 @@ def _state_upper_only(graph: Graph, d: Derivation, uses: dict, upstream: Callabl
             return set().union(*(upstream()[read.op.inputs[i].name] for i in read.inputs))
         return {read.op.param.name}
     entries = [((f"{read.op.output.name} ({read.direction} reads {read.claim.name})",
-                 {(read.claim.name, why) for why in reasons}), carriers(read)) for read, reasons in uses.items()]
+                 {(read.claim.name, why) for why in reasons}), params)
+               for read, reasons in uses.items() for params in [carriers(read)]
+               if params or read.direction != "backward"]
     if entries:
         _state_each(d, lambda items: upper_only_attained({line for line, _ in items},
                                                          {pair for _, pairs in items for pair in pairs}), entries)
 
 
 def _state_each(d: Derivation, make: Callable[[list], Stated], entries: list) -> None:
-    """State ``make`` of every item in ``d``, and on each parameter ``make`` of its own items; ``entries``: (item, the
-    parameters it rests on)."""
+    """State ``make`` of every item in ``d``, and on each parameter ``make`` of its own items (`with_parts`);
+    ``entries``: (item, the parameters it rests on)."""
     d.stated += (make([item for item, _ in entries]),)
     for name in sorted({p for _, params in entries for p in params}):
         d.param_stated[name] = d.param_stated.get(name, ()) + (make([item for item, params in entries
@@ -3165,7 +3167,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve
     readouts = readout_coherence(coherent_readouts(d, optimizer))
-    d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
+    d.stated = tuple(dict.fromkeys(with_parts(d.stated, used) + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
     return d
@@ -3552,8 +3554,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             bounded = isinstance(issue, NotMaximal)
             decide(derivation, CROSSED_FAN_INITS, Decision.BOUNDED if bounded else Decision.FAILED,
                    f"{issue.params[0]}: {'below its joint stable bound (NotMaximal)' if bounded else 'not derived'}")
-        derivation.stated = tuple(dict.fromkeys(
-            derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
+        derivation.stated = with_parts(derivation.stated + held,
+                                        tuple(s for items in derivation.param_stated.values() for s in items))
         for name, items in by_param.items():      # each rule rests on the statement about itself
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         certificates = derivation.certificates
@@ -4708,10 +4710,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     upstream = functools.cache(lambda: gradient_upstream(graph, derivation.assumptions, derivation.scales))
     attained_reads = built.attained_reads + desiderata_build().attained_reads + derivation.attained_reads
     _state_upper_only(graph, derivation, _upper_only_uses(attained_reads, structure), upstream)
-    if built.path_sums:
-        _state_each(derivation, path_sum_noncancellation,
-                    [(line, upstream()[at.name] if isinstance(at, Tensor) else {at})
-                     for line, at in built.path_sums.items()])
+    sums = [(line, upstream()[at.name] if isinstance(at, Tensor) else {at} if graph.params[at].trainable else set())
+            for line, at in built.path_sums.items()]
+    sums = [(line, params) for line, params in sums if params]     # a sum no trained parameter's gradient passes
+    if sums:
+        _state_each(derivation, path_sum_noncancellation, sums)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
