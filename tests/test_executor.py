@@ -13,6 +13,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import ERROR_RATE
+from tests.test_upper_only_reads import assert_adds_readings
 
 
 def _stack(depth: Mono) -> Graph:
@@ -640,13 +641,13 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
 def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     """The share variable `M[ln:shared]` is built in some solves of a derive and not others, so the solves' variables
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
-    lookup (the norm's input is named `sum`, not `embed`)."""
+    lookup (the norm's input is named `sum`, not `embed`), on one more premise: the lookups' sum read attained (two
+    reads of one table can cancel)."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
-    assert two_rules.keys() == one_rules.keys() == {"embed"}
-    for name in one_rules:
-        assert two_rules[name] == one_rules[name], name
+    assert one_rules.keys() == {"embed"}
+    assert_adds_readings(two_rules, one_rules, {"embed": {"delta reads add_bound"}})
     assert [i.replace("input sum", "input embed") for i in two.issues] == one.issues
 
 

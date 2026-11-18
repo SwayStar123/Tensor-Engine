@@ -660,7 +660,7 @@ def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses
         unattained(a=printed[1])
         unattained(graph=other_graph)
         assert len(computed) == 6                                      # each changed key component missed
-        assert unattained(zero={"W_up"}) == real(graph, assumptions, {"W_up"}) and len(computed) == 6
+        assert unattained(zero={"W_up"}) == real(graph, assumptions, {"W_up"})[:2] and len(computed) == 6
 
 
 def _product(other_input: bool) -> Graph:

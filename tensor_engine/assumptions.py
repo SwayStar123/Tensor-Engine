@@ -384,15 +384,15 @@ def upper_only_attained(uses, reasons) -> Stated:
                   "hold.")
 
 
-def path_sum_noncancellation(sums) -> Stated:
+def path_sum_noncancellation(sums=()) -> Stated:
     """Gradients `solve._unattained_gradients_of` reads attained as the sum of several attained paths; ``sums``: one
-    line each."""
+    line each (none on a parameter: its premise is the same whichever paths it sums)."""
     return Stated("path-sum noncancellation",
-                  f"{'; '.join(sorted(sums))}: a gradient summed over several attained paths (a tensor's consumers, a "
-                  "parameter's uses) is read attained where one path is: the paths are assumed not to cancel at "
-                  "leading order. Paths meeting again with opposite signs (y = h + (-1) h) or through tied weights can "
-                  "cancel it exactly; then the attained updates, non-laziness and nondegeneracy resting on it may "
-                  "fail.")
+                  f"{'; '.join(sorted(sums)) + ': a' if sums else 'A'} gradient summed over several attained paths "
+                  "(a tensor's consumers, a parameter's uses) is read attained where one path is: the paths are "
+                  "assumed not to cancel at leading order. Paths meeting again with opposite signs (y = h + (-1) h) "
+                  "or through tied weights can cancel it exactly; then the attained updates, non-laziness and "
+                  "nondegeneracy resting on it may fail.")
 
 
 def attained_change_uncancelled(uses) -> Stated:
