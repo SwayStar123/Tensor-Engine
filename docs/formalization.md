@@ -2044,14 +2044,15 @@ checks each against the shipped path:
 Cited by `tp.kernel` / `tp.kappa`, read by none (research area):
 - [x] `limit_readout_class_identities`: r_c^T r_d = [c = d] - 1/K, H0 r_d = r_d / K, C_D = I - 1 1^T / K, and
   `tp.kernel.row_kernels`' a and b as the row kernel contracted with label equalities (P115 (1)-(2)).
-- [x] `iid_label_integration`: E over i.i.d. labels of those a and b (|pi|^2 - 1/K off the diagonal, 1 - 1/K on it).
+- [x] `iid_label_integration`: E over i.i.d. labels of those a and b (|pi|^2 - 1/K off the diagonal, 1 - 1/K on it),
+  also on a probability space for pairwise independent labels, and E (sum x_i e_i)^2 = sum x_i^2 for centred ones.
 - [x] `class_perm_cancellation`: permutation-fixed vectors are class-constant and orthogonal to every residual; uniform
   targets average r0 to 0 (`tp.kappa._NO_GRADIENT`; P87 Theorem 2).
-- [x] `ustat_unbiased`: the distinct-particle U-statistic's streaming form and unbiasedness (P115 (25)-(26)); not yet
-  consumed.
+- [x] `ustat_unbiased`: the distinct-particle U-statistic's streaming form and unbiasedness for pairwise independent
+  copies with equal means (P115 (25)-(26)); not yet consumed.
 - [x] `ustat_variance`: its degree-2 Hoeffding variance (P115 (27)); not yet consumed.
-- [x] `richardson_step_bound`, `particle_bias_weights`: `tp.kappa._step_bound`'s 3 T / (3 - 4 q) and
-  `_particle_bias`'s weights (lambda_j = (2^j - 6 + 2^(3-j)) / 3, lambda_1 = lambda_2 = 0).
+- [x] `richardson_step_bound`, `particle_bias_weights`: `tp.kappa._step_bound`'s 4 q T / (3 - 4 q) and
+  `_particle`'s weights (lambda_j = (2^j - 6 + 2^(3-j)) / 3, lambda_1 = lambda_2 = 0).
 
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
