@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import os
@@ -35,6 +36,8 @@ from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
 from tensor_engine.assumptions import NotMaximal
 from tensor_engine.exponents import Mono
+from tensor_engine.frontend import _stack_layer
+from tensor_engine.onset import block_invariant
 
 
 TINY_DIMS = {
@@ -1286,11 +1289,35 @@ def _effective(model):
     return tensors
 
 
+def _backward(model, batch):
+    model.zero_grad(set_to_none=True)
+    logits = model(batch[:, :-1])
+    loss, terms = train.training_loss(model, logits, batch[:, 1:])
+    (loss + sum(terms, logits.new_zeros(()))).backward()
+    return loss
+
+
+def _rounding_level(model, batch, alphas):
+    """u64 times the terms of the fp64 model's read gradients (d loss / d(α stored)) at ``batch``, the terms measured by
+    the largest float32 error over u32: a first-order rounding error is u times the terms it rounds."""
+    single = copy.deepcopy(model).float()
+    _backward(single, batch)
+    error = 0.0
+    for (name, (stored, _)), (_, (rounded, _)) in zip(_effective(model).items(), _effective(single).items()):
+        if stored.grad is not None:
+            low = torch.zeros_like(stored.grad) if rounded.grad is None else rounded.grad.double()
+            error = max(error, (low - stored.grad).abs().max().item() / alphas.get(name, 1.0))
+    return torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error
+
+
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
     stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
-    (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding."""
+    (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding. A
+    parameter copy the loss's invariance at its block's identical copies ignores at every step
+    (`onset.block_invariant`) has the trajectory "decay only": each gauge moves it off that by at most its rounding
+    residue's Adam steps."""
     cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
                           **({"experts": 8} if arch == "deepseek" else {}))
     traced, derivation, rules = arms.engine(cfg)
@@ -1318,20 +1345,38 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
         for name, alpha in alphas.items():
             unit[name][0].copy_(mup[name][1] / alpha)
     starts = {name: read.detach().clone() for name, (_, read) in _effective(mup_model).items()}
+    graph = traced.graph
+    null = block_invariant(graph, dict.fromkeys(graph.params, False))
+    dead = set()
+    for name in starts:
+        engine, layer = traced.engine_name(name), _stack_layer(traced, name)
+        if all(engine in null[block] for block in (range(len(null)) if engine in graph.depth_tied
+                                                    else [min(layer, len(null) - 1)])):
+            dead.add(name)
     data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
-    losses = {}
+    losses, levels = {}, {}
     for label, model, groups in (("mup", mup_model, mup_groups), ("unit", unit_model, unit_groups)):
         optimizer = torch.optim.AdamW(groups)
-        losses[label] = []
+        losses[label], levels[label] = [], []
         for batch in data:
-            optimizer.zero_grad(set_to_none=True)
-            logits = model(batch[:, :-1])
-            loss, terms = train.training_loss(model, logits, batch[:, 1:])
-            (loss + sum(terms, logits.new_zeros(()))).backward()
+            losses[label].append(_backward(model, batch).item())
+            levels[label].append(_rounding_level(model, batch, alphas if label == "unit" else {}))
             optimizer.step()
-            losses[label].append(loss.item())
     assert losses["unit"] == pytest.approx(losses["mup"], rel=1e-12)
+    u = torch.finfo(torch.float64).eps
+    for label, model, groups in (("mup", mup_model, mup_groups), ("unit", unit_model, unit_groups)):
+        by_name = {group["name"]: group for group in groups}
+        for name in dead:
+            group, alpha = by_name[name], alphas.get(name, 1.0) if label == "unit" else 1.0
+            # |Adam step| <= lr |m_hat| / eps, |m_hat| <= the largest residue so far; read = α stored: α² lr / eps
+            residue = sum(alpha ** 2 * group["lr"] * max(levels[label][:k + 1]) / group["eps"]
+                          for k in range(len(data)))
+            decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
+            moved = (_effective(model)[name][1] - decayed).abs().max()
+            assert moved <= residue + (len(data) + 1) * u * starts[name].abs().max(), (label, name)
     for name, (_, read) in _effective(unit_model).items():
+        if name in dead:
+            continue
         reference = _effective(mup_model)[name][1]
         assert (read - reference).norm() <= 1e-9 * (reference - starts[name]).norm() + 1e-12, name
 

@@ -382,9 +382,17 @@ def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     tensor's own copies are left out, its consumers' kept: an invariance at a zero is a zero product)."""
     def compute():
         pzero = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-        return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]}, zero)
-                                   for zeros, copies in _blocks(graph, pzero)))
+        return frozenset().union(*block_invariant(graph, pzero))
     return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
+
+
+def block_invariant(graph: Graph, pzero: dict[str, bool]) -> list[frozenset[str]]:
+    """Per block of the streams (`_blocks`, the last standing for every later one), the parameters whose gradient the
+    loss's invariance at that block's copies makes identically zero there, with the parameters ``pzero`` zero (all
+    False: a generic point, so every step)."""
+    zero = [p for p, flag in pzero.items() if flag]
+    return [invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]}, zero)
+            for zeros, copies in _blocks(graph, pzero)]
 
 
 def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
