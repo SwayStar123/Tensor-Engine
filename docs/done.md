@@ -1,7 +1,7 @@
 # Done
-- **Proved entailment by claim (2026-11-18; the entailment half of #199, which it replaces).** `Stated.entails` needs a claim declaring the
-  pair; `calculus.deduplicated` drops a child per parameter beside a stated (or jointly referenced) parent and records
-  it. Muon's capture no longer hides attainment; `damped normalisation floor` is dropped beside it
+- **Proved entailment by claim (2026-11-18; replaces #199's entailment half).** `Stated.entails` needs a claim
+  declaring the pair; `calculus.deduplicated` drops a child per parameter beside a stated (or jointly referenced)
+  parent and records it. Muon's capture no longer hides attainment; `damped normalisation floor` is dropped beside it
   (`attained_damping_floor`).
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
