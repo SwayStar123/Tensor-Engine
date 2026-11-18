@@ -8,8 +8,8 @@ independent batch) at base constant c from init; a_h = -L_h'(0), b_h = L_h''(0) 
 The readout is taken to its width limit before any particle (P115 §1, `KAPPA_LIMIT_READOUT`): the init logits vanish,
 so the residual is r0 = 1/K - e_y and the Hessian H0 = I/K - 1 1^T/K^2. b is the full second derivative
 fdot^T H0 fdot + r0^T fddot; the network-curvature term r0^T fddot has zero mean (derived: `_readout`, `_odd_step`), so
-E[b] is read from fdot^T H0 fdot. The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d = ([c = d] - 1/K) / K); the
-held-out targets are integrated over the data law. A run carries no K-sized array: its readout writes a reduced class
+E[b] is read from fdot^T H0 fdot. The class contractions are exact (r_c^T r_d = [c = d] - 1/K, r_c^T H0 r_d =
+([c = d] - 1/K) / K); the held-out targets are integrated over the data law. A run carries no K-sized array: its readout writes a reduced class
 space (`_classes`) on which every hidden backward is exact. Under a step linear in the gradient (SGD) the step's
 targets are integrated too (two reduced rows); otherwise they are sampled (one row per class of the step's targets and
 one for the rest). b reads fdot's square as the product of two independent particle halves of the readout's fan-in
@@ -24,8 +24,8 @@ conditioned sample path. Central differences of the reduced logits at h (`MOVE`)
 step; the replicas are adjusted by control variates of known mean 0 (`_controls`, leave-one-out coefficients:
 `_adjusted`); E[a] and E[b] are Richardson-extrapolated in the step and in the width (`_nested`) and each bounded
 (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, removed h^2 term widened by its remainder under
-`KAPPA_STEP_EXPANSION`), and kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) / (E[a] - e_a), refused (`Unbounded`)
-unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
+`KAPPA_STEP_EXPANSION`), and kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) /
+(E[a] - e_a), refused (`Unbounded`) unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
 (`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
 (`LimitModel.degenerate_at_init`) refuses. Two models' kappas run on the same seeds draw every source they share alike
 (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas.
@@ -97,9 +97,10 @@ class FirstStep:
     in the step and over the widths V/2, V, 2V (`_nested`), with standard errors ``a_se``, ``b_se`` and error bounds
     ``a_error``, ``b_error`` (`_bounded`); ``kappa`` = b / a with its delta-method standard error ``se``, ``correction``
     kappa less its 2V value (what the width extrapolation removed) and ``step_error`` (kappa_(h/2) - kappa_h) / 3 of
-    the extrapolated kappa; ``error`` P115 (92)'s bound on kappa; ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and
-    ``virtual`` V, ``replicas`` per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls``
-    its control variates (`_controls`): what `ratio` pairs across models."""
+    the extrapolated kappa; ``error`` P115 (92)'s bound on kappa; ``stated`` what the limit's value rests on;
+    ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and ``virtual`` V, ``replicas``
+    per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls`` its control variates
+    (`_controls`): what `ratio` pairs across models."""
     kappa: float
     se: float
     a: float
@@ -413,8 +414,8 @@ class _Line:
 def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, nest: int, seed: int, data: DataLaw,
              step_batch, held_out) -> _Line:
     """A run at ``virtual``, its random sources the leading particles of a draw at ``nest`` (`tp.nested`), stepped once
-    at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on ``held_out``. Refused where the init logits do not vanish (the limit readout's r0 = 1/K - e_y) and where a refusal
-    ``group``'s gradient or inputs read reaches the line's logits (`_logits`). The two batches run as one (the step
+    at c = 1 on ``step_batch`` in its reduced class space (`_classes`): its `_Line` on ``held_out``. Refused where the
+    init logits do not vanish (the limit readout's r0 = 1/K - e_y) and where a refusal ``group``'s gradient or inputs read reaches the line's logits (`_logits`). The two batches run as one (the step
     seeds the held-out rows 0): a held-out forward after the step would draw its new directions' fresh parts with a
     kink in c."""
     (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
@@ -661,13 +662,13 @@ def _odd_step(model, group: str, optimizer) -> bool:
 
 
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Undetermined:
-    if not _odd_step(model, h, optimizer):
-        raise LimitRefusal("its limit update is not odd in its gradient: the network curvature r0^T fddot's zero mean "
-                           "is not derived (`KAPPA_LIMIT_READOUT`)")
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries "
                            "are particle averages, whose nonlinear map (a sign's V^-1/2 term) is not the power series "
                            "in 1/V the width extrapolation cancels (`KAPPA_PARTICLE_BIAS`)")
+    if not _odd_step(model, h, optimizer):
+        raise LimitRefusal("its limit update is not odd in its gradient: the network curvature r0^T fddot's zero mean "
+                           "is not derived (`KAPPA_LIMIT_READOUT`)")
     if _uniform_targets(data):
         return Undetermined(_ZERO_GAIN)
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
@@ -704,8 +705,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     if error < found.kappa:
         return found
     return Unbounded(f"kappa {found.kappa:.6g} is within its error bound {error:.3g} of 0 (E[a] {a:.4g} with error "
-                     f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's width extrapolation {correction:.3g}, step term "
-                     f"{step_error:.3g})", found)
+                     f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's width extrapolation {correction:.3g}, "
+                     f"step term {step_error:.3g})", found)
 
 
 @dataclass(frozen=True)
@@ -733,8 +734,8 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     R_h = kappa_source,h / kappa_target,h removed with its paired se, widened by its remainder (`_step_bound` at the
     larger reach, `KAPPA_STEP_EXPANSION` for R_h). A side whose own kappa is `Unbounded` still pairs if its kappa at
     each width is bounded away from 0 by its Monte Carlo, second-order and step terms alone: R's delta method then
-    holds and R_h has no pole from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
-    positive, a side is not so bounded, or the bound reaches the ratio."""
+    holds and R_h has no pole from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired
+    stencil mean is not positive, a side is not so bounded, or the bound reaches the ratio."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "

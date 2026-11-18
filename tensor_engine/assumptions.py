@@ -673,16 +673,16 @@ def buffer_law(law: str) -> Stated:
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
-    "the limit's plus a power series c1 / V + c2 / V^2 + O(V^-3), which nested Richardson over V/2, V, 2V (one 2V "
-    "draw's leading particles; V/2 >= 8) cancels to O(V^-3) (P122 §5, proved for a chain with fresh samples per stage; "
-    "the particle system here carries its coordinates across depth, P122 Q5). The remaining O(V^-3) constant is not "
+    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V "
+    "are the limit's plus a power series c1 / V + c2 / V^2 + O(V^-3), which nested Richardson over V/2, V, 2V (one "
+    "2V draw's leading particles; V/2 >= 8) cancels to O(V^-3) (P122 §5, proved for a chain with fresh samples per "
+    "stage; the particle system here carries its coordinates across depth, P122 Q5). The O(V^-3) constant is not "
     "computable at this scale (P122 (5.12), P126: B3 needs C^6 bounds through every block) and is not in the error "
-    "bound. The particle system's V x V particle-pair weights cannot host an unbiased multilevel estimator: any "
-    "coupling's level variance stays n^-1 against a cost n^2 (P126). The bias is the hidden law's population "
-    "statistics' (normalisers, attention, conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the "
-    "coefficients do not grow with the classes K. A sign-like step on particle averages, whose bias is not such a "
-    "series, is refused. Not derived.")
+    "bound. No unbiased multilevel estimator fits the particle system's V x V particle-pair weights: every coupling "
+    "tried keeps the level variance at n^-1 against a cost n^2 (P126, measured). The bias is the hidden law's "
+    "population statistics' (normalisers, attention, conditioning); the readout is in its limit "
+    "(`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the classes K. A sign-like step on particle "
+    "averages, whose bias is not such a series, is refused. Not derived.")
 
 KAPPA_LIMIT_READOUT = Stated(
     "kappa limit readout",

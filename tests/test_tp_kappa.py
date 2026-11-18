@@ -82,7 +82,7 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
     """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
     the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
     and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
-    is its power to rounding, inside its interval."""
+    is its power to rounding, inside its interval to rounding (no Monte Carlo spread: the interval is the value)."""
     base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
@@ -92,7 +92,8 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
         (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
         assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
-        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
+        low, high = match.ratio_bounds
+        assert low - 1e-12 * expected <= expected <= high + 1e-12 * expected, name
 
 
 def test_identical_models_give_ratio_one_for_every_group():
@@ -350,8 +351,8 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
     it is admissible, and the step term in each of E[a]'s and E[b]'s bounds (`kappa._bounded`, in that order) is its
-    own removed h^2 term (|(m_(h/2) - m_h) / 3| plus its t-quantile se, from the adjusted replicas) times
-    3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
+    own removed h^2 term (|(m_(h/2) - m_h) / 3| of the width-extrapolated means m = m_(V/2) / 3 - 2 m_V + 8 m_(2V) / 3,
+    plus its t-quantile se, from the adjusted replicas) times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -365,7 +366,9 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     y, z = kappa._adjusted(found.replicas, found.controls), kappa._quantile(8)
     assert len(seen) == 2, seen
     for column, (term, reach, bound), error in zip((0, 1), seen, (found.a_error, found.b_error)):
-        step, psi, _ = kappa._delta(lambda m: (m[10 + column] - m[8 + column]) / 3, y)
+        def extrapolated(m, j):
+            return m[j] / 3 - 2 * m[4 + j] + 8 * m[8 + j] / 3
+        step, psi, _ = kappa._delta(lambda m: (extrapolated(m, column + 2) - extrapolated(m, column)) / 3, y)
         assert term == pytest.approx(abs(step) + z * kappa._se(psi), rel=1e-12), column
         q = reach ** 2 / (1 - reach ** 2)
         assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
@@ -825,8 +828,8 @@ def test_the_held_out_loss_integrates_its_target_exactly():
 
 
 def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width(monkeypatch):
-    """`kappa._run` replaced by replicas of known a_h = a + 2 / V + 3 h^2, b_h = b + 3 / V + 5 h^2 (a, b by seed): the seeds
-    run at V/2, V and 2V are the same, each width's run nested in one 2V draw; E[a] and E[b] are the replicas' means
+    """`kappa._run` replaced by replicas of known a_h = a + 2 / V + 3 h^2, b_h = b + 3 / V + 5 h^2 (a, b by seed): the
+    seeds run at V/2, V and 2V are the same, each width's run nested in one 2V draw; E[a] and E[b] are the replicas' means
     Richardson-extrapolated in h (exact here) and over the widths (Q_(V/2) / 3 - 2 Q_V + 8 Q_(2V) / 3), kappa their
     ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error bounds; the limit readout,
     step-expansion, particle-bias and sampling assumptions are stated."""

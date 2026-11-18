@@ -351,7 +351,8 @@ class LimitModel:
     stream; ``ratios``: other axes' ratios (depth, ...), width is the limit's variable. ``virtual``:
     particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
     entrywise updates; ``nest``: the virtual width whose draws its random sources are the leading particles of
-    (`nested`, `Layout.drawn`: `tp.kappa`'s widths share one draw); ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
+    (`nested`, `Layout.drawn`: `tp.kappa`'s widths share one draw);
+    ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
     `docs/findings_log.md`); untested, an update sum that parity cannot prove zero keeps its sampled mean;
@@ -368,8 +369,9 @@ class LimitModel:
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
-                 nest: int | None = None, seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
-                 test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
+                 nest: int | None = None, seed: int = 0, dtype=torch.float64, fluctuations: bool = True,
+                 training: bool = True, test_updates: bool = False, buffers: dict | None = None,
+                 window: Fraction = WINDOW):
         if any(p.ball is not None for p in graph.params.values()):
             raise LimitRefusal("a parameter with a norm ball: the limit does not execute the forward-time "
                                "renormalisation")

@@ -338,8 +338,8 @@ class Layout:
         return Leading.of([self.vsize(d) for d in dims], [self.vsize(d, self.nest) for d in dims])
 
     def drawn(self, draw, axes, shape) -> torch.Tensor:
-        """``draw(shape)`` of a random array with ``axes``, made at the nest width and cut to this run's leading particles
-        (`nested`); an axis broadcast (size 1) stays."""
+        """``draw(shape)`` of a random array with ``axes``, made at the nest width and cut to this run's leading
+        particles (`nested`); an axis broadcast (size 1) stays."""
         full = tuple(self.vsize(a, self.nest) if isinstance(a, Dim) and n == self.vsize(a) else n
                      for a, n in zip(axes, shape))
         return draw(full)[tuple(slice(0, n) for n in shape)]
