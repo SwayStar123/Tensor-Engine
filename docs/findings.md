@@ -4,13 +4,17 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-16)
+## Current beliefs (summary; updated 2026-11-18)
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
 without a key axis is read and executed differently. The five under-statements the fuzzer found
 ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements))
 are fixed by one copy-sum reading (#296 reconciled with #208); open: seed 32's known entry (an rms norm at its cap).
+A copy sum is mean zero only where negating one copy's slice of a draw negates that copy's gradient summand alone; the
+parity of the summed term was not enough: a shared bias in or after an odd gate, a shared random one before a shared
+matrix, a shared matrix as the separator, and a supplied broadcast mean below its bound were read CLT
+([log](findings_log.md#2026-11-18--a-copy-sums-mean-is-zero-only-where-one-copys-slice-flip-negates-its-summand-alone)).
 
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.
@@ -638,6 +642,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [One copy-sum reading: a copy's mean is zero only through its own odd draw and a readout](findings_log.md#2026-11-17--one-copy-sum-reading-a-copys-mean-is-zero-only-through-its-own-odd-draw-and-a-readout)
+- [A copy sum's mean is zero only where one copy's slice flip negates its summand alone](findings_log.md#2026-11-18--a-copy-sums-mean-is-zero-only-where-one-copys-slice-flip-negates-its-summand-alone)
 - [Copies are one reading: identical, mean-zero only through an odd map, or a stated bound](findings_log.md#2026-11-16--copies-are-one-reading-identical-mean-zero-only-through-an-odd-map-or-a-stated-bound)
 - [A depth read's query gradient pairs each key with its own feature: depth_stack/depth/muon's excess](findings_log.md#2026-11-16--a-depth-reads-query-gradient-pairs-each-key-with-its-own-feature-depth_stackdepthmuons-excess)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)

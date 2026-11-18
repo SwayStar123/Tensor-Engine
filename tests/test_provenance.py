@@ -88,14 +88,14 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     assert means[direct.name].exponent == Mono()
     assert means[direct.name].statistic is not None
 
-    override = ((direct.name, BroadcastMean(Mono.of(width=-1), "class prior")),)
+    override = ((direct.name, BroadcastMean(Mono.of(width=1), "class prior")),)   # at least the bound's Theta(1)
     derivation = derive_for(graph, ADAM, Assumptions(broadcast_means=override))
-    assert derivation.params["shared"].grad == Mono.of(width="1/2")
+    assert derivation.params["shared"].grad == Mono.of(width=2)
     stated = [item for item in derivation.param_stated["shared"]
               if item.name.startswith(BROADCAST_MEAN_PREFIX)]
     assert [(item.name, item.statement) for item in stated] == [
         (f"{BROADCAST_MEAN_PREFIX}{direct.name}",
-         "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure")]
+         "class prior is Theta(n); this loss/data statistic is not forced by graph structure")]
 
 
 def test_broadcast_mean_override_inherits_the_named_statistic():
@@ -104,12 +104,12 @@ def test_broadcast_mean_override_inherits_the_named_statistic():
     output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
     graph.loss(output)
     bias = output.producer
-    assumptions = Assumptions(broadcast_means=((bias.output.name, BroadcastMean(Mono.of(width=-1))),))
+    assumptions = Assumptions(broadcast_means=((bias.output.name, BroadcastMean(Mono.of(width=1))),))
     derivation = derive_for(graph, ADAM, assumptions)
     stated = next(item for item in derivation.param_stated[bias.param.name]
                   if item.name == f"{BROADCAST_MEAN_PREFIX}{bias.output.name}")
     assert "mean loss-gradient contribution" in stated.statement
-    assert "Theta(n^-1)" in stated.statement
+    assert "Theta(n)" in stated.statement
 
 
 def test_init_gradients_drop_the_default_mean_but_keep_a_supplied_one():

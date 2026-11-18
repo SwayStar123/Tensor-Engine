@@ -678,13 +678,17 @@ def test_a_sum_over_copies_is_read_at_init_as_its_copies_differ(site, read, read
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
 
 
-def test_a_bounded_parameter_use_refuses_a_broadcast_mean_that_drops_its_bound():
-    """A bias broadcast over copies apart by data alone has a derived bound at b: a supplied mean without an exponent
-    would read it as a CLT sum (n^-3/2 against the executed n^-1), refused as an expand's `init_coherent=()` is."""
+@pytest.mark.parametrize("mean", [BroadcastMean(None), BroadcastMean(Mono.of(width=-1)),
+                                  BroadcastMean(Mono.of(width=-1), bound=True)], ids=["none", "smaller", "smaller-bound"])
+@pytest.mark.parametrize("scale", ["init", "training"])
+def test_a_bounded_parameter_use_refuses_a_broadcast_mean_that_drops_its_bound(mean, scale):
+    """A bias broadcast over copies apart by data alone has a derived bound at b: a supplied mean without an exponent,
+    or one below its Theta(1), would read it below its coherent reading (n^-3/2 against the executed n^-1), refused as
+    an expand's `init_coherent=()` is."""
     graph = _copy_graph("bias", "gelu")
     assert next(c for c in provenance.copy_sums(graph) if c.site == "b").bound
     with pytest.raises(BoundedCopySum):
-        derive_for(graph, SGD, Assumptions(broadcast_means=(("b", BroadcastMean(None)),)))
+        derive_for(graph, SGD, Assumptions(gradient_scale=scale, broadcast_means=(("b", mean),)))
 
 
 @pytest.mark.parametrize("fn, after, reading", [("sigmoid", None, "bound"), ("gelu", None, "bound"),
@@ -738,22 +742,38 @@ def test_a_shared_factor_is_no_copys_own_draw_in_its_own_copy_sum():
     assert read_sum and validate.off(read_sum, MLP_SIZES) == []
 
 
-def _bias_gated(zero_init: bool, after: bool, shared: bool, frozen: tuple[str, ...] = ()) -> Graph:
-    """Copies of W1's output along d gated by tanh(Wp tok + bz) (``after``: tanh(Wp tok) + bz), Wp per copy, and
-    averaged over d into a readout; the bias bz over f is ``shared`` by the copies, else drawn per copy over (d, f)."""
+def _bias_gated(bias: str | None, after: bool = False, product: str | None = None, gain: bool = False,
+                frozen: tuple[str, ...] = ()) -> Graph:
+    """Copies of W1's output along d (``gain``: times a gain g over f they share) gated by tanh(Wp tok + bz), Wp per
+    copy (``after``: tanh(Wp tok) + bz; ``product`` "inside": tanh(Wm (Wp tok + bz)) with a matrix Wm shared by the
+    copies), then (``product`` "after") Wm applied to each copy, and averaged over d into a readout. ``bias``: bz over
+    f shared by the copies, "zero" or "random" at init; "per-copy" over (d, f), random; None: no bz."""
     g = Graph()
     d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
     h = g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1")
     copies = g.expand(h, (d, f), "copies", new=(0,))
     z = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, f), "Wp")
     copies.layout = z.layout = ("batch", ONE, d, f)
-    dims = (f,) if shared else (d, f)
-    if after:
-        gate = g.bias(g.act(z, "tanh", "gate"), "bz", dims=dims, zero_init=zero_init)
-    else:
-        gate = g.act(g.bias(z, "bz", dims=dims, zero_init=zero_init), "tanh", "gate")
-    gated = g.mul(copies, gate, "gated")
-    g.loss(g.linear(g.feature_reduce(gated, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"))
+
+    def laid(t):
+        t.layout = ("batch", ONE, d, f)
+        return t
+
+    def biased(t):
+        if bias is None:
+            return t
+        return laid(g.bias(t, "bz", dims=(d, f) if bias == "per-copy" else (f,), zero_init=bias == "zero"))
+
+    if gain:
+        copies = laid(g.gain(copies, "g", (f,)))
+    u = z if after else biased(z)
+    if product == "inside":
+        u = laid(g.linear(u, (f,), "Wm", over=(f,)))
+    gate = laid(g.act(u, "tanh", "gate"))
+    out = laid(g.mul(copies, biased(gate) if after else gate, "gated"))
+    if product == "after":
+        out = laid(g.linear(out, (f,), "Wm", over=(f,)))
+    g.loss(g.linear(g.feature_reduce(out, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"))
     for name in frozen:
         g.freeze(name)
     return g
@@ -763,33 +783,64 @@ def _reading(c) -> str:
     return "identical" if c.identical else "bound" if c.bound else "mean-zero"
 
 
-@pytest.mark.parametrize("zero_init, after, shared, readings", [
-    (True, False, True, {"copies": "mean-zero", "bz": "bound"}),
-    (False, False, True, {"copies": "bound", "bz": "bound"}),
-    (True, True, True, {"copies": "mean-zero", "bz": "bound"}),
-    (False, True, True, {"copies": "bound", "bz": "bound"}),
-    (False, False, False, {"copies": "mean-zero"})], ids=["zero", "random", "zero-after", "random-after", "per-copy"])
-def test_a_bias_in_an_odd_gate_is_read_by_its_gradients_parity_executed(zero_init, after, shared, readings):
-    """A bias shared by the copies, added in or after their gate odd in the per-copy Wp: its own copy sum's terms are
-    the gate's derivative in what Wp feeds (even, `provenance.separated`), so coherent, a bound; a random one is added
-    alike to every copy, which no copy's own flip of Wp undoes, so W1's sum is a bound too; a zero one leaves it mean
-    zero, as does a bias drawn per copy (the copies' CLT sum). The engine's init-scale gradients against execution."""
-    graph = _bias_gated(zero_init, after, shared)
+def _executed_off(graph: Graph, **scale) -> list[str]:
+    """The init gradients of the trained parameters reading a copy sum and Adam's first change of their outputs (a sign
+    step acts on a common part coherently, `provenance.shared_along`), against execution (`validate.off`)."""
+    readers = set().union(*(provenance.copy_sum_readers(graph, c.site) for c in provenance.copy_sums(graph)))
+    outputs = {op.output.name for op in graph.ops if op.param is not None and op.param.name in readers}
+    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
+                                  seeds=COPY_SEEDS, **scale)
+    read_sum = [c for c in checks if c.name in readers and c.quantity in ("grad", "param")
+                or c.name in outputs and c.quantity == "delta"]
+    assert {c.name for c in read_sum if c.quantity != "delta"} == readers
+    return validate.off(read_sum, MLP_SIZES)
+
+
+@pytest.mark.parametrize("case, readings", [
+    (dict(bias="zero"), {"copies": "mean-zero", "bz": "bound"}),
+    (dict(bias="random"), {"copies": "bound", "bz": "bound"}),
+    (dict(bias="zero", after=True), {"copies": "mean-zero", "bz": "bound"}),
+    (dict(bias="random", after=True), {"copies": "bound", "bz": "bound"}),
+    (dict(bias="per-copy"), {"copies": "mean-zero"}),
+    (dict(bias="random", product="after"), {"copies": "bound", "bz": "bound", "Wm": "bound"}),
+    (dict(bias="random", after=True, product="after"), {"copies": "bound", "bz": "bound", "Wm": "bound"}),
+    (dict(bias="random", gain=True, product="after"), {"copies": "bound", "g": "bound", "bz": "bound", "Wm": "bound"}),
+    (dict(bias=None, product="after"), {"copies": "mean-zero", "Wm": "mean-zero"}),
+    (dict(bias="per-copy", product="after"), {"copies": "mean-zero", "Wm": "mean-zero"}),
+    (dict(bias="zero", product="inside"), {"copies": "mean-zero", "bz": "bound", "Wm": "mean-zero"})],
+    ids=["zero", "random", "zero-after", "random-after", "per-copy", "random-then-matrix",
+         "random-after-then-matrix", "gain-random-then-matrix", "no-bias-then-matrix", "per-copy-then-matrix",
+         "zero-in-matrix-gate"])
+def test_a_bias_in_an_odd_gate_is_read_by_its_gradients_parity_executed(case, readings):
+    """Copies gated by a map odd in a per-copy Wp sum to mean zero where negating one copy's slice of Wp negates that
+    copy's gradient summand alone (`provenance.separated`). A bias shared by the copies breaks it: its own summand is
+    the gate's derivative in what Wp feeds (even), and a random one, added alike to every copy, is flipped by no one
+    copy's slice, through a shared matrix Wm too; a matrix shared by the copies is no copy's own draw. A zero one, a
+    bias drawn per copy (flipping with its slice) or none keep the CLT sum. The engine's init-scale gradients of every
+    parameter reading a sum against execution."""
+    graph = _bias_gated(**case)
     assert {c.site: _reading(c) for c in provenance.copy_sums(graph)} == readings
-    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, gradient_scale="init",
-                                  batch=2, seq=8, seeds=COPY_SEEDS)
-    read_sum = [c for c in checks if c.name in ("W1", "bz") and c.quantity in ("grad", "param")]
-    assert {c.name for c in read_sum} == {"W1", "bz"} and validate.off(read_sum, MLP_SIZES) == []
+    assert _executed_off(graph, gradient_scale="init") == []
 
 
-def test_a_frozen_random_bias_in_the_gate_bounds_the_copy_sum_at_the_training_scale_executed():
-    """With the gate's Wp, its random shared bias and the readout frozen, no trained weight follows the copies, so
-    training builds no common part (`CopySum.common`) and the default training-scale derivation reads W1's sum at
-    init: a bound, the bias added alike to every copy. Its gradient against execution."""
-    graph = _bias_gated(False, False, True, frozen=("Wp", "bz", "W_out"))
+@pytest.mark.parametrize("product", [None, "after"])
+def test_a_frozen_random_bias_in_the_gate_bounds_the_copy_sum_at_the_training_scale_executed(product):
+    """With everything but W1 frozen (the gate's Wp, its random shared bias, a shared matrix Wm after the gate, the
+    readout), training builds no common part (`CopySum.common`), so the default training-scale derivation reads W1's
+    sum at init: a bound, the bias added alike to every copy. Its gradient against execution."""
+    graph = _bias_gated("random", product=product, frozen=("Wp", "bz", "W_out") + ("Wm",) * (product is not None))
     (c,) = provenance.copy_sums(graph)
     assert _reading(c) == "bound" and not c.common
-    checks = validate.conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8), base=COPY_BASE, batch=2, seq=8,
-                                  seeds=COPY_SEEDS)
-    read_sum = [c for c in checks if c.name == "W1" and c.quantity in ("grad", "param")]
-    assert read_sum and validate.off(read_sum, MLP_SIZES) == []
+    assert _executed_off(graph) == []
+
+
+def test_a_sign_step_reads_a_shared_random_bias_through_a_matrix_as_a_common_part_executed():
+    """Wm applied to copies gated by tanh(Wp tok + bz), bz random and shared: the terms Wm's prefix sums share a part no
+    one copy's slice of Wp flips (`provenance.shared_along`: `COMMON`), which Adam's sign step acts on coherently. Its
+    first change of Wm's output against execution, at widths 32-128 (at 8-64 the common part is pre-asymptotic)."""
+    graph = _bias_gated("random", product="after")
+    assert provenance.shared_along(graph, graph.tensors["gated"], 0, prefix=True) == provenance.COMMON
+    checks = validate.conformance(graph, ADAM, "width", ratios=(4, 8, 16), base=COPY_BASE, gradient_scale="init",
+                                  batch=2, seq=8, seeds=COPY_SEEDS)
+    delta = [c for c in checks if c.name == "Wm" and c.quantity == "delta"]
+    assert delta and validate.off(delta, MLP_SIZES) == []

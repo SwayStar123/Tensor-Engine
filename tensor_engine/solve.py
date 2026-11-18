@@ -6890,12 +6890,14 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses resolved ``assumptions`` that do not read coherent at init a sum over copies derived neither identical
     nor mean-zero (`provenance.CopySum.bound`): an expand's `init_coherent` leaves it out, or a parameter use's
-    broadcast mean is not read at init (a use the loss ignores has a derived zero mean, none to leave out). The rules
-    would read it as a CLT sum, not derived. As `_check_averages`."""
+    broadcast mean is not read at init or below the bound's Theta(1) (a use the loss ignores has a derived zero mean,
+    none to leave out). The rules would read it below its bound, not derived. As `_check_averages`."""
     ignored = {name for name, mean in broadcast_parameter_means(graph) if mean.exponent is None}
+    means = dict(assumptions.broadcast_means or ())
     if bound := [c for c in copy_sums(graph) if c.bound and c.site not in ignored
-                 and not reads_copies_coherent(graph, c, assumptions)]:
-        raise BoundedCopySum(f"{bound[0].bound}; the assumptions leave it out, reading it as a CLT sum (leave "
+                 and not (reads_copies_coherent(graph, c, assumptions)
+                          and (c.site not in means or ONE.le(means[c.site].exponent)))]:
+        raise BoundedCopySum(f"{bound[0].bound}; the assumptions leave it out or read it below Theta(1) (leave "
                              "init_coherent / broadcast_means None to read it coherent, a stated upper bound)",
                              frozenset().union(*(copy_sum_readers(graph, c.site) for c in bound)))
 

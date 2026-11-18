@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — A copy sum's mean is zero only where one copy's slice flip negates its summand alone
+
+`provenance.separated` read a sum over copies mean zero where the summed forward term was odd in a per-copy weight
+(the exact parity key). Three break-it rounds (widths 32-256, 8-12 seeds, `validate.conformance`; present on master,
+#296 and af9dce1fe) found it under-stated: a shared bias inside or after an odd gate (its summand is the gate's
+derivative, even in Wp: bz grad -1.5 vs exec -1.05, SGD delta +0.45); a random shared bias, which the exact key
+flips jointly with Wp although no one copy can flip it (W1 -1.5 vs -1.03), also through a shared matrix that drops its
+own-key marker (W1 -1.5 vs -0.96, Wm prefix -1.5 vs -0.98, Adam delta Wm 0 vs +0.27); a shared matrix counted as a
+copy's own draw (bz -1.5 vs -1.00). Now the summand is the term's derivative in the copy's value times the site's
+Jacobian, and a draw separates only where negating one copy's slice of it negates each factor of that copy alone or
+leaves it (`measurable` slice facts, a draw added per entry and read once flipping with its input: `slice_facts`); the
+same facts decide `shared_along`'s per-entry reading. A supplied broadcast mean below a bounded site's Theta(1) is
+refused. All reproducers now read bound (or stay CLT where executed CLT); grid exponents unchanged.
+`tests/test_copy_sum.py`.
+
 ## 2026-11-17 — One copy-sum reading: a copy's mean is zero only through its own odd draw and a readout
 
 Reconciling #296 with #208 (`provenance.copy_sums`). Each side's mean-zero condition was necessary and neither
