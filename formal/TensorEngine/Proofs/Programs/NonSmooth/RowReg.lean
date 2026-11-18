@@ -26,15 +26,6 @@ lemma continuous_append_right {a : ℕ} (m : Fin a → ℝ) : Continuous fun u :
   · simp only [Fin.append_right]
     exact continuous_apply c
 
-lemma continuous_append {a : ℕ} :
-    Continuous fun p : (Fin a → ℝ) × (Fin a → ℝ) => (Fin.append p.1 p.2 : Fin (a + a) → ℝ) := by
-  refine continuous_pi fun i => ?_
-  refine Fin.addCases (fun b => ?_) (fun c => ?_) i
-  · simp only [Fin.append_left]
-    exact (continuous_apply b).comp continuous_fst
-  · simp only [Fin.append_right]
-    exact (continuous_apply c).comp continuous_snd
-
 variable {eφ}
 
 lemma measurable_pwFun (hφ : PWF eφ) (a : ℕ) (m : Fin a → ℝ) : Measurable (pwFun eφ a m) :=
@@ -42,7 +33,7 @@ lemma measurable_pwFun (hφ : PWF eφ) (a : ℕ) (m : Fin a → ℝ) : Measurabl
 
 lemma measurable_pwFun_joint (hφ : PWF eφ) (a : ℕ) :
     Measurable fun p : (Fin a → ℝ) × (Fin a → ℝ) => pwFun eφ a p.1 p.2 :=
-  (PExpr.measurable_eval (eφ a) (hφ a)).comp continuous_append.measurable
+  (PExpr.measurable_eval (eφ a) (hφ a)).comp (Fin.continuous_append _ _).measurable
 
 variable (eφ)
 

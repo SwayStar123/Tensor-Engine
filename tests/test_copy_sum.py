@@ -11,6 +11,8 @@ engine's reading did not enter) and
 independent seed sets (`tests/slope_null.py`), Adam and SGD).
 """
 import gc
+import math
+import statistics
 from dataclasses import replace
 from fractions import Fraction
 
@@ -511,14 +513,18 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian entries (relative spread 1 / sqrt(32) = 0.18
     per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means) within 1.5x where the artifact was 2.8x
     (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the ratio) within 1.25x where it was 2x.
-    The law-of-large-numbers coefficient with a fixed slot within 10%."""
-    def mean(virtual, e):
-        return sum(_rms(_series(True, optimizer, lr, virtual, seed, grow_slot)[0], e) for seed in range(3)) / 3
+    The law-of-large-numbers coefficient with a fixed slot within three standard errors of its seeds' difference (its
+    per-seed spread is 11% at 128 particles, 6% at 1024)."""
+    seeds = 3 if grow_slot else 6       # six for the law-of-large-numbers coefficient's standard error
+    series = {v: [_series(True, optimizer, lr, v, seed, grow_slot)[0] for seed in range(seeds)] for v in virtuals}
     coarse, fine = virtuals
-    clt = _series(True, optimizer, lr, coarse, 0, grow_slot)[0].lead - Fraction(1, 2)
-    assert 1 / bound < mean(fine, clt) / mean(coarse, clt) < bound
+    clt = series[coarse][0].lead - Fraction(1, 2)
+    mean = {v: statistics.fmean(_rms(s, clt) for s in series[v][:3]) for v in virtuals}
+    assert 1 / bound < mean[fine] / mean[coarse] < bound
     if not grow_slot:
-        assert mean(fine, 0) == pytest.approx(mean(coarse, 0), rel=0.1)
+        lln = {v: [_rms(s, 0) for s in series[v]] for v in virtuals}
+        se = math.sqrt(sum(statistics.variance(x) / len(x) for x in lln.values()))
+        assert abs(statistics.fmean(lln[fine]) - statistics.fmean(lln[coarse])) <= 3 * se, lln
 
 
 @pytest.mark.slow

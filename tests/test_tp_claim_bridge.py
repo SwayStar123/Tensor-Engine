@@ -1,11 +1,13 @@
 """Claim perturbations reach each TP calculator consumer."""
+from dataclasses import replace
 from fractions import Fraction
 
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.claims import MLP_GAUSSIAN_PROCESS_LIMIT, SUM_OF_MEAN_PLUS_NOISE
+from tensor_engine.claims import MLP_GAUSSIAN_PROCESS_LIMIT, NETSOR_MOMENT_MASTER_JOINTPL, SUM_OF_MEAN_PLUS_NOISE
 from tensor_engine.tp import claim_bridge
+from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Origin, Scalar, Series
 from tensor_engine.tp.tape import Node, Tape
@@ -237,6 +239,46 @@ def test_muon_norm_reads_sum_claim_for_each_growing_side(monkeypatch):
     changed = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[0][0]
                for gi, go in ((1, 0), (0, 1), (1, 1))]
     assert changed == [Fraction(-6), Fraction(-6), Fraction(-7)]
+
+
+def _square_limit(claim, n=2000):
+    """A square Gaussian matrix's products against `claim` (`netsor_moment_master_joint_pl` (4), (5)): W x0, W x1
+    sample Z-hat with covariance hat_covariance x the inputs' Gram (the first one exactly, the second by Gaussian
+    conditioning on it), and W^T y's Z-dot is zdot_coefficient x the forward inputs weighted by the solution a of the
+    normal equations of y on their Z-hat. Returns the products."""
+    k_hat, k_dot = float(claim.value("hat_covariance")), float(claim.value("zdot_coefficient"))
+    w = GaussianMatrix("W", n, n, 1.0, torch.Generator().manual_seed(0))
+    x0 = 3 * torch.randn(n, 1, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    x1 = 0.6 * x0 + torch.randn(n, 1, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
+    z0, par, _ = w.parts(x0, {}).hat
+    z1 = w.parts(x1, {}).hat[0]
+    noise = torch.Generator().manual_seed(0)               # the matrix's own draws, in order
+    e0, e1 = (torch.randn(n, 1, generator=noise, dtype=torch.float64) for _ in range(2))
+
+    def mean(a, b):
+        return (a * b).mean()
+    assert torch.allclose(z0, e0 * (k_hat * mean(x0, x0)).sqrt(), rtol=0, atol=1e-12)
+    slope = mean(x0, x1) / mean(x0, x0)                    # Cov(Ẑ0, Ẑ1) / Var(Ẑ0): k_hat cancels
+    residual = k_hat * (mean(x1, x1) - mean(x0, x1) ** 2 / mean(x0, x0))
+    assert torch.allclose(z1, slope * z0 + e1 * residual.sqrt(), rtol=0, atol=1e-12)
+
+    y = torch.tanh(z0) + z1 ** 3
+    dot = w.parts(y, par, transpose=True).dot[0]
+    leaves, inputs = torch.cat([z0, z1], 1), torch.cat([x0, x1], 1)
+    a = torch.linalg.solve(leaves.T @ leaves / n, leaves.T @ y / n)
+    assert torch.allclose(dot, k_dot * inputs @ a, rtol=0, atol=1e-10)
+    assert dot.abs().max() > 1
+    return z0, z1, dot
+
+
+def test_gaussian_matrix_reads_the_master_claims_limit_law(monkeypatch):
+    before = _square_limit(NETSOR_MOMENT_MASTER_JOINTPL)
+    changed = replace(NETSOR_MOMENT_MASTER_JOINTPL,
+                      constants=(("hat_covariance", Fraction(4)), ("zdot_coefficient", Fraction(3))))
+    monkeypatch.setattr(claim_bridge, "NETSOR_MOMENT_MASTER_JOINTPL", changed)
+    after = _square_limit(changed)
+    assert torch.allclose(after[0], 2 * before[0], rtol=0, atol=1e-12)
+    assert not torch.allclose(after[1], before[1]) and not torch.allclose(after[2], before[2])
 
 
 def test_unbridged_mathematics_inventory_covers_audited_rules():

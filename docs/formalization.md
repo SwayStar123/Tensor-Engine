@@ -986,31 +986,32 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 
 | Paper theorem | Lean (nearest) | Differences (Lean vs paper) | Paper errors | Status |
 |---|---|---|---|---|
-| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; weaker: PL vs controlled (G5a: paper-verified by P76 Thm B, Lean target `netsor_controlled_master_rate`); Gaussian inputs of any mean with the N(μ, Σ) limit: `netsor_bplike_inputs` (transpose-free programs are BP-like with no readouts) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: G5a |
-| TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | the corrected theorem: JointPL / StableLipAt in place of parameter-controlled (G5b); rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ; initial vectors by `netsor_initial_vectors` (rank hyp. on the encoding); input C-vars only deterministic, rank-free (`netsor_initial_scalars`, G1); `assm:asRankStab` (conditional form: if HᵀH/n → C̊ a.s.) ⇒ `RankStableI SummableRate` under the product coupling (`netsor_asrankstab_bridge` (2), by induction over the uses) | 9a#12: [L:2464] and [L:2650] are false under `assm:asRankStab` (P70 §1) | FALSE as printed; corrected form PARTIAL: G1 |
-| TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9); PL (G5a) | 9a#5 typo; 9a#11 extension unproved; 9a#13: [L:3811]'s "only requires the minimum of all dimensions to go to infinity" is false as an a.s. statement (P72 CE 18) | PARTIAL: G5a, G9 |
-| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`), `netsor_bplike_inputs` (`IV.BPLikeV`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); as stated: input G-vars N(μ, Σ) with nonzero means, readouts zero-mean and independent of the other inputs, BP-like as a parity of the user's φ under negating readouts and transposed uses, limit Gaussian (μ, 0) + Bξ with `eqn:extendedMuSigma`'s covariance (`netsor_bplike_inputs`); witnesses outside FwdThenBwd, one in TP2's literal reading (`netsor_bplike_witness`); weaker: PL vs polynomially bounded (G5a: a special case of P76 Thm A); the parity must hold as an identity on all of ℝ^(d+k), not only on reachable G-var values (TP2's semantic reading; rewrite φ first) | 9a#2 typo; 9a#21: `defn:BPlike` is wrong as written: condition 1 rejects its own backprop remark; condition 2 is ambiguous, and read at the G-var level admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0) | PARTIAL: G2, G5a |
+| TP1 NETSOR / NETSOR⁻ / ∘ | `netsor_general_master_as` (tr ≡ false), `netsor_reuse_limit_kernel` | stronger: O(n⁻²), any coupling, transposes, σ per use; Borel controlled φ, ψ of the G-vars, one orientation per matrix: `netsor_controlled_master_rate` (G5a; limit `limLaw`, its identification with N(μ, Σ) on paper, P76 (6.6); means by a shift); Gaussian inputs of any mean with the N(μ, Σ) limit: `netsor_bplike_inputs` (transpose-free programs are BP-like with no readouts) | 9a#7: eqn:U's n^{2k−1} should be n^k, so the a.s. step as printed fails; corrected, the proof stands | PARTIAL: limit identification (G5a) |
+| TP1 NETSOR⁺ / ∘⁺ / self-param. | `netsor_moment_master_rate`, `netsor_moment_master_stable_as`, `netsor_moment_master_theorem` | the corrected theorem: JointPL / StableLipAt in place of parameter-controlled (G5b); rank hyp. on zero-pivot uses only (`RankStableI SummableRate`), or none at degree 1 (`StableLipAt`); no external Θ; initial vectors with moments by `netsor_initial_vectors` (JointPL, no rank hyp., a.s. under every coupling); input C-vars only deterministic, rank-free (`netsor_initial_scalars`, G1); `assm:asRankStab` (conditional form: if HᵀH/n → C̊ a.s.) ⇒ `RankStableI SummableRate` under the product coupling (`netsor_asrankstab_bridge` (2), by induction over the uses) | 9a#12: [L:2464] and [L:2650] are false under `assm:asRankStab` (P70 §1) | FALSE as printed; corrected form PARTIAL: G1 |
+| TP1 VarDim | `netsor_master_vardim_real_pl`, `cdc_master_real_ratios`, `block_master_rate` | ratios must converge; a.s. only for commensurate sizes (G9b: P72's rate uniform over all profiles not formalised); PL (G5a) | 9a#5 typo; 9a#11 extension unproved; 9a#13: [L:3811]'s "only requires the minimum of all dimensions to go to infinity" is false as an a.s. statement (P72 CE 18) | PARTIAL: G5a, G9 |
+| TP2 NETSOR⊤ (BP-like) | `netsor_bplike_master_as` (`Programs.BPLike`), `netsor_bplike_inputs` (`IV.BPLikeV`) | stronger: O(n⁻²), any coupling, σ per use (0 allowed), forward inputs only even in v (paper: independent of v); as stated: input G-vars N(μ, Σ) with nonzero means, readouts zero-mean and independent of the other inputs, BP-like as a parity of the user's φ under negating readouts and transposed uses, limit Gaussian (μ, 0) + Bξ with `eqn:extendedMuSigma`'s covariance (`netsor_bplike_inputs`); witnesses outside FwdThenBwd, one in TP2's literal reading (`netsor_bplike_witness`); Borel polynomially bounded φ, ψ: `netsor_measurable_master_rate` (G5a, P76 Thm A; limit `limLaw`, Gaussian on paper only); the parity must hold as an identity on all of ℝ^(d+k), not only on reachable G-var values (TP2's semantic reading; rewrite φ first) | 9a#2 typo; 9a#21: `defn:BPlike` is wrong as written: condition 1 rejects its own backprop remark; condition 2 is ambiguous, and read at the G-var level admits v, g¹ = Wᵀv, g² = Wg¹, whose limit has E Z^{g²}Z^v = σ² Var Z^v ≠ 0 (Σ says 0) | PARTIAL: G2, limit identification (G5a) |
 | TP2 NETSOR⊤⁺, simplified ⁺, VarDim(⁺) | as TP1 NETSOR⁺ / VarDim | as above; BP-like Gaussian limit only for NETSOR⊤ at equal dimensions (G2⁺, whose target is PL ψ); simplified ⁺ tests any vectors with parameters (G1); TP2's conditional `assm:asRankStab` as TP1's at equal dimensions; the VarDim forms' rank hypothesis is not bridged (square only, G4) | typos; 9a#22: BP-like ⁺ part 1 [F:270-294] is false (P70 §1 plus an unused zero-mean independent readout), and the remark at [F:397] is wrong | part 1 FALSE as printed; corrected (PL ψ) form PARTIAL: G1, G2⁺, G4, G9 |
-| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); weaker: PL vs polynomially bounded (G5a: paper-verified by P76 Thm A, Lean target `netsor_measurable_master_rate`); 𝒱: `netsor_initial_vectors`; Z = Yang's (`netsor_zdot_identification`) | — | PARTIAL: G5a |
+| TP3 NETSOR⊤ | `netsor_general_master_theorem`, `netsor_general_master_as` | stronger: any coupling, O(n⁻²); Borel polynomially bounded φ, ψ [N:186-200]: `netsor_measurable_master_rate` (G5a, P76 Thm A), limit `limLaw` (population regression recursion), = Z for PL φ (`netsor_measurable_pl_limit`), on paper otherwise; 𝒱, LinComb by encoding; Z = Yang's (`netsor_zdot_identification`) | — | PARTIAL: limit identification for non-PL φ (G5a) |
 | TP3 modes | `netsor_general_modes` (moment-free NETSOR⊤: rows exchangeable; Lʳ; E ψ(row_β); conditional means given a sub-σ-algebra B, L¹ and, ψ bounded, a.s.; r distinct rows (r = 1 included) in distribution), `netsor_master_vardim_real_pl` | stronger: PL ψ in every Lʳ (paper: bounded ψ in L¹), so the PL case of the mean and expectation clauses of `conj:NetsorTMeanConvergence` [X:79-85]; its a.s. conditional clause only for bounded PL ψ; any coupling; weaker: the a.s. conditional clause takes one B for all n, while TP3 [X:24] takes a B_n per n (G6); 𝒱 not covered (`netsor_initial_vectors`' encoding not carried over, G6); the NETSOR⊤⁺ and VarDim modes [X:148-149] (G6); bounded discontinuous or quadratically bounded non-PL ψ [X:50-71], ⁺ mean convergence [X:150-161] (G5) | — | PARTIAL: G5, G6 |
 | TP3 rank stability | `netsor_rank_stability_general`, `netsor_rank_stability(_rate)` | stronger: exact at every n, NETSOR⊤⁺ under `DegMomentFree` (every executed row is a limit row); TP1/TP2 zero stability too (f ≥ 0 PL, averages → 0 in prob.); weaker: PL φ vs TP3's polynomially bounded φ, y, y^i continuous functions of the G-var row (G5); ⁺: moment-reading H-vars not covered; Yang's Z by `netsor_zdot_identification` | — | PARTIAL: G5 |
 | TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | the corrected theorem: ψ PL (with polynomially bounded ψ, part (1) is false); Yang's rank stability ⇒ `RankStableG` (any coupling) and `RankStableI SummableRate` (product coupling) (`netsor_asrankstab_bridge` (1)); random 𝒞, continuous parameter-only moments (G1) | 9a#16: part (1) [A:73-86] is false with polynomially bounded ψ (P70 §1: PL φ 1, x, 1+θ, rank stable, bounded test 𝟏{x ≠ y}) | part (1) FALSE as printed; corrected (PL ψ) form PARTIAL: G1 |
-| TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class refuted (G5b); degree > 1 (G7, G8) | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed; Lean's PL / stable forms PARTIAL: G1, G7, G8 |
-| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_moments` (every degree ⇔ `MomBdd`), `_zdot` (`ZdotMom` ⇒ `MomBdd`), `_rank_opp` (`RankStableOpp`), `netsor_moment_stable_all_degrees` (one orientation, `MsStab`), `netsor_moment_master_stable_as` (a.s., degree 1, `StableLipAt`) | every degree ⇔ `MomBdd`, proved sufficient: `ZdotMom`, `RankStableOpp`, one orientation with `MsStab`; `MomBdd` for every JointPL program (G7); a.s. beyond degree 1 / `StableLipAt` (G8); initial scalars: deterministic, `StableLipAt` only (`netsor_initial_scalars`), with initial vectors open (G1, G7); Def 7.3 / Rem F.2 by `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31). The theorem is true for JointPL φ, ψ: every degree in prob. (P67, P71 Prop 9, P73 §3), a.s. under every coupling with deterministic initial scalars (P68, P67 §10); with Setup 7.2(3)'s θ →a.s. θ̊, a.s. only on the given space (P70 §4, P73 E1) | PARTIAL: G1, G7, G8 |
-| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: degree 1, feedback class (every degree, no rank hyp.: G9); PC form (G5b); a.s. (G9); Yang's Z with moments at real ratios (G3); `assm:asRankStab` ⇒ `RankStableG` of `cdc_plus_master_commensurate` not bridged (G4) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G4, G9 |
+| TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class refuted (G5b); degree > 1 without rank hypothesis closed for JointPL φ, ψ by `netsor_moment_master_joint_pl` / `_complete` | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed; Lean's PL / stable forms PARTIAL: G1 |
+| TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_joint_pl` (in prob., every degree), `netsor_moment_master_complete` (O(n⁻²), a.s. under every coupling) | for JointPL φ, ψ with no rank hypothesis: every PL test of the G-vars, every jointly PL test of (moments, G-vars) (TP4's H-var tests) and every scalar, O(n⁻²) bad events, a.s. under every coupling (paper: a.s. on the product space); Gaussian initial vectors with moments: `netsor_initial_vectors`; initial scalars: deterministic on the `StableLipAt` route (`netsor_initial_scalars`), random (tight; → θ̊ in prob., Setup 7.2(3)'s θ →a.s. θ̊ included) in prob. at every degree (`netsor_moment_random_scalars`); weaker: with random scalars the a.s. conclusion on the given space (P68 R2), initial vectors together with random scalars, and A3(1) parameter-only moments open (G1); Def 7.3 / Rem F.2 by `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31). The theorem is true for JointPL φ, ψ: every degree in prob. (P67, P71 Prop 9, P73 §3), a.s. under every coupling with deterministic initial scalars (P68, P67 §10); with Setup 7.2(3)'s θ →a.s. θ̊, a.s. only on the given space (P70 §4, P73 E1) | PARTIAL: G1 (COVERED, stronger (rate, every coupling), without initial scalars; Gaussian initial vectors by `netsor_initial_vectors`; random initial scalars in prob. by `netsor_moment_random_scalars`) |
+| TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `executed_frozen_gap`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: jointly PL feedback, every degree, prob. and Lʳ, no rank hyp. (P71); ε-free norms (P71 Thm 2, fixed ratio, G9); PC form (G5b); a.s. (G9); Yang's Z with moments at real ratios (G3); `assm:asRankStab` ⇒ `RankStableG` of `cdc_plus_master_commensurate` not bridged (G4) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G4, G9 |
 | TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3; a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
+| TP4b NE⊗OR⊤ | `nexort_language` (`Programs.Outer`: registers of every order as a GenX input map; exact resampling; NETSOR⊤⁺ embedded), `nexort_master` (in prob., every degree, every order and PL kernel, any orientations and reuse, no rank or moment hyp.; `MomBdd` by P71's clipping, `Programs.ClipMom`), `nexort_witness` (order 1 and 2, Wᵀ, positive frozen registers); instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, … | random initial scalars; a.s. / complete; L^p non-Gaussian; Õ(n^-1/2) (G10) | 9a#7 undefined l in the domain | PARTIAL: G10 |
 
 ### Gaps, in dependency order
 
 **L** = Lean engineering on existing machinery; **H** = hard: a gpt-6-pro prompt in the PR that opens it.
-- **G1 (L) partly done.** Done: Gaussian initial vectors, rows iid N(μ, S), S ⪰ 0 (`netsor_initial_vectors`: exact encoding by
-  fresh matrices on the input 1, law at every n, the limit reads ξ_(<d) only through v = μ + √S ξ_(<d), rate ideals and a.s.; rank hypothesis on
-  the encoding, not IV-native); deterministic scalars c n → c₀ on the `StableLipAt` route (`netsor_initial_scalars`,
-  witness c_i·g). Open: initial vectors on the `StableLipAt` route and with scalars together; scalars under
-  `RankStableG/I` (row-map parameters extended by the scalars); random scalars; external Θ; continuous
-  parameter-only moments (P67 R2a). Rank-free JointPL scalars belong to G7 (TP3's necessity example uses θ = e^-n).
-  Random scalars θ →a.s. θ̊ (TP4 Setup 7.2(3)): in prob. via P67 Thm 2 / §8; the a.s. target holds on the given
-  space (P68 R2, open but routine), never under every coupling (P70 §4).
+- **G1 (L) partly done.** Done: Gaussian initial vectors, rows iid N(μ, S), S ⪰ 0, with moments (`netsor_initial_vectors`:
+  exact encoding by fresh matrices on the input 1, law at every n, the limit reads ξ_(<d) only through v = μ + √S ξ_(<d);
+  JointPLV φ, ψ, no rank hypothesis, O(n⁻²) bad events and a.s. under every coupling for PL tests, (moments, row) tests
+  and moments); deterministic scalars c n → c₀ on the `StableLipAt` route (`netsor_initial_scalars`, witness c_i·g);
+  rank-free JointPL random scalars, tight ⇒ `MomBdd`, → θ̊ in prob. ⇒ every degree and every moment in prob.
+  (`netsor_moment_random_scalars`, P67 Thm 2; witness θ_n = 1 + W_e₀ / log(n + 2)). Open: initial vectors together
+  with random scalars; external Θ; continuous parameter-only moments (A3(1), P67 R2a); with θ →a.s. θ̊ (TP4 Setup
+  7.2(3)) the a.s. conclusion on the given space (P68 R2), never under every coupling (P70 §4).
 - **G2 (L)** Done for NETSOR⊤: `netsor_bplike_master_as`: BP-like ⇒ every c* = 0 (joint sign flip of the readouts and
   transposed uses, `thetaStarG_cfree`) ⇒ the limit is N(0, Σ) of `eqn:extendedMuSigma`, zero pivots included;
   `netsor_bplike_inputs`: TP2's statement with input G-vars N(μ, Σ) and BP-like in the user's φ (`netsor_initial_vectors`
@@ -1035,12 +1036,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   P70 §1's structure (an input c_n 𝟏 with random c_n = 1 + m², m = avg (g⁰)²), so only its PL-test conclusion is
   true; P70's refutation for the test 𝟏{x ≠ y} is not formalised.
 - **G5 (H)** Nonlinearity classes beyond PL; the piecewise theorem covers kinks without atoms.
-  - **G5a** Borel moment-free classes, discontinuous included: paper-verified, Lean targets. P76 Thm A: Borel
-    polynomially bounded φ, ψ, any transposes, P(dev ≥ ε) ≤ C/n², so a.s. under every coupling (TP3 [N:186-200]; TP2
-    [F:201-214] is a special case), `netsor_measurable_master_rate`. P76 Thm B: TP1's controlled class
-    (`defn:controlled` [L:479] with 0 < ε < 2), tests of G-vars, one orientation per matrix, same rate (TP1 [L:490]),
-    `netsor_controlled_master_rate`. Both rest on TP3's conditioning lemma as TP3 uses it ([P:231], [P:1738-1765]).
-    Controlled tests with transposes are refuted as an extension (P76 Prop 7.1, P69 Thm D; no paper claims it); P76
+  - **G5a** Borel moment-free classes, discontinuous included: proved in Lean. `netsor_measurable_master_rate` (P76
+    Thm A): TP3 [N:186-200]'s hypotheses (Borel polynomially bounded φ, ψ, any transposes), C/n², a.s. under every
+    coupling. `netsor_controlled_master_rate` (P76 Thm B): TP1's controlled class, one orientation per matrix, tests
+    of the G-vars. Limits: the Lean limit is `limLaw` (population regression recursion); it is Z for PL φ
+    (`netsor_measurable_pl_limit`), its identification with TP3's Z / TP1's N(μ, Σ) for Borel φ is on paper (P76
+    (6.6)); C not explicit; 𝒱, LinComb and TP1's means by encoding only. Witnesses evaluate the limit (live Stein
+    term; q_* > 0). Controlled tests with transposes are refuted as an extension (P76 Prop 7.1, P69 Thm D); P76
     Prop 8.1 (a uniform L⁴ row envelope) is the sufficient replacement.
   - **G5b** Parameter-controlled ⁺ theorems: settled, refuted (P70 §1). TP1 [L:2464], [L:2650], TP3 [A:144-159],
     TP3 [A:73-86] part (1) with polynomially bounded ψ, and TP2 [F:270-294] part 1 are false under rank stability
@@ -1053,26 +1055,39 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   B_n per n (the L¹ clause extends by the same conditional Jensen step, not stated). Open: initial vectors 𝒱; the
   B_n form of the a.s. clause; the NETSOR⊤⁺ and VarDim modes [X:148-149] (PL versions reachable now); bounded
   discontinuous and quadratically bounded ψ (G5a).
-- **G7 (math closed (refereed), Lean open)** No rank stability, every degree, in probability. Math: P67 Thm 1, P71 Prop 9
-  (one class), P73 §3: sup_n E (1/n)Σ|g_i|^q < ∞ for every JointPL program. Lean route: `netsor_moment_mom_bdd_jointPL`
-  (JointPL φ ψ → `NoRank.MomBdd` directly, bypassing `ZdotMom` and (M1)+(M2); P71's clipping route reuses
-  `VardimPoincare`), then `netsor_moment_master_moments`. Tight initial scalars: P67 §7–8. Decides TP3 NoRS / TP4 7.4.
-- **G8 (math closed (refereed), Lean open; after G7)** a.s. at every degree, no rank hypothesis, outside `StableLipAt`.
-  Math: P68, P67 §10 (complete convergence for JointPL programs with deterministic or no initial scalars). Lean: the
-  Gaussian variance inequality, the distance-moment lemma and the execution-stability lemma (P68). With random scalars
-  θ →a.s. θ̊ the target is a.s. on the given space (P68 R2, open but routine; P73 E1).
-- **G9 (math closed (refereed) with corrected statements, Lean open)** VarDim. G9a (P71): uniform moments with jointly PL
-  feedback, every degree, in prob. and Lʳ at every real ratio vector, no rank hypothesis; ε-free norms in prob. at a
-  fixed ratio only (P71 Props 15–17). G9b (P72): forward-only, P(dev ≥ ε) ≤ C (min_c n_c)^-s uniformly over all
-  profiles; a.s. under Σ_m N(m)^-s < ∞ for some s, or under the shared-innovation coupling (P72 Prop 20); balanced boxes
-  with transposes at the same rate. TP1 [L:3811]'s a.s. remark is false (CE 18, tp1 9a#13), and unbalanced transposes
-  fail even in probability (CE 21). Lean: `vardim_forward_rate`, `vardim_as_of_summable`, P71's feedback moment bound.
+- **G7 DONE** `netsor_moment_master_joint_pl`: `MomBdd` for every JointPL program, no rank hypothesis
+  (`netsor_moment_mom_bdd_jointPL`), so every degree and every moment in probability. Route: P71 Prop 9 on the VarDim
+  machinery (`uniform_moments_feedback`: width-uniform moments of every order for jointly PL moment feedback at every
+  balanced profile, clipping row and scalar reads; the moment-free `uniform_moments_pl` is its corollary), the square
+  program as the one-class spec (`VardimReal.execute_eq`), Markov. Tight initial scalars: `netsor_moment_random_scalars`; open (G1): A3(1).
+- **G8 DONE** `netsor_moment_master_complete`: O(n⁻²) bad events and a.s. under every coupling, every PL test, every
+  jointly PL (moments, row) test and every moment, no rank hypothesis. Route: P68: deterministic execution stability
+  (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
+  repo's Poincaré; P68's constant 4^k (k!)² not needed), a typical set from `MomBdd` and the in-probability limits
+  (`cvI_invSq_of_typical`). With random scalars θ →a.s. θ̊ the target is a.s. on the given space (P68 R2, open; P73 E1).
+- **G9 (math closed (refereed); Lean: G9a done but ε-free norms, G9b open)** VarDim. G9a (P71) in Lean:
+  `cdc_plus_master_real_ratios` (`netsor_plus_master_vardim_real_feedback_pl`): jointly PL feedback of any degree, PL
+  tests of any degree, prob. and every Lʳ at every real ratio vector, no rank hypothesis; from Prop 9
+  (`uniform_moments_feedback`), Lemma 11 (`rowGap_sq_le`) and Prop 12 (`executed_frozen_gap`); witness
+  `cdc_plus_real_ratio_witness` (degree-3 moment map u⁴, read at (√2, 1) and (1, 1), different limits). Open: ε-free
+  norms (P71 Thm 2 / Prop 13, in prob. at a fixed ratio; Props 15–17 refute more). G9b (P72): forward-only,
+  P(dev ≥ ε) ≤ C (min_c n_c)^-s uniformly over all profiles; a.s. under Σ_m N(m)^-s < ∞ (P72 Thm 1(3), BC I =
+  `ProgramsAS.ae_tendsto_of_summable` once the rate holds) or the shared-innovation coupling (Prop 20); balanced
+  boxes with transposes (Prop 11 + R1).
+  TP1 [L:3811]'s a.s. remark is false (CE 18, tp1 9a#13); unbalanced transposes fail in probability (CE 21). Lean open:
+  `vardim_forward_rate` (needs rectangular exact resampling, Lemmas 5–7, uniform over profiles; the rate machinery is
+  square, one width), hence `vardim_as_of_summable`; CE 18 / CE 21.
   Math still open: rank-free a.s. feedback at real ratios.
-- **G10 (math closed (refereed), Gaussian; Lean open)** NE⊗OR⊤. P73: OuterNonlin of every order and PL degree, any
+- **G10 (math closed (refereed), Gaussian; Lean partial)** NE⊗OR⊤. P73: OuterNonlin of every order and PL degree, any
   reuse and transposes, no rank hypothesis; in prob., a.s. on the given space under Setup 2.6.3, complete iff the
   initial scalars converge completely ("complete under a.s. initial scalars" refuted). P74: Õ(n^-1/2) scalars and
   dequivalence to iid ket rows when the initial scalars are Õ(n^-1/2) completely; the coupling-free rate from a.s.-only
-  initial scalars is refuted. Lean: a `Programs.Outer` language and its theorems; the non-Gaussian L^p form joins
+  initial scalars is refuted. Lean (`nexort_*`): the language, the frozen limit, the outer LLN of every order (uniform
+  conditional LLN by peeling summed rows, not P73's Wasserstein route), `MomBdd` for any orientations (P71 Prop 9's
+  clipping for an abstract input map, `Programs.ClipMom`; not P73 §3's Schatten route) and the master theorem in prob.
+  (`GenX.Good` of the ket rows). `Outer.outer_lln` (degree-1 rows, any base law, `Regular` kernels whose
+  pseudo-Lipschitz constant in w may grow with u) is not an instance of `ms_vstat` (every-degree rows, jointly
+  pseudo-Lipschitz kernels). Open: random initial scalars (§4), a.s. / complete, P74. The non-Gaussian L^p form joins
   "L4 — universality".
 
 ### Applications (not in the contract)
@@ -1972,25 +1987,22 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   condition); `VardimPL.LawStability` (ρ ↦ E ψ(Z_ρ) continuous for pseudo-Lipschitz programs and tests, singular
   covariances included: rows L²-continuous under dominated couplings, `L2Tendsto.comp_pl` for the test); shared layers
   `RealRecursionLaw`, `RealRecursionStep`, `RealRowLip`.
-- **Proved in Lean:** `VardimReal.netsor_plus_master_vardim_real_pl` (claim `cdc_plus_master_real_ratios`, `Plus`):
-  causal scalar moments with `FeedbackProgram` feedback (inputs `InputFeedback`: ℓ¹-Lipschitz in the history with
-  constant affine in the moments; moment maps `MomentFeedback`: jointly degree-1 pseudo-Lipschitz), degree-1 test, no
-  rank hypothesis. Proved members: (1+μ)u, RMSNorm/LayerNorm with ε > 0, u², (u-μ)², Σu² (`inputFeedback_one_add_mul`,
-  `inputFeedback_scale`, `inputFeedback_centre_scale`, `invSqrt_abs_le`, `invSqrt_lipschitz`, `momentFeedback_*_sq`).
-  The actual program and the program frozen at deterministic α (`Spec.freeze`, `Spec.alpha`) run on the same weights; on
-  the operator event the gaps obey a causal recursion quadratic in the running gap, forced by the frozen moment
-  fluctuations, which vanish by the moment-free theorem; a bootstrap (`sum_recursion_bound_quadratic`) closes it while
-  they are small. Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, (ρ_false, ρ_true) = (√2, 1)): moment 1
-  is the mean square of Z_0 (→ α_1 = tanh² 1), input 2 is moment 1 alone, fed through a fresh Bᵀ; the energy of Z_2 →
-  (ρ_true/ρ_false) α_1² = tanh⁴ 1 / √2 > 0.
+- **Proved in Lean:** `VardimReal.netsor_plus_master_vardim_real_feedback_pl` (claim `cdc_plus_master_real_ratios`,
+  `VardimPL/PlusMaster`; P71 Thm 1): causal scalar moments with jointly pseudo-Lipschitz feedback of any degree
+  (`FeedbackPLProgram`), PL tests of any degree, prob. and every Lʳ, no rank hypothesis. The executed program and the
+  program frozen at α (`Spec.freeze`, `Spec.alpha`) agree asymptotically (`executed_frozen_gap_tendsto`, P71 Prop 12):
+  transfer bound `rowGap_sq_le` (Lemma 11) against budgets tight by Prop 9, operator norm for matrices, Cauchy–Schwarz
+  for higher orders. The ℓ¹ class `FeedbackProgram` is in it (`FeedbackProgram.toPL`), with its members (1+μ)u,
+  RMSNorm/LayerNorm with ε > 0, u², (u-μ)², Σu². Witness `moment_feedback_real_ratio_instance` (`feedbackSpec`, moment
+  map Σu⁴ of degree 3 and no lower, `feedbackSpec_not_degree_two`; every positive ratio): μ_1 → 3 tanh⁴ 1, energy of
+  Z_2 → 9 (ρ_true/ρ_false) tanh⁸ 1, fourth moment in Lʳ; (√2, 1) and (1, 1) differ (`moment_feedback_ratio_sensitive`).
 - **Proved in Lean:** `VardimReal.netsor_master_vardim_real_pl` (claim `netsor_master_vardim_real_pl`, with
   `vardim_pl_law_stability`, `truncation_l1`, `pl_master_witnesses`, on `uniform_moments_pl`): moment-free programs with
   pseudo-Lipschitz φ of any degree (SiLU(a)b, GELU(a)b, W-transpose reuse) and pseudo-Lipschitz tests of any degree,
   real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test),
   L¹ error Ctr/K from the uniform moments, clipped limits converge by law stability, ε/3; Lʳ from eventually bounded
   2r-th moments (p7c (9.8)). Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at (√2, 1).
-- **Open:** uniform moments with moment feedback, hence RMSNorm without ε and degree > 1 φ or tests combined with
-  feedback; inputs with initial arrays.
+- **Open:** RMSNorm / LayerNorm without ε (P71 Thm 2); inputs with initial arrays.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.
@@ -2040,6 +2052,20 @@ checks each against the shipped path:
   `parity_t_even_w_odd` discharges, as hypotheses). `FirstStep.error` has no such term.
 - [ ] `readout_fourth_moment` (P114 (5.1)): not formalised (needs the χ²_K fourth moment and the rotation of a Gaussian
   readout onto the tape's singular directions).
+
+## The kappa estimator's exact steps (`claims/kappa_estimator.py`, `Proofs/KappaEstimator/`; P115, P112, P87)
+Cited by `tp.kernel` / `tp.kappa`, read by none (research area):
+- [x] `limit_readout_class_identities`: r_c^T r_d = [c = d] - 1/K, H0 r_d = r_d / K, C_D = I - 1 1^T / K, and
+  `tp.kernel.row_kernels`' a and b as the row kernel contracted with label equalities (P115 (1)-(2)).
+- [x] `iid_label_integration`: E over i.i.d. labels of those a and b (|pi|^2 - 1/K off the diagonal, 1 - 1/K on it),
+  also on a probability space for pairwise independent labels, and E (sum x_i e_i)^2 = sum x_i^2 for centred ones.
+- [x] `class_perm_cancellation`: permutation-fixed vectors are class-constant and orthogonal to every residual; uniform
+  targets average r0 to 0 (`tp.kappa._NO_GRADIENT`; P87 Theorem 2).
+- [x] `ustat_unbiased`: the distinct-particle U-statistic's streaming form and unbiasedness for pairwise independent
+  copies with equal means (P115 (25)-(26)); not yet consumed.
+- [x] `ustat_variance`: its degree-2 Hoeffding variance (P115 (27)); not yet consumed.
+- [x] `richardson_step_bound`, `particle_bias_weights`: `tp.kappa._step_bound`'s 4 q T / (3 - 4 q) and
+  `_particle`'s weights (lambda_j = (2^j - 6 + 2^(3-j)) / 3, lambda_1 = lambda_2 = 0).
 
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the

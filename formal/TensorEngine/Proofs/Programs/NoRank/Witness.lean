@@ -6,7 +6,8 @@
    and the limit pivot of use 2 is zero; but the executed input x̃^2 is not proportional to g^0 almost surely, so the
    empirical pivot of use 2 is nonzero almost surely: `RankStableG` fails (use 2 is read again by use 3). Only use 0 is
    followed by an opposite use and its limit pivot is 1, so `RankStableOpp` holds and `master_rankStableOpp` gives
-   every degree and every moment. -/
+   every degree and every moment. With use 3 transposed instead (`wTr true`) use 2 is followed by an opposite use, so
+   `RankStableOpp` fails too (`not_rankStableOpp`); only the jointly pseudo-Lipschitz theorem covers that program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Opp
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
@@ -20,8 +21,10 @@ namespace TensorEngine.Programs.GenX.NoRankWitness
 /-- The matrix of every instruction. -/
 def wMat : ℕ → Fin 1 := fun _ => 0
 
-/-- Only use 0 is transposed. -/
-def wTr : ℕ → Bool := fun k => decide (k = 0)
+/-- Use 0 is transposed, and use 3 when `o`. -/
+def wTr (o : Bool) : ℕ → Bool := fun k => decide (k = 0) || (o && decide (k = 3))
+
+variable {o : Bool}
 
 /-- No scalings. -/
 def wSig : ℕ → ℝ := fun _ => 1
@@ -58,22 +61,24 @@ lemma jointPL_wPsi : JointPL wPsi := by
     exact plx_const 0
 
 /-- The limit moment m*_1 = E Z^0 vanishes: Z^0 is a multiple of ξ_0. -/
-lemma momStar_one (K : ℕ) : pg (thetaStarG wMat wTr wSig wPhi wPsi K 2) 4 1 1 = 0 := by
-  rw [momStar_eq wMat wTr wSig wPhi wPsi (by norm_num : 1 < 2)]
-  have hz : ∀ ξ : Fin 1 → ℝ, zG wMat wTr wSig wPhi 1 (thetaStarG wMat wTr wSig wPhi wPsi K 1) ξ ⟨0, one_pos⟩
-      = pg (thetaStarG wMat wTr wSig wPhi wPsi K 1) 0 0 0 * ξ ⟨0, one_pos⟩ := fun ξ =>
-    zG_first_use wMat wTr wSig wPhi (k := 0) (fun s hs => absurd hs (Nat.not_lt_zero s)) 1 le_rfl _ ξ
+lemma momStar_one (K : ℕ) : pg (thetaStarG wMat (wTr o) wSig wPhi wPsi K 2) 4 1 1 = 0 := by
+  rw [momStar_eq wMat (wTr o) wSig wPhi wPsi (by norm_num : 1 < 2)]
+  have hz : ∀ ξ : Fin 1 → ℝ,
+      zG wMat (wTr o) wSig wPhi 1 (thetaStarG wMat (wTr o) wSig wPhi wPsi K 1) ξ ⟨0, one_pos⟩
+        = pg (thetaStarG wMat (wTr o) wSig wPhi wPsi K 1) 0 0 0 * ξ ⟨0, one_pos⟩ := fun ξ =>
+    zG_first_use wMat (wTr o) wSig wPhi (k := 0) (fun s hs => absurd hs (Nat.not_lt_zero s)) 1 le_rfl _ ξ
   simp only [wPsi, ↓reduceIte, eg, dite_true, one_pos, hz, stdPi]
   rw [integral_const_mul, integral_eval (μ := fun _ : Fin 1 => gaussianReal 0 1) (i := ⟨0, one_pos⟩),
     integral_id_gaussianReal, mul_zero]
 
-lemma cls_zero_ne (t : ℕ) (ht : t ≠ 0) : cls wMat wTr 0 ≠ cls wMat wTr t := by
+lemma cls_zero_ne (t : ℕ) (ht : t ≠ 0) (ht3 : t ≠ 3) : cls wMat (wTr o) 0 ≠ cls wMat (wTr o) t := by
   rw [Ne, cls_eq_iff]
-  simp [wTr, ht]
+  simp [wTr, ht, ht3]
 
-lemma cls_pos (s t : ℕ) (hs : s ≠ 0) (ht : t ≠ 0) : cls wMat wTr s = cls wMat wTr t := by
+lemma cls_pos (s t : ℕ) (hs : s ≠ 0) (ht : t ≠ 0) (hs3 : s ≠ 3) (ht3 : t ≠ 3) :
+    cls wMat (wTr o) s = cls wMat (wTr o) t := by
   rw [cls_eq_iff]
-  simp [wMat, wTr, hs, ht]
+  simp [wMat, wTr, hs, ht, hs3, ht3]
 
 /-- Gram-Schmidt of use 2 in its class (forward uses 1, 2; use 0 is the other class): the pivot is the residual
     norm of input 2 against input 1. -/
@@ -97,28 +102,29 @@ lemma sqrt_sub_div_sq (v : ℝ) : √(v - (v / √v) ^ 2) = 0 := by
     simp
 
 /-- **The limit pivot of use 2 is zero**: the limit inputs of uses 1 and 2 are both Z^0. -/
-lemma limit_pivot :
-    cholRec (cls wMat wTr) (gramG wMat wTr wSig wPhi 2 (thetaStarG wMat wTr wSig wPhi wPsi 4 2)) 2 2 = 0 := by
-  have hin : ∀ a, 1 ≤ a → a ≤ 2 → ∀ ξ, inpM wSig wPhi (thetaStarG wMat wTr wSig wPhi wPsi 4 2) 2 a
-      (zG wMat wTr wSig wPhi 2 (thetaStarG wMat wTr wSig wPhi wPsi 4 2) ξ)
-      = inpM wSig wPhi (thetaStarG wMat wTr wSig wPhi wPsi 4 2) 2 1
-        (zG wMat wTr wSig wPhi 2 (thetaStarG wMat wTr wSig wPhi wPsi 4 2) ξ) := by
+lemma limit_pivot : cholRec (cls wMat (wTr o))
+    (gramG wMat (wTr o) wSig wPhi 2 (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 2)) 2 2 = 0 := by
+  have hin : ∀ a, 1 ≤ a → a ≤ 2 → ∀ ξ, inpM wSig wPhi (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 2) 2 a
+      (zG wMat (wTr o) wSig wPhi 2 (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 2) ξ)
+      = inpM wSig wPhi (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 2) 2 1
+        (zG wMat (wTr o) wSig wPhi 2 (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 2) ξ) := by
     intro a ha1 ha2 ξ
     interval_cases a
     · rfl
     · simp [inpM, wSig, wPhi, eg, momStar_one]
   have hΓ : ∀ a b, 1 ≤ a → a ≤ 2 → 1 ≤ b → b ≤ 2 →
-      gramG wMat wTr wSig wPhi 2 (thetaStarG wMat wTr wSig wPhi wPsi 4 2) a b
-        = gramG wMat wTr wSig wPhi 2 (thetaStarG wMat wTr wSig wPhi wPsi 4 2) 1 1 := by
+      gramG wMat (wTr o) wSig wPhi 2 (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 2) a b
+        = gramG wMat (wTr o) wSig wPhi 2 (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 2) 1 1 := by
     intro a b ha1 ha2 hb1 hb2
     simp only [gramG, hin a ha1 ha2, hin b hb1 hb2]
-  rw [chol_two _ (cls_zero_ne 1 one_ne_zero) (cls_zero_ne 2 two_ne_zero) (cls_pos 1 2 one_ne_zero two_ne_zero),
+  rw [chol_two _ (cls_zero_ne 1 one_ne_zero (by norm_num)) (cls_zero_ne 2 two_ne_zero (by norm_num))
+    (cls_pos 1 2 one_ne_zero two_ne_zero (by norm_num) (by norm_num)),
     hΓ 2 2 (by norm_num) le_rfl (by norm_num) le_rfl, hΓ 2 1 (by norm_num) le_rfl le_rfl (by norm_num)]
   exact sqrt_sub_div_sq _
 
 /-- **The limit pivot of use 0 is 1.** -/
-lemma limit_pivot_zero :
-    cholRec (cls wMat wTr) (gramG wMat wTr wSig wPhi 0 (thetaStarG wMat wTr wSig wPhi wPsi 4 0)) 0 0 = 1 := by
+lemma limit_pivot_zero : cholRec (cls wMat (wTr o))
+    (gramG wMat (wTr o) wSig wPhi 0 (thetaStarG wMat (wTr o) wSig wPhi wPsi 4 0)) 0 0 = 1 := by
   rw [cholRec_diag]
   simp [gramG, inpM, wSig, wPhi, stdPi]
 
@@ -162,15 +168,16 @@ section Exec
 
 variable {n : ℕ} (Ws : Idx 1 n → ℝ)
 
-local notation "G2" => gvarsT wMat wTr (xM wSig wPhi wPsi) n 2 Ws
+local notation "G2" => gvarsT wMat (wTr o) (xM wSig wPhi wPsi) n 2 Ws
 
-lemma xin_zero (j : Fin n) : xin (xM wSig wPhi wPsi) (gvarsT wMat wTr (xM wSig wPhi wPsi) n 0 Ws) 0 j = 1 := by
-  rw [xin_xM_gvarsT wMat wTr Ws wSig wPhi wPsi (show 0 ≤ 2 by norm_num) j]
+lemma xin_zero (j : Fin n) :
+    xin (xM wSig wPhi wPsi) (gvarsT wMat (wTr o) (xM wSig wPhi wPsi) n 0 Ws) 0 j = 1 := by
+  rw [xin_xM_gvarsT wMat (wTr o) Ws wSig wPhi wPsi (show 0 ≤ 2 by norm_num) j]
   simp [wSig, wPhi]
 
 /-- g^0_j = (1/√n) Σ_i W_ij. -/
 lemma col_zero (j : Fin n) : G2 j ⟨0, two_pos⟩ = (∑ i, Ws (0, i, j)) * (1 / √n) := by
-  rw [gvarsT_col wMat wTr (xM wSig wPhi wPsi) Ws (show 0 < 2 by norm_num) j]
+  rw [gvarsT_col wMat (wTr o) (xM wSig wPhi wPsi) Ws (show 0 < 2 by norm_num) j]
   simp [wTr, wMat, blk, xin_zero, Ops.linearT]
 
 lemma mom_one : momF wPsi G2 1 = (∑ i, G2 i ⟨0, two_pos⟩) / n := by
@@ -187,12 +194,13 @@ lemma xin_two (j : Fin n) : xin (xM wSig wPhi wPsi) G2 2 j
   simp [wSig, wPhi, eg]
 
 /-- **The empirical pivot of use 2 is the residual norm of x̃^2 = g^0 + m_1 (g^0)² against x̃^1 = g^0.** -/
-lemma empPivot_eq : empPivot wMat wTr wSig wPhi wPsi n 2 Ws
+lemma empPivot_eq : empPivot wMat (wTr o) wSig wPhi wPsi n 2 Ws
     = √(ip (xin (xM wSig wPhi wPsi) G2 2) (xin (xM wSig wPhi wPsi) G2 2)
       - (ip (xin (xM wSig wPhi wPsi) G2 2) (xin (xM wSig wPhi wPsi) G2 1)
         / √(ip (xin (xM wSig wPhi wPsi) G2 1) (xin (xM wSig wPhi wPsi) G2 1))) ^ 2) := by
   unfold empPivot
-  exact chol_two _ (cls_zero_ne 1 one_ne_zero) (cls_zero_ne 2 two_ne_zero) (cls_pos 1 2 one_ne_zero two_ne_zero) _
+  exact chol_two _ (cls_zero_ne 1 one_ne_zero (by norm_num)) (cls_zero_ne 2 two_ne_zero (by norm_num))
+    (cls_pos 1 2 one_ne_zero two_ne_zero (by norm_num) (by norm_num)) _
 
 end Exec
 
@@ -228,7 +236,7 @@ lemma dep_of_pivot_zero {n : ℕ} (hn : 0 < n) (a x : Fin n → ℝ)
     or g^0_0 = 0, or g^0_1 = 0, or g^0_0 = g^0_1 (x̃^2 is a multiple of g^0 only then); each is the zero set of a
     nontrivial linear form of the Gaussian entries. -/
 lemma empPivot_null {n : ℕ} (hn : 2 ≤ n) :
-    matsLaw 1 n {Ws | empPivot wMat wTr wSig wPhi wPsi n 2 Ws = 0} = 0 := by
+    matsLaw 1 n {Ws | empPivot wMat (wTr o) wSig wPhi wPsi n 2 Ws = 0} = 0 := by
   have hn0 : 0 < n := by omega
   have hs : (1 / √(n : ℝ)) ≠ 0 := by positivity
   have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn0.ne'
@@ -237,11 +245,12 @@ lemma empPivot_null {n : ℕ} (hn : 2 ≤ n) :
   have h01 : i0 ≠ i1 := by simp [i0, i1, Fin.ext_iff]
   refine measure_mono_null (fun Ws hWs => ?_) (measure_union_null (measure_union_null
     (measure_union_null (totalSum_null hn0) (colSum_null i0)) (colSum_null i1)) (colDiff_null h01))
-  replace hWs : empPivot wMat wTr wSig wPhi wPsi n 2 Ws = 0 := hWs
-  set a : Fin n → ℝ := fun j => gvarsT wMat wTr (xM wSig wPhi wPsi) n 2 Ws j ⟨0, two_pos⟩ with ha
-  set m : ℝ := momF wPsi (gvarsT wMat wTr (xM wSig wPhi wPsi) n 2 Ws) 1 with hm
-  have hx1 : xin (xM wSig wPhi wPsi) (gvarsT wMat wTr (xM wSig wPhi wPsi) n 2 Ws) 1 = a := funext (xin_one Ws)
-  have hx2 : xin (xM wSig wPhi wPsi) (gvarsT wMat wTr (xM wSig wPhi wPsi) n 2 Ws) 2
+  replace hWs : empPivot wMat (wTr o) wSig wPhi wPsi n 2 Ws = 0 := hWs
+  set a : Fin n → ℝ := fun j => gvarsT wMat (wTr o) (xM wSig wPhi wPsi) n 2 Ws j ⟨0, two_pos⟩ with ha
+  set m : ℝ := momF wPsi (gvarsT wMat (wTr o) (xM wSig wPhi wPsi) n 2 Ws) 1 with hm
+  have hx1 : xin (xM wSig wPhi wPsi) (gvarsT wMat (wTr o) (xM wSig wPhi wPsi) n 2 Ws) 1 = a :=
+    funext (xin_one Ws)
+  have hx2 : xin (xM wSig wPhi wPsi) (gvarsT wMat (wTr o) (xM wSig wPhi wPsi) n 2 Ws) 2
       = fun j => a j + m * (a j * a j) := funext (xin_two Ws)
   rw [empPivot_eq Ws, hx1, hx2] at hWs
   have hcol : ∀ j, a j = 0 → ∑ i, Ws (0, i, j) * 1 = 0 := fun j h => by
@@ -284,23 +293,29 @@ lemma empPivot_null {n : ℕ} (hn : 2 ≤ n) :
   show ∑ k : Fin 2 × Fin n, Ws (0, k.2, ![i0, i1] k.1) * ![(1 : ℝ), -1] k.1 = 0
   simp [Fintype.sum_prod_type, Fin.sum_univ_two, h7]
 
+/-- The empirical pivot of use 2 is nonzero with probability → 1 (1 at every n ≥ 2). -/
+lemma empPivot_ne_tendsto :
+    Tendsto (fun n : ℕ => matsLaw 1 n {Ws | empPivot wMat (wTr o) wSig wPhi wPsi n 2 Ws ≠ 0}) atTop (𝓝 1) := by
+  have h1 : ∀ n : ℕ, 2 ≤ n → matsLaw 1 n {Ws | empPivot wMat (wTr o) wSig wPhi wPsi n 2 Ws ≠ 0} = 1 := by
+    intro n hn
+    have h0 := empPivot_null (o := o) hn
+    rw [show {Ws | empPivot wMat (wTr o) wSig wPhi wPsi n 2 Ws ≠ 0}
+      = {Ws | empPivot wMat (wTr o) wSig wPhi wPsi n 2 Ws = 0}ᶜ from rfl,
+      prob_compl_eq_one_sub₀ (NullMeasurableSet.of_null h0), h0, tsub_zero]
+  exact tendsto_const_nhds.congr' ((eventually_ge_atTop 2).mono fun n hn => (h1 n hn).symm)
+
 /-- **`RankStableG` fails**: the limit pivot of use 2 is zero (`limit_pivot`) and it is read again by use 3, but the
     empirical pivot is nonzero with probability 1 at every n ≥ 2. -/
-theorem not_rankStableG : ¬ RankStableG wMat wTr wSig wPhi wPsi 4 := by
-  intro h
-  have ht := h 2 3 (by norm_num) (by norm_num) rfl limit_pivot
-  have h1 : ∀ n : ℕ, 2 ≤ n → matsLaw 1 n {Ws | empPivot wMat wTr wSig wPhi wPsi n 2 Ws ≠ 0} = 1 := by
-    intro n hn
-    have h0 := empPivot_null hn
-    rw [show {Ws | empPivot wMat wTr wSig wPhi wPsi n 2 Ws ≠ 0}
-      = {Ws | empPivot wMat wTr wSig wPhi wPsi n 2 Ws = 0}ᶜ from rfl,
-      prob_compl_eq_one_sub₀ (NullMeasurableSet.of_null h0), h0, tsub_zero]
-  have h2 : Tendsto (fun n : ℕ => matsLaw 1 n {Ws | empPivot wMat wTr wSig wPhi wPsi n 2 Ws ≠ 0}) atTop (𝓝 1) :=
-    tendsto_const_nhds.congr' ((eventually_ge_atTop 2).mono fun n hn => (h1 n hn).symm)
-  exact one_ne_zero (tendsto_nhds_unique h2 ht)
+theorem not_rankStableG : ¬ RankStableG wMat (wTr o) wSig wPhi wPsi 4 := fun h =>
+  one_ne_zero (tendsto_nhds_unique empPivot_ne_tendsto (h 2 3 (by norm_num) (by norm_num) rfl limit_pivot))
+
+/-- **`RankStableOpp` fails when use 3 is transposed**: use 2 is then followed by an opposite use. -/
+theorem not_rankStableOpp : ¬ NoRank.RankStableOpp wMat (wTr true) wSig wPhi wPsi 4 := fun h =>
+  one_ne_zero (tendsto_nhds_unique empPivot_ne_tendsto
+    (h 2 3 (by norm_num) (by norm_num) rfl (by simp [wTr]) limit_pivot))
 
 /-- **`RankStableOpp` holds**: only use 0 is followed by an opposite use, and its limit pivot is 1. -/
-lemma rankStableOpp_witness : NoRank.RankStableOpp wMat wTr wSig wPhi wPsi 4 := by
+lemma rankStableOpp_witness : NoRank.RankStableOpp wMat (wTr false) wSig wPhi wPsi 4 := by
   intro u j huj _ _ hne h0
   have hu : u = 0 := by
     by_contra hu
@@ -310,12 +325,13 @@ lemma rankStableOpp_witness : NoRank.RankStableOpp wMat wTr wSig wPhi wPsi 4 := 
 
 /-- **A rank-unstable program with a transpose obeys the master theorem at every degree and every moment.** -/
 theorem rank_unstable_witness :
-    JointPL wPhi ∧ JointPL wPsi ∧ ¬ RankStableG wMat wTr wSig wPhi wPsi 4 ∧
-    ((∀ p : ℕ, StableDeg.ConvDeg p (fun n Ws => gvarsT wMat wTr (xM wSig wPhi wPsi) n 4 Ws)
-        (zG wMat wTr wSig wPhi 4 (thetaStarG wMat wTr wSig wPhi wPsi 4 4))) ∧
-      ∀ b ≤ 4, CvP (fun n => matsLaw 1 n) (fun n Ws => momF wPsi (gvarsT wMat wTr (xM wSig wPhi wPsi) n 4 Ws) b)
-        (momStar wMat wTr wSig wPhi wPsi 4 b)) :=
+    JointPL wPhi ∧ JointPL wPsi ∧ ¬ RankStableG wMat (wTr false) wSig wPhi wPsi 4 ∧
+    ((∀ p : ℕ, StableDeg.ConvDeg p (fun n Ws => gvarsT wMat (wTr false) (xM wSig wPhi wPsi) n 4 Ws)
+        (zG wMat (wTr false) wSig wPhi 4 (thetaStarG wMat (wTr false) wSig wPhi wPsi 4 4))) ∧
+      ∀ b ≤ 4, CvP (fun n => matsLaw 1 n)
+        (fun n Ws => momF wPsi (gvarsT wMat (wTr false) (xM wSig wPhi wPsi) n 4 Ws) b)
+        (momStar wMat (wTr false) wSig wPhi wPsi 4 b)) :=
   ⟨jointPL_wPhi, jointPL_wPsi, not_rankStableG,
-    NoRank.master_rankStableOpp wMat wTr wSig wPhi wPsi jointPL_wPhi jointPL_wPsi 4 rankStableOpp_witness⟩
+    NoRank.master_rankStableOpp wMat (wTr false) wSig wPhi wPsi jointPL_wPhi jointPL_wPsi 4 rankStableOpp_witness⟩
 
 end TensorEngine.Programs.GenX.NoRankWitness

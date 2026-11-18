@@ -1,5 +1,7 @@
-/- Elementary facts about pseudo-Lipschitz functions (sup norm on ℝ^k) and the sup norm against the ℓ¹ norm. -/
+/- Elementary facts about pseudo-Lipschitz functions (sup norm on ℝ^k; the case E = ℝ^k of `Limits.PLn`) and the sup
+   norm against the ℓ¹ norm. -/
 import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.PLn
 
 open Finset
 
@@ -20,48 +22,18 @@ theorem sum_abs_comp_le {ι : Type*} [Fintype ι] {k : ℕ} (e : Fin k → ι) (
     _ = k * ‖u - v‖ := by simp
 
 lemma PseudoLipschitz.abs_const {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
-    (hf : PseudoLipschitz f L p) : PseudoLipschitz f |L| p := fun u u' =>
-  (hf u u').trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (le_abs_self L) (by positivity))
-    (norm_nonneg _))
+    (hf : PseudoLipschitz f L p) : PseudoLipschitz f |L| p :=
+  PLn.abs hf
 
 /-- Growth: |f u| ≤ (|f 0| + |L|) (1 + ‖u‖)^(p+1). -/
 lemma PseudoLipschitz.growth {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
     (hf : PseudoLipschitz f L p) (u : Fin k → ℝ) :
-    |f u| ≤ (|f 0| + |L|) * (1 + ‖u‖) ^ (p + 1) := by
-  have h := hf.abs_const u 0
-  simp only [norm_zero, add_zero, sub_zero] at h
-  have h1 : (1 : ℝ) ≤ (1 + ‖u‖) ^ (p + 1) := one_le_pow₀ (by linarith [norm_nonneg u])
-  have h2 : (1 + ‖u‖) ^ p * ‖u‖ ≤ (1 + ‖u‖) ^ (p + 1) := by
-    rw [pow_succ]
-    exact mul_le_mul_of_nonneg_left (by linarith) (by positivity)
-  calc |f u| ≤ |f 0| + |f u - f 0| := by
-        have := abs_add_le (f 0) (f u - f 0)
-        simpa using this
-    _ ≤ |f 0| * 1 + |L| * ((1 + ‖u‖) ^ p * ‖u‖) := by rw [mul_one, ← mul_assoc]; linarith
-    _ ≤ |f 0| * (1 + ‖u‖) ^ (p + 1) + |L| * (1 + ‖u‖) ^ (p + 1) := by
-        gcongr
-    _ = (|f 0| + |L|) * (1 + ‖u‖) ^ (p + 1) := by ring
+    |f u| ≤ (|f 0| + |L|) * (1 + ‖u‖) ^ (p + 1) :=
+  PLn.growth hf u
 
 lemma PseudoLipschitz.continuous {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
-    (hf : PseudoLipschitz f L p) : Continuous f := by
-  rw [Metric.continuous_iff]
-  intro u ε hε
-  set K : ℝ := |L| * (2 + 2 * ‖u‖) ^ p + 1
-  have hK : 0 < K := by positivity
-  refine ⟨min 1 (ε / K), lt_min one_pos (div_pos hε hK), fun u' hu' => ?_⟩
-  rw [Real.dist_eq, dist_eq_norm] at *
-  have h1 : ‖u' - u‖ < 1 := hu'.trans_le (min_le_left _ _)
-  have h2 : ‖u' - u‖ < ε / K := hu'.trans_le (min_le_right _ _)
-  have hn : ‖u'‖ ≤ ‖u‖ + 1 := by
-    have := norm_le_insert' u' u
-    linarith [norm_sub_rev u' u]
-  have hb : (1 + ‖u'‖ + ‖u‖) ^ p ≤ (2 + 2 * ‖u‖) ^ p :=
-    pow_le_pow_left₀ (by positivity) (by linarith) p
-  calc |f u' - f u| ≤ |L| * (1 + ‖u'‖ + ‖u‖) ^ p * ‖u' - u‖ := hf.abs_const u' u
-    _ ≤ |L| * (2 + 2 * ‖u‖) ^ p * ‖u' - u‖ := by gcongr
-    _ ≤ K * ‖u' - u‖ := by gcongr; linarith
-    _ < K * (ε / K) := by gcongr
-    _ = ε := by field_simp
+    (hf : PseudoLipschitz f L p) : Continuous f :=
+  PLn.continuous hf
 
 /-- u ↦ (1 + ‖u‖)^(q+1) is pseudo-Lipschitz (constant q + 1, degree q). -/
 lemma pseudoLipschitz_one_add_norm_pow {k : ℕ} (q : ℕ) :
