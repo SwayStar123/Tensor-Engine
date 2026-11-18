@@ -644,6 +644,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [One copy-sum reading: a copy's mean is zero only through its own odd draw and a readout](findings_log.md#2026-11-17--one-copy-sum-reading-a-copys-mean-is-zero-only-through-its-own-odd-draw-and-a-readout)
+- [A draw read at every layer never flips with one read's input](findings_log.md#2026-11-18--a-draw-read-at-every-layer-never-flips-with-one-reads-input)
 - [Slice facts hold only for one read, a nonzero point and one parameter axis](findings_log.md#2026-11-18--slice-facts-hold-only-for-one-read-a-nonzero-point-and-one-parameter-axis)
 - [A copy sum's mean is zero only where one copy's slice flip negates its summand alone](findings_log.md#2026-11-18--a-copy-sums-mean-is-zero-only-where-one-copys-slice-flip-negates-its-summand-alone)
 - [Copies are one reading: identical, mean-zero only through an odd map, or a stated bound](findings_log.md#2026-11-16--copies-are-one-reading-identical-mean-zero-only-through-an-odd-map-or-a-stated-bound)

@@ -1847,10 +1847,11 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                 count = total_size(tuple(op.output.dims[k] for k in axes))
                 if not axes:
                     continue
-                if count != _summed_count(op):      # what its own reading sums is not these axes: not derived
-                    out.append(CopySum(op.output.name, _summed_count(op), tuple(op.output.dims[k] for k in axes),
-                                       False, bound=f"{op.kind} {op.output.name}: its gradient sums over "
-                                       f"{_summed_count(op)}, its unindexed output axes over {count}"))
+                summed = _summed_count(op)
+                if count != summed:         # what its own reading sums is not these axes: not derived
+                    out.append(CopySum(op.output.name, count, tuple(op.output.dims[k] for k in axes), False,
+                                       bound=f"{op.kind} {op.output.name}: its gradient sums over {summed}, its "
+                                       f"unindexed output axes over {count}"))
                     continue
             over = tuple(op.output.dims[k] for k in axes)
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
@@ -1865,7 +1866,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
                 out.append(CopySum(op.output.name, count, over, True))
                 continue
             reach = _reach(graph, op.output)
-            inputs = {t.name for t in graph.tensors.values() if t.producer is None} | {TARGETS}
+            inputs = {t.name for t in graph.tensors.values() if t.producer is None} | {TARGETS, DIFFERING}
             separators = frozenset().union(*(p for p, _ in paths)) - inputs      # the separating weights
             unread = sorted(y.name for y in graph.loss_inputs
                             if y.name in reach and not read_out(graph, y, reach, separators))
@@ -2066,24 +2067,31 @@ def random_sources(graph: Graph) -> frozenset[str]:
 COPIES, COMMON = "copies", "common"      # `shared_along`'s readings
 
 
-def slice_facts(graph: Graph):
-    """`measurable.analyse` (negating one slice of a draw: which entries flip alone) with each draw added per entry to
-    a value nonzero at init, by its one read, taken as zero: it flips along with its input's slice (x + b at -x, -b),
-    as a zero one does (added to a zero value, it would be taken for an exact zero)."""
-    from . import measurable
+def zero_tensors(graph: Graph) -> dict[str, bool]:
+    """Per tensor, whether it is exactly zero at init (`onset.zero_at_init` at the `init_provenance` zero set)."""
     from .onset import zero_at_init
+    return cached(("zero tensors",), graph, lambda: zero_at_init(graph, init_provenance(graph).zero)[1])
+
+
+def slice_facts(graph: Graph):
+    """`measurable.analyse` (negating one slice of a draw: which entries flip alone) with each draw whose every read
+    adds it per entry to a value nonzero at init, and whose entries no two reads see (`reread_params`), taken as zero:
+    it flips along with its input's slice (x + b at -x, -b), as a zero one does (added to a zero value, it would be
+    taken for an exact zero)."""
+    from . import measurable
     from .primitives import of
     from .primitives.base import sign_symmetric_draw
-    init = (memoized_state() or {}).get("init", {})
-    zeros = zero_at_init(graph, zero_params(graph, init))[1]
-    uses: dict[str, list] = {}
-    for op in graph.ops:
-        if op.param is not None:
-            uses.setdefault(op.param.name, []).append(op)
-    joint = {name for name, ops in uses.items() if len(ops) == 1 and not any(
-        op.has_copies or zeros[op.inputs[0].name] or not sign_symmetric_draw(op)
-        or not of(op).rescaling(op).param_summand for op in ops)}
-    return measurable.analyse(graph, init | dict.fromkeys(joint, "zero"))
+
+    def compute():
+        zeros, uses = zero_tensors(graph), {}
+        for op in graph.ops:
+            if op.param is not None:
+                uses.setdefault(op.param.name, []).append(op)
+        joint = {name for name, ops in uses.items() if not any(
+            op.has_copies or zeros[op.inputs[0].name] or not sign_symmetric_draw(op)
+            or not of(op).rescaling(op).param_summand for op in ops)} - reread_params(graph)
+        return measurable.analyse(graph, (memoized_state() or {}).get("init", {}) | dict.fromkeys(joint, "zero"))
+    return cached(("slice facts",), graph, compute)
 
 
 def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
@@ -2136,6 +2144,7 @@ def shared_along(graph: Graph, t: Tensor, axis: int, prefix: bool = False) -> st
 
 
 TARGETS = "loss targets"      # the data a loss reads apart along each axis of its input (`separated`)
+DIFFERING = "unread operands"   # what separates copies an operand differs along, no random source read apart
 
 
 def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()) -> set[tuple[frozenset[str], bool]]:
@@ -2146,15 +2155,14 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
     zero where `own_odd` finds a draw. Inputs given no gradient (`Primitive.backward_zero`) are not followed; a
     stream's last update carries the copies into its next block."""
     from .copies import exact_axes, shared
-    from .onset import loss_upstream, zero_at_init
+    from .onset import loss_upstream
     from .primitives import of
     from .primitives.base import PARAM, Sums, backward_cuts, linked_slots
     from .roles import blocks
     live, loss = loss_upstream(graph), {x.name for x in graph.loss_inputs}
     streams = {b.output.name: b.stream for b in blocks(graph).values()}
-    provenance = init_provenance(graph)
-    facts, zeros, lineage = slice_facts(graph), zero_at_init(graph, provenance.zero)[1], provenance.lineage
-    exact = exact_axes(graph)
+    facts, zeros, exact = slice_facts(graph), zero_tensors(graph), exact_axes(graph)
+    lineage = init_provenance(graph).lineage
     site = t.producer
     constant = site.param is None or of(site).rescaling(site).param_summand     # a copy, an added parameter
     multiplied = not constant and PARAM in of(site).odd_slots(site)
@@ -2169,7 +2177,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
         if apart or j in exact.get(y.name, ()):
             return apart
         # not exact copies (`copies.exact_axes`) though no source reads apart (a shared matrix's leaves): they differ
-        return lineage[y.name].keys() & random_sources(graph) or frozenset((y.name,))
+        return lineage[y.name].keys() & random_sources(graph) or frozenset((DIFFERING,))
 
     def flipped(y, j, w) -> frozenset | None:
         """The axes of ``w`` (`measurable.Facts.sliced`' pairs) negating one copy's slice along which negates ``y``'s
@@ -2194,7 +2202,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                 value = frozenset() if multiplied and value is not None else None
             own = [frozenset((s[1:],)) if not shared(op) else None for s in params if op.param.name == w]
             factors = [value, *(flipped(y, j, w) for y, j in ins), *own]
-            flips = [f for f in factors if f]
+            flips = [f for f in factors if f]       # one copy's slice is along one axis of w: every flip reads it
             if None not in factors and len(flips) % 2 and frozenset.intersection(*flips):
                 out.add(w)
         return frozenset(out)

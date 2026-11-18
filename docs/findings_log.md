@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — A draw read at every layer never flips with one read's input
+
+Round 4 found no executed under-statement but a soundness hole: `slice_facts` took a draw as zero by its op count, so a
+depth-tied per-entry bias (one op, read at every layer) flipped with one layer's input. Now a draw is taken as zero only
+if every read adds it per entry and no two reads see its entries (`reread_params`, depth ties included). The
+eps-dominated reading of `broadcast_parameter_means` (3c9f2cbb0) reads a normaliser its eps sets as no invariance, as
+`onset.gradient_free` does. `tests/test_copy_sum.py`, `tests/test_provenance.py`.
+
 ## 2026-11-18 — Slice facts hold only for one read, a nonzero point and one parameter axis
 
 Round 3 of the copy-sum break-it (widths 64-256, 12 seeds) found the slice-flip reading too generous where its facts

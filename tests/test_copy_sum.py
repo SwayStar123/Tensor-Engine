@@ -930,7 +930,8 @@ def test_a_factor_zero_at_init_is_no_slice_fact_of_its_derivative_executed(case,
 
 def test_a_per_entry_bias_read_twice_flips_with_neither_read():
     """A bias drawn per entry but added in two gates (one parameter, two reads) cannot flip with each read's input:
-    it stays a draw of its own, and the gates odd in Wp and Wq only jointly with it leave W1's sum a bound."""
+    it stays a draw of its own, and the gates odd in Wp and Wq only jointly with it leave W1's sum a bound. (Guards
+    `provenance.slice_facts`' `reread_params` exclusion: without it each read alone would qualify.)"""
     g = Graph()
     d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
     laid = []
@@ -969,3 +970,26 @@ def test_copies_differing_only_through_a_shared_matrix_are_not_identical_execute
     g.loss(g.linear(g.feature_reduce(gated, d, (one, e), "mean", "mean", (2,), True), (k,), "W_out"))
     assert {c.site: _reading(c) for c in provenance.copy_sums(g)} == {"copies": "bound", "Wm": "bound"}
     assert _executed_off(g, gradient_scale="init") == []
+
+
+def test_a_depth_tied_per_entry_bias_is_read_at_every_layer_so_never_taken_as_zero():
+    """A per-entry bias in a block's gate, tied over depth: one op, but every layer reads its entries
+    (`provenance.reread_params`), so no slice flip carries it along with one layer's input: it stays a flip of its
+    own and the gate is sliced by no draw (`provenance.slice_facts`)."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    copies = g.expand(g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "W1"), (d, f),
+                      "copies", new=(0,))
+    s = g.stream(copies, "stream", depth=Mono.of(depth=1))
+    z = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, f), "Wp")
+    u = g.bias(z, "b", dims=(d, f), zero_init=False)
+    gate = g.act(u, "tanh", "gate")
+    x = g.mul(g.norm(s, "ln", gain=False, over=(f,)), gate, "gated")
+    y = g.linear(x, (f,), "Wb", over=(f,))
+    out = g.residual(s, y, "res")
+    for t in (copies, s, z, u, gate, x, x.producer.inputs[0], y, out):
+        t.layout = ("batch", ONE, d, f)
+    g.tie_depth("b")
+    g.loss(g.linear(g.feature_reduce(out, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"))
+    facts = provenance.slice_facts(g)
+    assert "b" in facts.flips and not facts.sliced["gate"]
