@@ -626,9 +626,9 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     batch, ``group`` alone stepped at base constant 1, a and b by central differences at h (`MOVE`, piloted on the
     first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`),
     kappa Richardson-extrapolated and adjusted by the same controls (`_controls`), b's Gauss-Newton part from the
-    held-out logits' slope on the same stencil, Richardson-extrapolated alike; refused
-    (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
-    logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    held-out logits' slope on the same stencil, Richardson-extrapolated alike but unadjusted (the controls are fitted
+    to a and b only); refused (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic
+    optimum, a step moving the logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
     rows, controls = executed_stencils(model, optimizer, group, betas=betas, batch=batch, seq_len=seq_len,
                                        seeds=seeds, data=data)
     y, gn = _adjusted(rows[:, :4], controls), rows[:, 4]

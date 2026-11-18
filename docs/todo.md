@@ -49,10 +49,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     program (per head at its U and gradient coefficients: Rao-Blackwellise position 0's s), which un-refuses the
     transverse groups at one position (sign, Adam, SGD off coincidence; SGD on coincidence diverges); it needs the law
     of s (spherical only for isotropic q, k: silu-then-normalise is not); (2) positions 1..3 (order 2..4) have no row
-    theory, so with more than one position q, k and an erasing beta stay refused. (3) The gate's coincident guard (d_v
-    <= 3 refused, P85 (9.2)) may be conservative: executed W_beta under SGD at d_v = 1 gives a = 0.067, 0.021, 0.0039 at
-    eps = 1e-2, 1e-4, 1e-6 (review of #289), no divergence; kept as refereed. The kernel (`tp.kernel`) refuses the
-    fixed-axis norm itself, so its exact a_h reaches none of these groups.
+    theory, so with more than one position q, k and an erasing beta stay refused. (3) Recheck the gate's coincident
+    guard (d_v <= 3 refused, P85 (9.2)): findings 2026-11-18 'The position-0 gate's coincident guard at d_v ≤ 3 may be
+    conservative'. The kernel (`tp.kernel`) refuses the fixed-axis norm itself, so its exact a_h reaches none of these
+    groups.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.

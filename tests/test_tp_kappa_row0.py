@@ -9,7 +9,7 @@ import pytest
 import torch
 from scipy import stats
 
-from tensor_engine import ADAM, SGD, Graph
+from tensor_engine import ADAM, SGD, Assignment, Graph
 from tensor_engine.assumptions import DELTA_RULE_ROWS, ROW0_REGULAR_JOINT
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import Orders
@@ -25,28 +25,32 @@ FINITE = "the position-0 row's limit is finite"
 DIVERGES = "a step linear in the gradient on coincident position-0 rows"
 
 
-def gdn(tokens: bool, eps: float = 1e-12, squash: bool = True) -> Graph:
+def gdn(tokens: bool, eps: float = 1e-12, squash: bool = True, feeds: bool = False) -> Graph:
     """Token ids (rows can coincide) or dense inputs, L2-normalised q and k over d_k, v, sigmoid gate and per-head decay
     (``squash`` False: the bare projections, which can vanish), the erasing delta rule, an RMS norm over d_v (``eps``),
-    a readout over heads x d_v."""
+    a readout over heads x d_v; ``feeds``: v and the gate each read their own hidden layer (W_fv, W_fb) off the
+    stream, a group upstream of that slot alone."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     x = g.input("x", g.dim("vocab")) if tokens else g.input("x", g.dim("in"), encoding="dense")
     h = g.linear(x, g.dim("d", width=1), "W_in")
+    feed = g.dim("f", width=1) if feeds else None
+    hv, hb = (g.linear(h, feed, f"W_f{n}") if feeds else h for n in "vb")
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
-    beta, decay = (g.linear(h, (heads,), f"W_{n}") for n in ("beta", "decay"))
+    beta, decay = g.linear(hb, (heads,), "W_beta"), g.linear(h, (heads,), "W_decay")
     if squash:
         beta, decay = (g.act(x, "sigmoid", n) for x, n in ((beta, "beta"), (decay, "decay")))
-    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), decay, beta, "o"), "on", gain=False, over=(dv,),
+    o = g.norm(g.delta_rule(q, k, g.linear(hv, (heads, dv), "W_v"), decay, beta, "o"), "on", gain=False, over=(dv,),
                eps=eps)
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     return g
 
 
-def _limit(tokens: bool, optimizer, seq_len: int = 1, dv: int = 8, squash: bool = True) -> LimitModel:
+def _limit(tokens: bool, optimizer, seq_len: int = 1, dv: int = 8, squash: bool = True,
+           feeds: bool = False) -> LimitModel:
     """The init forward of the one-block model in the width limit, where the guards run."""
-    base = {**BASE, "dv": dv, "hv": 4 * dv}
-    model = _model(gdn(tokens, squash=squash), optimizer, base)
+    base = {**BASE, "dv": dv, "hv": 4 * dv, **({"f": 16} if feeds else {})}
+    model = _model(gdn(tokens, squash=squash, feeds=feeds), optimizer, base)
     limit = LimitModel(model.graph, model.derivation, model.rules, optimizer, base, {}, {}, base_lr=1.0,
                        base_eps=DEFAULT_EPS, betas=PROBE["betas"], virtual=4, sample=64, seed=0)
     ids, _, inputs = probe(model.graph, base, 4, seq_len, PROBE["data"], torch.Generator().manual_seed(0))
@@ -85,6 +89,24 @@ def test_one_position_rows_take_the_per_group_table():
         assert DIVERGES in found[group], (group, found[group])
     assert "over a factor vanishing with order 8, at most 8" in found["W_v"], found["W_v"]
     assert not any(found[g] for g in ("W_beta", "W_decay", "W_out")), found
+
+
+def test_a_row_assumption_stays_stated_while_a_group_behind_its_slot_still_steps():
+    """Mixed steps on coincident token rows: SGD on W_v and W_beta, Adam elsewhere. v's tail (order d_v) at most 8
+    refuses W_v's linear step, and at d_v = 3 the gate's E U^-3/2 = inf refuses W_beta's; W_fv and W_fb, Adam groups
+    feeding only v and the gate, still step through those rows, so DELTA_RULE_ROWS and ROW0_REGULAR_JOINT stay stated
+    (per group, not per slot). All-SGD refuses both feeds too, and neither is stated."""
+    linear = {"W_v", "W_beta"}
+    mixed = Assignment([(lambda param, geometry: param.name in linear, SGD, None),
+                        (lambda param, geometry: True, ADAM, None)], "SGD on v and the gate")
+    for dv, which, stated in ((8, "W_v", DELTA_RULE_ROWS), (3, "W_beta", ROW0_REGULAR_JOINT)):
+        limit = _limit(True, mixed, dv=dv, feeds=True)
+        found = _outcome(limit)
+        feed = "W_fv" if which == "W_v" else "W_fb"
+        assert found[which] and not "; ".join(refusals(limit, feed)), (dv, found[which], refusals(limit, feed))
+        assert ("on", stated) in limit.stated, (dv, limit.stated)
+        limit = _limit(True, SGD, dv=dv, feeds=True)
+        assert refusals(limit, feed) and ("on", stated) not in limit.stated, (dv, limit.stated)
 
 
 def test_beyond_position_0_only_v_and_the_per_head_decay_stay():

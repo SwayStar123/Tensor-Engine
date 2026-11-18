@@ -994,7 +994,7 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
             8: "on a step row equal to a held-out one (a shared token or position, positive probability) moves "
                "that row by ~ ||x||^-1: b reads E ||x||^-4 and its variance E ||x||^-8, eps-dominated at order 8 or "
                "below and not sampled by the particles"}
-    kinds, refused = {}, set()      # per slot of the producer: its row's kind; the slots a refusal goes through
+    kept, done = {}, set()      # per slot of the producer: (its rows' kinds, the groups no refusal here reaches)
     for threshold in (4, 8):
         if order is not None and order > threshold or threshold == 8 and not coincident:
             continue
@@ -1008,18 +1008,24 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
                                            f"gradient ({', '.join(linear)}) {tail[8]}")
             continue
         for i, (t, row) in enumerate(zip(producer.inputs, rows)):
-            kinds.setdefault(i, row.kind)
+            kinds, left = kept.setdefault(i, (set(), set(_stepping(model, t, {"linear", "bounded"}))))
+            kinds.add(row.kind)
             for reason, which in _row_verdict(row, threshold, coincident):
+                if (i, reason) in done:     # a verdict not reading the threshold, applied at 4 already
+                    continue
+                done.add((i, reason))
                 message = f"{name}: its input {x.name} ({why}), through {t.name}: {reason}"
                 if threshold == 4 and which == "all":
                     model.refuse_gradient_of(t, producer, layer, message)
-                    refused.add(i)
+                    left.clear()
                 elif stepping := _stepping(model, t, steps if which == "all" else steps & {which}):
                     model.refuse_steps(stepping, message)
-                    refused.add(i)
-    for i, kind in kinds.items():
-        if i not in refused and kind in ("radial", "gate") and model.behind(producer.inputs[i].name):
-            model.rests_on(op.output.name, DELTA_RULE_ROWS if kind == "radial" else ROW0_REGULAR_JOINT)
+                    left.difference_update(stepping)
+    for kinds, left in kept.values():
+        if left:
+            for kind, stated in (("radial", DELTA_RULE_ROWS), ("gate", ROW0_REGULAR_JOINT)):
+                if kind in kinds:
+                    model.rests_on(op.output.name, stated)
     if order is not None and order > 4:
         model.rests_on(op.output.name, NORMALISER_TAIL)
 

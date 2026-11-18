@@ -657,6 +657,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The position-0 gate's coincident guard at d_v ≤ 3 may be conservative](findings_log.md#2026-11-18--the-position-0-gates-coincident-guard-at-d_v--3-may-be-conservative)
 - [The normaliser-tail threshold of 8 is a step's, on coincident rows only](findings_log.md#2026-11-18--the-normaliser-tail-threshold-of-8-is-a-steps-on-coincident-rows-only)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)

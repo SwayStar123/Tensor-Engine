@@ -757,7 +757,9 @@ class Primitive:
         return None
 
     def first_row_inputs(self, op: Op) -> tuple[int, ...]:
-        """Input slots the output's first position reads (`LimitModel.coincident_rows`); default all."""
+        """Input slots the output's first position reads (`LimitModel.coincident_rows`). Default all, exact for an op
+        whose every output row reads every input; one whose first row skips an input must say so, else a continuous
+        input it skips would hide coincident rows (fewer refusals: the unsafe direction)."""
         return tuple(range(len(op.inputs)))
 
     def degenerate_rows(self, op: Op, orders, threshold: float, positions: int) -> tuple[Row, ...] | None:

@@ -13,7 +13,7 @@ from scipy.special import roots_genlaguerre
 from tensor_engine.errors import KernelRefused
 from tensor_engine.tp import row0
 from tensor_engine.tp.row0 import Angle, kernel, value_moment
-from tensor_engine.tp.taylor import Segment, integrate, real
+from tensor_engine.tp.taylor import Iv, Segment, integrate, real
 
 LAW, SECOND = Angle(8, 0.7), Angle(8, 0.5)
 U, U2, ETA = 1.3, 0.8, 0.5
@@ -94,7 +94,7 @@ def _f_sign(eps, a, b):
     """P85 (3.1): sign(b) + 2 sign(a) Pr(|s| < R_eps), R_eps where a K = -b (betainc)."""
     if a * b > 0:
         return math.copysign(1.0, b)
-    radius = (row0.switch(eps, U, -b / a) or (0.0,))[0]      # its enclosure is within an ulp
+    radius = (row0.switch(eps, U, Iv(-b) / a) or (0.0,))[0]      # its enclosure is within a few ulps
     with mp.workdps(30):
         mass = mp.betainc(0.5, 3.5, 0, min(radius / LAW.beta, 1) ** 2, regularized=True)
     return math.copysign(1.0, b) + 2 * math.copysign(1.0, a) * float(mass)

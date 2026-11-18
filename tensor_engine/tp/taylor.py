@@ -10,12 +10,14 @@ sliver is bounded by its width times sup |f| (f bounded there). Pieces whose bou
 
 Rounding: +, -, *, / and sqrt are correctly rounded, so one ulp outward encloses them; numpy's and mpmath's library
 functions (powers, atan, special functions) are widened by `LIBRARY_ULPS`, assumed accurate to that (as `expectation`
-assumes of its callables); sums carry the recursive-summation bound.
+assumes of its callables); sums carry the recursive-summation bound, and the error bound covers the returned
+midpoint's own rounding.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 
@@ -100,13 +102,21 @@ class Iv:
             raise ValueError("sqrt of an interval reaching below 0")
         return Iv(_down(np.sqrt(self.lo)), _up(np.sqrt(self.hi)))
 
-    def power(self, r: float):
+    def power(self, r: float | Fraction):
         """x^r for x >= 0 (r > 0: an enclosure reaching below 0 by rounding is clipped, x^r being defined only on
-        x >= 0) or x > 0 (r <= 0; else the whole line)."""
-        lo = np.maximum(self.lo, 0.0) if r > 0 else np.where(self.lo > 0, self.lo, np.nan)
+        x >= 0) or x > 0 (r <= 0; else the whole line). A `Fraction` r not exact in float64 is evaluated at float(r) and
+        widened by the exponent's error: x^r / x^float(r) = exp(d ln x), |d| = |r - float(r)| (2 |d ln x| bounds
+        |exp(.) - 1| while |d ln x| <= 1, always so in float64)."""
+        f = float(r)
+        lo = np.maximum(self.lo, 0.0) if f > 0 else np.where(self.lo > 0, self.lo, np.nan)
         ok = lo >= 0
         with np.errstate(invalid="ignore", divide="ignore"):
-            out = Iv(np.where(ok, lo, 0.0), np.where(ok, self.hi, 0.0)).monotone(lambda x: x ** r, r > 0)
+            out = Iv(np.where(ok, lo, 0.0), np.where(ok, self.hi, 0.0)).monotone(lambda x: x ** f, f > 0)
+            d = abs(Fraction(r) - Fraction(f))
+            if d:       # an endpoint at 0 or inf stays there: its log is not read (|ln x| <= 745 keeps w tiny)
+                ends = [np.where(ok & (x > 0) & np.isfinite(x), x, 1.0) for x in (lo, self.hi)]
+                w = _up(2 * _up(float(d)) * _up(np.maximum(*(np.abs(np.log(x)) for x in ends)), LIBRARY_ULPS), 2)
+                out = out * Iv(_down(1 - w), _up(1 + w))
         return Iv(np.where(ok, out.lo, -np.inf), np.where(ok, out.hi, np.inf))
 
 
@@ -355,7 +365,8 @@ def integrate(segments, rel: float = 1e-12, floor: float = 2.0 ** -40, rounds: i
     for _ in range(rounds):
         value = _isum(Iv(np.concatenate([x[3] for x in state]), np.concatenate([x[4] for x in state])), 0)
         mid = float((value.lo + value.hi) / 2)
-        total = float(_up(sum(x[5].sum() for x in state) + (value.hi - value.lo) / 2, 2))
+        rem = _isum(Iv(np.concatenate([x[5] for x in state])), 0).hi
+        total = float(_up(rem + np.maximum(_up(value.hi - mid), _up(mid - value.lo))))
         if math.isfinite(total) and (total <= rel * abs(mid) or total > previous / 2):
             break       # within rel, or halving no longer halves the bound (rounding-limited)
         previous = total

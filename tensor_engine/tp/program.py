@@ -895,7 +895,7 @@ class LimitModel:
             else:
                 pending.extend(t.producer.inputs[i] for i in of(t.producer).first_row_inputs(t.producer))
         return all(ops.ENCODINGS[t.encoding].identical_across(
-            int(self.layout.base[t.dims[0].name]) if t.dims else 1, self.positions) > 0 for t in inputs.values())
+            math.prod(int(self.layout.base[d.name]) for d in t.dims), self.positions) > 0 for t in inputs.values())
 
     def init_input(self, name: str, x: Series) -> Series:
         """At init, record ``x`` as the input of the rule producing ``name``; return the recorded one."""

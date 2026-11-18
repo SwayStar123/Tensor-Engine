@@ -63,8 +63,8 @@ def _rows_coincide(extra: str) -> bool:
 def test_a_position_index_or_a_decay_only_feature_does_not_hide_coincident_rows():
     """Break-it: a learned position embedding (every sequence's position 0 reads the same index) or a dense feature
     read only by the decay (absent from o_0) leaves position-0 rows of equal tokens equal, as the executed forward
-    shows; `coincident_rows` still says no, so the coincident gate guard (d_v = 1: E U^-3/2 = E U^-1 = inf) un-refuses
-    W_beta under SGD and Adam, which the token-only graph refuses."""
+    shows; `coincident_rows` says so (`first_row_inputs`, `Encoding.identical_across`), and the coincident gate guard
+    (d_v = 1: E U^-3/2 = E U^-1 = inf) refuses W_beta under SGD and Adam, as on the token-only graph."""
     for extra in ("pos", "time"):
         assert _rows_coincide(extra), extra
         for optimizer in (SGD, ADAM):
@@ -75,13 +75,13 @@ def test_a_position_index_or_a_decay_only_feature_does_not_hide_coincident_rows(
 
 def test_a_sign_row_whose_switch_lies_past_the_support():
     """Break-it: a K = -b / a below K(beta) puts the switch radius past beta; sign(b + a K) = +1 on all of |s| < beta, so
-    E sign = 1 exactly, but the quadrature integrates a segment beyond the support and refuses."""
+    E sign = 1 exactly: the quadrature keeps to the support and certifies 1 within 1e-12."""
     value, bound = independent(Angle(8, 1.0), 1e-6, 1.0, 1.0, -1e-7, "sign")
     assert abs(value - 1) <= bound <= 1e-12, (value, bound)
 
 
 def test_the_law_at_dk_3_integrates():
-    """Break-it: `Angle` admits d_k = 3 (a flat density c / beta), but the density's power 0 of an interval reaching 0 at
-    the edge is the whole line, so even its total mass refuses."""
+    """Break-it: `Angle` admits d_k = 3 (a flat density c / beta), where the density's power 0 of an interval reaching 0
+    at the edge must stay exactly 1 (`Jet.power`, r = 0): its total mass certifies as 1 within 1e-12."""
     value, bound = independent(Angle(3, 1.0), 1e-6, 1.0, 0.0, 1.0, "id")
     assert abs(value - 1) <= bound <= 1e-12, (value, bound)

@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — The position-0 gate's coincident guard at d_v ≤ 3 may be conservative
+
+P85 (9.2) reads the delta rule's position-0 gate on coincident rows as Θ(√ε) with coefficient E U^-3/2 under SGD
+(E U^-1 under a bounded step), U = |v_0|^2 / d_v, infinite at d_v ≤ 3 (≤ 2): `norm._row_verdict` refuses W_beta there.
+Executed W_beta under SGD at d_v = 1 on coincident token rows (review of #289) gave a = 0.067, 0.021, 0.0039 at
+ε = 1e-2, 1e-4, 1e-6: shrinking, no divergence, though not at √ε's rate either. One measurement, not replicated over
+three seed sets; the guard is kept as refereed until the moment's role in (9.2) is rechecked.
+
 ## 2026-11-18 — The normaliser-tail threshold of 8 is a step's, on coincident rows only
 
 The doubled threshold (previous entry) holds only where a step not scale-invariant in the gradient moves a held-out row
