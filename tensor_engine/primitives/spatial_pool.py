@@ -202,13 +202,6 @@ class SpatialPool(Reshape):
         a, b = _windows(op, step.shapes[0], step.out_shape)
         return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
 
-    def demand(self, op, step, out):
-        # each output reads its window along each of the two spatial axes (a max's winner is value dependent: any entry
-        # of its window may be it)
-        from .dependence import einsum
-        a, b = _windows(op, step.shapes[0], out.shape)
-        return [einsum("...pq,pi,qj->...ij", out, a, b)], None
-
     def run(self, op, xs, w, ctx):
         config = dict(op.attrs["spatial_pool"])
         return _pool(config.pop("kind"), xs[0], config)

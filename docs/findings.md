@@ -653,6 +653,7 @@ before they are relied on.
 - [A mean over positions reads the data's parity](findings_log.md#2026-11-16--a-mean-over-positions-reads-the-datas-parity)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
 - [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
+- [A hand demand rule placed OLMoE's dead padding row on the wrong entries](findings_log.md#2026-11-15--a-hand-demand-rule-placed-olmoes-dead-padding-row-on-the-wrong-entries)
 - [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)
 - [A product's per-dim CLT needs a source no two terms differing along the dim share](findings_log.md#2026-11-15--a-products-per-dim-clt-needs-a-source-no-two-terms-differing-along-the-dim-share)
 - [Rope reads each entry and its pair, not its whole input](findings_log.md#2026-11-15--rope-reads-each-entry-and-its-pair-not-its-whole-input)

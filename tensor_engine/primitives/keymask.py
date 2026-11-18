@@ -197,10 +197,6 @@ class Keymask(Primitive):
             return c.where(~shown | (c == float("-inf")), float("nan")).where(shown, float("-inf"))
         return c.where(shown, float("-inf"))
 
-    def demand(self, op, step, out):
-        # masked scores are the constant -inf; the selector gets no gradient through the selection
-        return [out & _visible(op, step), *map(step.none, range(1, len(step.shapes)))], None
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         count = op.attrs["count"]

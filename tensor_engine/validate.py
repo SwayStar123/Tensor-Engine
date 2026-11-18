@@ -38,14 +38,15 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
-                          UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .lipschitz import layout_of
+from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -1643,9 +1644,8 @@ class ShippedModel:
             return f"no base build: no base size for {', '.join(missing)}"
         return base, base_depth
 
-    def _taped(self, seed: int, run, dtype: torch.dtype | None = None) -> tuple | str:
-        """(the tape of ``run(model, inputs)`` at the base build at ``seed``, in ``dtype`` (None: float64): (op, layer,
-        inputs, output) per execution, the model), or why there is none."""
+    def _built(self, seed: int, dtype: torch.dtype | None = None) -> tuple | str:
+        """(the model at the base build at ``seed`` in ``dtype`` (None: float64), its inputs), or why there is none."""
         build = self._base_build()
         if isinstance(build, str):
             return build
@@ -1657,6 +1657,15 @@ class ShippedModel:
                                           init_independent_of=independent, init_law=self.init_law)
         if dtype is not None:
             model, inputs = model.to(dtype), {name: x.to(dtype) for name, x in inputs.items()}
+        return model, inputs
+
+    def _taped(self, seed: int, run, dtype: torch.dtype | None = None) -> tuple | str:
+        """(the tape of ``run(model, inputs)`` at the base build at ``seed``, in ``dtype`` (None: float64): (op, layer,
+        inputs, output) per execution, the model), or why there is none."""
+        built = self._built(seed, dtype)
+        if isinstance(built, str):
+            return built
+        model, inputs = built
         model.tape = []
         try:
             run(model, inputs)
@@ -1700,6 +1709,11 @@ class ShippedModel:
     def undeclared(self, op) -> str | None:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
         return None if self.inputs_are_data else law_free(self.derivation.graph, op)
+
+    def live(self) -> Liveness | str:
+        """`liveness` of the base build, or why there is none."""
+        built = self._built(0)
+        return built if isinstance(built, str) else _live(*built)
 
     def surrogate(self) -> str | None:
         """Why the loss a `GradientPass` backpropagates is not the user's; None: it is (the cross-entropy on targets
@@ -1879,6 +1893,29 @@ class UserModule:
                   or "no module parameter maps to it" for name in params}
         placeholders = [n.name for n in recorder.module.graph.nodes if n.op == "placeholder"]
         return GradientPass(uses, stored, tuple(recorder.values.get(n, recorder.ids.get(n)) for n in placeholders))
+
+    def live(self) -> Liveness | str:
+        """`liveness` of the trace's graph on the executor at the trace's base sizes, its graph inputs generic (standard
+        normal) at the executed shapes the module's example gives them (a position axis the trace does not record
+        included; an input no FX node records at the executor's own), or why there is none."""
+        graph = self.derivation.graph
+        reading = {op: found for op in graph.ops
+                   if (found := [i for i, t in enumerate(op.inputs) if t.producer is None])}
+        model, inputs = executed(graph, self.traced.base_sizes)
+        shapes = {name: x.shape for name, x in inputs.items()}      # an input no FX node records (a generated one)
+        for op, runs in self.executions(list(reading), 0).items():
+            if not isinstance(runs, str):
+                shapes |= {op.inputs[i].name: runs[0][0][i].shape for i in reading[op]}
+        generator = torch.Generator().manual_seed(0)
+        return _live(model, {name: torch.randn(shape, dtype=torch.float64, generator=generator)
+                             for name, shape in shapes.items()})
+
+
+def _live(model: GraphModel, inputs: Mapping) -> Liveness | str:
+    try:
+        return liveness(model, inputs=inputs)
+    except Unexecuted as error:
+        return str(error)
 
 
 def _executed(x: torch.Tensor, layout: tuple[int, ...]) -> torch.Tensor:
@@ -2092,16 +2129,17 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
 
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init: per parameter stating it, the coordinates of its stored
-    copies witnessed nonzero at some seed (`_support`) must cover the required ones; its one margin is the share
-    covered. Law-free: a witness stands against a structural zero under every input law; a seed whose dense inputs
-    hold exact zeros (`_zero_inputs`) is read only where they are declared data, a zero there being possibly the
-    data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A coordinate zero at every seed it was read is refuted where
-    chance cannot explain it: under the null that every coordinate is zero at a seed independently at one common rate,
-    plugged in as known (`_zero_rate` of the witnessed ones; the model's pooled rate where a parameter has none), the
-    chance of as many such coordinates (`_chance_tail`) is below `ERROR_RATE` split over the parameters; otherwise the
-    parameter is partial, naming the seeds that decide (`_deciding`). Power: with no chance zeros (the default models)
-    one structural zero refutes at any seeds. A parameter whose gradient the graph zeroes at init (a zero-initialised
-    read on its way to the loss, `onset`) is unmeasured."""
+    copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
+    a structural zero under every input law; a seed whose dense inputs hold exact zeros (`_zero_inputs`) is read only
+    where they are declared data, a zero there being possibly the data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A
+    refutation needs a proof: liveness (`Liveness.proved`: the derived demand, or an exact invariance) shows
+    coordinates dead on the same build (`model.live`), which refutes whatever the seeds showed, its margin the share
+    not proved dead. Coordinates zero at every seed with no proof are partial: within chance under the null that every
+    coordinate is zero at a seed independently at one common rate, plugged in as known (`_zero_rate` of the witnessed
+    ones; the model's pooled rate where a parameter has none), the chance of as many (`_chance_tail`) at least
+    `ERROR_RATE` split over the parameters, naming the seeds that decide (`_deciding`); beyond chance, an init's, the
+    data's or a cancellation's zero the graph does not make. A parameter whose gradient the graph zeroes at init (a
+    zero-initialised read on its way to the loss, `onset`) is unmeasured."""
     from .torch_ops import ENCODINGS
     d = model.derivation
     stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
@@ -2140,11 +2178,26 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     pooled = _zero_rate(*(torch.cat([f[k] for f in flat.values()]) for k in (0, 1))) if flat else None
     level = ERROR_RATE / max(len(flat), 1)
     margins, partial, failures = {}, {}, {}
+    # a proof of a coordinate the seeds witnessed would contradict them: only zeros at every seed need one
+    live = model.live() if any(((r > 0) & (z == r)).any() for r, z in flat.values()) else None
     for name, (reads, zeros) in flat.items():
         required, missing = int((reads > 0).sum()), int(((reads > 0) & (zeros == reads)).sum())
         rate = _zero_rate(reads, zeros)
         rate = pooled if rate is None else rate
-        if not required:
+        seen = None
+        if missing:
+            label, at = next((label, at) for label, (r, z) in counts[name].items()
+                             if len(at := ((r > 0) & (z == r)).nonzero()))
+            seen = (f"{missing} of {required} required coordinates zero at every seed (first: {label} at "
+                    f"{tuple(at[0].tolist())}), on {model.inputs_read}"
+                    + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
+        proof = _proof(live, name)
+        if proof is not None and _contradicted(live, counts[name], proof[0], missing, name in lookups):
+            raise AssertionError(f"{name}: the seeds witness nonzero coordinates liveness proves dead ({proof[2]})")
+        if proof is not None:       # a proof refutes whatever the seeds showed
+            margins[name] = (1 - proof[0] / proof[1],)
+            failures[name] = proof[2] if seen is None else f"{seen}; {proof[2]}"
+        elif not required:
             unmeasured[name] = "no required coordinate executed"
         elif missing and rate is None:
             unmeasured[name] = "no coordinate on the model is witnessed nonzero: no rate of chance zeros to read"
@@ -2153,15 +2206,41 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
             partial[name] = (f"{missing} of {required} required coordinates zero at every seed, within chance: zeros "
                              f"at {rate:.3g} per seed give as many with chance {chance:.3g}; "
                              + _deciding(required, missing, rate, level, int(reads.max())))
+        elif missing:               # no proof from the graph: the init's zeros, the data's or a cancellation's
+            margins[name] = (1.0,)
+            partial[name] = f"{seen}; not proved dead ({live if isinstance(live, str) else 'liveness'})"
         else:
-            margins[name] = (1 - missing / required,)
-            if missing:
-                label, at = next((label, at) for label, (r, z) in counts[name].items()
-                                 if len(at := ((r > 0) & (z == r)).nonzero()))
-                failures[name] = (f"{missing} of {required} required coordinates zero at every seed (first: {label} "
-                                  f"at {tuple(at[0].tolist())}), on {model.inputs_read}"
-                                  + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
+            margins[name] = (1.0,)
     return CheckReading(margins, unmeasured, partial, failures)
+
+
+def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> bool:
+    """Whether a coordinate ``live`` proves dead was witnessed nonzero: per stored copy where its label is a liveness
+    key (the shipped model's), among the required coordinates; else (a module's labels) by count, a necessary check
+    only (more proved than zero at every seed), except for a lookup, which requires only the columns its seeds reach."""
+    shared = [label for label in counts if label in live.params]
+    if not shared:
+        return not lookup and dead > missing
+    return any((live.proved(label) & (reads > 0) & (zeros < reads)).any()
+               for label in shared for reads, zeros in [counts[label]])
+
+
+def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | None:
+    """How many of parameter ``name``'s coordinates (over its copies) ``live`` proves dead, of how many, and which and
+    why; None: none (or no liveness run: ``live`` None or why not)."""
+    if not isinstance(live, Liveness):
+        return None
+    masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == name}
+    dead = {key: int(mask.sum()) for key, mask in masks.items()}
+    if not any(dead.values()):
+        return None
+    key = next(key for key, count in dead.items() if count)
+    total = sum(mask.numel() for mask in masks.values())
+    # an invariance's zero is a cancellation: the coordinates are dead in exact arithmetic only
+    cancelled = any((mask & live.invariant[key]).any() for key, mask in masks.items() if key in live.invariant)
+    return sum(dead.values()), total, (f"liveness proves {sum(dead.values())} of {total} coordinates dead ({key}: "
+                                       + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")"
+                                       + (f"; assumes: {EXACT_CANCELLATION.name}" if cancelled else ""))
 
 
 dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]

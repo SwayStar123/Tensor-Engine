@@ -277,16 +277,6 @@ class Contract(Primitive):
         q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
         return torch.where(einsum("bq...d,bk...d->bqk...", q, k), float("nan"), 0.0).to(torch.float64)
 
-    def demand(self, op, step, out):
-        # scores (batch, queries, keys, *lead) = sum over the contracted features of q k: each factor is read where the
-        # other is not an exact zero
-        from .dependence import einsum, reduce_to
-        n = len(op.attrs["over"])
-        q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
-        dq = einsum("bqk...,bk...d->bq...d", out, k)
-        dk = einsum("bqk...,bq...d->bk...d", out, q)
-        return [reduce_to(m.reshape(*m.shape[:-1], *s[len(s) - n:]), s) for m, s in zip((dq, dk), step.shapes)], None
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

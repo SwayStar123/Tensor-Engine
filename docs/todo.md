@@ -84,14 +84,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
     spectral law.
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
-    ViT; findings 2026-11-16): derive gradient support per slice of a fused parameter. Data-gated checks (uniform ids,
+    ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a
+    liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during
+    derivation) is not the way; derive gradient support per slice (O13 phase 3: the query and value slices are
+    dense); proofs of cancellations no declared invariance covers (a normalised row's mean: zero at every seed,
+    partial). Data-gated checks (uniform ids,
     spread attention, use-sum noncancellation) stay unmeasured until the user declares data (`inputs_are_data`).
   - **O12 Pool waste.** Push after every commit; ccpool: resume a stalled task from its branch (28 % of tasks stalled
     or stopped). The repository part is done (the map is train-only, the derivation golden per model).
   - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
     non-lazy tensors (165), dense gradient support (165) and nondegenerate reads (140) stay stated because absorption,
     zero support and copy carrying are declared by hand. One abstract interpreter over each primitive's executable
-    definition (the `Ops` / `torch_ops` it is differentially checked against) derives them.
+    definition (the `Ops` / `torch_ops` it is differentially checked against) derives them. Done: phase 2
+    (`structural`: index-level gradient zero support; all 37 `demand` rules and the hook deleted; a dense-support
+    refutation needs a liveness proof). Given up with the hand rules: a constant-zero member of a positive router is
+    never selected (positivity is not derived: its score entry reads live, no parameter changes), and a single
+    normalised score's router is live (s / s = 1 leaves a residue a scale-invariant step makes full-size). Until
+    phase 3 the derivation states dense support where the check refutes it with proof (a fused qkv bias's key slice),
+    and a softmax row with one unmasked key reads as a structural zero (the hand `constants` rule fixes it at 1; a
+    user's fused SDPA backward leaves a ~u residue).
+    Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
+    `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
     max-min-plus systems on the certified atlas terminates exactly.

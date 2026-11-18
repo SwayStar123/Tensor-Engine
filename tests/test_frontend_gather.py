@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format_table, parameterize
+from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for, format_table, parameterize, structural
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.lipschitz import Measured, const
@@ -424,13 +424,14 @@ def test_a_table_maps_its_axis_and_reads_its_support():
     # an input that is an exact zero at position 1 leaves output row 0 an exact zero; output row 1 reads positions 0, 2
     constants = torch.full((2, 3, 4), float("nan"), dtype=torch.float64)
     constants[:, 1] = 0.0
-    step = Step(op, None, [(2, 3, 4)], (2, 2, 4), None, [constants], None, (None,))
+    step = Step(op, ctx, [(2, 3, 4)], (2, 2, 4), None, [constants], lambda xs, w: primitive.run(op, xs, w, ctx),
+                (None,))
     out = primitive.constants(op, step)
     assert (out[:, 0] == 0).all() and out[:, 1].isnan().all()
     demanded = torch.zeros(2, 2, 4, dtype=torch.bool)
     demanded[:, 1] = True
-    (reads,), _ = primitive.demand(op, step, demanded)
-    assert reads[:, [0, 2]].all() and not reads[:, 1].any()
+    (reads,), _ = structural.gradients(step.run, [((2, 3, 4), None)], None, demanded)
+    assert reads.nonzero[:, [0, 2]].all() and reads.zero[:, 1].all()
 
 
 def test_a_table_bounds_entries_by_its_largest_row_mass():

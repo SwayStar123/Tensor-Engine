@@ -10,7 +10,6 @@ from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Depe
                    per_entry_support, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
                    mapped_parameter, param_along, passes, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
                    weight_gradient)
-from .dependence import param_copies, pointwise
 
 
 def aligned(op, w):
@@ -129,11 +128,6 @@ class Gain(Primitive):
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))
-
-    def demand(self, op, step, out):
-        import torch
-        ones = torch.ones(step.shapes[0], dtype=torch.float64)
-        return pointwise(step, out), param_copies(step, out, [ones], guard=step.nonzero(0))
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

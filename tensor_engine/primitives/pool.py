@@ -241,24 +241,6 @@ class Pool(Primitive):
         _, values, _, finite = _slots(op, step)
         return zero_unless((values & finite).any(2), step.out_shape)
 
-    def demand(self, op, step, out):
-        # the block gather (`blocks`) places each value and logit in a slot of its block; each output is the softmax
-        # mixture over its block's slots (`dependence.softmax_rows`); the bias is added to the gathered logits
-        import torch
-        from .dependence import copies, gather_demand, softmax_rows
-        ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-        value_index, values, logit_index, finite = _slots(op, step)
-        slots = out.unsqueeze(2)
-        read_values = slots & finite
-        read_logits = softmax_rows(slots.expand(finite.shape), finite, 2, read=values)
-        ins = [gather_demand([value_index], read_values, step.shapes[:1])[0],
-               gather_demand([logit_index], read_logits, step.shapes[1:])[0]]
-        if op.param is None:
-            return ins, None
-        zeros = [torch.zeros(s, dtype=torch.float64) for s in step.shapes]
-        (bias_index,), _ = copies(lambda ws: blocks(*zeros, ratio, ws[0], overlap)[1], [step.w_shape])
-        return ins, gather_demand([bias_index], read_logits, [step.w_shape])[0]
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])

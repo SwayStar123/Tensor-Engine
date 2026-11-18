@@ -91,8 +91,10 @@ def test_full_gradient_support_states_its_dense_premise(head, zero):
     """Behind a concat with a zero part the executed backward reaches the head parameter's cat coordinates through the
     16 tanh entries only; with a tanh part instead (the dense control) through all 80. A primitive's "full" declaration
     reads neither, so both read full support and state `DENSE_GRADIENT_SUPPORT` alike (on the parameter's statements,
-    so its rule's assumptions): the zero part violates the stated premise, the control meets it."""
+    so its rule's assumptions): the zero part violates the stated premise, which its check on the model
+    (`validate.dense_gradient_support`) refutes, and the control meets it."""
     from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
+    from tensor_engine.validate import ShippedModel, dense_gradient_support
     from tensor_engine.liveness import executed
     from tensor_engine.precision.range import Kind, stored_tensors
 
@@ -110,6 +112,10 @@ def test_full_gradient_support_states_its_dense_premise(head, zero):
     assert DENSE_GRADIENT_SUPPORT in parameterize(d, ADAM)[name].assumes
     rows, stated = stored_tensors(d, ADAM)
     assert DENSE_GRADIENT_SUPPORT in stated
+    # its check on the model refutes it behind the zero part (and, behind a zero gain output, the readout's columns
+    # too) and confirms the control
+    reading = dense_gradient_support(ShippedModel(d, ADAM))
+    assert name in reading.refuted if zero else reading.confirmed
     read = [t for t in rows if t.param == name and t.kind in (Kind.GRADIENT, Kind.SECOND_MOMENT)]
     assert {t.kind for t in read} == {Kind.GRADIENT, Kind.SECOND_MOMENT}         # Adam keeps v
     assert all(DENSE_GRADIENT_SUPPORT in t.assumes for t in read)
@@ -260,3 +266,23 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
     assert ({n: replace(r, param=n) for n, r in by_preset.params.items()}
             == {n: replace(r, param=n) for n, r in d.params.items()})
     assert parameterize(d, assignment) == parameterize(d, sphere)
+
+
+@pytest.mark.parametrize("eps", [0.0, 1e-5])
+def test_an_invariance_resting_on_a_statement_proves_nothing(eps):
+    """A scalar gain before a norm: the loss ignores its scale exactly without eps, and only while eps is negligible
+    with one (`NORM_EPS_DOMINANCE`: an eps-sized gradient remains). Liveness reads it invariant either way; only the
+    exact invariance is a proof (`Liveness.proved`)."""
+    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+    from tensor_engine.liveness import executed, liveness
+
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    h = g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), d, "W_in")
+    y = g.linear(g.gain(h, "scalar", ()), d, "W")
+    g.loss(g.linear(g.norm(y, "ln", kind="rms", eps=eps), g.dim("out", base_size=4), "W_out"))
+    model, inputs = executed(g, {name: dim.base_size for name, dim in g.dims.items()})
+    live = liveness(model, inputs=inputs)
+    assert not live.params["scalar__0"].any()
+    assert NORM_EPS_DOMINANCE in live.relies["scalar__0"] if eps else live.relies["scalar__0"] == ()
+    assert bool(live.proved("scalar__0").all()) is (not eps)

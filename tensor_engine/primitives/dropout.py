@@ -30,7 +30,6 @@ from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
 from .base import KEPT, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
-from .dependence import pointwise
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -148,9 +147,6 @@ class Dropout(Primitive):
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
-
-    def demand(self, op, step, out):
-        return pointwise(step, out), None     # a kept entry's mask is not structural: any entry may be kept
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

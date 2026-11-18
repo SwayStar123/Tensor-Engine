@@ -329,19 +329,6 @@ class Mix(Primitive):
         w, x, axes = _laid_out(op, step)
         return zero_unless((w & x).any(axes), step.out_shape)
 
-    def demand(self, op, step, out):
-        # out = sum over the mixed dims of w x, laid out as `mix_values`: each factor is read where the other is not an
-        # exact zero
-        import torch
-        from .dependence import summed_product
-        laid_w, laid_x, axes = _laid_out(op, step)
-        dw, dx = summed_product(out, laid_w, laid_x, axes)
-        order = op.attrs.get("values_order")
-        dw = dw.reshape(step.shapes[0][:2] + (1,) * (op.attrs.get("keys") is not None) + step.shapes[0][2:])
-        if order is not None:
-            dx = dx.reshape([step.shapes[1][i] for i in order]).permute(torch.tensor(order).argsort().tolist())
-        return [dw.reshape(step.shapes[0]), dx.reshape(step.shapes[1])], None
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F

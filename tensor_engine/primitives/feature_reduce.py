@@ -229,10 +229,6 @@ class FeatureReduce(Primitive):
         from .dependence import reduced_constants
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
-    def demand(self, op, step, out):
-        from .dependence import reduction
-        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
-
     def run(self, op, xs, w, ctx):
         over = op.attrs["over"]
         total = xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])

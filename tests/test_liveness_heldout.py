@@ -257,13 +257,14 @@ def test_registers_are_read_as_keys_but_not_read_out(seed):
     confirm()
 
 
-# ----- 5. an expert no token can be routed to ----------------------------------------------------------------------
+# ----- 5. an expert whose weight is the constant zero -----------------------------------------------------------------
 
 class MoE(nn.Module):
-    """A top-k MoE over a grouped expert bank whose router score is multiplied by a fixed availability mask that
-    switches the last expert off. (A router with fewer outputs than the bank, padded with constant zeros, does not
-    trace: torch.zeros / zeros_like / new_zeros / expand / F.pad on features and an identically zero buffer product
-    are all refused by the frontend.)"""
+    """A top-k MoE over a grouped expert bank whose router logit is multiplied by a fixed availability mask that
+    switches the last expert off: routed or not, its weight is 0. (A positive router, sigmoid(logit) * mask, never
+    routes to it; that its score is then never selected rests on positivity, which liveness does not derive.) (A
+    router with fewer outputs than the bank, padded with constant zeros, does not trace: torch.zeros / zeros_like /
+    new_zeros / expand / F.pad on features and an identically zero buffer product are all refused by the frontend.)"""
 
     def __init__(self, width, experts=4, k=2):
         super().__init__()
@@ -275,15 +276,15 @@ class MoE(nn.Module):
         self.k = k
 
     def forward(self, x):
-        scores = torch.sigmoid(self.router(x)) * self.available
+        scores = self.router(x) * self.available
         values = grouped_linear(F.gelu(grouped_linear(x, self.w_up)), self.w_down, batched=True)
         return self.head(x + route(scores, values, self.k))
 
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_unrouted_expert_slice_dead(seed):
-    """The expert whose score is a constant zero never receives weight: its members of both grouped weights are dead
-    and so is its router row, the others live (a selection by value: the autograd confirmation is a union over
+    """The expert whose score is a constant zero gets weight 0 whenever routed: its members of both grouped weights are
+    dead and so is its router row, the others live (a selection by value: the autograd confirmation is a union over
     generic points)."""
     live, confirm = analyse(MoE, lambda m: (torch.randn(2, SEQ, m.head.in_features),), {"x": "BTF"}, seed, exact=False)
     assert live.dead == []

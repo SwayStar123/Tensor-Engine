@@ -16,7 +16,6 @@ from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELE
                    sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
-from .dependence import param_copies, pointwise
 
 
 class Bias(Primitive):
@@ -229,10 +228,6 @@ class Bias(Primitive):
             lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
             w = w[lo:hi]
         return super().weight_norm(op, w, ctx)
-
-    def demand(self, op, step, out):
-        import torch
-        return pointwise(step, out), param_copies(step, out, [torch.zeros(step.shapes[0], dtype=torch.float64)])
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

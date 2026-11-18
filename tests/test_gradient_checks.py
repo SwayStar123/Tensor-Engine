@@ -21,10 +21,12 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp, readout_into_s
 from tensor_engine.primitives import of
 from tensor_engine.validate import (ERROR_RATE, ShippedModel, Use, UserModule, _chance_tail, _deciding,
                                     bounded_radial_share, dense_gradient_support, radial_floor)
+from tests.test_liveness import FUSED, fused_attention_graph
 
 SEEDS = 3
 TRANSFORMER = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 MLP = {"in": 16, "hidden": 32, "out": 8}
+FUSED_SIZES = {"in": 8, "d": 4, "out": 4, **FUSED}
 DEFAULTS = [(lambda: transformer(qk_norm=True, glu=True), None),
             (lambda: deep_transformer(modern=True, tied=True), {"stream": 2}),
             (lambda: deep_transformer(stream="normalized"), {"stream": 2})]
@@ -90,12 +92,48 @@ def _zero_hidden_unit(model):
 
 
 def test_a_structurally_zero_backward_is_refuted_exactly_there():
+    """A fused qkv bias: its key slice moves every score of a row alike, which softmax removes, so its gradient is zero
+    at every seed and liveness's invariance pass proves it dead: refuted, on the bias alone."""
+    found = dense_gradient_support(_shipped(fused_attention_graph(), FUSED_SIZES), seeds=SEEDS)
+    assert found.refuted == ("b_qkv",) and not found.partial and not found.unmeasured
+    third = FUSED_SIZES["fused"] // 3
+    assert found.margins["b_qkv"] == (1 - third / FUSED_SIZES["fused"],)
+    assert found.failures["b_qkv"].startswith(f"{third} of {FUSED_SIZES['fused']} required coordinates")
+    assert f"liveness proves {third} of {FUSED_SIZES['fused']} coordinates dead" in found.failures["b_qkv"]
+    assert found.failures["b_qkv"].endswith("is invariant to its changes); assumes: exact cancellation")
+
+
+def test_a_structural_zero_refutes_without_assuming_exact_cancellation():
+    """A fused bias's unread fourth part (the loss reads the keys too, so no part cancels) is dead by structure alone:
+    refuted on a proof that rests on no exact arithmetic."""
+    found = dense_gradient_support(_shipped(fused_attention_graph(key_readout=True, parts=4),
+                                            {**FUSED_SIZES, "fused": 16}), seeds=SEEDS)
+    assert "b_qkv" in found.refuted and "liveness proves 4 of 16 coordinates dead" in found.failures["b_qkv"]
+    assert "invariant" not in found.failures["b_qkv"] and "assumes" not in found.failures["b_qkv"]
+
+
+def test_a_proof_the_seeds_contradict_raises(monkeypatch):
+    """A coordinate liveness claims dead but a seed witnesses nonzero is a bug in one of the two, never a reading."""
+    from tensor_engine.liveness import Liveness
+
+    def claims_one_dead(live, key):     # a coordinate of a live hidden unit (the last); unit 0's row is zero
+        dead = torch.zeros_like(live.params[key])
+        dead.view(-1)[-1] = key.startswith("W_in")
+        return dead
+    monkeypatch.setattr(Liveness, "proved", claims_one_dead)
+    with pytest.raises(AssertionError, match="W_in: the seeds witness nonzero coordinates liveness proves dead"):
+        dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
+
+
+def test_a_zero_the_graph_does_not_make_stays_partial():
+    """W_out reads hidden unit 0 with a weight the init sets to 0 at every seed: W_in's row of that unit is zero at
+    every seed, but no proof from the graph backs it (the zero is the init's value), so the premise is partial."""
     clean = dense_gradient_support(_shipped(_dense_mlp(), MLP), seeds=SEEDS)
     found = dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
-    assert clean.confirmed and found.refuted == ("W_in",) and not found.partial and not found.unmeasured
-    assert found.margins["W_in"] == (1 - MLP["in"] / (MLP["in"] * MLP["hidden"]),)
-    assert found.failures["W_in"].startswith(f"{MLP['in']} of {MLP['in'] * MLP['hidden']} required coordinates")
-    assert "drawn inputs" in found.failures["W_in"]
+    assert clean.confirmed and not found.refuted and found.partial.keys() == {"W_in"} and not found.unmeasured
+    assert found.margins["W_in"] == (1.0,)
+    assert found.partial["W_in"].startswith(f"{MLP['in']} of {MLP['in'] * MLP['hidden']} required coordinates")
+    assert "drawn inputs" in found.partial["W_in"] and found.partial["W_in"].endswith("not proved dead (liveness)")
 
 
 def test_chance_zeros_stay_partial_until_the_seeds_decide_them():
@@ -207,12 +245,13 @@ def test_a_module_confirms_both():
     assert radial.confirmed and min(radial.margins["norm.weight"]) > 1e3
 
 
-def test_a_zero_input_feature_refutes_on_declared_data_only():
-    """Inputs holding an exact zero at every seed: the zero may be the data's, so only declared data refutes."""
+def test_a_zero_input_feature_is_read_on_declared_data_only():
+    """Inputs holding an exact zero at every seed: the zero may be the data's, so only declared data is read, and there
+    the zero is the data's, not the graph's: partial, never refuted."""
     found = dense_gradient_support(_module(zero_feature=True, declared=True), seeds=SEEDS)
-    assert found.refuted == ("up.weight",) and found.margins["up.weight"] == (1 - 1 / 16,)
-    assert found.failures["up.weight"].endswith("on the module's example inputs, declared data; dense input x holds "
-                                                "exact zeros")
+    assert not found.refuted and found.partial.keys() == {"up.weight"} and found.margins["up.weight"] == (1.0,)
+    assert ("on the module's example inputs, declared data; dense input x holds exact zeros; not proved dead"
+            in found.partial["up.weight"])
     undeclared = dense_gradient_support(_module(zero_feature=True), seeds=SEEDS)
     assert not undeclared.margins and set(undeclared.unmeasured) == {"up.weight", "down.weight", "norm.weight"}
     assert all(why.startswith("dense input x holds exact zeros at every seed, and the inputs are not declared data")
@@ -234,12 +273,13 @@ class MeanOfNorm(nn.Module):
 
 
 def test_an_analytically_zero_gradient_is_no_witness():
-    """Its float32 rounding leaves nonzero entries at most coordinates; the float64 pass's are ~2^29 smaller."""
+    """Its float32 rounding leaves nonzero entries at most coordinates; the float64 pass's are ~2^29 smaller. No
+    coordinate is witnessed; the zero is a cancellation (a normalised row's mean) no liveness rule proves: partial."""
     module = _module(build=MeanOfNorm)
     (_, leaf), = module.gradients([], ["up.weight"], 0).stored["up.weight"]
     assert bool((leaf.grad != 0).any())
     found = dense_gradient_support(module, seeds=SEEDS)
-    assert found.refuted == ("up.weight",) and found.margins["up.weight"] == (0.0,)
+    assert not found.refuted and found.partial["up.weight"].startswith("256 of 256 required coordinates zero")
     assert set(found.margins) == {"up.weight", "down.weight", "skip.weight"}
 
 

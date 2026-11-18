@@ -171,10 +171,6 @@ class Softmax(Primitive):
         from .dependence import softmax_constants
         return softmax_constants(readable(_mask(op), step.constants[0]), 2)
 
-    def demand(self, op, step, out):
-        from .dependence import softmax_rows
-        return [softmax_rows(out, readable(_mask(op), step.constants[0]), 2)], None
-
     def run(self, op, xs, w, ctx):
         return softmax(xs[0], _mask(op))
 

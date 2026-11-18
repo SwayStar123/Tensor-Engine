@@ -238,6 +238,13 @@ read CLT (n vs the true n^3/2, `test_claims_attention`). `product_coherence` now
 factors held fixed: even in a source an operand reads only diluted, mixed in one it also reads otherwise. Derivation
 golden unchanged.
 
+## 2026-11-15 — A hand demand rule placed OLMoE's dead padding row on the wrong entries
+
+`linear.demand` zeroed the padding entry of a column lookup through its stored layout; on OLMoE's traced embedding
+(`execution_transpose`, a parameter view) it called 8 live entries of column 1 dead and the padding row live: an
+unsound zero in `lint`'s dead finding. The demand derived from the executed definition (`structural`, O13 phase 2)
+finds the padding row exactly, as autograd does at generic points (`tests/test_lint_demo.py`, `OLMOE_PADDING`).
+
 ## 2026-11-15 — A read through a fixed number of width sums does not make a product coherent
 
 `first = softmax(q·k) source` reads k only through scores summed over the width, yet `product_coherence` counted that
