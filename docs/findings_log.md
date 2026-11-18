@@ -8,27 +8,23 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `provenance.built_parts` seeded a grouped (stacked) weight's built part with the stacked backward Σ_j W_j^T g_j, while
 the coherent gain reads one member's fans; only W_j^T g_j is coherent with W_j. Now each member's own rows seed it
 (`RuleSet.member_backward`; grouped broadcast: CLT over the member's rows, its gradient's RMS over the active members,
-claims.SPARSE_RMS). Per weight it already was (one weight's uses only). The share's part and whole are now both read
-on the init backward (grown parts off): the break-it review found the trained whole, dominated by the grown part
-ΔW^T g, under-read shares (unsafe) where executed runs never reach that dominance (an ff ∝ g^-2 variant: init n^-1/2
-derived, built term measured growing ~g^0.8; master over-read it there, and under-read a top-k-fixed variant).
+claims.SPARSE_RMS; checked against Lean by the rulecheck differential). Per weight it already was.
+- **The share is a bound over a size reached.** The break-it review found the trained whole (its grown part ΔW^T g,
+  never dominant in executed runs) under-reading shares once the seed is a member's: an ff ∝ g^-2 variant derived
+  init n^-1/2 with its built term measured growing ~g^0.8. Reading part and whole both at init fixed that but
+  under-read a zero-init readout (no init gradient: "nothing built") and KDA's f_down (n^-1/4, against the TP limit).
+  Shipped: the part at its trained bound, the whole at its init part where one reaches the tensor, else trained; a
+  share is then never below master's reading of the same seed.
 - **Executed** (`experiments/built_share_members.py`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
   ratios 1–8). r² = |W0_j dx|² / (|W0_j|²_F |dx|² / fan_in) per member at its selected positions; null (independent
-  W) 0.99–1.03, slope 0.00 ± 0.08. Slopes of r² (old prediction → new; measured):
-  stacked per-head q along width 0.5 → 0 (Adam 0.05, SGD 0.02; fused q 0 → 0, measures the same 0.05 / 0.02);
-  latent experts' W_gate along granularity, SGD 0.5 → 0 (−0.00); positive control (member-private input, the
-  share whole) 1 → 1 (0.83–0.88; r² − 1: 1.02–1.12). r² does not move with T: the own share does not build up.
-- **Break-it re-run at the init reading** (`/tmp` scratch, shipped path): every reproducer measures what is derived
-  (ff ∝ g^-2: built term 0.83 vs 1; top-k fixed: 0.84 vs 1; `mlp_with_positions` W_out now whole: measured 1.03 vs 1
-  on the joint positions = width ray, where the trained reading predicted 0). One mild miss in the unsafe direction:
-  hourglass `merge` along outer, init outer^-1 → outer^-3/4, built term measured +0.68 vs 0.5 (curving; finite size
-  not excluded).
-- **Coefficients moved.** `projected_heads` stacked q: init n^-3/4 → n^-1/2, the fused one's (grid graphs added). Grid
-  `moe` / `moe_unnormalized`: experts' W_gate / W_up init lose granularity^-1/4 (every optimizer), and with sign-like
-  updates the embedding's and pre-norm's step is Θ(1), not max(g^-1/2, n^-1/2); under Muon / HyperP W_router's init
-  n^-1 → min(experts^1/2 granularity^1/2 n^-1, n^-1/2) (larger on joint rays only; measured flat). `hourglass`:
-  merge outer^-1 → outer^-3/4 on the outer ray, split min(inner^-1 outer^1/2, inner^-1/2) → inner^-1.
-  `mlp_with_positions`, `prenorm_attention_block` (zoo): readout shares now whole, no init moves.
+  W) 0.99–1.03, slope 0.00 ± 0.08; r² flat in T (no build-up). Slopes (old prediction → new; measured): stacked
+  per-head q along width 0.5 → 0 (Adam 0.05, SGD 0.02; fused q 0 → 0, measures the same); positive control
+  (member-private input, the share whole) 1 → 1 (0.83–0.88; r² − 1: 1.02–1.12); latent experts' W_gate along
+  granularity, Adam 0 → 0 (0.00), SGD 0.5 → 1 (−0.01): over-read, its init g^-1/2 n^-1/2 conservative.
+- **Coefficients moved** (goldens). `projected_heads` stacked q: init n^-3/4 → n^-1/2, the fused one's (grid graphs
+  added). `moe` / `moe_unnormalized`: experts' W_gate / W_up init lose granularity^-1/4 (every optimizer); with
+  sign-like updates the embedding's and pre-norm's step is Θ(1), not max(g^-1/2, n^-1/2) (and W_down's lr on joint
+  rays in `moe_unnormalized`).
 - **Open: the hybrid demo is not fixed.** Its experts keep init g^-1/2 n^-1/2 and its KDA per-head q n^-1, though
   measured gains are flat (`cl-hybrid-demo`). The member seed is diluted (ratio at w_down ~g^-1), but in w_gate's
   built evaluation the stream's propagated channels stay Θ(1): every other contraction (wq, wk, …) acts on it with its
