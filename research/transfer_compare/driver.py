@@ -97,11 +97,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--widths", default="64,128,256")
     ap.add_argument("--archs", default="dense,gdn,kda")
+    ap.add_argument("--arms", default=",".join(ARMS))
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
     proxies = [(arm, "dense", 64) for arm in ARMS]
     runs = drive(proxies, {c: -9.0 for c in proxies}, a.workers)
     transfer = {arm: best_grid(runs, (arm, "dense", 64)) for arm in ARMS}
     print("transferred log2 lr", transfer, flush=True)
-    cells = [(arm, arch, int(w)) for w in a.widths.split(",") for arch in a.archs.split(",") for arm in ARMS]
+    cells = [(arm, arch, int(w)) for w in a.widths.split(",") for arch in a.archs.split(",")
+             for arm in a.arms.split(",")]
     drive(cells, {c: transfer[c[0]] for c in cells}, a.workers)

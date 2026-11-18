@@ -51,14 +51,18 @@ def main():
             "Regret vs own = L(transferred) − L(the arm's own seed-mean best grid point at the target); vs best = "
             "against the best grid point of any arm at the target. Mean ± SE over seeds 0–2, [min, max] of the "
             "per-seed differences.\n",
-            "| effect | target | arm | target optimum [68% boot] | shift | regret vs own | regret vs best arm | grid |",
-            "|---|---|---|---|---|---|---|---|"]
+            "Drift = target optimum − proxy optimum (both parabola fits): the rule's own error, free of the "
+            "transferred lr's grid rounding.\n",
+            "| effect | target | arm | target optimum [68% boot] | shift | drift | regret vs own | regret vs best arm "
+            "| grid |",
+            "|---|---|---|---|---|---|---|---|---|"]
+    proxy_opt = {arm: optimum(seed_means(runs, (arm, "dense", 64))) for arm in ARMS}
     summary = {}
     for effect, arch, width in ROWS:
-        cells = {arm: (arm, arch, width) for arm in ARMS}
-        if not all(seed_means(runs, c) for c in cells.values()):
+        cells = {arm: (arm, arch, width) for arm in ARMS if seed_means(runs, (arm, arch, width))}
+        if not cells:
             continue
-        best_arm = min(ARMS, key=lambda a: min(seed_means(runs, cells[a]).values()))
+        best_arm = min(cells, key=lambda a: min(seed_means(runs, cells[a]).values()))
         ref = (*cells[best_arm], best_grid(runs, cells[best_arm]))
         for arm, cell in cells.items():
             pts = seed_means(runs, cell)
@@ -76,13 +80,16 @@ def main():
             r_best, d_best = regret(ref)
             grid = f"{min(pts):+.1f}..{max(pts):+.1f}"
             out.append(f"| {effect} | {arch} {width} | {arm} | {opt:+.2f} [{lo:+.2f}, {hi:+.2f}] | {t - opt:+.2f} | "
+                       f"{opt - proxy_opt[arm]:+.2f} | "
                        f"{r_own} | {r_best} (best: {best_arm}) | {grid} |")
             summary[f"{arch}_{width}_{arm}"] = dict(effect=effect, optimum=opt, boot68=[lo, hi], transferred=t,
-                                                     shift=t - opt, regret_own=None if d_own is None else d_own.tolist(),
+                                                     shift=t - opt, drift=opt - proxy_opt[arm], regret_own=None if d_own is None else d_own.tolist(),
                                                      regret_best=None if d_best is None else d_best.tolist(),
                                                      best_arm=best_arm, seed_means=pts)
-    cpu = sum(json.loads(l)["seconds"] for l in open("logs/runs.jsonl") if "seconds" in json.loads(l))
-    out.append(f"\nRuns: {len(runs)}; CPU time in runs: {cpu / 3600:.1f} h.")
+    logged = [json.loads(line) for line in open("logs/runs.jsonl")]
+    cpu = sum(r["seconds"] for r in logged if "seconds" in r)
+    out.append(f"\nRuns: {len(runs)}; CPU time in timed runs: {cpu / 3600:.1f} h "
+               f"({sum('seconds' not in r for r in logged)} early width-64 runs untimed).")
     text = "\n".join(out)
     open("logs/analysis.md", "w").write(text + "\n")
     json.dump(summary, open("logs/summary.json", "w"), indent=1, default=float)
