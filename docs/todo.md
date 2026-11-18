@@ -190,6 +190,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
   entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
   the slots' input law (a linear map of d data features: at most d, less what centring removes).
+- **Two TP limit tests fail on master.** `test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims`
+  (x3): #283's `reshape._row_major_kept(middle=True)` links the regroup's a and b, which `spaces.index_spaces` refuses.
+  `test_hyper_residual_limit`: since #233 the gates' undetermined first Adam step refuses every step-2 value and change
+  downstream (`an op on B@0`, `(change t)`), not only S_res / W_res; decide whether that reach is sound or too broad.
 - **TP limit tests' bias allowance is an approximation.** `tp_checks.BIAS` = 0.04 at every r stands in for the
   series' O(r^-1) unknown floor and unrepresented CLT corrections; derive it per tensor from the next order at r.
 - **SGD's normaliser-tail threshold is too broad.** `norm._tail_guard` refuses at order ≤ 8 whenever any group's step

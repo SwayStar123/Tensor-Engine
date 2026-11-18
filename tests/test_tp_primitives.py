@@ -977,12 +977,8 @@ def test_hyper_residual_limit():
                    refusals=(UNDETERMINED,))
     # the mixing gates' gradient (a Sinkhorn projection) cancels in every kept order above its floor: block 0's is zero
     # (identical copies: `onset.block_null` derives it; the TP limit cannot prove it, copy exchangeability is not a
-    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128); their undetermined first Adam step leaves
-    # the second step's changes downstream undetermined (`Trace.refused`'s "delta" rows), none of the first's
-    changes = [why for why in cmp.refusals if " (change " in why]
-    assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals if why not in changes} == {
-        "S_res", "W_res"}
-    assert changes and all(" (change 2): " in why for why in changes), changes
+    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128)
+    assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals} == {"S_res", "W_res"}
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
@@ -1227,12 +1223,13 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
     gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
     network's r^-1/2 (2.7 times too small at r = 64): the band, from the seeds' scatter (the entries share the one kv
-    head's draws), must exclude that. Block 0's gradients pass through block 1's query norm over head_dim = 8,
+    head's draws; 16 particles per unit, where every one of the eight limit seeds converges at r = 64), must exclude
+    that. Block 0's gradients pass through block 1's query norm over head_dim = 8,
     which SGD's tail guard refuses (`norm._tail_guard`: order 8, threshold 8); block 1's are compared."""
     from tensor_engine.model_zoo.models import deep_transformer
     tokens, targets, _ = data(vocab=16, positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
-    cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
+    cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=16,
                           base_depth={"stream": 2}, limit_seeds=8, finite_seeds=16, gradients=True, lr=0.05)
     errors = cmp.errors(64, {"grad W_k", "grad W_v"})
     assert {key for key, _, _ in errors} == {(0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
