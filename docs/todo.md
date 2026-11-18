@@ -32,7 +32,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
-  #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
+  #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #235.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -335,8 +335,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   maps also state `backward CLT constant` (exact init mean square, `Linear.first_step`). Lean
   `event_program` (P51 1A) bounds each ordered transposed vector (not across steps, tied embeddings or
   checkpointing), with probability ≥ 1 − δ, only at d_w ≳ 140 (1 + ρ) cap / ε², but every stored parameter gradient sums them (`summed
-  backward noncancellation`), so nothing is discharged until the sum lemma (task 129, P51 4.5 / 1B, under global
-  consumer ordering). The per-use guard that would read it is on `cl-208-chronology` (source identity, order, caps,
+  backward noncancellation`), so nothing is discharged. The §4.5 sum bound is in Lean (`transpose_sum_program`,
+  research: read by no rule) for a fan-in of distinct matrices only, excluding stored batch / position / copy sums:
+  the stored-gradient reading still needs P51 1B or a new lemma.
+  The per-use guard that would read the per-vector bound is on `cl-208-chronology` (source identity, order, caps,
   whole views, per-vector reads); the bridge "the pass in a topological order is a GenX program" is not in Lean.
   Stated, not derived: `uncorrelated copy gradients` (copy sums read out after a random source separates their
   copies, `provenance.copy_sums`; sink and depth-read sums over counts no axis carries),
