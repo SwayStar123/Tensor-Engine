@@ -124,3 +124,11 @@ depth dense 256 -9.5 2 0.1997 149.5
 depth dense 256 -9.0 0 0.1991 148.9
 depth dense 256 -9.0 1 0.1953 151.7
 depth dense 256 -9.0 2 0.1987 153.4
+depth dense 256 -8.5 0 0.2033 148.3
+depth dense 256 -8.5 1 0.199 147.8
+depth dense 256 -8.5 2 0.2051 147.3
+depth dense 256 -8.0 0 0.2095 143.4
+depth dense 256 -8.0 1 0.2076 145.7
+depth dense 256 -8.0 2 0.2181 146.0
+init dense 256 -10.5 0 0.217 144.9
+init dense 256 -10.5 1 0.2127 149.7
