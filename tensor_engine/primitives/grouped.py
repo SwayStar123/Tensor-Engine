@@ -36,10 +36,11 @@ BROADCAST_BACKWARD = Do(ACTIVE, Cat(
     If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 # one member's own rows on its own gradient (`provenance.built_parts`): the random part (a built part is W0's), CLT over
-# the member's rows, its gradient the RMS over the active members' coordinates it is supported on (claims.SPARSE_RMS)
-MEMBER_BACKWARD = Do(ACTIVE, If(Absent(linear.SIGMA), NOTHING, claim(
+# the member's rows; a broadcast member's gradient is the RMS over the active members' coordinates (claims.SPARSE_RMS),
+# a batched member's is its own output's
+MEMBER_BACKWARD = If(Absent(linear.SIGMA), NOTHING, claim(
     "LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Var("param_fan_out"),
-    g=Sub(G, claim("SPARSE_RMS", x=ONE_, active=ACTIVE, total=MEMBERS)), factor=K)))
+    g=If(Flag("batched"), G, Sub(G, claim("SPARSE_RMS", x=ONE_, active=ACTIVE, total=MEMBERS))), factor=K))
 
 
 class Grouped(Linear):
@@ -99,7 +100,7 @@ class Grouped(Linear):
         "grouped", forward=linear.FORWARD, delta=linear.DELTA,
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
         backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION,
-        member_backward=If(Flag("batched"), linear.BACKWARD, MEMBER_BACKWARD))
+        member_backward=MEMBER_BACKWARD)
     claims = rule_set.claims()
 
     def carried(self, op):

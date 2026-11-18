@@ -77,6 +77,7 @@ BASE_BUILDS = {
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
     "heads_stacked": (HEADS_BASE, {}),
     "heads_fused": (HEADS_BASE, {}),
+    "private_members": ({"vocab": 32, "d_model": 16, "members": 4, "f": 16, "c": 8, "merged": 32}, {}),
 }
 
 OPTIMIZERS = {

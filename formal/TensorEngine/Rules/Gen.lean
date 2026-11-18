@@ -260,7 +260,7 @@ def groupedBroadcastBackward : Expr :=
 
 /-- `primitives.grouped.MEMBER_BACKWARD` -/
 def groupedMemberBackward : Expr :=
-  (.seq groupedActive (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.var .paramFanOut) (.cons "g" (.sub (.var .grad) (.claim Claims.SPARSE_RMS (.cons "x" .unit (.cons "active" groupedActive (.cons "total" groupedMembers .nil))) false)) (.cons "factor" (.var .factor) .nil)))) false)))
+  (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.var .paramFanOut) (.cons "g" (.ite (.flag .batched) (.var .grad) (.sub (.var .grad) (.claim Claims.SPARSE_RMS (.cons "x" .unit (.cons "active" groupedActive (.cons "total" groupedMembers .nil))) false))) (.cons "factor" (.var .factor) .nil)))) false))
 
 /-- `primitives.hyper_residual.FEATURES` -/
 def hyperResidualFeatures : Expr :=
@@ -621,7 +621,7 @@ def sinkSoftmaxWeight : Expr :=
   delta := linearDelta
   backward := .inputs [(.ite (.flag .batched) linearBackward groupedBroadcastBackward)]
   paramActivation := some linearParamActivation
-  memberBackward := some (.ite (.flag .batched) linearBackward groupedMemberBackward)
+  memberBackward := some groupedMemberBackward
 
 /-- `hyper_residual` -/
 @[simp] def hyper_residual : RuleSet where
