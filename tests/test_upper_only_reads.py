@@ -38,13 +38,13 @@ def test_act_lipschitz_read_is_stated_exactly_where_the_table_lists_it_upper_onl
         lines[op.output.name] = bool(listed)
     assert all(lines.values()) == (act != "identity")
     text = " ".join(s.statement for s in stated(d))
-    named = set(re.findall(r"(\w+) \(act delta\): act_lipschitz", text))
+    named = set(re.findall(r"(\w+) \(delta reads act_lipschitz\)", text))
     assert named == {name for name, upper in lines.items() if upper}
     for op in acts:
         near = nearest_params(graph, op.output.name)
         assert near
         for name in near:
-            on_param = any(s.name == STATEMENT and f"{op.output.name} (act delta): act_lipschitz" in s.statement
+            on_param = any(s.name == STATEMENT and f"{op.output.name} (delta reads act_lipschitz)" in s.statement
                            for s in d.param_stated.get(name, ()))
             assert on_param == lines[op.output.name]
 
