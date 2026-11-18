@@ -212,7 +212,7 @@ def test_act_backward_adjoint_states_every_backward_routed_map():
 
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
     """A relu6 row's status rests only on relu6 entries: its init rows are attained by its own lower claim, no other
-    activation's, and its change (a Lipschitz bound, ACT_LIPSCHITZ) is upper-only, as relu's."""
+    activation's, and its change (a Lipschitz bound, ACT_LIPSCHITZ) is upper-only."""
     table = attainment.attains_table()
     _, sets = nd.witnesses(lambda: derive_for(mlp(act="relu6"), ADAM))
     rows = [r for ws in sets for r in ws.rows if r.op_kind == "act" and r.why.startswith("term of ")]

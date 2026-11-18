@@ -247,7 +247,7 @@ def test_grown_propagation_rows_retain_delta_claim_and_input_role():
 
     assert row.cls == "prop"
     assert row.symbols == (("dx0", Fraction(1)),)
-    assert [(ref.source, ref.index) for ref in row.cited] == [("act_lipschitz", 0)]
+    assert [(ref.source, ref.index) for ref in row.cited] == [("act_relu_change", 0)]
     assert [key.role for key in row.cited] == ["relu: dx0"]
 
 

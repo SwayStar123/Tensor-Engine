@@ -1496,6 +1496,18 @@ ACT_CHANGE_IN_RANGE = Stated(
     "the change sits on a vanishing share of the entries",
     consequence=("act_saturating_change",))
 
+RELU_CHANGE_UNMASKED = Stated(
+    "relu change unmasked",
+    "at each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry "
+    "by entry, the joint law of (-x, -d) (claims.ACT_RELU_CHANGE: E Delta^2 >= E d^2 / 4), or a share rho > 0 "
+    "(independent of N) of ms(d) lies on entries active before and after the step, ms(d 1[x >= 0, x + d >= 0]) >= "
+    "rho ms(d) (Delta = d there); so the delta rule's [dx] is attained. Not derived from the graph: the init's sign "
+    "symmetry of x (`measurable.symmetric_input`) does not carry over to (x, d), since flipping the weight that produces "
+    "x is no symmetry of training (relu is not odd: the flipped network's readout and its gradients, masked by "
+    "relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), "
+    "which relu removes",
+    consequence=("act_relu_change",))
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "For every normalised residual, at every interpolation point of a fixed number of optimizer steps, "

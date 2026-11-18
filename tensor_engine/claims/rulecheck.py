@@ -133,8 +133,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "right way (lower bound of a size where the claim divides by it, upper bound where it multiplies). "
         "Forward: bias, add (no "
         "orthogonality: ADD_BOUND), offset, scale, gain (entries bounded), every activation but leaky_relu (its "
-        "slope is not in `OpInfo`) (relu and identity / gelu_tanh / sin from "
-        "ACT_LIPSCHITZ at the base point 0, tanh / SiLU / GELU / ReLU6 / hardswish from ACT_BOUNDED_FORWARD, sigmoid "
+        "slope is not in `OpInfo`) (relu from ACT_RELU_CHANGE and identity / gelu_tanh / sin from "
+        "ACT_LIPSCHITZ, at the base point 0, tanh / SiLU / GELU / ReLU6 / hardswish from ACT_BOUNDED_FORWARD, sigmoid "
         "/ hardsigmoid / bounded_decay from their bounded-output claims, softplus / sqrt_softplus from "
         "ACT_SOFTPLUS_FORWARD, abs from ACT_ABS_FORWARD, exp from ACT_EXP_FORWARD with its entries in [-R, R] or from "
         "ACT_EXP_SUBGAUSSIAN_FORWARD with every entry's E e^(2x) <= e^(2v) (LinkExpSubgaussian.lean), sqrt "
@@ -150,7 +150,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "(CONCAT_FORWARD). The contraction link still uses the unconditional form of contract_init_forward, so it "
         "does not instantiate the self score covered by the Python rule; that needs the conditional link. Change: "
         "add, bias (its step in the shared channel), offset, reshape, rope, scale, every "
-        "activation the act rule routes to ACT_LIPSCHITZ, tanh / sigmoid (ACT_SATURATING_CHANGE's upper side; not "
+        "activation the act rule routes to ACT_LIPSCHITZ, relu (ACT_RELU_CHANGE's upper side), tanh / sigmoid "
+        "(ACT_SATURATING_CHANGE's upper side; not "
         "leaky_relu's ACT_LEAKY_RELU_CHANGE, its slope is not in `OpInfo`), softplus / sqrt_softplus "
         "(ACT_SOFTPLUS_LIPSCHITZ, given rare threshold straddles), exp (ACT_EXP_LIPSCHITZ, entries and changed "
         "entries in [-R, R]; on a sub-Gaussian input ACT_EXP_SUBGAUSSIAN_CHANGE, the MGF bound at 4 and the "
@@ -406,8 +407,8 @@ RULE_MODEL_MLP2_REAL = Claim(
         "times width^(2e) for its exponent e in the model's evaluation of the graph (`EvaluatesTo 1 Mlp2.ops Mlp2.vals`, "
         "the lax run; the strict run agrees, `Mlp2.evaluate_eq`), which the differential test checks equal to the "
         "engine's. Proof: each op's node hypotheses from the links "
-        "(forward: LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, "
-        "ACT_LIPSCHITZ, the linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the "
+        "(forward: LINEAR_INIT_FORWARD, ADD_BOUND, ACT_RELU_CHANGE at the base point 0; change: ADD_BOUND, "
+        "ACT_RELU_CHANGE, the linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the "
         "evaluator's soundness (rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are "
         "satisfiable on a growing ray: rule_model_mlp2_real_nonvacuous."),
     terms=(),
@@ -597,6 +598,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "dominantInputSize_mem", "fwdHyp_concat_of_claim",
     "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
     "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
+    "deltaHyp_act_relu_of_claim",
     "act_softplus_change_le", "deltaHyp_act_softplus_of_claim", "deltaHyp_act_exp_of_claim",
     "deltaHyp_act_sqrt_of_claim", "act_saturating_change_le", "deltaHyp_act_saturating_of_claim",
     "deltaHyp_gain_of_claim", "EQ_softmaxBack_le", "deltaHyp_softmax_of_claim", "ms_add3_le", "EQ_add3_le",

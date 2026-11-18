@@ -292,6 +292,7 @@ namespace TensorEngine
 #print axioms Rules.deltaHyp_scale_of_claim
 #print axioms Rules.act_change_le
 #print axioms Rules.deltaHyp_act_of_claim
+#print axioms Rules.deltaHyp_act_relu_of_claim
 #print axioms Rules.act_softplus_change_le
 #print axioms Rules.deltaHyp_act_softplus_of_claim
 #print axioms Rules.deltaHyp_act_exp_of_claim

@@ -27,9 +27,9 @@ theorem CQ_nonneg_all {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) 
 
 /-- The activations claims.ACT_LIPSCHITZ covers that vanish at zero. -/
 theorem actFn_zero (f : String)
-    (hf : f = "relu" ∨ f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨ f = "hardswish" ∨
-      f = "gelu_tanh" ∨ f = "sin" ∨ f = "abs") : actFn f 0 = 0 := by
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> unfold actFn <;>
+    (hf : f = "silu" ∨ f = "gelu" ∨ f = "identity" ∨ f = "relu6" ∨ f = "hardswish" ∨ f = "gelu_tanh" ∨
+      f = "sin" ∨ f = "abs") : actFn f 0 = 0 := by
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> unfold actFn <;>
     simp [Ops.relu, Ops.silu, Ops.gelu_real, Ops.geluTanh_real, Ops.absAct_real]
 
 /-- The stream's change, as `solve._propagate` routes it: the input's prop change through the init maps (prop), its

@@ -78,7 +78,7 @@ theorem nodeHyp_biasZero_real {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} 
   ⟨FwdHyp.prim (fwdHyp_biasZero_of_claim hk n X B hX hB hb) rfl,
     deltaHyp_bias_of_claim hk n X B ΔB DX hDX hΔB hmu, CQ_nonneg n _ _ 0, CQ_nonneg n _ _ 1, CQ_nonneg n _ _ 2, CQ_nonneg n _ _ 3⟩
 
-/-- **A ReLU's node hypotheses from its claims** (claims.ACT_LIPSCHITZ: forward at the base point 0, change). -/
+/-- **A ReLU's node hypotheses from its claims** (claims.ACT_RELU_CHANGE: forward at the base point 0, change). -/
 theorem nodeHyp_relu_real {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {n : ℝ → ℕ}
     (hk : op.kind = "act") (hf : op.fn = "relu") (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hDX : ∀ c, MsInt Ω n (DX c))
@@ -87,7 +87,7 @@ theorem nodeHyp_relu_real {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx 
       (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
         actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) := by
   have e : actFn op.fn = Ops.relu := by rw [hf]; unfold actFn; simp
-  refine ⟨?_, deltaHyp_act_of_claim hk (Or.inl hf) n X DX hDX, CQ_nonneg n _ _ 0, CQ_nonneg n _ _ 1,
+  refine ⟨?_, deltaHyp_act_relu_of_claim hk hf n X DX hDX, CQ_nonneg n _ _ 0, CQ_nonneg n _ _ 1,
     CQ_nonneg n _ _ 2, CQ_nonneg n _ _ 3⟩
   have h := fwdHyp_act_relu_of_claim (A := A) (r := r) (p := p) (ctx := ctx) (rest := []) hk hf n X hX
   simp only [List.map_cons, List.map_nil, CQ_fst]

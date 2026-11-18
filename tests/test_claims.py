@@ -583,8 +583,8 @@ def test_sde_computes_from_exactly_the_claims_it_reads_statically():
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
-    SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
+    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE, attention and relu stack graphs under
+    Adam and SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
     `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
     derivations, and the claims with no reader are the listed ones. Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
@@ -592,12 +592,13 @@ def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
     from tensor_engine import ADAM, SGD, derive_for
     from tensor_engine.claim_readers import readers
     from tensor_engine.claims.core import claims_used
-    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph
+    from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, prenorm_mlp_stack
     from tensor_engine.primitives.route import moe_block
 
     read_in = []                                    # per graph: its derivation and the claims it read
     for graph in (deep_transformer(), deep_transformer(stream="normalized"), hdit_graph(), _softplus_mlp(), moe_block(),
-                  attention_block()):              # attend's overlap read: claims.ATTENTION_SCORE_SCALE_MOMENT
+                  attention_block(),               # attend's overlap read: claims.ATTENTION_SCORE_SCALE_MOMENT
+                  prenorm_mlp_stack()):            # relu's change: claims.ACT_RELU_CHANGE
         for optimizer in (ADAM, SGD):
             with claims_used() as read:
                 derivation = derive_for(graph, optimizer)

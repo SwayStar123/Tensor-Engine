@@ -482,8 +482,6 @@ private lemma leakyRelu_lipschitz {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (a b :
 theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   intro n x d
   have hid : ∀ a b : ℝ, |id a - id b| ≤ 1 * |a - b| := fun a b => by simp
-  have hrelu : ∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ 1 * |a - b| := fun a b => by
-    simpa using abs_max_sub_max_le_abs a b 0
   have hrelu6 : ∀ a b : ℝ, |Ops.relu6 a - Ops.relu6 b| ≤ 1 * |a - b| := fun a b => by
     simp only [relu6_real, one_mul]
     refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
@@ -504,8 +502,7 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
     simp only [sub_self, abs_zero]
     exact max_le (decay_lipschitz a b) (by positivity)
-  exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d,
-    meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
+  exact ⟨meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
     by simpa using Gelu.lipschitz n x d,
     meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
     meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,
@@ -516,7 +513,90 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     meanSquare_change_le (f := Ops.absAct) (fun a b => by simpa [absAct_real] using abs_abs_sub_abs_le_abs_sub a b)
       n x d⟩
 
-/-! ### Two-sided changes: leaky ReLU everywhere, tanh and sigmoid on a bounded range -/
+/-! ### Two-sided changes: ReLU on a sign-symmetric or unmasked change, leaky ReLU everywhere, tanh and sigmoid on a
+    bounded range -/
+
+private lemma relu_sub_relu_neg (u : ℝ) : Ops.relu u - Ops.relu (-u) = u := by
+  simp only [relu_real]
+  rcases le_total 0 u with h | h
+  · rw [max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
+    ring
+  · rw [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
+    ring
+
+/-- ReLU's change minus its sign-flipped partner's is the input's change. -/
+private lemma relu_pair (a b : ℝ) :
+    (Ops.relu (a + b) - Ops.relu a) - (Ops.relu (-a + -b) - Ops.relu (-a)) = b := by
+  have h1 := relu_sub_relu_neg (a + b)
+  have h2 := relu_sub_relu_neg a
+  rw [neg_add] at h1
+  linarith
+
+/-- Hence b² ≤ 2 (Δ(a, b)² + Δ(-a, -b)²). -/
+private lemma relu_pair_sq (a b : ℝ) :
+    b ^ 2 ≤ 2 * ((Ops.relu (a + b) - Ops.relu a) ^ 2 + (Ops.relu (-a + -b) - Ops.relu (-a)) ^ 2) := by
+  have h := relu_pair a b
+  generalize Ops.relu (a + b) - Ops.relu a = u at h ⊢
+  generalize Ops.relu (-a + -b) - Ops.relu (-a) = v at h ⊢
+  rw [← h]
+  nlinarith [sq_nonneg (u + v)]
+
+private lemma relu_lipschitz (a b : ℝ) : |Ops.relu a - Ops.relu b| ≤ 1 * |a - b| := by
+  simpa using abs_max_sub_max_le_abs a b 0
+
+private lemma relu_change_sq_le (a b : ℝ) : (Ops.relu (a + b) - Ops.relu a) ^ 2 ≤ b ^ 2 := by
+  have h := abs_sub_sq_le (relu_lipschitz (a + b) a)
+  rwa [add_sub_cancel_left, one_pow, one_mul] at h
+
+theorem act_relu_change_identity_holds : act_relu_change_identity := by
+  refine ⟨relu_sub_relu_neg, relu_pair, relu_lipschitz, fun μ hμ hint => ?_, fun n x d => ⟨?_, ?_,
+    meanSquare_change_le relu_lipschitz n x d⟩⟩
+  · have hc : Continuous fun p : ℝ × ℝ => (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 := by
+      simp only [relu_real]
+      exact (((continuous_fst.add continuous_snd).max continuous_const).sub
+        (continuous_fst.max continuous_const)).pow 2
+    have hTc : Continuous fun p : ℝ × ℝ => (-p.1, -p.2) := continuous_fst.neg.prodMk continuous_snd.neg
+    have hT := hTc.measurable
+    have hgi : Integrable (fun p : ℝ × ℝ => (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2) μ :=
+      hint.mono' hc.aestronglyMeasurable (ae_of_all _ fun p => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+        exact relu_change_sq_le p.1 p.2)
+    have hgT : Integrable (fun p : ℝ × ℝ => (Ops.relu (-p.1 + -p.2) - Ops.relu (-p.1)) ^ 2) μ :=
+      hint.mono' (hc.comp hTc).aestronglyMeasurable (ae_of_all _ fun p => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), ← neg_sq p.2]
+        exact relu_change_sq_le (-p.1) (-p.2))
+    have e : ∫ p, (Ops.relu (-p.1 + -p.2) - Ops.relu (-p.1)) ^ 2 ∂μ
+        = ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ := by
+      have h := integral_map hT.aemeasurable hc.aestronglyMeasurable (μ := μ)
+      rw [hμ] at h
+      exact h.symm
+    have hle : ∫ p, p.2 ^ 2 ∂μ ≤ ∫ p, 2 * ((Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 +
+        (Ops.relu (-p.1 + -p.2) - Ops.relu (-p.1)) ^ 2) ∂μ :=
+      integral_mono hint ((hgi.add hgT).const_mul 2) fun p => relu_pair_sq p.1 p.2
+    rw [integral_const_mul, integral_add hgi hgT, e] at hle
+    exact ⟨by linarith, by
+      rw [one_pow, one_mul]
+      exact integral_mono hgi hint fun p => relu_change_sq_le p.1 p.2⟩
+  · rw [meanSquare_eq, meanSquare_eq, meanSquare_eq, ← add_div, ← mul_div_assoc]
+    refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+    rw [← Finset.sum_add_distrib, Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ => relu_pair_sq (x i) (d i)
+  · refine (meanSquare_le_mul _ (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) 1 fun i => ?_).trans_eq (one_mul _)
+    show (if 0 ≤ x i ∧ 0 ≤ x i + d i then d i else 0) ^ 2 ≤ 1 * (Ops.relu (x i + d i) - Ops.relu (x i)) ^ 2
+    split_ifs with h
+    · rw [relu_real, relu_real, max_eq_left h.2, max_eq_left h.1, add_sub_cancel_left, one_mul]
+    · rw [zero_pow two_ne_zero, one_mul]
+      exact sq_nonneg _
+
+theorem act_relu_change_scaling_holds : act_relu_change_scaling := by
+  intro N δ _
+  obtain ⟨-, -, -, hμ, hn⟩ := act_relu_change_identity_holds
+  refine ⟨fun μ hs hint hd => ?_, fun ρ n x d hd hρ => ?_⟩
+  · rw [one_mul δ, ← hd]
+    exact hμ μ hs hint
+  · obtain ⟨-, ha, hu⟩ := hn n x d
+    rw [one_mul δ, ← hd]
+    exact ⟨hρ.trans ha, hu⟩
 
 /-- Leaky ReLU at a slope s ≤ 1 moves by at least s times its input's move. -/
 private lemma leakyRelu_change_ge {s : ℝ} (h1 : s ≤ 1) (a b : ℝ) :

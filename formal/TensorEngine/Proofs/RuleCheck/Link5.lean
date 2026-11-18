@@ -120,9 +120,8 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
 
 /-- An activation claims.ACT_LIPSCHITZ covers: its change in each channel. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
-    (hf : op.fn = "relu" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "identity" ∨ op.fn = "relu6" ∨
-      op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin" ∨ op.fn = "bounded_decay" ∨
-      op.fn = "abs")
+    (hf : op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "identity" ∨ op.fn = "relu6" ∨ op.fn = "hardsigmoid" ∨
+      op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin" ∨ op.fn = "bounded_decay" ∨ op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
@@ -131,6 +130,21 @@ theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
   DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) ((7 / 4) ^ 2) (fun c N _ => by
     simp only [chq_CQ]
     exact EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
+
+/-- ReLU, from claims.ACT_RELU_CHANGE (its upper side, no premise): its change in each channel. -/
+theorem deltaHyp_act_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
+    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
+      (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
+        actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) := by
+  have e : actFn op.fn = Ops.relu := by rw [hf]; unfold actFn; simp
+  refine DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => ?_)
+  simp only [chq_CQ]
+  refine EQ_le_one _ (DX c) (hDX c) 1 N (fun ω => ?_)
+  have h := (act_relu_change_identity_holds.2.2.2.2 (n N) (X N ω) (DX c N ω)).2.2
+  rw [e]
+  rwa [one_pow] at h
 
 /-- tanh or sigmoid, from claims.ACT_SATURATING_CHANGE (its upper side, no premise): its change in each channel. -/
 theorem deltaHyp_act_saturating_of_claim {op : OpInfo} (hk : op.kind = "act")

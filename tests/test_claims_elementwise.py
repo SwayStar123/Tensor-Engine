@@ -19,7 +19,7 @@ from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
-                                  ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
+                                  ACT_RELU_CHANGE, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
                                   ADD_ORTHOGONAL_PARTS,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
@@ -230,7 +230,7 @@ def test_claim_exponent_equals_rule_delta():
         assert rules.delta(MLP_BIAS, [X], [dx], q, ctx) == present
     for dx in (DX, None):
         got = rules.delta(_act("relu"), [X], [dx], None, ctx)
-        assert got == ([] if dx is None else ACT_LIPSCHITZ.exponent(dx=dx))
+        assert got == ([] if dx is None else ACT_RELU_CHANGE.exponent(dx=dx))
         assert rules.delta(OFFSET_OP, [X], [dx], None, ctx) == got
     assert rules.delta(ADD_OP, [X, Y], [DX, DY], None, ctx) == ADD_BOUND.exponent(a=DX, b=DY)
     assert rules.delta(ADD_OP, [X, Y], [DX, None], None, ctx) == [DX]
@@ -386,7 +386,7 @@ def test_bounded_decay_lean_constants_are_the_registry_ones():
 # needs rule integration
 def test_act_lipschitz_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "ACT_LIPSCHITZ", _scaled(ACT_LIPSCHITZ, 0, "dx", 2))
-    assert rules.delta(_act("relu"), [X], [DX], None, _Ctx()) == [DX * 2]
+    assert rules.delta(_act("abs"), [X], [DX], None, _Ctx()) == [DX * 2]
 
 
 # needs rule integration
@@ -794,6 +794,30 @@ def test_normalized_residual_unit_rms():
 # old iIndepFun / IndepFun statements did not (they are kept as the `*_identity_of_indep` corollaries).
 
 from tensor_engine import torch_ops  # noqa: E402  (the executed ops the claims are about)
+
+def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_half():
+    """ACT_RELU_CHANGE through `torch_ops.act`: Delta(x, d) - Delta(-x, -d) = d exactly; on jointly sign-symmetric pairs
+    E Delta^2 >= floor E d^2, with equality at x = -d / 2 (the floor is sharp); on entries active before and after the
+    step Delta = d; a change on the inactive half (x, x + d < 0, not symmetric) is removed, ratio 0 < floor."""
+    floor = float(ACT_RELU_CHANGE.value("relu_pairing_floor"))
+    gen = torch.Generator().manual_seed(0)
+    z, w = (torch.randn(200000, generator=gen, dtype=torch.float64) for _ in range(2))
+    sign = torch.randint(0, 2, z.shape, generator=gen).to(torch.float64) * 2 - 1
+
+    def delta(x, d):
+        return torch_ops.act(x + d, "relu") - torch_ops.act(x, "relu")
+
+    def ratio(x, d):
+        return float(delta(x, d).pow(2).mean() / d.pow(2).mean())
+
+    assert torch.allclose(delta(z, w) - delta(-z, -w), w, rtol=0, atol=1e-15)
+    for x0, d0 in ((z, w), (-z.abs(), -0.5 * z.abs()), (-0.5 * w, w)):
+        assert ratio(sign * x0, sign * d0) >= floor - 0.01          # (x, d) =d (-x, -d): random joint sign
+    assert ratio(-0.5 * w, w) == pytest.approx(floor, abs=1e-12)
+    active = z.abs() + 0.1 * w.abs()
+    assert torch.equal(delta(active, 0.1 * w), active + 0.1 * w - active)
+    assert ratio(-z.abs(), -w.abs()) == 0.0
+
 
 def _uncorrelated_dependent(samples, K, seed, s=1.0):
     gen = torch.Generator().manual_seed(seed)

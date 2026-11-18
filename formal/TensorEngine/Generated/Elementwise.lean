@@ -269,12 +269,11 @@ def act_gaussian_moments_identity : Prop :=
     1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
     ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ≤ 1
 
-/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu`, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.Scalar.sin`, `Ops.absAct`, and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz; leaky_relu, tanh and sigmoid read their two-sided change claims act_leaky_relu_change and act_saturating_change). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change can saturate the map and be smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
+/-- The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants `lipschitz_<activation>` (identity, `Ops.relu6`, `Ops.hardSigmoid`, `Ops.hardswish` (ATen's x min(max(x + 3, 0), 6) / 6 = x `Ops.hardSigmoid` x), `Ops.gelu`, `Ops.geluTanh`, `Ops.silu`, `Ops.Scalar.sin`, `Ops.absAct`, and `Ops.boundedDecay`, the decay gate min(exp(-5 `Ops.sigmoid`), 1 - 2^-24) at the shipped g_min = -5 and its float32 cap: a min with a constant is 1-Lipschitz; relu, leaky_relu, tanh and sigmoid read their two-sided change claims act_relu_change, act_leaky_relu_change and act_saturating_change). silu's, gelu's and gelu_tanh's are bounds on the true values 1.1, 1.13 and 1.13 (the first two as the derivative bounds of `act_backward`; gelu_tanh's is 1 + (3/2)(1/2), from |u| sech^2 u <= 1/2 for the tanh argument u). The constants proved here are these Lean ones; the engine's quantitative bound (`primitives.act`, `OpBound`) uses the smaller declared `Activation.lipschitz` (gelu, gelu_tanh, silu, bounded_decay), which are grid-checked (tests/test_lipschitz.py), not proved. Hence the change of an activation's output caused by a change d of its input obeys, for every x and d: ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large change can saturate the map and be smaller). The delta rule's [dx] is therefore an upper bound, attained when act' is O(1) on a non-vanishing fraction of the entries.
     Used by: rules.delta (act: the change of the output is bounded by the change of the input); Act.netsor (the Lipschitz constant L that min_width gives mlp_init_rate).
     Read by (generated): primitives.act.Act.rule_set.delta. -/
 def act_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (x d : Fin n → ℝ),
-    Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ ((3 : ℝ) / 2) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ ((5 : ℝ) / 4) ^ 2 * Ops.meanSquare n d ∧
     Ops.meanSquare n (fun i => id (x i + d i) - id (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d ∧
@@ -296,6 +295,36 @@ def act_lipschitz_identity : Prop :=
 def act_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N →
     (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
+
+/-- ReLU as executed (`Ops.relu` = max(x, 0)). Pairing: relu(u) - relu(-u) = u, so Delta(x, d) - Delta(-x, -d) = d for all x, d, Delta(x, d) = relu(x + d) - relu(x); and |Delta(x, d)| <= |d| (1-Lipschitz). Hence d^2 <= 2 (Delta(x, d)^2 + Delta(-x, -d)^2) pointwise, and for every measure on pairs (x, d) invariant under (x, d) -> (-x, -d) with E d^2 finite: E d^2 / 4 <= E Delta^2 <= E d^2 (per entry; the mean square over entries follows). Deterministically also ms(d_+) <= ms(Delta) <= ms(d), d_+ the change on the entries with x_i >= 0 and x_i + d_i >= 0 (0 elsewhere), where Delta = d. Exponent reading: E ms(d) = N^(2 delta) gives N^(2 delta) / 4 <= E ms(Delta) <= N^(2 delta) on a jointly sign-symmetric change, and rho N^(2 delta) <= ms(Delta) where ms(d_+) >= rho ms(d) (`assumptions.RELU_CHANGE_UNMASKED`, rho independent of N): the rule's [dx] is attained. A change on the inactive half only (x, x + d < 0) is removed (Delta = 0), which the premise excludes.
+    Used by: rules.delta (act, relu: the output's change is the input's within constants, on a change relu does not mask, `assumptions.RELU_CHANGE_UNMASKED`); Act.netsor (its Lipschitz constant).
+    Read by (generated): primitives.act.Act.rule_set.delta.
+    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+def act_relu_change_identity : Prop :=
+  (∀ u : ℝ, Ops.relu u - Ops.relu (-u) = u) ∧
+    (∀ a b : ℝ, (Ops.relu (a + b) - Ops.relu a) - (Ops.relu (-a + -b) - Ops.relu (-a)) = b) ∧
+    (∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ (1 : ℝ) * |a - b|) ∧
+    (∀ μ : Measure (ℝ × ℝ), μ.map (fun p => (-p.1, -p.2)) = μ → Integrable (fun p : ℝ × ℝ => p.2 ^ 2) μ →
+      ((1 : ℝ) / 4) * ∫ p, p.2 ^ 2 ∂μ ≤ ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ∧
+        ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ≤ (1 : ℝ) ^ 2 * ∫ p, p.2 ^ 2 ∂μ) ∧
+    ∀ (n : ℕ) (x d : Fin n → ℝ),
+      Ops.meanSquare n d ≤ 2 * (Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) +
+          Ops.meanSquare n (fun i => Ops.relu (-x i + -d i) - Ops.relu (-x i))) ∧
+        Ops.meanSquare n (fun i => if 0 ≤ x i ∧ 0 ≤ x i + d i then d i else 0) ≤ Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * Ops.meanSquare n d
+
+/-- Exponent reading of `act_relu_change_identity` (coefficients generated from the engine).
+    Conditional: at each relu input x with change d, relu does not mask a vanishing share of the change: either (x, d) has, entry by entry, the joint law of (-x, -d) (claims.ACT_RELU_CHANGE: E Delta^2 >= E d^2 / 4), or a share rho > 0 (independent of N) of ms(d) lies on entries active before and after the step, ms(d 1[x >= 0, x + d >= 0]) >= rho ms(d) (Delta = d there); so the delta rule's [dx] is attained. Not derived from the graph: the init's sign symmetry of x (`measurable.symmetric_input`) does not carry over to (x, d), since flipping the weight that produces x is no symmetry of training (relu is not odd: the flipped network's readout and its gradients, masked by relu'(-x) in place of relu'(x), differ). It fails where the change sits on the inactive half (x, x + d < 0), which relu removes -/
+def act_relu_change_scaling : Prop :=
+  ∀ (N δ : ℝ), 0 < N →
+    (∀ μ : Measure (ℝ × ℝ), μ.map (fun p => (-p.1, -p.2)) = μ → Integrable (fun p : ℝ × ℝ => p.2 ^ 2) μ →
+      ∫ p, p.2 ^ 2 ∂μ = (N ^ δ) ^ 2 →
+      ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * δ)) ^ 2 ≤ ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ∧
+        ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ ≤ (1 : ℝ) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2) ∧
+    ∀ (ρ : ℝ) (n : ℕ) (x d : Fin n → ℝ), Ops.meanSquare n d = (N ^ δ) ^ 2 →
+      ρ * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => if 0 ≤ x i ∧ 0 ≤ x i + d i then d i else 0) →
+      ρ * (N ^ ((1 : ℝ) * δ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ (1 : ℝ) ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
 
 /-- Leaky ReLU at negative slope s in [0, 1] as executed (`Ops.leakyRelu s`) moves by between s and 1 times its input's move: s |a - b| <= |phi(a) - phi(b)| <= |a - b| for all a, b (each piece has slope 1 or s, and across the kink phi(a) - phi(b) = a - s b lies between s (a - b) and a - b). Hence for every x and change d: s^2 ms(d) <= ms(phi(x + d) - phi(x)) <= ms(d). Deterministic, no premise: the delta rule's [dx] is attained within s^2 at every slope s > 0 the engine runs (s = 0 is relu, refused as a member, `activations.member`).
     Used by: rules.delta (act, leaky_relu: the output's change is the input's within the slope s, at every slope the engine runs); Act.netsor (its Lipschitz constant).

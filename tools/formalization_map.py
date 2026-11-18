@@ -367,6 +367,11 @@ ASSUMPTION_DISPOSITIONS = {
         "c(R)^2 times the change's mean square on entries staying in |x| <= R; that this share is a fixed fraction "
         "of ms(d) is not derived (it fails once training saturates the input)"
     ),
+    "relu change unmasked": (
+        "conditional modelling assumption — `claims.ACT_RELU_CHANGE` bounds a relu change below by E d^2 / 4 on a "
+        "jointly sign-symmetric (x, d), and by the change's mean square on entries active before and after the step; "
+        "that one of these holds is not derived (a weight sign flip is no symmetry of training)"
+    ),
     "rare threshold straddles": (
         "conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` bounds ms(Delta) by 2 c^2 ms(d) plus "
         "2 tau^2 times the straddling fraction, and the Lean delta link reads it with that fraction O(E ms(d)) in "
