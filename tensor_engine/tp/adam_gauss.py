@@ -28,7 +28,7 @@ _CSTAR = 2 * np.sqrt(2) / np.pi
 _NULL = 1e-12        # a variance or eigenvalue below this share of its scale is a rounding-level (structural) zero
 _ASYMPTOTIC = 40.0   # mu: asymptotic series (12 terms) from here, sici below; relative error < 1e-11 either side
 _SERIES = [(-1) ** k * math.factorial(2 * k + 2) for k in range(12)]
-_MAX_PANELS = 1 << 18
+_MAX_PANELS = 1 << 14
 
 
 def mu(z: np.ndarray) -> np.ndarray:
@@ -43,35 +43,48 @@ def mu(z: np.ndarray) -> np.ndarray:
     return out
 
 
+def _lobatto(n: int) -> tuple[np.ndarray, np.ndarray]:
+    """n-point Gauss-Lobatto nodes and weights on [-1, 1]."""
+    inner = np.sort(np.polynomial.legendre.Legendre.basis(n - 1).deriv().roots().real)
+    nodes = np.concatenate([[-1.0], inner, [1.0]])
+    return nodes, 2 / (n * (n - 1) * np.polynomial.legendre.legval(nodes, np.eye(n)[n - 1]) ** 2)
+
+
+# Per panel, n-point Gauss errs by +c h^(2n+1) g^(2n) and n+1-point Lobatto by -c' h^(2n+1) g^(2n): for a completely
+# monotone g (g^(2n) >= 0) they bracket the integral.
+_GAUSS = np.polynomial.legendre.leggauss(6)
+_LOBATTO = _lobatto(7)
+
+
 def _laplace(profile: Callable[[np.ndarray], np.ndarray], e: float, s_head: float, t_tail: float,
              rtol: float) -> tuple[np.ndarray, np.ndarray]:
     """Centre and half-width of int_0^sqrt(t_tail) c* mu(sqrt2 e s) profile(s^2) ds, profile completely monotone in t.
 
-    In t = s^2 the integrand c* mu(sqrt(2t) e) profile(t) / (2 sqrt t) is completely monotone, hence convex: per panel
-    the midpoint rule is a lower and the trapezoid an upper bound; panels are bisected until the bracket meets rtol.
-    [0, s_head] is bracketed by monotonicity in s.
+    In t = s^2 the integrand c* mu(sqrt(2t) e) profile(t) / (2 sqrt t) is completely monotone, so per panel Gauss is a
+    lower and Lobatto an upper bound; panels are bisected until the bracket meets rtol. [0, s_head] is bracketed by
+    monotonicity in s.
     """
     g = lambda t: _CSTAR * (mu(np.sqrt(2 * t) * e) / (2 * np.sqrt(t)))[:, None] * profile(t)
     f0 = _CSTAR * profile(np.zeros(1))[0]
     f_head = _CSTAR * mu(np.array([np.sqrt(2) * e * s_head]))[0] * profile(np.array([s_head ** 2]))[0]
     head, head_err = s_head * (f0 + f_head) / 2, s_head * (f0 - f_head) / 2
-    edges = np.geomspace(s_head ** 2, t_tail, 32 * max(1, int(np.log10(t_tail / s_head ** 2))) + 1)
-    at_edges = g(edges)
+    edges = np.geomspace(s_head ** 2, t_tail, 4 * max(1, int(np.log10(t_tail / s_head ** 2))) + 1)
+
+    def rule(nodes, weights, lo, hi):
+        t = (lo[:, None] + hi[:, None]) / 2 + np.outer((hi - lo) / 2, nodes)
+        return np.einsum("p,pq,pqk->pk", (hi - lo) / 2, np.tile(weights, (len(lo), 1)), g(t.ravel()).reshape(*t.shape, -1))
+
     while True:
-        h = np.diff(edges)
-        centre = (edges[:-1] + edges[1:]) / 2
-        at_centre = g(centre)
-        low = h[:, None] * at_centre
-        high = h[:, None] * (at_edges[:-1] + at_edges[1:]) / 2
+        lo, hi = edges[:-1], edges[1:]
+        low, high = rule(*_GAUSS, lo, hi), rule(*_LOBATTO, lo, hi)
         width = np.abs(high - low)
         value = head + (low + high).sum(0) / 2
         budget = rtol * np.abs(value)
         err = head_err + width.sum(0) / 2
-        split = (width > 2 * budget / len(h)).any(1)
-        if (err <= budget).all() or not split.any() or len(h) + split.sum() > _MAX_PANELS:
+        split = (width > 2 * budget / len(lo)).any(1)
+        if (err <= budget).all() or not split.any() or len(lo) + split.sum() > _MAX_PANELS:
             return value, err
-        edges = np.insert(edges, np.flatnonzero(split) + 1, centre[split])
-        at_edges = np.insert(at_edges, np.flatnonzero(split) + 1, at_centre[split], axis=0)
+        edges = np.insert(edges, np.flatnonzero(split) + 1, (lo[split] + hi[split]) / 2)
 
 
 def damped_gain(v: float, e: float, rtol: float = 1e-8) -> tuple[float, float]:

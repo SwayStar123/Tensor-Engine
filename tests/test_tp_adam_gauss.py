@@ -177,3 +177,283 @@ def test_tangent_gain_matches_explicit_readout_step(e):
         assert abs(mean - value) < Z_PASS * se
         sgd = weight * np.einsum("ksc,ktc->st", tangents, tangents)
         assert abs(gain([Source(sgd, 0 * sgd)], transport, readout)[0] - mean) > Z_FIRE * se
+
+
+def _direct_tau(pi, jac, site, project):
+    """tau_ai = sum_j tr(B^j_ai M_{A_j}) one label pair at a time (P118 (2.3), P119 (2.4), (3.2)), weights by quadrature
+    to infinity; project=False keeps A's null directions too (finite only for e > 0)."""
+    g, m = site.head_var, site.gram.shape[0]
+    root = np.linalg.cholesky(site.gram)
+    tau = np.zeros((m, m))
+    for j, a in enumerate(gradient_variance(jac, site)):
+        lam, vec = np.linalg.eigh(root.T @ a @ root)
+        keep = lam > 1e-12 * lam.max()
+        w, _ = _weights_quad(lam[keep], site.damping)
+        if not project:
+            full = np.zeros(m)
+            for k in range(m):
+                f = lambda s: (2 * np.sqrt(2) / np.pi * _mu_quad(np.sqrt(2) * site.damping * s)
+                               * np.prod((1 + 2 * s * s * lam[keep]) ** -0.5) / (1 + 2 * s * s * max(lam[k], 0)))
+                full[k] = integrate.quad(f, 0, np.inf, epsabs=0, epsrel=1e-12, limit=1000)[0]
+            w, keep = full, np.ones(m, bool)
+        moment = root @ vec[:, keep] @ np.diag(w) @ vec[:, keep].T @ root.T
+        b = g * np.einsum("asit,suc,tvc->aiuv", pi, jac[j], jac[j])
+        tau += np.einsum("aiuv,uv->ai", b, moment)
+    return tau
+
+
+def _direct_gain_curvature(tau, readout):
+    """P118 (2.4) and (3.2) with explicit residual vectors in R^K and H0 = I/K - 11'/K^2 (no class sums)."""
+    r, r_held = _residuals(readout)
+    k = readout.vocab
+    t = tau[np.ix_(readout.held, readout.train)] * readout.train_weight     # (N_H, N_T)
+    a = np.sum(readout.held_weight * np.einsum("ay,ai,iy->a", r_held, t, r))
+    tangent = t @ r                                                           # (N_H, K)
+    b = np.sum(readout.held_weight * ((tangent ** 2).sum(1) / k - tangent.sum(1) ** 2 / k ** 2))
+    return a, b
+
+
+@pytest.mark.parametrize("vocab, e", [(3, 0.5), (3, 0.0), (50304, 0.3)])
+def test_contracted_sources_equal_per_label_sums(vocab, e):
+    """(4.3)-(4.5), (4.10): T(Q)U from the matrix-free source equals tau U summed one label pair at a time with explicit
+    K-vectors (full-rank A, where no projection is needed); the certificate covers the difference."""
+    f, jac, site, transport, readout = _system(21, 5, 2, 2, vocab, [0, 1, 1], e)
+    source = projection_source(jac, site)
+    a, a_err = gain([source], transport, readout)
+    tangent = class_tangent(source, transport, readout)
+    b, b_err = curvature([tangent, tangent])
+    a_ref, b_ref = _direct_gain_curvature(_direct_tau(transport.pi, jac, site, True), readout)
+    assert all(np.linalg.matrix_rank(x) == 5 for x in gradient_variance(jac, site))
+    assert abs(a - a_ref) <= a_err + 1e-10 * abs(a_ref) and a_err < 1e-6 * abs(a_ref)
+    assert abs(b - b_ref) <= b_err + 1e-10 * abs(b_ref) and b_err < 1e-6 * abs(b_ref)
+
+
+def test_range_projection_preserves_the_contracted_tangent():
+    """P119 (3.5) and §4.1's null removal: with rank-one A (e > 0) the projected tau U equals the full one while tau
+    itself differs (the control: reading single tau_ai is not invariant)."""
+    rng = np.random.default_rng(5)
+    m = 5
+    f = rng.normal(size=(m * m, 1))
+    pi = (f @ f.T).reshape(m, m, m, m)
+    transport = Explicit(pi)
+    readout = _readout(m, np.arange(3), np.arange(3, m), [0, 1, 1], [[0.3, 0.6]] * 2, 2, rng)
+    site = Site(_psd(rng, m, m, 0.2), transport.adjoint(readout.seed()), 1.3, 4, 4, 0.5)
+    jac = rng.normal(size=(1, m, m, 1))
+    assert np.linalg.matrix_rank(gradient_variance(jac, site)[0], 1e-9) == 1
+    full, proj = _direct_tau(pi, jac, site, False), _direct_tau(pi, jac, site, True)
+    u = readout.class_sum()
+    contracted = lambda tau: tau[np.ix_(readout.held, readout.train)] @ u
+    tangent = class_tangent(projection_source(jac, site), transport, readout)
+    # every class is seen here, so U's kernel shifts z by a constant per held row, which gain and H0 ignore
+    assert np.allclose(contracted(full) - contracted(full).mean(1, keepdims=True),
+                       tangent.z - tangent.z.mean(1, keepdims=True), rtol=1e-8, atol=0)
+    assert np.allclose(contracted(proj), tangent.z, rtol=1e-8, atol=0)
+    assert np.abs(full - proj).max() > 1e-2 * np.abs(proj).max()
+
+
+def test_curvature_ustatistic_unbiased_over_heads_and_label_patterns():
+    """P118 Th 11 and §7: sampled training-label patterns with the distinct-head U-statistic on one pattern are unbiased
+    for E_labels b(E_head z) (all 27 label assignments enumerated, heads from a finite law). Controls: the squared head
+    mean (bias tr Cov / V) and copies on independent label patterns fire."""
+    rng = np.random.default_rng(3)
+    m, vocab, law = 5, 3, np.array([0.6, 0.3, 0.1])
+    f = rng.normal(size=(m * m, 6)) / np.sqrt(6)
+    transport = Explicit((f @ f.T).reshape(m, m, m, m))
+    gram, heads = _psd(rng, m, m, 0.2), rng.normal(size=(6, 1, m, m, 2))
+    train_w, held_w = rng.uniform(0.5, 1.5, 3), rng.uniform(0.5, 1.5, 2)
+    labels = [np.array(c) for c in np.ndindex(3, 3, 3)]
+    prob = np.array([law[c].prod() for c in labels])
+    tangents, full = [], []
+    for c in labels:
+        seen = np.unique(c)
+        readout = Readout(m, np.arange(3), np.arange(3, m), train_w, held_w, c, np.tile(law[seen], (2, 1)), vocab)
+        site = Site(gram, transport.adjoint(readout.seed()), 1.3, 4, 4, 0.0)
+        tangents.append([class_tangent(projection_source(h, site), transport, readout) for h in heads])
+        full.append(np.zeros((len(heads), 2, vocab)))
+        full[-1][:, :, seen] = [t.z for t in tangents[-1]]
+    pair = lambda x, y: np.sum(held_w * ((x * y).sum(-1) - x.sum(-1) * y.sum(-1) / vocab)) / vocab
+    target = sum(p * pair(z.mean(0), z.mean(0)) for p, z in zip(prob, full))
+    draws, v = 40000, 3
+    pick = rng.choice(len(labels), size=(draws, 2), p=prob)
+    who = rng.integers(0, len(heads), size=(draws, v))
+    ustat = np.array([curvature([tangents[pk[0]][h] for h in hs])[0] for pk, hs in zip(pick, who)])
+    plugin = np.array([pair(full[pk[0]][hs].mean(0), full[pk[0]][hs].mean(0)) for pk, hs in zip(pick, who)])
+    crossed = np.array([pair(full[pk[0]][hs[0]], full[pk[1]][hs[1]]) for pk, hs in zip(pick, who)])
+    z = lambda x: (x.mean() - target) / (x.std() / np.sqrt(draws))
+    assert abs(z(ustat)) < Z_PASS
+    assert abs(z(plugin)) > Z_FIRE and abs(z(crossed)) > Z_FIRE
+
+
+# ---- a finite-width two-block pre-norm attention transformer with its explicit Pi (P119 referee, transport.py)
+EPS, ALPHA, VAR = 0.1, 0.5, dict(q=1.5, k=0.8, v=1.2, o=2.0)
+TOKENS = np.array([[0, 1, 2, 3], [1, 4, 0, 5], [2, 6, 7, 1]])  # sequences 0, 1 train; 2 held out
+BS, T = TOKENS.shape
+ROWS = BS * T
+
+
+def _rms(x):
+    return x / torch.sqrt((x * x).mean(-1, keepdim=True) + EPS)
+
+
+def _heads(x, wq, wk, wv, dh, dv):
+    h = wq.shape[0] // dh
+    q, k, v = ((x @ w.T).view(BS, T, h, d) for w, d in ((wq, dh), (wk, dh), (wv, dv)))
+    scores = torch.einsum("bthd,buhd->bhtu", q, k) / dh
+    p = torch.softmax(scores.masked_fill(torch.triu(torch.ones(T, T, dtype=torch.bool), 1), -torch.inf), -1)
+    return q, k, v, p, torch.einsum("bhtu,buhc->bthc", p, v)
+
+
+def _head_jacobians(q, k, v, p, o, dh):
+    """Attention's local Jacobians (P119 (2.6)-(2.8)) as (H, channel, rows, rows, d_v), block-diagonal per sequence."""
+    vmo = v[:, None] - o[:, :, None]                                    # (b, s, w, h, c): v_w - o_s
+    jq = torch.einsum("bhjsc,su->bhjsuc", torch.einsum("bhsw,bwhj,bswhc->bhjsc", p, k, vmo) / dh, torch.eye(T))
+    jk = torch.einsum("bshj,bhsu,bsuhc->bhjsuc", q, p, vmo) / dh
+    jv = torch.einsum("bhsu,jc->bhjsuc", p, torch.eye(v.shape[-1]))
+    out = {}
+    for name, jac in (("q", jq), ("k", jk), ("v", jv)):
+        full = torch.zeros(jac.shape[1], jac.shape[2], ROWS, ROWS, jac.shape[-1], dtype=torch.float64)
+        for b in range(BS):
+            full[:, :, b * T:(b + 1) * T, b * T:(b + 1) * T] = jac[b]
+        out[name] = full.numpy()
+    return out
+
+
+def _finite_width(n, dh, dv, seed):
+    """Weights, forward tape and the exact K_(a,s) = dz_a / dy_s of block 1's output y (before alpha), hence Pi."""
+    g = torch.Generator().manual_seed(seed)
+    h = n // dh
+    w = dict(E=torch.randn(8, n, generator=g, dtype=torch.float64))
+    for l in (1, 2):
+        for b, rows, fan in (("q", h * dh, n), ("k", h * dh, n), ("v", h * dv, n)):
+            w[b + str(l)] = torch.randn(rows, fan, generator=g, dtype=torch.float64) * np.sqrt(VAR[b] / fan)
+        w[f"o{l}"] = torch.randn(n, h * dv, generator=g, dtype=torch.float64) * np.sqrt(VAR["o"] / (h * dv))
+    x0 = w["E"][torch.as_tensor(TOKENS)]
+    block = lambda x, l: _heads(_rms(x), w[f"q{l}"], w[f"k{l}"], w[f"v{l}"], dh, dv)[4].reshape(BS, T, -1) @ w[f"o{l}"].T
+    x1 = x0 + ALPHA * block(x0, 1)
+    x2 = x1 + ALPHA * block(x1, 2)
+    x1f, x2f = x1.reshape(ROWS, n), x2.reshape(ROWS, n)
+    s1, s2 = torch.sqrt((x1f ** 2).mean(-1) + EPS), torch.sqrt((x2f ** 2).mean(-1) + EPS)
+    q, k, v, p, o = _heads(_rms(x1), w["q2"], w["k2"], w["v2"], dh, dv)
+    pairs = [(a, s) for a in range(ROWS) for s in range(ROWS) if a // T == s // T and s % T <= a % T]
+    kmat = torch.empty(len(pairs), n, n, dtype=torch.float64)
+    where = {pr: i for i, pr in enumerate(pairs)}
+    for r0 in range(ROWS):
+        b, t0 = divmod(r0, T)
+        proj = lambda wt, width: (ALPHA / s1[r0] * (wt.T - torch.outer(x1f[r0], x1f[r0] @ wt.T) / (n * s1[r0] ** 2))
+                                  ).view(n, h, width)
+        dq, dk, dvv = proj(w["q2"], dh), proj(w["k2"], dh), proj(w["v2"], dv)
+        ds = torch.zeros(n, h, T, T, dtype=torch.float64)
+        ds[:, :, t0, :t0 + 1] += torch.einsum("khd,uhd->khu", dq, k[b, :t0 + 1]) / dh
+        ds[:, :, t0:, t0] += torch.einsum("thd,khd->kht", q[b, t0:], dk) / dh
+        dp = p[b] * (ds - (p[b] * ds).sum(-1, keepdim=True))
+        do = torch.einsum("khtu,uhc->kthc", dp, v[b])
+        do[:, t0:] += torch.einsum("ht,khc->kthc", p[b][:, t0:, t0], dvv)
+        for t in range(t0, T):
+            r = b * T + t
+            dx2 = ALPHA * (do[:, t].reshape(n, h * dv) @ w["o2"].T) + (ALPHA * torch.eye(n, dtype=torch.float64)
+                                                                       if t == t0 else 0)
+            kmat[where[(r, r0)]] = (dx2 - torch.outer(dx2 @ x2f[r], x2f[r]) / (n * s2[r] ** 2)) / s2[r]
+    flat = kmat.view(len(pairs), -1)
+    gram = (flat @ flat.T).numpy() / n
+    pi = np.zeros((ROWS,) * 4)
+    for i, (a, s) in enumerate(pairs):
+        for j, (b2, t) in enumerate(pairs):
+            pi[a, s, b2, t] = gram[i, j]
+    later = _head_jacobians(q, k, v, p, o, dh)
+    first = _head_jacobians(*_heads(_rms(x0), w["q1"], w["k1"], w["v1"], dh, dv), dh)
+    return dict(w=w, pi=pi, kmat=kmat.numpy(), where=where, later=later, first=first, x0=_rms(x0).reshape(ROWS, n).numpy(),
+                scale1=(1 / s1).numpy(), scale2=(1 / s2).numpy(), heads=h)
+
+
+@pytest.fixture(scope="module")
+def finite():
+    return _finite_width(512, 4, 8, 0)
+
+
+def _finite_readout(rng):
+    classes = rng.integers(0, 3, 2 * T)
+    return Readout(ROWS, np.arange(2 * T), np.arange(2 * T, ROWS), np.full(2 * T, 1 / (2 * T)), np.ones(T), classes,
+                   np.full((T, len(np.unique(classes))), 1 / 3), 3)
+
+
+def _layer(fw, out_var):
+    jac = np.concatenate([fw["later"][b] for b in "qkv"], axis=1)
+    in_var = np.concatenate([np.full(fw["later"][b].shape[1], VAR[b]) for b in "qkv"])
+    return Layer(jac, in_var, fw["scale1"], ALPHA, out_var)
+
+
+def test_matrix_free_transport_matches_explicit_pi(finite):
+    """(4.8)-(4.9) with block 2's realised heads against the finite-width explicit Pi (n = 512, d_h = 4, d_v = 8): the
+    adjoint is exact, the transport within the n^-1/2 isotropy error. Control: sigma_o^2 / d_h in place of / d_v."""
+    rng = np.random.default_rng(1)
+    exact = Explicit(finite["pi"])
+    transport = Transport(ALPHA, (_layer(finite, VAR["o"]),), finite["scale2"])
+    wrong = Transport(ALPHA, (_layer(finite, VAR["o"] * 8 / 4),), finite["scale2"])
+    x, q = _psd(rng, ROWS, 3), _psd(rng, ROWS, ROWS)
+    assert np.sum(x * transport(q)) == pytest.approx(np.sum(transport.adjoint(x) * q), rel=1e-12)
+    rel = lambda t, q: np.linalg.norm(t(q) - exact(q)) / np.linalg.norm(exact(q))
+    for q in (np.eye(ROWS), _finite_readout(rng).seed(), _psd(rng, ROWS, ROWS)):
+        assert rel(transport, q) < 0.02 and rel(wrong, q) > 0.1
+
+
+def test_gradient_variance_matches_finite_width(finite):
+    """P119 (2.3)-(2.5), (4.3) at d_h = 4 != d_v = 8: block 1's per-coordinate variance form A_j from T* against the
+    exact finite-width one (W_o and K explicit), within n^-1/2. Controls: plain sigma_o^2 (fan-in factor dropped) and
+    the answer's extra alpha^2 (off by 1 - alpha^2)."""
+    rng = np.random.default_rng(2)
+    readout = _finite_readout(rng)
+    seed = readout.seed()
+    adjoint = Explicit(finite["pi"]).adjoint(seed)
+    site = Site(np.eye(ROWS), adjoint, VAR["o"], 4, 8, 0.0)
+    plain = Site(np.eye(ROWS), adjoint, VAR["o"], 8, 8, 0.0)
+    wo, kmat, where = finite["w"]["o1"].numpy(), finite["kmat"], finite["where"]
+    errs = {"fixed": [], "plain": [], "alpha": []}
+    for b in "vqk":
+        for h in (0, 1, finite["heads"] // 2):
+            jac = finite["first"][b][h]
+            for j in (0, jac.shape[0] - 1):
+                wj = np.einsum("nc,suc->sun", wo[:, h * 8:(h + 1) * 8], jac[j])
+                grad = np.zeros((ROWS, ROWS, wo.shape[0]))
+                for (a, s), i in where.items():
+                    grad[a] += wj[s] @ kmat[i]
+                exact = np.einsum("ij,iun,jvn->uv", seed, grad, grad)
+                exact = (exact + exact.T) / 2
+                for key, form in (("fixed", gradient_variance(jac, site)[j]), ("plain", gradient_variance(jac, plain)[j]),
+                                  ("alpha", ALPHA ** 2 * gradient_variance(jac, site)[j])):
+                    errs[key].append(np.linalg.norm(form - exact) / np.linalg.norm(exact))
+    errs = {k: np.mean(v) for k, v in errs.items()}
+    assert errs["fixed"] < 0.15 and errs["plain"] > 0.5 and abs(errs["alpha"] - (1 - ALPHA ** 2)) < 0.1
+
+
+def test_query_gain_is_defined_at_uniform_attention():
+    """P118 §1.2: a uniform softmax row at fixed d_h still has dO/dq != 0 (finite differences of the attention op), so
+    W_Q's source and gain are finite and nonzero; W_K's Jacobian vanishes at q = 0, so its source is exactly zero."""
+    d = 2
+    q = np.array([[0.3, -0.2], [1.0, 0.0]])
+    k, v = np.array([[0.0, 1.0], [0.0, -1.0]]), np.array([[1.0], [-1.0]])
+
+    def attend(q, k):
+        scores = np.where(np.tril(np.ones((2, 2))) > 0, q @ k.T / d, -np.inf)
+        p = np.exp(scores - scores.max(1, keepdims=True))
+        return (p / p.sum(1, keepdims=True)) @ v
+
+    def jacobian(which, q, k):
+        out = np.zeros((d, 4, 4, 1))                                   # two copies: rows 0-1 train, 2-3 held
+        for u in range(2):
+            for j in range(d):
+                step = np.zeros((2, d))
+                step[u, j] = 1e-6
+                args = lambda sgn: (q + sgn * step, k) if which == "q" else (q, k + sgn * step)
+                block = (attend(*args(1)) - attend(*args(-1))) / 2e-6
+                out[j, :2, u] = out[j, 2:, 2 + u] = block
+        return out
+
+    assert np.allclose(jacobian("q", q, k)[:, 1, 1, 0], [0, 0.5], atol=1e-8)   # the uniform row t = 1
+    rng = np.random.default_rng(4)
+    f = rng.normal(size=(16, 6))
+    transport = Explicit((f @ f.T).reshape(4, 4, 4, 4))
+    readout = _readout(4, [0, 1], [2, 3], [0, 1], [[0.7, 0.2]] * 2, 3, rng)
+    site = Site(_psd(rng, 4, 4, 0.2), transport.adjoint(readout.seed()), 1.0, d, 1, 0.0)
+    value, err = gain([projection_source(jacobian("q", q, k), site)], transport, readout)
+    assert abs(value) > 1e3 * err > 0
+    assert not projection_source(jacobian("k", 0 * q, k), site).q.any()
