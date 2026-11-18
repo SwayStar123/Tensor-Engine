@@ -68,7 +68,7 @@ def main():
     runs = hybrid_driver.load()
     out = ["## Per variant (3-point parabola optima, seeds 0-2; [16, 84%] over the 27 joint seed resamples)\n",
            "| arch | variant | proxy opt [68%] (σ̂) | width | target opt (σ̂) | width drift [68%] | Δ drift vs engine "
-           "[68%] | dense-proxied drift | parabola regret at proxy opt | curvature |", "|" + "---|" * 10]
+           "[68%] (σ̂) | dense-proxied drift | parabola regret at proxy opt | curvature |", "|" + "---|" * 10]
     summary = {}
     for arch in ("gdn", "kda"):
         for v in ORDER:
@@ -88,14 +88,17 @@ def main():
                 d_lo, d_hi = boot(lambda s: drift(runs, v, arch, w, s))
                 dd = drift(runs, v, arch, w, SEEDS) - drift(runs, "engine", arch, w, SEEDS)
                 dd_lo, dd_hi = boot(lambda s: drift(runs, v, arch, w, s) - drift(runs, "engine", arch, w, s))
+                # σ̂ of Δ drift: the four optima's curvature-predicted σ, independent (perturbation noise unpairs runs)
+                dd_sig = math.hypot(p_sig, t_sig, sigma(runs, ("engine", arch, 64), SEEDS)[0],
+                                    sigma(runs, ("engine", arch, w), SEEDS)[0])
                 dense = f"{opt - DENSE[v]:+.2f}" if v in DENSE else "n/a"
                 pr = parabola_regret(pts, p_opt)
                 out.append(f"| {arch} | {v} | {p_opt:+.2f} [{p_lo:+.2f}, {p_hi:+.2f}] ({p_sig:.2f}) | {w} | "
                            f"{opt:+.2f} ({t_sig:.2f}) | {opt - p_opt:+.2f} [{d_lo:+.2f}, {d_hi:+.2f}] | "
-                           f"{dd:+.2f} [{dd_lo:+.2f}, {dd_hi:+.2f}] | {dense} | {pr:.4f} | {curv:.4f} |")
+                           f"{dd:+.2f} [{dd_lo:+.2f}, {dd_hi:+.2f}] ({dd_sig:.2f}) | {dense} | {pr:.4f} | {curv:.4f} |")
                 summary[f"{arch}_{v}_{w}"] = dict(proxy_optimum=p_opt, proxy_boot68=[p_lo, p_hi], proxy_sigma=p_sig,
                                                   optimum=opt, sigma=t_sig, drift=opt - p_opt, drift_boot68=[d_lo, d_hi],
-                                                  delta_drift=dd, delta_drift_boot68=[dd_lo, dd_hi],
+                                                  delta_drift=dd, delta_drift_boot68=[dd_lo, dd_hi], delta_drift_sigma=dd_sig,
                                                   parabola_regret=pr, curvature=curv, seed_means=pts,
                                                   proxy_seed_means=points(runs, proxy, SEEDS))
     out += ["\n## Resolution check: width-64 proxy optimum with seeds 0-2, 3-5 and 0-5\n",
