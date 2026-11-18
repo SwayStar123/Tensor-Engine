@@ -583,8 +583,9 @@ def _blend(values: Sequence, weights: np.ndarray):
 
 def _amplitude_square(mean: np.ndarray, energy: np.ndarray, q: np.ndarray) -> np.ndarray:
     """E[s|c]^2 from the conditional means of the amplitude s and the energy s^2 under weights of square sum q: the
-    mean's square less its variance q (energy - mean^2) / (1 - q) (for equal weights the mean product of two distinct
-    draws, unbiased); a reading of one draw (q = 1: rho near 1, no per-use spread to read) its square."""
+    mean's square less its variance q (energy - mean^2) / (1 - q), energy - mean^2 clipped at its rounding below 0
+    (for equal weights the mean product of two distinct draws, unbiased); a reading of one draw (q = 1: rho near 1, no
+    per-use spread to read) its square."""
     spread = np.maximum(energy - mean ** 2, 0.0)
     return mean ** 2 - np.where(q < 1.0, q * spread / np.where(q < 1.0, 1.0 - q, 1.0), 0.0)
 
@@ -619,8 +620,9 @@ def _root(weights: np.ndarray, energy: np.ndarray, fourth: np.ndarray, excess: n
     """E_c E[sqrt(S) | c] from the draws' energies, fourth moments (draws x rows) and K_eff - K (``excess``), each
     common draw's reading (`_gamma_root` of the ``weights``' conditional means) less its weighted jackknife bias
     sum_j c_j (theta_-j - theta): theta_-j deletes draw j (the others' weights renormalised), c_j = kappa (1 - w_j)
-    cancels the linear term exactly and kappa = (q / (1 - q)) / sum_j w_j^2 / (1 - w_j) (q = sum_j w_j^2) matches the
-    delta method's O(q) bias in expectation; for equal weights the standard jackknife (c_j = (n - 1) / n)."""
+    cancels the linear term exactly, and kappa = q / sum_j w_j^2 (1 - 2 w_j + q) / (1 - w_j) (q = sum_j w_j^2)
+    matches the delta method's bias q theta'' var / 2 in expectation for i.i.d. draws (balance-weighted draws of
+    several groups are so only approximately); for equal weights the standard jackknife (c_j = (n - 1) / n)."""
     values = np.stack([energy, fourth, excess[:, None] * energy, np.sqrt(energy)])     # read x draws x rows
 
     def theta(sums, q):
@@ -636,8 +638,8 @@ def _root(weights: np.ndarray, energy: np.ndarray, fourth: np.ndarray, excess: n
             wj = w[live][:, None]
             deleted = (sums[:, None] - wj * values[:, live]) / (1.0 - wj)        # read x deleted draws x rows
             spread = (q - wj ** 2) / (1.0 - wj) ** 2
-            share = w[live] ** 2 / (1.0 - w[live])
-            c = (q / (1.0 - q)) / share.sum() * (1.0 - w[live])
+            share = w[live] ** 2 * (1.0 - 2.0 * w[live] + q) / (1.0 - w[live])
+            c = q / share.sum() * (1.0 - w[live])
             reading -= float(c @ (theta(deleted, spread) - reading))
         total += reading
     return total / len(weights)
