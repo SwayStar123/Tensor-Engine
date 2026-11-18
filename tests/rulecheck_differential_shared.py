@@ -172,6 +172,7 @@ def keyed_mix_graph() -> Graph:
     n, keys, d = g.dim("n"), g.dim("keys", positions=1), g.dim("hidden", width=1)
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
+    values.keyed = True         # pair values (a key axis), as `mix_values` reads them
     g.loss(g.mix(weights, values, n, "mix", keys=keys.size))
     return g
 
