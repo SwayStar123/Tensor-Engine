@@ -25,12 +25,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, the architecture part (task 134).** Theorem S's κ_h, e_h, shares and role matching
   exported by the engine (theory only); PROTOCOL's vacuous unit-gauge arm fixed. → `research/cross_arch_conversion.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square),
-  G7 and G8 (TP4 Thm 7.4 for JointPL programs without initial scalars, Gaussian initial vectors included, a.s.
-  under every coupling; random scalars in probability only) done; G1 and
-  G6 partly (`formalization.md` "Master Theorem coverage"). Open in Lean: G1's a.s. conclusion with random scalars on
-  the given space (P68 R2), initial vectors together with random scalars, A3(1) parameter-only moments, G5a's limit identification for
-  Borel φ, G9 (G9a done but ε-free norms; G9b `vardim_forward_rate`), G10 (math refereed, P67–P76), G6 remainders, the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
+  done; G5a (#273), G7, G8 and G1's scalar part (#270), G9a (#282), G1, G6 and G10 partly (`formalization.md`
+  "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's
+  random initial scalars, a.s. / complete and Õ(n^-1/2) (P73–P74), the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
+  One clipping proof: derive #270's square `MomBdd` (`SquareMom`, `VardimReal/Square`) from
+  `ClipMom.momBdd_of_clippable` via the NETSOR⊤⁺ embedding, and fold VardimPL's clipping chain into `ClipMom`.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`

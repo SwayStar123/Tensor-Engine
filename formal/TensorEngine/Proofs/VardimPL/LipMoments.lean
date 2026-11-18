@@ -20,7 +20,7 @@ def lipMoment (R J B : ℝ) (a k : ℕ) : ℝ :=
     Real.sqrt (R * a) * B * (1 + Kstar R J + 2 * Real.sqrt (4 * (k + 1) * a)) ^ (k + 1)
 
 /-- A pointwise bound `c` is an `L^p` bound under a probability measure. -/
-private theorem eLpNorm_le_of_forall_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
+theorem eLpNorm_le_of_forall_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
     {g : Ω → ℝ} {c : ℝ} (p : ℝ≥0∞) (hg : Measurable g) (h : ∀ ω, ‖g ω‖ ≤ c) :
     eLpNorm g p P ≤ ENNReal.ofReal c := by
   simpa using eLpNorm_le_of_ae_bound (μ := P) (p := p) hg.aestronglyMeasurable (Filter.Eventually.of_forall h)
