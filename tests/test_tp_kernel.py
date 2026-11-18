@@ -152,7 +152,7 @@ def _tied_readout() -> Graph:
     (mlp_zero_readout, SGD, "activation relu declares no analytic strip"),
     (_fixed_axis_norm, SGD, "norm ln_f@0: a normaliser over ['out'], not one growing axis: over a fixed axis"),
     (_fixed_axis_normalize, SGD, "norm qn@0: a normaliser over ['out'], not one growing axis: over a fixed axis"),
-    (_tied_readout, SGD, "R2@0: a readout whose weight is read upstream of its input (tied)"),
+    (_tied_readout, SGD, "R2@0: a readout whose input may depend on its weight (tied"),
     (mlp, MUON, "an orthogonalised first step is not entrywise"),
 ], ids=["adam-non-gaussian", "act-non-gaussian", "kinked-act", "fixed-axis-norm", "fixed-axis-normalize",
         "tied-readout", "muon"])

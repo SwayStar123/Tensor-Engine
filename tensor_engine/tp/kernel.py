@@ -32,7 +32,8 @@ from ..primitives.base import coupled_examples
 from ..primitives.linear import executes_plain_linear
 from ..sde import Undetermined
 from ..torch_optim import DEFAULT_EPS
-from .kappa import REPLICAS, TAIL, _NO_GRADIENT, _class_constant, _uniform_targets, alphabets, probe, unrun
+from .kappa import (REPLICAS, TAIL, _NO_GRADIENT, _class_constant, _laws, _uniform_targets, alphabets, probe,
+                    unrun)
 from .law import Law, Num, Recursion
 from .limits import _bilinear
 from .program import LimitModel
@@ -121,7 +122,8 @@ class _Probe:
 
 def _replica(limit: LimitModel, batches, held: np.ndarray, data: DataLaw) -> _Probe:
     """The recursion's forward on the step and held-out batches run as one (`kappa.probe`'s, step rows first; ``held``
-    the held-out elements' weights) and the loss seeds at the r^0 logits; refused for logits that are random, growing
+    the held-out elements' weights) and the loss seeds at the r^0 logits, the held-out rows' target integrated over its
+    law (drawn independently of the inputs: `validate.expected_loss`); refused for logits that are random, growing
     or not read per position, or class-constant under uniform targets (`kappa._NO_GRADIENT`)."""
     (tokens, targets, inputs), step = [torch.cat(pair) for pair in zip(batches[0][:2], batches[1][:2])] + [
         {name: torch.cat((x, batches[1][2][name])) for name, x in batches[0][2].items()}], batches[0][0].shape[0]
@@ -153,7 +155,9 @@ def _replica(limit: LimitModel, batches, held: np.ndarray, data: DataLaw) -> _Pr
         raise KernelRefused(_NO_GRADIENT)
     p = torch.softmax(torch.from_numpy(f0), -1).numpy()
     weight = np.concatenate((np.full(step, 1 / step), held))[:, None, None] / tokens.shape[1]
-    residual = (p - np.eye(p.shape[-1])[targets.numpy()]) * weight
+    y = np.eye(p.shape[-1])[targets.numpy()]
+    y[step:] = _laws(limit.graph, limit.layout.base, data)[1].numpy()   # the held-out target integrated (`kappa`'s)
+    residual = (p - y) * weight
     return _Probe(recursion, key, law.axes, p, residual, step, held)
 
 

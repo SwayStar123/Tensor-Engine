@@ -428,12 +428,12 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
     """SGD's step moves a held-out token row equal to a step row through its own gradient, so its b reads the norm's
     tail twice: the threshold doubles to 8 = min(dk, dv), past which the delta rule's positions have no derived order
-    (no input radial), so W_v's update is refused as well."""
+    (no input radial), so W_v's update is refused as well (the one stepped group the message names)."""
     found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
     why = refused(found["W_v"])
     assert why.startswith("on@0: its input o: it vanishes with order 1: a step not scale-invariant in the gradient "
-                          "(W_in, W_k, W_q, W_v) on a step row equal to a held-out one"), why
+                          "(W_v) on a step row equal to a held-out one"), why
     assert "at order 8 or below" in why
 
 

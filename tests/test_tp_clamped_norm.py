@@ -127,7 +127,7 @@ def test_a_gradient_scaled_step_on_coincident_token_rows_needs_order_above_eight
     step row with positive probability) moves that row by ~ ||x||^-1, so W_q's update is refused (its gradient is
     not); order 9 is stated under SGD too, and dense rows (a continuous law: no coincidence) are the control that the
     coincidence decides."""
-    tokens, targets, inputs = data(positions=4, dense=8 if encoding == "dense" else None)
+    tokens, targets, inputs = data(positions=4, vocab=8, dense=8 if encoding == "dense" else None)
     model = limit_model(heads_graph(encoding=encoding), {**BASE, "dk": dk, "hv": 4 * dk}, optimizer)
     model.train(tokens, targets, 1, inputs=inputs)
     assert ("q", NORMALISER_TAIL) in model.stated
