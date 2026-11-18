@@ -644,6 +644,7 @@ ASSUMPTION_DISPOSITIONS = {
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
+    "stream sum carried": "conditional modelling assumption — a stream change or gradient summing to zero over the streams is contracted by the mixing (annihilated by a uniform one)",
     "tap independence": "conditional modelling assumption — convolution taps can be correlated by the input process",
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "trained window noncancellation": "conditional modelling assumption — trained taps can annihilate a change of their window (zero-sum taps on a change shared by every position)",

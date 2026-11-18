@@ -34,7 +34,9 @@ SPREAD_MEMBERS = Stated(
     "the logits' scale over the N entries is O(1 / sqrt(log N)): each weight is ~1/N, the derivative's exponent v - N "
     "(claims.BLOCK_SOFTMAX_WEIGHTS, claims.BLOCK_SOFTMAX_DERIVATIVE). At O(1) logits of RMS sigma the rules omit "
     "e^{sigma sqrt(2 ln N)} on the largest weights (effective exponent +sigma / sqrt(2 ln N): 0.5 at N = 8, 0.3 at "
-    "N = 256 for sigma = 1), so a sharp softmax is under-estimated")
+    "N = 256 for sigma = 1), so a sharp softmax is under-estimated. The derivative's lower side also needs the gradient "
+    "(or change) not concentrated on its weighted mean: a constant one along the dim gives zero",
+    consequence=("block_softmax_derivative",))
 
 OVER = Var("over_size")
 

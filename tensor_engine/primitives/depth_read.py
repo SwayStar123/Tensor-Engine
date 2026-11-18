@@ -62,7 +62,10 @@ QUERY_UPDATE = Stated(
     "query update as a readout",
     "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
     "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
-    "diluted action, including its independent fluctuation term")
+    "diluted action, including its independent fluctuation term; the weights' change dl / n (claims."
+    "depthmix_spread_weights' bound) is read as attained, which needs the logit change to vary over the sources: "
+    "sources with one key (positive multiples of one vector) change every logit alike, which moves no weight",
+    consequence=("depthmix_spread_weights",))
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
