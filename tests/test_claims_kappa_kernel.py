@@ -131,7 +131,7 @@ def test_curvature_is_the_claims_held_out_mean_of_the_hessian_form(seed):
     p = np.exp(logits) / np.exp(logits).sum(-1, keepdims=True)
     fdot = rng.normal(size=(held, positions, classes))
     probe = _Probe(recursion=None, key=None, axes=None, p=p, residual=None, step=step,
-                   held=np.full(held, 1 / held))       # uniform held-out weights: the claim's mean
+                   held=np.full(held, 1 / held), tokens=None, targets=None, fluctuation=None)       # uniform held-out weights: the claim's mean
     b = float(_curvature(probe, Num.of(fdot)).v)
     forms = [f @ (np.diag(q) - np.outer(q, q)) @ f
              for f, q in zip(fdot.reshape(-1, classes), p[step:].reshape(-1, classes))]

@@ -113,6 +113,11 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     return transform
 
 
+def _vanishing(node: Node) -> bool:
+    """Whether a tensor's r^0 coefficient is zero (scores of a softmax that is uniform in the limit)."""
+    return node.value.lead is None or node.value.lead < 0
+
+
 def _takes(transform: Transform | None, setting: str) -> bool:
     """Whether `with_settings` would set ``setting`` on ``transform`` or a transform it wraps."""
     if transform is None:
@@ -424,8 +429,9 @@ class LimitModel:
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
         self.stated: list = []                 # `Trace.stated`
-        self.zero_gradients: dict = {}         # tensor -> why gradients through it are exactly 0 with probability > 0
         self.step_refusals: dict = {}          # parameter -> refusals its next update reads (`refuse_steps`)
+        self.residual = None                   # the last cross-entropy seed at r^0 (batch, positions, classes)
+        self.sign_steps: set[str] = set()      # the groups whose first step was an undamped sign step
         self._degenerate: dict = {}            # op output -> (why its rule degenerates at init, on which entries)
         self._init_inputs: dict = {}           # op output -> its input at init (`init_input`)
         self.smooth_reach: dict = {}           # op output -> how far into its smooth region the last step reached
@@ -566,6 +572,7 @@ class LimitModel:
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
         self.batch, self.positions = tokens.shape
+        self.tokens = tokens
         values: dict[tuple, Node] = {}
         self.values = values            # this pass's, as it is built: the previous pass's arrays are released first
         given = dict(inputs or {})
@@ -872,11 +879,6 @@ class LimitModel:
         stream = self.in_block.get(op)
         block = self.blocks[stream].ops if stream is not None and self.blocks_of(stream) > 1 else ()
         return upstream_params([self.graph.tensors[name]]) | {o.param.name for o in block if o.param is not None}
-
-    def zero_gradient(self, tensor: str, why: str) -> None:
-        """Record that gradients flowing back through ``tensor`` have r^0 entries exactly zero with positive
-        probability (``why``), so an undamped sign step behind it is undetermined (`step`)."""
-        self.zero_gradients[tensor] = why
 
     def coincident_rows(self, tensor: str) -> bool:
         """Whether a held-out row of ``tensor`` can equal a step row with positive probability: every graph input its
@@ -1185,6 +1187,8 @@ class LimitModel:
             residual = torch.softmax(logits.movedim(class_axis, -1), -1) - dist
             residual = residual * weight if weights is not None else residual / (batch * positions)
             return residual.movedim(-1, class_axis)
+        lead = node.value.coef(0)
+        self.residual = gradient(base if lead is None else lead).movedim(class_axis, -1)    # `_sign_check`'s seed
         return gradient
 
     def _objective_seed(self, node: Node, rows: int):
@@ -1231,6 +1235,8 @@ class LimitModel:
                 if t == 1 and g is not None and not g.is_zero:
                     coefs = torch.broadcast_tensors(*(term.coef for term in g.terms.values()))
                     self._sign_check(key, [[(e, c.reshape(-1, 1)) for e, c in zip(g.terms, coefs)]])
+                elif t == 1:
+                    self._sign_check(key, [])
                 sizes[key] = self._step_explicit(key, p, t, g)
             refused = frozenset().union(*(self.tape.refusal(m) for k in {key, key.rsplit("__", 1)[0]}
                                           for m in self.step_refusals.get(k, ())))
@@ -1240,20 +1246,22 @@ class LimitModel:
         return sizes
 
     def _sign_check(self, key: str, sides: list) -> None:
-        """A first undamped sign step (`LimitRule.undamped_sign`) reads its gradient's leading order only: an entry
-        exactly zero there with positive probability takes, at finite width, the sign of an order the limit drops (E b
-        moves at O(1), `cross_arch_conversion.md` §2). Its update is refused (`refuse_steps`) behind a `zero_gradient`
-        tensor, or where a factor's coordinate is zero at the leading order and nonzero at a lower one. ``sides``: per
-        gradient factor its terms (the product's order, coordinates x columns), the gradient a sum of the factors' outer
-        products."""
+        """A first undamped sign step (`LimitRule.undamped_sign`) reads its gradient's leading order only: where its
+        rows cancel an entry exactly (a sign atom on this batch, `tp.atoms.batch_cancels`) or a factor's coordinate is
+        zero there and nonzero at a lower order, it takes at finite width the sign of an order the limit drops (E b
+        moves at O(1), `cross_arch_conversion.md` §2): its update is refused (`refuse_steps`). A zero-init readout leaves
+        the logits exactly zero (the true gradient is its leading term); a group with no growing axis moves the logits
+        at O(r^-1/2) (`MAXIMAL_UPDATE_STEP`). ``sides``: per gradient factor its terms (the product's order,
+        coordinates x columns), the gradient a sum of the factors' outer products (none: exactly zero, checked only for
+        a step without damping, its order unknown)."""
+        from . import atoms
         name = key.rsplit("__", 1)[0]
         h = self.hyper[name]
-        if not any(sides):
-            return
-        order = max(e for side in sides for e, _ in side)
+        order = max((e for side in sides for e, _ in side), default=None)
         if not h.transform.limit_rule().undamped_sign(h, order):
             return
-        why = [why for tensor, why in self.zero_gradients.items() if name in self.behind(tensor)]
+        self.sign_steps.add(name)
+        why = []
 
         def rows(coefs):
             return torch.stack([c.reshape(len(c), -1).ne(0).any(1) for c in coefs]).any(0)
@@ -1261,10 +1269,25 @@ class LimitModel:
             lead, lower = [c for e, c in side if e == order], [c for e, c in side if e < order]
             if lead and lower and (~rows(lead) & rows(lower)).any():
                 why.append("a gradient factor's coordinate is exactly zero at the leading order, not at a lower one")
+        if atoms.fluctuating(self) and self.residual is not None:
+            try:
+                role = atoms.Role.of(self, name)
+                cancel = None if role.pooled and not role.readout else atoms.batch_cancels(
+                    self, self.tokens.numpy(), self.residual.numpy(), self.uniform(), role)
+            except atoms.Undecided as e:
+                cancel = f"its exact cancellations are not decided: {e}"
+            if cancel:
+                why.append(cancel)
         if why:
             self.refuse_steps([key], f"{key}: an undamped sign step on a gradient whose leading-order entries are "
-                              f"exactly zero with positive probability ({'; '.join(dict.fromkeys(why))}): their sign is read "
-                              "from orders the limit drops")
+                              f"exactly zero ({'; '.join(dict.fromkeys(why))}): their sign is read from orders the "
+                              "limit drops")
+
+    def uniform(self) -> frozenset:
+        """The (softmax output, layer) pairs of the last forward whose scores vanish at r^0: uniform in the limit."""
+        return frozenset((op.output.name, layer) for (out, layer) in self.values
+                         for op in [self.graph.tensors[out].producer] if op is not None and op.kind == "softmax"
+                         and _vanishing(self.values[self._key(op.inputs[0], layer, self.in_block.get(op))]))
 
     def _step_explicit(self, key: str, node: Node, t: int, g: Series | None):
         name = key.rsplit("__", 1)[0]

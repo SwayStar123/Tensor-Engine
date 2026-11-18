@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import math
 import string
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import cached_property, lru_cache
@@ -207,6 +208,30 @@ class Softmax(Primitive):
             masked, plain = x.mask, fn
             fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
         return model.smooth(fn, op, x, x.axes, name)
+
+    def value_number(self, op, numbering, xs, layer):
+        """Each query's weights over its visible keys (its mask): at the finite level a function of the key multiset
+        reduced by its counts' gcd (1 / gcd times the reduced row's weight, exact); at the limit level, where the
+        scores vanish at r^0 (`Numbering.uniform`), the uniform mean."""
+        from ..tp.atoms import Undecided, combine
+        s = xs[0]
+        if s.ndim != 3:
+            raise Undecided(f"softmax {op.output.name}: not over the key positions of per-pair scores")
+        uniform = numbering.level == "limit"
+        if uniform and (op.output.name, layer) not in numbering.uniform:
+            raise Undecided(f"softmax {op.output.name}@{layer}: scores not vanishing at r^0, its limit weights not "
+                            "uniform: limit-level ties not classified")
+        out = np.empty(s.shape, dtype=object)
+        for i, t in np.ndindex(s.shape[:2]):
+            keys = [u for u in range(s.shape[2]) if _mask(op) != "causal" or u <= t]
+            row = Counter(s[i, t, u] for u in keys)
+            g = math.gcd(*row.values())
+            reduced = tuple(sorted((sig, n // g) for sig, n in row.items()))
+            for u in keys:
+                parts = [a for sig in row for a, _ in sig]
+                out[i, t, u] = numbering.constant(Fraction(1, len(keys))) if uniform else combine(
+                    (Fraction(1, g), numbering.unit(("softmax", reduced, s[i, t, u]), parts=parts)))
+        return out
 
     def kernel(self, op, model, xs, layer, name):
         """The executed softmax (its mask) of the scores' r^0 part, deterministic (zero below r^0)."""

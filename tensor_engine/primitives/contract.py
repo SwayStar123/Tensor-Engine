@@ -370,6 +370,18 @@ class Contract(Primitive):
         model.record_fluctuation(name, fn, a.value, b.value, grows, f)
         return model.tape.scale(node, f, name)
 
+    def value_number(self, op, numbering, xs, layer):
+        """Per (query, key) pair the scaled inner product of the two rows: a symmetric bilinear map."""
+        from ..tp.atoms import Undecided, rows_of
+        if op.attrs["keys"] != op.attrs["queries"] or "position_count" in op.attrs:
+            raise Undecided(f"contract {op.output.name}: keys counted apart from the queries")
+        a, b = (rows_of(x, op.output.name) for x in xs)
+        tag = ("dot", op.output.name, layer)
+        out = np.empty((*a.shape, a.shape[1]), dtype=object)
+        for i, t, u in np.ndindex(out.shape):
+            out[i, t, u] = numbering.product(a[i, t], b[i, u], tag)
+        return out
+
     def kernel(self, op, model, xs, layer, name):
         """f sum_over a(t) b(u) per (query t, key u): over a growing axis its LLN part n E[a b'] f (`Recursion.lln`);
         where that is zero, what leads instead (`Recursion.fluctuation`: its CLT fluctuation, or the LLN term of a part

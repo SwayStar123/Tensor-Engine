@@ -25,9 +25,10 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
   constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention (torch's relu'(0)
   is 0: `onset` reads phi'(0) == 0 from it).
-* ``flat``: the pieces between breakpoints (or +-inf) on which phi is constant (`Act.flat_at`, `Act.forward_value`);
-  a gradient through phi is then exactly 0 with positive probability under a nondegenerate Gaussian input
-  (`tp.program.LimitModel.zero_gradient`).
+* ``flat``: the pieces between breakpoints (or +-inf) on which phi is constant (`Act.flat_at`, `Act.forward_value`):
+  with one, a gradient through phi is exactly 0 with positive probability under a nondegenerate Gaussian input
+  (`tp.atoms`: a kink stratum, and a zero stratum where phi is 0 there; checked against the executed derivative,
+  float64's saturated tails not counting, by `tests/test_tp_expectation.py`).
 * ``homogeneity_claim``: the claim whose statement is phi(c y) = c phi(y) for c >= 0 for the executed function (the
   hypothesis of `claims.MLP_INIT_RATE_HOMOGENEOUS`, read by `min_width`); None where none is proved.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
@@ -58,7 +59,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   |phi'(z)| <= d0 + d1 |z| there, what the exponentially convergent quadrature reads (`tp.expectation`); None when
   phi is kinked or not known analytic (checked on the strip by `tests/test_tp_expectation.py`). Analytic and not
   constant, phi and phi' then vanish only on a null set (no ``flat`` piece): what Adam's sign step's b reads
-  (`tp.limits.AdamEntrywise.kernel_jump`; a kinked phi, vanishing on an interval, has no strip and no kernel law).
+  (`tp.atoms`; a kinked phi, vanishing on an interval, has no strip and no kernel law).
+* ``odd_part_linear``: phi(t) - phi(-t) = t exactly (SiLU, GELU and its tanh form, ReLU, softplus: t / 2 + even),
+  a relation `tp.atoms.Numbering.nonlinear` folds; ``odd`` and positive homogeneity (``scale`` "homogeneous") too.
 * ``readout_bracket``: the executed Lean derivative and proved facts used to instantiate the uniform reflected
   Gaussian derivative bracket for an SGD readout certificate, or None when those facts are unavailable.
 
@@ -258,6 +261,7 @@ class Activation:
     options: tuple[tuple[str, Any], ...] = ()
     formulas: tuple[Callable, ...] = ()
     odd: bool = False
+    odd_part_linear: bool = False            # phi(t) - phi(-t) = t exactly: value numbering folds -t
     monotone: bool = False
     strictly_monotone: bool = False
     one_signed: bool = False
@@ -297,8 +301,8 @@ class Activation:
             raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
                              "on a range with where it reaches a magnitude, or that it is floored")
         if self.strip is not None and self.flat:
-            raise ValueError("an analytic strip excludes a flat piece: a non-constant analytic phi and phi' vanish on a "
-                             "null set")
+            raise ValueError("an analytic strip excludes a flat piece: a non-constant analytic phi and phi' vanish "
+                             "on a null set")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
             raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)
@@ -407,7 +411,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            magnitude=(0.0, 1.0, None), strip=(math.inf, (0.0, 1.0), (1.0, 0.0))),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
-                       methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
+                       methods=("relu",), monotone=True, odd_part_linear=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
                        second_moment_claim="ACT_RELU_FORWARD",
                        homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
@@ -440,7 +444,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, odd_part_linear=True,
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
@@ -451,11 +455,11 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
-                            derivative_at_zero=0.5, gaussian_mean_nonzero=True, lipschitz=1.12900,
+                            derivative_at_zero=0.5, odd_part_linear=True, gaussian_mean_nonzero=True, lipschitz=1.12900,
                             magnitude=(0.0, 1.0, None)),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, odd_part_linear=True,
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
@@ -510,7 +514,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
-                           one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
+                           one_signed=True, nonnegative=True, odd_part_linear=True, forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
                            backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
                            gaussian_mean_nonzero=True,

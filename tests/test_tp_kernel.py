@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, LION, MUON, SGD, Graph
-from tensor_engine.assumptions import IN_BATCH_SCORES
+from tensor_engine.assumptions import ATOM_READING_BOUND, IN_BATCH_SCORES
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -46,6 +46,10 @@ def normed() -> Graph:
 
 
 CASES = {"tanh-sgd": (mlp, SGD), "linear-adam": (linear_mlp, ADAM), "normed-sgd": (normed, SGD)}
+# groups the particle estimator refuses where the kernel bounds them: Adam's derived eps sits at the gradient's order,
+# so W_in's one-hot columns are sign atoms that may move a (one token at 8 rows labelled with every class); the kernel
+# reads them at their leading value with their bound in its error (`ATOM_READING_BOUND`)
+BOUNDED = {"linear-adam": {"W_in"}}
 
 
 def _particles(model, optimizer, group: str) -> tuple[torch.Tensor, torch.Tensor]:
@@ -59,7 +63,8 @@ def _particles(model, optimizer, group: str) -> tuple[torch.Tensor, torch.Tensor
             gen = torch.Generator().manual_seed(r)
             batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
                        for _ in range(2)]
-            runs.append(kappa._run(model, rules, optimizer, PROBE["betas"], v, r, PROBE["data"], batches, step))
+            runs.append(kappa._run(model, group, rules, optimizer, PROBE["betas"], v, r, PROBE["data"], batches, step,
+                                   {}))
             step = runs[0].step
         x = kappa._differences(runs)
         out.append((4 * x[:, 2] - x[:, 0]) / 3)
@@ -71,7 +76,7 @@ def _case(name: str) -> tuple:
     build, optimizer = CASES[name]
     model = _model(build(), optimizer, MLP_BASE)
     exact = first_order_gains(model, optimizer, **PROBE, replicas=REPLICAS)
-    return exact, {h: _particles(model, optimizer, h) for h in exact}
+    return exact, {h: _particles(model, optimizer, h) for h in exact if h not in BOUNDED.get(name, ())}
 
 
 def _paired_miss(exact: ExactGain, at_v: torch.Tensor, at_2v: torch.Tensor) -> float:
@@ -88,6 +93,9 @@ def test_the_exact_gain_matches_the_particle_estimate(name):
     bias, and unpaired within Z of the particle mean's standard error (`FirstStep.a`, `FirstStep.a_se`)."""
     exact, particles = _case(name)
     for h, found in exact.items():
+        if h in BOUNDED.get(name, ()):
+            assert isinstance(found, ExactGain) and ATOM_READING_BOUND in found.stated, (h, found)
+            continue
         assert isinstance(found, ExactGain), (h, found)
         at_v, at_2v = particles[h]
         assert _paired_miss(found, at_v, at_2v) <= 0, (h, found.a, at_2v.mean().item())
