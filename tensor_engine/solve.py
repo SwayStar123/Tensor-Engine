@@ -1686,25 +1686,26 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                  capped=frozenset(ctx.capped), known_read=frozenset(known.read), upper_attained=upper_attained)
 
 
-def _upper_only_uses(reads, structure: InitStructure) -> dict[str, str]:
+def _upper_only_uses(reads, structure: InitStructure) -> dict[tuple[str, str], dict]:
     """The ``reads`` (op, direction, claim, inputs: None for every one) of a claim the solver takes as attained where the
-    attainment table lists it upper_only for the op (`attainment.upper_only_reasons`): one line each, to its op's
-    output."""
+    attainment table lists it upper_only for the op (`attainment.upper_only_reasons`): (line, its op's output) -> the
+    (claim, reason) pairs."""
     uses = {}
     for op, direction, claim, inputs in reads:
         for reason in upper_only_reasons(op, claim, direction, lambda: structure.met(op), inputs):
-            uses[f"{op.output.name} ({op.kind} {direction}): {claim.name}: {reason}"] = op.output.name
+            uses.setdefault((f"{op.output.name} ({direction} reads {claim.name})", op.output.name), {})[
+                claim.name, reason] = None
     return uses
 
 
-def _state_upper_only(graph: Graph, d: Derivation, uses: dict[str, str]) -> None:
+def _state_upper_only(graph: Graph, d: Derivation, uses: dict) -> None:
     """State `upper_only_attained` for ``uses`` (`_upper_only_uses`), on the parameters nearest each."""
     from .findings import nearest_params     # (it reads the primitives' rescalings: not a graph walk alone)
     if not uses:
         return
-    statement = upper_only_attained(uses)
+    statement = upper_only_attained([line for line, _ in uses], {k for reasons in uses.values() for k in reasons})
     d.stated += (statement,)
-    for name in sorted({p for t in set(uses.values()) for p in nearest_params(graph, t)}):
+    for name in sorted({p for _, t in uses for p in nearest_params(graph, t)}):
         d.param_stated[name] = d.param_stated.get(name, ()) + (statement,)
 
 

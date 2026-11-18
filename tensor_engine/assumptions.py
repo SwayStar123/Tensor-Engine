@@ -365,13 +365,14 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
-def upper_only_attained(uses) -> Stated:
+def upper_only_attained(uses, reasons) -> Stated:
     """Readings the solver takes as attained (`Claim.unattained` empty) of terms the attainment table lists upper_only
-    for the op reading them (`solve._upper_only_uses`); ``uses``: one line each."""
+    for the op reading them (`solve._upper_only_uses`); ``uses``: one line each, ``reasons``: (claim, reason) pairs."""
+    why = "; ".join(f"{claim}: {reason}" for claim, reason in sorted(reasons))
     return Stated("upper-only terms read attained",
-                  f"{'; '.join(sorted(uses))}: each claim term is proved an upper bound only there (`positivity.ATTAINS`, "
-                  "its reason given), but the solver reads it as attained: a lower bound behind non-laziness, "
-                  "nondegeneracy, attained changes and attained gradients. Where the term falls below its bound (a "
+                  f"{'; '.join(sorted(uses))}: each reads a claim term as attained (a lower bound behind non-laziness, "
+                  "nondegeneracy, attained changes and attained gradients) that the attainment table "
+                  f"(`positivity.ATTAINS`) lists upper_only there ({why}); where it falls below its bound (a "
                   "cancellation, a flat region, a premise failing), those desiderata and the rules they bind may not "
                   "hold.")
 

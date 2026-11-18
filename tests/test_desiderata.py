@@ -1042,7 +1042,7 @@ def _relisted(statement, names, pattern):
 
 
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensors its broadcast-mean and attained-change statements name, the parameters its held-init
+    """``rule`` with the tensors its broadcast-mean, attained-change and upper-only statements name, the parameters its held-init
     and one-sided statements name (the other statements name neither) and its gating parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
@@ -1051,7 +1051,7 @@ def _rule_renamed(rule, tensors, params):
         else dataclasses.replace(s, statement=_relisted(s.statement, params, r"(?<=one-sided \()[^)]*"))
         if s.name == "one-sided gradient coefficients"
         else dataclasses.replace(s, statement=_relisted(s.statement, tensors, r"^[^:]*"))
-        if s.name == "attained change not cancelled" else s for s in rule.assumes))
+        if s.name in ("attained change not cancelled", "upper-only terms read attained") else s for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
