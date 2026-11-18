@@ -7,8 +7,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 ## Current beliefs (summary; updated 2026-11-12)
 
 Every engine read of a credited claim beyond its Lean statement is stated: upper-only terms read attained, path
-sums, broadcast copies, B <= D, RMS swamping; 64 → 42 credited. keymask_restriction's score factor is wrong where a
-mask drops dominant entries ([log](findings_log.md#2026-11-18--the-audit-22-credited-claims-were-read-beyond-their-lean-statements)).
+sums, broadcast copies, B <= D, RMS swamping; 64 → 42 credited. A mask hiding a self-contraction's coherent
+diagonal leaves its scores P^1/2 low: derived from the input's Gram (n^-1/2 for growing ids), stated where underived
+([log](findings_log.md#2026-11-18--a-mask-hiding-a-self-contractions-diagonal-reads-the-inputs-gram)).
 
 TP selector errors need joint moments, coordinate covariance, and an error law. The tape tracks only Exact or
 Unknown: LLN contractions without a covariance certificate introduce Unknown, preserved by later operations.

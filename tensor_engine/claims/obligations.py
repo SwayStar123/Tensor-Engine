@@ -520,7 +520,8 @@ INIT: tuple[Obligation, ...] = (
           "and the softmax after it reads only the visible ones, so the node's tensor is its visible scores: "
           "Ops.reindex of the input by an injection σ N of the od N visible entries into the d N scores, a fixed set "
           "(window and block modes; top-k, chosen by a selector draw, is not covered). One input, no pretrained "
-          "part; beyond N ≥ 1, od > 0 and d ≤ a od; any law.",
+          "part, the rule's restriction branch (no hidden self-contraction diagonal); beyond N ≥ 1, od > 0 and "
+          "d ≤ a od; any law.",
           "Exponent ξ (KEYMASK_RESTRICTION), upper only: every even power's average over the visible entries is at "
           "most d/od ≤ a times the input's, pointwise: (a hi_x, N0_x). Law: m4 = a M (M the input's m4), the "
           "input's gmix (its entries are input entries); deps the input's.",

@@ -16,6 +16,8 @@ namespace TensorEngine
 #print axioms sink_softmax_normalisation_scaling_holds
 #print axioms keymask_restriction_identity_holds
 #print axioms keymask_restriction_scaling_holds
+#print axioms keymask_hidden_diagonal_identity_holds
+#print axioms keymask_hidden_diagonal_scaling_holds
 #print axioms keymask_visible_counts_identity_holds
 #print axioms keymask_visible_counts_scaling_holds
 #print axioms keymask_attending_counts_identity_holds

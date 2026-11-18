@@ -110,7 +110,7 @@ theorem keymask_step_witness :
         (.ok (gaussIn true)) ∧
       keymaskWNode.missing d [gaussIn true] = none ∧
       ∃ c, keymaskWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 2 := by
-  refine ⟨⟨⟨0, _, rfl, ⟨_, _, fun N => Fin.castAdd ⌈N⌉₊, rfl, rfl, rfl, fun _ =>
+  refine ⟨⟨⟨0, _, rfl, ⟨_, _, fun N => Fin.castAdd ⌈N⌉₊, rfl, rfl, rfl, rfl, fun _ =>
       Fin.castAdd_injective _ _,
     fun N hN => ⟨wdim_pos hN, by push_cast; linarith⟩, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩,
     gaussStep_changeMeas 0 0 _ true⟩, gaussIn_conc asm 0 (fun _ hN => Nat.add_pos_left (wdim_pos hN) _) true, by

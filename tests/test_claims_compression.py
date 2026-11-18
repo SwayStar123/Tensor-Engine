@@ -58,8 +58,22 @@ def _with_terms(claim, terms):
 def test_area_and_claim_names():
     assert AREA == "Compression"
     assert [c.name for c in CLAIMS] == ["block_softmax_weights", "block_softmax_derivative", "convex_mean_plus_noise",
-                                        "sink_softmax_normalisation", "keymask_restriction", "keymask_visible_counts",
-                                        "keymask_attending_counts"]
+                                        "sink_softmax_normalisation", "keymask_restriction", "keymask_hidden_diagonal",
+                                        "keymask_visible_counts", "keymask_attending_counts"]
+
+
+def test_hidden_diagonal_second_moment_of_gaussian_rows():
+    """E[S_qk^2] = factor^2 (d m + d (d - 1) rho^2) with m = s_q^2 s_k^2 + 2 rho^2 for a Gaussian map W h (Isserlis,
+    the statement's unformalized step): Monte Carlo over W within 5 standard errors."""
+    torch.manual_seed(0)
+    d, n, draws, factor = 6, 3, 400_000, 0.5
+    h = torch.tensor([[1.0, 0.5, -0.3], [0.2, 1.0, 0.7]], dtype=torch.float64)
+    u, v = (torch.randn(draws, d, n, dtype=torch.float64) @ h.T).unbind(-1)
+    s2 = factor ** 2 * (u * v).sum(-1) ** 2
+    rho, sq, sk = h[0] @ h[1], h[0] @ h[0], h[1] @ h[1]
+    m = sq * sk + 2 * rho ** 2
+    exact = factor ** 2 * (d * m + d * (d - 1) * rho ** 2)
+    assert abs(s2.mean() - exact) < 5 * s2.std() / math.sqrt(draws)
 
 
 def test_readings():
@@ -69,6 +83,7 @@ def test_readings():
     assert CONVEX_MEAN_PLUS_NOISE.exponent(size=n, mean=v, noise=v) == [v, v - n / 2]
     assert SINK_SOFTMAX_NORMALISATION.exponent(keys=k) == [-k]
     assert KEYMASK_RESTRICTION.exponent(x=v) == [v]
+    assert C.KEYMASK_HIDDEN_DIAGONAL.exponent(x=k, overlap=v) == [k + v]
     assert KEYMASK_VISIBLE_COUNTS.exponent(seq=k, ratio=n) == [k - n]
     assert KEYMASK_ATTENDING_COUNTS.exponent(window=n, queries=k) == [n, k]
 

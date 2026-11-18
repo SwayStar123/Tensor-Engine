@@ -20,15 +20,16 @@ section rule
 
 variable {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx} {x e : Exp}
 
-/-- The rule's output exponent for `expand`, `rope` and `keymask` (claims EXPAND_FORWARD, ROPE_ROTATION,
-    KEYMASK_RESTRICTION, each `x`): the input's. -/
+/-- The rule's output exponent for `expand`, `rope` and `keymask` without a hidden diagonal (claims EXPAND_FORWARD,
+    ROPE_ROTATION, KEYMASK_RESTRICTION, each `x`): the input's. -/
 theorem copy_rule_val (hk : op.kind = "expand" ∨ op.kind = "rope" ∨ op.kind = "keymask")
+    (hh : op.kind = "keymask" → op.hiddenDiagonal = none)
     (hng : pretrainedShape p = false) (h : (forwardNode op inputs p ctx).rule [x] = some e) :
     val A r e = val A r x := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
   rcases hk with hk | hk | hk <;>
-    simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, Claims.EXPAND_FORWARD,
+    simp [forwardPrim, hk, hh, nth, need, Claim.exponent, Claim.termValue, Claims.EXPAND_FORWARD,
       Claims.ROPE_ROTATION, Claims.KEYMASK_RESTRICTION] at hrun <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun) <;>
     simp [maxList] at hm <;> subst hm <;> simp
@@ -123,7 +124,7 @@ theorem card_expandCopies {od d K : ℕ} (ix : Fin od ≃ Fin d × Fin K) : (od 
 theorem expand_kindSound : KindSound "expand" (Pre.expandRepeat (Ω := Ω)) := by
   intro A r _ asm S n μ ins od hkind ⟨d, v, K, ix, hd, hv, hng, hK, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
-  have hval := copy_rule_val (A := A) (r := r) (Or.inl hkind) hng he
+  have hval := copy_rule_val (A := A) (r := r) (Or.inl hkind) (by simp [hkind]) hng he
   have hpow : ∀ (k : ℕ) N ω, (∑ i ∈ Finset.range (od N), (if h : i < od N then Ops.expandCopies (K N)
       (fun j : Fin (d N) => v N ω j) (ix N ⟨i, h⟩).1 (ix N ⟨i, h⟩).2 else 0) ^ k) / od N =
       (∑ j ∈ Finset.range (d N), v N ω j ^ k) / d N := fun k N ω => by
@@ -196,7 +197,7 @@ theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (base : 
 theorem rope_kindSound : KindSound "rope" (Pre.ropeRows (Ω := Ω)) := by
   intro A r _ asm S n μ ins od hkind ⟨v, P, h, ix, base, t, hd, hv, hng, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
-  have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inl hkind)) hng he
+  have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inl hkind)) (by simp [hkind]) hng he
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
   set w : ℝ → Ω → ℕ → ℝ := fun N ω i =>
       if hi : i < od N then Ops.rope (base N) (t N (ix N ⟨i, hi⟩).1) (h N)
@@ -258,9 +259,9 @@ theorem avg_inj_le {m d : ℕ} (σ : Fin m → Fin d) (hσ : Function.Injective 
     output holds the rule's exponent upper only, `a hi_x`, with entry fourth moment `a M` and the input's Gaussian
     mixture (entrywise); the sources are the input's. -/
 theorem keymask_kindSound (a : ℝ) : KindSound "keymask" (Pre.keymaskVisible a (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨d, v, σ, hd, hv, hng, hσ, hsz, hexec, hκ, hlaw⟩ cs c hcs _ hc
+  intro A r _ asm S n μ ins od hkind ⟨d, v, σ, hd, hv, hng, hhid, hσ, hsz, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
-  have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inr hkind)) hng he
+  have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inr hkind)) (fun _ => hhid) hng he
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
   simp only [Cert.of, hκ, hlaw, Pre.keymaskκ, Pre.keymaskLaw]
   set w : ℝ → Ω → ℕ → ℝ := fun N ω i => if h : i < od N then

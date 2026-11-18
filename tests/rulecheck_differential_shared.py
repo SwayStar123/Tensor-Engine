@@ -78,7 +78,7 @@ from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
-from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, self_masked_attention, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -475,6 +475,7 @@ GRAPHS = {
     "frontier_depth_stack": depth_stack_graph,
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
+    "frontier_keymask_hidden_diagonal": self_masked_attention,
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
     "frontier_attnres": attnres_graph,
@@ -705,6 +706,8 @@ def _op_fields(op) -> dict:
     f["read_share"] = _o(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None)
     from tensor_engine.overlap import mean_collision
     f["mean_collision"] = _o(mean_collision(op))
+    masked = op.kind == "keymask"
+    f["hidden_diagonal"] = _o(vocabulary.VARS["hidden_diagonal"](SimpleNamespace(op=op)) if masked else None)
     f["targets"] = _m(total_size(at["targets"])) if at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if "kernel" in at else "_"
     f["group"] = _o(p.group if p else None)

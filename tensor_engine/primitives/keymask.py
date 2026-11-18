@@ -13,17 +13,17 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
   selection is piecewise constant: the selector gets NO gradient through it (it is trained by an objective of its
   own, `objective`), and its discrete change over a step is a stated assumption.
 
-Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
-scores, nothing to the selector). Where the scores are a self-contraction (one tensor at both sides) and the mask is the
-first to hide each query's own position (`Keymask.own_position`), the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL,
-the scores' scale x) is gone: the visible scores read x + P^1/2 (claims.KEYMASK_HIDDEN_DIAGONAL, P^1/2 the input's
-Gram, `overlap.gram`; `hidden_diagonal`). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
-causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
-softmax / attend rules read (their ``keys`` / ``queries``, `base.visible_counts`), and what the contraction behind
-the mask sums its backward over when the mask's output is read (the masked entries' score gradient is zero;
-`base.read_pairs`). A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
-concatenation of the masked scores along keys (`Graph.concat(..., along="positions")`, executed for pairwise tensors
-along their keys), whose visible count is the parts' sum.
+Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the scores,
+nothing to the selector). Where the scores are a self-contraction (one tensor at both sides) and the mask is the first
+to hide each query's own position (`Keymask.own_position`), the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL, the
+scores' scale x) is gone: the visible scores read x + P^1/2 (claims.KEYMASK_HIDDEN_DIAGONAL, P^1/2 the input's Gram,
+`hidden_diagonal`); a top-k on the chain leaves it underived. The visible counts, the keys each query sees
+(claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) and the queries that see each key
+(claims.KEYMASK_ATTENDING_COUNTS), are what the downstream softmax / attend rules read (their ``keys`` / ``queries``,
+`base.visible_counts`), and what the contraction behind the mask sums its backward over when the mask's output is read
+(the masked entries' score gradient is zero; `base.read_pairs`). A joint softmax over two key sets (a window of raw keys
+and selected compressed keys) is a concatenation of the masked scores along keys (`Graph.concat(...,
+along="positions")`, executed for pairwise tensors along their keys), whose visible count is the parts' sum.
 
 Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `keymask` takes the usual attention layout
 (batch, *dims, queries, keys).
@@ -327,7 +327,8 @@ def _behind(op: Op) -> tuple[Op, tuple[Op, ...]] | None:
 def hidden_diagonal(op: Op) -> Mono | None:
     """The exponent of P^1/2 (`overlap.gram` of the operand over the contracted coordinates) where ``op`` is the first
     keymask to hide the diagonal of a self-contraction (one tensor at both sides: its coherent diagonal is its scale,
-    claims.CONTRACT_SELF_DIAGONAL) and every earlier one shows it; None otherwise (no hidden diagonal, or underived)."""
+    claims.CONTRACT_SELF_DIAGONAL) and every earlier one shows it; None otherwise (no hidden diagonal, a top-k on the
+    chain, or an underived Gram)."""
     behind = _behind(op)
     if behind is None:
         return None
@@ -340,16 +341,31 @@ def hidden_diagonal(op: Op) -> Mono | None:
     return gram(a, tuple(a.dims[i] for i in of(pairs).overlap_carry(pairs, 0).axes))
 
 
+def _source(t: Tensor) -> Tensor:
+    """The tensor ``t`` carries position by position: past fresh maps and lookups (`overlap.Role` MAP, LOOKUP) and ops
+    returning their input (`overlap.through`)."""
+    while (step := producer(t, Role.MAP) or producer(t, Role.LOOKUP)) is not None:
+        t = step[0].inputs[0]
+    return through(t)
+
+
 def keeps_input_scale(op: Op, init_coherent) -> bool:
     """Whether the visible scores are derived at the input scores' scale (claims.KEYMASK_RESTRICTION attained): a
     pairwise contraction's (`_behind`) with entries alike (neither one tensor nor in ``init_coherent``, an
-    `Assumptions.init_coherent`), or whose coherent diagonal ``op`` shows or an earlier mask hid."""
+    `Assumptions.init_coherent`); or, both operands carrying one tensor position by position (`_source`) and no top-k
+    on the chain, a coherent diagonal an earlier mask hid or ``op`` shows among a fixed count of keys (a growing count
+    averages it down)."""
     behind = _behind(op)
     if behind is None:
         return False
     pairs, masks = behind
-    coherent = pairs.inputs[0] is pairs.inputs[1] or any(t.source is pairs.output.source for t in init_coherent)
-    return not coherent or Keymask.own_position(op) is True or any(Keymask.own_position(m) is False for m in masks[:-1])
+    a, b = pairs.inputs
+    if not (a is b or any(t.source is pairs.output.source for t in init_coherent)):
+        return True
+    shown = [Keymask.own_position(m) for m in masks]
+    if None in shown or _source(a) is not _source(b):
+        return False
+    return False in shown[:-1] or (shown[-1] and op.attrs["keys"] == ONE)
 
 
 def conformance_graph() -> Graph:

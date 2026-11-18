@@ -359,6 +359,65 @@ theorem keymask_restriction_scaling_holds : keymask_restriction_scaling := by
   intro N ξ hN
   rw [one_mul]
 
+/-! ### keymask_hidden_diagonal -/
+
+/-- E[(sum_c P_c)^2] for products P_c with E[P_c P_c'] = m on the diagonal and ρ² off it. -/
+lemma sum_sq_integral {Ω : Type*} [MeasureSpace Ω] {d : ℕ} (P : Fin d → Ω → ℝ) (m ρ : ℝ)
+    (hint : ∀ c c', Integrable (fun ω => P c ω * P c' ω))
+    (hdiag : ∀ c, ∫ ω, P c ω * P c ω = m) (hoff : ∀ c c', c ≠ c' → ∫ ω, P c ω * P c' ω = ρ ^ 2) :
+    ∫ ω, (∑ c, P c ω) ^ 2 = (d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2 := by
+  have e : ∀ ω, (∑ c, P c ω) ^ 2 = ∑ c, ∑ c', P c ω * P c' ω := fun ω => by
+    rw [sq, Finset.sum_mul_sum]
+  simp_rw [e]
+  rw [integral_finsetSum _ fun c _ => integrable_finsetSum _ fun c' _ => hint c c']
+  have h : ∀ c, ∫ ω, ∑ c', P c ω * P c' ω = ρ ^ 2 * d + (m - ρ ^ 2) := fun c => by
+    rw [integral_finsetSum _ fun c' _ => hint c c']
+    have hc : ∀ c', ∫ ω, P c ω * P c' ω = ρ ^ 2 + (if c = c' then m - ρ ^ 2 else 0) := fun c' => by
+      by_cases hcc : c = c'
+      · subst hcc
+        simp only [↓reduceIte, hdiag]
+        ring
+      · simp only [hcc, ↓reduceIte, hoff c c' hcc, add_zero]
+    simp only [hc, Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+      Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
+    ring
+  simp only [h, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  ring
+
+theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identity := by
+  refine ⟨?_, ?_⟩
+  · intro Ω _ _ n σ W x y hint hcov
+    have e : ∀ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = ∑ i, ∑ j, W i ω * W j ω * (x i * y j) :=
+      fun ω => by
+        rw [Finset.sum_mul_sum]
+        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+    simp_rw [e]
+    rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _]
+    have h : ∀ i, ∫ ω, ∑ j, W i ω * W j ω * (x i * y j) = σ ^ 2 * (x i * y i) := fun i => by
+      rw [integral_finsetSum _ fun j _ => (hint i j).mul_const _]
+      simp only [integral_mul_const, hcov, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
+    simp only [h, Finset.mul_sum]
+  · intro Ω _ _ d factor ρ u v hint hcorr
+    have hmean : ∫ ω, factor * ∑ c, u c ω * v c ω = factor * ((d : ℝ) * ρ) := by
+      rw [integral_const_mul, integral_finsetSum _ fun c _ => hint c]
+      simp only [hcorr, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    refine ⟨hmean, fun hL2 => ?_, fun m hint2 hdiag hoff => ?_⟩
+    · -- (E S)² ≤ E S²: the variance is nonnegative
+      have hv := ProbabilityTheory.variance_eq_sub hL2
+      have h0 := ProbabilityTheory.variance_nonneg (fun ω => factor * ∑ c, u c ω * v c ω) volume
+      rw [hv] at h0
+      simp only [Pi.pow_apply] at h0
+      rw [← hmean]
+      linarith
+    · have e : ∀ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * (∑ c, u c ω * v c ω) ^ 2 :=
+        fun ω => by ring
+      simp_rw [e]
+      rw [integral_const_mul, sum_sq_integral (fun c ω => u c ω * v c ω) m ρ hint2 hdiag hoff]
+
+theorem keymask_hidden_diagonal_scaling_holds : keymask_hidden_diagonal_scaling := by
+  intro N ξ o hN
+  rw [one_mul, one_mul, Real.rpow_add hN]
+
 /-! ### keymask_visible_counts -/
 
 theorem keymask_visible_counts_identity_holds : keymask_visible_counts_identity := by

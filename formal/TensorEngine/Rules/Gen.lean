@@ -67,6 +67,7 @@ import TensorEngine.Rules.Claims.GainParamGradient
 import TensorEngine.Rules.Claims.HyperDepthBound
 import TensorEngine.Rules.Claims.HyperDepthSumCoherent
 import TensorEngine.Rules.Claims.HyperStreamDeviation
+import TensorEngine.Rules.Claims.KeymaskHiddenDiagonal
 import TensorEngine.Rules.Claims.KeymaskRestriction
 import TensorEngine.Rules.Claims.L2NormBackward
 import TensorEngine.Rules.Claims.L2NormOutput
@@ -631,7 +632,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `keymask` -/
 @[simp] def keymask : RuleSet where
-  forward := (.claim Claims.KEYMASK_RESTRICTION (.cons "x" (.input 0) .nil) false)
+  forward := (.ite (.absent (.var .hiddenDiagonal)) (.claim Claims.KEYMASK_RESTRICTION (.cons "x" (.input 0) .nil) false) (.claim Claims.KEYMASK_HIDDEN_DIAGONAL (.cons "x" (.input 0) (.cons "overlap" (.var .hiddenDiagonal) .nil)) false))
   delta := (.claim Claims.KEYMASK_RESTRICTION (.cons "x" (.change 0) .nil) true)
   backward := .inputs [(.claim Claims.KEYMASK_RESTRICTION (.cons "x" (.var .grad) .nil) false)]
   paramActivation := none

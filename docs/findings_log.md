@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — A mask hiding a self-contraction's diagonal reads the input's Gram
+
+The visible scores of contract(h, h) under a mask hiding each query's own position (block causality) are the
+off-diagonal ones: x + P^1/2, P = max(E[C^2], 1/d) of h's input Gram (`keymask_hidden_diagonal`). Executed
+(`tests/test_keymask_diagonal.py`, 3 seeds): ids from a vocabulary growing with width -0.506 ± 0.043 vs derived -1/2
+(the old reading 0 fails the gate); a fixed vocabulary 0.001 and a fixed-size dense input -0.15 vs 0; a window (it
+shows the diagonal) -0.05 vs 0. Where the Gram or the positions are not derived (a growing dense input -0.52, a
+position-mixing key, pooled keys, a growing window, a top-k) the premise stays stated.
+
 ## 2026-11-18 — The audit: 22 credited claims were read beyond their Lean statements
 
 Every credited claim's engine reads were checked against its Lean statement. Beyond the upper-only terms read as

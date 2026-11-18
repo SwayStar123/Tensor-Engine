@@ -89,7 +89,7 @@ theorem keymask_witness (asm : String → Prop) :
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ + ⌈N⌉₊) (gaussRow 0 fun _ => 1)
         (gaussRowCert one) ∧
       ∃ c, keymaskWitness.certify [gaussRowCert one] = some c ∧ c.hi = 2 := by
-  refine ⟨⟨_, _, fun N => Fin.castAdd ⌈N⌉₊, rfl, rfl, rfl, fun _ => Fin.castAdd_injective _ _, fun N hN =>
+  refine ⟨⟨_, _, fun N => Fin.castAdd ⌈N⌉₊, rfl, rfl, rfl, rfl, fun _ => Fin.castAdd_injective _ _, fun N hN =>
     ⟨Nat.ceil_pos.mpr (by linarith), by push_cast; linarith⟩, rfl, rfl, rfl⟩,
     gaussOne_conc asm fun N hN => Nat.add_pos_left (Nat.ceil_pos.mpr (by linarith)) _, ?_⟩
   obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp

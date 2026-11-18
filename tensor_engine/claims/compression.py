@@ -217,8 +217,8 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
     used_by=("the keymask primitive's forward where it is the first mask to hide every query's own position from a "
              "self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores "
              "are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL)"),
-    statement=("Off-diagonal scores of a self-contraction S_qk = factor sum_c u_c v_c, u_c = (W h_q)_c, v_c = (W h_k)_c "
-               "(q != k: a mask hiding each query's own position leaves only these), given the input h. A fresh map's "
+    statement=("Off-diagonal scores of a self-contraction S_qk = factor sum_c u_c v_c, u_c = (W h_q)_c, "
+               "v_c = (W h_k)_c (q != k: a mask hiding each query's own position leaves only these), given the input h. A fresh map's "
                "row with E[W_i W_j] = sigma^2 delta_ij gives E[(W h_q)(W h_k)] = sigma^2 <h_q, h_k> =: rho. For any "
                "coordinates with E[u_c v_c] = rho, E[S_qk] = factor d rho, and E[S_qk^2] >= (factor d rho)^2 for "
                "S_qk in L^2 (variance >= 0): with s^2 = sigma^2 |h|^2 at equal norms and C_qk = rho / s^2 the input's "

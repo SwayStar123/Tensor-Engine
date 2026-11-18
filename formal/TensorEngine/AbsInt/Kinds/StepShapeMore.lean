@@ -136,7 +136,7 @@ theorem keymask_stepKindSound (a : ℝ) : StepKindSound "keymask" (Pre.keymaskSt
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (keymask_kindSound a A r hr asm S n.toNode μ _ od hkind hpre)
     h0 (StepNode.missing_init hm) hfr he
-  obtain ⟨dd, v, ι, hdd, -, -, hι, hod, hexec, -, -⟩ := hpre
+  obtain ⟨dd, v, ι, hdd, -, -, -, hι, hod, hexec, -, -⟩ := hpre
   cases hdd
   have hch := claimX_chans (by rw [hkind]; exact ⟨_, rfl, rfl⟩) (.claim rfl) he
   refine ⟨by simpa using hinit, ?_⟩

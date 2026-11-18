@@ -56,8 +56,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open, each needing new theory: change lower bounds for the remaining kinked / flat activations (relu6,
     hardsigmoid, hardswish, abs, gelu, silu, sin) and attainment for the demoted "bound" claims (`add_bound`,
     `gain_*`, `lerp_*`, `delta_rule_*`, `shortconv_window`, `concat_forward` backward, `fixed_sum_annihilation`,
-    `depthmix_mean` with comparable sources, `keymask_restriction` on a mask dropping dominant entries: the engine's
-    score factor there reads the diagonal, executed n^-1/2 low); `linear_lookup` is demoted by table entries for an
+    `depthmix_mean` with comparable sources, `keymask_restriction` on a mask dropping a coherent diagonal where
+    `keymask.hidden_diagonal` derives no Gram: a growing dense input, distinct coherent operands, a top-k on the chain,
+    a growing window; its delta stays upper-only); `linear_lookup` is demoted by table entries for an
     input change no lookup has (role-level reachability); `upper_only_reasons` reads op kind and direction, not the
     term's role (over-states); the witness capture's KeyError on the token-memory delta-rule graphs
     (`test_every_witness_row_reads_an_attains_role`, which also fails on base for act rows);

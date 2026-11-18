@@ -113,6 +113,31 @@ def keymask_restriction_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     N ^ ξ = N ^ ((1 : ℝ) * ξ)
 
+/-- Off-diagonal scores of a self-contraction S_qk = factor sum_c u_c v_c, u_c = (W h_q)_c, v_c = (W h_k)_c (q != k: a mask hiding each query's own position leaves only these), given the input h. A fresh map's row with E[W_i W_j] = sigma^2 delta_ij gives E[(W h_q)(W h_k)] = sigma^2 <h_q, h_k> =: rho. For any coordinates with E[u_c v_c] = rho, E[S_qk] = factor d rho, and E[S_qk^2] >= (factor d rho)^2 for S_qk in L^2 (variance >= 0): with s^2 = sigma^2 |h|^2 at equal norms and C_qk = rho / s^2 the input's normalised Gram, the RMS of S_qk is at least the diagonal factor d s^2 times |C_qk|. If moreover E[(u_c v_c)^2] = m and products of distinct coordinates are uncorrelated (E[u_c v_c u_c' v_c'] = rho^2, c != c': independent rows of W), E[S_qk^2] = factor^2 (d m + d (d - 1) rho^2) exactly. For Gaussian rows m = s^4 + 2 rho^2 (Isserlis; not formalized), so E[S_qk^2] = factor^2 d^2 s^4 (C^2 + (1 + C^2) / d), between 1 and 2 times (factor d s^2)^2 (C^2 + 1/d). Over the visible pairs the RMS is the diagonal times P^1/2, P = max(E[C^2], 1/d) up to constants (`overlap.gram`: a fresh lookup's rows, E[C^2] = pi the ids' collision chance; a fixed-size dense input through fresh maps, Theta(1)). Exponent reading: x + overlap, x the scores' (diagonal) scale and overlap the exponent of P^1/2.
+    Used by: the keymask primitive's forward where it is the first mask to hide every query's own position from a self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL).
+    Read by (generated): primitives.keymask.Keymask.rule_set.forward. -/
+def keymask_hidden_diagonal_identity : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (n : ℕ) (σ : ℝ) (W : Fin n → Ω → ℝ) (x y : Fin n → ℝ),
+      (∀ i j, Integrable (fun ω => W i ω * W j ω)) →
+      (∀ i j, ∫ ω, W i ω * W j ω = if i = j then σ ^ 2 else 0) →
+      ∫ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = σ ^ 2 * ∑ i, x i * y i) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (d : ℕ) (factor ρ : ℝ) (u v : Fin d → Ω → ℝ),
+      (∀ c, Integrable (fun ω => u c ω * v c ω)) →
+      (∀ c, ∫ ω, u c ω * v c ω = ρ) →
+      ∫ ω, (factor * ∑ c, u c ω * v c ω) = factor * ((d : ℝ) * ρ) ∧
+      (MemLp (fun ω => (factor * ∑ c, u c ω * v c ω)) 2 → (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (factor * ∑ c, u c ω * v c ω) ^ 2) ∧
+      ∀ m : ℝ, (∀ c c', Integrable (fun ω => u c ω * v c ω * (u c' ω * v c' ω))) →
+        (∀ c, ∫ ω, u c ω * v c ω * (u c ω * v c ω) = m) →
+        (∀ c c', c ≠ c' → ∫ ω, u c ω * v c ω * (u c' ω * v c' ω) = ρ ^ 2) →
+        ∫ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * ((d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2)
+
+/-- Exponent reading of `keymask_hidden_diagonal_identity` (coefficients generated from the engine). -/
+def keymask_hidden_diagonal_scaling : Prop :=
+  ∀ (N ξ o : ℝ), 0 < N →
+    N ^ ξ * N ^ o = N ^ ((1 : ℝ) * ξ + (1 : ℝ) * o)
+
 /-- A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + 1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: at most floor(T / r), and at least (floor(T / r) - 1) / 2 for a query in the later half (T <= 2 t), so the count is T / r up to a constant for the later half of queries. Exponent reading with T = N^seq, r = N^ratio: seq - ratio (the window's count is its own size).
     Used by: the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend rules read (block causality: T / r, i.e. seq - ratio in exponents).
     Read by (generated): primitives.keymask.Keymask.keymask. -/

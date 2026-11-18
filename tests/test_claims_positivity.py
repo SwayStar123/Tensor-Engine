@@ -47,6 +47,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_r
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
+from tests.models_coverage import self_masked_attention
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 
 F = Fraction
@@ -366,6 +367,7 @@ def _repeated_gather() -> Graph:
 
 
 GRAPHS.append(_repeated_gather)
+GRAPHS.append(self_masked_attention)            # a mask hiding a self-contraction's diagonal (keymask_hidden_diagonal)
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its

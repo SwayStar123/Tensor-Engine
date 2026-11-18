@@ -59,7 +59,7 @@
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
      input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
      `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
-     mean-square floor), transpose (bool);
+     mean-square floor), hidden_diagonal (opt: `keymask.hidden_diagonal`), transpose (bool);
      positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
@@ -262,6 +262,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
+           hiddenDiagonal := ← opt f "hidden_diagonal",
            slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            memory := ← opt f "memory", erase := bool f "erase", selectsEntries := bool f "selects_entries",
            repeatsEntries := bool f "repeats_entries",
