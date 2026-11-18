@@ -12,8 +12,8 @@ from analyze import load
 
 HERE = Path(__file__).resolve().parent
 LR = {"attnres": -8.0, "prenorm": -5.5}         # the L0 grid optimum of each model (seed-mean val)
-KS = {("attnres", 4): (-2, -1, 0, 1, 2), ("attnres", 16): (-3, -2, -1, 0, 1),
-      ("prenorm", 4): (-2, -1, 0, 1, 2), ("prenorm", 16): (-1, 0, 1, 2, 3)}
+KS = {("attnres", 4): (-2, -1, 0, 1, 2, 3), ("attnres", 16): (-3, -2, -1, 0, 1, 2),     # each first 5 points, then
+      ("prenorm", 4): (-3, -2, -1, 0, 1, 2), ("prenorm", 16): (-3, -2, -1, 0, 1, 2, 3)}  # extended past an edge minimum
 
 
 def done(rows, model, depth, k, seed):
