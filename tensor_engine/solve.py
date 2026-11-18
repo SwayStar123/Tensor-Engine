@@ -1370,9 +1370,9 @@ def _attained_change(graph, op, xs, change, live, frozen, partial, carried, upda
     return terms
 
 
-def _init_structure(graph: Graph, zero: set[str]) -> InitStructure:
+def _init_structure(graph: Graph, zero: set[str], a: Assumptions) -> InitStructure:
     from .onset import zero_at_init           # (imports solve)
-    return InitStructure(graph, *zero_at_init(graph, zero))
+    return InitStructure(graph, *zero_at_init(graph, zero), a.init_coherent)
 
 
 def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
@@ -1672,7 +1672,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                              len(forward_metadata[out][1]), own_of.get(out), means_of.get(out))
             relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
                             if var.kind == "F" and coefficient)
-    positivity, structure = attains_table(), structure or _init_structure(graph, zero)
+    positivity, structure = attains_table(), structure or _init_structure(graph, zero, a)
     forward_attainment = {}
     for out, roles in role_terms_of.items():
         op, terms, claims_attained = forward_metadata[out]
@@ -4445,7 +4445,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     call (`_exchanged_levels`); `_derive_with`'s final coupled solves check every one (an exact exchange moves no
     stream, so the propagation steps before them need not). ``unproved``: why the held inits floated would prove
     nothing (`HeldCheck.unchecked`). ``builds`` gets the build solved."""
-    structure = _init_structure(graph, zero)
+    structure = _init_structure(graph, zero, assumptions)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
     if builds is not None:
         builds.append(built)
@@ -4802,7 +4802,7 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, 
     grown = {name: scale for name, (_, scale) in d.pretraining.items()}
     grown.update({c: grown[name] for c, name in origin.items() if name in grown})
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(origin.get(name, name)) == "zero"}
-    built = _built(graph, assumptions, known, zero, grown, structure=_init_structure(graph, zero))
+    built = _built(graph, assumptions, known, zero, grown, structure=_init_structure(graph, zero, assumptions))
     exprs = [*(e for e, _ in built.rows), *(x for s in built.stability for x in s.alternatives)]
     variables = sorted({v for expr in exprs for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = [v for v in _objective_order(graph, zero) if v.kind in ("sigma", "mu", "alpha")]

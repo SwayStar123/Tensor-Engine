@@ -39,16 +39,16 @@ def _declared(op: Op) -> tuple[Carry, ...] | None:
     return None if not carries or None in carries else carries
 
 
-def _through(t: Tensor) -> Tensor:
+def through(t: Tensor) -> Tensor:
     """``t`` followed back through the ops returning their one input unchanged."""
     while t.producer is not None and _declared(t.producer) == (Carry(Role.SAME),):
         t = t.producer.inputs[0]
     return t
 
 
-def _producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
-    """The op behind ``t`` (past `_through`) with its carries, None unless it declares exactly ``roles``."""
-    op = _through(t).producer
+def producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
+    """The op behind ``t`` (past `through`) with its carries, None unless it declares exactly ``roles``."""
+    op = through(t).producer
     carries = None if op is None else _declared(op)
     return None if carries is None or tuple(c.role for c in carries) != roles else (op, carries)
 
@@ -64,14 +64,14 @@ def _lookup(ids: Tensor, contracted: tuple) -> Mono | None:
     return rows * Fraction(1, 2) if p.le(rows) else None
 
 
-def _gram(t: Tensor, contracted: tuple) -> Mono | None:
+def gram(t: Tensor, contracted: tuple) -> Mono | None:
     """The exponent of P^1/2 of the normed input's Gram over ``contracted``: a fresh lookup's rows (`_lookup`); a dense
     input of fixed size through fresh maps, of fixed rank, Theta(1); None otherwise."""
-    if (looked := _producer(t, Role.LOOKUP)) is not None:
+    if (looked := producer(t, Role.LOOKUP)) is not None:
         return _lookup(looked[0].inputs[0], contracted)
-    while (mapped := _producer(t, Role.MAP)) is not None:
+    while (mapped := producer(t, Role.MAP)) is not None:
         t = mapped[0].inputs[0]
-    t = _through(t)
+    t = through(t)
     fixed = t.producer is None and t.encoding == DENSE and not any(t.size.get(axis) > 0 for axis in t.size.axes)
     return ONE if fixed else None
 
@@ -83,18 +83,18 @@ def _shared_input(op: Op) -> tuple[Tensor, tuple] | None:
     otherwise."""
     if (carries := _declared(op)) is None or tuple(c.role for c in carries) != (Role.WEIGHTS, Role.VALUES):
         return None
-    rows = _producer(op.inputs[0], Role.ROWS)
-    scores = None if rows is None else _producer(rows[0].inputs[0], Role.QUERIES, Role.KEYS)
+    rows = producer(op.inputs[0], Role.ROWS)
+    scores = None if rows is None else producer(rows[0].inputs[0], Role.QUERIES, Role.KEYS)
     if scores is None:
         return None
     pairs, (queries, _) = scores
-    maps = [_producer(t, Role.MAP) for t in (*pairs.inputs, op.inputs[1])]
+    maps = [producer(t, Role.MAP) for t in (*pairs.inputs, op.inputs[1])]
     if None in maps or len({id(m.param) for m, _ in maps}) != 3 or len({c for _, (c,) in maps}) != 1:
         return None
     (carry,) = maps[0][1]
     if any(carry.kept[a] is not None for a in queries.axes):
         return None                         # the pairs contract a coordinate of H the maps keep
-    norms = [_producer(m.inputs[0], Role.NORM) for m, _ in maps]
+    norms = [producer(m.inputs[0], Role.NORM) for m, _ in maps]
     if None in norms or len({id(n) for n, _ in norms}) != 1:
         return None
     norm, (normed,) = norms[0]
@@ -109,13 +109,13 @@ def overlap(op: Op) -> Mono | None:
     This certifies the Gram only; the exact-output comparison also assumes `GAUSSIAN_SCORE_MOMENT_REGIME`.
     """
     shared = _shared_input(op)
-    return None if shared is None else _gram(*shared)
+    return None if shared is None else gram(*shared)
 
 
 def mean_collision(op: Op) -> Mono | None:
     """The mean-square collision floor pi in m = w^T C w, through the same exact carries as P."""
     shared = _shared_input(op)
-    looked = None if shared is None else _producer(shared[0], Role.LOOKUP)
+    looked = None if shared is None else producer(shared[0], Role.LOOKUP)
     if looked is None:
         return None
     ids = looked[0].inputs[0]

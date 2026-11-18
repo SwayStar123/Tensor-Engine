@@ -14,6 +14,7 @@ Every claim here is about a softmax over a finite set of slots and what it is ap
   its output (to 0 as p_sink -> 1);
 * masking (``keymask_restriction``): setting invisible scores to -inf keeps the visible ones exactly and makes the
   softmax the softmax over the visible keys (its limit as the invisible scores go to -inf), whatever selected them;
+* the hidden diagonal (``keymask_hidden_diagonal``): a self-contraction's off-diagonal scores, P^1/2 of its diagonal;
 * the visible counts (``keymask_visible_counts``): a window of w keys sees min(t + 1, w), block causality (entry i
   visible to query t iff floor(t / r) > i) sees floor(t / r) entries, ~ T / r;
 * the attending counts (``keymask_attending_counts``): a window shows key s to min(w, T - s) queries, block causality
@@ -208,6 +209,51 @@ KEYMASK_RESTRICTION = Claim(
 """,
 )
 
+# a score S_qk = factor sum_c u_c v_c of rows u = W h_q, v = W h_k, and its square
+_S = "(factor * ∑ c, u c ω * v c ω)"
+KEYMASK_HIDDEN_DIAGONAL = Claim(
+    name="keymask_hidden_diagonal",
+    bounds=Bounds.EXACT,
+    used_by=("the keymask primitive's forward where it is the first mask to hide every query's own position from a "
+             "self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores "
+             "are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL)"),
+    statement=("Off-diagonal scores of a self-contraction S_qk = factor sum_c u_c v_c, u_c = (W h_q)_c, v_c = (W h_k)_c "
+               "(q != k: a mask hiding each query's own position leaves only these), given the input h. A fresh map's "
+               "row with E[W_i W_j] = sigma^2 delta_ij gives E[(W h_q)(W h_k)] = sigma^2 <h_q, h_k> =: rho. For any "
+               "coordinates with E[u_c v_c] = rho, E[S_qk] = factor d rho, and E[S_qk^2] >= (factor d rho)^2 for "
+               "S_qk in L^2 (variance >= 0): with s^2 = sigma^2 |h|^2 at equal norms and C_qk = rho / s^2 the input's "
+               "normalised Gram, the RMS of S_qk is at least the diagonal factor d s^2 times |C_qk|. If moreover "
+               "E[(u_c v_c)^2] = m and products of distinct coordinates are uncorrelated (E[u_c v_c u_c' v_c'] = "
+               "rho^2, c != c': independent rows of W), E[S_qk^2] = factor^2 (d m + d (d - 1) rho^2) exactly. For "
+               "Gaussian rows m = s^4 + 2 rho^2 (Isserlis; not formalized), so E[S_qk^2] = factor^2 d^2 s^4 (C^2 + "
+               "(1 + C^2) / d), between 1 and 2 times (factor d s^2)^2 (C^2 + 1/d). Over the visible pairs the RMS is "
+               "the diagonal times P^1/2, P = max(E[C^2], 1/d) up to constants (`overlap.gram`: a fresh lookup's rows, "
+               "E[C^2] = pi the ids' collision chance; a fixed-size dense input through fresh maps, Theta(1)). "
+               "Exponent reading: x + overlap, x the scores' (diagonal) scale and overlap the exponent of P^1/2."),
+    terms=((("x", F(1)), ("overlap", F(1))),),
+    lean_identity=f"""
+(∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (σ : ℝ) (W : Fin n → Ω → ℝ) (x y : Fin n → ℝ),
+    (∀ i j, Integrable (fun ω => W i ω * W j ω)) →
+    (∀ i j, ∫ ω, W i ω * W j ω = if i = j then σ ^ 2 else 0) →
+    ∫ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = σ ^ 2 * ∑ i, x i * y i) ∧
+  ∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (d : ℕ) (factor ρ : ℝ) (u v : Fin d → Ω → ℝ),
+    (∀ c, Integrable (fun ω => u c ω * v c ω)) →
+    (∀ c, ∫ ω, u c ω * v c ω = ρ) →
+    ∫ ω, {_S} = factor * ((d : ℝ) * ρ) ∧
+    (MemLp (fun ω => {_S}) 2 → (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, {_S} ^ 2) ∧
+    ∀ m : ℝ, (∀ c c', Integrable (fun ω => u c ω * v c ω * (u c' ω * v c' ω))) →
+      (∀ c, ∫ ω, u c ω * v c ω * (u c ω * v c ω) = m) →
+      (∀ c c', c ≠ c' → ∫ ω, u c ω * v c ω * (u c' ω * v c' ω) = ρ ^ 2) →
+      ∫ ω, {_S} ^ 2 = factor ^ 2 * ((d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2)
+""",
+    lean_scaling="""
+∀ (N ξ o : ℝ), 0 < N →
+  N ^ ξ * N ^ o = N ^ ({c0_x} * ξ + {c0_overlap} * o)
+""",
+)
+
 KEYMASK_VISIBLE_COUNTS = Claim(
     name="keymask_visible_counts",
     used_by=("the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend "
@@ -260,7 +306,7 @@ KEYMASK_ATTENDING_COUNTS = Claim(
 )
 
 CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION,
-          KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS)
+          KEYMASK_RESTRICTION, KEYMASK_HIDDEN_DIAGONAL, KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
 
@@ -272,8 +318,8 @@ _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOL
                 "weights, larger for a sharp pooling")
 
 # the visible scores are a subset of the scores, at most their scale: below it where the mask drops the dominant
-# entries (a self-contraction's diagonal under a blocks or top-k mask: n^-1/2 of it)
-_VISIBLE = "the visible scores' scale is at most the scores' (a mask can drop their dominant entries)"
+# entries (a coherent contraction's diagonal under a blocks or top-k mask); STRUCTURAL gates the forward's attainment
+_VISIBLE = "the visible scores' scale is at most the scores': a mask can drop their dominant entries"
 
 ATTAINS_ENTRIES = {
     # ----- pool -----
@@ -307,7 +353,8 @@ ATTAINS_ENTRIES = {
     ('pool', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): 'upper_only: second-order term; ' + _TIES,
     ('pool', 'delta', 'mul_delta', 2, 'dx0+gain+mu'): 'upper_only: second-order term; ' + _TIES,
     # ----- keymask: the identity on the visible scores, whose scale the claim does not give -----
-    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'upper_only: ' + _VISIBLE,
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'lower: keymask_restriction',   # where STRUCTURAL holds
+    ('keymask', 'forward', 'keymask_hidden_diagonal', 0, 'x0'): 'lower: keymask_hidden_diagonal',
     ('keymask', 'delta', 'keymask_restriction', 0, 'dx0'):
         'upper_only: ' + _VISIBLE + '; a top-k selection is also held fixed over the step (SELECTION_FIXED)',
     ('keymask', 'backward', 'keymask_restriction', 0, 'in0: g'): 'exact',

@@ -200,11 +200,13 @@ def _listed() -> dict[tuple[str, str, str], list]:
 
 class InitStructure:
     """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
-    init and each tensor's exact-zero flag there (`onset.zero_at_init`)."""
+    init and each tensor's exact-zero flag there (`onset.zero_at_init`); ``init_coherent``: the contractions read
+    coherent (`Assumptions.init_coherent`, resolved)."""
 
-    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool]):
+    def __init__(self, graph: Graph, zero: frozenset[str], zeros: dict[str, bool], init_coherent: tuple):
         self.graph = graph
         self.zero, self.zeros = zero, zeros
+        self.init_coherent = init_coherent
         self.parity = provenance.init_provenance(graph).parity
         users: dict[str, list[Op]] = {}
         for o in graph.ops:

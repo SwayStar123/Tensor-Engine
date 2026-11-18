@@ -128,6 +128,11 @@ def _across_effective_count(env):
     return effective if collision is None else mono_min([effective, -collision])
 
 
+def _hidden_diagonal(env):
+    from ..primitives.keymask import hidden_diagonal
+    return hidden_diagonal(env.op)
+
+
 def fixes_sums(op, index: int, attr: str) -> bool:
     """Whether input ``index``'s producer fixes its sums over the dim the op records in ``attr`` exactly
     (`Primitive.fixed_sums`); false if the op records none."""
@@ -182,6 +187,8 @@ VARS: dict[str, Callable] = {
     # the op's `Assumptions.across_overlaps` entry (absent: none)
     "across_overlap": lambda env: dict(env.a.across_overlaps or ()).get(env.op.output.name),
     "across_effective_count": _across_effective_count,
+    # keymask: P^1/2 below the scores where it hides a self-contraction's diagonal (`keymask.hidden_diagonal`)
+    "hidden_diagonal": _hidden_diagonal,
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")

@@ -1,8 +1,9 @@
 """Small graphs that reach rule branches the other reference architectures never do, so the rule model's coverage gate
 (`tests/test_rulecheck.py`, which counts the branches the differential test's queries run) has a query for each:
 operands that are coherent at init through weight sharing, a mask injecting into a noise channel that is not its own,
-an op whose input never changes."""
+an op whose input never changes, a mask hiding a self-contraction's diagonal."""
 from tensor_engine import Graph, Mono
+from tensor_engine.graph import DENSE
 from tensor_engine.exponents import ONE
 
 
@@ -44,4 +45,26 @@ def rope_on_fixed_input() -> Graph:
     d_in, d_out = g.dim("in"), g.dim("out")
     x = g.input("x", d_in, encoding="dense")
     g.loss(g.linear(g.rope(x, "rot", over=d_in), d_out, "W"))
+    return g
+
+
+def self_masked_attention(mode: str = "blocks", ids: bool = True, grown: bool = True) -> Graph:
+    """Scores contract(h, h) of one fresh map's output h masked by ``mode`` ("window" keeps each query's own position,
+    "blocks" hides it, "topk" selects by a separate selector), a sink softmax and values h; the input: token ids or
+    dense features, of a size growing with width (``grown``) or fixed."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    size = {"width": 1} if grown else {}
+    x = g.input("tokens", g.dim("vocab", **size)) if ids else g.input("x", g.dim("feats", **size), encoding=DENSE)
+    h = g.linear(x, d, "W_in")
+    scores = g.contract(h, h, over=d, name="scores")
+    if mode == "blocks":
+        masked = g.keymask(scores, "mask", "blocks", block=g.dim("block"))
+    elif mode == "window":
+        masked = g.keymask(scores, "mask", "window", count=4)
+    else:
+        selector = g.contract(g.linear(x, d, "W_qs"), g.linear(x, d, "W_ks"), over=d, name="selector")
+        g.loss(selector)
+        masked = g.keymask(scores, "mask", "topk", selector=selector, count=2)
+    g.loss(g.linear(g.attend(g.sink_softmax(masked, "probs"), h, "att"), g.dim("out"), "W_out"))
     return g

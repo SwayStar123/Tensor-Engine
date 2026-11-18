@@ -87,7 +87,7 @@ def test_centred_norm_annihilates_a_constant_or_output_parallel_cotangent(head, 
 def classification(graph):
     """The shipped attainment classification of the graph's norm backward at init (`attains_table`, `gated`)."""
     op = next(op for op in graph.ops if op.kind == "norm")
-    init = InitStructure(graph, frozenset(), {name: False for name in graph.tensors})
+    init = InitStructure(graph, frozenset(), {name: False for name in graph.tensors}, ())
     key = Key("norm", "backward", f"{op.attrs['norm_kind']}_norm_backward", 0, "in0: g-x0")
     return gated(key, attains_table()[key], lambda: init.met(op))
 
@@ -230,7 +230,7 @@ def norm_backward_status(graph, a):
     assert found
     form = tuple(Reading(tuple(tuple(Key(op.kind, "backward", c, i, f.role) for c, i in factor)
                                for factor in f.factors), f.instances) for f in found)
-    init = InitStructure(graph, *zero_at_init(graph))
+    init = InitStructure(graph, *zero_at_init(graph), ())
     row = RowInfo(0, "norm input gradient", "update", "Dshared", op.inputs[0].name, op.output.name, "norm", False,
                   cites=(form,), holds=init.met(op))
     return row_status(row)[0]

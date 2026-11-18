@@ -644,6 +644,11 @@ def _backward_entries(op, init) -> bool:
     return backward_entries(op, init.graph)
 
 
+def _keeps_input_scale(op, init) -> bool:
+    from ..primitives.keymask import keeps_input_scale  # Import cycle: primitives -> rules -> claims -> positivity.
+    return keeps_input_scale(op, init.init_coherent)
+
+
 STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
@@ -653,6 +658,9 @@ STRUCTURAL = {
         "renormalised inputs": _renormalised_inputs},
     **{('lerp', 'forward', 'lerp_forward', term, role): {"orthogonal ends": _orthogonal_ends}
        for term, role in ((0, 'x0'), (1, 'sigma+x1'))},
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {
+        "visible scores at the scores' scale (entries alike, or a coherent diagonal shown or hidden earlier)":
+            _keeps_input_scale},
 }
 
 CLAIMS: tuple[Claim, ...] = (

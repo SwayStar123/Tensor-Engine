@@ -946,7 +946,7 @@ def _normed(fn):
 
 
 def _residual_conditions(g, zero=()):
-    init = attainment.InitStructure(g, *zero_at_init(g, zero))
+    init = attainment.InitStructure(g, *zero_at_init(g, zero), ())
     return {op.output.name: init.met(op) for op in g.ops if op.kind == "residual"}
 
 
@@ -1010,7 +1010,7 @@ def test_an_underived_update_blocks_the_updates_after_it():
     assert _residual_conditions(g) == {"res1": frozenset({"constant step"}),
                                        "res2": ALL_MET - {"renormalised inputs"}}
     value = attains(*NORMALIZED_KEY)
-    init = attainment.InitStructure(g, *zero_at_init(g))
+    init = attainment.InitStructure(g, *zero_at_init(g), ())
     res2 = next(op for op in g.ops if op.output.name == "res2")
     assert attainment.gated(NORMALIZED_KEY, value, lambda: init.met(res2))[0] == "upper_only"
 
@@ -1036,7 +1036,7 @@ def test_lerp_lower_needs_orthogonal_ends_from_the_graph():
         b = a if shared else g.act(g.linear(h, d, "W_b"), "tanh", "b")
         g.loss(g.linear(g.lerp(a, b, "mix", "w"), g.dim("out"), "W_out"))
         op = next(op for op in g.ops if op.kind == "lerp")
-        return attainment.InitStructure(g, *zero_at_init(g)).met(op)
+        return attainment.InitStructure(g, *zero_at_init(g), ()).met(op)
     assert met(shared=False) == {"orthogonal ends"}
     assert met(shared=True) == met(shared=False, zero=True) == frozenset()
     for key in (("lerp", "forward", "lerp_forward", 0, "x0"), ("lerp", "forward", "lerp_forward", 1, "sigma+x1")):
