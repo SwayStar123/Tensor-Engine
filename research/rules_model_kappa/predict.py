@@ -11,6 +11,7 @@ results/true.jsonl (global-lr arm) and results/ER.jsonl (engine arm). kappa: res
 
 kappa is read at the reference arm's operating base (its measured optimum; finite step). +-: root-sum-square of the
 optimum SEs and the kappa ratio's per-seed SE. Pass: |error| <= 1/2.
+Summary lines exclude the negative controls (CONTROLS).
 Usage: python predict.py [--loss] [--limit]  (--loss: the loss-rate kappa; --limit: kappa at c = 2^-24)
 """
 import collections
@@ -29,7 +30,8 @@ from analyze import summary  # noqa: E402
 
 PAIRS = [("dense_w32", "dense"), ("dense_out8", "dense"), ("dense_res4", "dense"), ("dense_ffn4", "dense"),
          ("dense_noqk", "dense"), ("gdn_w32", "gdn"), ("gdn_res4", "gdn"), ("gdn_bias2", "gdn"), ("gdn_bias8", "gdn"),
-         ("gdn", "dense"), ("kda", "dense"), ("kda", "gdn"), ("dense_pad8", "dense")]
+         ("gdn", "dense"), ("kda", "dense"), ("kda", "gdn")]
+CONTROLS = [("dense_pad8", "dense"), ("dense_pad64", "dense")]
 OPT = {"global": summary("true"), "engine": summary("ER")}
 FIELD = "kappa_loss" if "--loss" in sys.argv else "kappa"
 
@@ -74,7 +76,7 @@ def measured_shift(arm, variant, ref):
 
 
 def errors(variant, ref):
-    """{predictor: (error, se, prediction)} for one pair."""
+    """{predictor: (error, se, prediction, measured shift)} for one pair."""
     out = {}
     for name, arm, use_kappa in (("global", "global", False), ("rules", "engine", False),
                                  ("kappa", "global", True), ("rules*kappa", "engine", True)):
@@ -94,17 +96,28 @@ def cell(e):
     return f"{err:+.2f} ± {se:.2f} {'✓' if abs(err) <= 0.5 else '✗'}"
 
 
-def permutation_control(table, trials=2000):
-    """Pass rate of rules*kappa when each variant gets another pair's kappa prediction (a predictor with the right
-    marginal but no information): the comparison's power to fail."""
+def permutation_control(rows, trials=20000):
+    """rows: [(measured shift, prediction)]. Pass rate when the predictions are shuffled across pairs (the right
+    marginal, no information) and the share of shuffles passing at least as many pairs as the real assignment."""
     rng = random.Random(0)
-    rows = [(e["rules*kappa"][3], e["rules*kappa"][2]) for e in table.values() if e["rules*kappa"]]
-    rate = []
+    actual = sum(abs(t - p) <= 0.5 for t, p in rows)
+    preds = [p for _, p in rows]
+    counts = []
     for _ in range(trials):
-        preds = [p for _, p in rows]
         rng.shuffle(preds)
-        rate.append(np.mean([abs(t - p) <= 0.5 for (t, _), p in zip(rows, preds)]))
-    return float(np.mean(rate)), float(np.mean([abs(t - p) <= 0.5 for t, p in rows]))
+        counts.append(sum(abs(t - p) <= 0.5 for (t, _), p in zip(rows, preds)))
+    return actual / len(rows), float(np.mean(counts)) / len(rows), float(np.mean([c >= actual for c in counts]))
+
+
+def summarise(table, name):
+    big = [e for e in table.values() if e[name] and abs(e[name][3]) > 0.5]
+    es = [e[name][0] for e in table.values() if e[name]]
+    line = (f"{name:12s} pass {sum(abs(x) <= 0.5 for x in es)}/{len(es)}, on shifts > 1/2 octave "
+            f"{sum(abs(e[name][0]) <= 0.5 for e in big)}/{len(big)}; rms error {math.sqrt(np.mean(np.square(es))):.2f}")
+    if name in ("kappa", "rules*kappa"):
+        a, sh, p = permutation_control([(e[name][3], e[name][2]) for e in table.values() if e[name]])
+        line += f"; shuffled-prediction pass rate {sh:.2f} vs {a:.2f}, p = {p:.4f}"
+    return line
 
 
 if __name__ == "__main__":
@@ -112,7 +125,9 @@ if __name__ == "__main__":
     print("\n| variant | ref | true shift (global) | ER shift | κ pred (global) | κ pred (engine) |")
     print("|---|---|---|---|---|---|")
     table = {}
-    for v, ref in PAIRS:
+    for v, ref in PAIRS + CONTROLS:
+        if (("engine", v, 1) not in KAPPA) or v not in OPT["engine"] or v not in OPT["global"]:
+            continue
         table[v, ref] = errors(v, ref)
         t = measured_shift("global", v, ref)
         r = measured_shift("engine", v, ref)
@@ -125,8 +140,4 @@ if __name__ == "__main__":
     for (v, ref), e in table.items():
         print(f"| {v} | {ref} | " + " | ".join(cell(e[k]) for k in ("global", "rules", "kappa", "rules*kappa")) + " |")
     for k in ("global", "rules", "kappa", "rules*kappa"):
-        es = [e[k][0] for (v, _), e in table.items() if e[k] and v != "dense_pad8"]
-        print(f"{k:12s} pass {sum(abs(x) <= 0.5 for x in es)}/{len(es)}  rms error {math.sqrt(np.mean(np.square(es))):.2f}"
-              " (control excluded)")
-    shuffled, actual = permutation_control({k: e for k, e in table.items() if k[0] != "dense_pad8"})
-    print(f"permutation control (rules*kappa): pass rate actual {actual:.2f}, kappa predictions shuffled {shuffled:.2f}")
+        print(summarise({p: e for p, e in table.items() if p not in CONTROLS}, k))
