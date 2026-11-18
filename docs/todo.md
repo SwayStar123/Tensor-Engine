@@ -42,14 +42,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
     replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
     copies) and logits chunked by row, or a smaller stated proxy vocabulary.
-  - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
-    per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
-    1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
-    κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
-    W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
-    `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
-    The kernel (`tp.kernel`) refuses every group whose gradient crosses a delta mixer's output norm (order-1 tail,
-    ε-dominated); closing it needs the ε-scale tail in closed form over the stated law.
+  - GDN / KDA behind a delta mixer's output norm: v and a per-head decay are read (radial; P85's table per slot,
+    `DeltaRule.degenerate_rows`); q, k and upstream stay refused. In the demos the read groups' first step does not move
+    the logits (a → 0), so no new κ there. Open: (1) wire `tp.row0`'s certified quadrature over s into the particle
+    program (per head at its U and gradient coefficients: Rao-Blackwellise position 0's s), which un-refuses the
+    transverse groups at one position (sign, Adam, SGD off coincidence; SGD on coincidence diverges); it needs the law
+    of s (spherical only for isotropic q, k: silu-then-normalise is not); (2) positions 1..3 (order 2..4) have no row
+    theory, so with more than one position q, k and an erasing beta stay refused. (3) The gate's coincident guard (d_v
+    <= 3 refused, P85 (9.2)) may be conservative: executed W_beta under SGD at d_v = 1 gives a = 0.067, 0.021, 0.0039 at
+    eps = 1e-2, 1e-4, 1e-6 (review of #289), no divergence; kept as refereed. The kernel (`tp.kernel`) refuses every
+    group whose gradient crosses a delta mixer's output norm (order-1 tail, ε-dominated); closing it needs the ε-scale
+    tail in closed form over the stated law.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.

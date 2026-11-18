@@ -11,8 +11,8 @@ import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_NORM_GROUP_ENTRIES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
-                           UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
+                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL, ROW0_REGULAR_JOINT,
+                           SHARED_BATCH_MEAN, UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..errors import DerivationError, FirstStepRefused, KernelRefused, LimitRefusal
@@ -972,43 +972,86 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
     derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
     particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
     the tail cut at ||x|| ~ sqrt(eps), and not sampled). A step not scale-invariant in the gradient
-    (`Transform.homogeneity`) on a step row equal to a held-out one (`LimitModel.coincident_rows`) moves that row by
-    J(x)^T g itself, ~ ||x||^-1: b reads E ||x||^-4 and its variance E ||x||^-8, so there the threshold is 8
-    (`NORMALISER_TAIL`). The order is derived along the producers (`Orders`), at most d; at most the
-    threshold or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its forward
-    value stands) except along the producer's inputs radial on the degenerate positions (`Primitive.radial_inputs`:
-    their change is O(|x|), so J(x) times it is bounded; the others' gradients are refused), else the density near 0
-    is stated. The orders are over feature entries (`Primitive.vanishing_order`): a statistic over batch or position
-    entries has none derived."""
+    (`Transform.homogeneity`: "linear", else "bounded") on a step row equal to a held-out one
+    (`LimitModel.coincident_rows`) moves that row by J(x)^T g itself, ~ ||x||^-1: b reads E ||x||^-4 and its variance
+    E ||x||^-8, so for those steps the threshold is 8. The order is derived along the producers (`Orders`), at most d;
+    at most a threshold or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its
+    forward value stands), unless the input's producer derives its degenerate rows (`Primitive.degenerate_rows`): then
+    each of its input slots is decided by its `Row` (`_row_verdict`), refusing only the gradient through that slot.
+    A refusal reads the steps behind what it refuses (`_steps`); the tape refuses every group behind it. The density
+    near 0 is stated (`NORMALISER_TAIL`). The orders are over feature entries (`Primitive.vanishing_order`): a
+    statistic over batch or position entries has none derived."""
     from . import of
+    x = op.inputs[0]
     centred = op.attrs.get("norm_kind", "rms") == "layer"
     orders = Orders(model.ctx)
-    order = None if couples_slots(op) else orders.of(op.inputs[0], reduction_count(op, model.ctx) - centred)
-    variant = sorted(p for p, t in ((p, model.hyper[p].transform) for p in model.behind(op.output.name))
-                     if t is not None and (t.homogeneity is None or t.homogeneity.gradient))
-    coincident = bool(variant) and model.coincident_rows(op.inputs[0].name)
-    threshold = 8 if coincident else 4
-    if order is not None and order > threshold:
-        model.rests_on(op.output.name, NORMALISER_TAIL)
-        return
+    order = None if couples_slots(op) else orders.of(x, reduction_count(op, model.ctx) - centred)
     why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
+    coincident = model.coincident_rows(x.name)
+    kinds, refused = {}, set()      # per slot of the producer: its row's kind; the slots whose gradient is refused
+    for threshold, steps in ((4, {"linear", "bounded"}), (8, {"linear"} if coincident else set())):
+        if order is not None and order > threshold or not steps & _steps(model, x.name):
+            continue
+        rows = None if x.producer is None else of(x.producer).degenerate_rows(x.producer, orders, threshold,
+                                                                               model.positions)
+        if rows is None:
+            model.tape.refuse_gradient(out, f"{name}: its input {x.name}: {why}: " + (
+                "the gradient through it reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated below "
+                "order 5 and not sampled by the particles" if threshold == 4 else
+                "a step not scale-invariant in the gradient on a step row equal to a held-out one (shared tokens, "
+                "positive probability under the data law) moves that row by ~ ||x||^-1: b reads E ||x||^-4 and its "
+                "variance E ||x||^-8, eps-dominated below order 9 and not sampled by the particles"))
+            continue
+        for i, (t, row) in enumerate(zip(x.producer.inputs, rows)):
+            kinds.setdefault(i, row.kind)
+            for reason, which in _row_verdict(row, threshold, coincident):
+                if steps & _steps(model, t.name) & ({"linear", "bounded"} if which == "all" else {which}):
+                    model.refuse_gradient_of(t, x.producer, layer, f"{name}: its input {x.name} ({why}), through "
+                                                                   f"{t.name}: {reason}")
+                    refused.add(i)
+    for i, kind in kinds.items():
+        if i not in refused and kind in ("radial", "gate") and model.behind(x.producer.inputs[i].name):
+            model.rests_on(op.output.name, DELTA_RULE_ROWS if kind == "radial" else ROW0_REGULAR_JOINT)
+    model.rests_on(op.output.name, NORMALISER_TAIL)
 
-    def refusal(via: str) -> str:
-        reads = (f"a step not scale-invariant in the gradient ({', '.join(variant)}) on a step row equal to a held-out "
-                 f"one (shared tokens, positive probability under the data law) moves that row by ~ ||x||^-1{via}: b "
-                 "reads E ||x||^-4 and its particle estimate E ||x||^-8" if coincident else
-                 f"the gradient through it{via} reads E ||x||^-2 and its particle estimate E ||x||^-4")
-        return (f"{name}: its input {op.inputs[0].name}: {why}: {reads}, eps-dominated at order {threshold} or below "
-                "and not sampled by the particles")
-    producer = op.inputs[0].producer
-    radial = () if producer is None else of(producer).radial_inputs(producer, orders, threshold)
-    if not radial:
-        model.tape.refuse_gradient(out, refusal(""))
-        return
-    for i, t in enumerate(producer.inputs):
-        if i not in radial:
-            model.refuse_gradient_of(t, producer, layer, refusal(f" (via {t.name})"))
-    model.rests_on(op.output.name, DELTA_RULE_ROWS)
+
+def _steps(model, name: str) -> set[str]:
+    """The kinds of the steps behind tensor ``name``: "linear" (not scale-invariant in the gradient) or "bounded"."""
+    return {"linear" if t.homogeneity is None or t.homogeneity.gradient else "bounded"
+            for t in (model.hyper[p].transform for p in model.behind(name)) if t is not None}
+
+
+def _row_verdict(row, threshold: float, coincident: bool) -> list[tuple[str, str]]:
+    """(why, which groups: "all", "linear" or "bounded" steps) the gradient through one input slot is undetermined, by
+    its degenerate rows' `Row` (P85's per-group table, `pro_answers/verify/p85.md`; the moments of U = |v|^2 / d_v,
+    `tp.row0.value_moment`). Radial: as the input's own order. A gate: exactly 0 off coincident rows (P85 (9.1)),
+    Theta(sqrt(eps)) on them, its coefficient reading E U^-3/2 under a step linear in the gradient, E U^-1 under a
+    bounded one (P85 (9.2), (11.5)-(11.6)). Transverse: a linear step on coincident rows diverges as eps^-1/2 (P85
+    (8.10)-(8.15)); otherwise the limit is finite iff E U^-1/2 < inf (P85 (11.3)), its value the quadrature over s
+    (`tp.row0`), which the particle program does not run."""
+    from ..tp.row0 import value_moment
+    if row.kind == "absent":
+        return []
+    if row.kind == "open":
+        return [("no theory of these rows derives the gradient along it", "all")]
+    if row.kind == "radial":
+        if row.order > threshold:
+            return []
+        return [(f"it moves the degenerate rows by O(|row|) over a factor vanishing with order {row.order}, at most "
+                 f"{threshold}: eps-dominated and not sampled by the particles", "all")]
+    if row.kind == "gate":
+        if not coincident:
+            return []
+        return [(f"the position-0 gate's coincident gain reads E U^{power} = inf at d_v = {row.value} (P85 (9.2))", which)
+                for power, which in ((-1.5, "linear"), (-1.0, "bounded")) if math.isinf(value_moment(row.value, power))]
+    found = [("a step linear in the gradient on coincident position-0 rows moves the held-out row by its own kernel: "
+              "a ~ eps^-1/2, b ~ eps^-1 (P85 (8.10)-(8.15))", "linear")] if coincident else []
+    if math.isinf(value_moment(row.value, -0.5)):
+        return found + [(f"the position-0 kernel's gain reads E U^-1/2 = inf at d_v = {row.value}: log-divergent in "
+                         "eps (P85 (11.3))", "all")]
+    return found + [("the position-0 row's limit is finite (P85 §12.1, P104) but set at the eps scale of the score s, "
+                     "which no particle samples: its value is the quadrature over s (`tp.row0`), not run by the "
+                     "particle program", "all")]
 
 
 class Orders:

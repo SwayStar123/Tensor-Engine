@@ -572,8 +572,12 @@ ASSUMPTION_DISPOSITIONS = {
                               "lower orders' tails, are stated"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
                                "vanishes with order min(t + 1, dk, dv) at position t, and v and a per-head decay move "
-                               "it by O(|o|) there (`DeltaRule.radial_inputs`); the densities and injectivity are "
-                               "stated"),
+                               "it by O(|o| / sigma_min) there (`DeltaRule.degenerate_rows`); the densities and the "
+                               "value matrix's sigma_min order are stated"),
+    "row-0 regular joint law": ("limit-calculator assumption, not a derivation rule — the delta rule's position-0 gate "
+                                "is read by the particles as exactly 0 off coincident rows and Theta(sqrt(eps)) on "
+                                "them (P85 §9, refereed; `norm._row_verdict`); the scores' bounded Lipschitz joint "
+                                "density with no diagonal mass is stated"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
@@ -908,7 +912,8 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "joint buffer law", "normaliser input tail", "delta-rule output rows", "kernel first-order error", "bp-like readout",
+    "joint buffer law", "normaliser input tail", "delta-rule output rows", "row-0 regular joint law",
+    "kernel first-order error", "bp-like readout",
     "tangent uniform integrability", "sign anti-concentration", "exact b: derived under stated assumptions; no rate",
     "replica normal approximation",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",

@@ -1730,19 +1730,29 @@ NORMALISER_TAIL = Stated(
     "E ||x||^-8); a lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate "
     "(twice that there), unchecked.")
 
-# `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
-DELTA_RULE_ROWS = Stated(
-    "delta-rule output rows",
-    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
-    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
-    "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
-    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
-
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",
     "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
     "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
     "is a declared count, which the engine reads as zero, never this premise.")
+
+# `DeltaRule.degenerate_rows`: which delta-rule positions may be degenerate, and why v and a per-head decay move them
+# boundedly
+DELTA_RULE_ROWS = Stated(
+    "delta-rule output rows",
+    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . Phi(t, s) k_s, vanishes with order at "
+    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), and V_t's t + 1 "
+    "<= dv value columns have sigma_min vanishing with order (v's order over dv) - t, the decay bounded away from 0: so "
+    "a change of v or of a per-head decay moves o_t by O(|o_t| / sigma_min(V_t)).")
+
+# `norm._row_verdict`'s gate at position 0 (P85 §9, `pro_answers/verify/p85.md`)
+ROW0_REGULAR_JOINT = Stated(
+    "row-0 regular joint law",
+    "the delta rule's position-0 scores on a held-out row and a step row, (s_held, s_train), have a bounded Lipschitz "
+    "joint density with no mass on the diagonal unless the rows coincide (a shared token), and each score's law is "
+    "even given the head's other variables (q's sign independent of beta, of v and of the gradient factors; q and k "
+    "distinct tensors, which is checked): the gate's held-out gain is then exactly 0 off coincidence (an odd integrand "
+    "against an even law, P85 (9.1)) and Theta(sqrt(eps)) on it (P85 (9.2)-(9.3)); not checked from the particles.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",
