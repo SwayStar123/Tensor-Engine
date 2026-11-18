@@ -33,6 +33,11 @@ claims.SPARSE_RMS; checked against Lean by the rulecheck differential). The seed
   built evaluation the stream's propagated channels stay Θ(1): every other contraction (wq, wk, …) acts on it with its
   own whole share, and all shares stay whole. That needs the part built through both transposes (todo "Joint built
   shares in a deep stream").
+- **Kimi K3 (cross-check, `cl-engine-vs-mup-diff`), unchanged.** Width + granularity, Adam: w_gate / w_in init
+  g^-1/2 n^-1/2, w_out g^1/2 n^-1/2, every share whole, on master and here; all four axes: unresolved at w_in /
+  w_gate (`NORMALIZED_UPDATE_OPERATOR`'s floor: the update's operator norm, not a share). w_gate / w_in's g^-1/2 is the
+  deep-stream reading above, so it stays against Complete-μE's g-free init. w_out is no contraction (its fan-in
+  shrinks with g): its g^1/2 is the CLT fan-in init, not a share.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
