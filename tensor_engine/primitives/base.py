@@ -622,6 +622,10 @@ class Primitive:
         without one) and the `Assumptions` ``a``."""
         return semantics.backward(self._rules(), op, xs, g, p, factor, a)
 
+    def member_backward(self, op: Op, xs: list, g, p, factor, a):
+        """Input 0's gradient through one member's own rows of the op's matrix (`rulelang.RuleSet.member_backward`)."""
+        return semantics.member_backward(self._rules(), op, xs, g, p, factor, a)
+
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
         ops with a parameter define it."""

@@ -268,6 +268,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
   built part's own built part at min(h, d), the least monotone majorant of the same-share reading (section 5.1): the
   premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
+- **Joint built shares in a deep stream.** Inside a use u's built evaluation another contraction V acts on u's built
+  part with V's share of its whole change, not the part built through both transposes (`provenance.built_parts`). In a
+  stack every contraction then stays read whole: the hybrid demo's experts keep init g^-1/2 n^-1/2 and its per-head
+  KDA q n^-1, against flat measured gains (findings 2026-11-18). Needs the joint part (a backward through u then V
+  per pair) or the absolute sizes above; whether the own-share reading over- or under-states is unchecked.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.

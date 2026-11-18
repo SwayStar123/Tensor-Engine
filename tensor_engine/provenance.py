@@ -1483,13 +1483,15 @@ def built_parts(d) -> list[BuiltPart]:
     """The built part of every contraction's input change, for the parameterization of a `solve.Derivation` ``d``.
 
     The change of the input x of a use u of weight W is re-evaluated with every upstream update V scaled by s_V, the
-    part of the gradient at V's output that came through u's backward (W0^T times the gradient of u's output) relative
-    to the whole (the Z-dot term of W x, claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of
-    a gradient in proportion to its relative size. Every primitive propagates it by its own delta rule. Same-orientation
-    uses of W all build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a
-    built gradient stops at a fixed-size tensor (`solve._backward`). Two approximations lean to the operator-norm
-    reading: a built part through a pooling or inner product into a growing tensor keeps its size, and a change built
-    through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
+    part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
+    claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
+    relative size. That backward is one member's own init rows on its own gradient, W0_j^T g_j
+    (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
+    are independent of W_j. Every primitive propagates it by its own delta rule. Same-orientation uses of W all build;
+    an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient stops at a
+    fixed-size tensor (`solve._backward`). Two approximations: a built part through a pooling or inner product into a
+    growing tensor keeps its size, and inside u's evaluation another contraction acts on the part u built with its own
+    share of its whole change (not the part built through both transposes). Upper-bound reads: streams whose least fixed point
     jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
     below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
@@ -1523,7 +1525,7 @@ def built_parts(d) -> list[BuiltPart]:
                         and grad[v.output] is not None:
                     factor = ctx.factor(v) if v.has_factor else None
                     init_part = replace(scales[v.param.name], grown=None)   # W0^T g: the grown part does not involve W0
-                    (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
+                    gx = of(v).member_backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []

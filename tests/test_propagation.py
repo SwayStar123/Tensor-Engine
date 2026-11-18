@@ -100,6 +100,31 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
     assert rules.propagation_gain(W, ONE, ONE) == W
 
 
+@pytest.mark.parametrize("opt", [SGD, ADAM])
+def test_a_projection_stored_per_head_or_fused_gets_one_rule(opt):
+    """Per head, only the member's own rows W_j^T g_j build a change W_j acts on coherently: the stack's other heads
+    are independent of W_j. Read whole (the stacked sum_j W_j^T g_j) against one member's fans, the stacked q took a
+    smaller init than the fused one, though under an elementwise optimizer they are one function."""
+    stacked, fused = derive_for(M.projected_heads(), opt), derive_for(M.projected_heads(fused=True), opt)
+    assert ({n: (r.sigma, r.mu) for n, r in stacked.params.items()}
+            == {n: (r.sigma, r.mu) for n, r in fused.params.items()})
+
+
+def test_a_member_private_input_is_built_whole_through_its_own_rows():
+    """A batched group's member reads its own input, whose change only its own rows built: the whole change, so the
+    per-member reading keeps the operator-norm bound (each member a contraction along width)."""
+    g = Graph()
+    members, f, c = g.dim("members", base_size=4), g.dim("f", width=1), g.dim("c", base_size=8)
+    d_model, merged = g.dim("d_model", width=1), g.dim("merged", base_size=32)
+    h = g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed")
+    v = g.act(g.grouped(g.norm(h, "ln"), members, f, "V"), "silu", "v")
+    w = g.reshape(g.grouped(v, members, c, "W"), (merged,), "merge")
+    g.loss(g.linear(g.add(h, g.linear(w, d_model, "W_o"), "res"), g.dim("out"), "unembed"))
+    d = derive_for(g, ADAM)
+    assert "W" in {u.output.name for u in contractions(d.graph)}
+    assert parts(d)["W"].share == ONE
+
+
 def test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built(monkeypatch):
     """A built evaluation that does not settle gives no share: it is read at the bound, named in
     `joint_optimality_unchecked` (never at a per-axis product, which can under-read the joint share: below)."""

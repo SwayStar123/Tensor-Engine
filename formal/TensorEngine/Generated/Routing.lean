@@ -97,7 +97,7 @@ def route_weights_split_scaling : Prop :=
 
 /-- A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
     Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
-    Read by (generated): primitives.route.Route.rule_set.backward. -/
+    Read by (generated): primitives.grouped.Grouped.rule_set.member_backward, primitives.route.Route.rule_set.backward. -/
 def sparse_rms_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) →
     (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
@@ -109,7 +109,7 @@ def sparse_rms_scaling : Prop :=
 
 /-- A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal (aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over their RMS taken over all n.
     Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the blocks' grown parts act along the shared input's directions, so their contributions are aligned.
-    Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
+    Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward, primitives.grouped.Grouped.rule_set.member_backward. -/
 def sparse_aligned_sum_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
     (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
@@ -123,7 +123,7 @@ def sparse_aligned_sum_scaling : Prop :=
 
 /-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, a stated assumption): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (each scaled by its position's routing weight; stated as routed sign coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (Gaussian positions; this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
     Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key mask's queries per selected key (`Graph.keymask`).
-    Read by (generated): primitives.keymask.Keymask.keymask, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
+    Read by (generated): primitives.keymask.Keymask.keymask, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.grouped.Grouped.rule_set.member_backward. -/
 def routed_effective_positions_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),

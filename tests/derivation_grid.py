@@ -37,12 +37,15 @@ GRAPHS = {
     "moe_unnormalized": lambda: moe_block("sqrt_softplus", shared_act="softplus", normalize=False),
     "hourglass": M.hourglass,
     "readout_stack": lambda: M.readout_into_stack(),
+    "heads_stacked": lambda: M.projected_heads(),
+    "heads_fused": lambda: M.projected_heads(fused=True),
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
 }
 
 # each graph's base build (sizes, blocks per stream), data the checks run the shipped model at; the transformers'
 # and MLPs' are the execution dump's (`tools/behaviour_dump.py`), the stacks' the piecewise tests'
 BASE = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
+HEADS_BASE = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
 MLP_BASE = {"in": 16, "hidden": 16, "out": 8}
 LEVELS_BASE = {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}
 HDIT_BASE = {"patch_pixels": 16, "head_dim": 8, "d_map": 16, "w0": 16, "w1": 16, "w0x4": 64, "heads0": 2,
@@ -72,6 +75,8 @@ BASE_BUILDS = {
     "hourglass": (LEVELS_BASE, {}),
     "readout_stack": (LEVELS_BASE, {"mid": 2}),
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
+    "heads_stacked": (HEADS_BASE, {}),
+    "heads_fused": (HEADS_BASE, {}),
 }
 
 OPTIMIZERS = {

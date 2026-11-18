@@ -258,6 +258,10 @@ def linearBackwardPositions : Expr :=
 def groupedBroadcastBackward : Expr :=
   (.seq groupedActive (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.sum groupedMembers (.var .paramFanOut)) (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" groupedActive (.cons "total" groupedMembers (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.updateGains (.var .paramFanOut) (.var .paramFanIn) (.var .structure) linearBackwardPositions (.var .rank) "whole")) .none)))
 
+/-- `primitives.grouped.MEMBER_BACKWARD` -/
+def groupedMemberBackward : Expr :=
+  (.seq groupedActive (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" (.var .paramFanOut) (.cons "g" (.sub (.var .grad) (.claim Claims.SPARSE_RMS (.cons "x" .unit (.cons "active" groupedActive (.cons "total" groupedMembers .nil))) false)) (.cons "factor" (.var .factor) .nil)))) false)))
+
 /-- `primitives.hyper_residual.FEATURES` -/
 def hyperResidualFeatures : Expr :=
   (.sub (.var .inputSize) (.var .copyAxisSize))
@@ -617,6 +621,7 @@ def sinkSoftmaxWeight : Expr :=
   delta := linearDelta
   backward := .inputs [(.ite (.flag .batched) linearBackward groupedBroadcastBackward)]
   paramActivation := some linearParamActivation
+  memberBackward := some (.ite (.flag .batched) linearBackward groupedMemberBackward)
 
 /-- `hyper_residual` -/
 @[simp] def hyper_residual : RuleSet where

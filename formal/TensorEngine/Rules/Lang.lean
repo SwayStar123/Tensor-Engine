@@ -130,6 +130,7 @@ structure RuleSet where
   delta : Expr
   backward : Backward
   paramActivation : Option Expr := none
+  memberBackward : Option Expr := none
 
 /-- What a rule reads (`rulelang._Env`): for backward and param_activation, `ctx` carries the assumptions and the
     `factor` argument. -/
@@ -471,6 +472,13 @@ def runBackward (rs : RuleSet) (op : OpInfo) (xs : List Exp) (g : Exp) (p : Opti
   match rs.backward with
   | .each e => (List.range op.inputSizes.length).mapM fun i => read (some i) e
   | .inputs es => es.mapM (read Option.none)
+
+/-- Input 0's gradient through one member's own rows (`RuleSet.member_backward`, else the first backward rule). -/
+def runMemberBackward (rs : RuleSet) (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales)
+    (factor : Option Exp) (a : Assumptions) : RuleM (Option Exp) := do
+  match rs.memberBackward with
+  | some e => return Exp.maxList (← eval { op, xs, g := some g, p, ctx := { assumptions := a, factor } } e)
+  | Option.none => return (← rs.runBackward op xs g p factor a).headD Option.none
 
 def runParamActivation (rs : RuleSet) (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp) :
     RuleM Exp := do

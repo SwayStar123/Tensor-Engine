@@ -292,9 +292,10 @@ def render() -> str:
         else:
             backward = f".inputs [{', '.join(expr(e, names) for e in rs.backward)}]"
         param = "none" if rs.param_activation is None else f"some {expr(rs.param_activation, names)}"
+        member = [] if rs.member_backward is None else [f"  memberBackward := some {expr(rs.member_backward, names)}"]
         lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : RuleSet where",
                   f"  forward := {expr(rs.forward, names)}", f"  delta := {expr(rs.delta, names)}",
-                  f"  backward := {backward}", f"  paramActivation := {param}", ""]
+                  f"  backward := {backward}", f"  paramActivation := {param}", *member, ""]
     for direction, kinds in dispatch().items():
         table = textwrap.wrap(", ".join(f"({_string(kind)}, {rs.name})" for kind, rs in kinds.items()), 112,
                               break_long_words=False, break_on_hyphens=False)
