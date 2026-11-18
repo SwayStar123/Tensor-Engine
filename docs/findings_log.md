@@ -8,13 +8,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `provenance.built_parts` seeded a grouped (stacked) weight's built part with the stacked backward Σ_j W_j^T g_j, while
 the coherent gain reads one member's fans; only W_j^T g_j is coherent with W_j. Now each member's own rows seed it
 (`RuleSet.member_backward`; grouped broadcast: CLT over the member's rows, its gradient's RMS over the active members,
-claims.SPARSE_RMS; checked against Lean by the rulecheck differential). Per weight it already was.
+claims.SPARSE_RMS; checked against Lean by the rulecheck differential). The seed was already one weight's uses only.
 - **The share is a bound over a size reached.** The break-it review found the trained whole (its grown part ΔW^T g,
   never dominant in executed runs) under-reading shares once the seed is a member's: an ff ∝ g^-2 variant derived
   init n^-1/2 with its built term measured growing ~g^0.8. Reading part and whole both at init fixed that but
   under-read a zero-init readout (no init gradient: "nothing built") and KDA's f_down (n^-1/4, against the TP limit).
-  Shipped: the part at its trained bound, the whole at its init part where one reaches the tensor, else trained; a
-  share is then never below master's reading of the same seed.
+  Shipped: the part at its trained bound over the whole at most its W0-only backward (min with the trained one). A
+  contraction a built part passes acts on it at its own share: `NESTED_SHARE` now states that, not only for the use
+  itself. Readout shares in `mlp_with_positions`, `prenorm_attention_block` and `readout_stack` are whole now (their
+  nested premise goes; no init moves); the traced DeepSeek stack's expert shares read whole without a pin (init
+  unchanged).
 - **Executed** (`experiments/built_share_members.py`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
   ratios 1–8). r² = |W0_j dx|² / (|W0_j|²_F |dx|² / fan_in) per member at its selected positions; null (independent
   W) 0.99–1.03, slope 0.00 ± 0.08; r² flat in T (no build-up). Slopes (old prediction → new; measured): stacked

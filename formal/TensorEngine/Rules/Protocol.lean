@@ -415,7 +415,8 @@ def answer (fn : String) (f : Fields) : Except String String := do
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
   if fn == "member_backward" then
-    return runRule ((fun e => [e]) <$> memberBackward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
+    let member := memberBackward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a
+    return runRule ((fun e => [e]) <$> member)
   if fn == "param_activation" then
     let op ← opInfo f
     let xs ← list f "xs"

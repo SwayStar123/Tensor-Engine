@@ -582,6 +582,20 @@ def projected_heads(fused: bool = False) -> Graph:
     return g
 
 
+def private_members() -> Graph:
+    """A pre-norm block of fixed ``members``, each reading its own input: a broadcast group V (fan-out f, width) then a
+    batched group W into a fixed c per member (a contraction along width whose input change only its own rows built)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    members, f, c = g.dim("members", base_size=4), g.dim("f", width=1), g.dim("c", base_size=8)
+    merged = g.dim("merged", base_size=32)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    u = g.act(g.grouped(g.norm(h, "ln"), members, f, "V"), "silu", "u")
+    o = g.reshape(g.grouped(u, members, c, "W"), (merged,), "merge")
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
+    return g
+
+
 def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, frozen: bool = False,
                        norm: bool = True) -> Graph:
     """A residual stack (axis ``depth``, width ``inner``) whose stream starts at a readout of the ``outer`` level: the

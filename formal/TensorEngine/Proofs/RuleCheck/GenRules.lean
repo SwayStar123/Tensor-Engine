@@ -64,7 +64,7 @@ def concat (op : OpInfo) (parts : List (Option Exp)) : RuleM (List Exp) := do
 
 /-! Evaluating a generated rule is unfolding: `simp` runs the rule sets through `eval`, stopping at the named parts,
     which the lemmas below evaluate. -/
-attribute [simp] RuleSet.runForward RuleSet.runDelta RuleSet.runBackward RuleSet.runMemberBackward RuleSet.runParamActivation eval evalArgs
+attribute [simp] RuleSet.runForward RuleSet.runDelta RuleSet.runBackward RuleSet.runParamActivation eval evalArgs
   holds evalCase evalParts Env.var Env.attr Env.str Env.flag Expr.readsRank claimTerms claimComponents presentEach combinations requireAll emitAll
   actOn actingRoutes route Gen.linearForward
   Gen.linearDelta Gen.linearBackward Gen.linearParamActivation Gen.lerpToEnd

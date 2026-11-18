@@ -53,7 +53,7 @@ from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
-from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
+from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max, mono_min
 from .bitmask import Registry
 from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
 from .overlap import overlap
@@ -1484,16 +1484,16 @@ def built_parts(d) -> list[BuiltPart]:
 
     The change of the input x of a use u of weight W is re-evaluated with every upstream update V scaled by s_V, the
     part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
-    claims.NETSOR_YANG_ZDOT), the part at its bound and the whole at a size it reaches (its init part where it has one:
-    the trained whole's grown part is a bound, which would under-read the share): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its relative size.
-    That backward is one member's own init rows on its own gradient, W0_j^T g_j
-    (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
-    are independent of W_j. Every primitive propagates it by its own delta rule. Same-orientation uses of W all build;
-    an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient stops at a
-    fixed-size tensor (`solve._backward`). Two approximations: a built part through a pooling or inner product into a
-    growing tensor keeps its size, and inside u's evaluation another contraction acts on the part u built with its own
-    share of its whole change (not the part built through both transposes). Upper-bound reads: streams whose least fixed point
-    jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
+    claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
+    relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
+    the trained whole's grown part is only a bound, which would under-read the share. u's backward is one member's own
+    init rows on its own gradient, W0_j^T g_j (`Primitive.member_backward`): the coherent gain reads one member's
+    fans, and the other members of a stacked weight are independent of W_j. Every primitive propagates the part by its
+    own delta rule. Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
+    (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
+    through a pooling or inner product into a growing tensor keeps its size, and a contraction it passes acts on it at
+    its own share (`assumptions.NESTED_SHARE`, stated where a share is below 1). Upper-bound reads: streams whose least
+    fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
     below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
     from . import rules, solve
@@ -1505,11 +1505,10 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
-    # a share is its part's bound over a size its whole reaches: the whole's init part (every grown part off: built
-    # from data, it adds to it), else, where none reaches the tensor at init (behind a zero init), the trained gradient
+    # a share's whole: at most the trained gradient, at most its W0-only backward where that reaches the tensor
     init = {name: replace(s, grown=None) for name, s in scales.items()}
     at_init, _ = solve._backward(graph, acts, init, ctx)
-    reached = {t: g if at_init.get(t) is None else at_init[t] for t, g in grad.items()}
+    reached = {t: g if g is None or at_init.get(t) is None else mono_min((g, at_init[t])) for t, g in grad.items()}
     settled = ctx.settled
     # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
     swept = {}

@@ -111,19 +111,33 @@ def test_a_projection_stored_per_head_or_fused_gets_one_rule(opt):
             == {n: (r.sigma, r.mu) for n, r in fused.params.items()})
 
 
-def test_a_member_private_input_is_built_whole_through_its_own_rows():
-    """A batched group's member reads its own input, whose change only its own rows built: the whole change, so the
-    per-member reading keeps the operator-norm bound (each member a contraction along width)."""
-    g = Graph()
-    members, f, c = g.dim("members", base_size=4), g.dim("f", width=1), g.dim("c", base_size=8)
-    d_model, merged = g.dim("d_model", width=1), g.dim("merged", base_size=32)
-    h = g.linear(g.input("tokens", g.dim("vocab")), d_model, "embed")
-    v = g.act(g.grouped(g.norm(h, "ln"), members, f, "V"), "silu", "v")
-    w = g.reshape(g.grouped(v, members, c, "W"), (merged,), "merge")
-    g.loss(g.linear(g.add(h, g.linear(w, d_model, "W_o"), "res"), g.dim("out"), "unembed"))
-    d = derive_for(g, ADAM)
+def test_a_member_private_input_keeps_the_whole_change_built():
+    """Non-regression: a batched member reads its own input, whose change only its own rows built, so the per-member
+    reading keeps the operator-norm bound (each member a contraction along width)."""
+    d = derive_for(M.private_members(), ADAM)
     assert "W" in {u.output.name for u in contractions(d.graph)}
     assert parts(d)["W"].share == ONE
+
+
+@pytest.mark.parametrize("build", [moe_block, M.projected_heads, M.private_members])
+def test_one_members_backward_is_its_own_rows_share_of_the_stacked_one(build):
+    """`rules.member_backward` at init scales: a plain or batched use's is its backward (each member's input gradient
+    is its own); a broadcast group's stacked backward is a CLT sum of the active members' own rows
+    (claims.LINEAR_BACKWARD_RANDOM), so one member's is that over sqrt(active members)."""
+    d = derive_for(build(), ADAM)
+    a, broadcast = d.assumptions, 0
+    for op in contractions(d.graph) + [o for o in d.graph.ops if o.kind == "grouped"]:
+        xs, g = [Mono.of(width=1)] * len(op.inputs), Mono.of(width=-1)
+        p = replace(d.scales[op.param.name], grown=None)
+        k = ONE if op.has_factor else None
+        member, (stacked, *_) = rules.member_backward(op, xs, g, p, k, a), rules.backward(op, xs, g, p, k, a)
+        if op.kind == "grouped" and not op.attrs["batched"]:
+            broadcast += 1
+            active = op.attrs["support"] if "support" in op.attrs else op.param.group
+            assert member == stacked - active * F(1, 2), op.output.name
+        else:
+            assert member == stacked, op.output.name
+    assert broadcast
 
 
 def test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built(monkeypatch):
@@ -1059,8 +1073,9 @@ def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
     """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
     product there. In `_moe_stack` the expert inputs' shares are above that product where width and granularity grow
     together, and requirements resting on their changes fail there: each is pinned at the whole change
-    (`solve.under_read`, a bound owned by `share_owners`), and nothing fails. The second router's share, also above its
-    per-axis product, is not a held init's (its crossed fans' init is held with an issue): kept with no note."""
+    (`solve.under_read`, a bound owned by `share_owners`), and nothing fails. The second router's share is also above its
+    per-axis product (the first's is not), but its init is not held (its crossed fans are reported as an issue): no
+    note. The traced DeepSeek stack this test read before reads every share whole now, so pins nothing."""
     d = derive_for(_moe_stack(), ADAM)
     assert d.violations == ()
     assert set(d.under_read) == EXPERT_INPUTS

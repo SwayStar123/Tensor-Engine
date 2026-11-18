@@ -273,8 +273,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   stack every contraction then stays read whole: the hybrid demo's experts keep init g^-1/2 n^-1/2 and its per-head
   KDA q n^-1, against flat measured gains (findings 2026-11-18). Needs the joint part (a backward through u then V
   per pair) or the absolute sizes above; whether the own-share reading over- or under-states is unchecked.
-  The whole's init part over-reads shares where training's grown part does dominate (latent experts under SGD:
-  init g^-1/2 n^-1/2, measured flat): an attained lower bound of the trained whole would be maximal.
+  A share's whole is read at most its W0-only backward, which over-reads the share where the grown part does
+  dominate it (latent experts under SGD: init g^-1/2 n^-1/2, measured flat): derive when the grown part is attained.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.

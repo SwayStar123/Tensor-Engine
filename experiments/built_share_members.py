@@ -50,19 +50,6 @@ def latent_experts() -> Graph:
     return g
 
 
-def private_members() -> Graph:
-    """C: V broadcast over fixed members -> silu -> W batched (member-private input, fan_out fixed) -> merge -> W_o."""
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    members, f, c = g.dim("members", base_size=4), g.dim("f", width=1), g.dim("c", base_size=8)
-    merged = g.dim("merged", base_size=32)
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    u = g.act(g.grouped(g.norm(h, "ln"), members, f, "V"), "silu", "u")
-    o = g.reshape(g.grouped(u, members, c, "W"), (merged,), "merge")
-    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
-    return g
-
-
 VOCAB, WIDTH = 64, 32
 # name: (builder, base sizes, measured weight, axes)
 CASES = {
@@ -72,7 +59,7 @@ CASES = {
                                               "head_dim": 8}, "W_q", ("width",)),
     "B fused": (lambda: M.projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                                         "head_dim": 8}, "W_q", ("width",)),
-    "C private members": (private_members, {"vocab": VOCAB, "d_model": WIDTH, "members": 4, "f": WIDTH, "c": 8,
+    "C private members": (M.private_members, {"vocab": VOCAB, "d_model": WIDTH, "members": 4, "f": WIDTH, "c": 8,
                                             "merged": 32}, "W", ("width",)),
 }
 

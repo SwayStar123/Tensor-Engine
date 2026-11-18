@@ -5,7 +5,8 @@ For each graph x optimizer x assumption set (the behaviour-dump set, plus a stru
 sigmoid, conv and a zero-initialised matrix), the parameterization is solved (the fixed point of `solve.derive`, without
 the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is re-run with `rules.forward`,
 `rules.delta` (every channel), `rules.backward`, `rules.param_activation` wrapped (and `rules.member_backward`, which
-`derive_for` calls; `_final_evaluation` logs it): each call's op, inputs, parameter scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
+`derive_for` calls: `_final_evaluation` logs it): each call's op, inputs, parameter scales, context (channel, resolved
+multiplier, exact input scale, assumptions) becomes a query, and its result, the
 `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
 `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and `_prune` are also queried
 directly on a grid.
@@ -39,6 +40,7 @@ wiring of claims to op inputs, branches, effects and helpers.
 # Imported by topic modules so xdist can distribute the suite by file.
 from __future__ import annotations
 
+import weakref
 import concurrent.futures
 import contextlib
 import copy
@@ -896,8 +898,8 @@ def _declares_own_parameter_regime_read(op) -> bool:
 
 
 def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True, only=None) -> list:
-    """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
-    scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
+    """Re-run the evaluation `args` with the rules wrapped (replaying `derive_for`'s `member_backward` calls); add each
+    call (and `variants` copies with every input scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
     records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those
     calls (the evaluation and the replays, whose rule calls are recorded too, run whole)."""
@@ -1006,7 +1008,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
         return real["param_activation"](op, xs, a, factor)
 
     owned = {id(op) for op in args[0].ops}
-    for op, *call in _MEMBER_CALLS.get(id(args[0]), (None, []))[1]:
+    for op, *call in _MEMBER_CALLS.get(args[0], ()):
         if id(op) in owned:
             add("member_backward", op, call[0], g=call[1], p=call[2], factor=call[3], a=call[4])
 
@@ -1290,7 +1292,9 @@ def test_copy_axis_name_is_encoded():
     assert _op_fields(other)["copy_axis"] == "-"
 
 
-_MEMBER_CALLS: dict = {}     # id(derived graph) -> (the graph, the `rules.member_backward` calls `derive_for` made on it)
+# derived graph -> the `rules.member_backward` calls `derive_for` made on it (none for a graph `_final_evaluation`
+# did not derive)
+_MEMBER_CALLS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -1317,7 +1321,7 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
         derived = solve.derive_for(graph, optimizer, assumptions, init_independent_of).graph
     finally:
         solve._evaluated, rules.member_backward = real, real_member
-    _MEMBER_CALLS[id(derived)] = derived, members
+    _MEMBER_CALLS[derived] = members
     return [c for c in captured if c[0] is derived][-1]
 
 

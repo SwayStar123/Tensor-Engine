@@ -620,7 +620,7 @@ def member_backward(rs: RuleSet, op, xs: list, g, p, factor, a):
     """Input 0's gradient through one member's own rows (`RuleSet.member_backward`, else the first backward rule)."""
     if rs.member_backward is None:
         return backward(rs, op, xs, g, p, factor, a)[0]
-    env = _Env(rs, "backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
+    env = _Env(rs, "member_backward", op, xs, [], g, p, None, lambda: a, lambda: factor)
     with gradient_of(0):
         return _max(evaluate(rs.member_backward, env))
 
