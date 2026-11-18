@@ -324,7 +324,7 @@ theorem rows_close {X X' : InMap} {K : ℕ} (φ : ℕ → RowFn)
   have hcol : ∀ s (hs : s < K), RowClose (gRows mat tr X K) Z (gRows mat tr X' K) Z' (fun u _ => u s) ↔
       MsToZero fun n Ws i => gvarsT mat tr X n K Ws i ⟨s, hs⟩ - gvarsT mat tr X' n K Ws i ⟨s, hs⟩ := fun s hs => by
     simp only [RowClose, Close, rowVal, gRows, eg, hs, ↓reduceDIte]
-  have h := gvars_msClose (opNormBound_holds M) mat tr X X' K fun k hk hprev => by
+  have h := gvars_msClose (opNormBound_holds M) mat tr (fun _ _ => X) (fun _ _ => X') K fun k hk hprev => by
     refine close_of_eq ?_ ?_ (hφ k hk fun s hs => (hcol s (by omega)).2 (hprev ⟨s, by omega⟩ hs))
     · funext n Ws j
       exact hX Ws hk j

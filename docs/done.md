@@ -46,6 +46,28 @@
   step keeps ε at its sizing gradient, a concat's column blocks are unread, or a step still damped lowers another.
   A derivation's ε sizes are its optimizer's (`parameterize` refuses another). An ε below the trained gradient states
   that its share falls in training (`EPS_BELOW_TRAINED_GRADIENT`).
+- **G5a in Lean (task 136, 2026-11-16).** P76 Thms A/B: `netsor_measurable_master_rate` (Borel polynomially bounded,
+  any transposes) and `netsor_controlled_master_rate` (controlled, one orientation), C/n² and a.s. under any coupling;
+  the limit `limLaw` is the PL limit for PL φ (`netsor_measurable_pl_limit`); witnesses with a live Stein term and
+  q_* > 0. Open: `limLaw` = TP3's Z / N(μ, Σ) for Borel φ.
+- **VarDim⁺ at real ratios, every degree (task 136, G9a, 2026-11-16).** `cdc_plus_master_real_ratios` now covers jointly
+  pseudo-Lipschitz moment feedback of any degree and PL tests of any degree, in probability and every Lʳ, no rank
+  hypothesis (P71 Thm 1 via Lemma 11 and Prop 12, `executed_frozen_gap`); the degree-1 pathwise proof is gone
+  (`FeedbackProgram.toPL`). Open: ε-free norms (P71 Thm 2), G9b (`vardim_forward_rate`).
+- **Random initial scalars (task 136, G1, 2026-11-16).** `netsor_moment_random_scalars`: for jointly pseudo-Lipschitz
+  programs reading scalars θ_n with any dependence on the matrices, tight θ_n ⇒ bounded moments, θ_n → θ̊ in probability
+  ⇒ every degree and every moment converge to the program at θ̊ (P67 Thm 2). Open: the a.s. conclusion on the given
+  space (P68 R2), initial vectors together with random scalars, A3(1).
+- **TP4 Thm 7.4 without rank stability (task 136, G7 + G8, 2026-11-16).** For jointly pseudo-Lipschitz NETSOR⊤+
+  programs without initial scalars (Gaussian initial vectors included, `netsor_initial_vectors`): bounded moments of every order (P71 Prop 9, moment feedback in the VarDim clipping proof), so every degree
+  in probability (`netsor_moment_master_joint_pl`), and O(n⁻²) bad events, a.s. under every coupling, for G-var,
+  H-var and scalar tests (P68; `netsor_moment_master_complete`). Open: A3(1) (random scalars: entry above).
+- **NE⊗OR⊤ master theorem in Lean (task 136 G10, 2026-11-16).** `nexort_language` (outer registers of every order as
+  a general NETSOR⊤ input map, exact resampling, NETSOR⊤⁺ embedded), `nexort_master` (`MomBdd` by P71's clipping for an
+  abstract input map; G-vars and registers close to the frozen program; `GenX.Good` of the ket rows at every degree;
+  KernPL only, any orientations and reuse, no rank hypothesis), `nexort_witness` (order-1 and order-2 kernels through
+  Wᵀ, frozen registers in (0, 1]). `Limits.PLn` is pseudo-Lipschitz on any seminormed group; the ℝ^k lemmas derive
+  from it.
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
