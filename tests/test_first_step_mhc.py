@@ -40,7 +40,7 @@ from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Coherence, Uses
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
-from tests.step_constants_cases import hashed_seeds
+from tests.step_constants_cases import hashed_seeds, refused
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
 BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
@@ -460,14 +460,22 @@ STREAM_UNDERIVED = r"orthogonality to the weighted sum \(.*\) is not derived"
 STREAM_OBLIQUE = r"orthogonality was lost along another direction than the weighted sum"
 
 
-@pytest.mark.parametrize(("case", "refusal"), [("gated_mix_reshaped", STREAM_ALONG),
-                                               ("gated_mix_normalised", STREAM_OBLIQUE)])
+@pytest.mark.parametrize(("case", "refusal", "uses"), [
+    ("gated_mix_reshaped", STREAM_ALONG, ({"S_res", "W_res", "embed"}, {"E_gate"})),
+    ("gated_mix_normalised", STREAM_OBLIQUE, None)])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refusal, name):
+def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refusal, uses, name):
     """A gate through a reshape hands the stream mix a gradient of no along; a norm after the gate a share lost along
-    the product (`Stat.oblique`): both are refused at the mix."""
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
-        _predict(case, name)
+    the product (`Stat.oblique`): both are refused at the mix. The first refuses the uses whose gradients pass the mix
+    (and the gate's, refused upstream for its own copies), the head's is derived; the second refuses all."""
+    if uses is None:
+        with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
+            _predict(case, name)
+        return
+    constants = _predict(case, name)
+    at_mix, elsewhere = uses
+    assert refused(constants, rf"op kind 'mix'.*{refusal}") == at_mix
+    assert {key[0] for key in constants.refused} == at_mix | elsewhere and set(constants.params) == {("head", 0)}
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -662,7 +670,8 @@ def test_offset_and_gain_carry_the_gate_mean_into_a_read_of_copies(monkeypatch):
 
 
 def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
-    """A feature slice after the read pads its gradient (`Stat.profile`): the mix declares no map of it."""
+    """A feature slice after the read pads its gradient (`Stat.profile`): the mix declares no map of it, refusing the
+    uses before it; the head after it is derived."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     gate = g.act(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "sigmoid", name="A")
@@ -671,8 +680,9 @@ def test_a_profiled_gradient_reaching_a_read_of_copies_is_refused():
     g.loss(g.linear(kept, vocab, "head"))
     derivation = derive_for(g, ADAM, init_independent_of=("depth",))
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(BASE, _ratios_of({"width": 1}), {}))
-    with pytest.raises(UnsupportedFirstStepError, match="mix.*declares no map of a gradient's per-coordinate scale"):
-        step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    constants = step_constants(model, ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+    assert refused(constants, "mix.*declares no map of a gradient's per-coordinate scale") == {"W_pre", "embed"}
+    assert set(constants.refused) == {("W_pre", 0), ("embed", 0)} and set(constants.params) == {("head", 0)}
 
 
 def _undeclared_copies(g, through):

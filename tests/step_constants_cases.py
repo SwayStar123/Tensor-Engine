@@ -12,6 +12,7 @@ import functools
 import inspect
 import itertools
 import math
+import re
 import sys
 from types import SimpleNamespace
 
@@ -407,13 +408,19 @@ def _rectangular_attention(cap=False, query_extent=None, keys=6):
     return g
 
 
+def refused(constants, match) -> set[str]:
+    """The parameters whose first step ``constants`` refuses for a reason matching ``match`` (`StepConstants.refused`)."""
+    return {key[0] for key, error in constants.refused.items() if re.search(match, str(error))}
+
+
 def test_a_capped_score_needs_equal_query_and_key_extents():
     """Without softmax row moments the key gradient's per-key profile is derived only for equal extents: a soft cap over
-    unequal ones is rejected; over equal ones the query and key projections (inputs of one law, same init) get equal
+    unequal ones refuses the query and key projections (the value and output ones are derived); over equal ones the query and key projections (inputs of one law, same init) get equal
     gradients."""
     base = {"width": 8, "head": 8, "classes": 4}
-    with pytest.raises(DerivationError, match=r"4 queries and 12 keys.*per-key profile is not derived"):
-        predict(_rectangular_attention(cap=True, keys=12), ADAM, base, {}, 4, 4)
+    constants = predict(_rectangular_attention(cap=True, keys=12), ADAM, base, {}, 4, 4)
+    assert refused(constants, r"4 queries and 12 keys.*per-key profile is not derived") == {"W_q", "W_k"}
+    assert set(constants.refused) == {("W_q", 0), ("W_k", 0)} and set(constants.params) == {("W_v", 0), ("W_out", 0)}
     backward = predict(_rectangular_attention(cap=True, keys=4), ADAM, base, {}, 4, 4).backward
     assert backward["W_k"][-1] > 0 and backward["W_k"][-1] == pytest.approx(backward["W_q"][-1], rel=1e-12)
 
@@ -1077,8 +1084,9 @@ def test_scores_read_by_two_softmaxes_merge_without_row_moments():
         g.loss(g.add(*read, "summed"))
         return g
     assert INDEPENDENT_ROWS in predict(graph(False), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4).stated
-    with pytest.raises(DerivationError, match=r"no softmax row moments \(.*several readers' gradients merged\)"):
-        predict(graph(True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
+    constants = predict(graph(True), ADAM, ATTENTION_BASE, {"width": 1}, 4, 4)
+    assert refused(constants, r"no softmax row moments \(.*several readers' gradients merged\)") == {"W_q", "W_k"}
+    assert set(constants.refused) == {("W_q", 0), ("W_k", 0)}
 
 
 def test_attention_first_step_states_its_score_row_law():

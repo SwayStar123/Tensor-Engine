@@ -21,7 +21,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.step_constants import Coupling, Stat, _total
 from tensor_engine.validate import measure_first_step, measure_signals_batched
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, refused, sampling_sds
 
 BASE = {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}
 BATCH, SEQ = 4, 16                  # four blocks of four positions
@@ -300,8 +300,8 @@ def test_coupled_gradients_are_refused_where_not_derived(monkeypatch):
     with pytest.raises(FirstStepRefused, match="merged with other paths"):
         _total([Stat(1.0, coupled=Coupling(graph.tensors["x"], 1.4)), Stat(1.0)])
     monkeypatch.setattr(pool_module, "_shared_input", lambda *args: Coupling(graph.tensors["x"], 1.4))
-    with pytest.raises(UnsupportedFirstStepError, match="a gradient coupled to x, not its input"):
-        predict(graph, SGD, BASE, {}, BATCH, SEQ)
+    constants = predict(graph, SGD, BASE, {}, BATCH, SEQ)
+    assert refused(constants, "a gradient coupled to x, not its input") == {"W_z"} and set(constants.refused) == {("W_z", 0)}
 
 
 def test_slot_kurtoses_match_explicit_coefficients_at_unequal_value_variances():

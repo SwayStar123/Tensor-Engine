@@ -23,7 +23,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.validate import backward_pass, measure_first_step
-from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, refused, sampling_sds
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
 SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "classes": 8}
@@ -225,13 +225,20 @@ def test_a_sink_gradient_without_its_population_part_fails_the_comparison(monkey
         _check("sink", SGD, 16, 8, 150, sink)
 
 
-@pytest.mark.parametrize("keys, values, zero_init, reason", [
-    ("tokens", "dense", True, "keys correlated across positions"),
-    ("dense", "tokens", True, "values correlated across positions"),
-    ("dense", "dense", False, "a drawn sink logit")])
-def test_sink_attention_refuses_what_its_row_law_does_not_carry(keys, values, zero_init, reason):
-    with pytest.raises(UnsupportedFirstStepError, match=reason):
-        predict(sink_attention(keys, values, zero_init), ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
+@pytest.mark.parametrize("keys, values, zero_init, reason, uses", [
+    ("tokens", "dense", True, "keys correlated across positions", None),
+    ("dense", "tokens", True, "values correlated across positions", {"sink", "W_q", "W_k", "W_in"}),
+    ("dense", "dense", False, "a drawn sink logit", None)])
+def test_sink_attention_refuses_what_its_row_law_does_not_carry(keys, values, zero_init, reason, uses):
+    """A refused backward refuses the ``uses`` whose gradients pass the sink softmax (the value and output projections'
+    do not); a refused forward law, which the logits read, refuses all (None)."""
+    graph = sink_attention(keys, values, zero_init)
+    if uses is None:
+        with pytest.raises(UnsupportedFirstStepError, match=reason):
+            predict(graph, ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
+    else:
+        constants = predict(graph, ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
+        assert refused(constants, reason) == uses == {name for name, _ in constants.refused}
 
 
 def test_the_sink_claim_is_the_executed_ops_backward():

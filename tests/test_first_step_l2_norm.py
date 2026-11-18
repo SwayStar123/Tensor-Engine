@@ -14,6 +14,8 @@ import torch.nn.functional as F
 from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, Stat
 from tensor_engine.validate import measure_first_step
@@ -140,23 +142,30 @@ def branches(head):
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_a_refused_backward_refuses_only_the_uses_it_reaches(optimizer):
+def test_a_refused_backward_refuses_only_the_uses_it_reaches(optimizer, monkeypatch):
     """A head norm over 2 Gaussian entries has E 1/m infinite without eps: W_a's gradient through it is refused, while
-    W_b's (beside it) and the readout's (after it, reading only its derived forward law) are derived and within budget of
-    the executed step; a total over every group refuses rather than leaving W_a out. Over 4 entries W_a is derived."""
+    W_b's (beside it) and the readout's (after it, reading only its derived forward law) are derived, exactly as when
+    the refusal is lifted; a total over every group refuses rather than leaving W_a out. Over 4 entries W_a is derived;
+    a refusal of the norm's forward law, which the logits read, still refuses every use."""
     g, base = branches(2)
     constants = predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ)
     assert set(constants.refused) == {("W_a", 0)}
     assert "E 1/m infinite without eps" in str(constants.refused[("W_a", 0)])
-    assert set(constants.params) == {("W_b", 0), ("readout", 0)}
-    derivation = derive_for(g, optimizer, init_independent_of=("depth",))
-    for name in ("W_b", "readout"):
-        measured = np.array([measure_first_step(g, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
-                                                derivation=derivation).gain[(name, 0)]
-                             for s in hashed_seeds(SEEDS, SEED_BLOCK)])
-        assert not beyond(constants.params[(name, 0)].gain, measured, 2), name
-    with pytest.raises(type(constants.refused[("W_a", 0)])):
+    with pytest.raises(type(constants.refused[("W_a", 0)]), match="E 1/m infinite without eps"):
         constants.gain()
-    assert constants.gain({"W_b", "readout"}) > 0
-    g, base = branches(4)
-    assert not predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ).refused
+    g4, base4 = branches(4)
+    assert not predict(g4, optimizer, base4, {"width": 1.0}, BATCH, SEQ).refused
+    monkeypatch.setattr(norm_module, "inverse_bounded", lambda dof, eps, ms: True)
+    lifted = predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ)
+    assert set(lifted.params) == {("W_a", 0), ("W_b", 0), ("readout", 0)} and not lifted.refused
+    assert {key: constants.params[key].gain for key in constants.params} == {
+        key: lifted.params[key].gain for key in (("W_b", 0), ("readout", 0))}
+    first_step = Norm.first_step
+
+    def forward_refused(self, op, xs, y, sc):
+        if op.output.name == "head_norm":
+            raise FirstStepRefused("a refused forward law")
+        return first_step(self, op, xs, y, sc)
+    monkeypatch.setattr(Norm, "first_step", forward_refused)
+    with pytest.raises(FirstStepRefused, match="a refused forward law"):
+        predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ)

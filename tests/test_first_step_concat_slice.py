@@ -26,7 +26,7 @@ from tensor_engine.primitives.norm import NORM_PROFILE_FLOOR
 from tensor_engine.step_constants import Stat, scaled
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import hashed_seeds, predict, refused, sampling_sds
 
 SEED_BLOCK = 4          # `hashed_seeds` block (0-3: the attention, selection and signal tests')
 SEEDS = 50
@@ -136,15 +136,18 @@ def test_first_steps_through_feature_slices_and_concats_match_the_executed_step(
 
 def test_rope_pairs_straddling_a_slice_are_refused():
     """Rope then half the head dim: each rotated pair (i, i + d/2) has a kept and a zero coordinate, mixed by angles that
-    vary with the position (no fixed profile)."""
-    with pytest.raises(UnsupportedFirstStepError, match="rotated pairs of different gradient scales"):
-        predict(_graph("rope_dim"), ADAM, BASE, {"width": 1.0}, 2, 4)
+    vary with the position (no fixed profile): the projection before the rope is refused, the readout after it derived."""
+    constants = predict(_graph("rope_dim"), ADAM, BASE, {"width": 1.0}, 2, 4)
+    assert refused(constants, "rotated pairs of different gradient scales") == {"W_in"}
+    assert set(constants.refused) == {("W_in", 0)} and set(constants.params) == {("W_out", 0)}
 
 
 def test_a_trained_weight_shared_by_heads_of_unequal_scale_is_refused():
-    """W_mid's gradient sums the heads' uses, half of them zero: uses of unequal scale, whose law is not derived."""
-    with pytest.raises(UnsupportedFirstStepError, match="differs between the uncontracted coordinates"):
-        predict(_graph("heads_trained"), ADAM, BASE, {"width": 1.0}, 2, 4)
+    """W_mid's gradient sums the heads' uses, half of them zero: uses of unequal scale, whose law is not derived. Its
+    backward is: the weights around it are derived."""
+    constants = predict(_graph("heads_trained"), ADAM, BASE, {"width": 1.0}, 2, 4)
+    assert refused(constants, "differs between the uncontracted coordinates") == {"W_mid"}
+    assert set(constants.refused) == {("W_mid", 0)} and set(constants.params) == {("W_in", 0), ("W_out", 0)}
 
 
 def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
