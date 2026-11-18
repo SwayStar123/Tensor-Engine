@@ -31,24 +31,31 @@ def limit_readout_class_identities_identity : Prop :=
           = lam ^ 2 / K * ∑ a, ∑ i, ∑ j, v a * q i * q j * k a i * k a j *
               ((if yT i = yT j then 1 else 0) - (K : ℝ)⁻¹)
 
-/-- Labels i.i.d. with law pi on K >= 1 classes (finite expectation over the product law): E[r_(y_i)^T r_(y_j)] = |pi|^2 - 1/K for independent i, j and 1 - 1/K for i = j. So, for `limit_readout_class_identities`' a and b, E a = lam (|pi|^2 - 1/K) sum_(a, i) v_a q_i k_ai over independent held-out and step labels, and E b = (lam^2 / K) sum_(a, i, j) v_a q_i q_j k_ai k_aj c_ij with c_ii = 1 - 1/K and c_ij = |pi|^2 - 1/K (i != j). Exact.
-    Used by: tp.kernel.row_kernels (its targets are i.i.d. per row: the expectation over labels of the a and b its row kernel gives, held-out and step labels independent; P115 step 2's A and B). -/
+/-- (1) Labels i.i.d. with law pi on K >= 1 classes (finite expectation over the product law): E[r_(y_i)^T r_(y_j)] = |pi|^2 - 1/K for independent i, j and 1 - 1/K for i = j. So, for `limit_readout_class_identities`' a and b, E a = lam (|pi|^2 - 1/K) sum_(a, i) v_a q_i k_ai over independent held-out and step labels, and E b = (lam^2 / K) sum_(a, i, j) v_a q_i q_j k_ai k_aj c_ij with c_ii = 1 - 1/K and c_ij = |pi|^2 - 1/K (i != j). (2) The same on a probability space: measurable, pairwise independent labels y_1..y_n with P(y_i = c) = pi_c have, for any weights w, E sum_(i, j) w_ij r_(y_i)^T r_(y_j) = sum_(i, j) w_ij c_ij (a: w pairs held-out with step rows; b: w_ij = sum_a v_a q_i q_j k_ai k_aj, by `limit_readout_class_identities`). (3) The cross terms of independent centred rows vanish: pairwise independent, square-integrable e_1..e_n of mean 0 and variance 1 and constants x have E (sum_i x_i e_i)^2 = sum_i x_i^2. Exact.
+    Used by: tp.kernel.row_kernels (its targets are i.i.d. per row, `DataLaw`: the expectation over labels of the a and b its row kernel gives, held-out and step labels independent, c_ii = 1 - 1/K and c_ij = |pi|^2 - 1/K; P115 step 2's A and B). -/
 def iid_label_integration_identity : Prop :=
-  ∀ {K NH NT : ℕ} (π : Fin K → ℝ), 0 < K → (∀ c, 0 ≤ π c) → ∑ c, π c = 1 →
+  (∀ {K NH NT : ℕ} (π : Fin K → ℝ), 0 < K → (∀ c, 0 ≤ π c) → ∑ c, π c = 1 →
     let u : Fin K → ℝ := fun _ => (K : ℝ)⁻¹
     let r0 : Fin K → Fin K → ℝ := fun y => u - Pi.single y 1
     let H0 : Matrix (Fin K) (Fin K) ℝ := Matrix.diagonal u - Matrix.vecMulVec u u
     let P : (n : ℕ) → (Fin n → Fin K) → ℝ := fun n y => ∏ i, π (y i)
+    let C : (n : ℕ) → Fin n → Fin n → ℝ := fun _ i j => if i = j then 1 - (K : ℝ)⁻¹ else ∑ c, π c ^ 2 - (K : ℝ)⁻¹
     (∑ c, ∑ d, π c * π d * (r0 c ⬝ᵥ r0 d) = ∑ c, π c ^ 2 - (K : ℝ)⁻¹ ∧
       ∑ c, π c * (r0 c ⬝ᵥ r0 c) = 1 - (K : ℝ)⁻¹) ∧
-    ∀ (lam : ℝ) (k : Matrix (Fin NH) (Fin NT) ℝ) (q : Fin NT → ℝ) (v : Fin NH → ℝ),
+    (∀ (lam : ℝ) (k : Matrix (Fin NH) (Fin NT) ℝ) (q : Fin NT → ℝ) (v : Fin NH → ℝ),
       let fdot : (Fin NT → Fin K) → Fin NH → Fin K → ℝ := fun yT a => -(lam • ∑ i, (q i * k a i) • r0 (yT i))
       ∑ yH : Fin NH → Fin K, ∑ yT : Fin NT → Fin K,
           P NH yH * P NT yT * -(∑ a, v a * (r0 (yH a) ⬝ᵥ fdot yT a))
         = lam * (∑ c, π c ^ 2 - (K : ℝ)⁻¹) * ∑ a, ∑ i, v a * q i * k a i ∧
       ∑ yT : Fin NT → Fin K, P NT yT * ∑ a, v a * (fdot yT a ⬝ᵥ Matrix.mulVec H0 (fdot yT a))
-        = lam ^ 2 / K * ∑ a, ∑ i, ∑ j, v a * q i * q j * k a i * k a j *
-            (if i = j then 1 - (K : ℝ)⁻¹ else ∑ c, π c ^ 2 - (K : ℝ)⁻¹)
+        = lam ^ 2 / K * ∑ a, ∑ i, ∑ j, v a * q i * q j * k a i * k a j * C NT i j) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ} (y : Fin n → Ω → Fin K), (∀ i, Measurable (y i)) →
+      (∀ i j, i ≠ j → IndepFun (y i) (y j)) → (∀ i d, ∫ ω, (if y i ω = d then (1 : ℝ) else 0) = π d) →
+      ∀ w : Matrix (Fin n) (Fin n) ℝ,
+        ∫ ω, ∑ i, ∑ j, w i j * (r0 (y i ω) ⬝ᵥ r0 (y j ω)) = ∑ i, ∑ j, w i j * C n i j) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n : ℕ} (e : Fin n → Ω → ℝ) (x : Fin n → ℝ), (∀ i, MemLp (e i) 2) →
+    (∀ i j, i ≠ j → IndepFun (e i) (e j)) → (∀ i, ∫ ω, e i ω = 0) → (∀ i, ∫ ω, e i ω ^ 2 = 1) →
+    ∫ ω, (∑ i, x i * e i ω) ^ 2 = ∑ i, x i ^ 2)
 
 /-- (1) A vector of R^K fixed by every class permutation is class-constant. (2) Every residual with entries summing to 0 (r0 = u - e_y, p - e_y) is orthogonal to a class-constant vector. (3) Class-constant logits have softmax u = 1/K. (4) Uniform targets average r0 to 0: (1/K) sum_y (u - e_y) = 0. (5) If the law of an integrable random vector T in R^K is invariant under every class permutation, r^T E T = 0 for every r with entries summing to 0. Exact.
     Used by: tp.kappa._class_constant and tp.kappa._NO_GRADIENT (class-constant init logits under a uniform target law: the prediction is u and the population residual E_y r0(y) is 0, so the held-out E[a] vanishes in the limit; P87 Theorem 2, the class-permutation form). -/
@@ -62,14 +69,15 @@ def class_perm_cancellation_identity : Prop :=
     (∀ σ : Equiv.Perm (Fin K), IdentDistrib (fun ω => T ω ∘ σ) T) →
     ∀ r : Fin K → ℝ, ∑ i, r i = 0 → r ⬝ᵥ (fun i => ∫ ω, T ω i) = 0)
 
-/-- (1) Streaming (P115 (26)): for x_1..x_V in R^D and any matrix C, sum_(p != q) x_p^T C x_q = S^T C S - sum_p x_p^T C x_p, S = sum_p x_p. (2) For V >= 2 independent, identically distributed, square-integrable F_1..F_V in R^D with mean mu, the U-statistic (V (V - 1))^-1 sum_(p != q) <F_p, F_q> has expectation |mu|^2 (P115 (25)). Exact.
-    Used by: not yet consumed by the engine: the distinct-particle estimator P115 (25)-(26) proposes for the kappa estimator's quadratic contraction (todo O0), unbiased at every V >= 2 where `tp.kappa._particle_bias` extrapolates a V-particle average's 1/V bias. -/
+/-- (1) Streaming (P115 (26)): for x_1..x_V in R^D and any matrix C, sum_(p != q) x_p^T C x_q = S^T C S - sum_p x_p^T C x_p, S = sum_p x_p. (2) For V >= 2 pairwise independent, integrable F_1..F_V in R^D with a common mean mu (not necessarily identically distributed: two particle halves, two head sets sharing one label pattern), the U-statistic (V (V - 1))^-1 sum_(p != q) <F_p, F_q> has expectation |mu|^2 (P115 (25)). Exact.
+    Used by: not yet consumed by the engine: the distinct-particle estimator P115 (25)-(26) proposes for the kappa estimator's quadratic contraction (todo O0), unbiased at every V >= 2 where `tp.kappa._particle` extrapolates a V-particle average's 1/V bias. -/
 def ustat_unbiased_identity : Prop :=
   (∀ {V D : ℕ} (x : Fin V → Fin D → ℝ) (C : Matrix (Fin D) (Fin D) ℝ),
     ∑ p, ∑ q, (if p = q then 0 else x p ⬝ᵥ Matrix.mulVec C (x q))
       = (∑ p, x p) ⬝ᵥ Matrix.mulVec C (∑ p, x p) - ∑ p, x p ⬝ᵥ Matrix.mulVec C (x p)) ∧
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {V D : ℕ} (F : Fin V → Ω → Fin D → ℝ), 2 ≤ V →
-    (∀ p i, MemLp (fun ω => F p ω i) 2) → iIndepFun F → (∀ p q, IdentDistrib (F p) (F q)) → ∀ p0 : Fin V,
+    (∀ p i, Integrable fun ω => F p ω i) → (∀ p q, p ≠ q → IndepFun (F p) (F q)) →
+    (∀ p q i, ∫ ω, F p ω i = ∫ ω, F q ω i) → ∀ p0 : Fin V,
     ∫ ω, ((V : ℝ) * (V - 1))⁻¹ * ∑ p, ∑ q, (if p = q then 0 else F p ω ⬝ᵥ F q ω)
       = ∑ i, (∫ ω, F p0 ω i) ^ 2)
 
@@ -84,8 +92,8 @@ def ustat_variance_identity : Prop :=
     ∫ ω, (B ω - μ ⬝ᵥ μ) ^ 2
       = 4 / V * (μ ⬝ᵥ Matrix.mulVec S μ) + 2 / ((V : ℝ) * (V - 1)) * (S * S).trace)
 
-/-- kappa_h = kappa + sum_(j >= 1) k_j h^(2j) with |k_j h^(2j)| <= rho^(2j - 2) K, K = |k_1 h^2|, 0 <= rho, rho^2 < 3/7 (written with x_j = k_(j+1) h^(2j+2), so kappa_(h/2) carries x_j 4^-(j+1)): the series converge; T = (kappa_(h/2) - kappa_h) / 3 = sum_j x_j (4^-(j+1) - 1) / 3; the extrapolation's remainder (4 kappa_(h/2) - kappa_h) / 3 - kappa = sum_j x_j (4^-j - 1) / 3 (its h^2 term cancels); K (1/4 - q/3) <= |T|; |remainder| <= K q / 3; and for every t >= |T|, |T| + |remainder| <= 3 t / (3 - 4 q). Exact.
-    Used by: tp.kappa._richardson and tp.kappa._step_bound (kappa = (4 kappa_(h/2) - kappa_h) / 3, the removed h^2 term (kappa_(h/2) - kappa_h) / 3, and the bound 3 term / (3 - 4 q), q = rho^2 / (1 - rho^2), refused at rho^2 >= 3/7; its premise is `assumptions.KAPPA_STEP_EXPANSION`). -/
+/-- kappa_h = kappa + sum_(j >= 1) k_j h^(2j) with |k_j h^(2j)| <= rho^(2j - 2) K, K = |k_1 h^2|, 0 <= rho, rho^2 < 3/7 (written with x_j = k_(j+1) h^(2j+2), so kappa_(h/2) carries x_j 4^-(j+1)): the series converge; T = (kappa_(h/2) - kappa_h) / 3 = sum_j x_j (4^-(j+1) - 1) / 3; the extrapolation's remainder (4 kappa_(h/2) - kappa_h) / 3 - kappa = sum_j x_j (4^-j - 1) / 3 (its h^2 term cancels); K (1/4 - q/3) <= |T|; |remainder| <= K q / 3; and for every t >= |T|, |remainder| <= 4 q t / (3 - 4 q) (`_step_bound`'s value). Exact.
+    Used by: tp.kappa._richardson and tp.kappa._step_bound (kappa = (4 kappa_(h/2) - kappa_h) / 3, the removed h^2 term (kappa_(h/2) - kappa_h) / 3, and the remainder bound 4 q term / (3 - 4 q), q = rho^2 / (1 - rho^2), refused at rho^2 >= 3/7; its premise is `assumptions.KAPPA_STEP_EXPANSION`). -/
 def richardson_step_bound_identity : Prop :=
   ∀ (κ ρ : ℝ) (x : ℕ → ℝ), 0 ≤ ρ → ρ ^ 2 < 3 / 7 → (∀ j, |x j| ≤ ρ ^ (2 * j) * |x 0|) →
     let q : ℝ := ρ ^ 2 / (1 - ρ ^ 2)
@@ -95,10 +103,10 @@ def richardson_step_bound_identity : Prop :=
     let rem : ℝ := (4 * κh2 - κh) / 3 - κ
     Summable x ∧ T = ∑' j, x j * ((1 / 4) ^ (j + 1) - 1) / 3 ∧ rem = ∑' j, x j * ((1 / 4) ^ j - 1) / 3 ∧
       |x 0| * (1 / 4 - q / 3) ≤ |T| ∧ |rem| ≤ |x 0| * q / 3 ∧
-      ∀ t : ℝ, |T| ≤ t → |T| + |rem| ≤ 3 * t / (3 - 4 * q)
+      ∀ t : ℝ, |T| ≤ t → |rem| ≤ 4 * q * t / (3 - 4 * q)
 
 /-- With kappa_N = kappa (1 + c1/N + c2/N^2 + c3/N^3) + R(N), V > 0: (8 kappa_2V - 6 kappa_V + kappa_(V/2)) / 3 = kappa (1 + c3/V^3) + (8 R(2V) - 6 R(V) + R(V/2)) / 3, and (6 kappa_V - kappa_(V/2) - 5 kappa_2V) / 3 = (kappa_2V - kappa) - kappa c3/V^3 - (8 R(2V) - 6 R(V) + R(V/2)) / 3. The weights take N^-j to lambda_j V^-j, lambda_j = (2^j - 6 + 2^(3 - j)) / 3: lambda_0 = 1, lambda_1 = lambda_2 = 0, lambda_3 = 1. Exact.
-    Used by: tp.kappa._particle_bias (with kappa_N = kappa (1 + c1/N + c2/N^2 + c3/N^3 + ...), (8 kappa_2V - 6 kappa_V + kappa_(V/2)) / 3 cancels c1 and c2, so (6 kappa_V - kappa_(V/2) - 5 kappa_2V) / 3 is kappa_2V's bias up to -kappa c3 / V^3; its premise is `assumptions.KAPPA_PARTICLE_BIAS`; P112 Cor. 5). -/
+    Used by: tp.kappa._particle (with kappa_N = kappa (1 + c1/N + c2/N^2 + c3/N^3 + ...), (8 kappa_2V - 6 kappa_V + kappa_(V/2)) / 3 cancels c1 and c2, so (6 kappa_V - kappa_(V/2) - 5 kappa_2V) / 3 is kappa_2V's bias up to -kappa c3 / V^3; its premise is `assumptions.KAPPA_PARTICLE_BIAS`; P112 Cor. 5). -/
 def particle_bias_weights_identity : Prop :=
   (∀ (κ c1 c2 c3 V : ℝ) (R : ℝ → ℝ), 0 < V →
     let κN : ℝ → ℝ := fun N => κ * (1 + c1 / N + c2 / N ^ 2 + c3 / N ^ 3) + R N

@@ -58,7 +58,7 @@ theorem richardson_step_bound :
     let rem : ℝ := (4 * κh2 - κh) / 3 - κ
     Summable x ∧ T = ∑' j, x j * ((1 / 4) ^ (j + 1) - 1) / 3 ∧ rem = ∑' j, x j * ((1 / 4) ^ j - 1) / 3 ∧
       |x 0| * (1 / 4 - q / 3) ≤ |T| ∧ |rem| ≤ |x 0| * q / 3 ∧
-      ∀ t : ℝ, |T| ≤ t → |T| + |rem| ≤ 3 * t / (3 - 4 * q) := by
+      ∀ t : ℝ, |T| ≤ t → |rem| ≤ 4 * q * t / (3 - 4 * q) := by
   intro κ ρ x _hρ hρ2 hx q κh κh2 T rem
   let r : ℝ := ρ ^ 2
   have hr0 : 0 ≤ r := sq_nonneg ρ
@@ -145,8 +145,9 @@ theorem richardson_step_bound :
   have hprod' := mul_le_mul_of_nonneg_right hupper hD.le
   have hcompare : (3 - 4 * q) * |rem| ≤ 4 * q * |T| := by
     nlinarith only [hprod, hprod']
+  have hT4 := mul_le_mul_of_nonneg_left ht (by positivity : 0 ≤ 4 * q)
   apply (le_div_iff₀ hD).2
-  nlinarith only [hcompare, ht]
+  nlinarith only [hcompare, hT4]
 
 theorem particle_bias_weights :
   (∀ (κ c1 c2 c3 V : ℝ) (R : ℝ → ℝ), 0 < V →
