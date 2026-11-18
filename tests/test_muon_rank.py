@@ -131,7 +131,9 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     side (64) is below R and their fixed vocab (256): their rank grows with the width up to the vocab (an `ExactRank`)."""
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
     # the explicit regime without the uses, whose reading refuses a declared rank one (`check_rank_one`)
-    a, b = derive_for(graph(), AUTO), derive_for(_transformer_with_uses(base_uses=None), explicit)
+    declared_graph = _transformer_with_uses(base_uses=None)
+    a, b = derive_for(graph(), AUTO), derive_for(declared_graph, explicit)
+    declared_geometry = param_geometry(declared_graph)
     geometry = param_geometry(graph())
     readings = {name: read_rank(geometry[name], AUTO.transform) for name, p in graph().params.items() if p.is_matrix}
     # a step's embedding gradient spans the rows it reads, min(vocab 256, R): R = 8 below the fans, rank one; 256
@@ -154,8 +156,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
         declared = [x for x in b.param_stated[name] if x != RANK_ONE_GRADIENT]
         # a read rank growing below the fixed vocab keeps what the explicit fixed count's capture entails
-        entailed = explicit.transform_for(graph().params[name], geometry[name]).capture_entailed(geometry[name])
-        extra = entailed if name in exact else ()
+        extra = (explicit.transform_for(declared_graph.params[name], declared_geometry[name])
+                 .capture_entailed(declared_geometry[name]) if name in exact else ())
         assert [x for x in own if x not in extra] == declared and RANK_ONE_GRADIENT not in own, name
         assert all(x in own for x in extra), name
     assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
