@@ -696,8 +696,10 @@ class Linear(Primitive):
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
                         gated=True if per_use else None, atom=None, row_atom=row_atom,
                         # a Gaussian weight independent of its input, or a sum over a growing fan-in, gives Gaussian
-                        # outputs; a fixed fan-in of a direction's coordinates otherwise keeps them not Gaussian
-                        direction=None if growing or independent else INHERITED)
+                        # outputs; a fixed fan-in of a direction's coordinates otherwise (an orthogonal weight: a
+                        # rotation of it) keeps their law and mark
+                        direction=None if growing or independent else INHERITED,
+                        **({} if growing or independent else {"kurt": x.kurt, "abs_mean": x.abs}))
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

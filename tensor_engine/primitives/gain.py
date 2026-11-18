@@ -178,8 +178,8 @@ class Gain(Primitive):
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
         # one init value for every entry: second moments along fixed axes per unit mean square are x's
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
+        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt,     # claims.GAIN_BACKWARD
+                        abs_mean=abs(w) * x.abs, inherit=True, structured=True, along=x.along)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

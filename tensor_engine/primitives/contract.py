@@ -300,7 +300,7 @@ class Contract(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule, gaussian_read, wishart_inv_width
+        from ..step_constants import INHERITED, StepRule, gaussian_read, wishart_inv_width
         from ..use_kernels import Uses, equicorrelated
         f = sc.ctx.factor(op)
         # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
@@ -356,7 +356,9 @@ class Contract(Primitive):
             q = sc.uses_of(a).within
             return (through_rows(g, 0, b, rows.query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
-        return StepRule(backward, positions=queries, classes=classes)
+        # a sum over a growing dim is Gaussian whatever its terms' law (`Stat.direction` cleared); over a fixed one not
+        growing = any(d.size.powers for d in op.attrs["over"])
+        return StepRule(backward, positions=queries, classes=classes, direction=None if growing else INHERITED)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

@@ -24,7 +24,7 @@ from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
-from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
+from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Refusal, Stat, StepContext, StepRule,
                              _unit_diagonal)
 from .use_kernels import Block, Coherence, Uses
 
@@ -386,9 +386,13 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
                             **{f: float(np.mean([getattr(e, f) for e in held]))
                                for f in ("jacobian", "share", "logit_moment")})
                for key, held in _entries(draws).items()}
-    forward = {name: [mixed_stat([c.forward[name][i] for c in draws]) for i in range(len(stats))]
+    def over_draws(f, read):        # a statistic refused at any draw (one reaching no use) stays refused
+        values = [read(c) for c in draws]
+        return next((v for v in values if isinstance(v, Refusal)), None) or f(values)
+    forward = {name: [over_draws(mixed_stat, lambda c, n=name, i=i: c.forward[n][i]) for i in range(len(stats))]
                for name, stats in first.forward.items()}
-    backward = {name: [mean(lambda c, n=name, i=i: c.backward[n][i]) for i in range(len(values))]
+    backward = {name: [over_draws(lambda v: float(np.mean(v)), lambda c, n=name, i=i: c.backward[n][i])
+                       for i in range(len(values))]
                 for name, values in first.backward.items()}
     composed = replace(first, forward=forward, backward=backward, entries=entries, loss_ms=mean(lambda c: c.loss_ms))
     return composed, laws, errors

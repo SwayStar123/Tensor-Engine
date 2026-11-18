@@ -17,14 +17,19 @@ SEED_BLOCK = 23                     # `hashed_seeds` block of this file
 SEEDS = 48
 
 
-def assert_within_budget(graph, optimizer, base, name):
-    """``name``'s derived first-step gain is within `GAIN_BUDGET` plus sampling of the shipped step's."""
+def ratio(graph, optimizer, base, name):
+    """``name``'s derived first-step gain over the shipped step's mean, and the ratio's relative sampling margin."""
     predicted = predict(graph, optimizer, base, {"width": 1.0}, BATCH, SEQ).params[(name, 0)].gain
     derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
     values = np.array([measure_first_step(graph, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
                                           derivation=derivation).gain[(name, 0)]
                        for s in hashed_seeds(SEEDS, SEED_BLOCK)])
-    margin = sampling_sds(SEEDS, 2) * values.std() / np.sqrt(SEEDS) / values.mean()
+    return predicted, values, sampling_sds(SEEDS, 2) * values.std() / np.sqrt(SEEDS) / values.mean()
+
+
+def assert_within_budget(graph, optimizer, base, name):
+    """``name``'s derived first-step gain is within `GAIN_BUDGET` plus sampling of the shipped step's."""
+    predicted, values, margin = ratio(graph, optimizer, base, name)
     assert abs(predicted / values.mean() - 1) <= GAIN_BUDGET + margin, (
         f"{name}: derived {predicted:.4g}, measured {values.mean():.4g} (relative margin {GAIN_BUDGET + margin:.3f})")
 
@@ -114,3 +119,25 @@ def test_scores_of_normalised_q_k_are_stated(optimizer):
         constants = predict(qk_normalised(head_grows), optimizer, base, {"width": 1.0}, 2, 4)
         assert NORMALISED_COORDINATES in constants.stated and not constants.refused
         assert set(constants.params) == {(n, 0) for n in ("embed", "W_q", "W_k", "W_v", "readout")}
+
+
+def test_the_stated_size_of_reading_normalised_coordinates_as_gaussian():
+    """`NORMALISED_COORDINATES`' calibration point: a tanh after an RMS norm over 4 Gaussian entries puts the readout's
+    SGD gain at 0.85 of the executed step, within sampling."""
+    graph = heads({"kind": "rms", "eps": 1e-12}, act_after="tanh")
+    predicted, values, margin = ratio(graph, SGD, {**BASE, "head": 4, "heads": 8, "d": 32}, "readout")
+    assert abs(predicted / values.mean() - 0.85) <= 0.85 * margin
+
+
+def test_a_norm_read_at_its_mean_keeps_its_input_mark():
+    """A norm over 2 Gaussian entries, merged, then RMS-normalised over the growing width (read at its mean: a rescale
+    by a near-constant), then tanh: the mark survives the second norm and the tanh refuses at 2 degrees of freedom."""
+    g = Graph()
+    feats, heads_, head = g.dim("feats"), g.dim("heads"), g.dim("head", width=1)
+    d, out = g.dim("d", width=1), g.dim("out")
+    q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads_, head), "W")
+    q = g.reshape(g.norm(q, "head_norm", over=(head,), gain=False), (d,), "merge")
+    g.loss(g.linear(g.act(g.norm(q, "d_norm", gain=False), "tanh", "after"), out, "readout"))
+    for optimizer in (ADAM, SGD):
+        with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'act'.*over 2 degrees of freedom"):
+            predict(g, optimizer, {**BASE, "heads": 16, "head": 2, "d": 32}, {"width": 1.0}, BATCH, SEQ)

@@ -1366,12 +1366,12 @@ class ParamStep:
 @dataclass
 class StepConstants:
     """The result: every parameter use's first step (or why it is refused, ``refused``), the forward / backward
-    statistics and the loss gradient's statistics: ``loss_gradient_ms`` the mean square of the cross-entropy gradient
-    per logit and use (the mean loss over the batch and positions), ``classes`` the logits V, ``loss_rows`` the uses the
-    loss reads (batch x the logits' positions)."""
+    statistics (one entry per op instance, its `Refusal` where refused) and the loss gradient's statistics:
+    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (the mean loss over the batch
+    and positions), ``classes`` the logits V, ``loss_rows`` the uses the loss reads (batch x the logits' positions)."""
     params: dict[tuple[str, int], ParamStep]
-    forward: dict[str, list[Stat]] = field(default_factory=dict)
-    backward: dict[str, list[float]] = field(default_factory=dict)
+    forward: dict[str, list[Stat | Refusal]] = field(default_factory=dict)
+    backward: dict[str, list[float | Refusal]] = field(default_factory=dict)
     loss_gradient_ms: float = 0.0
     batch: int = 1
     seq_len: int = 1
@@ -1615,11 +1615,12 @@ class _Entry:
 @dataclass(frozen=True)
 class _Composition:
     """One composition of the first step through the graph: its context, input laws, forward statistics, backward mean
-    squares, each parameter use's `_Entry`, the loss gradient's mean square and the logits' count."""
+    squares (each per instance, a `Refusal` where refused), each parameter use's `_Entry` or refusal, the loss
+    gradient's mean square and the logits' count."""
     sc: StepContext
     inputs: dict
-    forward: dict[str, list[Stat]]
-    backward: dict[str, list[float]]
+    forward: dict[str, list[Stat | Refusal]]
+    backward: dict[str, list[float | Refusal]]
     entries: dict[tuple[str, int], _Entry]
     loss_ms: float
     classes: int
@@ -1639,7 +1640,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     sc.graph_inputs = inputs
     stats: list[Stat] = []
     rules_: list[StepRule] = []
-    forward: dict[str, list[Stat]] = {}
+    forward: dict[str, list[Stat | Refusal]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for iid, (op, layer, ins) in enumerate(instances):
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
@@ -1717,7 +1718,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     grams = sweep(iid_seed) if (seed.rho > 0 or seed.rho_across > 0) else totals
     entries: dict[tuple[str, int], _Entry] = {}
     refusals: dict[tuple[str, int], FirstStepRefused] = {}
-    backward: dict[str, list[float]] = {}
+    backward: dict[str, list[float | Refusal]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
@@ -1761,14 +1762,9 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     """An op's first-step rule on its inputs' statistics (`Primitive.first_step`), with the executed output scale
     ``factor``, and its output's statistics."""
     from .primitives import of
-    from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
     if not of(op).reads_moments and (dof := fewest_dof(xs)) is not None:
-        if dof <= 2:
-            raise UnsupportedFirstStepError(op.kind, op, "an input whose entries are coordinates of a uniform direction "
-                                            f"over {dof:g} degrees of freedom (`Stat.direction`), read as "
-                                            "Gaussian: its law is not derived (`NORMALISED_COORDINATES`)")
-        sc.state(NORMALISED_COORDINATES)
+        _read_as_gaussian(op, dof, "an input", sc)
     y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
     y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     rule = of(op).first_step(op, xs, y, sc)
@@ -1802,7 +1798,20 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
                             row=rule.row, direction=direction, **atoms))
+    if of(op).reads_moments and direction is not None and rule.abs_mean is None:     # `Stat.abs`: a Gaussian's
+        _read_as_gaussian(op, direction, "its output, whose E|y| is a Gaussian's,", sc)
     return rule, stat
+
+
+def _read_as_gaussian(op, dof: float, what: str, sc: StepContext) -> None:
+    """``what``, entries of a uniform direction over ``dof`` (`Stat.direction`), read by ``op``'s rule as Gaussian:
+    refused at dof <= 2, else stated (`NORMALISED_COORDINATES`)."""
+    from .primitives.base import UnsupportedFirstStepError
+    if dof <= 2:
+        raise UnsupportedFirstStepError(op.kind, op, f"{what} with entries that are coordinates of a uniform direction "
+                                        f"over {dof:g} degrees of freedom (`Stat.direction`), read as Gaussian: its "
+                                        "law is not derived (`NORMALISED_COORDINATES`)")
+    sc.state(NORMALISED_COORDINATES)
 
 
 def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:

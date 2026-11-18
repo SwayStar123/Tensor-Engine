@@ -586,7 +586,7 @@ class Norm(Primitive):
         law = (ms, dof if gaussian else None, floor, clamp)
         # t = m / divisor(m) is fixed per group while E (1 - t)^2 is negligible (`FIXED_EPS`); the backward passes
         # (1 - u)^2 of g's radial share
-        r, t_square, unsettled, passed = _output_moments(*law)
+        r, t_square, unsettled, passed, t_root = _output_moments(*law)
         settled = grouped and unsettled <= FIXED_EPS ** 2
 
         def expected(f):
@@ -629,12 +629,21 @@ class Norm(Primitive):
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
-        # over Gaussian rows its entries are a direction's coordinates; at its mean (a growing group) read as Gaussian; a
-        # normalised row's law is its input's
-        direction = dof if gaussian else INHERITED if fixed else None
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        rms=gain * math.sqrt(r / scale), row=dims if settled else None, structured=True, along=along,
-                        direction=direction)
+        # over Gaussian rows its entries are a direction's coordinates (`Stat.direction`): y_i = gain (n t / scale)^1/2
+        # v_i, v_i a unit vector's coordinate along a direction uniform over dof (LayerNorm: in the centred subspace,
+        # where e_i's part has length (1 - 1/n)^1/2), of E|v_i| = Gamma(dof/2) / (pi^1/2 Gamma((dof+1)/2)); otherwise
+        # it rescales its input by a statistic read as fixed, keeping its mark and its E|x| / RMS
+        if gaussian:
+            direction = dof
+            centred = math.sqrt(1 - 1 / n) if kind == "layer" else 1.0
+            coordinate = math.exp(math.lgamma(dof / 2) - math.lgamma((dof + 1) / 2)) / math.sqrt(math.pi)
+            abs_mean = gain * math.sqrt(n / scale) * t_root * centred * coordinate
+        else:
+            direction = INHERITED
+            abs_mean = gain * math.sqrt(r / scale) * x.abs / x.rms if x.rms > 0 else 0.0
+        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, abs_mean=abs_mean,
+                        inherit=True, rms=gain * math.sqrt(r / scale), row=dims if settled else None, structured=True,
+                        along=along, direction=direction)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind, clamp):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
@@ -767,17 +776,18 @@ def _over_law(h, ms, dof, floor, clamp):
 
 
 def _output_moments(ms, dof, floor, clamp):
-    """(E t, E t^2, E (1 - t)^2, E (1 - u)^2) of a norm's output statistic t = m / divisor(m) (1 - t without its
-    cancellation) and its radial factor u, over m's law (`_over_law`); t = 1 at every m > 0 without a floor."""
+    """(E t, E t^2, E (1 - t)^2, E (1 - u)^2, E t^1/2) of a norm's output statistic t = m / divisor(m) (1 - t without
+    its cancellation) and its radial factor u, over m's law (`_over_law`); t = 1 at every m > 0 without a floor."""
     if floor == 0:
-        return (1.0 if ms > 0 else 0.0), 1.0, 0.0, 0.0
+        return (1.0 if ms > 0 else 0.0), 1.0, 0.0, 0.0, (1.0 if ms > 0 else 0.0)
 
     def moment(h):
         return _over_law(h, ms, dof, floor, clamp)
     return (moment(lambda m: m / _divisor(m, floor, clamp)) if ms > 0 else 0.0,
             moment(lambda m: (m / _divisor(m, floor, clamp)) ** 2),
             moment(lambda m: ((max(floor - m, 0.0) if clamp else floor) / _divisor(m, floor, clamp)) ** 2),
-            moment(lambda m: _radial_lost(m, floor, clamp) ** 2))
+            moment(lambda m: _radial_lost(m, floor, clamp) ** 2),
+            moment(lambda m: math.sqrt(m / _divisor(m, floor, clamp))) if ms > 0 else 0.0)
 
 
 def _centred(op, a):
