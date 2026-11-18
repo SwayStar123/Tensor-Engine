@@ -111,6 +111,14 @@ NO_ISO_HORIZON_FAMILY = (
     "2 * step_noise = batch/tokens, so the run's drift and diffusion do not both stay Theta(1)"
 )
 
+AT_LEAST_ONE_STEP = Stated(
+    "at least one full step",
+    "The schedule reads K = D/B steps at every size it is applied at, so B <= D there (the executed ceil(D/B) is in "
+    "[D/B, 2D/B] only then; for B > D a run is one step, not D/B < 1). `TrainingScale.axis_ranges` are size ratios, "
+    "with no absolute B and D to decide it from.",
+    consequence=("sde_steps", "sde_filter_partial_sum"),
+)
+
 ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states, with "
@@ -966,7 +974,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
     decided: list[Decided] = []
-    assumptions = [ISO_HORIZON, dominance,
+    assumptions = [ISO_HORIZON, AT_LEAST_ONE_STEP, dominance,
                    Stated("optimizer memory class",
                           f"The transform declares {memory.value} memory; its clocks' gap orders in D/B are first "
                           f"{orders[0].value}, second {orders[1].value} (pro answer p15 §4.1, unverified).")]

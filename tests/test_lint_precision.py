@@ -12,7 +12,7 @@ from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.model_zoo.models import gpt, hdit_graph, mlp, multi_stream
 from tensor_engine.parameterization import UnitInit
-from tensor_engine.precision.accumulation import Rounding, op_errors
+from tensor_engine.precision.accumulation import SWAMPING_AT_RMS, Rounding, op_errors
 from tensor_engine.precision import lint as precision_lint
 from tensor_engine.precision.lint import _loss_scale, _rays
 from tensor_engine.precision.quantity import Open
@@ -434,19 +434,19 @@ def dense_mlp(graph: Graph | None = None) -> Graph:
 
 def test_accumulation_of_growing_sums():
     """A dense-input MLP: weight gradients sum K ~ B independent terms (gain K^1/2: swamping may start from
-    u^-2 = 2^16 terms in bf16, surely from (2/u)^2 = 2^18); the readout's forward sums K ~ n aligned terms of the
-    trained input (gain K, an upper-bound reading: from u^-1 = 2^8, surely 2^9); the input layer's forward sum has a
+    u^-2 = 2^16 terms in bf16, at RMS sizes from (2/u)^2 = 2^18); the readout's forward sums K ~ n aligned terms of the
+    trained input (gain K, an upper-bound reading: from u^-1 = 2^8, at RMS sizes 2^9); the input layer's forward sum has a
     fixed length and no finding."""
     found = of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
     by_what = {f.reason.split(" sums")[0]: f for f in found}
     assert set(by_what) == {"weight gradient", "forward"}
     gradient, forward = by_what["weight gradient"], by_what["forward"]
     assert gradient.params == ("W_in", "W_out") and gradient.scaling == "K like B"
-    assert gradient.reason.endswith("from K = 2^16, surely from 2^18")
-    assert gradient.assumes == (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
+    assert gradient.reason.endswith("from K = 2^16, and, for RMS-size terms and sums, from 2^18")
+    assert gradient.assumes == (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SWAMPING_AT_RMS)
     assert forward.params == ("W_out",) and forward.scaling == "K like n"
-    assert forward.reason.endswith("from K = 2^8, surely from 2^9")
-    assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
+    assert forward.reason.endswith("from K = 2^8, and, for RMS-size terms and sums, from 2^9")
+    assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SWAMPING_AT_RMS)
     assert forward.fix.startswith("an fp32 accumulator;")
     assert not of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32)), "accumulation")
 
@@ -477,10 +477,11 @@ def test_fp32_fixes_do_not_suggest_fp32():
 
 def test_fp8_precision():
     """e4m3 everywhere (t = 4, W = 15 binades): the hidden step stalls below u|w|/2 with u = 2^-4; the readout's
-    aligned forward sum (gain K) may swamp from K = 2^4, surely from 2^5; running moments have no range law."""
+    aligned forward sum (gain K) may swamp from K = 2^4, and, for RMS-size terms and sums, from 2^5 at RMS sizes; running moments have no range law."""
     found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
-    assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, surely from 2^5" in forward.reason
+    assert "e4m3 accumulator (u = 2^-4)" in forward.reason
+    assert "from K = 2^4, and, for RMS-size terms and sums, from 2^5" in forward.reason
     for moment_format in (E4M3, BF16):
         checked = lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=moment_format))
         assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
@@ -535,10 +536,10 @@ def test_batch_statistics_sums():
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
     (mean,) = [f for f in found if f.reason.startswith("mean sums")]
-    assert mean.assumes == (SHARED_BATCH_MEAN, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
-    assert mean.reason.endswith("from K = 2^8, surely from 2^9")
+    assert mean.assumes == (SHARED_BATCH_MEAN, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SWAMPING_AT_RMS)
+    assert mean.reason.endswith("from K = 2^8, and, for RMS-size terms and sums, from 2^9")
     (square,) = [f for f in found if f.reason.startswith("mean square sums")]
-    assert square.reason.endswith("from K = 2^8, surely from 2^9")
+    assert square.reason.endswith("from K = 2^8, and, for RMS-size terms and sums, from 2^9")
 
 
 def test_batch_statistics_need_declared_uses():
