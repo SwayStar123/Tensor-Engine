@@ -5,14 +5,14 @@
   "experiments/verdicts.py": "539c1351106d7341ad09e51df4775275c184e4ed5f454204528db9aae64597b0",
   "experiments/quantiles.py": "614c61c2647a144583fccc002522ff0a782b3736fb39eb63839f02cd75d2d091",
   "experiments/coupled_optimum.py": "0b3d32835697d421162e32018fec566ed9586ae20e916ab3087fdc110c819fb5",
-  "experiments/demos/plan.py": "f4e70bd66e7e8f49e071312b2d7c282b3541757c14a33b81c86be76d73cfb7e8",
+  "experiments/demos/plan.py": "f69977a7d4939dbca16481213fc5ea8e900fbaddaae85b2ed2818a83fd501cbd",
   "experiments/demos/power.py": "ebb869e2d793290ef2b89ddfc9a2aae5c5b5e6c59bbea5cf14e8d1c252040190",
   "experiments/demos/seed_design.py": "bfa1a5930e5a8fab20c4f3a703b7070806d3225ad5de7007cbb781a7397e217b",
   "experiments/release/sweep.py": "f388343dcee05b1b48abc85ad3dc5dafb9495d14ede94ced74fbee42b36ec979",
   "experiments/release/analyze.py": "621f1fe73a0eabc94bcc8c39f9d283a604892d2d30941103fdc7b67a1fa2ecce",
   "tensor_engine/claims/gate_level.py": "14cfa0e87a65d02eebd0bfe23f5e9ad9276a792c6d52f65ed4fd176c1591e561",
   "tensor_engine/validate.py": "a13818dfcb182c10fb0f65e872ab83405a0497ccacac6cd61dc9c7d99124a771",
-  "experiments/demos/predictions.json": "66d016a7d006c236288bebb557861735817722f59ad932d4e9b054347daa4278"
+  "experiments/demos/predictions.json": "99125e9f91a70e0811fb7fce6255dc5f41afe4600a94c5afb1f10d23b75e3ee9"
  },
  "results": {
   "fixed": {
