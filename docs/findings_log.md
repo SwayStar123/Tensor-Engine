@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — κ's network curvature vanishes in the limit by the readout's sign flip; nested R3 replaces the 2V value
+
+- **b is the full loss curvature, and its limit is the Gauss–Newton term.** At frozen residuals r₀ = 1/K − e_y,
+  f̈ = R·D²h[u, u] flips sign with the readout R when the step is odd in its gradient, so E[r₀ᵀf̈] = 0 (P122 §1.1;
+  `tp.kappa._curvature_stated`). Through the executed MLP the flip negates r₀ᵀf̈ per draw to rounding, and a step
+  with a part even in the gradient breaks it (`tests/test_kappa_curvature.py`). The realised residual keeps a 1/n term
+  (P122: c_ro(b_loss) = 9.82, not 23.63).
+- **Nested widths.** V/2, V, 2V as leading blocks of one 2V draw keep each width's law and couple them. On P126 §7's
+  exact discrete-seed toy at V = 16 (4000 replicas) R3's variance falls ×3.5 (0.044 vs 0.154). Its bias falls ×6.0
+  from V = 16 to 32 (V⁻³: ×8), 92× and 282× below the 2V value's. It is 0.59 and 0.32 of the stated remainder
+  |c₂|/(4V²) (`tests/test_kappa_nested.py`).
+- **Still stated.** The 1/V expansion and its remainder for `LimitModel`'s persistent particles (P122 Q5). An unbiased
+  estimator needs the fresh-head covariance-state engine: V×V weights keep the coupled level variance at n⁻¹ (P126).
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
