@@ -693,7 +693,8 @@ class Linear(Primitive):
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
-                        gated=True if per_use else None, atom=None, row_atom=row_atom)
+                        gated=True if per_use else None, atom=None, row_atom=row_atom,
+                        direction=None)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

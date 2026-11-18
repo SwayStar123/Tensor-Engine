@@ -117,6 +117,20 @@ def raised(x: "Stat", floor: float) -> dict:
 
 
 @dataclass(frozen=True)
+class Direction:
+    """A tensor's entries as coordinates of a uniform direction over ``dof`` Gaussian degrees of freedom (a
+    normalisation's output), over a ``fixed`` group (not Gaussian at any width) or a growing one (Gaussian to O(1/dof))."""
+    dof: float
+    fixed: bool
+
+    @staticmethod
+    def of(directions) -> Direction | None:
+        """The mark an entrywise reader of these inputs' marks takes: the fewest degrees of freedom, fixed if any is."""
+        marks = [d for d in directions if d is not None]
+        return Direction(min(d.dof for d in marks), any(d.fixed for d in marks)) if marks else None
+
+
+@dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
@@ -183,6 +197,10 @@ class Stat:
     # row of a linear map, of a variance that row's `GAUSSIAN_ROWS` mean square scales), or a frozenset of dims over
     # whose groups m is fixed (a normalised or one-hot row); None: not derived
     row: object = field(default=None, compare=False, repr=False)
+    # forward tensors only: a normalisation's output over a group of Gaussian rows (or read from one entrywise): each
+    # entry a coordinate of a uniform direction times its length (`Direction`), not Gaussian; None: not marked (a sum
+    # over a growing fan-in clears it)
+    direction: Direction | None = None
     # backward signals only: (tensor, dims, directions) the signal has no part along, per group of ``dims`` of ``tensor``'s
     # rows (a normalisation's backward: "radial", LayerNorm's also "constant"); None: read as uncorrelated with them
     removed: tuple | None = field(default=None, compare=False, repr=False)
@@ -799,6 +817,7 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    direction: Direction | None | object = INHERITED    # its output's `Stat.direction` (`INHERITED`: `Direction.of`)
 
 
 @dataclass
@@ -1768,13 +1787,14 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     if factor != 1.0:           # the executed output scale scales the atoms' floors
         atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor) for k, a in atoms.items()}
+    direction = Direction.of([x.direction for x in xs]) if rule.direction is INHERITED else rule.direction
     stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                             positions=positions, score_classes=classes, along=along,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, **atoms))
+                            row=rule.row, direction=direction, **atoms))
     return rule, stat
 
 

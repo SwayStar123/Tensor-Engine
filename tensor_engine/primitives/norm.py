@@ -528,7 +528,8 @@ class Norm(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import Along, fixed_dims
-        from ..step_constants import GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, dense_columns, scaled, with_profile
+        from ..step_constants import (GAUSSIAN_ROWS, INHERITED, Direction, GradientLaw, StepRule, Stat, dense_columns,
+                                      scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if why := _not_feature_statistics(op):
@@ -627,8 +628,13 @@ class Norm(Primitive):
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
+        # over Gaussian rows its entries are a direction's coordinates; at its mean (a growing group) read as Gaussian; a
+        # normalised row's law is its input's
+        direction = (Direction(dof, not any(d.size.powers for d in dims)) if gaussian else INHERITED if fixed
+                     else None)
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        rms=gain * math.sqrt(r / scale), row=dims if settled else None, structured=True, along=along)
+                        rms=gain * math.sqrt(r / scale), row=dims if settled else None, structured=True, along=along,
+                        direction=direction)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind, clamp):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an

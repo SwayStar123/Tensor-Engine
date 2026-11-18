@@ -1,11 +1,14 @@
 """Break-it regressions for the first-step rules of PR #320 (clamped L2 norms, the unbounded-E 1/m refusal confined to
-the backward, refusals confined to the uses that read them): graphs that pass the guards but whose derived first step
-of a use that is not refused misses the shipped step (`validate.measure_first_step`), each beyond the gain budget of
-`test_first_step_l2_norm` plus its sampling margin."""
+the backward, refusals confined to the uses that read them): graphs that passed the guards while the derived first step
+of a use missed the shipped step (`validate.measure_first_step`) beyond the gain budget of `test_first_step_l2_norm`
+plus its sampling margin. The guards are narrowed: each is now refused; the controls just inside them stay derived and
+within budget."""
 import numpy as np
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine.primitives.act import NORMALISED_COORDINATES
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 from tests.test_first_step_l2_norm import BATCH, BASE, GAIN_BUDGET, SEQ
@@ -45,11 +48,15 @@ def test_an_at_mean_clamp_at_the_statistic_misses_the_readout_gain():
     """tanh rows are neither Gaussian nor of a fixed statistic, so the clamped L2 norm reads its statistic at the mean
     (`NORM_STATISTIC_AT_MEAN`, which states an O(1/n) Jensen gap). With the clamp at E m (eps^2 = n E m) the kink of
     max(m, eps^2 / n) leaves an O(n^-1/2) gap: the rule reads t = 1 at every row (output mean square 1/n), while the
-    rows below E m are clamped, and the readout's SGD gain is ~11% high at head 8 (measured 0.106, derived 0.118)."""
+    rows below E m are clamped, and the readout's SGD gain was ~11% high at head 8 (measured 0.106, derived 0.118): a
+    clamp within 1/FIXED_EPS of E m is refused on the at-mean path. At eps 1e-12 (the clamp binds at no use) the
+    readout stays within budget."""
     ms = predict(heads({"kind": "l2", "clamp": True}, "tanh"), SGD, BASE, {"width": 1.0}, BATCH,
                  SEQ).forward["before"][0].rms ** 2
     graph = heads({"kind": "l2", "clamp": True, "eps": float(np.sqrt(BASE["head"] * ms))}, "tanh")
-    assert_within_budget(graph, SGD, BASE, "readout")
+    with pytest.raises(UnsupportedFirstStepError, match=r"head_norm: its clamp at .* within a factor 1/FIXED_EPS"):
+        predict(graph, SGD, BASE, {"width": 1.0}, BATCH, SEQ)
+    assert_within_budget(heads({"kind": "l2", "clamp": True}, "tanh"), SGD, BASE, "readout")
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -57,8 +64,26 @@ def test_a_one_entry_norm_feeding_an_activation_misses_the_readout_gain(optimize
     """An RMS norm over one Gaussian entry (eps 1e-12) outputs sign(x): its backward is refused (E 1/m infinite), its
     forward is now derived, and W is the only refused use. The tanh after it reads its input as Gaussian of that RMS
     (E tanh(z)^2 = 0.394 at z ~ N(0, 1)) where it is +-1 (tanh(1)^2 = 0.580), and no statement says so: the readout's
-    gain is ~21% low under Adam, ~35% under SGD."""
-    base = {**BASE, "head": 1, "heads": 32, "d": 32}
+    gain was ~21% low under Adam, ~35% under SGD (at 4 entries 15% under SGD). A norm over Gaussian rows marks its
+    entries as a direction's coordinates (`Stat.direction`): an activation refuses them over at most 2 degrees of
+    freedom and states its Gaussian reading's O(1/n) error above; the norm alone, read by the readout, stays derived."""
     graph = heads({"kind": "rms", "eps": 1e-12}, act_after="tanh")
-    assert set(predict(graph, optimizer, base, {"width": 1.0}, BATCH, SEQ).refused) == {("W", 0)}
-    assert_within_budget(graph, optimizer, base, "readout")
+    with pytest.raises(UnsupportedFirstStepError, match=r"coordinates of a uniform direction over 1 degrees"):
+        predict(graph, optimizer, {**BASE, "head": 1, "heads": 32, "d": 32}, {"width": 1.0}, BATCH, SEQ)
+    assert NORMALISED_COORDINATES in predict(graph, optimizer, {**BASE, "head": 4, "heads": 8, "d": 32},
+                                             {"width": 1.0}, BATCH, SEQ).stated
+    assert_within_budget(heads({"kind": "rms", "eps": 1e-12}), optimizer, {**BASE, "head": 1, "heads": 32, "d": 32},
+                         "readout")
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_a_fixed_group_norm_feeding_an_activation_is_refused(optimizer):
+    """Over a fixed head of 8 the coordinates' gap from a Gaussian stays at every width: refused."""
+    g = Graph()
+    feats, heads_, head = g.dim("feats"), g.dim("heads", width=1), g.dim("head")
+    d, out = g.dim("d", width=1), g.dim("out")
+    q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads_, head), "W")
+    q = g.act(g.norm(q, "head_norm", over=(head,), gain=False), "tanh", "after")
+    g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"))
+    with pytest.raises(UnsupportedFirstStepError, match=r"over 8 degrees of freedom \(`Stat.direction`\), a fixed"):
+        predict(g, optimizer, {**BASE, "heads": 4, "head": 8, "d": 32}, {"width": 1.0}, BATCH, SEQ)
