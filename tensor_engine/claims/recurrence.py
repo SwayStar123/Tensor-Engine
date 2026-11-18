@@ -729,6 +729,10 @@ ATTAINS_ENTRIES: dict = {
                          'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v', 'in_decay: g+gain+x_beta+x_k+x_q+x_v')))
        for term in (0, 1) for role in roles},
     ('delta_rule', 'forward', 'delta_rule_readout_moment', 1, 'gain+x_beta+x_k+x_q+x_v'): 'upper_only: ' + _SCORES,
+    # a coherent average (a growing memory of embedded token ids): attained in expectation by P52 (UNCORRELATED_SCORES'
+    # text, tests/test_recurrence.py), not by a Lean bound
+    ('delta_rule', 'forward', 'delta_rule_readout_moment', 0, 'gain+x_beta+x_k+x_q+x_v'):
+        'upper_only: ' + _READOUT_ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_q+gain+x_beta+x_k+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_k+gain+x_beta+x_q+x_v'):

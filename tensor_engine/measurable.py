@@ -303,7 +303,7 @@ def orthogonal_sum(facts: Facts, op: Op) -> bool:
     """A sum read at init (not grown) of two parts with E[x y] = 0 exactly (claims.ADD_FORWARD): the operands, the
     input and the parameter, or the input and a constant (then E[x] = 0), whose product is odd under a certified flip
     (`provenance.odd_product`). No operand holds masked logits (not in L^2)."""
-    if op.output.name in facts.grown or any(_masked(t) for t in op.inputs):
+    if not _at_init(facts, op):
         return False
     parts = [facts.parity[t.name] for t in op.inputs]
     if op.param is not None:
@@ -311,6 +311,17 @@ def orthogonal_sum(facts: Facts, op: Op) -> bool:
     if len(parts) == 1:
         parts.append({})                                # x + c: a constant, invariant under every flip
     return len(parts) == 2 and provenance.odd_product(*parts)
+
+
+def orthogonal_operands(facts: Facts, op: Op) -> bool:
+    """Operands 0 and 1 read at init with E[x y] = 0 exactly: their product is odd under a certified flip
+    (claims.LERP_LOWER's ends)."""
+    return _at_init(facts, op) and provenance.odd_product(*(facts.parity[t.name] for t in op.inputs[:2]))
+
+
+def _at_init(facts: Facts, op: Op) -> bool:
+    """Read at init (not grown), no operand holding masked logits (not in L^2)."""
+    return op.output.name not in facts.grown and not any(_masked(t) for t in op.inputs)
 
 
 def uncorrelated_write(facts: Facts, op: Op) -> bool:

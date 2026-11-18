@@ -271,6 +271,10 @@ _ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and v
 _POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
                 "weights, larger for a sharp pooling")
 
+# the visible scores are a subset of the scores, at most their scale: below it where the mask drops the dominant
+# entries (a self-contraction's diagonal under a blocks or top-k mask: n^-1/2 of it)
+_VISIBLE = "the visible scores' scale is at most the scores' (a mask can drop their dominant entries)"
+
 ATTAINS_ENTRIES = {
     # ----- pool -----
     ('pool', 'forward', 'equicorrelated_sum', 0, 'x0'): COMMON_PART,     # the common part's size (`common_part`)
@@ -302,10 +306,10 @@ ATTAINS_ENTRIES = {
     ('pool', 'delta', 'mul_delta', 1, 'dx0+gain'): 'upper_only: aligned pooling changes; ' + _TIES,
     ('pool', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): 'upper_only: second-order term; ' + _TIES,
     ('pool', 'delta', 'mul_delta', 2, 'dx0+gain+mu'): 'upper_only: second-order term; ' + _TIES,
-    # ----- keymask: the identity on the visible scores -----
-    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'exact',
+    # ----- keymask: the identity on the visible scores, whose scale the claim does not give -----
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'upper_only: ' + _VISIBLE,
     ('keymask', 'delta', 'keymask_restriction', 0, 'dx0'):
-        'upper_only: exact on the visible scores while a top-k selection is held fixed (SELECTION_FIXED)',
+        'upper_only: ' + _VISIBLE + '; a top-k selection is also held fixed over the step (SELECTION_FIXED)',
     ('keymask', 'backward', 'keymask_restriction', 0, 'in0: g'): 'exact',
     # ----- sink_softmax -----
     ('sink_softmax', 'forward', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
