@@ -1,0 +1,1 @@
+done true ['dense_w32', 'dense_res4', 'dense_noqk', 'dense_ffn4', 'dense_out8', 'gdn_w32', 'gdn_res4', 'gdn_bias2', 'gdn_bias8']
