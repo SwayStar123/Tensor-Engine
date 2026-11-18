@@ -1628,6 +1628,16 @@ class _StatedCalls(ast.NodeVisitor):
                 raise ValueError(f"{site}: a Stated's linked claims are computed; add its site to COMPUTED_LINKS")
             return COMPUTED_LINKS[site]()
 
+    def _entailment_claims(self, node) -> tuple[str, ...]:
+        """The claims of a literal ``entails`` tuple of (child, claim) pairs."""
+        if node is None:
+            return ()
+        pairs = getattr(node, "elts", None)
+        if pairs is None or any(not isinstance(p, ast.Tuple) or len(p.elts) != 2
+                                or not isinstance(p.elts[1], ast.Constant) for p in pairs):
+            raise ValueError(f"{'.'.join(self.scope)}: a Stated's entails is a literal tuple of (child, claim name)")
+        return tuple(p.elts[1].value for p in pairs)
+
     def visit_Call(self, node):
         if getattr(node.func, "id", getattr(node.func, "attr", None)) == "Stated":
             keywords = {k.arg: k.value for k in node.keywords}
@@ -1636,8 +1646,7 @@ class _StatedCalls(ast.NodeVisitor):
             if names:
                 links = (self._links(keywords[k], k) if k in keywords else ()
                          for k in ("consequence", "special_cases"))
-                # ``entails``: (child, claim) pairs, the claim a literal
-                entails = tuple(pair.elts[1].value for pair in getattr(keywords.get("entails"), "elts", ()))
+                entails = self._entailment_claims(keywords.get("entails"))
                 self.calls.append((names, ".".join(self.scope), *links, entails))
             else:
                 self.computed.append(".".join(self.scope))

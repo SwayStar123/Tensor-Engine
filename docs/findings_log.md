@@ -8,17 +8,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `orthogonal input-covariance capture` declared in prose that it entails `attained step magnitude`, so the engine
 dropped attainment at every certified-capture Muon matrix. False: kappa_in is scale-free. Negative control through
 `EngineOptimizer` (`tests/test_entailment.py`, eps 1e-3, rank-4 gradient scaled 1 -> 1e-9): the step's norm falls
-1.91 -> 0.081 while the scale-free capture stays 0.98 -> 1.00. Capture holds, attainment fails.
-- Entailment now needs a Lean claim (`Stated.entails` names it, `Claim.entails` declares the pair). The child is
-  dropped only beside a parent that is stated, or referenced by claims discharging the child too: deduplicated, not
-  discharged.
-- The one proved pair: `attained step magnitude` => `damped normalisation floor` at `Ops.orthogonalise`
-  (`attained_damping_floor`; it needs ||g||_F > 0, which attainment includes).
-- Not entailed, now stated beside their parents: capture => uncertified capture, `unit_row_moment` => attainment,
-  `router's own descent` => coefficient-gradient independence.
-- Coefficients unchanged. Derivation golden: 35 Muon / HyperP rows drop the floor, 6 of them newly state attainment.
-- The saturated Newton-Schulz branch does not imply the flat spectrum, and balanced exposure does not imply selection
-  every step: both executed, both kept stated.
+1.91 -> 0.081 while the capture stays 0.98 -> 1.00. Entailment now needs a Lean claim; the one proved pair is
+`attained step magnitude` => `damped normalisation floor` (`attained_damping_floor`), dropped beside its parent
+(deduplicated, not discharged). Coefficients unchanged; 35 derivation-golden rows drop the floor, 6 newly state
+attainment.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 

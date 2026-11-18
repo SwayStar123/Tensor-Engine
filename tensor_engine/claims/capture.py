@@ -38,11 +38,11 @@ ATTAINED_DAMPING_FLOOR = Claim(
     statement=("For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0, "
                "as `EngineOptimizer` requires): with ||g||_F > 0 (an attained step is nonzero), `attained step "
                "magnitude`'s damping clause there, c eps <= ||g||_F for a share c > 0, is the `damped normalisation "
-               "floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c); with it `capture_frame`'s lower bound "
-               "(17/25)^2 ||g u||^2 / (||g||_F + eps)^2 on the executed direction's action is at least (17/25)^2 v0^2 "
-               "||g u||^2 / ||g||_F^2 for every u. Without ||g||_F > 0 the implication fails (g = 0, eps = 0). "
-               "Nondegenerate instance: g = 1 (1 x 1), eps = 1/2, c = 1 meets every hypothesis and the executed "
-               "direction's action on u = 1 is positive at every k."),
+               "floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c) (c = 1, v0 = 1/2, is the literal reading; "
+               "uniform in c, so a share bounded below gives a floor bounded below); with it `capture_frame`'s lower "
+               "bound on the executed direction's action is at least (17/25)^2 v0^2 ||g u||^2 / ||g||_F^2 for every u. "
+               "Without ||g||_F > 0 the implication fails (g = 0, eps = 0, where Lean reads 0/0 as 0). "
+               "Nondegenerate instance: g = 1 (1 x 1), eps = 1/2, c = 1."),
     terms=(),
     entails=(("attained step magnitude", "damped normalisation floor"),),
     lean_identity=f"""

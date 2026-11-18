@@ -998,6 +998,17 @@ def test_a_tampered_deduplicated_record_is_refused(tamper, message):
         load_rules(data)
 
 
+@pytest.mark.parametrize("tamper", [
+    lambda capture: capture["deduplicated"].append(capture["own"]["rests_on"][0]),
+    lambda capture: capture["deduplicated"].clear(),
+])
+def test_a_capture_dropping_other_than_its_records_children_is_refused(tamper):
+    derivation, _, data = _muon_export()
+    tamper(data["parameters"][next(iter(derivation.deduplicated))]["capture"])
+    with pytest.raises(ValueError, match="capture.deduplicated"):
+        load_rules(data)
+
+
 @pytest.mark.parametrize("evidence", [{"references": ["capture_frame"]}, {"check": "norm_eps_dominance"}])
 def test_a_parent_whose_evidence_leaves_the_child_unreported_is_refused(evidence):
     """`Stated.covers`: a parent with evidence that does not discharge the dropped child would orphan it."""

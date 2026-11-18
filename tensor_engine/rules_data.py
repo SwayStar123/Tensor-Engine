@@ -117,9 +117,11 @@ def _deduplicated(item: Deduplicated) -> dict:
     return {"child": _stated(item.child), "parent": _stated(item.parent), "claim": item.claim}
 
 
-def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[Deduplicated, ...]:
-    """The parameter's deduplicated records: each parent in ``assumes`` covering its dropped child (`Stated.covers`)
-    by a claim declaring the pair."""
+def _load_deduplicated(data, assumes: tuple[Stated, ...], capture: Capture | None,
+                       name: str) -> tuple[Deduplicated, ...]:
+    """The parameter's deduplicated records: each parent in ``assumes`` or the capture's premises covering its dropped
+    child (`Stated.covers`) by a claim declaring the pair; the capture drops exactly the record children among its
+    premises."""
     if not isinstance(data, list):
         raise ValueError(f"{name}.deduplicated: expected a list")
     records = []
@@ -129,8 +131,8 @@ def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[De
                 item["claim"], str):
             raise ValueError(f"{where}: expected child, parent and a claim name")
         child, parent = (_load_stated(item[key], f"{where}.{key}") for key in ("child", "parent"))
-        if parent not in assumes:
-            raise ValueError(f"{where}: parent {parent.name!r} is not in the parameter's rests_on")
+        if parent not in assumes + (capture.stated if capture is not None else ()):
+            raise ValueError(f"{where}: parent {parent.name!r} is not in the parameter's rests_on or capture")
         if child.name in {s.name for s in assumes}:
             raise ValueError(f"{where}: child {child.name!r} is dropped yet in the parameter's rests_on")
         claim = CLAIMS.get(item["claim"])
@@ -141,6 +143,11 @@ def _load_deduplicated(data, assumes: tuple[Stated, ...], name: str) -> tuple[De
             raise ValueError(f"{where}: parent {parent.name!r} does not cover {child.name!r} (`Stated.covers`), so "
                              "the child would be orphaned")
         records.append(Deduplicated(child, parent, item["claim"]))
+    if capture is not None:
+        children = {record.child for record in records}
+        premises = replace(capture, deduplicated=()).stated
+        if capture.deduplicated != tuple(s for s in premises if s in children):
+            raise ValueError(f"{name}.capture.deduplicated: not the deduplicated children among its premises")
     return tuple(records)
 
 
@@ -643,12 +650,14 @@ def load_rules(data: Mapping) -> LoadedRules:
                 offset_certificate = CertificateStatus(offset_certificate)
             except ValueError:
                 raise ValueError(f"{name}.offset_certificate_status: unknown value {offset_certificate!r}") from None
+        capture = _load_capture(parameter["capture"], name)
+        deduplicated = _load_deduplicated(parameter["deduplicated"], assumes, capture, name)
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta1"],
                             values["one_minus_beta2"], assumes=assumes,
                             decided=tuple(_load_decided(item, f"{name}.decided[{i}]")
                                           for i, item in enumerate(parameter["decided"])),
-                            deduplicated=_load_deduplicated(parameter["deduplicated"], assumes, name),
+                            deduplicated=deduplicated,
                             corrector_status=corrector,
                             offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],
@@ -656,7 +665,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             memory_class=diagnostics["memory_class"],
                             response_source=diagnostics["response_source"],
                             gradient_coupled_l2=parameter["gradient_coupled_l2"],
-                            capture=_load_capture(parameter["capture"], name),
+                            capture=capture,
                             exposure=exposure,
                             role=role,
                             plain_step=parameter["plain_step"],

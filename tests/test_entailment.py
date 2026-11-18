@@ -183,20 +183,16 @@ def _muon_step(monkeypatch, scale: float, eps: float, x: torch.Tensor):
     return float(u.norm()), float((u @ x).norm() ** 2 / (u.norm() ** 2 * x.norm() ** 2 / x.shape[0])), executed
 
 
-def test_input_capture_does_not_imply_attainment_and_a_failing_floor_fails_its_parent(monkeypatch):
-    """Executed negative control. Below its damping the step collapses while the scale-free capture stays Theta(1): the
-    capture does not imply attainment, which the engine states beside it at every Muon matrix. At the executed
-    Newton-Schulz input the floor at v0 = c / (1 + c) fails exactly where the parent's damping clause c eps <= ||Y||_F
-    does (`attained_damping_floor`), so the deduplicated floor is reported through its stated parent."""
+def test_input_capture_does_not_imply_attainment(monkeypatch):
+    """Executed negative control. Below its damping (attainment's clause eps <= ||Y||_F fails at the executed
+    Newton-Schulz input) the step collapses while the scale-free capture stays Theta(1): capture holds, attainment
+    fails, so the engine states attainment beside the capture at every Muon matrix."""
     x = torch.randn(48, 200, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
-    eps, c = 1e-3, 1.0
+    eps = 1e-3
     steps = {scale: _muon_step(monkeypatch, scale, eps, x) for scale in (1.0, 1e-5, 1e-6, 1e-9)}
-    clauses = {}
-    for scale, (_, _, (norm, executed_eps)) in steps.items():
-        assert executed_eps == eps
-        clauses[scale] = c * executed_eps <= norm
-        assert (norm / (norm + executed_eps) >= c / (1 + c)) == clauses[scale]
-    assert clauses == {1.0: True, 1e-5: True, 1e-6: False, 1e-9: False}
+    assert all(executed_eps == eps for _, _, (_, executed_eps) in steps.values())
+    assert {scale: eps <= norm for scale, (_, _, (norm, _)) in steps.items()} == {
+        1.0: True, 1e-5: True, 1e-6: False, 1e-9: False}
     (full, captured, _), (small, captured_small, _) = steps[1.0], steps[1e-9]
     assert small < 0.1 * full and 0.5 < captured_small / captured < 2.0
     assert not ORTHOGONAL_INPUT_CAPTURE.deduplicates(ATTAINED_STEP_MAGNITUDE)

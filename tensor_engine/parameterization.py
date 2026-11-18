@@ -269,8 +269,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                                     "decay_tangent_momentum: a one-pole linear step on an exactly scale-invariant "
                                     "weight"),)
             decay = (DECAY_STEP_STATIONARITY,) + (() if tangent and name in invariant else (DECAY_EQUILIBRIUM,))
+        dropped = {record.child for record in d.deduplicated.get(name, ())}     # whatever route restates it
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)), decided=decided,
+                           assumes=tuple(s for s in dict.fromkeys(scheduled + stated + decay) if s not in dropped),
+                           decided=decided,
                            deduplicated=d.deduplicated.get(name, ()),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,

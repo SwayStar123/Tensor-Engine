@@ -6,8 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-18)
 
-One stated assumption drops another at the same use only where a Lean claim proves the implication (deduplicated, not
-discharged). The only one: `attained step magnitude` implies `damped normalisation floor`
+A stated assumption drops another at a use only where a Lean claim proves the implication
 ([log](findings_log.md#2026-11-18--muons-input-capture-does-not-entail-attainment-a-prose-entailment-hid-it-at-every-muon-matrix)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
@@ -328,7 +327,7 @@ gradient-free update. Muon's capture does not entail attainment (it is scale-fre
 A and B need the executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does not.
 Grafts onto a non-Newton-Schulz direction and manifold parameters state the uncertified capture and rest on attainment;
 NorMuon and AdaMuon rest on it for their own post-moment eps, a rows moment of full row rank (`unit_row_moment`)
-included ([log](findings_log.md#2026-11-18--muons-input-capture-does-not-entail-attainment-a-prose-entailment-hid-it-at-every-muon-matrix)). A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
+included. A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
 large where eps is a guard (`step falling with the gradient`).
 Step-one entry attainment is tr(A B_x) > 0, not a nonzero gradient ([log](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)). Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
