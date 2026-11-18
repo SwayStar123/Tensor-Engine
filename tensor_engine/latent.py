@@ -400,6 +400,8 @@ def _within(errors: dict, tolerance: float | None = None) -> bool:
 def _entries(draws) -> dict:
     """Each parameter use's entries over the draws. A use the composition drops at some draws only (an exactly zero
     backward signal there, `_compose`) is refused: its law at those draws is not derived."""
+    if refused := next((error for c in draws for error in c.refused.values()), None):
+        raise refused       # a draw's refusal is not confined: the latent's mixture reads every use at every draw
     keys = {key for c in draws for key in c.entries}
     partial = [key for key in keys if any(key not in c.entries for c in draws)]
     if partial:

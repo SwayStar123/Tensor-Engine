@@ -1346,9 +1346,10 @@ class ParamStep:
 
 @dataclass
 class StepConstants:
-    """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
-    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (the mean loss over the batch and
-    positions), ``classes`` the logits V, ``loss_rows`` the uses the loss reads (batch x the logits' positions)."""
+    """The result: every parameter use's first step (or why it is refused, ``refused``), the forward / backward
+    statistics and the loss gradient's statistics: ``loss_gradient_ms`` the mean square of the cross-entropy gradient
+    per logit and use (the mean loss over the batch and positions), ``classes`` the logits V, ``loss_rows`` the uses the
+    loss reads (batch x the logits' positions)."""
     params: dict[tuple[str, int], ParamStep]
     forward: dict[str, list[Stat]] = field(default_factory=dict)
     backward: dict[str, list[float]] = field(default_factory=dict)
@@ -1363,6 +1364,8 @@ class StepConstants:
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
     betas: tuple[float, float] = field(kw_only=True)        # the betas the first steps were rendered at
     loss_rows: int = field(kw_only=True)
+    # the parameter uses refused, each with why: a refused statistic their forward input or gradient reads (`Refusal`)
+    refused: Mapping[tuple[str, int], FirstStepRefused] = field(default_factory=dict, kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
@@ -1407,6 +1410,9 @@ class StepConstants:
         return float(self.loss_rows)
 
     def _selected(self, names):
+        """The steps of ``names`` (None: all); a refused one among them refuses (never left out of a total)."""
+        if refused := next((e for key, e in self.refused.items() if names is None or key[0] in names), None):
+            raise refused
         return [p for key, p in self.params.items() if names is None or key[0] in names]
 
     def gain(self, names=None) -> float:
@@ -1537,8 +1543,12 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     sc = composed.sc
     for key, entry in composed.entries.items():
         _law_entries(entry.op, laws[key], entry.transform.entrywise)
-    out = {key: replace(entry.step(key, laws[key], sc), quadrature_error=errors.get(key))
-           for key, entry in composed.entries.items()}
+    out, refusals = {}, dict(composed.refused)
+    for key, entry in composed.entries.items():
+        try:
+            out[key] = replace(entry.step(key, laws[key], sc), quadrature_error=errors.get(key))
+        except FirstStepRefused as error:       # its transform's: this use's alone
+            refusals[key] = error
     reported_inputs = {t.name: stat for t, stat in composed.inputs.items()
                        if not is_lookup_input(t) or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
@@ -1546,7 +1556,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
                          data, reported_inputs, probe is not None, theory, overridden_inputs=frozenset(input_stats),
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
-                         betas=tuple(betas), loss_rows=sc.loss_rows)
+                         betas=tuple(betas), loss_rows=sc.loss_rows, refused=refusals)
 
 
 @dataclass(frozen=True)
@@ -1593,6 +1603,7 @@ class _Composition:
     entries: dict[tuple[str, int], _Entry]
     loss_ms: float
     classes: int
+    refused: dict[tuple[str, int], FirstStepRefused]
 
 
 def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataLaw, probe, groups, base_lr: float,
@@ -1601,6 +1612,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none)."""
     from .latent import row_origin
     from .primitives import of
+    from .primitives.base import GatedStatistic
     graph, ctx = model.graph, sc.ctx
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
@@ -1620,6 +1632,10 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 f"first-step constants of {op.output.name}: it reads {p}'s own rows (`own_rows`); its init moment is "
                 f"{moment}, and neither the first step's joint gradient law of {p}'s two uses (whose sum this use's "
                 f"input correlates with the rows) nor its backward through them is: untie {p} for first-step constants")
+        if refused := next((x for x in xs if isinstance(x, Refusal)), None):
+            stats.append(refused)       # its input's law is not derived: nor is its own
+            rules_.append(None)
+            continue
         reads = of(op).first_step_reads_along(op, xs)
         if correlated := [c for c in model.correlated.get(op.output.name, ()) if c.along not in reads]:
             raise FirstStepRefused(correlated[0].refusal("first-step constant"))  # the rules read independence
@@ -1629,7 +1645,14 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         else:
             if latent is not None:
                 latent.admit(op, xs)
-            rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
+            try:
+                rule, stat = _rule(op, xs, factor, sc, ctx1, probe, layer)
+            except GatedStatistic:
+                raise
+            except FirstStepRefused as refused:
+                stats.append(Refusal(refused))
+                rules_.append(None)
+                continue
             if latent is not None and iid in latent.sources:
                 (i,) = [i for t, i in zip(op.inputs, ins) if any(d.size.powers for d in t.dims)]
                 origin = op.inputs[ins.index(i)].name if i is None else row_origin(i, instances, stats, ctx)
@@ -1637,6 +1660,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
+    if isinstance(stats[logits], Refusal):      # the loss's law reads it: every gradient is refused
+        raise stats[logits].error
     classes = ctx.numel(instances[logits][0].output.dims)
     raw = constants.cross_entropy_gradient_ms(classes, stats[logits].rms)
     logit_stat = stats[logits]
@@ -1654,12 +1679,15 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         totals: list[Stat] = []
         for iid in range(len(instances) - 1, -1, -1):
             op, layer, ins = instances[iid]
-            g = _total(grads[iid])
+            g = next((p for p in grads[iid] if isinstance(p, Refusal)), None) or _total(grads[iid])
             totals.append(g)
-            if g.rms == 0.0:
+            if not isinstance(g, Refusal) and g.rms == 0.0:
                 continue
-            for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
-                if i is not None:
+            for i, gi in zip(ins, _backward(op, g, rules_[iid], stats[iid], sc)):
+                if isinstance(gi, Refusal):
+                    if i is not None:
+                        grads[i].append(gi)
+                elif i is not None:
                     grads[i].append(gi if rules_[iid].structured else
                                     replace(gi, along=None if structured(g.along) else INDEPENDENT, radial=1.0))
         return totals[::-1]
@@ -1669,24 +1697,38 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     iid_seed = _loss_stat(classes, loss_ms, sc.loss_rows, logit_stat.positions, None, classes * raw)
     grams = sweep(iid_seed) if (seed.rho > 0 or seed.rho_across > 0) else totals
     entries: dict[tuple[str, int], _Entry] = {}
+    refusals: dict[tuple[str, int], FirstStepRefused] = {}
     backward: dict[str, list[float]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]
+        if isinstance(g, Refusal) or isinstance(stats[iid], Refusal):
+            if op.param is not None and model.key(op.param.name, layer) in groups:
+                if (op.param.name, layer) in entries:
+                    raise FirstStepRefused(f"{op.param.name}: a parameter used by several ops (tied weights)")
+                refusals[(op.param.name, layer)] = (g if isinstance(g, Refusal) else stats[iid]).error
+            continue
         backward.setdefault(op.output.name, []).append(g.rms ** 2)
         if g.rms == 0.0:
             continue
         rule = rules_[iid]
         if op.param is not None and rule.gradient is not None:
             key = (op.param.name, layer)
-            if key in entries:
+            if key in entries or key in refusals:
                 raise FirstStepRefused(f"{op.param.name}: a parameter used by several ops (tied weights)")
             group = groups.get(model.key(op.param.name, layer))
             if group is None:                    # frozen
                 continue
-            law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
-                                        spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
+            try:
+                law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
+                                            spectrum=None if probe is None else probe.backward.get((op.output.name,
+                                                                                                    layer))))
+            except GatedStatistic:
+                raise
+            except FirstStepRefused as refused:
+                refusals[key] = refused
+                continue
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
                                           "(`Transform.first_step`)")
@@ -1698,7 +1740,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
-    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes)
+    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes, refusals)
 
 
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:
@@ -1718,7 +1760,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                        backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
-                       abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
+                       abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
+                       rms=None if rule.rms is None else abs(factor) * rule.rms)
         y = (abs(factor) * y[0], y[1])
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
@@ -1842,6 +1885,26 @@ def _correlated(stat: Stat) -> Stat:
     if stat.uses is None or stat.uses.seq == 1:
         return stat
     return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """A forward or backward statistic the rules refused (``error``): every statistic read from it is refused, and so
+    is the first step of every parameter use whose forward input or gradient reads it."""
+    error: FirstStepRefused
+
+
+def _backward(op, g: Stat | Refusal, rule: StepRule | None, out: Stat | Refusal, sc: StepContext) -> list:
+    """``rule``'s input gradients on ``g``; a `Refusal` where g, the op's own law ``out`` or its backward is refused."""
+    from .primitives.base import GatedStatistic
+    if isinstance(g, Refusal) or rule is None:
+        return [g if isinstance(g, Refusal) else out] * len(op.inputs)
+    try:
+        return list(rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc))
+    except GatedStatistic:
+        raise
+    except FirstStepRefused as refused:
+        return [Refusal(refused)] * len(op.inputs)
 
 
 def _total(parts: list[Stat]) -> Stat:
