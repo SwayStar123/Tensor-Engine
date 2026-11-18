@@ -191,7 +191,7 @@ def _rms(x: torch.Tensor) -> float:
 
 def _readout(graph) -> Op:
     """The loss input's producer, refused unless it is the limit readout the estimator integrates
-    (`KAPPA_LIMIT_READOUT`): one loss input, a plain linear map of an untied parameter from growing to fixed dims, the
+    (`KAPPA_LIMIT_READOUT`): one loss input, a plain linear map of an untied (not shared, not depth-tied) parameter from growing to fixed dims, the
     classes one fixed dim, its init zero or a sign-symmetric draw (R -> -R preserves its law: the zero mean of
     r0^T fddot, `_odd_step`)."""
     if len(graph.loss_inputs) != 1:
@@ -203,7 +203,7 @@ def _readout(graph) -> Op:
                            "of the limit readout do not apply")
     p = op.param
     fan_in, classes = (p.out_dims, p.in_dims) if op.attrs.get("transpose") else (p.in_dims, p.out_dims)
-    if (sum(o.param is p for o in graph.ops) > 1 or p.group_dims or op.attrs.get("parameter_map") is not None
+    if (p.tied or sum(o.param is p for o in graph.ops) > 1 or p.group_dims or op.attrs.get("parameter_map") is not None
             or op.attrs.get("parameter_detached") or not any(map(Layout.grows, fan_in))
             or any(map(Layout.grows, classes))):
         raise LimitRefusal(f"the readout {p.name} is not an untied map from growing to fixed dims: the class "

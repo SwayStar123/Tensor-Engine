@@ -691,7 +691,8 @@ KAPPA_LIMIT_READOUT = Stated(
     "H0 = I/K - 1 1^T/K^2 exactly; b is the full second derivative fdot^T H0 fdot + r0^T fddot, whose network "
     "curvature r0^T fddot has zero mean (derived, `tp.kappa._odd_step`: residuals frozen at r0, the readout R untied "
     "and drawn sign-symmetrically, the step the readout's own or odd in its gradient; R -> -R then preserves the law "
-    "and negates fddot), so E[b] is the Gauss-Newton term's; the tangent lies in the span of the step targets' "
+    "and negates fddot), so E[b] is the Gauss-Newton term's (torch negative control: a coupled weight decay under SGD "
+    "gives E[r0^T fddot] ~ 1.3 E[b] at the finite-width residual, `tests/test_tp_kappa.py`); the tangent lies in the span of the step targets' "
     "residuals. The data law draws targets i.i.d., independently of the inputs.")
 
 KAPPA_SAMPLING_NORMAL = Stated(

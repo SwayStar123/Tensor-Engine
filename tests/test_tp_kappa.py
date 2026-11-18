@@ -12,15 +12,15 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import (KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
 from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
-from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp import kappa, limits
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.nested import Leading
@@ -944,27 +944,64 @@ def test_the_network_curvature_has_zero_mean_under_an_odd_step(optimizer, group)
     assert abs(mean) <= Z * se < 0.25 * x[:, 1].mean().item(), (mean, se, x[:, 1].mean().item())
 
 
-def test_a_step_with_an_even_part_is_refused_and_its_network_curvature_has_a_mean(monkeypatch):
-    """Negative control just outside `kappa._odd_step`: SGD plus a decoupled-decay-like term -lambda W (even in the
-    gradient, `LimitRule.odd` False). Through the shipped run the network curvature's mean is nonzero (over z standard
-    errors), and `first_steps` refuses the group for it instead of reading E[b] from the Gauss-Newton term."""
-    explicit = limits.Linear.explicit_step
-
-    def decayed(self, model, key, node, g, t, h, state):
-        u = explicit(self, model, key, node, g, t, h, state)
-        w = node.value
-        return u - w.scale(_rms(u) / _rms(w), u.lead - w.lead)
-    monkeypatch.setattr(limits.Linear, "explicit_step", decayed)
-    x = _network_curvature(SGD, "W_in", range(32))
-    mean, se = x[:, 0].mean().item(), x[:, 0].std().item() / math.sqrt(len(x))
-    assert abs(mean) > Z * se, (mean, se)
+def test_a_step_declared_not_odd_is_refused(monkeypatch):
+    """Wiring only (the declaration is set here, so this is not evidence for the premise): `first_steps` refuses a
+    group whose `LimitRule.odd` is False. The premise itself is tested by the executed control below."""
     monkeypatch.setattr(limits.Linear, "odd", False)
     found = first_steps(_model(mlp(), SGD, MLP_BASE), SGD, **PROBE, replicas=2, virtual=16, groups={"W_in"})["W_in"]
     assert "not odd in its gradient" in found.reason, found
 
 
-def _rms(series: Series) -> float:
-    return series.coef(series.lead).pow(2).mean().sqrt().item()
+def _decayed_curvature(width: float, weight_decay: float, seeds) -> tuple[float, float, float]:
+    """(mean, z, E[b]) over ``seeds`` of the executed network curvature E[r0^T fddot] at the finite-width residual
+    r0 = softmax(f0) - pi (held-out target integrated), of W_in's first SGD step through `GraphModel` +
+    `EngineOptimizer` (coupled ``weight_decay``): fddot the second central difference of the held-out logits along
+    theta0 + c step, b = fdot^T H fdot + r0^T fddot. (With r0 frozen at its limit 1/K - pi the ratio is only 0.15-0.26,
+    z -2.6 to -3.7: the control's signal is the finite-width residual's.)"""
+    model = _model(mlp(), SGD, MLP_BASE, width)
+    law = kappa._laws(model.graph, model.shape.base, PROBE["data"])[1]
+    rows = []
+    for seed in seeds:
+        torch.manual_seed(seed)
+        net = GraphModel(model.graph, model.derivation, model.rules, model.shape).double()
+        gen = torch.Generator().manual_seed(seed)
+        (tok, tgt, inp), held = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, PROBE["data"], gen)
+                                 for _ in range(2)]
+        mean_loss(model.graph, net(tok, inputs=inp or None)[0], tgt, BATCH).backward()
+        before = {k: p.detach().clone() for k, p in net.params.items()}
+        groups = [g for g in param_groups(net, 1.0, DEFAULT_EPS, optimizer=SGD, base_betas=DEFAULT_BETAS,
+                                          base_weight_decay=weight_decay)
+                  if g["name"].rsplit("__", 1)[0] == "W_in"]
+        EngineOptimizer(groups).step()
+        step = {k: net.params[k].detach() - before[k] for k in before}
+
+        @torch.no_grad()
+        def logits(c):
+            for k, p in net.params.items():
+                p.copy_(before[k] + c * step[k])
+            (y,) = net(held[0], inputs=held[2] or None)[0]
+            return y.reshape(-1, y.shape[-1])
+        f0 = logits(0.0)
+        h = 1e-2 / (logits(1.0) - f0).pow(2).mean().sqrt().item()
+        fp, fm = logits(h), logits(-h)
+        fdot, fddot = (fp - fm) / (2 * h), (fp + fm - 2 * f0) / h ** 2
+        p0 = torch.softmax(f0, -1)
+        weighted = p0 * fdot
+        gauss_newton = ((fdot * weighted).sum(-1) - weighted.sum(-1) ** 2).mean()
+        full = ((p0 - law) * fddot).sum(-1).mean()
+        rows.append([full.item(), (gauss_newton + full).item()])
+    x = torch.tensor(rows, dtype=torch.float64)
+    return x[:, 0].mean().item(), x[:, 0].mean().item() / (x[:, 0].std().item() / math.sqrt(len(x))), x[:, 1].mean().item()
+
+
+@pytest.mark.parametrize("width", [1.0, 4.0])
+def test_a_coupled_weight_decay_gives_a_network_curvature_through_torch(width):
+    """Negative control for the oddness premise of `kappa._odd_step`, executed: SGD with coupled weight decay 0.5 on
+    W_in is not odd in its gradient, and E[r0^T fddot] is then of E[b]'s order (measured 1.34, z -20 at width x1;
+    1.28, z -16 at x4) and does not shrink with width, while the odd steps above sit within z of 0."""
+    mean, z, b = _decayed_curvature(width, 0.5, range(48))
+    assert abs(z) > 2 * Z, (mean, z, b)
+    assert abs(mean) > 0.5 * abs(b), (mean, z, b)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
@@ -980,3 +1017,15 @@ def test_every_limit_rule_declared_odd_negates_its_step_with_the_gradient(optimi
     assert steps[0].terms and steps[0].terms.keys() == steps[1].terms.keys()
     for e in steps[0].terms:
         assert torch.allclose(steps[1].coef(e), -steps[0].coef(e), rtol=1e-12, atol=0), e
+
+
+@pytest.mark.parametrize("tie", [False, True])
+def test_a_depth_tied_readout_is_refused(tie):
+    """`kappa._readout` reads one use of an untied readout (the R -> -R argument): a depth-tied one is refused."""
+    g = mlp()
+    if tie:
+        g.tie_depth("W_out")
+        with pytest.raises(LimitRefusal, match="not an untied map"):
+            kappa._readout(g)
+    else:
+        assert kappa._readout(g).param.name == "W_out"
