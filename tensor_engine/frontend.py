@@ -685,7 +685,8 @@ class Traced:
         return self.aliases.get(torch_name, torch_name)
 
     def layer(self, torch_name: str) -> int:
-        """The layer of its stack a module parameter name stands for (0 outside every stack)."""
+        """The layer a module parameter name stands for: its block's index in `stack_members`, the traced build's
+        execution order (0 outside every stack)."""
         return _stack_layer(self, torch_name)
 
     def _alias_tied_names(self, model: nn.Module) -> None:

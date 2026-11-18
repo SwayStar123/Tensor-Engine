@@ -491,7 +491,8 @@ def _mhc_streams(gained: bool = False, chained: bool = False) -> Graph:
 def test_invariant_layers_hold_at_every_step_and_only_where_lockstep_blocks_are_layers():
     """The first block's read gate is ignored at every step (per layer); a ones gain per copy keeps the copies at init
     only (`block_null` sees them, `invariant_layers` does not); a depth-tied gate sums over layers; a stream reading
-    another's output is listed only where ignored at every layer."""
+    another's output is listed only where ignored at every layer; gpt's key biases, by the softmax's shift, at all."""
+    assert all(invariant_layers(gpt(2))["b_k0"].layers)
     plain = invariant_layers(_mhc_streams())
     assert plain["W_pre"].layers == (True, False) and NORM_EPS_DOMINANCE in plain["W_pre"].reliance
     gained = _mhc_streams(gained=True)

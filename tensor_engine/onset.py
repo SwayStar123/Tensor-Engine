@@ -397,10 +397,11 @@ class Ignored(NamedTuple):
 
 
 def invariant_layers(graph: Graph) -> dict[str, Ignored]:
-    """The parameters the loss's invariance at a block's copies ignores at some layer at every point training reaches
-    (`_blocks` with ``every_step``). Per layer only for a parameter, not depth-tied, used only in the block of a stream
-    that reads no other stream's, with copies kept only upstream of that stream (there the lockstep blocks are its
-    layers); any other only if ignored at every layer."""
+    """The parameters the loss ignores at some layer at every point training reaches: by its invariance at no copies
+    (every layer), or at a block's copies (`_blocks` with ``every_step``) for a parameter, not depth-tied, used only
+    in the block of a stream reading no other stream's, the copies kept upstream of it (its layers are the lockstep
+    blocks there). Sound since `Primitive.invariance` only gains kinds as copies grow, so dropping copies elsewhere
+    leaves the copy-free kinds (e.g. a residual's POSITION), which hold at every point."""
     def compute():
         blocks = _blocks(graph, dict.fromkeys(graph.params, False), every_step=True)
         last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
@@ -408,17 +409,14 @@ def invariant_layers(graph: Graph) -> dict[str, Ignored]:
                                    for w in last.values()):
             raise RuntimeError("invariant_layers: the stream starts reach no fixed point")
 
-        def ignored(kept=lambda t: True):
-            return [invariant_reliance(graph, {t: c for t, c in copies.items() if not zeros[t] and kept(t)})
-                    for zeros, copies in blocks]
-
         def entry(p, per_block):
             return Ignored(tuple(p in found for found in per_block),
                            tuple(dict.fromkeys(s for found in per_block for s in found.get(p, ()))))
-        whole = ignored()
-        out = {p: entry(p, whole) for p in graph.params if all(p in found for found in whole)}
+        whole = [invariant_reliance(graph)] * len(blocks)
+        out = {p: entry(p, whole) for p in whole[0]}
         for upstream, params in _alone_streams(graph):
-            per_block = ignored(upstream.__contains__)
+            per_block = [invariant_reliance(graph, {t: c for t, c in copies.items() if not zeros[t] and t in upstream})
+                         for zeros, copies in blocks]
             out |= {p: entry(p, per_block) for p in params - out.keys() if any(p in found for found in per_block)}
         return out
     return rule_memo.once(("invariant layers", graph), graph, compute)

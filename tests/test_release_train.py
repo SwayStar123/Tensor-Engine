@@ -3,6 +3,7 @@ import json
 import math
 import os
 from dataclasses import replace
+from typing import NamedTuple
 from datetime import timedelta
 from pathlib import Path
 import signal
@@ -1293,10 +1294,18 @@ aten = torch.ops.aten
 
 
 class _Selections(TorchDispatchMode):
-    """The discrete choices a pass makes: selections' indices, comparison and condition masks, kinks."""
+    """The discrete choices a pass makes: selections' indices, comparison and condition masks, and each kink's branch
+    (relu, threshold, clamps, hardtanh, elementwise max / min, abs), cloned at capture."""
     INDICES = {aten.topk, aten.sort, aten.argmax, aten.argmin, aten.max, aten.min, aten.kthvalue, aten.median,
                aten.mode, aten.searchsorted, aten.bucketize, aten.nonzero, aten.unique_dim, aten._unique2}
     MASKS = {aten.gt, aten.ge, aten.lt, aten.le, aten.eq, aten.ne}
+    # kink -> its (lower, upper) bounds from (args, kwargs); None: that side has none
+    BOUNDS = {aten.relu: lambda a, k: (0, None), aten.threshold: lambda a, k: (a[1], None),
+              aten.clamp: lambda a, k: (a[1] if len(a) > 1 else k.get("min"), a[2] if len(a) > 2 else k.get("max")),
+              aten.clamp_min: lambda a, k: (a[1], None), aten.clamp_max: lambda a, k: (None, a[1]),
+              aten.hardtanh: lambda a, k: (a[1] if len(a) > 1 else -1, a[2] if len(a) > 2 else 1),
+              aten.abs: lambda a, k: (0, 0)}
+    PAIRS = {aten.maximum, aten.minimum, aten.max, aten.min}
 
     def __init__(self):
         super().__init__()
@@ -1305,14 +1314,20 @@ class _Selections(TorchDispatchMode):
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         out = func(*args, **(kwargs or {}))
         packet = func.overloadpacket
-        if packet in self.INDICES or packet is aten.where and len(args) == 1:
-            self.choices += [t for t in (out if isinstance(out, (tuple, list)) else (out,)) if not t.is_floating_point()]
+        if packet in self.PAIRS and len(args) == 2 and isinstance(args[1], torch.Tensor):    # elementwise
+            found = [args[0] > args[1], args[0] < args[1]]
+        elif packet in self.INDICES or packet is aten.where and len(args) == 1:
+            found = [t for t in (out if isinstance(out, (tuple, list)) else (out,)) if not t.is_floating_point()]
         elif packet in self.MASKS:
-            self.choices.append(out)
+            found = [out]
         elif packet is aten.where:
-            self.choices.append(args[0])
-        elif packet in (aten.relu, aten.threshold):
-            self.choices.append(args[0] > (args[1] if packet is aten.threshold else 0))
+            found = [args[0]]
+        elif packet in self.BOUNDS:
+            low, high = self.BOUNDS[packet](args, kwargs or {})
+            found = [*([args[0] < low] if low is not None else []), *([args[0] > high] if high is not None else [])]
+        else:
+            found = []
+        self.choices += [t.clone() for t in found]
         return out
 
 
@@ -1323,12 +1338,12 @@ def _backward(model, batch):
         logits = model(batch[:, :-1])
         loss, terms = train.training_loss(model, logits, batch[:, 1:])
         (loss + sum(terms, logits.new_zeros(()))).backward()
-    return loss, [c.clone() for c in selections.choices]
+    return loss, selections.choices
 
 
 def _rounding_levels(model, batch, choices):
-    """Per parameter, u64 times the terms of its stored gradient: its largest float32 error over u32 (first order; the
-    float32 rerun also scales dtype-dependent eps and tiny clamps, e.g. deepseek.py's indexer KL)."""
+    """Per parameter ρ = (u64/u32) × its stored gradient's largest |g32 − g64| entry: a first-order rounding scale,
+    which also scales dtype-dependent eps and tiny clamps (e.g. deepseek.py's indexer KL)."""
     single = copy.deepcopy(model).float()
     _, rounded_choices = _backward(single, batch)
     assert len(rounded_choices) == len(choices) and all(
@@ -1346,6 +1361,7 @@ def _train(model, groups, data):
     """AdamW on ``data``: the losses, the discrete choices, and per step the stored gradients and rounding levels (a
     parameter without a gradient, which AdamW skips, at no step)."""
     optimizer = torch.optim.AdamW(groups)
+    assert not any(group["amsgrad"] or group["maximize"] for group in optimizer.param_groups)
     losses, choices, grads, levels = [], [], [], []
     for batch in data:
         loss, chosen = _backward(model, batch)
@@ -1359,16 +1375,24 @@ def _train(model, groups, data):
     return losses, choices, grads, levels
 
 
+class _Moments(NamedTuple):
+    """Adam's step k: bias-corrected m̂ and √v̂, its saturation |m̂|/√v̂ <= sqrt(Σ_j w_j² / u_j) (Cauchy-Schwarz),
+    and the weights w_j = ∂m̂/∂g_j, u_j = ∂v̂/∂(g_j²)."""
+    m: torch.Tensor
+    root: torch.Tensor
+    cap: float
+    w: list
+    u: list
+
+
 def _adam_moments(grads, b1, b2):
-    """Per step k: bias-corrected m̂_k, √v̂_k, the step's saturation |m̂|/√v̂ <= sqrt(Σ_j w_j² / u_j)
-    (Cauchy-Schwarz), and the weights w_kj = ∂m̂_k/∂g_j, u_kj = ∂v̂_k/∂(g_j²)."""
     out = []
     for k in range(1, len(grads) + 1):
         w = [(1 - b1) * b1 ** (k - j) / (1 - b1 ** k) for j in range(1, k + 1)]
         u = [(1 - b2) * b2 ** (k - j) / (1 - b2 ** k) for j in range(1, k + 1)]
         m = sum(wj * g for wj, g in zip(w, grads))
         root = sum(uj * g * g for uj, g in zip(u, grads)).sqrt()
-        out.append((m, root, math.sqrt(sum(wj * wj / uj for wj, uj in zip(w, u))), w, u))
+        out.append(_Moments(m, root, math.sqrt(sum(wj * wj / uj for wj, uj in zip(w, u))), w, u))
     return out
 
 
@@ -1419,6 +1443,9 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
             unit[name][0].copy_(mup[name][1] / alpha)
     starts = {name: read.detach().clone() for name, (_, read) in _effective(mup_model).items()}
     graph = traced.graph
+    for prefix, members in traced.stack_members.items():    # `Traced.layer`'s order: the blocks' registration order
+        children = mup_model.get_submodule(prefix).named_children()
+        assert members == tuple(n for n, _ in children if n not in traced.stack_outside[prefix]), prefix
     layers = invariant_layers(graph)
     dead = {name for name in starts if (ignored := layers.get(traced.engine_name(name)))
             and ignored.layers[min(traced.layer(name), len(ignored.layers) - 1)]}
@@ -1429,8 +1456,11 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     gauges = {"mup": (mup_model, mup_groups, {}), "unit": (unit_model, unit_groups, alphas)}
     runs = {label: _train(model, groups, data) for label, (model, groups, _) in gauges.items()}
     assert runs["unit"][0] == pytest.approx(runs["mup"][0], rel=1e-12)
-    assert bool(runs["mup"][1]) == (arch == "deepseek")
-    u, drift, normalised, checked = torch.finfo(torch.float64).eps, {}, {}, []
+    choices = [runs[label][1] for label in gauges]
+    assert len(choices[0]) == len(choices[1]) and all(map(torch.equal, *choices))
+    assert bool(choices[0]) == (arch == "deepseek")
+    u, drift, weak, checked = torch.finfo(torch.float64).eps, {}, {}, []
+    largest = {label: [max(level.values()) for level in runs[label][3]] for label in gauges}
     for label, (model, groups, alpha_of) in gauges.items():
         _, _, grads, levels = runs[label]
         for group in groups:
@@ -1442,9 +1472,8 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
             if name in dead:
                 # its own float32 residue is one rounding draw, not its terms: ρ is the step's largest (the terms'
                 # scale), which bounds the residue (given); |m̂_k| <= the largest ρ so far, |step| <= its saturation
-                largest = [max(level.values()) for level in levels]
-                residue = alpha * group["lr"] * sum(min(max(largest[:k + 1]) / group["eps"], cap)
-                                                    for k, (_, _, cap, _, _) in enumerate(moments))
+                residue = alpha * group["lr"] * sum(min(max(largest[label][:k + 1]) / group["eps"], step.cap)
+                                                    for k, step in enumerate(moments))
                 assert residue < alpha * group["lr"], name     # below one Adam step: the bound can fire
                 decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
                 moved = (_effective(model)[name][1] - decayed).abs().max()
@@ -1452,17 +1481,23 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
                 checked.append(name)
             else:
                 drift[name] = drift.get(name, 0) + alpha * _adam_drift(steps, rho, group)
-                above = torch.stack([root > group["eps"] for _, root, _, _, _ in moments]).all(0)
-                normalised[name] = normalised.get(name, above) & above
+                dominated = torch.stack([(step.root <= group["eps"]) & (step.root > 0) for step in moments]).any(0)
+                weak[name] = weak.get(name, dominated) | dominated
     assert sorted(checked) == sorted([*dead, *dead])
+    blind = {}
     for name, (_, read) in _effective(unit_model).items():
         if name not in dead:
             reference = _effective(mup_model)[name][1]
             moved = (reference - starts[name]).abs()
             slack = drift.get(name, torch.zeros_like(moved))      # none: a parameter AdamW never steps
+            # 1e-9 moved + 1e-12 also absorbs a single-draw ρ that underestimates its terms
             assert ((read - reference).abs() <= 1e-9 * moved + 1e-12 + slack).all(), name
-            # the slack stays far below the move where no step is ε-dominated, so a gauge bug still fires
-            assert (slack <= 1e-6 * moved)[normalised.get(name, slack < 0)].all(), name
+            if name in weak:        # a gauge bug above 1e-6 of the move still fires (1e-3 where a step is ε-dominated)
+                assert (slack <= 1e-6 * moved)[~weak[name]].all(), name
+                blind[name] = int(((slack > 1e-3 * moved) & weak[name]).sum())
+    # entries where even 1e-3 is lost (e.g. a gradient at its rounding level): at most 1e-4 of the stepped ones, listed
+    assert sum(blind.values()) <= 1e-4 * sum(mask.numel() for mask in weak.values()), {
+        name: count for name, count in blind.items() if count}
 
 
 @pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])
