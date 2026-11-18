@@ -1,0 +1,83 @@
+Points (engine arm, log2 c; seed-mean vertex ± SE of per-seed vertices):
+  b16_s100_cw    vertex  -8.68 ± 0.05 seeds [-8.80 -8.69 -8.62] val 2.2117  B_simple tau0:5 tau0.25:23 tau0.5:27 tau1:250
+       -10.0:2.2783 -9.5:2.2425 -9.0:2.2156 -8.5:2.2117 -8.0:2.2366
+  b16_s400_cw    vertex  -8.43 ± 0.06 seeds [-8.34 -8.42 -8.55] val 2.0005  B_simple tau0:5 tau0.25:48 tau0.5:81 tau1:435
+       -9.0:2.0121 -8.5:2.0005 -8.0:2.007 -7.5:2.0216
+  b16_s1600_cw   vertex  -7.83 ± 0.04 seeds [-7.75 -7.80 -7.90] val 1.8115  B_simple tau0:5 tau0.25:96 tau0.5:130 tau1:612
+       -8.5:1.8252 -8.0:1.8115 -7.5:1.8143 -7.0:1.8234
+  b16_s6400_cw   vertex  -7.05 ± 0.22 seeds [-6.43 -7.18 -6.90] val 1.6768  B_simple tau0:5 tau0.25:71 tau0.5:241 tau1:897
+       -8.0:1.6834 -7.5:1.6808 -7.0:1.6768 -6.5:1.6829 -6.0:1.6817
+  b4_s400_cw     vertex  -8.76 ± 0.16 seeds [-8.97 -8.50 -8.50] val 2.2151  B_simple tau0:5 tau0.25:14 tau0.5:26 tau1:275
+       -10.5:2.3086 -10.0:2.2663 -9.5:2.233 -9.0:2.2151 -8.5:2.2153
+  b64_s400_cw    vertex  -7.58 ± 0.08 seeds [-7.57 -7.77 -7.51] val 1.7981  B_simple tau0:5 tau0.25:57 tau0.5:89 tau1:813
+       -8.5:1.8181 -8.0:1.8044 -7.5:1.7981 -7.0:1.8104
+  b256_s400_cw   vertex  -6.96 ± 0.18 seeds [-6.50 -7.13 -6.80] val 1.6591  B_simple tau0:5 tau0.25:162 tau0.5:235 tau1:1088
+       -8.5:1.7063 -8.0:1.6788 -7.5:1.6621 -7.0:1.6591 -6.5:1.6613
+  b4_s6400_cw    vertex  -8.00 ± 0.19 seeds [-7.67 -8.33 -7.97] val 1.8201  B_simple tau0:5 tau0.25:80 tau0.5:115 tau1:628
+       -9.0:1.845 -8.5:1.8227 -8.0:1.8201 -7.5:1.8227 -7.0:1.8284
+  b256_s100_cw   vertex  -8.22 ± 0.11 seeds [-8.50 -8.17 -8.18] val 1.9029  B_simple tau0:5 tau0.25:35 tau0.5:103 tau1:468
+       -8.5:1.9047 -8.0:1.9029 -7.5:1.936 -7.0:1.9829 -6.5:2.0265 -6.0:2.0625
+  b16_s400_cn    vertex  -8.52 ± 0.35 seeds [-8.55 -8.57 -7.50] val 2.0049  B_simple tau0:5 tau0.25:51 tau0.5:86 tau1:423
+       -9.5:2.0415 -9.0:2.0154 -8.5:2.0049 -8.0:2.0169 -7.5:2.0132
+  b16_s1600_cn   vertex  -8.03 ± 0.12 seeds [-8.13 -8.27 -7.86] val 1.8035  B_simple tau0:5 tau0.25:81 tau0.5:151 tau1:774
+       -9.0:1.8343 -8.5:1.8092 -8.0:1.8035 -7.5:1.8108 -7.0:1.8239
+  b64_s400_cn    vertex  -7.78 ± 0.07 seeds [-7.87 -7.66 -7.83] val 1.7994  B_simple tau0:5 tau0.25:69 tau0.5:163 tau1:893
+       -8.5:1.8182 -8.0:1.7994 -7.5:1.8006 -7.0:1.8257 -6.5:1.8646
+  b16_s400_kw    vertex  -9.16 ± 0.13 seeds [-9.07 -9.50 -9.13] val 2.0257  B_simple tau0:5 tau0.25:50 tau0.5:65 tau1:86
+       -9.5:2.029 -9.0:2.0257 -8.5:2.0419 -8.0:2.0631 -7.5:2.1033
+  b16_s1600_kw   vertex  -8.81 ± 0.06 seeds [-8.69 -8.89 -8.82] val 1.8395  B_simple tau0:5 tau0.25:79 tau0.5:114 tau1:219
+       -9.5:1.8461 -9.0:1.8395 -8.5:1.8404 -8.0:1.8583 -7.5:1.8651 -7.0:1.8829
+  b64_s400_kw    vertex  -8.49 ± 0.12 seeds [-8.60 -8.18 -8.49] val 1.8393  B_simple tau0:5 tau0.25:72 tau0.5:102 tau1:229
+       -9.0:1.8477 -8.5:1.8393 -8.0:1.8473 -7.5:1.8641 -7.0:1.8813 -6.5:1.9122
+
+Pairs (shift = target - source vertex in c; engine predicts 0; pass |shift| <= 0.5):
+  pair             shift engine forecast  R1 B/Bs(1/2) R2 log2 ratio (need)
+  D1       +0.25 ± 0.08 pass    0    +0.60       0.59 ok         +1.31 (2) no
+  D2       +0.60 ± 0.07 FAIL    0    +0.60       0.20 ok         +0.84 (2) no
+  D3       +0.78 ± 0.22 FAIL    0    +0.60       0.12 ok         +0.23 (2) no
+  S1       +0.33 ± 0.17 pass    0    +0.70       0.15 ok         +1.71 (2) ok
+  S2       +0.85 ± 0.10 FAIL    0    +0.85       0.20 ok         +0.19 (2) no
+  S3       +0.62 ± 0.20 FAIL    0    +0.30       0.72 ok         +1.45 (2) no
+  T1       +0.17 ± 0.20 pass    0    +0.20       0.03 ok         +0.22 (0) ok
+  T2       +0.25 ± 0.09 pass    0    +0.25       0.12 ok         -0.65 (0) no
+  T3       -0.64 ± 0.13 FAIL    0    +0.50       0.72 ok         -0.24 (0) ok
+  D2-cn    +0.49 ± 0.37 pass    0    +0.60       0.19 ok         +0.74 (2) no
+  S2-cn    +0.74 ± 0.36 FAIL    0    +0.85       0.19 ok         +0.69 (2) no
+  T2-cn    +0.25 ± 0.14 pass    0    +0.25       0.11 ok         -0.06 (0) ok
+  D2-kw    +0.35 ± 0.14 pass    0    +0.30       0.25 ok         +0.74 (2) no
+  S2-kw    +0.67 ± 0.18 FAIL    0    +0.55       0.25 ok         +0.60 (2) no
+  T2-kw    +0.32 ± 0.14 pass    0    +0.25       0.14 ok         -0.14 (0) ok
+
+Post hoc: the actual-lr shift, the target end of R1, and R2 with a second probe seed:
+  D1      actual-lr shift  -0.75 (engine -1)  target B/Bs(1/2)  0.20  R2 seed 2 +1.51  mean +1.41 no
+  D2      actual-lr shift  -0.40 (engine -1)  target B/Bs(1/2)  0.12  R2 seed 2 +0.35  mean +0.59 no
+  D3      actual-lr shift  -0.22 (engine -1)  target B/Bs(1/2)  0.07  R2 seed 2 +0.80  mean +0.51 no
+  S1      actual-lr shift  +0.33 (engine +0)  target B/Bs(1/2)  0.20  R2 seed 2 +1.14  mean +1.42 no
+  S2      actual-lr shift  +0.85 (engine +0)  target B/Bs(1/2)  0.72  R2 seed 2 +0.26  mean +0.22 no
+  S3      actual-lr shift  +0.62 (engine +0)  target B/Bs(1/2)  1.09  R2 seed 2 +0.94  mean +1.20 no
+  T1      actual-lr shift  +1.17 (engine +1)  target B/Bs(1/2)  0.12  R2 seed 2 +0.07  mean +0.15 ok
+  T2      actual-lr shift  +1.25 (engine +1)  target B/Bs(1/2)  0.72  R2 seed 2 -0.09  mean -0.37 ok
+  T3      actual-lr shift  +0.36 (engine +1)  target B/Bs(1/2)  2.50  R2 seed 2 -1.60  mean -0.92 no
+  D2-cn   actual-lr shift  -0.51 (engine -1)  target B/Bs(1/2)  0.11  R2 seed 2   n/a  mean   n/a
+  S2-cn   actual-lr shift  +0.74 (engine +0)  target B/Bs(1/2)  0.39  R2 seed 2   n/a  mean   n/a
+  T2-cn   actual-lr shift  +1.25 (engine +1)  target B/Bs(1/2)  0.39  R2 seed 2   n/a  mean   n/a
+  D2-kw   actual-lr shift  -0.65 (engine -1)  target B/Bs(1/2)  0.14  R2 seed 2   n/a  mean   n/a
+  S2-kw   actual-lr shift  +0.67 (engine +0)  target B/Bs(1/2)  0.63  R2 seed 2   n/a  mean   n/a
+  T2-kw   actual-lr shift  +1.32 (engine +1)  target B/Bs(1/2)  0.63  R2 seed 2   n/a  mean   n/a
+
+Post hoc: D / B_simple(1/2) in sequences (the iso-horizon family holds it fixed), seeds 1 | 2:
+  b16_s100_cw    D   1600  59 | 33
+  b16_s400_cw    D   6400  79 | 63
+  b16_s1600_cw   D  25600  197 | 251
+  b16_s6400_cw   D 102400  426 | 524
+  b4_s400_cw     D   1600  62 | 29
+  b64_s400_cw    D  25600  287 | 375
+  b256_s400_cw   D 102400  436 | 421
+  b4_s6400_cw    D  25600  223 | 239
+  b256_s100_cw   D  25600  250 | 301
+  b16_s400_cn    D   6400  75 | -
+  b16_s1600_cn   D  25600  170 | -
+  b64_s400_cn    D  25600  157 | -
+  b16_s400_kw    D   6400  98 | -
+  b16_s1600_kw   D  25600  225 | -
+  b64_s400_kw    D  25600  251 | -
