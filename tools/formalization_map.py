@@ -983,6 +983,8 @@ RESEARCH_AREA_REASONS = {
     "KappaKernel": ("finite-batch, Gram-moment, cross-entropy Hessian, sign-atom, readout-parity and width-transfer "
                     "facts behind `tp.kernel`'s exact a and b and `tp.kappa`'s error (P77b, P79, P80, P114); cited, not "
                     "read by the TP code"),
+    "KappaEstimator": ("the kappa estimator's class compression, label integration, U-statistic and Richardson weights "
+                       "behind `tp.kernel.row_kernels` and `tp.kappa`'s extrapolations (P115, P112); cited, not read"),
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
                    "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
     "SpreadAttention": ("deterministic cores of P42/P49 on the executed softmax: repeated-key spread supports "

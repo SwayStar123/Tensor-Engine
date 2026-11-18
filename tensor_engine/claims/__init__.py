@@ -108,6 +108,7 @@ from . import attention_scale
 from . import sign_laws
 from . import routed_count
 from . import kappa_kernel
+from . import kappa_estimator
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -214,6 +215,7 @@ from .attention_scale import *  # noqa: F401,F403
 from .sign_laws import *  # noqa: F401,F403
 from .routed_count import *  # noqa: F401,F403
 from .kappa_kernel import *  # noqa: F401,F403
+from .kappa_estimator import *  # noqa: F401,F403
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -232,7 +234,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              sinkhorn_sensitivity, hyper_feedback, hyper_depth, readouts, decay,
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
-                             grown_map, gate_level, attention_scale, sign_laws, routed_count, kappa_kernel)}
+                             grown_map, gate_level, attention_scale, sign_laws, routed_count, kappa_kernel,
+                             kappa_estimator)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

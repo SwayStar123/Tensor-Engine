@@ -109,3 +109,4 @@ import TensorEngine.Axioms.AttentionScale
 import TensorEngine.Axioms.SignLaws
 import TensorEngine.Axioms.RoutedCount
 import TensorEngine.Axioms.KappaKernel
+import TensorEngine.Axioms.KappaEstimator
