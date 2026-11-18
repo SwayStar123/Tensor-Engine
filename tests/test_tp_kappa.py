@@ -67,12 +67,14 @@ def limit(graph, optimizer, base, group: str, replicas: int, rules=None, ratios=
 
 
 def _zero_branch(factor: float | None) -> Graph:
-    """A hidden layer read by a readout W and a zero-initialised readout Z, Z's output times a fixed ``factor``."""
+    """A hidden layer h plus a zero-initialised hidden map Z h (times a fixed ``factor``), read by the readout W (the
+    limit readout reads one plain linear readout, `kappa._readout`)."""
     g = Graph()
-    x, out = g.input("x", g.dim("in")), g.dim("out")
-    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
-    z = g.linear(h, out, "Z", zero_init=True)
-    g.loss(g.add(g.linear(h, out, "W"), z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum"))
+    x, n = g.input("x", g.dim("in")), g.dim("hidden", width=1)
+    h = g.act(g.linear(x, n, "W_in"), "tanh")
+    z = g.linear(h, n, "Z", zero_init=True)
+    g.loss(g.linear(g.add(h, z if factor is None else g.scale(z, Mono.of(), base_factor=factor), "sum"), g.dim("out"),
+                    "W"))
     return g
 
 
@@ -81,7 +83,7 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
     """A fixed factor s on a tensor zero at init changes no value at init and scales Z's Jacobian by s: Z's step moves
     the logits s^(1+d) times as far per unit constant (d its update's gradient degree), so kappa_Z scales by s^(1+d)
     and every other group's by 1. Paired on shared draws (`tp.kappa.ratio`), the models differ only by s: each ratio
-    is its power to rounding, inside its interval."""
+    is its power to rounding, inside its interval to rounding."""
     base, s = {"in": 8, "hidden": 16, "out": 8}, 2.0
     target = _zero_branch(s)
     d = optimizer.noise_powers(target.params["Z"], param_geometry(target)["Z"])[0]
@@ -91,7 +93,8 @@ def test_a_jacobian_only_rescale_scales_kappa_by_its_power(optimizer):
         (match,) = part.groups[name].matches
         expected = scale ** -(1 + d)
         assert math.isclose(match.ratio, expected, rel_tol=1e-9), name
-        assert match.ratio_bounds[0] <= expected <= match.ratio_bounds[1], name
+        assert math.isclose(min(max(expected, match.ratio_bounds[0]), match.ratio_bounds[1]), expected,
+                            rel_tol=1e-9), name     # inside its interval to rounding (exact pairing: width ~0)
 
 
 def test_identical_models_give_ratio_one_for_every_group():
@@ -114,15 +117,17 @@ def _estimate(replicas: torch.Tensor) -> FirstStep:
 
 
 def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
-    """Each side's b at V/2, V, 2V is 5/2, 3/2, 1 times a common value (a 1/V particle bias, b = b_inf (1 + 16 / V))
-    on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own noise (sd 0.02): the
-    paired ratio of a target scaled by 2 is 1/2, its interval under 0.15 wide. Negative controls: the target without the
-    shared particle bias (the ratio's own is then 3/2 to 1 of R: its interval over 5 times as wide), and a target whose
-    kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against its sd 1): undetermined."""
+    """Each side's b at V/2, V, 2V is 7, 3, 7/4 times a common value (a particle bias b = b_inf (1 + 16 / V +
+    256 / V^2) at V/2 = 8) on draws shared across the sides (a common factor per replica, sd 0.3) plus each side's own
+    noise (sd 0.02): the paired ratio of a target scaled by 2 is 1/2, its interval under 0.15 wide (the shared bias
+    cancels, so no stated remainder). Negative controls: the target without the shared particle bias (R then carries
+    it: R3 still extrapolates to 1/2, but its stated remainder, the c2 term at 2V, 1/8 here, makes its interval over 5
+    times as wide), and a target whose kappa the Monte Carlo alone does not bound away from 0 (a's mean 0.6 against
+    its sd 1): undetermined."""
     gen = torch.Generator().manual_seed(0)
     shared = 1 + 0.3 * torch.randn(32, 1, generator=gen, dtype=torch.float64)
 
-    def side(scale_b: float, widths=(2.5, 1.5, 1.0), noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
+    def side(scale_b: float, widths=(7.0, 3.0, 1.75), noise_a: float = 0.02, mean_a: float = 1.0) -> torch.Tensor:
         blocks = []
         for factor in widths:
             a = mean_a + noise_a * torch.randn(32, 2, generator=gen, dtype=torch.float64)
@@ -134,6 +139,7 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     assert paired.value == pytest.approx(0.5, abs=0.02), paired
     assert paired.bounds[0] <= 0.5 <= paired.bounds[1] and paired.bounds[1] - paired.bounds[0] < 0.15, paired
     unshared = kappa.ratio(source, _estimate(side(2.0, widths=(1.0, 1.0, 1.0))))
+    assert unshared.bounds[0] <= 0.5 <= unshared.bounds[1], unshared
     assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
     vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
@@ -333,8 +339,8 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in its bound is the removed h^2 term times 3 / (3 - 4 q),
-    q = rho^2 / (1 - rho^2)."""
+    it is admissible, and the step term in E[a]'s and E[b]'s bounds is each one's removed h^2 term times
+    3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -345,11 +351,11 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     found = first_steps(_model(_constant_layer_norm(1e-3), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, FirstStep), found
-    ((term, reach, bound),) = seen
-    q = reach ** 2 / (1 - reach ** 2)
-    assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-    assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
-    assert found.error >= bound
+    assert len(seen) == 2 and 0.3 < found.reach < math.sqrt(3 / 7), found
+    for (term, reach, bound), error in zip(seen, (found.a_error, found.b_error)):
+        q = reach ** 2 / (1 - reach ** 2)
+        assert reach == found.reach and math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+        assert error >= bound
 
 
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
@@ -514,7 +520,7 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     y = g.act(g.offset(g.linear(h, n, "Z", zero_init=True), "z3", value=3.0), "hardswish", name="y")
-    g.loss(g.add(g.linear(y, out, "W"), g.linear(h, out, "W_h"), "logits"))
+    g.loss(g.linear(g.add(y, h, "sum"), out, "W"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"Z"})
     assert found["Z"].reason.startswith("no admissible step: at c = "), found["Z"]
     assert "the smooth region of y@0 (reach inf)" in found["Z"].reason, found["Z"]
@@ -577,12 +583,12 @@ def test_an_l2_norm_eps_dominated_at_the_base_shape_refuses_even_a_group_not_mov
 def test_an_l2_norm_with_a_zero_row_no_step_moves_refuses_no_group_for_it():
     """An l2 norm over the growing hidden features of rope(h) - h, exactly zero at position 0 for every step: its
     statistic is zero there at init and its order is r^1, but it is not eps-dominated, so no group is refused for it:
-    W and W_h leave the norm's input, and W_in moves only the other rows."""
+    W leaves the norm's input, and W_in moves only the other rows."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
     d = g.add(g.rope(h, "r", over=n), g.scale(h, Mono.of(), base_factor=-1.0), "d")
-    g.loss(g.add(g.linear(g.norm(d, "n", gain=False, kind="l2"), out, "W"), g.linear(h, out, "W_h"), "logits"))
+    g.loss(g.linear(g.add(g.norm(d, "n", gain=False, kind="l2"), h, "sum"), out, "W"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2)
     assert all(_not_crossing(f) for f in found.values()), found
 
