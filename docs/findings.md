@@ -320,11 +320,14 @@ A generic batch criterion remains open.
 
 The constant Adam gain lr rests on the gain step's attained magnitude, not cotangent alignment: proved at init for any
 readout scale and for a fixed batch whose input span is spread, stated (`attained step magnitude`) for every damped
-update its transform's own assumptions do not entail. Muon's capture entails attainment; its rules A and B need the
-executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does not. Grafts onto a
+update. Muon's input capture does not entail attainment (it is scale-free: a gradient below eps collapses the step and
+keeps the capture), so attainment is stated at every Muon matrix and the capture's `damped normalisation floor` is
+dropped beside it, the one entailment a claim proves (`attained_damping_floor`; [log](findings_log.md#2026-11-18--muons-input-capture-does-not-entail-attainment-entailment-needs-a-lean-claim)).
+Its rules A and B need the executed step to keep the Newton-Schulz row space, its flat branch (fan_in <= fan_out) does
+not. Grafts onto a
 non-Newton-Schulz direction and manifold parameters state the uncertified capture and rest on attainment; NorMuon and
-AdaMuon rest on it for their own post-moment eps, except a rows moment of full row rank decided by a strict exponent
-order (`unit_row_moment`). A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
+AdaMuon rest on it for their own post-moment eps too, a rows moment of full row rank (`unit_row_moment`) included: no
+claim proves its guarded eps attained. A step falling with the gradient (Shampoo2) is capped only by its damping, at a constant
 large where eps is a guard (`step falling with the gradient`).
 Step-one entry attainment is tr(A B_x) > 0, not a nonzero gradient ([log](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)). Trained attainment reduces to a nonvanishing width limit, open. A CPU gain-only sweep's optimum settles from width 256 on
 ([log](findings_log.md#2026-10-29--gain-only-lr-transfer-across-width-cpu-short-horizon)). The reference-cotangent
@@ -635,6 +638,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Muon's input capture does not entail attainment; entailment needs a Lean claim](findings_log.md#2026-11-18--muons-input-capture-does-not-entail-attainment-entailment-needs-a-lean-claim)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)

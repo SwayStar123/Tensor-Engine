@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — Muon's input capture does not entail attainment; entailment needs a Lean claim
+
+`orthogonal input-covariance capture` declared in prose that it entails `attained step magnitude`, so the engine
+dropped attainment at every certified-capture Muon matrix (and `unit_row_moment` at NorMuon's unit-row head, `router's
+own descent` its coefficient-gradient independence). False for the capture: kappa_in is scale-free. Executed through
+`EngineOptimizer` (rank-4 gradient, eps 1e-3) with the gradient scaled 1 -> 1e-9, the Newton-Schulz input falls
+168 -> 1.7e-7, the step 1.91 -> 0.081 and the capture stays 0.977 -> 1.000: capture holds, attainment fails
+(`tests/test_entailment.py`). `Stated.entails` now names a claim declaring the pair (`Claim.entails`), refused
+otherwise; the one proved pair is `attained step magnitude` => `damped normalisation floor` at `Ops.orthogonalise`
+(`attained_damping_floor`), dropped per parameter and recorded (`Derivation.deduplicated`, exported per rule).
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):
