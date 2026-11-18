@@ -1,0 +1,5 @@
+done ER ['dense_d2', 'dense_d8', 'dense_b64', 'dense_s1600', 'dense_h8', 'dense_gelu', 'dense_tied', 'dense_out2', 'dense_out4', 'gdn_r11', 'dense_unit4', 'dense_nobc']
+
+real	77m26.286s
+user	146m6.391s
+sys	3m0.244s

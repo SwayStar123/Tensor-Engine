@@ -84,6 +84,9 @@ def per_seed_prediction(name, variant, ref, log2c):
         if (arm, variant, s) not in KAPPA or (arm, ref, s) not in KAPPA:
             return f"no kappa for {arm} {variant} / {ref} seed {s}"
         sde = name.startswith("rules*kappa") and not name.endswith("naive") and variant in SDE
+        bad = [(v, x) for v in (variant, ref) for x in sorted(KAPPA[arm, v, s]) if KAPPA[arm, v, s][x] <= 0]
+        if not sde and any(abs(x - log2c) < 0.5 for _, x in bad):
+            return f"kappa <= 0 (the first step raises the loss) next to c_op for {bad[0][0]} seed {s}"
         x = 0.0 if sde else -math.log2(kappa_at(arm, variant, s, log2c) / kappa_at(arm, ref, s, log2c))
         if name.endswith("+f") and not sde:
             if (arm, variant, s) not in F or (arm, ref, s) not in F:
