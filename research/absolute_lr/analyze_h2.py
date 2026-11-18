@@ -1,5 +1,6 @@
 """Hypothesis 2 (c*_g = D r_g, r_g = 1/kappa_g) against the uniform lr, the engine's per-group rules at one shared base
-lr, and a coordinate-tuned reference; regrets paired by seed. Markdown to stdout, numbers to logs/h2_summary.json."""
+lr, and the free reference (the best 3-seed configuration of all: coordinate sweep and every family's best); regrets
+paired by seed. Markdown to stdout, numbers to logs/h2_summary.json."""
 import json
 import math
 from collections import defaultdict
@@ -70,8 +71,8 @@ def main():
             free[json.dumps(r["mults"], sort_keys=True)][r["seed"]] = r["excess"]
         cand = {k: v for k, v in free.items() if len(v) == 3}
         k_lr = {f: best(curves[f][a])[0] for f in FAMILIES if curves[f][a]}
-        if "kappa" in k_lr:
-            cand["{}"] = curves["kappa"][a][k_lr["kappa"]]
+        for f, lr in k_lr.items():
+            cand[f"{f} at {lr:.4g}"] = curves[f][a][lr]
         if not cand:
             continue
         key = min(cand, key=lambda k: np.mean(list(cand[k].values())))
