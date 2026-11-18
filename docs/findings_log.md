@@ -9,8 +9,9 @@ Open from #296's break-it, fixed on #322. (1) A broadcast group's input gradient
 separated by each member's own W_c (`provenance.copy_sums`' members, claims.GROUPED_MEMBER_SUM): after a map even in
 W_c, averaged into a fixed readout, the members' Stein term is common (E grad, d fixed, G growing: CLT -0.5 vs exec
 -0.22, rising), now a stated bound; a readout over the members' rows stays CLT. (2) Inputs confined to a matrix's
-column span (x_c = U v_c, r fixed) give a weight gradient of rank r (`linear.span_rank`, `SPAN_RANK_POSITIONS`): Adam
-delta W 0 vs exec +0.31 -> -0.05. (3) Only a sign step reads P_eff: an incomparable min refuses only it (SGD, Muon
+column span (x_c = U v_c, r fixed, through a gain or bias too) give a weight gradient of rank r (`linear.span_rank`,
+`SPAN_RANK_POSITIONS`): Adam delta W 0 vs exec +0.31 -> -0.05 (through a gain +0.35, break-it); a batched group's
+blocks multiply the rank. (3) Only a sign step reads P_eff: an incomparable min refuses only it (SGD, Muon
 derive). (4) A supplied `init_coherent` / broadcast mean dropping a sum derived identical is refused (silently n^-3/2
 vs n^-1). (5) Copy sums read only undetermined axis links (`UnlinkedAxes`) as a bound. (6) P_eff is a pure function
 of the graph (`linear.use_attrs`). The identical-copies first step stays refused: every op summing identical copies

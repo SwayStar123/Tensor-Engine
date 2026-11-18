@@ -41,8 +41,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O1 Under-statement fuzzer** (built). Its findings 2026-11-16 (1)–(5) and engine defects are fixed (#296, one
     copy-sum reading with #208's). Open: `contract_of_copies`' and `first_matching_axis`' triggers never arose; the
     shrink predicate is the screen; seed 32's ln16 (rms norm over two entries) rises to its O(1) cap, a known entry to settle; SGD uncalibrated, depth and more arch seeds not hunted; no null on random graphs.
-    Open (findings 2026-11-18 "Members and spans"): `linear.span_rank` follows only a direct matrix producer (a norm,
-    gain or bias between keeps the span, not yet read); the first step of a parameter use whose copies are identical
+    Open (findings 2026-11-18 "Members and spans"): `linear.span_rank` passes gains, biases and scales, not a norm
+    (a per-head norm scales each head alone; one over the whole fan-in keeps the span, not yet read); the first step of a parameter use whose copies are identical
     is refused, as is every op summing identical copies (correlated operands: no first-step law for them); fuzz seed
     1358 (`ln25` / `W26` +0.6 on fixed size-1 features, master too) not reproduced from the default recipe config.
     Over-statements: tied depth's q/k-norm and hdit's skip copy sums read a bound (the untied stack's Stein reading is
