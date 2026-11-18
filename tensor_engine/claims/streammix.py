@@ -282,20 +282,25 @@ SINKHORN_EXECUTED = Claim(
 
 FIXED_SUM_ANNIHILATION = Claim(
     name="fixed_sum_annihilation",
-    bounds=Bounds.EXACT,
+    bounds=Bounds.UPPER,
     used_by=("the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies "
              "plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums"),
     statement=("A change D of weights acting on values X splits exactly into its action on the values' deviation "
                "and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every "
                "m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values "
                "equal along it, and the change moves the output only through the values' deviation from their mean. "
-               "Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + "
-               "deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`)."),
+               "The deviation part is bounded by Cauchy-Schwarz: sum_kr (sum_j D_jk (X_jr - m_r))^2 <= "
+               "(sum_jk D_jk^2) (sum_jr (X_jr - m_r)^2), i.e. ms <= n^2 ms(D) ms(X - m) over n terms. Deterministic. "
+               "Exponent reading with the change N^change and the deviation N^deviation: change + deviation, an upper "
+               "bound (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`)."),
     terms=((("change", F(1)), ("deviation", F(1))),),
+    unattained=("with 3 or more terms a zero-sum change can be orthogonal to a nonzero deviation in every column "
+                "(D = (1, 1, -2) on X - m = (e, -e, 0)): the output change is zero"),
     lean_identity="""
 ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
   (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
-    ((∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
+    ((∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r)) ∧
+    ∑ k, ∑ r, (∑ j, D j k * (X j r - m r)) ^ 2 ≤ (∑ j, ∑ k, D j k ^ 2) * ∑ j, ∑ r, (X j r - m r) ^ 2
 """,
     lean_scaling="""
 ∀ (N c v : ℝ), 0 < N →
@@ -478,6 +483,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
        for role in ("dx_values+dx_weights+factor+gain", "dx_weights+factor+gain+x_values",
                     "dx_values+factor+gain+x_weights")},
+    # weights with fixed sums over values that are copies: the weights' change on the values' deviation
+    ("mix", "delta", "fixed_sum_annihilation", 0, "dev_values+dx_weights+factor+gain"):
+        "upper_only: a zero-sum change can be orthogonal to the deviation (fixed_sum_annihilation's unattained)",
     # the summand: the product's change (mul_delta) under the sum's gain
     **{("mix", "delta", "mul_delta", term, role): "upper_only: " + ("second-order term; " if term == 2 else "") + _TIES
        for term, role in ((0, "dx_weights+factor+gain+x_values"), (1, "dx_values+factor+gain+x_weights"),

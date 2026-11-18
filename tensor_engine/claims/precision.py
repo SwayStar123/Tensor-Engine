@@ -29,7 +29,8 @@ ROUND_NEAREST_STALL = Claim(
                "point to w + d (round to nearest returns w under any tie rule: the entry stalls, the term is "
                "absorbed). For a normal w (|w| >= 2^emin) the spacing lies in (u|w|, 2u|w|], so the half spacing "
                "lies in (u|w|/2, u|w|], and with |d| > move u|w| some grid point is strictly nearer than w (round "
-               "to nearest moves). Overflow (w + d beyond the format's max) is outside the grid model."),
+               "to nearest moves). The move threshold is tight: at a normal power of two w = 2^e the spacing is "
+               "2u|w|, and every 0 < d < move u|w| leaves w strictly nearest (round to nearest stalls). Overflow (w + d beyond the format's max) is outside the grid model."),
     terms=(),
     constants=(("stall", F(1, 2)), ("move", F(1))),
     lean_identity="""
@@ -39,7 +40,11 @@ ROUND_NEAREST_STALL = Claim(
     ∀ g, Precision.OnGrid t emin g → g ≠ w → |(w + d) - w| < |(w + d) - g|) ∧
   ((2 : ℝ) ^ emin ≤ |w| →
     (u * |w| < Precision.ulp t emin w ∧ Precision.ulp t emin w ≤ 2 * u * |w|) ∧
-    ({k_move} * u * |w| < |d| → ∃ g, Precision.OnGrid t emin g ∧ |(w + d) - g| < |(w + d) - w|))
+    ({k_move} * u * |w| < |d| → ∃ g, Precision.OnGrid t emin g ∧ |(w + d) - g| < |(w + d) - w|)) ∧
+  (∀ e : ℤ, emin ≤ e → w = (2 : ℝ) ^ e →
+    Precision.ulp t emin w = 2 * u * |w| ∧
+    (0 < d → d < {k_move} * u * |w| →
+      ∀ g, Precision.OnGrid t emin g → g ≠ w → |(w + d) - w| < |(w + d) - g|))
 """,
 )
 

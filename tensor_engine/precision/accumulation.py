@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..assumptions import BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, Choice, Stated
+from ..assumptions import BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, NORMAL_PARTIAL_SUMS, Choice, Stated
 from ..claims import ROUND_NEAREST_STALL
 from ..exponents import Mono, Scale, is_mono
 from ..formats import Format
@@ -45,9 +45,9 @@ class AccumulationError:
     def breaks(self, tolerance: float, axis: str, base_size: float) -> float | None:
         """An UPPER BOUND on the safe size along ``axis`` of a ``format`` accumulator: where ``error`` reaches
         ``tolerance``, or round to nearest stagnates first (`ROUND_NEAREST_STALL`: no term t is absorbed into a normal
-        partial sum s while |t| > u|s|, read at RMS values with |s| <= |result| (`BOUNDED_PARTIAL_SUMS`); past it a
-        typical term can be absorbed, the half spacing being in (u|s|/2, u|s|]; certainly once u|s| > 2|t|, and earlier
-        for terms with mass near zero).
+        partial sum s (`NORMAL_PARTIAL_SUMS`) while |t| > u|s|, read at RMS values with |s| <= |result|
+        (`BOUNDED_PARTIAL_SUMS`); the threshold is tight: a power-of-two s absorbs every term below u|s|; certainly
+        absorbed once u|s| > 2|t|, and earlier for terms with mass near zero).
         None when neither grows along ``axis`` or a base value is missing."""
         crossings = [self.error.crossing(tolerance, axis, base_size)]
         if self.swamping is not None:
@@ -80,7 +80,7 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     nearest = rounding == Rounding.NEAREST
     error = Quantity(k / 2, None if base is None else u * math.sqrt(base))
     worst = Quantity(k, None if base is None else (u if nearest else 2 * u) * base)
-    stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING,) if nearest else ())
+    stated = s.assumes + (BOUNDED_PARTIAL_SUMS,) + ((MEAN_INDEPENDENT_ROUNDING, NORMAL_PARTIAL_SUMS) if nearest else ())
     if not nearest:
         return AccumulationError(op, s, fmt, rounding, error, worst, None, stated)
     rho, why = _gain_fraction(gain, k)

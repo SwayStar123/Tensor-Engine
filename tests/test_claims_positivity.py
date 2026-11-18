@@ -333,7 +333,9 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.coherent_averages`)
           _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
-          lambda: hyper_residual_graph(eps=1e-6)]
+          lambda: hyper_residual_graph(eps=1e-6),
+          # a mix whose weights have fixed sums (eps = 0 Sinkhorn) over copies: its change through the deviation
+          lambda: M.multi_stream(eps=0.0)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
