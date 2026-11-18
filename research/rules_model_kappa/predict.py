@@ -64,15 +64,19 @@ def kappa_shift(arm, variant, ref):
     """(mean, SE) over seeds of -log2(kappa_V / kappa_ref) at the reference's operating base."""
     c = OPT[arm][ref]["vertex"]
     seeds = sorted(s for a, v, s in KAPPA if a == arm and v == variant and (arm, ref, s) in KAPPA)
+    if len(seeds) < 2:
+        raise ValueError(f"{arm}: kappa for {variant} / {ref} on fewer than 2 seeds")
     x = [-math.log2(kappa_at(arm, variant, s, c) / kappa_at(arm, ref, s, c)) for s in seeds]
-    return float(np.mean(x)), (float(np.std(x, ddof=1) / math.sqrt(len(x))) if len(x) > 1 else None), len(x)
+    return float(np.mean(x)), float(np.std(x, ddof=1) / math.sqrt(len(x))), len(x)
 
 
 def measured_shift(arm, variant, ref):
     a, b = OPT[arm].get(variant), OPT[arm].get(ref)
     if a is None or b is None:
-        return None
-    return a["vertex"] - b["vertex"], math.hypot(a["se"] or 0, b["se"] or 0), min(a["nseeds"], b["nseeds"])
+        raise KeyError(f"no sweep optimum for {variant} or {ref} in the {arm} arm")
+    if a["se"] is None or b["se"] is None:
+        raise ValueError(f"{variant}/{ref}: single-seed optimum, no SE")
+    return a["vertex"] - b["vertex"], math.hypot(a["se"], b["se"]), min(a["nseeds"], b["nseeds"])
 
 
 def errors(variant, ref):
@@ -81,17 +85,12 @@ def errors(variant, ref):
     for name, arm, use_kappa in (("global", "global", False), ("rules", "engine", False),
                                  ("kappa", "global", True), ("rules*kappa", "engine", True)):
         m = measured_shift(arm, variant, ref)
-        if m is None:
-            out[name] = None
-            continue
-        pred, pse = (kappa_shift(arm, variant, ref)[:2]) if use_kappa else (0.0, 0.0)
-        out[name] = (m[0] - pred, math.hypot(m[1], pse or 0), pred, m[0])
+        pred, pse = kappa_shift(arm, variant, ref)[:2] if use_kappa else (0.0, 0.0)
+        out[name] = (m[0] - pred, math.hypot(m[1], pse), pred, m[0])
     return out
 
 
 def cell(e):
-    if e is None:
-        return "—"
     err, se, pred, true = e
     return f"{err:+.2f} ± {se:.2f} {'✓' if abs(err) <= 0.5 else '✗'}"
 
@@ -116,7 +115,7 @@ def summarise(table, name):
             f"{sum(abs(e[name][0]) <= 0.5 for e in big)}/{len(big)}; rms error {math.sqrt(np.mean(np.square(es))):.2f}")
     if name in ("kappa", "rules*kappa"):
         a, sh, p = permutation_control([(e[name][3], e[name][2]) for e in table.values() if e[name]])
-        line += f"; shuffled-prediction pass rate {sh:.2f} vs {a:.2f}, p = {p:.4f}"
+        line += f"; shuffled-prediction pass rate {sh:.2f} vs {a:.2f}, p = {p:.1e} (20000 shuffles)"
     return line
 
 
@@ -126,14 +125,12 @@ if __name__ == "__main__":
     print("|---|---|---|---|---|---|")
     table = {}
     for v, ref in PAIRS + CONTROLS:
-        if (("engine", v, 1) not in KAPPA) or v not in OPT["engine"] or v not in OPT["global"]:
-            continue
         table[v, ref] = errors(v, ref)
         t = measured_shift("global", v, ref)
         r = measured_shift("engine", v, ref)
         kg = kappa_shift("global", v, ref)
         ke = kappa_shift("engine", v, ref)
-        f = lambda m: "—" if m is None else f"{m[0]:+.2f} ± {m[1]:.2f} ({m[2]})"
+        f = lambda m: f"{m[0]:+.2f} ± {m[1]:.2f} ({m[2]})"
         print(f"| {v} | {ref} | {f(t)} | {f(r)} | {f(kg)} | {f(ke)} |")
     print("\n| variant | ref | one global lr | engine rules | κ_model alone | rules × κ_model |")
     print("|---|---|---|---|---|---|")

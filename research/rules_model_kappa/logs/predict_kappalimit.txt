@@ -35,5 +35,5 @@ kappa field: kappa (limit c = 2^-24)
 | dense_pad64 | dense | +0.35 ± 0.18 ✓ | -0.24 ± 0.17 ✓ | -0.30 ± 0.19 ✓ | -0.88 ± 0.18 ✗ |
 global       pass 5/12, on shifts > 1/2 octave 0/7; rms error 1.17
 rules        pass 8/12, on shifts > 1/2 octave 0/4; rms error 0.75
-kappa        pass 6/12, on shifts > 1/2 octave 3/7; rms error 0.74; shuffled-prediction pass rate 0.24 vs 0.50, p = 0.0254
-rules*kappa  pass 6/12, on shifts > 1/2 octave 2/4; rms error 0.73; shuffled-prediction pass rate 0.31 vs 0.50, p = 0.0764
+kappa        pass 6/12, on shifts > 1/2 octave 3/7; rms error 0.74; shuffled-prediction pass rate 0.24 vs 0.50, p = 2.5e-02 (20000 shuffles)
+rules*kappa  pass 6/12, on shifts > 1/2 octave 2/4; rms error 0.73; shuffled-prediction pass rate 0.31 vs 0.50, p = 7.6e-02 (20000 shuffles)

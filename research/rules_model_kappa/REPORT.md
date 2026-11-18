@@ -112,8 +112,8 @@ No engine code was changed.
 ```
 global       pass 5/12, on shifts > 1/2 octave 0/7; rms error 1.17
 rules        pass 8/12, on shifts > 1/2 octave 0/4; rms error 0.75
-kappa        pass 11/12, on shifts > 1/2 octave 6/7; rms error 0.36; shuffled-prediction pass rate 0.33 vs 0.92, p = 0.0001
-rules*kappa  pass 11/12, on shifts > 1/2 octave 3/4; rms error 0.31; shuffled-prediction pass rate 0.52 vs 0.92, p = 0.0001
+kappa        pass 11/12, on shifts > 1/2 octave 6/7; rms error 0.36; shuffled-prediction pass rate 0.33 vs 0.92, p = 5.0e-05 (20000 shuffles)
+rules*kappa  pass 11/12, on shifts > 1/2 octave 3/4; rms error 0.31; shuffled-prediction pass rate 0.52 vs 0.92, p = 1.0e-04 (20000 shuffles)
 ```
 
 **The measured shifts and κ predictions behind it** (`logs/predict_kappaloss.txt`, first table).
@@ -170,11 +170,20 @@ rules*kappa  pass 11/12, on shifts > 1/2 octave 3/4; rms error 0.31; shuffled-pr
   (overshoot) and inside the predicted bound (0 < truth < 3).
 - **Shuffled predictions** (each pair given another pair's κ prediction, 20 000 shuffles):
   - pass rate 0.33 (κ alone) and 0.52 (rules × κ), against 0.92 for both;
-  - p = 10⁻⁴ for both.
+  - p = 5·10⁻⁵ (κ alone) and 10⁻⁴ (rules × κ) from 20 000 shuffles. The pairs share references (dense in 5–6 pairs), so
+    the effective n is smaller than 12, and with heterogeneous shift sizes this null is weak.
   - So ½ octave is not a window wide enough to pass anything. With 12 pairs, many of them small shifts, an
     uninformed predictor still passes about half.
 - **Measurement noise.** At c_op κ's batch CV is ≤ 3% and its seed sd is ≤ 0.10 octave. The κ ratios' SE (≤ 0.10)
   is below the optima's SE (0.1–0.3).
+
+**Caveats on the measurement (from an independent code review).**
+- κ is read at the peak base c, not at the run's warmup step (c/8 at step 1).
+- Both κs are read at the *source's* optimum, so a large predicted shift is first-order. w32's κ_loss predicts +2.10
+  against a measured +1.96, so this does not matter here. A fixed-point iteration on c would remove it.
+- The SEs combine the optimum and κ-ratio SEs as independent, but the seeds share inits. The shift uses the
+  seed-mean curve's vertex, while its SE comes from the per-seed vertices.
+- The κ grid has 35 points for engine-dense seed 1 and 18 elsewhere. κ is flat near c_op, so this is negligible.
 
 ## 4. Where it fails, and what is left
 

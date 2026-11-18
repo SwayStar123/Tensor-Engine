@@ -4,7 +4,7 @@ research/rules_model_kappa, section 1). Nothing here trains: one AdamW step from
   kappa(c) = E_b rms_{probe positions, classes}( centre(z(theta_1^b(c)) - z(theta_0)) ) / c
 
 theta_0: the arm's init (seed s); theta_1^b(c): one AdamW step (the run's optimizer, betas, eps, weight decay, per-group
-lr = c x rule_g) on training minibatch b; z: logits on the 64-window validation probe, centred over classes per
+lr = c x rule_g, at the peak base c, not the run's warmup fraction of it) on training minibatch b; z: logits on the 64-window validation probe, centred over classes per
 position (softmax-invariant shift removed); E_b over K = 8 independent minibatches. Also the loss rate
 (L(theta_0) - L(theta_1^b)) / c on the probe. float64 throughout. Arms: "global" (default init, one lr: the true arm),
 "engine" (engine init and per-group rules: the ER arm).
