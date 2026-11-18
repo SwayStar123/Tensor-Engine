@@ -4,7 +4,6 @@
    width-uniform `L^{2a}` coordinate bounds polynomial in its constants (`eLpNorm_col_le`, by Gaussian Poincaré on the
    event and the operator tail off it) and the same empirical moment bounds (`lintegral_colMom_le`). -/
 import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.Programs.Degenerate.Cvp
 import TensorEngine.Proofs.VardimPL.LipMoments
 
 open MeasureTheory ProbabilityTheory Finset

@@ -3,7 +3,6 @@
    of `VardimReal` apply. The executed op is linear in its input (`act_sub`), bounded by `opMax` in both
    orientations (`vn_act_le`) and by the Frobenius norm of the seed (`vn_act_sub_le`); the program is row-equivariant
    when its input map is (`gvarsT_perm`). -/
-import TensorEngine.Proofs.Programs.General.X.Base
 import TensorEngine.Proofs.ProgramsModes.Bridge
 import TensorEngine.Proofs.VardimReal.UniformNet
 
