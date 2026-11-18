@@ -23,7 +23,7 @@ from fractions import Fraction
 from itertools import count
 
 from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
-from .exponents import Envelope, Mono, normal
+from .exponents import Envelope, Mono, is_envelope, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
@@ -98,7 +98,7 @@ class _Unit:
 def _on_axes(x, axes: set[str]):
     """``x`` along ``axes`` only, the others held fixed; an undetermined coefficient as such."""
     if isinstance(x, (Mono, Envelope)):
-        groups = x.groups if isinstance(x, Envelope) else ((x,),)
+        groups = x.groups if is_envelope(x) else ((x,),)
         return normal(tuple(tuple(Mono.from_dict({a: p for a, p in m.powers if a in axes}) for m in g)
                             for g in groups))
     return "undetermined" if isinstance(x, Undetermined) else x
