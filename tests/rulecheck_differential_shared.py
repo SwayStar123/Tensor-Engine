@@ -1295,15 +1295,13 @@ def test_sweep_carries_the_copy_deviations():
 
 
 @requires_lean
-@pytest.mark.parametrize("rates", [None, {"width": Fraction(2, 3), "depth": Fraction(1, 2)}], ids=["axes", "ray"])
-def test_sweep_carries_the_own_split(monkeypatch, rates):
-    """The own scales solve's run used reach Lean, on the axes and on a ray; the split changes the head's value against
-    the plain reading; dropping them makes Lean disagree."""
+def test_sweep_carries_the_own_split(monkeypatch):
+    """The own scales solve's run used reach Lean; the split changes the head's value against the plain reading;
+    dropping them makes Lean disagree. (On a grown ray `provenance` marks the block weights as carrying the embedding's
+    rows, so solve derives no own component there: no ray variant.)"""
     args = _pinned(_final_evaluation(GRAPHS["diluted_tied_head"](), ADAM, Assumptions()))
     fraction = solve._evaluated(*args, unsettled=True).own_fractions["head"].fraction
     assert fraction.le(Mono()) and fraction != Mono()
-    if rates is not None:       # solve's own run on the grown graph
-        args = _along_args(args, rates)
     calls = _propagate_calls(args)
     assert _record(args, {}, variants=0)[-1][-1] == calls[-1][-1]
     queries = dict([_sweep_query(args, calls=calls)])
