@@ -154,3 +154,10 @@ class Add(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)
+
+    def kernel(self, op, model, xs, layer, name):
+        axes = model.axes(op.output)
+        return model.onto(xs[0], axes) + model.onto(xs[1], axes)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        return model.slots(*(lambda x=x: model.reduce(g, x.axes) for x in xs))

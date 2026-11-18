@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from dataclasses import replace
 from fractions import Fraction
 from numbers import Integral
 
@@ -10,7 +11,7 @@ import numpy as np
 
 from .. import coordinates, lineage, rulelang
 from ..capture import Law
-from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
+from ..errors import DerivationError, KernelRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
@@ -629,8 +630,42 @@ class Reshape(Gather, Primitive):
             out.mask = fn(xs[0].mask)
         return out
 
+    def kernel(self, op, model, xs, layer, name):
+        return _regroup(op, model, xs[0], op.inputs[0], op.output, name)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """The transposed map: a split's gradient is a merge and a merge's a split."""
+        return [_regroup(op, model, g, op.output, op.inputs[0], f"{op.output.name}@{layer}")]
+
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _regroup(op, model, law, source, target, name: str):
+    """``law`` of ``source`` regrouped onto ``target``'s dims: an axis permutation or a regroup of fixed axes (the same
+    rows), a growing axis split into a growing and a fixed one, or the inverse; anything else is refused."""
+    if {"physical_shape", "physical_index", "physical_identity", "position_index", "select", "slice"} & set(op.attrs):
+        raise KernelRefused(f"{name}: a selection or traced physical regroup, not a plain feature regroup: no kernel "
+                            "map")
+    axes = model.axes(target)
+    if "order" in op.attrs:
+        return model.onto(law, axes)
+    if law.exp is None:
+        return model.zero(axes)
+    grown = [[d for d in t.dims if model.grows(d)] for t in (source, target)]
+    fixed = [[d for d in t.dims if not model.grows(d)] for t in (source, target)]
+    if not grown[0] and not grown[1]:
+        return replace(law, axes=tuple(axes), sizes=model.shaped(axes)[1])
+    if len(grown[0]) != 1 or len(grown[1]) != 1:
+        raise KernelRefused(f"{name}: a regroup between {len(grown[0])} and {len(grown[1])} growing axes: no kernel map")
+    if not fixed[0] and not fixed[1]:
+        return replace(law, axes=tuple(axes), sizes=model.shaped(axes)[1], grow=grown[1][0])
+    if not fixed[0] and len(fixed[1]) == 1:
+        return model.split(law, axes, model.size(fixed[1][0]))
+    if len(fixed[0]) == 1 and not fixed[1]:
+        return model.merge(law, axes)
+    raise KernelRefused(f"{name}: a regroup of {[d.name for d in source.dims]} into {[d.name for d in target.dims]}: "
+                        "only one fixed axis split off or folded into the growing one is derived")
 
 
 def _feature_axis(x, axis: int) -> int | None:

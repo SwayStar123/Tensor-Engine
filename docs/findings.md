@@ -29,6 +29,10 @@ uses, ε = 0.1);
 it bounds norms only: sums of those vectors, and readings along W's input, need more ([log](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)).
 Every stored parameter gradient sums those vectors, so RBI stays stated everywhere until the sum lemma ([log](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)).
 
+The first-order gain a_h at init is deterministic in the width limit and computed exactly where contraction axes grow;
+at r^0 b_h is the Gauss–Newton term alone (readout premise stated), so κ's particle spread is estimator error, not
+limit uncertainty. At fixed d_head (both demos) it needs a per-head integral of dimension 528: refused ([log](findings_log.md#2026-11-16--exact-a_h-and-b_h-at-init-the-particle-spread-is-all-estimator-at-r0-b-is-pure-gaussnewton)).
+
 No lr exponent along a growing key count holds for every token Gram and loss (`KEY_COUNT_SCORE_RATE`); Gaussian scores
 spread with a largest weight keys^(-1+o(1)); converged scores need not spread: at the critical rate trained attention concentrates after three updates ([P49](findings_log.md#2026-11-10--trained-attention-at-the-critical-keys-rate-concentrates-after-three-updates-score-convergence-for-every-fixed-t), [log](findings_log.md#2026-11-10--no-lr-exponent-along-the-keys-holds-for-every-token-gram-and-loss-gaussian-scores-spread-without-c--keys), [noncancellation](findings_log.md#2026-11-10--spread-attentions-derivative-needs-an-exact-noncancellation-condition-uniformly-over-realizable-grams-one-step-convergence-over-keys--widthgamma-holds-iff-gamma--12-beta)).
 

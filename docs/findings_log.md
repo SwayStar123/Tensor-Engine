@@ -459,6 +459,18 @@ a drawn bias over head_dim shared by growing heads was read ungated (only a line
 0.49–0.51 at width 8–64 (unbiased null 0.22 → 0.077); on q 0.63, 0.24, 0.13 at 1, 8, 64 (a floor c ≈ 0.10). Rule: attend gates on a random-Gram value, on
 random-Gram logits at a non-vanishing scale, and on logits not vanishing along a growing value axis; mix weights that
 are a softmax of vanishing logits no longer gate; a growing key count at Θ(1) scores is refused earlier.
+## 2026-11-16 — exact a_h and b_h at init: the particle spread is all estimator; at r^0 b is pure Gauss–Newton
+
+`tp.kernel` computes a_h deterministically (numerical error ≤ 1e-4 relative) where `tp.kappa`'s particle a carries
+15–20% spread at 16 replicas, V = 64; every exact value falls inside the particle band and the executed first step's
+1/n extrapolation (tanh / linear MLP, a norm-heavy block, attention and the delta rule at a growing head dim, maps).
+With the readout untied, centred, sign-symmetric and not read forward, ⟨∇_f L, f̈⟩ = 0 at r^0 (TP2's BP-like
+condition, TP4's Ż = 0), so b̊ = Σ w ḟᵀHḟ ≥ 0; the particle b_NC shrinks like 1/V. Under μP at a growing head dim,
+W_q, W_k (independent q, k) and every projection of a separate-q, k delta rule move the logits below r^0 (a → 0). E1:
+pure sign descent with an r^0 gradient entry zero with positive probability moves E b at O(1) between a zero and a
+Gaussian readout (0.369 vs 0.637); b refused there. Both demos (heads growing at d_head = 8) refuse every group: the
+per-head integral has dimension 528. Two bugs found by break-it and review before landing: a norm with ε at its
+statistic's order read ε alone (30% off), and a split tensor lost its correlation with its source (45% off).
 
 ## 2026-11-14 — κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it
 

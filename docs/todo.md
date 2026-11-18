@@ -26,13 +26,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Coord along width on one block gates only the logits; the mixer streams need a depth axis (task 131's skeleton).
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
   - κ comes from the TP limit (`tp.kappa`, held-out, bounded); ratios are paired across the models (shared streams,
-    controls, exact held-out target, three-width particle bound). Open, proposed for `cl-kappa-exact-a`'s lead (it owns
-    the kernel statistics): integrate the readout analytically (P86 (10)–(11); conditioned on the logits, G = (zzᵀ +
-    W)/V with W Wishart exact) — a sampled readout's 1/V coefficients are affine in K, so arm (d) at K = 50304 is
-    unusable until then (the K/N < ½ refusal stands in); the hidden normalisers from the kernel recursion with
-    distinct-index U-statistics (unbiased at every V, P86); exact a / b̊ as control variates; the Gram-floor
-    refusal for the particle regressions (P77b: ‖Ĝ−G‖ ≤ λ/2). Rao–Blackwellising other elementwise maps needs the same
-    exact statistics.
+    controls, exact held-out target, three-width particle bound; no K/N cutoff: the 1/V coefficients are affine in K,
+    so a large K shows as a wide error). Open: integrate the readout analytically (P86 (10)–(11); conditioned on the
+    logits, G = (zzᵀ + W)/V with W Wishart exact), else arm (d) at K = 50304 has an error past κ; the hidden
+    normalisers from the kernel recursion with distinct-index U-statistics (unbiased at every V, P86); exact a / b̊
+    as control variates; the Gram-floor refusal for the particle regressions (P77b: ‖Ĝ−G‖ ≤ λ/2).
+    Rao–Blackwellising other elementwise maps needs the same exact statistics.
+  - Exact a_h and Gauss–Newton b_h at init (`tp.kernel`, no particles; PR #250) cover growing contraction axes only.
+    Both demos put heads on the growing axis at d_head = 8: QK-norm, the scores, ℓ2 over d_k and shortconv refuse every
+    group (per-head integral of dimension d_head(2P+2) = 528 at P = 32, no bounded cubature). Next: sample the head
+    particle only, exact elsewhere (the control variate), then wire into `tp.kappa`. Also open: a fold whose slices
+    differ in law (real RoPE frequencies) is refused though a periodic mixture is exact. A bias on a split's fixed
+    axis is refused (its gradient a CLT sum over the particle), though SGD's E[a] is the Gram n·E[g_H g_S].
   - Arm (d)'s export is not regenerated: at the proxy's vocabulary `LimitModel._slices` holds one masked init copy
     per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
     replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
@@ -43,6 +48,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
     W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
     `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
+    The kernel (`tp.kernel`) refuses every group whose gradient crosses a delta mixer's output norm (order-1 tail,
+    ε-dominated); closing it needs the ε-scale tail in closed form over the stated law.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.

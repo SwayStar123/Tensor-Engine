@@ -62,7 +62,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, KernelRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -1159,6 +1159,22 @@ class Primitive:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output, or None if the
         op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
         return None
+
+    # ----- laws at init (`tp.law`) --------------------------------------------------------------------------------
+    def kernel(self, op: Op, model, xs: list, layer: int, name: str):
+        """The output's `tp.law.Law` at init from the inputs' (`model`: the `tp.law.Recursion`, over any rows)."""
+        raise KernelRefused(f"op {self.kind} {op.output.name}: no kernel map")
+
+    def kernel_statistics(self, op: Op, model, xs: list, layer: int, name: str):
+        """The per-row statistic its `kernel` divides its input by (a `tp.kernel.RowStatistic`), None where it divides
+        by none; ``xs`` the forward's input laws, a refused one a `KernelRefused`."""
+        return None
+
+    def kernel_backward(self, op: Op, model, xs: list, g, layer: int) -> list:
+        """Each input's gradient `Law` (None: none flows; a `KernelRefused`: refused into that slot alone, see
+        `Recursion.slots`) from the output's ``g``; a parameter's gradient factors are recorded first, with
+        `Recursion.record` (a refusal raised before them refuses the parameter, one raised after only the inputs)."""
+        raise KernelRefused(f"op {self.kind} {op.output.name}: no kernel map backward")
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op: Op, xs: list, y: Moments, sc):
