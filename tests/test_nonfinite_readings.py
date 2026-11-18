@@ -124,7 +124,7 @@ def test_a_non_finite_effective_positions_argument_is_a_typed_refusal():
 
 def test_non_finite_spectral_features_are_refused(monkeypatch):
     from tensor_engine.model_zoo.models import mlp
-    record = validate._backward_pass
+    record = validate.backward_pass
 
     def poisoned(*args, **kwargs):
         out = record(*args, **kwargs)
@@ -132,6 +132,6 @@ def test_non_finite_spectral_features_are_refused(monkeypatch):
             for x in values:
                 x.data.fill_(math.nan)
         return out
-    monkeypatch.setattr(validate, "_backward_pass", poisoned)
+    monkeypatch.setattr(validate, "backward_pass", poisoned)
     with pytest.raises(UnsupportedMeasurementError, match="spectral probe's features are non-finite"):
         validate.measure_spectra(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 8}, {"width": 1.0}, batch=64, seq=1)
