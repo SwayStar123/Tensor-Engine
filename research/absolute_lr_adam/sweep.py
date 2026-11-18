@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 KIND, NSEEDS, WORKERS, ARCHS = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "results", f"{KIND}.jsonl")
+OUT = os.path.join(os.environ.get("RESULTS_DIR", os.path.join(HERE, "results")), f"{KIND}.jsonl")
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
 

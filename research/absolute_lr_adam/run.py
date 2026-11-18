@@ -24,7 +24,8 @@ import time
 
 import torch
 
-from common import BATCH, BETAS, EPS, STEPS, WD, Frozen, batch, ce, lr_at, make_model, pilot_set, val_set
+from common import BATCH, BETAS, EPS, STEPS, WD, Frozen, batch, ce, lr_at, make_model, pilot_set, spec, val_set
+import common
 from demo_run import quad_loss  # noqa: E402  (on the path through common)
 
 KAPPA_UNIT = 43.7548   # the dense reference's tok.weight kappa (results/engine_table.json): EK's lr unit
@@ -96,18 +97,20 @@ def run(kind, variant, lr, seed):
     t0 = time.time()
     out = dict(kind=kind, arch=variant, lr=lr, seed=seed)
     if kind in ("true", "EK", "ER"):
+        sp = spec(variant)
         if kind == "true":
-            opt = torch.optim.AdamW(model.parameters(), lr=lr, betas=BETAS, eps=EPS, weight_decay=WD)
+            groups = [{"params": list(model.parameters()), "lr": lr * sp["lr_unit"], "betas": BETAS, "eps": EPS,
+                       "weight_decay": WD}]
         else:
             from engine_arm import build
             model, groups = build(variant, seed, lr * KAPPA_UNIT if kind == "EK" else lr,
                                   "kappa" if kind == "EK" else "rules")
-            opt = torch.optim.AdamW(groups)
+        opt = common.optimizer(variant, groups)
         base = [gp["lr"] for gp in opt.param_groups]
-        for s in range(STEPS):
+        for s in range(sp["steps"]):
             for gp, b in zip(opt.param_groups, base):
-                gp["lr"] = b * lr_at(s, 1.0)
-            x, y = batch(gen, BATCH)
+                gp["lr"] = b * (common.lr_at(s, 1.0, sp["steps"]) / sp["lr_unit"])
+            x, y = batch(gen, sp["batch"])
             opt.zero_grad()
             loss = ce(model(x), y)
             if not torch.isfinite(loss):

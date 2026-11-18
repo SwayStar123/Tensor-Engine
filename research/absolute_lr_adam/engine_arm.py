@@ -50,42 +50,36 @@ CACHE = os.path.join(HERE, "cache")
 TABLE = os.path.join(HERE, "results", "engine_table.json")
 REFERENCE_WIDTH = 128
 TOKENS = dc.STEPS * dc.BATCH * dc.SEQ
-SCALE_BASES = {"batch": dc.BATCH, "tokens": TOKENS}      # the run's own values: batch / duration ratios are 1
+SCALE_BASES = {"batch": dc.BATCH, "tokens": TOKENS}      # the reference run's values: its batch / duration ratios are 1
+TRAINING_KEYS = ("batch", "steps", "lr_unit", "bias_correction")   # spec keys that leave the graph unchanged
 BASE_EPS = 1e-8                                         # the engine arm's base eps (arms: cfg.eps), scaled by rule.eps
 REFERENCE = "dense"
 TRANSFERRED = ("lr", "eps", "weight_decay", "init_std")
 
 
 def family(variant):
-    """The width-128 variant ``variant`` is at another width of: its spec without the width."""
-    s = {k: v for k, v in common.VARIANTS[variant].items() if k != "width"}
-    return next(name for name, other in common.VARIANTS.items() if other == s)
+    """(the width-128 variant whose trace ``variant`` uses, whether that trace has a depth axis): the spec without
+    width, depth and the training keys."""
+    s = {k: v for k, v in common.VARIANTS[variant].items() if k not in ("width", "depth", *TRAINING_KEYS)}
+    return next(name for name, other in common.VARIANTS.items() if other == s), "depth" in common.VARIANTS[variant]
 
 
 def width(variant):
     return common.spec(variant)["width"]
 
 
-def scale(w):
-    return {"width": w, **SCALE_BASES}
+def scale(variant):
+    """The variant's sizes on every traced axis: width, depth (blocks; traced at base 1), batch and tokens."""
+    s = common.spec(variant)
+    return {"width": s["width"], "depth": s["depth"], "batch": s["batch"], "tokens": s["steps"] * s["batch"] * dc.SEQ}
 
 
 def _builder(name):
-    """``common.make_model``'s variant at any width (reference path), for the trace."""
+    """``common.make_model``'s variant at any width and depth (reference path), for the trace."""
     s = common.spec(name)
 
-    def build(width):
-        swiglu = type("SwiGLUx", (common.WideSwiGLU,), {"mult": s["ffn"]}) if s["ffn"] != 1 else llama.SwiGLU
-        with common._patched(DECAY_BIAS=s["decay_bias"], SwiGLU=swiglu):
-            model = llama.Llama(width, dc.DEPTH, s["vocab"], dc.SEQ, head_dim=dc.HEAD_DIM, qk_norm=s["qk_norm"],
-                                mixers=s["mixers"], fast=False)
-        if s["res"] != 1.0:
-            cls = type("Block", (common.ScaledBlock,), {"res": s["res"]})
-            for block in model.blocks:
-                block.__class__ = cls
-        if s["out"] != 1.0:
-            model.__class__ = type("Llama", (common.ScaledLlama,), {"out_mult": s["out"]})
-        return model
+    def build(width, depth=s["depth"]):
+        return common.finish(s, common.build_llama(s, width, depth, fast=False))
     return build
 
 
@@ -102,20 +96,23 @@ def _torch_sdpa():
 
 
 @functools.lru_cache(maxsize=None)
-def engine(name):
+def engine(name, depth_axis=False):
     """(traced, derivation, rules) of a width-128 variant traced at widths 128 and 256 (and the trace's third build,
-    512), as arms.`_cached_engine` derives them, issues included (a few seconds)."""
+    512), and at depths 1 and 2 with ``depth_axis``, as arms.`_cached_engine` derives them, issues included."""
+    axes = {"width": (REFERENCE_WIDTH, 2 * REFERENCE_WIDTH), **({"depth": (1, 2)} if depth_axis else {})}
+    build = _builder(name)
     with torch.random.fork_rng(devices=[]), _torch_sdpa():
-        traced = trace(_builder(name), lambda model: (torch.randint(0, dc.VOCAB, (dc.BATCH, dc.SEQ)),), None,
-                       {"idx": "BT"}, axes={"width": (REFERENCE_WIDTH, 2 * REFERENCE_WIDTH)}, scale_bases=SCALE_BASES)
+        traced = trace(lambda **kw: build(**kw), lambda model: (torch.randint(0, dc.VOCAB, (dc.BATCH, dc.SEQ)),),
+                       None, {"idx": "BT"}, axes=axes, scale_bases=SCALE_BASES)
     derivation = derive_for(traced.graph, ADAM)
     return traced, derivation, parameterize(derivation, ADAM, MultiplierFree(),
                                             training=arms.engine_training(traced, derivation))
 
 
-def refusal(name):
-    """Why arms.`engine` would refuse the trace (an unresolved issue or an undetermined coefficient), or None."""
-    _, derivation, rules = engine(name)
+def refusal(key):
+    """Why arms.`engine` would refuse the trace ``engine(*key)`` (an unresolved issue or an undetermined coefficient),
+    or None."""
+    _, derivation, rules = engine(*key)
     if derivation.unresolved:
         return f"engine derivation issues: {derivation.unresolved}"
     for param, rule in rules.items():
@@ -131,14 +128,17 @@ class Arm:
     is not the trace's at ``rel`` (module docstring): their coefficients are the rule's extrapolation."""
 
     def __init__(self, variant):
-        self.variant, self.name, self.width = variant, family(variant), width(variant)
-        self.traced, self.derivation, self.rules = engine(self.name)
-        self.rel = self.traced.ratios(scale(self.width))
+        self.variant, self.key, self.width = variant, family(variant), width(variant)
+        self.name, self.depth = self.key[0], common.spec(variant)["depth"]
+        self.lr_unit = common.spec(variant)["lr_unit"]
+        self.traced, self.derivation, self.rules = engine(*self.key)
+        self.scale = {k: v for k, v in scale(variant).items() if k != "depth" or self.key[1]}
+        self.rel = self.traced.ratios(self.scale)
         if self.derivation.factors:
             raise RuntimeError(f"{variant}: derived module factors {sorted(self.derivation.factors)}")
         self.factor = {(param, c): x if x is None or isinstance(x, Undetermined) else x.value(self.rel)
                        for param, rule in self.rules.items() for c in TRANSFERRED for x in (getattr(rule, c),)}
-        model = _builder(self.name)(self.width)
+        model = _builder(self.name)(self.width, self.depth)
         self.mismatched = {}
         for name, p in model.named_parameters():
             param = self.traced.graph.params[self.traced.engine_name(name)]
@@ -155,7 +155,7 @@ class Arm:
         """`Traced.init_` at width 128; elsewhere its plan by hand: the recorded base init x rule.init_std(rel), random
         ones Gaussian."""
         if self.width == REFERENCE_WIDTH:
-            self.traced.init_(model, self.rules, scale(self.width))
+            self.traced.init_(model, self.rules, self.scale)
             return
         for name, p in model.named_parameters():
             engine_name = self.traced.engine_name(name)
@@ -174,7 +174,7 @@ class Arm:
 
     def groups(self, model, c):
         """One AdamW group per trainable parameter, as `torch_bridge.param_groups` renders them at ``rel`` with base
-        lr ``c[engine name]``, eps 1e-8, decay 0.1, betas (0.9, 0.95)."""
+        lr ``c[engine name]`` x the spec's lr_unit, eps 1e-8, decay 0.1, betas (0.9, 0.95)."""
         groups = []
         for name, p in model.named_parameters():
             g = self.traced.engine_name(name)
@@ -186,7 +186,7 @@ class Arm:
                     raise arms.EngineRefusal(f"{g}: {coefficient} is undetermined")
             betas = tuple(1 - (1 - b) * f.value(self.rel)
                           for b, f in zip(common.BETAS, (rule.one_minus_beta1, rule.one_minus_beta2)))
-            groups.append({"params": [p], "name": name, "lr": c[g] * rule.lr.value(self.rel), "betas": betas,
+            groups.append({"params": [p], "name": name, "lr": c[g] * rule.lr.value(self.rel) * self.lr_unit, "betas": betas,
                            "eps": BASE_EPS * rule.eps.value(self.rel),
                            "weight_decay": 0.0 if rule.weight_decay is None else common.WD * rule.weight_decay.value(self.rel),
                            "engine": g})
@@ -276,7 +276,7 @@ def build(variant, seed, D, mode, fast=True):
     multiplier-free gauge) at the variant's width, one group per parameter (`Arm.groups`); at width 128 checked equal to
     `Traced.param_groups`' (the engine arm's) up to the per-group base."""
     a = arm(variant)
-    if why := refusal(a.name):
+    if why := refusal(a.key):
         raise arms.EngineRefusal(why)
     c = constants(variant, D, mode)
     model = common.make_model(variant, seed, fast=fast)
@@ -286,7 +286,7 @@ def build(variant, seed, D, mode, fast=True):
     groups = a.groups(model, c)
     arms._require_adamw_executes_rules(a.rules, model, groups)
     if a.width == REFERENCE_WIDTH:
-        engine_groups = a.traced.param_groups(model, a.rules, scale(a.width), 1.0, BASE_EPS,
+        engine_groups = a.traced.param_groups(model, a.rules, a.scale, a.lr_unit, BASE_EPS,
                                               base_weight_decay=common.WD, base_betas=common.BETAS)
         for mine, theirs in zip(groups, engine_groups, strict=True):
             same = (mine["params"][0] is theirs["params"][0] and mine["name"] == theirs["name"]
@@ -315,7 +315,7 @@ def table():
         found, clt, factors = readings(variant), readings(variant, traced_std=False), lr_factors(variant)
         out[variant] = {
             "family": a.name, "width": a.width, "shape_mismatch": a.mismatched,
-            "engine_arm_refusal": refusal(a.name),
+            "engine_arm_refusal": refusal(a.key),
             "groups": {g: {"lr_factor": _number(factors[g]), "eps": _number(BASE_EPS * a.factor[g, "eps"]),
                            "weight_decay": _number(common.WD * (a.factor[g, "weight_decay"] or 0.0)),
                            "kappa": _number(found["kappa"][g]), "kappa_clt_std": _number(clt["kappa"][g])}

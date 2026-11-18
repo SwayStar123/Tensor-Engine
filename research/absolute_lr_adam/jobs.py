@@ -8,10 +8,11 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RESULTS = os.environ.get("RESULTS_DIR", os.path.join(HERE, "results"))
 
 
 def have(kind):
-    path = os.path.join(HERE, "results", f"{kind}.jsonl")
+    path = os.path.join(RESULTS, f"{kind}.jsonl")
     rows = [json.loads(l) for l in open(path) if l.strip()] if os.path.exists(path) else []
     return {(r["arch"], round(2 * math.log2(r["lr"])), r["seed"]) for r in rows}
 
@@ -23,7 +24,7 @@ def one(job):
     line = [l for l in p.stdout.splitlines() if l.startswith("{")]
     line = line[0] if line else json.dumps(dict(kind=kind, arch=arch, lr=2.0 ** (h / 2), seed=seed,
                                                 val=float("inf"), diverged=True, error=p.stderr[-300:]))
-    with open(os.path.join(HERE, "results", f"{kind}.jsonl"), "a") as f:
+    with open(os.path.join(RESULTS, f"{kind}.jsonl"), "a") as f:
         f.write(line + "\n")
 
 

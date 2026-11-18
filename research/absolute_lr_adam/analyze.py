@@ -12,9 +12,11 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def load(kind):
+def load(kind, dirs=(os.path.join(HERE, "results"),)):
     d = collections.defaultdict(lambda: collections.defaultdict(dict))
-    for line in open(os.path.join(HERE, "results", f"{kind}.jsonl")):
+    lines = [line for r in dirs if os.path.exists(os.path.join(r, f"{kind}.jsonl"))
+             for line in open(os.path.join(r, f"{kind}.jsonl"))]
+    for line in lines:
         if not line.strip():
             continue
         r = json.loads(line)
@@ -33,9 +35,9 @@ def vertex(curve, centre):
     return (centre + 0.5 * (nb[0] - nb[2]) / den) / 2 if den > 0 else centre / 2
 
 
-def summary(kind):
+def summary(kind, dirs=(os.path.join(HERE, "results"),)):
     out = {}
-    for arch, curve in load(kind).items():
+    for arch, curve in load(kind, dirs).items():
         hs = sorted(curve)
         nmax = max(len(curve[h]) for h in hs)
         means = {h: float(np.mean(list(curve[h].values()))) for h in hs}
