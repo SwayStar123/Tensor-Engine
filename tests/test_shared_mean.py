@@ -1,0 +1,87 @@
+"""Sums whose terms may share a nonzero mean (no flip makes them odd: relu, abs, a square), executed through the shipped
+ops (`GraphModel`, float64) against the engine's derivation.
+
+* Over a dim growing along a scaling axis other than width: the sum is coherent, so its executed RMS slope along that
+  axis is the derived exponent (a CLT reading would derive half an exponent less). The zero-mean map (odd under its
+  weight's flip) is the control: there the CLT exponent is the executed one, so the check can fire both ways.
+* Over a fixed dim (`Dependence.uncorrelated`): the exponent is unaffected, but its terms' cross moment is executed
+  nonzero, so `UNCORRELATED_COORDINATES` is stated; the zero-mean control executes a null cross moment and states
+  nothing."""
+import math
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, Graph, parameterize
+from tensor_engine.provenance import UNCORRELATED_COORDINATES
+from tensor_engine.solve import derive_for
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.validate import _draw_inputs
+
+AXIS, RATIOS, SEEDS, TOLERANCE = "fx", (4, 16), 8, 0.15
+BASE = {"vocab": 8, "d_model": 16, "heads": 4, "f": 8, "one": 1}
+CHAINS = {"zero mean": lambda g, x, c: x, "relu": lambda g, x, c: g.act(x, "relu", c),
+          "abs": lambda g, x, c: g.act(x, "abs", c), "square": lambda g, x, c: g.mul(x, x, c)}
+
+
+def _embedded(g: Graph):
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    return vocab, g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+
+
+def _contract(chain, f_size: dict) -> Graph:
+    """q . k over F, each operand ``chain`` of a fresh map of the normed embedding."""
+    g = Graph()
+    vocab, h = _embedded(g)
+    heads, f = g.dim("heads", width=1), g.dim("f", **f_size)
+    q, k = (chain(g, g.linear(h, (heads, f), f"W_{c}"), c) for c in "qk")
+    g.loss(g.linear(g.contract(q, k, over=f, name="sum", scale=None, free_axes=("width",)), vocab, "unembed"))
+    return g
+
+
+def _reduce(chain, f_size: dict) -> Graph:
+    """The sum over F of ``chain`` of a fresh map of the normed embedding."""
+    g = Graph()
+    vocab, h = _embedded(g)
+    f, one = g.dim("f", **f_size), g.dim("one", base_size=1)
+    x = chain(g, g.linear(h, f, "W_q"), "q")
+    g.loss(g.linear(g.feature_reduce(x, f, one, "sum", "sum", (-1,), True), vocab, "unembed"))
+    return g
+
+
+def _run(d, ratio: float, seed: int) -> dict:
+    torch.manual_seed(seed)
+    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(BASE, AxisRatios({AXIS: ratio}), {})).double()
+    torch.manual_seed(100 + seed)
+    return model(None, record=True, inputs=_draw_inputs(model, 4, 3))[1]
+
+
+def _rms(d, ratio: float) -> float:
+    return math.sqrt(sum(_run(d, ratio, seed)["sum"][0].pow(2).mean().item() for seed in range(SEEDS)) / SEEDS)
+
+
+@pytest.mark.parametrize("build", (_contract, _reduce), ids=("contract", "feature_reduce"))
+@pytest.mark.parametrize("name", CHAINS)
+def test_sum_over_a_non_width_axis_grows_as_derived(build, name):
+    d = derive_for(build(CHAINS[name], {AXIS: 1}), ADAM)
+    derived = float(d.forward["sum"].get(AXIS))
+    small, large = (_rms(d, r) for r in RATIOS)
+    executed = math.log(large / small) / math.log(RATIOS[1] / RATIOS[0])
+    assert abs(executed - derived) <= TOLERANCE, (name, derived, executed)
+
+
+def _cross_t(d) -> float:
+    """t of the mean over units (seed x head x position) of the first operand's cross moments q_i q_j, i < j along F."""
+    q = d.graph.tensors["sum"].producer.inputs[0].name
+    q = torch.cat([_run(d, 1, seed)[q][0].reshape(-1, BASE["f"]) for seed in range(SEEDS)])
+    upper = torch.triu_indices(BASE["f"], BASE["f"], 1)
+    cross = (q[:, upper[0]] * q[:, upper[1]]).mean(1)
+    return (cross.mean() / (cross.std() / cross.numel() ** 0.5)).item()
+
+
+@pytest.mark.parametrize("name", CHAINS)
+def test_fixed_dim_shared_mean_is_stated(name):
+    """A shared mean is stated exactly where q's cross moments along F are executed beyond their null (|t| > 5)."""
+    d = derive_for(_contract(CHAINS[name], {"base_size": BASE["f"]}), ADAM)
+    stated = any(s.name == UNCORRELATED_COORDINATES.name for s in d.stated)
+    assert stated == (abs(_cross_t(d)) > 5), (name, stated, _cross_t(d))
