@@ -1484,8 +1484,8 @@ def built_parts(d) -> list[BuiltPart]:
 
     The change of the input x of a use u of weight W is re-evaluated with every upstream update V scaled by s_V, the
     part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
-    claims.NETSOR_YANG_ZDOT), both read at init (every grown part off: the whole at a size it reaches, so the share is
-    not under-read): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its relative size.
+    claims.NETSOR_YANG_ZDOT), the part at its bound and the whole at a size it reaches (its init part where it has one:
+    the trained whole's grown part is a bound, which would under-read the share): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its relative size.
     That backward is one member's own init rows on its own gradient, W0_j^T g_j
     (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
     are independent of W_j. Every primitive propagates it by its own delta rule. Same-orientation uses of W all build;
@@ -1504,10 +1504,12 @@ def built_parts(d) -> list[BuiltPart]:
         return []
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
-    # the gradients at init (every grown part off): a share's part and whole are read there, the whole at a size it
-    # reaches (a grown part is built from data, independent of W0: the trained bound would under-read the share)
+    grad, _ = solve._backward(graph, acts, scales, ctx)
+    # a share is its part's bound over a size its whole reaches: the whole's init part (every grown part off: built
+    # from data, it adds to it), else, where none reaches the tensor at init (behind a zero init), the trained gradient
     init = {name: replace(s, grown=None) for name, s in scales.items()}
-    reached, _ = solve._backward(graph, acts, init, ctx)
+    at_init, _ = solve._backward(graph, acts, init, ctx)
+    reached = {t: g if at_init.get(t) is None else at_init[t] for t, g in grad.items()}
     settled = ctx.settled
     # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
     swept = {}
@@ -1526,14 +1528,14 @@ def built_parts(d) -> list[BuiltPart]:
             seeds = {}
             for v in graph.ops:
                 if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
-                        and reached[v.output] is not None:
+                        and grad[v.output] is not None:
                     factor = ctx.factor(v) if v.has_factor else None
-                    gx = rules.member_backward(v, [acts[t] for t in v.inputs], reached[v.output], init[v.param.name],
+                    gx = rules.member_backward(v, [acts[t] for t in v.inputs], grad[v.output], init[v.param.name],
                                              factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
-            through, _ = solve._backward(graph, acts, init, ctx, seeds)
+            through, _ = solve._backward(graph, acts, scales, ctx, seeds)
 
             def scaled_updates(budget: int):
                 """(a key of the scales, (the scales, every trained update scaled by its built part of the gradient,
