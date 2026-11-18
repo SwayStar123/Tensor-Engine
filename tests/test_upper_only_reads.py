@@ -39,18 +39,21 @@ def ancestors(graph, tensors) -> set[str]:
     return found
 
 
-@pytest.mark.parametrize("act", ["relu", "tanh", "gelu", "identity"])
-def test_act_lipschitz_read_is_stated_where_the_function_has_a_flat_or_saturating_region(act):
-    """relu's inactive half, tanh's and gelu's saturation (`test_act_lipschitz_inactive_half`) leave the change below
-    its Lipschitz bound; identity attains it."""
+@pytest.mark.parametrize("act", ["relu", "leaky_relu", "tanh", "sigmoid", "gelu", "identity"])
+def test_an_act_change_read_is_stated_where_the_table_lists_it_upper_only(act):
+    """Each act's delta reads its own change claim (`Activation.lipschitz_claim`): stated, on the parameters nearest it,
+    exactly where `positivity.ATTAINS` lists that read upper_only (a flat or saturating region left below the bound)."""
     graph = mlp(act=act)
     d = derive_for(graph, ADAM)
-    acts = [op.output.name for op in graph.ops if op.kind == "act"]
-    expected = {f"{name} (delta reads act_lipschitz)" for name in acts} if act != "identity" else set()
-    assert {line for line in lines(d) if "act_lipschitz" in line} == expected
-    for name in acts:
-        line = f"{name} (delta reads act_lipschitz)"
-        assert carriers(d, line) == (set(nearest_params(graph, name)) if act != "identity" else set())
+    acts = [op for op in graph.ops if op.kind == "act"]
+    expected = {}
+    for op in acts:
+        claim = primitives.act._lipschitz_claim(op.attrs["fn"])
+        if attainment.upper_only_reasons(op, claim, "delta", frozenset):
+            expected[f"{op.output.name} (delta reads {claim.name})"] = set(nearest_params(graph, op.output.name))
+    assert {line for line in lines(d) for op in acts if line.startswith(f"{op.output.name} (delta ")} == set(expected)
+    for line, params in expected.items():
+        assert carriers(d, line) == params
 
 
 def test_a_partly_unattained_op_states_the_reads_of_its_attained_part():
