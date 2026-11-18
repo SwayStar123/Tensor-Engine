@@ -20,11 +20,11 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import (EXACT_CANCELLATION, EXACT_COPIES, GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER,
-                                       ZERO_PRODUCTS, Decision)
+                                       NORM_EPS_DOMINANCE, ZERO_PRODUCTS, Decision)
 from tensor_engine.calculus import Elementwise, Grafted, Identity, ManifoldStep, Orthogonal, Sphere, transform_named
 from tensor_engine.model_zoo.models import gpt, mlp
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.onset import DegenerateInit, cancelled, block_null, onset, orders, untrained
+from tensor_engine.onset import DegenerateInit, cancelled, block_null, invariant_layers, onset, orders, untrained
 from tensor_engine.parameterization import Status, parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -462,6 +462,46 @@ def test_the_engine_gives_a_cancelled_parameter_no_group(optimizer):
         {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}, {"width": 1.0}, {}))
     names = [group["name"] for group in param_groups(model, 1e-2, 1e-8, optimizer=optimizer, base_betas=BETAS)]
     assert "b_q0__0" in names and not {"b_k0__0", "b_k1__0"} & set(names)
+
+
+def _mhc_streams(gained: bool = False, chained: bool = False) -> Graph:
+    """mHC's conformance block as one stream (``gained``: a ones gain per copy before it), or two, the second's start
+    copies of the first's output (``chained``)."""
+    from tensor_engine import Mono
+    g = Graph()
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    y = g.linear(g.input("tokens", vocab), d, "embed")
+    for tag in ("", "2")[:1 + chained]:
+        copies = g.expand(y, (n, d), "copies" + tag, new=(0,))
+        X = g.stream(g.gain(copies, "G", (n,)) if gained else copies, "stream" + tag, depth=Mono.of(depth=1))
+        xh = g.norm(X, "xh" + tag, gain=False)
+        gate = lambda dims, name: g.bias(g.linear(xh, dims, f"W_{name}{tag}"), f"S_{name}{tag}", zero_init=True)
+        A = g.act(gate((n,), "pre"), "sigmoid", name="A" + tag)
+        C = g.act(gate((n,), "post"), "sigmoid", name="C" + tag)
+        B = g.sinkhorn(gate((n, n), "res"), n, n, "B" + tag)
+        h = g.norm(g.mix(A, X, n, "read" + tag), "ln" + tag)
+        branch = g.linear(g.act(g.linear(h, d_ff, "W_up" + tag), "relu", name="act" + tag), d, "W_down" + tag)
+        X = g.hyper_residual(X, B, C, branch, "res" + tag)
+        pre = g.act(gate((n,), "head_pre"), "sigmoid", name="head_pre" + tag)
+        y = g.norm(g.mix(pre, X, n, "collapse" + tag), "ln_f" + tag)
+    g.loss(g.linear(y, vocab, "head"))
+    return g
+
+
+def test_invariant_layers_hold_at_every_step_and_only_where_lockstep_blocks_are_layers():
+    """The first block's read gate is ignored at every step (per layer); a ones gain per copy keeps the copies at init
+    only (`block_null` sees them, `invariant_layers` does not); a depth-tied gate sums over layers; a stream reading
+    another's output is listed only where ignored at every layer."""
+    plain = invariant_layers(_mhc_streams())
+    assert plain["W_pre"].layers == (True, False) and NORM_EPS_DOMINANCE in plain["W_pre"].reliance
+    gained = _mhc_streams(gained=True)
+    assert "W_pre" in block_null(gained) and "W_pre" not in invariant_layers(gained)
+    tied = _mhc_streams()
+    tied.tie_depth("W_pre")
+    assert "W_pre" not in invariant_layers(tied) and invariant_layers(tied)["S_pre"].layers == (True, False)
+    chained = _mhc_streams(chained=True)
+    assert {"W_pre", "W_pre2"} <= block_null(chained)
+    assert "W_pre" in invariant_layers(chained) and "W_pre2" not in invariant_layers(chained)
 
 
 # ----- (c) copies ---------------------------------------------------------------------------------------------------

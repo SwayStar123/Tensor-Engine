@@ -35,7 +35,7 @@ from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _ema_update, _load, _save, _swap, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, UnitInit, derive_for, lint, parameterize, solve, trace
-from tensor_engine.assumptions import NotMaximal
+from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NotMaximal
 from tensor_engine.exponents import Mono
 from tensor_engine.onset import block_null, invariant_layers
 
@@ -1289,73 +1289,98 @@ def _effective(model):
     return tensors
 
 
+aten = torch.ops.aten
+
+
 class _Selections(TorchDispatchMode):
-    """The index outputs of the discrete selections (top-k, sorts, arg-extrema) a pass makes."""
-    OPS = {torch.ops.aten.topk.default, torch.ops.aten.sort.default, torch.ops.aten.sort.stable,
-           torch.ops.aten.argmax.default, torch.ops.aten.argmin.default, torch.ops.aten.max.dim, torch.ops.aten.min.dim}
+    """The discrete choices a pass makes: selections' indices, comparison and condition masks, kinks."""
+    INDICES = {aten.topk, aten.sort, aten.argmax, aten.argmin, aten.max, aten.min, aten.kthvalue, aten.median,
+               aten.mode, aten.searchsorted, aten.bucketize, aten.nonzero, aten.unique_dim, aten._unique2}
+    MASKS = {aten.gt, aten.ge, aten.lt, aten.le, aten.eq, aten.ne}
 
     def __init__(self):
         super().__init__()
-        self.indices = []
+        self.choices = []
 
     def __torch_dispatch__(self, func, types, args=(), kwargs=None):
         out = func(*args, **(kwargs or {}))
-        if func in self.OPS:
-            self.indices.append((out[1] if isinstance(out, tuple) else out).clone())
+        packet = func.overloadpacket
+        if packet in self.INDICES or packet is aten.where and len(args) == 1:
+            self.choices += [t for t in (out if isinstance(out, (tuple, list)) else (out,)) if not t.is_floating_point()]
+        elif packet in self.MASKS:
+            self.choices.append(out)
+        elif packet is aten.where:
+            self.choices.append(args[0])
+        elif packet in (aten.relu, aten.threshold):
+            self.choices.append(args[0] > (args[1] if packet is aten.threshold else 0))
         return out
 
 
 def _backward(model, batch):
-    """The loss, its gradients in ``.grad``, and the pass's discrete selections."""
+    """The loss, its gradients in ``.grad``, and the pass's discrete choices."""
     model.zero_grad(set_to_none=True)
     with _Selections() as selections:
         logits = model(batch[:, :-1])
         loss, terms = train.training_loss(model, logits, batch[:, 1:])
         (loss + sum(terms, logits.new_zeros(()))).backward()
-    return loss, selections.indices
+    return loss, [c.clone() for c in selections.choices]
 
 
-def _rounding_level(model, batch, alphas, selections):
-    """u64 times the terms of the read gradients (d loss / d(α stored)): their largest float32 error over u32."""
+def _rounding_levels(model, batch, choices):
+    """Per parameter, u64 times the terms of its stored gradient: its largest float32 error over u32 (first order; the
+    float32 rerun also scales dtype-dependent eps and tiny clamps, e.g. deepseek.py's indexer KL)."""
     single = copy.deepcopy(model).float()
-    _, rounded_selections = _backward(single, batch)
-    assert len(rounded_selections) == len(selections) and all(
-        torch.equal(a, b) for a, b in zip(rounded_selections, selections)), "float32 selects differently: not rounding"
-    error = 0.0
+    _, rounded_choices = _backward(single, batch)
+    assert len(rounded_choices) == len(choices) and all(
+        torch.equal(a, b) for a, b in zip(rounded_choices, choices)), "float32 chooses differently: not rounding"
+    ratio = torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps
+    levels = {}
     for (name, (stored, _)), (_, (rounded, _)) in zip(_effective(model).items(), _effective(single).items()):
+        assert (rounded.grad is None) == (stored.grad is None), name
         if stored.grad is not None:
-            assert rounded.grad is not None, name
-            error = max(error, (rounded.grad.double() - stored.grad).abs().max().item() / alphas.get(name, 1.0))
-    return torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error
+            levels[name] = ratio * (rounded.grad.double() - stored.grad).abs().max().item()
+    return levels
 
 
-def _train(model, groups, data, alphas):
-    """AdamW on ``data``: the losses, each step's stored gradients and rounding level."""
+def _train(model, groups, data):
+    """AdamW on ``data``: the losses, the discrete choices, and per step the stored gradients and rounding levels (a
+    parameter without a gradient, which AdamW skips, at no step)."""
     optimizer = torch.optim.AdamW(groups)
-    losses, grads, levels = [], [], []
+    losses, choices, grads, levels = [], [], [], []
     for batch in data:
-        loss, selections = _backward(model, batch)
+        loss, chosen = _backward(model, batch)
         losses.append(loss.item())
-        levels.append(_rounding_level(model, batch, alphas, selections))
+        choices += chosen
+        levels.append(_rounding_levels(model, batch, chosen))
         grads.append({name: stored.grad.detach().clone() for name, (stored, _) in _effective(model).items()
                       if stored.grad is not None})
+        assert grads[-1].keys() == grads[0].keys()
         optimizer.step()
-    return losses, grads, levels
+    return losses, choices, grads, levels
 
 
-def _adam_drift(grads, levels, group, alpha):
-    """First-order estimate, not a strict bound, of the read value's move from rounding ρ_j on each nonzero gradient
-    entry: α² lr Σ_k Σ_j |∂(m̂_k / (√v̂_k + ε)) / ∂g_j| ρ_j (m̂, v̂ bias-corrected, α² from stored to read units)."""
-    (b1, b2), lr, eps = group["betas"], group["lr"], group["eps"]
-    total = torch.zeros_like(grads[0])
+def _adam_moments(grads, b1, b2):
+    """Per step k: bias-corrected m̂_k, √v̂_k, the step's saturation |m̂|/√v̂ <= sqrt(Σ_j w_j² / u_j)
+    (Cauchy-Schwarz), and the weights w_kj = ∂m̂_k/∂g_j, u_kj = ∂v̂_k/∂(g_j²)."""
+    out = []
     for k in range(1, len(grads) + 1):
-        m = sum((1 - b1) * b1 ** (k - j) * g for j, g in enumerate(grads[:k], 1)) / (1 - b1 ** k)
-        root = (sum((1 - b2) * b2 ** (k - j) * g * g for j, g in enumerate(grads[:k], 1)) / (1 - b2 ** k)).sqrt()
-        for j, g in enumerate(grads[:k], 1):
-            dm = (1 - b1) * b1 ** (k - j) / (1 - b1 ** k)
-            droot = torch.where(root > 0, (1 - b2) * b2 ** (k - j) * g / ((1 - b2 ** k) * root), 0.0)
-            total += (dm / (root + eps) - m * droot / (root + eps) ** 2).abs() * levels[j - 1] * (g != 0)
-    return alpha ** 2 * lr * total
+        w = [(1 - b1) * b1 ** (k - j) / (1 - b1 ** k) for j in range(1, k + 1)]
+        u = [(1 - b2) * b2 ** (k - j) / (1 - b2 ** k) for j in range(1, k + 1)]
+        m = sum(wj * g for wj, g in zip(w, grads))
+        root = sum(uj * g * g for uj, g in zip(u, grads)).sqrt()
+        out.append((m, root, math.sqrt(sum(wj * wj / uj for wj, uj in zip(w, u))), w, u))
+    return out
+
+
+def _adam_drift(grads, levels, group):
+    """First-order estimate, not a strict bound, of how far rounding ρ_j of each nonzero stored gradient entry moves
+    AdamW's stored value: lr Σ_k min(Σ_j |∂(m̂_k/(√v̂_k+ε))/∂g_j| ρ_j, 2 × the step's saturation)."""
+    eps, total = group["eps"], torch.zeros_like(grads[0])
+    for m, root, cap, w, u in _adam_moments(grads, *group["betas"]):
+        first = sum((wj / (root + eps) - m * torch.where(root > 0, uj * g / root, 0.0) / (root + eps) ** 2).abs()
+                    * rho * (g != 0) for wj, uj, g, rho in zip(w, u, grads, levels))
+        total += torch.clamp(first, max=2 * cap)
+    return group["lr"] * total
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
@@ -1363,8 +1388,9 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
     """Why the exploratory arm has no unit-gauge runs (PROTOCOL change log 2026-11-12): off the trace base, `UnitInit`
     stores weight / α under a forward multiplier α with lr / α, ε α and wd α, so plain AdamW trains the μP trajectory
     (`docs/research/cross_arch_constants.md` Proposition 4). Exact in real arithmetic; here within fp64 rounding, which
-    Adam amplifies where eps dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only
-    decays: each gauge moves it off that by at most the Adam steps of its rounding residue."""
+    Adam amplifies where ε dominates. A parameter the loss ignores at every step (`onset.invariant_layers`) only decays,
+    up to its norm's eps term, which torch's default eps (finfo(dtype).eps) puts at the rounding scale ρ covers (an
+    approximation): each gauge moves it off that by at most the Adam steps of a gradient of size ρ."""
     cfg, _ = _tiny_config(tmp_path, f"gauge-{arch}", arch, width=128, depth=2,
                           **({"experts": 8} if arch == "deepseek" else {}))
     traced, derivation, rules = arms.engine(cfg)
@@ -1393,33 +1419,50 @@ def test_unit_gauge_trains_the_mup_trajectory(tmp_path, monkeypatch, arch):
             unit[name][0].copy_(mup[name][1] / alpha)
     starts = {name: read.detach().clone() for name, (_, read) in _effective(mup_model).items()}
     graph = traced.graph
-    layers = invariant_layers(graph, every_step=True)
-    dead = {name for name in starts if (flags := layers.get(traced.engine_name(name)))
-            and flags[min(traced.layer(name), len(flags) - 1)]}
+    layers = invariant_layers(graph)
+    dead = {name for name in starts if (ignored := layers.get(traced.engine_name(name)))
+            and ignored.layers[min(traced.layer(name), len(ignored.layers) - 1)]}
     assert {traced.engine_name(name) for name in dead} == block_null(graph) and bool(dead) == (arch == "deepseek")
+    assert all(set(layers[traced.engine_name(name)].reliance) <= {NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE}
+               for name in dead)
     data = torch.randint(0, cfg.vocab, (5, 2, cfg.seq + 1), generator=torch.Generator().manual_seed(0))
     gauges = {"mup": (mup_model, mup_groups, {}), "unit": (unit_model, unit_groups, alphas)}
-    runs = {label: _train(model, groups, data, alpha) for label, (model, groups, alpha) in gauges.items()}
+    runs = {label: _train(model, groups, data) for label, (model, groups, _) in gauges.items()}
     assert runs["unit"][0] == pytest.approx(runs["mup"][0], rel=1e-12)
-    u, drift = torch.finfo(torch.float64).eps, {}
+    assert bool(runs["mup"][1]) == (arch == "deepseek")
+    u, drift, normalised, checked = torch.finfo(torch.float64).eps, {}, {}, []
     for label, (model, groups, alpha_of) in gauges.items():
-        _, grads, levels = runs[label]
+        _, _, grads, levels = runs[label]
         for group in groups:
             name, alpha = group["name"], alpha_of.get(group["name"], 1.0)
-            moved = _effective(model)[name][1]
-            if name in dead:    # given ρ bounds the residue: |Adam step| <= lr |m̂| / ε, |m̂| <= the largest ρ so far
-                residue = sum(alpha ** 2 * group["lr"] * max(levels[:k + 1]) / group["eps"] for k in range(len(data)))
+            if name not in grads[0]:
+                continue        # never stepped: compared with no slack
+            steps, rho = [g[name] for g in grads], [level[name] for level in levels]
+            moments = _adam_moments(steps, *group["betas"])
+            if name in dead:
+                # its own float32 residue is one rounding draw, not its terms: ρ is the step's largest (the terms'
+                # scale), which bounds the residue (given); |m̂_k| <= the largest ρ so far, |step| <= its saturation
+                largest = [max(level.values()) for level in levels]
+                residue = alpha * group["lr"] * sum(min(max(largest[:k + 1]) / group["eps"], cap)
+                                                    for k, (_, _, cap, _, _) in enumerate(moments))
+                assert residue < alpha * group["lr"], name     # below one Adam step: the bound can fire
                 decayed = (1 - group["lr"] * group["weight_decay"]) ** len(data) * starts[name]
-                bound = residue + (len(data) + 1) * u * starts[name].abs().max()
-                assert (moved - decayed).abs().max() <= bound, (label, name)
-            elif any(name in g for g in grads):     # a step without a gradient: zero, no rounding
-                steps = [g.get(name, torch.zeros_like(moved)) for g in grads]
-                drift[name] = drift.get(name, 0) + _adam_drift(steps, levels, group, alpha)
+                moved = (_effective(model)[name][1] - decayed).abs().max()
+                assert moved <= residue + (len(data) + 1) * u * starts[name].abs().max(), (label, name)
+                checked.append(name)
+            else:
+                drift[name] = drift.get(name, 0) + alpha * _adam_drift(steps, rho, group)
+                above = torch.stack([root > group["eps"] for _, root, _, _, _ in moments]).all(0)
+                normalised[name] = normalised.get(name, above) & above
+    assert sorted(checked) == sorted([*dead, *dead])
     for name, (_, read) in _effective(unit_model).items():
         if name not in dead:
             reference = _effective(mup_model)[name][1]
-            bound = 1e-9 * (reference - starts[name]).norm() + 1e-12 + torch.as_tensor(drift.get(name, 0.0)).norm()
-            assert (read - reference).norm() <= bound, name
+            moved = (reference - starts[name]).abs()
+            slack = drift.get(name, torch.zeros_like(moved))      # none: a parameter AdamW never steps
+            assert ((read - reference).abs() <= 1e-9 * moved + 1e-12 + slack).all(), name
+            # the slack stays far below the move where no step is ε-dominated, so a gauge bug still fires
+            assert (slack <= 1e-6 * moved)[normalised.get(name, slack < 0)].all(), name
 
 
 @pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])
