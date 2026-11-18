@@ -2554,15 +2554,7 @@
   },
   "gqa_fixed_kv/sgd": {
    "engine": {
-    "issues": [
-     "ln_attn's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "W_k's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
-     "W_v's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
-     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^-1 / L^-1)^1 on the rays where that ratio is below 1",
-     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^-1 / L^-1)^1 on the rays where that ratio is below 1",
-     "W_o's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -2860,12 +2852,7 @@
   },
   "gqa_head_dim/sgd": {
    "engine": {
-    "issues": [
-     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "W_k's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -8527,9 +8514,7 @@
   },
   "shared_qk_head_dim/sgd": {
    "engine": {
-    "issues": [
-     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient n^-1 and init-scale one n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (n^(-3/2) / n^-1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -8835,10 +8820,7 @@
   },
   "tied_unit_logits/sgd": {
    "engine": {
-    "issues": [
-     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
-     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -9132,12 +9114,7 @@
   },
   "transformer_head_dim_unembed/sgd": {
    "engine": {
-    "issues": [
-     "W_q's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "W_k's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1",
-     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 n^-1 and init-scale one L^-1 n^(-3/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-3/2) / L^-1 n^-1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -9403,10 +9380,7 @@
   },
   "transformer_tied_blocks/sgd": {
    "engine": {
-    "issues": [
-     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient 1 and init-scale one n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (n^(-1/2) / 1)^1 on the rays where that ratio is below 1",
-     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient 1 and init-scale one n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (n^(-1/2) / 1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -9668,10 +9642,7 @@
   },
   "transformer_tied_head/sgd": {
    "engine": {
-    "issues": [
-     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
-     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -10015,10 +9986,7 @@
   },
   "transformer_unembed/sgd": {
    "engine": {
-    "issues": [
-     "q_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1",
-     "k_norm's step, linear in its gradient, is sized at the larger of its training-scale gradient L^-1 and init-scale one L^-1 n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (L^-1 n^(-1/2) / L^-1)^1 on the rays where that ratio is below 1"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "n^(-1/2)",
@@ -10972,11 +10940,7 @@
   "moe_granularity/sgd": {
    "engine": {
     "issues": [
-     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
-     "W_router's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) granularity^-1 and init-scale one experts^(-1/2) granularity^(-3/2) n^(-1/2) (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/2) n^(-1/2) / experts^(-1/2) granularity^-1)^1 on the rays where that ratio is below 1",
-     "W_gate's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) n^-1 and init-scale one experts^(-1/2) granularity^(-3/4) n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/4) n^-1 / experts^(-1/2) n^-1)^1 on the rays where that ratio is below 1",
-     "W_up's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) n^-1 and init-scale one experts^(-1/2) granularity^(-3/4) n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/4) n^-1 / experts^(-1/2) n^-1)^1 on the rays where that ratio is below 1",
-     "W_down's step, linear in its gradient, is sized at the larger of its training-scale gradient experts^(-1/2) granularity^-1 n^-1 and init-scale one experts^(-1/2) granularity^(-3/2) n^-1 (`ParamResult.grad_peak`), so it is below its derived update at init by (experts^(-1/2) granularity^(-3/2) n^-1 / experts^(-1/2) granularity^-1 n^-1)^1 on the rays where that ratio is below 1"
+     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
     ],
     "params": {
      "W_down": [
