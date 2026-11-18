@@ -1,0 +1,1535 @@
+## 1. The precise answer
+
+**Proved, under model (Q).** Fix a positive graph-derived vector \(r=(r_g)\), and allow group-dependent noise levels \(b_g\) to make the condition explicit. The optimum factors as
+\[
+c_g^*(P)=D(P)\,r_g
+\]
+if and only if
+\[
+\boxed{
+\frac{M_g(P)B_g(P)}
+{b_g(P)\,[\kappa_g(P)r_g]^{\alpha+1}}
+=S(P)
+\qquad\text{for every group }g.
+}
+\tag{1}
+\]
+
+Here \(P\) denotes the data law, and \(\alpha>0\) must be common across groups for this formula.
+
+Thus your proposal is valid when, after graph normalization, **the groups see the same signal-to-noise scale in the slow spectral directions**. Equal output movement is loss-optimal precisely when this condition holds for the equal-movement ratios.
+
+**Proved, by the counterexamples below.** None of the following implies (1) on its own:
+
+- Every group learns features at a nonvanishing rate.
+- The groups lie along the same residual path.
+- The initialization is symmetric.
+- Width or depth tends to infinity.
+- Every group has the same first-step output movement.
+- Two architectures train on the same dataset.
+
+There are useful positive theorems, however: proportional spectral forms, genuine parameter symmetries, homogeneous signal/noise objectives, and some overlapping-group geometries all give exact factorization. When these premises fail, both the correction and its regret can be characterized.
+
+I label mathematical results **Proved** under their stated hypotheses. Applications to a transformer that has not been shown to satisfy those hypotheses are **Heuristic**. I do not claim numerical training results here.
+
+---
+
+## 2. Exact factorization in model (Q)
+
+### 2.1 Assumptions and solution
+
+**Proved.** Assume finitely many groups, with
+\[
+\alpha>0,\qquad
+M_g,B_g,b_g,\kappa_g,T>0.
+\]
+Set
+\[
+p=\alpha+1,\qquad
+C_{\alpha,T}=\Gamma(\alpha+1)(2T)^{-\alpha},
+\qquad
+n_g=\frac{b_g}{B_g}.
+\]
+
+The objective is
+\[
+R(c)=
+\sum_g
+\left[
+C_{\alpha,T}M_g(\kappa_gc_g)^{-\alpha}
++n_g\kappa_gc_g
+\right].
+\tag{2}
+\]
+
+Its unique positive optimum is
+\[
+\boxed{
+c_g^*
+=
+\frac{1}{\kappa_g}
+\left(
+\frac{\alpha C_{\alpha,T}M_g}{n_g}
+\right)^{1/p}.
+}
+\tag{3}
+\]
+
+**Proof.** For output rate \(\rho>0\),
+\[
+\frac{d}{d\rho}(a\rho^{-\alpha}+n\rho)
+=-\alpha a\rho^{-p}+n,
+\]
+and
+\[
+\frac{d^2}{d\rho^2}(a\rho^{-\alpha}+n\rho)
+=\alpha p\,a\rho^{-\alpha-2}>0.
+\]
+The objective diverges at both endpoints. Solving the first-order condition gives (3). Substitution of \(c_g^*=Dr_g\) gives (1). ∎
+
+**Proved—scope of the result.** These are exact statements for the stipulated objective (2). If (2) is obtained by replacing a spectral integral with its low-curvature asymptotic, they are initially asymptotic statements about the underlying model.
+
+Specifically,
+\[
+\mu_g([0,x])\sim M_gx^\alpha
+\]
+implies, under the usual finite-measure hypotheses,
+\[
+\int e^{-2T\rho\lambda}\,d\mu_g(\lambda)
+\sim
+M_g\Gamma(\alpha+1)(2T\rho)^{-\alpha}
+\]
+as \(T\rho\to\infty\). It does not, without an error estimate, make that expression exact at the training horizon of the demo.
+
+### 2.2 Necessary and sufficient conditions across datasets
+
+**Proved.** For a fixed graph and a family \(\mathcal P\) of data laws, a universal positive graph ray exists if and only if the vectors
+\[
+\left(
+\frac{[M_g(P)B_g(P)/b_g(P)]^{1/p}}
+{\kappa_g(P)}
+\right)_g,
+\qquad P\in\mathcal P,
+\tag{4}
+\]
+are all positively collinear.
+
+Equivalently, for every pair of groups,
+\[
+\boxed{
+\frac{c_g^*(P)}{c_h^*(P)}
+=
+\frac{\kappa_h(P)}{\kappa_g(P)}
+\left[
+\frac{M_g(P)B_g(P)b_h(P)}
+{M_h(P)B_h(P)b_g(P)}
+\right]^{1/p}
+}
+\tag{5}
+\]
+must be independent of \(P\).
+
+This is the full necessary-and-sufficient condition. Separate proportionality assumptions on masses, noise, exposure, and response are a convenient way to establish it; compensating changes between these quantities can also establish it.
+
+### 2.3 A constructive sufficient condition
+
+**Proved.** Suppose
+\[
+M_g(P)=M(P)m_g,\qquad
+B_g=Be_g,\qquad
+b_g(P)=b(P)\beta_g,
+\tag{6}
+\]
+where \(m_g,e_g,\beta_g\) are graph-known positive profiles, and \(\kappa_g\) is graph-known in the chosen rate units. Then
+\[
+\boxed{
+r_g=
+\frac{(m_ge_g/\beta_g)^{1/p}}{\kappa_g},
+\qquad
+D(P,T,B)=
+\left[
+\alpha\Gamma(\alpha+1)(2T)^{-\alpha}
+\frac{M(P)B}{b(P)}
+\right]^{1/p}.
+}
+\tag{7}
+\]
+
+If instead
+\[
+\kappa_g(P)=k(P)\bar\kappa_g,
+\]
+the same result holds with \(\bar\kappa_g\) in \(r_g\) and an additional factor \(1/k(P)\) in \(D\).
+
+For equal-output ratios \(r_g=1/\kappa_g\), the exact premise is
+\[
+\boxed{M_gB_g/b_g\ \text{is constant across groups}.}
+\tag{8}
+\]
+Equal masses suffice when exposure and noise are equal.
+
+### 2.4 A counterexample with equal total mass
+
+**Proved.** Take two groups with
+\[
+\alpha=1,\qquad B_g=b_g=\kappa_g=1.
+\]
+Consider data laws with masses
+\[
+(M_1,M_2)=(1,16)
+\quad\text{and}\quad
+(M_1,M_2)=(16,1).
+\]
+
+Both have total mass \(17\), but their optimal rate ratios are
+\[
+c_1^*:c_2^*=1:4
+\quad\text{and}\quad
+4:1.
+\]
+No fixed graph ray contains both.
+
+Therefore even a known total amount of slow-spectrum target mass does not determine its allocation across groups.
+
+### 2.5 Two qualifications that matter for implementation
+
+**Proved.**
+
+First, the decomposition has a normalization freedom:
+\[
+r\mapsto ar,\qquad D\mapsto D/a.
+\]
+A comparison of \(D\) across architectures requires a predeclared common convention for normalizing their graph rays.
+
+Second, the assumptions of a positive interior optimum matter. If \(M_g=0\), the optimum for that group can be zero. If \(b_g=0\), model (Q) has no finite unconstrained optimum. Stability caps or other constraints can change the active groups and destroy a universal positive ray.
+
+---
+
+## 3. When does the graph actually fix the spectral mass ratios?
+
+### 3.1 The sharp condition: proportional low-edge forms
+
+**Proved.** Fix the input law and the operators defining the group spectral measures. Let \(V\) be a real linear space of admissible residual targets. Assume that, for every \(e\in V\),
+\[
+M_g(e)=\lim_{x\downarrow0}x^{-\alpha}\mu_g^e([0,x])
+\tag{9}
+\]
+exists and is finite, and that each \(\mu_g^e([0,x])\) is quadratic in \(e\).
+
+Then \(M_g\) is a positive quadratic form. For prescribed positive graph coefficients \(m_g\), the following are equivalent:
+
+1. For every admissible target,
+   \[
+   M_g(e)=m_gM_0(e).
+   \]
+2. The associated polarized bilinear forms satisfy
+   \[
+   \boxed{S_g=m_gS_0\quad\text{on }V.}
+   \tag{10}
+   \]
+
+**Proof.** Limits preserve the quadratic-form identities. Apply polarization:
+\[
+S_g(u,v)
+=\frac14\bigl[M_g(u+v)-M_g(u-v)\bigr].
+\]
+Proportionality on the diagonal implies proportionality of the bilinear forms, and conversely. ∎
+
+This is the exact replacement for “the groups see the same task.” They must measure the target’s low-curvature content through proportional forms.
+
+These forms need not be bounded operators on the whole ambient function space; the admissible target space may encode a regularity restriction.
+
+### 3.2 A useful operator-level sufficient condition
+
+**Proved.** Suppose the frozen group curvature operators, acting on the same residual, satisfy
+\[
+K_g=\lambda_gK_0
+\]
+with graph-known \(\lambda_g>0\). Then
+\[
+\mu_g([0,x])=\mu_0([0,x/\lambda_g]),
+\]
+so
+\[
+\boxed{M_g=\lambda_g^{-\alpha}M_0.}
+\tag{11}
+\]
+
+This gives graph-known mass ratios for every admissible target with the stated tail exponent.
+
+It proves a relation between the spectral masses. Applying the additive risk formula (2) still requires its additivity premise. If these operators act on the same output directions, the joint objective must account for their overlap.
+
+### 3.3 Why sharing a path or a spectrum is insufficient
+
+**Proved—counterexample.** Let
+\[
+\mathcal H=L^2(0,1)\oplus L^2(0,1),
+\]
+and let \(M_\lambda\) be multiplication by \(\lambda\). Define
+\[
+K_1=\operatorname{diag}(M_\lambda,I),
+\qquad
+K_2=\operatorname{diag}(I,M_\lambda).
+\]
+They have identical spectra and are exchanged by swapping the two summands.
+
+For
+\[
+e=
+\left(
+\sqrt a\,\lambda^{(\alpha-1)/2},
+\sqrt b\,\lambda^{(\alpha-1)/2}
+\right),
+\qquad a,b>0,
+\]
+one obtains, for \(0<x<1\),
+\[
+\mu_1([0,x])=\frac a\alpha x^\alpha,
+\qquad
+\mu_2([0,x])=\frac b\alpha x^\alpha.
+\]
+Hence
+\[
+M_1/M_2=a/b,
+\qquad
+\|e\|^2=(a+b)/\alpha.
+\]
+
+Identical operator spectra and fixed total target energy permit arbitrary mass ratios.
+
+Likewise, a shared residual stream can contain successive blocks that change different coordinates or function subspaces. Shared topology does not imply proportional operators or proportional low-edge forms.
+
+### 3.4 What symmetry really gives
+
+**Proved.** Suppose a permutation of parameter groups preserves the expected training objective:
+\[
+R(c)=R(\Pi c).
+\]
+If the optimum is unique, then
+\[
+c^*=\Pi c^*.
+\]
+Thus constants are equal within the permutation’s orbits, after accounting for any graph-known change of units.
+
+There are two distinct ways to obtain the premise:
+
+- **An internal parameter relabeling preserves the network function pointwise.** With invariant initialization and an equivariant optimizer, the expected objective is symmetric for every dataset. Permuting interchangeable heads together with their output-projection slices can have this property.
+- **A transformation exchanges output or input directions.** The data law must also respect that transformation.
+
+Consequently, head symmetry can justify equal constants among interchangeable heads. It does not automatically relate query, key, value, output-projection, MLP, or decay-gate groups.
+
+Layer positions generally belong to different orbits: input/output boundaries, residual history, and downstream transport distinguish them.
+
+If there are \(k\) symmetry orbits, symmetry generally leaves \(k\) constants. It does not reduce them to one.
+
+### 3.5 Concentration and isotropy
+
+**Proved.** If a group statistic averages sufficiently independent copies with mean \(m_g(P)\), concentration can establish
+\[
+M_{g,n}\longrightarrow m_g(P).
+\]
+It does not establish that \(m_g(P)/m_h(P)\) is independent of \(P\).
+
+At fixed head dimension, individual head statistics need not concentrate as the number of other heads grows. An aggregate containing increasingly many heads may concentrate.
+
+**Proved, with an additional target-prior assumption.** When bounded operator representations and trace integrability are available, a random residual with covariance \(\Sigma\) satisfies
+\[
+\mathbb E M_g(e)=\operatorname{tr}(S_g\Sigma).
+\]
+An isotropic target prior can therefore yield graph-known *expected* mass ratios proportional to \(\operatorname{tr}S_g\). That is a theorem about the specified target prior, not arbitrary targets.
+
+**Proved—number of remaining data statistics.** In a finite-dimensional covariance formulation, suppose the admissible covariance family contains an open set and the map
+\[
+\Sigma\mapsto
+\bigl(\operatorname{tr}(S_g\Sigma)\bigr)_g
+\]
+has rank \(k\). With fixed relative noise and response, the positive optimal-rate vectors generically have \(k\) local degrees of freedom. Removing overall scale leaves \(k-1\) shape degrees of freedom.
+
+The one-scalar proposal is the \(k=1\) case.
+
+---
+
+## 4. What “balanced maximal feature learning” fixes
+
+### 4.1 Nonvanishing feature learning does not determine base ratios
+
+**Proved.** Suppose the normalized response of group \(g\) is finite and positive:
+\[
+0<\kappa_g<\infty.
+\]
+Every fixed \(c_g\in(0,\infty)\) gives
+\[
+\kappa_gc_g=\Theta(1).
+\]
+
+Therefore requiring every group to move features by \(\Theta(1)\) fixes scaling exponents but leaves arbitrary positive finite base ratios. There is also no finite maximizer of all infinitesimal movements without a budget, stability constraint, or loss objective.
+
+This is consistent with the role of maximal-update parameterization: its asymptotic conditions concern feature learning and stability under width scaling. The published \(\mu\)Transfer procedure still tunes hyperparameters on a smaller model before transferring them. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c-supp.pdf?utm_source=chatgpt.com)
+
+### 4.2 Exact balance becomes well-defined after choosing a metric and budgets
+
+**Proved.** Choose:
+
+- A downstream feature or output probe.
+- A norm and averaging distribution for its movement.
+- Positive desired movement budgets \(q_g\).
+- The corresponding response coefficients \(\kappa_g\).
+
+Define balance by
+\[
+\kappa_gc_g=Dq_g.
+\]
+Then the unique balanced ray is
+\[
+\boxed{r_g^{\mathrm{bal}}=\frac{q_g}{\kappa_g}.}
+\tag{12}
+\]
+
+This ray also solves a concrete max-min problem. Under
+\[
+\sum_g\kappa_gc_g\le C,
+\]
+maximize
+\[
+\min_g\frac{\kappa_gc_g}{q_g}.
+\]
+The optimum is
+\[
+c_g=\frac{C}{\sum_hq_h}\frac{q_g}{\kappa_g}.
+\]
+
+**Proof.** If the minimum is \(t\), then
+\[
+C\ge\sum_g\kappa_gc_g\ge t\sum_gq_g.
+\]
+Equality is attained by the displayed balanced allocation. ∎
+
+This is an exact fairness theorem for movement under a specified budget. Its loss-optimality requires a separate premise.
+
+### 4.3 The exact loss-optimality premise
+
+**Proved in (Q).** The balanced ray (12) is loss-optimal if and only if
+\[
+\boxed{
+\frac{M_gB_g}{b_gq_g^{\alpha+1}}
+\quad\text{is independent of }g.
+}
+\tag{13}
+\]
+
+Examples:
+
+| Desired output profile | Exact premise for loss-optimality |
+|---|---|
+| \(q_g=1\) | \(M_gB_g/b_g\) is constant |
+| \(q_g=(B_g/b_g)^{1/p}\), with graph-known relative exposure/noise | \(M_g\) is constant |
+| General graph budget \(q_g\) | \(M_g\propto (b_g/B_g)q_g^p\) |
+
+A prescribed movement balance and the distribution of target mass are different mathematical inputs. Equation (13) is the condition connecting them.
+
+### 4.4 Downstream features and depth
+
+**Proved.** Let \(\kappa_{ag}\) be group \(g\)’s response at downstream probe \(a\), with desired budget \(q_{ag}\). A single multiplier \(r_g\) balances every such probe exactly if and only if
+\[
+\frac{q_{ag}}{\kappa_{ag}}
+\]
+is independent of \(a\), for each \(g\).
+
+Thus balancing each group’s own block output need not balance its final-output effect.
+
+For simultaneous updates, the relevant additional objects are response Gram matrices:
+\[
+G^a_{gh}
+=
+\mathbb E\langle A_{ag},A_{ah}\rangle.
+\]
+The total first-order RMS movement is
+\[
+\sqrt{c^\top G^ac}.
+\]
+Marginal coefficients alone do not describe reinforcement or cancellation.
+
+**Proved.** A coherent per-block movement budget can be set to \(1/L\), for example by requiring
+\[
+\sum_{g\in\text{block }\ell}q_g=1/L.
+\]
+But residual topology alone does not establish this as the universally maximal scaling. Coherent increments of size \(\delta\) sum at scale \(L\delta\); independent centered increments sum in RMS at scale \(\sqrt L\,\delta\).
+
+Forward residual scaling and parameter-update scaling must also be distinguished. Depth-\(\mu\)P explicitly treats both, using inverse-square-root depth factors in its construction. Any factor already included in \(\kappa_g\) must not be inserted again. [proceedings.iclr.cc](https://proceedings.iclr.cc/paper_files/paper/2024/hash/f2ce452a4a7352feb7a9fb885267ff24-Abstract-Conference.html?utm_source=chatgpt.com)
+
+---
+
+## 5. Exact regret from using graph ratios in model (Q)
+
+This gives a quantitative answer even when exact factorization fails.
+
+### 5.1 Any proposed ray
+
+**Proved.** Fix any positive \(r\). Define
+\[
+s_g=\kappa_gr_g,\qquad
+z_g=n_gs_g,\qquad
+Z=\sum_gz_g,\qquad
+w_g=z_g/Z,
+\tag{14}
+\]
+and define each group’s individually preferred scalar
+\[
+d_g
+=
+\frac{1}{s_g}
+\left(
+\frac{\alpha C_{\alpha,T}M_g}{n_g}
+\right)^{1/p}.
+\tag{15}
+\]
+
+The best scalar on the ray is
+\[
+\boxed{
+D_{\mathrm{ray}}^*
+=
+\left(\sum_gw_gd_g^p\right)^{1/p}.
+}
+\tag{16}
+\]
+
+The freely tuned and ray-constrained risks are
+\[
+R_{\mathrm{free}}^*
+=
+\frac p\alpha Z\sum_gw_gd_g,
+\]
+\[
+R_{\mathrm{ray}}^*
+=
+\frac p\alpha Z
+\left(\sum_gw_gd_g^p\right)^{1/p}.
+\]
+
+Therefore the exact price of fixed group ratios is
+\[
+\boxed{
+\mathcal F(r;P)
+=
+\frac{R_{\mathrm{ray}}^*}{R_{\mathrm{free}}^*}
+=
+\frac{(\mathbb E_wd^p)^{1/p}}{\mathbb E_wd}
+\ge1.
+}
+\tag{17}
+\]
+
+Equality holds exactly when all \(d_g\) coincide—the factorization condition.
+
+**Proof.** Substituting \(c=Dr\) into (2) gives
+\[
+R(Dr)=
+Z\left[
+\frac{\mathbb E_wd^p}{\alpha}D^{-\alpha}+D
+\right].
+\]
+One-variable differentiation gives (16). The remaining formulas follow by evaluating the objective. ∎
+
+For any scalar \(D>0\), including one transferred from another architecture,
+\[
+\boxed{
+\frac{R(Dr)}{R_{\mathrm{free}}^*}
+=
+\mathcal F(r;P)\,
+\psi_\alpha\!\left(\frac{D}{D_{\mathrm{ray}}^*}\right),
+\qquad
+\psi_\alpha(t)=\frac{t^{-\alpha}+\alpha t}{\alpha+1}.
+}
+\tag{18}
+\]
+
+This separates the cost of incorrect group ratios from the cost of an incorrect scalar.
+
+### 5.2 Regret in terms of spectral-mass spread
+
+**Proved.** Suppose \(r\) was constructed using nominal graph masses \(m_g\), with the correct exposure, noise, and response profiles. Write
+\[
+t_g=M_g/m_g.
+\]
+Then
+\[
+\boxed{
+\mathcal F=
+\frac{(\mathbb E_wt)^{1/p}}
+{\mathbb E_wt^{1/p}}.
+}
+\tag{19}
+\]
+
+Let
+\[
+K=\frac{\max_gt_g}{\min_gt_g}\ge1.
+\]
+A simple certified bound is
+\[
+\boxed{
+1\le\mathcal F
+\le
+\exp\!\left[
+\frac{\alpha}{8(\alpha+1)^2}(\log K)^2
+\right].
+}
+\tag{20}
+\]
+
+**Proof.** Put \(u=1/p\), \(X=\log t\), and
+\[
+L(v)=\log\mathbb E_we^{vX}.
+\]
+Then
+\[
+\log\mathcal F=uL(1)-L(u).
+\]
+Under every exponential tilt,
+\[
+L''(v)=\operatorname{Var}_v(X)\le(\log K)^2/4.
+\]
+The interpolation remainder between \(0\) and \(1\) gives (20). ∎
+
+There is also a sharp bound over arbitrary weights. For \(K>1\), set
+\[
+u=\frac1p,\qquad
+h=\frac{K^u-1}{K-1}.
+\]
+Then
+\[
+\boxed{
+\mathcal F
+\le
+\frac{u^u(1-u)^{1-u}}
+{h^u(1-h)^{1-u}}.
+}
+\tag{21}
+\]
+Equality is attained by a suitable two-point distribution supported on the smallest and largest masses.
+
+To prove it, rescale \(t\in[1,K]\). Concavity gives
+\[
+\mathbb E t^u\ge1+h(\mathbb Et-1),
+\]
+and maximizing \(v^u/[1+h(v-1)]\) yields (21).
+
+For \(\alpha=1\), this simplifies to
+\[
+\boxed{
+\mathcal F\le
+\frac{\sqrt K+1}{2K^{1/4}}.
+}
+\tag{22}
+\]
+For example, a sixteen-fold spread in normalized masses permits at most a factor \(5/4\) penalty in this exact model.
+
+**Proved—leading correction.** If
+\[
+t_g=e^{\varepsilon\delta_g},
+\]
+then
+\[
+\mathcal F(0)=1,\qquad
+\mathcal F'(0)=0,\qquad
+\mathcal F''(0)
+=
+\frac{\alpha}{(\alpha+1)^2}
+\operatorname{Var}_w(\delta).
+\tag{23}
+\]
+Hence the leading relative regret is
+\[
+\frac{\alpha}{2(\alpha+1)^2}
+\operatorname{Var}_w(\varepsilon\delta).
+\]
+Small mass heterogeneity changes optimal ratios at first order but causes optimized-ray regret only at second order.
+
+### 5.3 A minimax replacement when only total mass is known
+
+**Proved.** Consider the ambiguity class with:
+
+- Common \(\alpha\).
+- Known relative \(n_g=b_g/B_g\).
+- Arbitrary nonnegative mass allocation with a fixed positive total.
+- A separately optimized scalar for each data law.
+
+Then the minimax ray is
+\[
+\boxed{
+r_g^{\mathrm{robust}}
+\propto
+\frac{1}{n_g\kappa_g}
+=
+\frac{B_g}{b_g\kappa_g},
+}
+\tag{24}
+\]
+and its exact worst-case risk ratio is
+\[
+\boxed{
+\inf_r\sup_P\mathcal F(r;P)
+=
+G^{\alpha/(\alpha+1)}.
+}
+\tag{25}
+\]
+
+**Proof.** For a fixed ray,
+\[
+\sup_P\mathcal F=w_{\min}^{-\alpha/p}.
+\]
+Concentrating mass in a minimum-weight group attains this in the limit. For the upper bound, set
+\[
+y_g=\frac{w_gd_g}{\mathbb E_wd}.
+\]
+Then \(\sum_gy_g=1\), and
+\[
+\mathcal F^p
+=
+\sum_gw_g^{1-p}y_g^p
+\le
+w_{\min}^{1-p}.
+\]
+Minimizing the worst case requires \(w_g=1/G\), equivalent to \(n_gs_g\) being constant. ∎
+
+The three prescriptions are therefore different:
+
+| Objective or premise | Output-rate proportions \(s_g=\kappa_gr_g\) |
+|---|---:|
+| Equal movement | \(1\) |
+| Loss-optimal under equal masses | \(n_g^{-1/p}\) |
+| Minimax under arbitrary mass allocation | \(n_g^{-1}\) |
+
+They coincide when the relative noise/exposure costs are equal.
+
+---
+
+## 6. Overlapping groups
+
+### 6.1 A general positive theorem that allows overlap
+
+**Proved.** Let the exact objective have the form
+\[
+R_P(c)=A(P)F_G(c)+B(P)N_G(c)+C(P),
+\tag{26}
+\]
+where \(A,B>0\), the functions \(F_G,N_G\) are graph-determined, and
+\[
+F_G(\lambda c)=\lambda^{-\alpha}F_G(c),
+\qquad
+N_G(\lambda c)=\lambda^\beta N_G(c),
+\]
+for \(\alpha,\beta>0\).
+
+If \(F_G+N_G\) has a unique minimizer \(r_G\), then
+\[
+\boxed{
+c^*(P)=
+\left(\frac{A(P)}{B(P)}\right)^{1/(\alpha+\beta)}r_G.
+}
+\tag{27}
+\]
+
+**Proof.** Substitute
+\[
+c=\left(A/B\right)^{1/(\alpha+\beta)}x.
+\]
+Both terms acquire the same positive prefactor, leaving minimization of \(F_G(x)+N_G(x)\). ∎
+
+This theorem does not require group additivity. It requires the data dependence of the signal and noise terms to change their amplitudes while preserving their shapes.
+
+For example, an overlapping version of (Q) can be defined by
+\[
+R(c)=
+M\sum_i m_i(Ac)_i^{-\alpha}
++b\,n^\top c,
+\tag{28}
+\]
+where \(i\) indexes orthogonal spectral populations, and several groups contribute to each effective rate \((Ac)_i\).
+
+When \(A,m,n\) are graph-known, the graph ratios solve a deterministic convex problem. An interior solution under the normalization \(M=b=1\) satisfies
+\[
+\boxed{
+\alpha A^\top
+\left(
+\frac{m_i}{(Ar)_i^{\alpha+1}}
+\right)_i=n.
+}
+\tag{29}
+\]
+If \(A\) has full column rank and all \(m_i>0\), the objective is strictly convex on its domain. Boundary solutions remain possible.
+
+This is an exact overlapping-group factorization theorem for the stated objective. Establishing (28) for a particular neural network is an additional task.
+
+### 6.2 Exact joint condition for a quadratic risk
+
+**Proved.** Suppose the exact risk in the constants is
+\[
+R_P(c)=R_P(0)-a_P^\top c+\frac12c^\top H_Pc,
+\qquad H_P\succ0,
+\tag{30}
+\]
+and the unconstrained optimum is positive.
+
+Then
+\[
+c_P^*=H_P^{-1}a_P.
+\]
+For a fixed positive graph ray \(r\),
+\[
+\boxed{
+c_P^*=D_Pr
+\quad\Longleftrightarrow\quad
+a_P=D_PH_Pr.
+}
+\tag{31}
+\]
+
+Thus the gain vector must match the full interaction matrix acting on the proposed ratios.
+
+The best positive scalar, when \(a^\top r>0\), is
+\[
+D_r=\frac{a^\top r}{r^\top Hr},
+\]
+and its exact regret is
+\[
+\boxed{
+R(D_rr)-R(c^*)
+=
+\frac12
+\left[
+a^\top H^{-1}a
+-\frac{(a^\top r)^2}{r^\top Hr}
+\right].
+}
+\tag{32}
+\]
+
+Equivalently, the fraction of the fully tuned achievable improvement lost is
+\[
+\sin_H^2(c^*,r).
+\]
+
+**Proof.** Complete the square:
+\[
+R(c)-R(c^*)=\tfrac12\|c-c^*\|_H^2,
+\]
+then project \(c^*\) onto the ray in the \(H\)-inner product. ∎
+
+If the constrained optimum has zero coordinates, replace (31) with the corresponding KKT equalities on active coordinates and inequalities on inactive ones.
+
+### 6.3 Counterexample with identical actual Adam response coefficients
+
+**Proved.** Choose unit vectors \(u_1,u_2\) with
+\[
+u_1^\top u_2=\gamma,\qquad 0<\gamma<1,
+\]
+and the linear model
+\[
+f(\theta)=\theta_1u_1+\theta_2u_2,\qquad\theta_0=0.
+\]
+
+Use squared loss and one bias-corrected Adam step with \(\varepsilon_{\mathrm{Adam}}=0\). Consider
+\[
+y_A=u_1+\tau u_2,\qquad
+y_B=\tau u_1+u_2,\qquad 0<\tau<1.
+\]
+Both gradient coordinates are negative for both targets. Adam therefore increases each parameter by its learning rate:
+\[
+f^+=c_1u_1+c_2u_2.
+\]
+
+For both data laws,
+\[
+\kappa_1=\kappa_2=1,\qquad
+H=
+\begin{pmatrix}
+1&\gamma\\
+\gamma&1
+\end{pmatrix},
+\]
+and the target norms are identical. Nevertheless,
+\[
+c_A^*=(1,\tau),\qquad
+c_B^*=(\tau,1).
+\]
+
+The balanced ray \(r=(1,1)\) incurs excess loss
+\[
+\boxed{
+\frac{(1-\gamma)(1-\tau)^2}{4}.
+}
+\tag{33}
+\]
+
+This counterexample fixes the graph, initialization, target energy, overlap matrix, and actual marginal Adam responses. The optimal ratios still change.
+
+Because the freely optimized loss is zero, multiplicative total-loss regret is unsuitable here. Additive regret or lost achievable improvement is the appropriate quantity.
+
+### 6.4 A graph-only minimax solution for a specified joint uncertainty class
+
+**Proved.** Assume the full matrix \(H\succ0\) is graph-known. Allow data laws whose optimum satisfies
+\[
+c^*\ge0,\qquad
+(c^*)^\top Hc^*=E>0.
+\tag{34}
+\]
+Thus \(E/2\) is the known fully tuned achievable improvement.
+
+Let
+\[
+d_i=\sqrt{H_{ii}}.
+\]
+Solve the convex quadratic program
+\[
+\boxed{
+q_*=
+\min_{z\ge0,\;Hz\ge d}z^\top Hz.
+}
+\tag{35}
+\]
+A minimax ray is \(r=z_*\), and the exact worst-case regret is
+\[
+\boxed{
+\frac E2\left(1-\frac1{q_*}\right).
+}
+\tag{36}
+\]
+
+**Proof.** For a ray with \(Hr>0\), define
+\[
+m(r)=
+\min_i
+\frac{(Hr)_i}{\sqrt{H_{ii}}\sqrt{r^\top Hr}}.
+\]
+For every \(c\ge0\),
+\[
+r^\top Hc
+\ge
+m(r)\|r\|_H\sum_ic_i\|e_i\|_H
+\ge
+m(r)\|r\|_H\|c\|_H.
+\]
+A coordinate ray attains the worst cosine. Maximizing \(m(r)\) is equivalent, by rescaling, to (35). A tight constraint gives \(m(z_*)^2=1/q_*\). ∎
+
+If
+\[
+H^{-1}d\ge0,
+\]
+there is a closed form:
+\[
+\boxed{
+r\propto H^{-1}d,\qquad
+q_*=d^\top H^{-1}d.
+}
+\tag{37}
+\]
+
+For exchangeable overlap,
+\[
+H=K[(1-\gamma)I+\gamma\mathbf1\mathbf1^\top]K,
+\qquad K=\operatorname{diag}(\kappa_g),
+\]
+with
+\[
+-\frac1{G-1}<\gamma<1,
+\]
+this becomes
+\[
+\boxed{
+r_g\propto\kappa_g^{-1},
+\qquad
+\text{worst lost-improvement fraction}
+=
+\frac{(G-1)(1-\gamma)}G.
+}
+\tag{38}
+\]
+
+Positive redundancy makes the exact allocation less important. Nearly canceling directions can make the guarantee arbitrarily weak.
+
+The full \(H\) is essential. Knowing only its diagonal—the marginal movement coefficients—does not provide this guarantee.
+
+---
+
+## 7. Adam and feature learning: the response object and the correction
+
+### 7.1 The actual response
+
+**Proved.** With zero initial moments, bias correction, no weight decay, and the standard Adam denominator, the first normalized update is
+\[
+U_g=\frac{G_g}{|G_g|+\varepsilon_g},
+\qquad
+\theta_g^+=\theta_g-c_gU_g.
+\tag{39}
+\]
+At later steps,
+\[
+U_{g,t}
+=
+\frac{\widehat m_{g,t}}
+{\sqrt{\widehat v_{g,t}}+\varepsilon_g}.
+\]
+These formulas follow directly from Adam’s update rule. [arxiv.org](https://arxiv.org/pdf/1412.6980?utm_source=chatgpt.com)
+
+For a downstream probe \(F_a\), define
+\[
+A_{ag}=D_{\theta_g}F_a\,U_g.
+\tag{40}
+\]
+
+Two different response coefficients are
+\[
+\kappa_{ag,\mathrm{RMS}}
+=
+\sqrt{\mathbb E\|A_{ag}\|^2},
+\qquad
+\kappa_{ag,\mathrm{coh}}
+=
+\|\mathbb EA_{ag}\|.
+\tag{41}
+\]
+
+The norm, probe distribution, initialization average, and minibatch law must be specified. These two coefficients are not interchangeable.
+
+A coefficient can be exactly computable in the width limit and still depend on the data law.
+
+### 7.2 Why a tangent kernel is insufficient
+
+**Proved—counterexample.** Scalar-output Jacobians
+\[
+J_1=(1,0),\qquad
+J_2=(1/\sqrt2,1/\sqrt2)
+\]
+both satisfy
+\[
+JJ^\top=1.
+\]
+With a positive scalar loss derivative and sign-Adam,
+\[
+J_1\operatorname{sign}(J_1)=1,
+\qquad
+J_2\operatorname{sign}(J_2)=\sqrt2.
+\]
+
+The tangent kernel discards coordinate information that Adam uses.
+
+Furthermore, for nonorthogonal Jacobian columns, changing the target can change their update signs and hence their combined output movement. Graph-only response ratios therefore require an invariance theorem, not merely a deterministic limit.
+
+### 7.3 What the weak-force \(\sqrt B\) law means
+
+**Proved under an exact Gaussian-coordinate model.** Let
+\[
+G=\mu+\frac{\sigma}{\sqrt B}Z,
+\qquad Z\sim N(0,1),\quad\sigma>0.
+\]
+For sign-Adam,
+\[
+\mathbb E\operatorname{sign}(G)
+=
+2\Phi(z)-1,\qquad z=\mu\sqrt B/\sigma,
+\]
+and
+\[
+\boxed{
+\left|
+2\Phi(z)-1-\sqrt{\frac2\pi}z
+\right|
+\le
+\frac{|z|^3}{3\sqrt{2\pi}}.
+}
+\tag{42}
+\]
+
+Meanwhile,
+\[
+\mathbb E[\operatorname{sign}(G)^2]=1.
+\]
+
+Thus \(\sqrt B\) describes the leading **coherent weak-signal response**, not general RMS update magnitude. A network-level coefficient also requires the joint law of the Jacobian and gradient.
+
+For model (Q), the relevant \(\kappa_g\) must calibrate its effective learning rate. An RMS movement norm alone does not establish the spectral decay law assumed by (Q).
+
+### 7.4 Finite feature-learning steps require mixed responses
+
+**Proved under differentiability.** Freeze the optimizer directions at the pre-update state. Then
+\[
+f(\theta-cU)
+=
+f_0-\sum_gc_gA_g
++\frac12\sum_{g,h}c_gc_hB_{gh}
++\text{remainder},
+\]
+where
+\[
+B_{gh}=D_\theta^2f[U_g,U_h].
+\]
+
+The first-step risk has coefficients
+\[
+a_g=\mathbb E\langle\nabla_f\ell,A_g\rangle,
+\]
+\[
+\boxed{
+(H_{\mathrm{eff}})_{gh}
+=
+\mathbb E\left[
+A_g^\top\nabla_f^2\ell\,A_h
++
+\langle\nabla_f\ell,B_{gh}\rangle
+\right].
+}
+\tag{43}
+\]
+
+Consequently, \(\kappa_g\) alone determines neither gain nor mixed curvature. The second term in (43) can also make the local risk nonconvex.
+
+If the third derivative of the risk as a function of normalized \(c\) is bounded by \(C_3\) on the relevant segment, the quadratic Taylor remainder is at most
+\[
+C_3\|c\|^3/6.
+\]
+Uniformity in width must be established separately.
+
+The existence of a feature-learning infinite-width limit does not force these nonlinear terms to disappear. Tensor Programs explicitly supports limits with evolving features. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c.html?utm_source=chatgpt.com)
+
+### 7.5 Full-trajectory factorization
+
+**Proved—sufficient condition.** Let \(F_P(c)\) be the expected terminal loss after the specified horizon, including all optimizer states. If
+\[
+F_P(c)=A(P)\Psi_G(c/D(P))+B(P),
+\qquad A(P)>0,
+\tag{44}
+\]
+and \(\Psi_G\) has unique minimizer \(r_G\), then
+\[
+c^*(P)=D(P)r_G.
+\]
+
+This applies to nonlinear feature learning and Adam. It is a condition on the whole training objective. Equal initialization responses do not establish it.
+
+**Proved.** Writing the complete optimizer state as \(z_t\),
+\[
+z_{t+1}=\mathcal T_t(z_t,c,\xi_t),
+\]
+its hyperparameter sensitivity satisfies
+\[
+S_{t+1}
+=
+D_z\mathcal T_t\,S_t+D_c\mathcal T_t,
+\qquad S_0=0.
+\tag{45}
+\]
+Terminal-loss derivatives therefore include changes in later features, gradients, Adam moments, and noise. A first-step coefficient omits these effects.
+
+### 7.6 The leading correction for the whole trajectory
+
+**Proved.** Suppose \(F(c,\epsilon)\) is \(C^3\), and at \(\epsilon=0\) the relevant optimum is
+\[
+c_0=D_0r,
+\qquad
+H=\nabla_c^2F(c_0,0)\succ0.
+\]
+Assume the optimum remains on this smooth interior branch. Define
+\[
+b=\partial_\epsilon\nabla_cF(c_0,0).
+\]
+
+Then
+\[
+\boxed{
+\frac{dc^*}{d\epsilon}(0)=-H^{-1}b.
+}
+\tag{46}
+\]
+For the optimally retuned scalar ray,
+\[
+\boxed{
+\frac{dD_{\mathrm{ray}}^*}{d\epsilon}(0)
+=
+-\frac{r^\top b}{r^\top Hr}.
+}
+\tag{47}
+\]
+
+The part that scalar tuning cannot remove is
+\[
+\boxed{
+-\left[
+H^{-1}b-r\frac{r^\top b}{r^\top Hr}
+\right].
+}
+\tag{48}
+\]
+
+Let
+\[
+\Delta(\epsilon)
+=
+F(D_{\mathrm{ray}}^*(\epsilon)r,\epsilon)
+-F(c^*(\epsilon),\epsilon).
+\]
+Then
+\[
+\Delta(0)=\Delta'(0)=0,
+\]
+and
+\[
+\boxed{
+\Delta''(0)
+=
+b^\top H^{-1}b
+-\frac{(r^\top b)^2}{r^\top Hr}.
+}
+\tag{49}
+\]
+
+**Proof.** Differentiate the unconstrained stationarity equation and the scalar-ray stationarity equation. Substituting the resulting derivatives into the second derivative of the optimized values gives (49). Nonnegativity follows from Cauchy–Schwarz in the \(H\)-metric. ∎
+
+If \(|\Delta'''(\epsilon)|\le C\) on the interval, the leading regret has the explicit error bound
+\[
+\left|
+\Delta(\epsilon)-\frac{\epsilon^2}{2}\Delta''(0)
+\right|
+\le C|\epsilon|^3/6.
+\]
+
+This is a local-branch theorem. It becomes a global-optimum theorem when the relevant global minimizers are known to remain on that branch.
+
+**Heuristic.** Using initialization statistics to approximate \(H\) and \(b\) for a long feature-learning trajectory is an approximation requiring validation. Infinite width does not supply a small trajectory-drift parameter by itself.
+
+### 7.7 An exact correction inside (Q)
+
+**Proved.** Relative to nominal graph profiles, suppose
+\[
+M_g=Mm_ge^{\delta_g},\quad
+B_g=Be_ge^{\eta_g},\quad
+b_g=b\beta_ge^{\nu_g},\quad
+\kappa_g=\bar\kappa_ge^{\zeta_g}.
+\]
+Then
+\[
+\boxed{
+c_g^*
+=
+Dr_g
+\exp\left[
+\frac{\delta_g+\eta_g-\nu_g}{\alpha+1}
+-\zeta_g
+\right].
+}
+\tag{50}
+\]
+
+This is exact for common-\(\alpha\) model (Q). Factorization survives precisely when the exponent is constant across groups. Otherwise it gives the required groupwise correction directly.
+
+---
+
+## 8. The dataset scalar, horizon, batch size, and architecture
+
+### 8.1 What the scalar measures
+
+**Proved in (Q).** Under (6), the scalar measures a common low-curvature target-mass-to-noise ratio:
+\[
+D\propto
+(M/b)^{1/(\alpha+1)}.
+\]
+It is a property of how the model sees the task, unless architecture independence of \(M/b\) is separately established.
+
+With graph-known \(\kappa_g\) independent of batch size,
+\[
+D\propto
+T^{-\alpha/(\alpha+1)}
+B^{1/(\alpha+1)}.
+\tag{51}
+\]
+
+Under your weak-force Adam premise
+\[
+\kappa_g=J_g\sqrt{B_g},
+\qquad B_g=Be_g,
+\]
+and common \(b\),
+\[
+\boxed{
+c_g^*
+=
+\left[\frac{\alpha\Gamma(\alpha+1)M}{b}\right]^{1/p}
+(2T)^{-\alpha/p}
+B^{1/p-1/2}
+\frac{m_g^{1/p}e_g^{1/p-1/2}}{J_g}.
+}
+\tag{52}
+\]
+
+Thus the engine can separate:
+
+\[
+\underbrace{
+\left[\alpha\Gamma(\alpha+1)M/b\right]^{1/p}
+}_{\text{dataset scalar}}
+\quad
+\underbrace{
+(2T)^{-\alpha/p}B^{(1-\alpha)/(2p)}
+}_{\text{horizon and batch scaling}}
+\quad
+\underbrace{
+m_g^{1/p}e_g^{(1-\alpha)/(2p)}/J_g
+}_{\text{graph profile}}.
+\]
+
+At a fixed token/sample budget \(N=BT\), the same algebra gives base-rate scaling proportional to \(B^{1/2}\), provided all the premises—including the weak-force regime and fixed spectral/noise profiles—continue to hold.
+
+### 8.2 The extra role of \(\alpha\)
+
+**Proved.** If \(\alpha\) changes across datasets, it generally changes both the scalar and the graph ratios through the powers \(1/(\alpha+1)\).
+
+Therefore “one scalar per dataset” requires one of:
+
+- A common known \(\alpha\).
+- A proved cancellation of the ratios’ dependence on \(\alpha\).
+- Treating \(\alpha\) as an additional data statistic.
+
+If groups have different exponents, their optimal rates contain different powers of \(T\) and \(B\). Fixed ratios across horizons then generally fail unless the engine explicitly removes the corresponding group-specific scalings.
+
+### 8.3 A consistency check for Adam
+
+**Proved.** With \(\varepsilon_{\mathrm{Adam}}=0\), multiplying the whole loss by \(\lambda>0\) multiplies \(m\) by \(\lambda\) and \(v\) by \(\lambda^2\), leaving Adam’s updates unchanged. For nonzero \(\varepsilon\), the same invariance holds if \(\varepsilon\) is also multiplied by \(\lambda\).
+
+A proposed dataset scalar for Adam must respect this invariance after all units and effective-noise definitions are transformed consistently.
+
+### 8.4 Is \(D\) the same across architectures?
+
+**Proved.** Suppose architectures \(A,B\) each factorize exactly, use a fixed common normalization convention, and have the same \(\alpha,T,B\). Under the graph-known-response convention,
+\[
+\boxed{
+\frac{D_A}{D_B}
+=
+\left[
+\frac{M_A/b_A}{M_B/b_B}
+\right]^{1/p}.
+}
+\tag{53}
+\]
+
+Within-architecture factorization therefore does not imply a universal dataset scalar.
+
+For a common \(D\), the architecture-level mass/noise scales must agree after graph normalization. If the actual responses have additional common data-dependent factors \(k_A,k_B\), their ratio must also be included.
+
+In the quadratic-form formulation, two architectures can each have proportional forms internally while having
+\[
+S_A\not\propto S_B.
+\]
+Then
+\[
+M_A(e)=S_A(e,e),\qquad M_B(e)=S_B(e,e)
+\]
+have a target-dependent ratio.
+
+This is the same obstruction behind your Theorem I: a target component that is weakly visible to one architecture and strongly visible to another can alter the latter’s scale without being identified by tuning the former.
+
+---
+
+## 9. Cross-architecture regret
+
+### 9.1 Exact answer in (Q)
+
+**Proved.** Let \(D_A\) be the scalar tuned on \(A\). On \(B\), let \(D_{B,\mathrm{ray}}^*\) be the best scalar for its own graph ray, and let \(\mathcal F_B\) be its group-ratio penalty.
+
+Then
+\[
+\boxed{
+\frac{R_B(D_A r_B)}{R_{B,\mathrm{free}}^*}
+=
+\mathcal F_B\,
+\psi_\alpha\!\left(
+\frac{D_A}{D_{B,\mathrm{ray}}^*}
+\right).
+}
+\tag{54}
+\]
+
+If \(B\)’s ratios are exact, \(\mathcal F_B=1\). If both architectures also share the normalized mass/noise scale, the scalar ratio is one.
+
+For
+\[
+\ell=\log(D_A/D_{B,\mathrm{ray}}^*),
+\qquad |\ell|\le h,
+\]
+one has
+\[
+\boxed{
+\frac{\alpha}{2}e^{-\max(\alpha,1)h}\ell^2
+\le
+\psi_\alpha(e^\ell)-1
+\le
+\frac{\alpha}{2}e^{\max(\alpha,1)h}\ell^2.
+}
+\tag{55}
+\]
+
+This follows by bounding the second derivative of \(\psi_\alpha(e^\ell)\), whose value at zero is \(\alpha\).
+
+Consequently, transfer regret is small when both:
+
+1. \(B\)’s normalized group masses have small spread.
+2. \(A\)’s and \(B\)’s preferred scalar scales are close.
+
+For small deviations, the leading contributions are
+\[
+\frac{\alpha}{2p^2}
+\operatorname{Var}_w(\log t_g)
++
+\frac{\alpha}{2}\ell^2.
+\tag{56}
+\]
+
+### 9.2 Exact answer for a joint quadratic
+
+**Proved under (30).** With
+\[
+D_B=\frac{a_B^\top r_B}{r_B^\top H_Br_B},
+\]
+the transferred regret decomposes as
+\[
+\boxed{
+\begin{aligned}
+R_B(D_A r_B)-R_B(c_B^*)
+={}&
+\frac12\left[
+a_B^\top H_B^{-1}a_B
+-\frac{(a_B^\top r_B)^2}{r_B^\top H_Br_B}
+\right]\\
+&+\frac12(r_B^\top H_Br_B)(D_A-D_B)^2.
+\end{aligned}
+}
+\tag{57}
+\]
+
+The first term is the best possible penalty from fixing \(B\)’s ratios. The second is the additional penalty from transferring \(A\)’s scalar.
+
+### 9.3 Moving from a surrogate guarantee to a true-risk guarantee
+
+**Proved.** Suppose a true excess-risk objective \(L\) and model-\(Q\) objective \(R\) satisfy, uniformly over the comparison domain,
+\[
+(1-\epsilon)R(c)\le L(c)\le(1+\epsilon)R(c),
+\qquad 0\le\epsilon<1.
+\]
+Then any model-\(Q\) competitive ratio \(K\) becomes
+\[
+\frac{L(c_{\mathrm{chosen}})}{\inf_cL(c)}
+\le
+\frac{1+\epsilon}{1-\epsilon}K.
+\tag{58}
+\]
+
+With a uniform additive approximation error \(|L-R|\le\eta\), the true additive regret is at most the modeled regret plus \(2\eta\).
+
+This is the extra certificate needed to turn the exact surrogate formulas into finite-horizon claims about the demo.
+
+---
+
+## 10. A pre-registered test that separates the hypotheses
+
+### 10.1 What the experiment should measure
+
+**Heuristic—experimental protocol, not a claimed result.**
+
+Before training, freeze:
+
+1. **The graph rays \(r_A,r_B\)** and their common normalization, including exposure, depth, batch, and Adam-response factors.
+2. **The parameter groups.** In the dense/hybrid comparison, the recurrent-state and decay-gate groups must be explicit.
+3. **The training protocol:** optimizer, \(\varepsilon\), schedule, horizon, batch/token accounting, initialization distribution, and loss units.
+4. **The scalar sweep grid** and any rule for extending an unbracketed minimum.
+5. **A practical loss tolerance**, chosen before observing the results.
+6. **The freely tuned per-group reference procedure**, using separate validation and final evaluation data.
+
+Run one scalar sweep on each architecture:
+\[
+c_A=Dr_A,\qquad c_B=Dr_B.
+\]
+Compare their best points against the independently obtained per-group references.
+
+Report separately
+\[
+\Delta_{\mathrm{shape},G}
+=
+L_G(D_G^*r_G)-L_G(c_{G,\mathrm{free}})
+\tag{59}
+\]
+and
+\[
+\Delta_{\mathrm{transfer},A\to B}
+=
+L_B(D_A^*r_B)-L_B(D_B^*r_B).
+\tag{60}
+\]
+
+Use paired initialization/data-order seeds where possible, and report uncertainty in the differences. For language modeling, an absolute excess loss is often easier to interpret than a percentage of total cross-entropy, which includes a large common floor.
+
+| Shape penalty | Scalar-transfer penalty | Interpretation at the tested setting |
+|---|---|---|
+| Small | Small | Supports both proposed reductions |
+| Small | Large | One scalar works within each graph, but the scalar is architecture-dependent |
+| Large | Small | Similar scalar minima do not validate the group ratios |
+| Large | Large | Both premises fail |
+
+Where model (Q)’s excess risk is available, also test the predicted scalar curve
+\[
+R_G(Dr_G)/R_{G,\mathrm{ray}}^*
+=
+\psi_\alpha(D/D_G^*),
+\]
+with \(\alpha\) specified independently of that sweep.
+
+### 10.2 Why the per-group reference is necessary
+
+**Proved.** A scalar sweep alone cannot identify whether the off-ray optimum is better.
+
+Let \(P_\perp\) project orthogonally to \(r\), and let
+\[
+d(c)=\frac{r^\top c}{r^\top r}.
+\]
+The objectives
+\[
+F_1(c)=\phi(d(c))+\|P_\perp c\|^2
+\]
+and
+\[
+F_2(c)=
+\phi(d(c))+\|P_\perp c-v\|^2-\|v\|^2,
+\qquad v\perp r,
+\]
+agree everywhere on the ray but have different off-ray optima. Choose \(v\) small enough to keep the optimum positive.
+
+Thus the scalar sweeps distinguish scalar transfer only after the group-ratio hypothesis is separately assessed.
+
+**Proved—limit of a finite tuning reference.** A successful off-ray improvement falsifies exact factorization at that setting. Failure to find an improvement does not prove global factorization: the freely tuned reference is only the best point found.
+
+For a strongly convex certified surrogate, a stronger check is available. At the ray optimum \(\hat c\), if
+\[
+\nabla^2F\succeq mI,
+\]
+then
+\[
+F(\hat c)-F(c^*)
+\le
+\frac{\|\nabla F(\hat c)\|^2}{2m}.
+\tag{61}
+\]
+Because the ray derivative vanishes, this gradient measures the remaining directions outside the proposed scalar family.
+
+### 10.3 What the engine can legitimately emit
+
+**Proved, conditional on the corresponding certificates.** The theory supports three distinct outputs:
+
+| Engine output | Required justification |
+|---|---|
+| Balanced feature-learning ratios | A declared response metric, budgets, and actual optimizer-response calculation |
+| Loss-optimal graph ratios times one scalar | Equation (1), a symmetry theorem, or an appropriate joint-objective factorization theorem |
+| Robust ratios with a regret bound | A declared uncertainty class, such as the mass-allocation class in (24) or joint geometry in (35) |
+
+**Heuristic for the dense-to-hybrid release demo.** Compute the graph response profiles and the relevant mixed interactions, freeze the resulting ratios, and test both penalties in (59)–(60). If the normalized mass or trajectory defects are small, equations (20), (49), and (54) explain why a one-scalar interface can work well even without exact factorization. If the defects are substantial, equation (50) identifies the missing groupwise statistics; the joint correction (48) identifies the directions that scalar tuning cannot repair.
+
+The mathematical obligation for the proposed interface is therefore precise: **show that the data-dependent change in the optimal constants is predominantly along the graph’s chosen ray, with a controlled loss cost for the remaining component.**
