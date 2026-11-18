@@ -48,6 +48,7 @@ from ..param_geometry import param_geometry
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, transform_of, with_init
+from .atoms import law_atoms
 from .series import Saturated
 from .tape import Layout, Node
 from .updates import take_unreached
@@ -217,14 +218,17 @@ class _Replica:
     reach: float
 
 
-def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
-             held_out) -> tuple:
+def _stepped(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, step_batch,
+             held_out, atoms: dict) -> tuple:
     """A run stepped once at c = 1 on ``step_batch``: its `_Line` on ``held_out``, there the init logits (flat) and
     loss; refused where uniform targets meet class-constant init logits (a refusal the stepped group's gradient or
-    inputs read reaches the line's logits, `_logits`). The two batches run as
+    inputs read reaches the line's logits, `_logits`), or where ``group``'s first step is an undamped sign step and
+    some positive-probability batch makes an atom that may move its a (`tp.atoms.law_atoms`, kept in ``atoms``; one
+    moving only b refuses the group in `_group`: the particles carry no atom correction or bound, `tp.kernel` does).
+    The two batches run as
     one (the step weighs the held-out rows 0): a held-out forward after the step would draw its new directions' fresh
     parts with a kink in c."""
-    (tokens, targets, inputs), held = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
+    (tokens, targets, inputs), stepped = [torch.cat(pair) for pair in zip(step_batch[:2], held_out[:2])] + [
         {name: torch.cat((x, held_out[2][name])) for name, x in step_batch[2].items()}], step_batch[0].shape[0]
     limit = LimitModel(model.graph, model.derivation, rules, optimizer, dict(model.shape.base),
                        dict(model.shape.base_depth), dict(model.shape.ratios), base_lr=1.0, base_eps=DEFAULT_EPS,
@@ -234,18 +238,23 @@ def _stepped(model, rules: dict, optimizer, betas, virtual: int, seed: int, data
         limit.forward(tokens, step=0, inputs=inputs)
     except Saturated as e:
         raise LimitRefusal(f"the init forward saturates a bounded map: {e}") from None
-    init = [x[held:].clone() for x in _logits(limit)]
+    init = [x[stepped:].clone() for x in _logits(limit)]
     if _uniform_targets(data) and _class_constant(init):
         raise LimitRefusal(_NO_GRADIENT)
     law = _laws(model.graph, model.shape.base, data)[1]
-    loss = expected_loss(limit.graph, init, law, tokens.shape[0] - held)
+    loss = expected_loss(limit.graph, init, law, tokens.shape[0] - stepped)
     weights = torch.zeros(tokens.shape[:2], dtype=torch.float64)
-    weights[:held] = 1 / weights[:held].numel()
+    weights[:stepped] = 1 / weights[:stepped].numel()
     limit.backward(targets, weights, release=True)
     explicit = [key for key, p in limit.params.items()
                 if isinstance(p, Node) and limit.hyper[key.rsplit("__", 1)[0]].transform is not None]
     limit.step(1)
-    line = _Line(limit, explicit, (tokens, targets, inputs), held, law)
+    if group in limit.sign_steps:
+        if group not in atoms:
+            atoms[group] = law_atoms(limit, group, data, stepped, tokens.shape[1])
+        if atoms[group][0]:
+            raise LimitRefusal(f"an undamped sign step: {atoms[group][0]}")
+    line = _Line(limit, explicit, (tokens, targets, inputs), stepped, law)
     return line, _flat(init), loss.item()
 
 
@@ -290,10 +299,10 @@ def _replica(line: _Line, f0: torch.Tensor, loss: float, step: float) -> _Replic
     return _Replica(loss, tuple(dict.fromkeys(s for _, s in limit.stated)), step, losses, reach)
 
 
-def _run(model, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
-         step: float | None) -> _Replica:
+def _run(model, group: str, rules: dict, optimizer, betas, virtual: int, seed: int, data: DataLaw, batches,
+         step: float | None, atoms: dict) -> _Replica:
     """One replica (the step ``step``, or the pilot's): its run is released on return, so no two are alive at once."""
-    line, f0, loss = _stepped(model, rules, optimizer, betas, virtual, seed, data, *batches)
+    line, f0, loss = _stepped(model, group, rules, optimizer, betas, virtual, seed, data, *batches, atoms)
     replica = _replica(line, f0, loss, _pilot(line.forward, f0) if step is None else step)
     del line
     gc.collect()
@@ -436,16 +445,18 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
                        "the particle bias reads (`KAPPA_PARTICLE_BIAS`)")
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
     seeds = tuple(range(seed, seed + replicas))
-    blocks, controls, stated, reach, step = [], [], [], 0.0, None
+    blocks, controls, stated, reach, step, atoms = [], [], [], 0.0, None, {}
     for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each: the particle bias's se is paired
         runs = []
         for r in seeds:
             gen = torch.Generator().manual_seed(r)
             batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
-            runs.append(_run(model, rules, optimizer, betas, v, r, data, batches, step))
+            runs.append(_run(model, h, rules, optimizer, betas, v, r, data, batches, step, atoms))
             step = runs[0].step
             if v == virtual:
                 controls.append(_controls(model.graph, model.shape.base, data, batches))
+        if atoms.get(h, (None, None))[1]:     # the particles carry no atom correction or bound: b, hence kappa
+            raise LimitRefusal(f"an undamped sign step: {atoms[h][1]}")
         blocks.append(_differences(runs))
         reach = max(reach, *(r.reach for r in runs))
         stated += [s for run in runs for s in run.stated]

@@ -301,6 +301,19 @@ class Attend(Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
+    def value_number(self, op, numbering, xs, layer):
+        """sum_u A(t, u) v(u) over the visible keys: each weight times its key's row."""
+        from ..tp.atoms import Undecided, combine, rows_of
+        p, v = xs
+        if p.ndim != 3 or op.attrs["keys"] != op.attrs["queries"] or "position_count" in op.attrs:
+            raise Undecided(f"attend {op.output.name}: values off the plain self-attention layout")
+        v = rows_of(v, op.output.name)
+        out = np.empty(v.shape, dtype=object)
+        for i, t in np.ndindex(v.shape):
+            out[i, t] = combine(*((1, numbering.product(p[i, t, u], v[i, u], ("scalar",)))
+                                  for u in range(v.shape[1]) if p[i, t, u] is not None))
+        return out
+
     def kernel(self, op, model, xs, layer, name):
         """sum_u A(t, u) v(u): with A deterministic a fixed linear map over positions of v's law (a Gaussian v's joint
         law over positions A Sigma_v A^T)."""

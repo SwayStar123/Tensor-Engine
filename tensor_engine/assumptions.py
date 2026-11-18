@@ -726,7 +726,7 @@ SIGN_ANTI_CONCENTRATION = Stated(
     "sign anti-concentration",
     "A sign group's exact b (its first step the sign of the gradient's leading coefficient: "
     "`LimitRule.undamped_sign`) also needs that leading coefficient G0 with no atom at 0 (else refused: "
-    "`LimitRule.kernel_jump`) and anti-concentrated, Pr(0 < |G0| <= t) <= L t^alpha for some L, alpha > 0, so the "
+    "`tp.atoms`) and anti-concentrated, Pr(0 < |G0| <= t) <= L t^alpha for some L, alpha > 0, so the "
     "finite-width step's sign leaves sign(G0) on a vanishing set (P79 (1.18)). Not checked.",
 )
 
@@ -750,6 +750,47 @@ EXACT_B_NO_RATE = Stated(
     "P114 R1), so for W_o and head-internal groups this b is the limit, not a width-n value. Sign and damped Adam: "
     "conditional only, the damping error a term separate from the width's. Tied embeddings: none. No 1/n coefficient "
     "is universal or carries across architectures.",
+)
+
+EXACT_TIES = Stated(
+    "exact ties",
+    "`tp.atoms` value-numbers rows with the identities exact at every width: linear maps, sums and products expanded, "
+    "attention key sets as multisets (counts reduced by their gcd), the activations' declared parities and positive "
+    "homogeneity. Two rows with one value number are one computation at every width; a sign step's atoms (a leading "
+    "gradient entry its rows cancel exactly) are read from these identities alone, first step only.",
+)
+
+ATOMIC_INDEPENDENCE = Stated(
+    "atomic independence",
+    "Distinct value numbers (`tp.atoms`) satisfy no exact linear relation at finite width (P88 A1: non-polynomial "
+    "maps of pairwise non-parallel Gaussian arguments are linearly independent; the folded parities are the relations "
+    "it allows). Not proved through depth, norms or attention; a cancellation the kernel's law shows and the numbering "
+    "does not explain refuses (`tp.kernel._Atoms.check`).",
+)
+
+FINITE_DATA_LAW = Stated(
+    "finite data law",
+    "A sign step's atoms are decided over the declared `DataLaw`: token ids i.i.d. over positions from a finite law, "
+    "targets independent of them; every positive-probability batch is enumerated by its sequences' counts, labels free "
+    "within the targets' support (`tp.atoms.Atlas`).",
+)
+
+ATOM_READING_BOUND = Stated(
+    "atom reading bound",
+    "A sign atom `tp.kernel` does not correct exactly (more than one signature class, a hidden or limit-only tie, eps "
+    "between the atom remainder's order and the gradient's) is read at its leading value (a readout's single-class "
+    "one: corrected), with P sup |delta b| added to b's error and, where it may move a (partial or limit-only ties), "
+    "P 2 sup |a| to a's: sup from |sign| <= 1 (`LimitRule.kernel_bound`) and the held-out curvature's largest "
+    "eigenvalue; P the atom draws' exact weight over an enumerated law, else `tp.atoms.Atlas.probability`'s bound "
+    "times the sampled draws' mean of sup (E[sup | atom] = E[sup]: sup reads the held-out batch alone; its se joins "
+    "the reported se). b on partial and limit-only ties is refused (their mixed acceleration, sign_atoms_r2 W-5).",
+)
+
+MAXIMAL_UPDATE_STEP = Stated(
+    "maximal update step",
+    "A parameter group with no growing axis, stepped at its derived (maximal-update) rate, moves every intermediate "
+    "O(1) per unit step: its first-step tangent at the logits is O(r^-1/2) (P87 R-P87 a), so a sign atom of it moves "
+    "neither a nor b at r^0. Shown numerically for scalar gates (P87 referee), not proved.",
 )
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(

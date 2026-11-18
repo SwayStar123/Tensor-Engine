@@ -12,7 +12,7 @@ import torch
 from scipy import stats
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import (BP_LIKE_READOUT, EXACT_B_NO_RATE, SIGN_ANTI_CONCENTRATION,
+from tensor_engine.assumptions import (ATOM_READING_BOUND, BP_LIKE_READOUT, EXACT_B_NO_RATE, EXACT_TIES,
                                       TANGENT_UNIFORM_INTEGRABILITY, DataLaw)
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -48,7 +48,7 @@ def _particles(name: str, group: str, virtual: int) -> torch.Tensor:
         batches = [kappa.probe(model.graph, model.shape.base, PROBE["batch"], PROBE["seq_len"], PROBE["data"], gen)
                    for _ in range(2)]
         line, f0, loss = kappa._stepped(model, group, rules, optimizer, PROBE["betas"], virtual, r, PROBE["data"],
-                                        *batches)
+                                        *batches, {})
         step = kappa._pilot(line, f0) if step is None else step
         run = kappa._replica(line, f0, loss, step)
         cs = (step, step / 2)
@@ -119,7 +119,7 @@ def test_a_is_minus_the_residual_weighted_tangent(name):
                for _ in range(2)]
     probe = _replica(limit, batches, np.full(PROBE["batch"], 1 / PROBE["batch"]), PROBE["data"])
     residual = probe.residual[probe.step:]
-    for h, fdot in _tangents(probe, {h: limit.hyper[h] for h in exact}).items():
+    for h, fdot in _tangents(probe, {h: limit.hyper[h] for h, v in exact.items() if isinstance(v, ExactGain)}).items():
         a, error = exact[h].a, exact[h].error + float((np.abs(residual) * fdot.e).sum())
         assert abs(a + (residual * fdot.v).sum()) <= error + 1e-12 * abs(a), (h, a)
         assert abs(a + (residual[..., ::-1] * fdot.v).sum()) > error + 0.01 * abs(a), h
@@ -238,25 +238,29 @@ def test_the_p79_toys_dropped_curvature_and_b_deviation_decay_as_one_over_n():
     assert _within(extrapolated - nc_small.mean(), exact.b_error) > 0, nc_small.mean()
 
 
-def test_a_sign_step_on_a_gradient_zero_with_positive_probability_refuses_b():
-    """The linear MLP under Adam with eps one width order below each gradient's (the sign regime) on a step batch of one
-    sequence: tokens absent from it leave W_in's leading gradient entries exactly zero (V = 0 given the rest), where
-    sign reads their lower orders, so W_in's b is refused while its a stays exact; W_h's and W_out's b stay exact,
-    stating the sign step's anti-concentration, and the derived eps (at the gradient's order: psi continuous) keeps
-    W_in's b without it."""
+@pytest.mark.parametrize("batch", [1, 2])
+def test_a_sign_steps_b_takes_its_atoms_not_its_structural_zeros(batch):
+    """The linear MLP under Adam with eps one width order below each gradient's (the sign regime), 4 positions, 8
+    classes. One sequence: tokens absent from it leave W_in's leading entries exactly zero (no live row: exact at every
+    width, harmless) and no batch balances 8 classes over 4 rows, so every b is exact, resting on the atom statements.
+    Two sequences: one token at all 8 rows labelled with each class cancels every entry exactly (`tp.atoms`); the
+    readout's b takes the correction, W_h's whole tie is read at its leading value with P sup |delta b| in its error
+    (`ATOM_READING_BOUND`, P bounded over i.i.d. rows by `Atlas.probability`), W_in's partial tie (one-hot columns)
+    refuses b (its mixed acceleration, sign_atoms_r2 W-5)."""
     rules = parameterize(derive_for(linear_mlp(), ADAM), ADAM)
     low = {h: replace(rule, eps=rule.eps + Mono.of(width=-1)) for h, rule in rules.items()}
-    probe = {**PROBE, "batch": 1}
+    probe = {**PROBE, "batch": batch}
     found = first_order_gains(_model(linear_mlp(), ADAM, MLP_BASE, rules=low), ADAM, **probe, replicas=2,
                               curvature=True)
-    assert all(isinstance(v, ExactGain) for v in found.values()), found
-    assert isinstance(found["W_in"].b, Undetermined), found["W_in"]
-    assert "Adam's sign step (eps below the gradient's order) on 4 of 8 gradient entries" in found["W_in"].b.reason
-    assert all(isinstance(found[h].b, float) and SIGN_ANTI_CONCENTRATION in found[h].stated
-               for h in ("W_h", "W_out")), found
-    derived = first_order_gains(_model(linear_mlp(), ADAM, MLP_BASE, rules=rules), ADAM, **probe, replicas=2,
-                                curvature=True)
-    assert isinstance(derived["W_in"].b, float) and SIGN_ANTI_CONCENTRATION not in derived["W_in"].stated, derived
+    assert isinstance(found["W_out"].b, float) and EXACT_TIES in found["W_out"].stated, found["W_out"]
+    assert ATOM_READING_BOUND not in found["W_out"].stated, found["W_out"]
+    if batch == 1:
+        assert all(isinstance(found[h].b, float) and EXACT_TIES in found[h].stated for h in ("W_in", "W_h")), found
+        assert all(ATOM_READING_BOUND not in v.stated for v in found.values()), found
+    else:   # W_h: a whole tie, bounded; W_in's one-hot columns: a partial tie, whose mixed acceleration refuses b
+        assert isinstance(found["W_h"].b, float) and ATOM_READING_BOUND in found["W_h"].stated, found["W_h"]
+        assert found["W_h"].b_error > 0, found["W_h"]
+        assert isinstance(found["W_in"].b, Undetermined) and "W-5" in found["W_in"].b.reason, found["W_in"]
 
 
 def _softcapped() -> Graph:
