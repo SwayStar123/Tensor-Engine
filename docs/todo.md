@@ -64,7 +64,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`test_every_witness_row_reads_an_attains_role`, which also fails on base for act rows);
     `linear_backward_random` (P51 Theorem 1A, task 123); `add_orthogonal_parts` / `residual_uncorrelated_writes`;
     `mul_forward` (a GLU lemma for an entrywise f); `lipschitz_composition` (certify's grid constants; prove the
-    tight ones); `delta_rule_contraction` and the decay gate's float32 certificate. R3 resumes after.
+    tight ones); `delta_rule_contraction` and the decay gate's float32 certificate; `Ops.concatParts` /
+    `concatSize` have no primcheck witness (`test_primcheck_coverage`, since batch 2). R3 resumes after.
   - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
     pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
