@@ -54,10 +54,9 @@ def parabola_regret(pts, x):
     return (pts[k - 0.5] + pts[k + 0.5] - 2 * pts[k]) / 0.5 * (x - optimum(pts)) ** 2
 
 
-def drifts(runs, v, arch, seeds):
-    """{width: drift} from the variant's own width-64 optimum."""
-    p = optimum(points(runs, (v, arch, 64), seeds))
-    return {w: optimum(points(runs, (v, arch, w), seeds)) - p for w in (128, 256)}
+def drift(runs, v, arch, w, seeds):
+    """Optimum at width w minus the variant's own width-64 optimum."""
+    return optimum(points(runs, (v, arch, w), seeds)) - optimum(points(runs, (v, arch, 64), seeds))
 
 
 def boot(f):
@@ -86,9 +85,9 @@ def main():
                     continue
                 opt = optimum(pts)
                 t_sig, curv = sigma(runs, cell, SEEDS)
-                d_lo, d_hi = boot(lambda s: drifts(runs, v, arch, s)[w])
-                dd = drifts(runs, v, arch, SEEDS)[w] - drifts(runs, "engine", arch, SEEDS)[w]
-                dd_lo, dd_hi = boot(lambda s: drifts(runs, v, arch, s)[w] - drifts(runs, "engine", arch, s)[w])
+                d_lo, d_hi = boot(lambda s: drift(runs, v, arch, w, s))
+                dd = drift(runs, v, arch, w, SEEDS) - drift(runs, "engine", arch, w, SEEDS)
+                dd_lo, dd_hi = boot(lambda s: drift(runs, v, arch, w, s) - drift(runs, "engine", arch, w, s))
                 dense = f"{opt - DENSE[v]:+.2f}" if v in DENSE else "n/a"
                 pr = parabola_regret(pts, p_opt)
                 out.append(f"| {arch} | {v} | {p_opt:+.2f} [{p_lo:+.2f}, {p_hi:+.2f}] ({p_sig:.2f}) | {w} | "
