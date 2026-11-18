@@ -84,8 +84,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
   it. Codex runs here, many at once when the work splits, from the main session or a local lead. It writes code and
   reviews; the code's tests and Lean builds run on the pushed branch in the cloud.
-  - Models: local `gpt-6.1-sol` for implementation and formalisation (best usage). No `ultra` or astra by default:
-    `ultra` launches ~10 subagents per task and eats the plan's limits. Hard mathematics goes to gpt-6-pro (the user
+  - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage); `gpt-6.2-astra` as an independent
+    second attempt on important maths. No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
+    Hard mathematics also goes to gpt-6-pro (the user
     pastes one self-contained problem per message; prompts in `results/pro_prompts/`). Its answers are unverified until
     formalised and statement-reviewed.
   - Local Codex runs no pytest, `lake` or `lean` (above).
@@ -94,8 +95,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
     `codex cloud exec --env "SwayStar123/Tensor-Engine" --branch <branch> "<run these commands>"`, then `codex cloud
     status|diff <id>`. Code and review with local Codex.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
-  - Local: `ccpool run -- codex.cmd exec -m gpt-6.1-sol -s workspace-write|read-only -C <worktree> -o <file>
-    "<prompt>" < /dev/null`
+  - Local: `ccpool run -- codex.cmd exec -m gpt-6.2-sol -s workspace-write|read-only -C <worktree> -o <file>
+    - < <prompt-file>` (the prompt on stdin: codex.cmd truncates multi-line arguments)
     (without `< /dev/null` a background run waits on stdin forever).
   - Same prompt rules as pool agents, and the same review before merge.
 - **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to

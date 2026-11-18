@@ -266,18 +266,19 @@ section Program
 variable (mat : ℕ → Fin M) (tr : ℕ → Bool)
 
 /-- The hypothesis of `hin` (stage-K columns s < k close) gives the stage-k columns close. -/
-lemma cols_restrict (X X' : GenX.InMap) {k K : ℕ} (hk : k ≤ K)
+lemma cols_restrict (X X' : ∀ n, (Idx M n → ℝ) → GenX.InMap) {k K : ℕ} (hk : k ≤ K)
     (hs : ∀ s : Fin K, (s : ℕ) < k → MsToZero (fun n Ws i =>
-      GenX.gvarsT mat tr X n K Ws i s - GenX.gvarsT mat tr X' n K Ws i s) P) :
+      GenX.gvarsT mat tr (X n Ws) n K Ws i s - GenX.gvarsT mat tr (X' n Ws) n K Ws i s) P) :
     ∀ c : Fin k, MsToZero (fun n Ws i =>
-      GenX.gvarsT mat tr X n k Ws i c - GenX.gvarsT mat tr X' n k Ws i c) P := by
+      GenX.gvarsT mat tr (X n Ws) n k Ws i c - GenX.gvarsT mat tr (X' n Ws) n k Ws i c) P := by
   intro c
-  have he : (fun n (Ws : Idx M n → ℝ) i => GenX.gvarsT mat tr X n k Ws i c - GenX.gvarsT mat tr X' n k Ws i c)
-      = (fun n Ws i => GenX.gvarsT mat tr X n K Ws i (Fin.castLE hk c)
-          - GenX.gvarsT mat tr X' n K Ws i (Fin.castLE hk c)) := by
+  have he : (fun n (Ws : Idx M n → ℝ) i =>
+        GenX.gvarsT mat tr (X n Ws) n k Ws i c - GenX.gvarsT mat tr (X' n Ws) n k Ws i c)
+      = (fun n Ws i => GenX.gvarsT mat tr (X n Ws) n K Ws i (Fin.castLE hk c)
+          - GenX.gvarsT mat tr (X' n Ws) n K Ws i (Fin.castLE hk c)) := by
     funext n Ws i
-    rw [← congrFun (congrFun (gvars_restrict mat tr X Ws hk) i) c,
-      ← congrFun (congrFun (gvars_restrict mat tr X' Ws hk) i) c]
+    rw [← congrFun (congrFun (gvars_restrict mat tr (X n Ws) Ws hk) i) c,
+      ← congrFun (congrFun (gvars_restrict mat tr (X' n Ws) Ws hk) i) c]
   rw [he]
   exact hs (Fin.castLE hk c) c.isLt
 
@@ -299,7 +300,7 @@ theorem hin_of_split (X X' : GenX.InMap) (K : ℕ)
         MsToZero (fun n Ws => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
           - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k) P := by
   intro k hk hs
-  have h := msToZero_add (hstab k hk (cols_restrict mat tr X X' hk.le hs)) (herr k hk)
+  have h := msToZero_add (hstab k hk (cols_restrict mat tr (fun _ _ => X) (fun _ _ => X') hk.le hs)) (herr k hk)
   have he : (fun n (Ws : Idx M n → ℝ) => GenX.xin X (GenX.gvarsT mat tr X n k Ws) k
         - GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k)
       = (fun n Ws => (fun i => X k (GenX.gvarsT mat tr X n k Ws) i - X k (GenX.gvarsT mat tr X' n k Ws) i)

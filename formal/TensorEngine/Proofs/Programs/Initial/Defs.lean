@@ -90,10 +90,6 @@ def vOf (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ) (Ws : Idx (M + d) 
 /-- The first M matrices. -/
 def restr (Ws : Idx (M + d) n → ℝ) : Idx M n → ℝ := fun c => Ws (Fin.castAdd d c.1, c.2)
 
-/-- No input reads the moments. -/
-def MomentFreeV (φ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ) : Prop :=
-  ∀ k (m m' : Fin k → ℝ) (u : Fin (d + k) → ℝ), φ k m u = φ k m' u
-
 /-- The limit parameters of the encoding (horizon d + K) at stage b. -/
 abbrev thetaV (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ)
     (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ) (K b : ℕ) : GenX.ParG b :=

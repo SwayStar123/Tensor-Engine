@@ -38,12 +38,13 @@ lemma momBdd_restrict {k c : ℕ} (h : c ≤ k) {G : (n : ℕ) → (Idx M n → 
     pow_le_pow_left₀ (norm_nonneg _) ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun b =>
       norm_le_pi_norm (G n Ws i) (Fin.castLE h b)) q) (Nat.cast_nonneg n)) (hB q)
 
-/-- Bounded moments of the stage-K array give those of every earlier stage. -/
-lemma momBdd_stage (X : GenX.InMap) {K J : ℕ} (hJ : J ≤ K)
-    (hB : MomBdd (fun n Ws => GenX.gvarsT mat tr X n K Ws)) : MomBdd (fun n Ws => GenX.gvarsT mat tr X n J Ws) := by
-  have e : (fun n (Ws : Idx M n → ℝ) i (b : Fin J) => GenX.gvarsT mat tr X n K Ws i (Fin.castLE hJ b))
-      = fun n Ws => GenX.gvarsT mat tr X n J Ws :=
-    funext fun n => funext fun Ws => GenX.gvarsT_restrictD mat tr X hJ Ws
+/-- Bounded moments of the stage-K array give those of every earlier stage; the input map may depend on the matrices. -/
+lemma momBdd_stage (X : ∀ n, (Idx M n → ℝ) → GenX.InMap) {K J : ℕ} (hJ : J ≤ K)
+    (hB : MomBdd (fun n Ws => GenX.gvarsT mat tr (X n Ws) n K Ws)) :
+    MomBdd (fun n Ws => GenX.gvarsT mat tr (X n Ws) n J Ws) := by
+  have e : (fun n (Ws : Idx M n → ℝ) i (b : Fin J) => GenX.gvarsT mat tr (X n Ws) n K Ws i (Fin.castLE hJ b))
+      = fun n Ws => GenX.gvarsT mat tr (X n Ws) n J Ws :=
+    funext fun n => funext fun Ws => GenX.gvarsT_restrictD mat tr (X n Ws) hJ Ws
   exact e ▸ momBdd_restrict hJ hB
 
 /-- **The executed program stays close to its frozen program** when its moments are bounded: every G-var column is
@@ -60,8 +61,8 @@ theorem close_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) {K k0 : ℕ} (hk0 
       (GenX.zG mat tr σ φ k (GenX.thetaStarG mat tr σ φ ψ K k)) := fun k hk =>
     GenX.good_frozen_of_jointPL mat tr σ hψ hφF hk
   have hBk : ∀ k ≤ k0, MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) := fun k hk =>
-    momBdd_stage mat tr _ hk hB
-  refine GenX.frozen_close_upto mat tr σ (Stab.opNormBound_holds M) hk0
+    momBdd_stage mat tr (fun _ _ => _) hk hB
+  refine GenX.frozen_close_upto mat tr σ (fun _ _ => φ) (fun _ _ => ψ) (Stab.opNormBound_holds M) hk0
     (fun b hb => GenX.frozen_mom_lln mat tr σ (hGood b (hb.trans hk0))
       (LocPL.of_pl (hψ.pl_moments b _).choose_spec.choose_spec))
     (fun k hk m cols hm => ?_) fun b hb m cols hm => ?_

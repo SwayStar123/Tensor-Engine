@@ -26,8 +26,9 @@ step; the replicas are adjusted by control variates of known mean 0 (`_controls`
 (`_bounded`: t-quantile se under `KAPPA_SAMPLING_NORMAL`, removed h^2 term widened by its remainder under
 `KAPPA_STEP_EXPANSION`), and kappa = E[b] / E[a] by P115 (92): |kappa-bar - kappa| <= (e_b + |kappa-bar| e_a) /
 (E[a] - e_a), refused (`Unbounded`) unless E[a] > e_a and the bound is below kappa. A stencil reaching a rule's nearest singularity in c
-(`LimitModel.smooth_reach`, rho = |c| / R at 1) or moving the statistic of one degenerate at init
-(`LimitModel.degenerate_at_init`) refuses. Two models' kappas run on the same seeds draw every source they share alike
+(`LimitModel.smooth_reach`, rho = |c| / R at 1: a normaliser row's complex zero; a kink crossed on entries the limit
+does not average, `LimitModel.crossing_reach`) or moving the statistic of one degenerate at init
+(`LimitModel.degenerate_at_init`) beyond float64 rounding (`tp.MOVED_TOL`) refuses. Two models' kappas run on the same seeds draw every source they share alike
 (`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas.
 """
 from __future__ import annotations

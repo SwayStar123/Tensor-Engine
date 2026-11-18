@@ -84,7 +84,7 @@ theorem momBdd_of_rankStableOpp (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) 
 theorem zdotMom_of_rankStableOpp (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ)
     (hRS : RankStableOpp mat tr σ φ ψ K) : ZdotMom mat tr (GenX.xM σ φ ψ) K := by
   have hB : ∀ J ≤ K, MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n J Ws) := fun J hJ =>
-    momBdd_stage mat tr _ hJ (momBdd_of_rankStableOpp mat tr σ φ ψ hφ hψ K hRS)
+    momBdd_stage mat tr (fun _ _ => _) hJ (momBdd_of_rankStableOpp mat tr σ φ ψ hφ hψ K hRS)
   exact zdotMom_of_dir mat tr (GenX.meas_xM σ hφ hψ) K (fun k hk => tight_ms_xin (σ := σ) hφ hψ (hB k hk.le))
     fun k hk t ht hc r => dirMom_of_rankStableOpp mat tr σ φ ψ hφ hψ hRS hk (fun J hJ => hB J (hJ.trans hk.le)) ht hc r
 

@@ -10,7 +10,8 @@ per-coordinate random variable Z = Z-hat + Z-dot (Yang, Tensor Programs II/III):
   the Z-hat^{W^T y} (exact for a Gaussian family).
 
 and symmetrically for W^T (its entries are N(0, rho / n_out), rho = n_out / n_in, which puts rho into
-its covariance and its correction).
+its covariance and its correction). The unit factors of the Gram covariance and of Z-dot are read from
+claims.NETSOR_MOMENT_MASTER_JOINTPL (`claim_bridge`), which covers square matrices only (rho = 1).
 
 Variance reduction: the regression for Z-dot also uses, as control variates, the vectors this matrix
 was applied to before the first product with its transpose. They were computed before any
@@ -39,6 +40,7 @@ from typing import NamedTuple
 import torch
 
 from ..provenance import source, without_own, zdot_parity
+from .claim_bridge import hat_covariance, zdot_coefficient
 from .nested import Leading
 from .series import Families, Parity, odd_product, par_merge, par_mul
 
@@ -283,6 +285,7 @@ class GaussianMatrix:
     def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, side: Leading,
                     independent: bool, direction: str, dependencies):
         m = x.shape[1]
+        var = var * hat_covariance()
         parity = Parity.of(parity)
         # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
         # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
@@ -347,7 +350,7 @@ class GaussianMatrix:
             out_par = par if out_par is None else par_merge(out_par, par)
         used = torch.any(c != 0, dim=1) & live
         dependencies = Families().union(*(same.fed_dependencies[i] for i in used.nonzero().flatten().tolist()))
-        return same.fed.value @ c, out_par, dependencies
+        return zdot_coefficient() * (same.fed.value @ c), out_par, dependencies
 
     def _regression(self, same: _Family, other: _Family) -> _Basis:
         """The regression basis of ``same``'s Z-dot, brought up to date: its controls first, then the other family's leaves
