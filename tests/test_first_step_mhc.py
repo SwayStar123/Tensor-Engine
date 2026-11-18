@@ -1167,9 +1167,9 @@ def test_the_quadrature_interval_covers_a_reading_at_the_most_points(monkeypatch
 @pytest.mark.slow
 def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
     """`written_shared` under Adam at 1024 seeds (relative SE 1.1%): the latent reading over 8 -> 64 groups of 8
-    per-use draws sharing a common draw (the root jackknifed per group, each draw's coherent excess at the amplitude
-    product) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level Gamma match
-    was 1.18x)."""
+    per-use draws sharing a common draw (conditional expectations over every draw, the root's bias removed by a
+    weighted jackknife) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level
+    Gamma match was 1.18x)."""
     predicted = _predict("written_shared", "adam", 8, 16)
     assert _misses("written_shared", "adam", predicted, {"W_post", "S_post"}, 8, 16, 1024) == []
 
