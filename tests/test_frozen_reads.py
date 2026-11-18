@@ -14,6 +14,7 @@ from tensor_engine.exponents import Affine, NotUniform, Var, mono_min, swept
 from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.validate import measure
+from tests.test_generality_audit_solver import MOE_SHARES
 
 FIXED_POINT = "previous-solve fixed point"
 
@@ -269,20 +270,22 @@ def _attained_minimums(system: frozen_reads.Formal) -> list:
 
 
 def test_an_attained_change_minimum_joins_the_formal_build(monkeypatch):
-    """moe_block (ADAM, pure order): ln_f's attained change saturates against the held read of res. At res 1 the cap
-    is proved and the final solve has ln_f's attained rows without a minimum; on the formal axis it is not, and the
-    attained re-run's exact minimum joins the formal LP, so those rows are formal ones: certified. Uncertified, the
-    same rules state the fixed point at ln_f, as with the desiderata, refused on joint rays pinning per-axis inits."""
-    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM, PURE)
+    """moe_block (ADAM, master's shares given, pure order): ln_f's attained change saturates against the held read of
+    res. At res 1 the cap is proved and the final solve has ln_f's attained rows without a minimum; on the formal axis
+    it is not, and the attained re-run's exact minimum joins the formal LP, so those rows are formal ones: certified.
+    Uncertified, the same rules state the fixed point at ln_f, as with the desiderata, refused on joint rays pinning
+    per-axis inits."""
+    pure = replace(PURE, propagation=MOE_SHARES.propagation)
+    d, (graph, assumptions, known, zero, grown) = _final(monkeypatch, moe_block(), ADAM, pure)
     built = solve._built(graph, assumptions, known, zero, grown)
     assert built.known_read == {"res"} and built.frozen_params == {"ln_f"}
     system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
     assert _attained_minimums(system) and frozen_reads.holds(system, built)
     assert not _stated(d)
-    refused = derive_for(moe_block(), ADAM)
+    refused = derive_for(moe_block(), ADAM, MOE_SHARES)
     assert _pinned_conflicts(refused) == set(refused.desiderata_conflicts) and _rules(refused) == _rules(d)
     monkeypatch.setattr(frozen_reads, "greatest", lambda *args: False)
-    for uncertified in (derive_for(moe_block(), ADAM, PURE), refused):
+    for uncertified in (derive_for(moe_block(), ADAM, pure), refused):
         assert _rules(uncertified) == _rules(d)
         assert [name for name, stated in uncertified.param_stated.items()
                 if any(s.name == FIXED_POINT for s in stated)] == ["ln_f"]

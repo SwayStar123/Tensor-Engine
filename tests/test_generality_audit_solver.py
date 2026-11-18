@@ -2,10 +2,17 @@
 from dataclasses import replace
 from fractions import Fraction
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, export_rules, parameterize, parts
+from tensor_engine import ADAM, Graph, Mono, Propagation, derive_for, export_rules, parameterize, parts
 from tensor_engine.assumptions import SAMPLED_COUPLED_RULES, Assumptions, Checked
+from tensor_engine.exponents import Envelope
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.solve import evaluate_resolved
+
+
+# the shares master derived for moe_block and sliced_moe (539cd1d53); the sampled-rule scenarios need them
+_EXPERT_INPUT = Envelope(((Mono(), Mono.of(granularity=Fraction(-1, 2), width=Fraction(1, 2))),))
+MOE_SHARES = Assumptions(propagation=Propagation(shares=(
+    ("W_gate", _EXPERT_INPUT), ("W_up", _EXPERT_INPUT), ("W_router", Mono.of(granularity=Fraction(-1, 2))))))
 
 
 def _at_product(d, *names: str):
@@ -24,10 +31,10 @@ def _sampled_statements(rule) -> list[str]:
 
 
 def test_a_sampled_coupled_rule_is_stated_on_its_rule():
-    """The default-budget MoE derivation sets mu[embed], mu[ln], mu[W_down] from the sampled fallback; each owner
-    states it about itself, in its export too. W_up's and W_gate's gradients read mu[W_down] (they pass W_down): with
-    mu[W_down] at its per-axis product their gradients differ, so they state it too, naming it."""
-    d = derive_for(moe_block(), ADAM)
+    """The default-budget MoE derivation (shares given) sets mu[embed], mu[ln], mu[W_down] from the sampled fallback;
+    each owner states it about itself, in its export too. W_up's and W_gate's gradients read mu[W_down] (they pass
+    W_down): with mu[W_down] at its per-axis product their gradients differ, so they state it too, naming it."""
+    d = derive_for(moe_block(), ADAM, MOE_SHARES)
     marker = "certificate-checked on the samples"
     assert all(marker in d.coupled[k].text() for k in ("mu[embed]", "mu[ln]", "mu[W_down]"))
     assert any(marker in s.statement for s in d.stated)
@@ -70,8 +77,8 @@ def sliced_moe():
 def test_a_sampled_rule_read_by_a_row_block_step_is_stated():
     """W_p's gradient (training and init scale) is the same with mu[W_down] at its per-axis product, but its slices'
     are not: there its row-block step reads the smaller slice (`eps_gradients`). Its rule reads mu[W_down], so states
-    it."""
-    d = derive_for(sliced_moe(), ADAM)
+    it. Shares given."""
+    d = derive_for(sliced_moe(), ADAM, MOE_SHARES)
     assert d.coupled["mu[W_down]"].kind is Checked.SAMPLED
     moved = _at_product(d, "W_down")
     init = replace(d.assumptions, gradient_scale="init")
