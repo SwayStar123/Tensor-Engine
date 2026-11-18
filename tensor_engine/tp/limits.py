@@ -188,8 +188,8 @@ class AdamEntrywise(LimitRule):
     correction and damping as executed (`updates.AdamRunning`)."""
 
     def grown_state(self, m):
-        return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen, resolution=m.resolution,
-                         name=m.key, along=m.along, grow_in=m.grow_in, grow_out=m.grow_out)
+        return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen, m.draws,
+                         resolution=m.resolution, name=m.key, along=m.along, grow_in=m.grow_in, grow_out=m.grow_out)
 
     def grown_step(self, m, t):
         m.own.add_step(leading_common(m.history[-1]))

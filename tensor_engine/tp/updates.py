@@ -412,6 +412,7 @@ class AdamPairs:
     hyper: Hyper
     sample: int
     gen: torch.Generator
+    draws: tuple                                 # (input side's, output side's) particle draws (`gaussian.Draws`)
     resolution: Resolution | None = None         # the run's null tests of the products' sums (`moment`); None: untested
     name: str = ""
     along: tuple | None = None                   # the parities that can zero a moment over (input, output) (`Layout.along`)
@@ -424,8 +425,8 @@ class AdamPairs:
     dependencies: Families = Families()
 
     def __post_init__(self):
-        self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]
-        self.rows = torch.randperm(self.c_out, generator=self.gen)[:min(self.sample, self.c_out)]
+        self.cols = self.draws[0].permutation(self.gen)[:min(self.sample, self.c_in)]
+        self.rows = self.draws[1].permutation(self.gen)[:min(self.sample, self.c_out)]
         eps = self._stored_eps()
         self.on_cols = AdamRunning(self.hyper.betas, eps)       # Delta W[:, cols]
         self.on_rows = AdamRunning(self.hyper.betas, eps)       # Delta W[rows, :]

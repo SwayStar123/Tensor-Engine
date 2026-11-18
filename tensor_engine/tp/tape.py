@@ -31,6 +31,7 @@ from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, S
 from .nulltest import Resolution
 from .slices import Slices, SliceView
 from .updates import REACH, UNREACHED, crossover
+from .gaussian import Draws
 from .claim_bridge import sum_power
 from ..errors import LimitRefusal
 from ..graph import Dim, Graph
@@ -115,10 +116,14 @@ def _segments(before, after, base: dict) -> list[tuple[list[Dim], list[Dim]]]:
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
     width-growing dim (a virtual width ratio). A growing dim's base size is any positive real (its size is base * r, so
-    two growing dims may have an irrational ratio); a fixed dim's is its integer size."""
+    two growing dims may have an irrational ratio); a fixed dim's is its integer size. ``drawn`` (default ``virtual``):
+    the virtual width the run's particle draws are made at, each cut to its leading particles (`draws`)."""
 
-    def __init__(self, graph: Graph, base: dict, virtual: int):
+    def __init__(self, graph: Graph, base: dict, virtual: int, drawn: int | None = None):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
+        self.drawn = virtual if drawn is None else drawn
+        if self.drawn < virtual:
+            raise ValueError(f"drawn width {self.drawn} below the virtual width {virtual}: a run reads a leading block")
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self.views: dict[str, tuple[str, frozenset[str]]] = {}      # view key (`regrouped`) -> (its source, dims)
@@ -326,6 +331,14 @@ class Layout:
 
     def vsize(self, d: Dim) -> int:
         return round(self.base[d.name] * self.virtual) if self.grows(d) else self.base[d.name]
+
+    def draws(self, axes, shape: tuple | None = None) -> Draws:
+        """The random draws of an array over ``axes`` (sizes ``shape``, default each dim's `vsize`): made at the drawn
+        width along every growing dim the array spans in full, cut to its leading particles."""
+        shape = tuple(self.vsize(a) for a in axes) if shape is None else tuple(shape)
+        top = tuple(round(self.base[a.name] * self.drawn) if isinstance(a, Dim) and self.grows(a) and s == self.vsize(a)
+                    else s for a, s in zip(axes, shape))
+        return Draws(shape, top)
 
     def shape(self, axes, batch: int, positions: int) -> tuple:
         sizes = {"B": batch, "P": positions, "K": positions}

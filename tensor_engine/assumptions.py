@@ -672,21 +672,32 @@ def buffer_law(law: str) -> Stated:
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
-    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
-    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
-    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
-    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
-    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
-    "refused. Not derived.")
+    "`tp.kappa`'s particle bias: E[a], E[b] and a paired ratio of two models' kappas at virtual width V are the limit's "
+    "Q plus c1 / V + c2 / V^2 + c3 / V^3 + O(V^-4), and the nested Richardson R3 = Q_(V/2) / 3 - 2 Q_V + 8 Q_(2V) / 3 "
+    "over one draw at 2V is reported: its 1/V and 1/V^2 terms cancel, leaving c3 / V^3 + O(V^-4). Its remainder is "
+    "taken at most the c2 term at 2V, |R3 - Q| <= |c2| / (4 V^2), c2 read off the three widths with its se (P122 "
+    "referee: true on its toys from V = 8, ratio 0.20 at V = 32, 1.4-2.6 at V <= 4, hence at least 8 particles per "
+    "growing dim at V/2). Neither the expansion nor the remainder is derived for `LimitModel`'s persistent particles "
+    "(P122 (5.5)-(5.12) certify R3 only for a chain with fresh samples per stage, with constants not computable at "
+    "this scale; its V x V weights admit no unbiased multilevel estimator, the coupled level variance staying n^-1: "
+    "P126 referee). The bias is the hidden law's population statistics' (normalisers, attention, conditioning); the "
+    "readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the classes K. A sign-like "
+    "step on particle averages, whose bias is not such a series, is refused.")
 
 KAPPA_LIMIT_READOUT = Stated(
     "kappa limit readout",
     "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
     "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
-    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
-    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
-    "law draws targets i.i.d., independently of the inputs.")
+    "H0 = I/K - 1 1^T/K^2 exactly, and the loss curvature b = E[fdot^T H0 fdot] + E[r0^T fddot] is its Gauss-Newton "
+    "term: E[r0^T fddot] = 0 is derived where the readout's init is sign-symmetric and the step odd in its gradient "
+    "(`tp.kappa._curvature_stated`, P122 §1.1; `KAPPA_ODD_STEP` where the step is not probed). The tangent lies in the "
+    "span of the step targets' residuals. The data law draws targets i.i.d., independently of the inputs.")
+
+KAPPA_ODD_STEP = Stated(
+    "kappa odd step",
+    "`tp.kappa`: the stepped group's first step is odd in its gradient, u(-g) = -u(g), so the network curvature "
+    "E[r0^T fddot] vanishes under the readout's sign flip (`tp.kappa._curvature_stated`). Stated only where its "
+    "transform has no torch execution to probe; probed otherwise, and refused where it is not odd.")
 
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",

@@ -87,6 +87,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
     random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
+    Done on `cl-kappa-width-limit2`: the readout in its width limit (P115); V/2, V, 2V nested in one 2V draw and R3
+    reported (P122/P126 referees); E[r₀ᵀf̈] = 0 derived (readout sign flip). Open: the unbiased fresh-head multilevel
+    estimator for the queued covariance-state engine (P126 (b)1; `LimitModel`'s V×V weights cannot host one), which
+    would retire `KAPPA_PARTICLE_BIAS`'s stated remainder; P122 Q5 (1/V expansion for persistent particles).
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`

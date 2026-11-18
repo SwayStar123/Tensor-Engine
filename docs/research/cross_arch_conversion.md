@@ -136,24 +136,20 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   at $h$ or $h/2$;
   R5, a step not moving the logits at leading order. The transverse case with a nonzero, non-degenerate input is not
   detected beyond R3.
-- *Error.* $R$ replicas (fresh particles, $V$ each, and batches; common random numbers across $c$, across $V$, $2V$, and across models: each random source draws from its own stream keyed by its name at the replica's seed, `LimitModel.stream`). The held-out loss integrates its target exactly (`validate.expected_loss`; the data law draws targets independently of the inputs). Replicas are adjusted by controls of mean exactly 0 under the data law (the step batch's target skew, the two batches' token overlap and dispersions), each replica's coefficients fitted on the others (leave one out, so the adjusted mean stays unbiased); every estimate is a smooth function of the adjusted means, its influence and $O(1/R)$ bias from the delta method (`tp.kappa._delta`).
-  Per stencil $\kappa_h=\bar b_h/\bar a_h$ with its delta-method influence $\psi_h$; reported at $2V$,
-  $\kappa=(4\kappa_{h/2}-\kappa_h)/3$, $\psi=(4\psi_{h/2}-\psi_h)/3$ (`FirstStep.a`, `b`: the extrapolated means).
-  Its SE bounds only the replica scatter at fixed $V$. The bound is the sum of: $t_{R-1}$-quantile SE
-  at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), the $2V$ value's particle
-  bias from $V/2,V,2V$ on the same replicas: with $d_0,d_1$ the two changes, $c_1/V+c_2/V^2$ solved gives
-  $d_1-(d_0-2d_1)/3$, plus $|d_0-2d_1|/6$ for the next order (at most the $c_2$ term at $2V$, stated:
-  `KAPPA_PARTICLE_BIAS`), each with its paired $t$-quantile SE. A readout Gram read as a particle average carries
-  $1+K/N$ (P77b's Wishart law $\mathbb E[GJG]=(1+1/N)J+\mathrm{tr}(J)I/N$; two widths alone are not a bound,
-  P79), so $K/N<\tfrac12$ at $V/2$ is required; the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
-  $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
-  (its own noise uncovered), and
-  $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
+- *Error.* $R$ replicas (fresh particles and batches; common random numbers across $c$, across widths, and across models: each random source draws from its own stream keyed by its name at the replica's seed, `LimitModel.stream`). The held-out loss integrates its target exactly (`validate.expected_loss`; the data law draws targets independently of the inputs). Replicas are adjusted by controls of mean exactly 0 under the data law (the step batch's target skew, the two batches' token overlap and dispersions), each replica's coefficients fitted on the others (leave one out, so the adjusted mean stays unbiased); every estimate is a smooth function of the adjusted means, its influence and $O(1/R)$ bias from the delta method (`tp.kappa._delta`).
+  Per replica, stencil and width: $a$, $b$; $\bar a$, $\bar b$ are Richardson-extrapolated in $h$, then over
+  $V/2,V,2V$ run as the leading blocks of one draw at $2V$ (each width exact in law, the three coupled:
+  `LimitModel(drawn=)`) by the nested $R_3=\tfrac13Q_{V/2}-2Q_V+\tfrac83Q_{2V}$, whose $1/V$, $1/V^2$ terms cancel
+  (P122 (5.11); variance ×4–5.6 below independent widths, P126 referee). Each mean's bound is the sum of the
+  $t_{R-1}$-quantile SE of its paired $R_3$ at two-sided $0.27\%$; the stated remainder $|R_3-Q|\le|c_2|/(4V^2)$, read
+  as $|d_0-2d_1|/6$ from the width changes with its paired $t$-quantile SE (`KAPPA_PARTICLE_BIAS`; at least 8
+  particles per growing dim at $V/2$); and the $R_3$ of the removed $h^2$ terms $T$ with its paired SE, times
   $3/(3-4q)$, $q=\rho^2/(1-\rho^2)$ with $\rho$ the stencil's largest: if $|k_jh^{2j}|\le\rho^{2j-2}|k_1h^2|$ in
-  $\kappa_h=\kappa+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),
-  $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$
-  and Richardson leaves at most $|k_1h^2|\,q/3$; refused at $\rho^2\ge3/7$. No Chebyshev step: coverage is per term,
-  not joint. Not bounded: what no replica sampled. The limit's $r^{-1/2}$ gap to finite width is not an MC error.
+  $Q_h=Q+\sum_jk_jh^{2j}$ (no singularity nearer than the recorded ones: `KAPPA_STEP_EXPANSION`),
+  $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$ and Richardson leaves at most $|k_1h^2|\,q/3$; refused at $\rho^2\ge3/7$.
+  $\kappa=\bar b/\bar a$ is bounded by P115 (92), $(e_b+|\kappa|e_a)/(\bar a-e_a)$. In the limit
+  $\mathbb E\langle r_0,\ddot f\rangle=0$ (the readout's sign flip, P122 §1.1), so $b$ is read as its Gauss–Newton term.
+  No Chebyshev step: coverage is per term, not joint. Not bounded: what no replica sampled. The limit's $r^{-1/2}$ gap to finite width is not an MC error.
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$
   shapes, $\alpha$, $b$, $T$), and that rescale persisting: each group keeps its init alignment and preconditioner

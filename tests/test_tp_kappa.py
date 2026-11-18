@@ -668,19 +668,18 @@ def test_the_ratio_bias_is_the_ratio_of_means_second_order_bias():
     assert abs(estimated.mean().item() - 0.005) <= 0.001
 
 
-def test_the_particle_bias_from_three_widths_is_exact_to_second_order_and_bounded():
-    """kappa_V = 2 + 3 / V + 5 / V^2 exactly (no noise) at V = 4, 8, 16: `_particle` gives the 2V value's bias
-    3 / 16 + 5 / 256 exactly and bounds it by the c2 term 5 / 256 more; with a third-order term 400 / V^3 (twenty times
-    the second's at 2V: outside the premise, negative control) its estimate misses by over 1.1 times that remainder
-    (the remainder grows with the cubic too, so the miss is never large)."""
+def test_the_nested_extrapolation_is_exact_to_second_order_and_states_the_c2_term_as_its_remainder():
+    """Q_V = 2 + 3 / V + 5 / V^2 exactly (no noise) at V = 4, 8, 16: `_extrapolated`'s R3 is the limit 2 exactly and
+    its stated remainder the c2 term at 2V, 5 / 256; with a third-order term 400 / V^3 (outside the premise, negative
+    control) R3 is off by exactly 400 / 8^3, beyond that remainder."""
     def at(m, i, cubic=0.0):
         v = 4 * 2 ** i
         return 2 + 3 / v + 5 / v ** 2 + cubic / v ** 3 + 0 * m.sum()
     y = torch.zeros(4, 1, dtype=torch.float64)
-    bias, bound = kappa._particle(y, at, 3.0)
-    assert bias == pytest.approx(3 / 16 + 5 / 256) and bound - abs(bias) == pytest.approx(5 / 256)
-    bias, bound = kappa._particle(y, lambda m, i: at(m, i, 400.0), 3.0)
-    assert abs(bias - (3 / 16 + 5 / 256 + 400 / 16 ** 3)) > 1.1 * (bound - abs(bias))
+    value, _, _, remainder = kappa._extrapolated(y, at, 3.0)
+    assert value == pytest.approx(2, abs=1e-12) and remainder == pytest.approx(5 / 256)
+    value, _, _, remainder = kappa._extrapolated(y, lambda m, i: at(m, i, 400.0), 3.0)
+    assert value - 2 == pytest.approx(400 / 8 ** 3) and value - 2 > remainder
 
 
 def test_a_nonlinear_step_on_particle_averaged_gradient_entries_is_refused():
@@ -740,24 +739,28 @@ def test_the_held_out_loss_integrates_its_target_exactly():
 
 def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width(monkeypatch):
     """`kappa._run` replaced by replicas of known a_h = a + 3 h^2, b_h = b + 5 h^2 (a, b by seed and width): the seeds
-    run at V/2, V and 2V are the same; E[a] and E[b] are the 2V replicas' means Richardson-extrapolated in h (exact
-    here), kappa their ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error bounds; the limit
-    readout, step-expansion, particle-bias and sampling assumptions are stated."""
+    run at V/2, V and 2V are the same, each width drawn at 2V (nested); E[a] and E[b] are the replicas' means
+    Richardson-extrapolated in h (exact here) and nested over the widths (R3), kappa their ratio, its error P115 (92)'s
+    (e_b + kappa e_a) / (E[a] - e_a) of their error bounds; the limit readout, step-expansion, particle-bias and
+    sampling assumptions are stated."""
     seen = []
 
-    def run(model, rules, optimizer, betas, virtual, seed, data, batches, step):
-        seen.append((virtual, seed))
+    def run(model, rules, optimizer, betas, virtual, drawn, seed, data, batches, step):
+        seen.append((virtual, drawn, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
         return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], (), h, 0.0)
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
-    assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
+    assert seen == [(v, 16, s) for v in (4, 8, 16) for s in range(3, 9)]
     found = found.estimate if isinstance(found, kappa.Unbounded) else found
-    ab = [torch.rand(2, generator=torch.Generator().manual_seed(s + 16), dtype=torch.float64) for s in range(3, 9)]
-    a = math.fsum(1 + 0.3 * x[0].item() for x in ab) / 6
-    b = math.fsum(2 + 0.5 * x[1].item() for x in ab) / 6
+    means = []
+    for v in (4, 8, 16):
+        ab = [torch.rand(2, generator=torch.Generator().manual_seed(s + v), dtype=torch.float64) for s in range(3, 9)]
+        means.append((math.fsum(1 + 0.3 * x[0].item() for x in ab) / 6,
+                      math.fsum(2 + 0.5 * x[1].item() for x in ab) / 6))
+    a, b = (math.fsum(w * m[j] for w, m in zip(kappa.NESTED, means)) for j in (0, 1))
     assert (found.a, found.b) == (pytest.approx(a), pytest.approx(b)) and found.kappa == pytest.approx(b / a)
     assert found.error == pytest.approx((found.b_error + found.kappa * found.a_error) / (found.a - found.a_error))
     assert {KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL} <= set(found.stated)
@@ -774,7 +777,7 @@ def test_a_run_at_a_full_vocabulary_holds_no_class_sized_array(optimizer):
     gen = torch.Generator().manual_seed(0)
     batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
     rules = {n: r if n == "W_h" else replace(r, lr=None) for n, r in model.rules.items()}
-    line = kappa._stepped(model, rules, optimizer, DEFAULT_BETAS, 4, 0, data, *batches)
+    line = kappa._stepped(model, rules, optimizer, DEFAULT_BETAS, 4, 4, 0, data, *batches)
     classes = 2 if optimizer is SGD else len(torch.unique(batches[0][1])) + 1
     shapes = [n.shape for n in line.limit.params.values() if hasattr(n, "shape")]
     shapes += [n.shape for n in line.limit.values.values()]
@@ -806,7 +809,7 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
                                scales=torch.ones(rows, dtype=torch.float64)) if unit else c
             kappa._classes = reduced
             try:
-                lines.append(kappa._stepped(model, rules, SGD, DEFAULT_BETAS, 64, seed, PROBE["data"], *batches))
+                lines.append(kappa._stepped(model, rules, SGD, DEFAULT_BETAS, 64, 64, seed, PROBE["data"], *batches))
             finally:
                 kappa._classes = classes
         f_unit, f = ((line.forward(1e-3) - line.forward(-1e-3)) / 2e-3 for line in lines)

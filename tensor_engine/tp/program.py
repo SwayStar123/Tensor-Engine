@@ -215,6 +215,7 @@ class GrownMatrix:
         self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
         self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
         self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
+        self.draws = (layout.draws(in_dims), layout.draws(out_dims))     # each side's particle draws (`Draws`)
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.sampled = False                      # whether the last `act` read a sampled moment
@@ -231,7 +232,7 @@ class GrownMatrix:
         if scale is not None:
             layout.add_source(key, tuple(out_dims) + tuple(in_dims))
             self.gauss = GaussianMatrix(key, self.c_in, self.c_out, self.base_out / self.base_in, gen, dtype,
-                                        along=self.along)
+                                        along=self.along, draws=self.draws)
         self.updates: list = []
         self.step_updates: list[list] = []        # per update: the FiniteRank terms it added
         self.pairs: list = []                     # this step's (D, X) gradient factors, column series
@@ -348,7 +349,9 @@ class LimitModel:
 
     ``base``: base size per dim (sizes are base * r^width_exponent, as `Shape`); ``base_depth``: blocks per
     stream; ``ratios``: other axes' ratios (depth, ...), width is the limit's variable. ``virtual``:
-    particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
+    particles per unit of base size of a growing dim; ``drawn`` (default ``virtual``): the virtual width every particle
+    draw is made at, the run reading its leading block (`tape.Layout.draws`: runs at several widths nest in one draw,
+    each exact in law); ``sample``: coordinate sample for Adam's
     entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
@@ -365,7 +368,8 @@ class LimitModel:
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
+                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, drawn: int | None = None,
+                 sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
         if any(p.ball is not None for p in graph.params.values()):
@@ -373,7 +377,7 @@ class LimitModel:
                                "renormalisation")
         graph, base = split(graph, base)        # one dim per index space: the layout reads dims by name
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
-        self.layout = Layout(graph, base, virtual)
+        self.layout = Layout(graph, base, virtual, drawn)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
         self.update_resolution = self.resolution if test_updates else None
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
@@ -504,7 +508,8 @@ class LimitModel:
         if init is None:
             return Node.leaf(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.stream(f"param {key}")))
-        value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
+        draws = self.layout.draws(axes, shape)
+        value, again = (draws.leading(lambda top, s=s: self._draw(op, top, init.coef, s)) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
             return Node.leaf(Series(), axes, shape, key)
         if torch.equal(value, again):
