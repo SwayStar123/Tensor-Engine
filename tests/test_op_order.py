@@ -27,6 +27,7 @@ from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHEC
 from tests import test_delta_rule_value as delta
 from tests import test_fused_slices as fused
 from tests.test_tied_head_gauge import TwoReads, V, T
+from tests.test_upper_only_reads import assert_adds_readings
 
 SEEDS = range(6)
 
@@ -207,10 +208,14 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
 @pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the rules are the
-    bare graph's, in both sum orders."""
-    expected = rules(equal_depth(tied=tied), ADAM)
+    bare graph's, in both sum orders, but for a relu's premise (its change read at its Lipschitz bound, upper_only:
+    its inactive half) on the parameter nearest it."""
+    bare = derive_for(equal_depth(tied=tied), ADAM)
+    added = {name: {"delta reads act_lipschitz"} for name, ops in (("U", on_u), ("W", on_w)) if "relu" in ops}
     for swap in (False, True):
-        assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM)[:3] == expected[:3]
+        d = derive_for(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM)
+        assert (d.factors, sorted(d.issues)) == (bare.factors, sorted(bare.issues))
+        assert_adds_readings(parameterize(d, ADAM), parameterize(bare, ADAM), added)
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])

@@ -160,14 +160,14 @@ def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]
     return value
 
 
-def upper_only_reasons(op: Op, claim, direction: str, holds: Callable[[], frozenset[str]],
+def upper_only_reasons(op: Op, claim: str, direction: str, holds: Callable[[], frozenset[str]],
                        inputs: frozenset[int] | None = None) -> tuple[str, ...]:
-    """The reasons of the table's upper_only entries (`gated` by op's structural conditions, ``holds``) for ``claim``
-    read by ``op`` in ``direction``, of op's kind and variant (`role_prefix`); with ``inputs``, a backward entry naming
-    an input ("in<name>: ") only where it flows to one of them."""
+    """The reasons of the table's upper_only entries (`gated` by op's structural conditions, ``holds``) for the claim
+    named ``claim`` read by ``op`` in ``direction``, of op's kind and variant (`role_prefix`); with ``inputs``, a
+    backward entry naming an input ("in<name>: ") only where it flows to one of them."""
     prefix, names = role_prefix(op), input_names(op)
     found = []
-    for key, value in _listed().get((op.kind, direction, claim.name), ()):
+    for key, value in _listed().get((op.kind, direction, claim), ()):
         if not key[4].startswith(prefix):
             continue
         named = {i for i, name in enumerate(names) if key[4][len(prefix):].startswith(f"in{name}: ")}

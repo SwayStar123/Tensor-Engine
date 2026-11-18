@@ -1,5 +1,6 @@
 """Upper-only terms the solver reads as attained are stated, mapped to conditional claims, and fail where executed."""
 import re
+from dataclasses import replace
 
 import pytest
 import torch
@@ -22,10 +23,35 @@ def lines(d) -> set[str]:
     return {line for s in d.stated if s.name == STATEMENT for line in re.findall(r"\w+ \(\w+ reads \w+\)", s.statement)}
 
 
-def carriers(d, line: str) -> set[str]:
-    """The parameters whose own statement lists ``line``."""
+def carriers(d, reading: str) -> set[str]:
+    """The parameters whose own statement lists ``reading`` (a direction and claim: it names no tensor)."""
     return {name for name, found in d.param_stated.items()
-            if any(s.name == STATEMENT and line in s.statement for s in found)}
+            if any(s.name == STATEMENT and re.search(rf"(^|; ){reading}[;:]", s.statement) for s in found)}
+
+
+def item(line: str) -> str:
+    """A wide line's reading without its tensor: what a parameter's statement lists."""
+    return line[line.index("(") + 1:-1]
+
+
+def readers(d, line: str) -> set[str]:
+    """The tensors whose readings list ``line``'s item."""
+    return {found.split(" (")[0] for found in lines(d) if item(found) == item(line)}
+
+
+def readings(rule) -> tuple:
+    """``rule`` without its upper-only statement, and the readings that statement lists (a direction and claim each)."""
+    own = [s.statement.split(": each reads")[0].split("; ") for s in rule.assumes if s.name == STATEMENT]
+    return replace(rule, assumes=tuple(s for s in rule.assumes if s.name != STATEMENT)), set(*own)
+
+
+def assert_adds_readings(rules: dict, base: dict, added: dict[str, set[str]]) -> None:
+    """``rules`` are ``base`` but for the new upper-only readings ``added`` (a parameter's, none where absent): a
+    graph adding an op whose attained reading is a premise derives the same coefficients on that premise."""
+    assert rules.keys() == base.keys()
+    for name, rule in rules.items():
+        (own, found), (expected, before), new = readings(rule), readings(base[name]), added.get(name, set())
+        assert own == expected and found == before | new and not before & new, name
 
 
 def ancestors(graph, tensors) -> set[str]:
@@ -48,9 +74,8 @@ def test_act_lipschitz_read_is_stated_where_the_function_has_a_flat_or_saturatin
     acts = [op.output.name for op in graph.ops if op.kind == "act"]
     expected = {f"{name} (delta reads act_lipschitz)" for name in acts} if act != "identity" else set()
     assert {line for line in lines(d) if "act_lipschitz" in line} == expected
-    for name in acts:
-        line = f"{name} (delta reads act_lipschitz)"
-        assert carriers(d, line) == (set(nearest_params(graph, name)) if act != "identity" else set())
+    near = set().union(*(nearest_params(graph, name) for name in acts))
+    assert carriers(d, "delta reads act_lipschitz") == (near if act != "identity" else set())
 
 
 def test_a_partly_unattained_op_states_the_reads_of_its_attained_part():
@@ -60,9 +85,11 @@ def test_a_partly_unattained_op_states_the_reads_of_its_attained_part():
     d = derive_for(graph, ADAM)
     assert "routed" in d.exempt and d.attained_delta["routed"] is not None
     delta = {line for line in lines(d) if line.startswith("routed (delta reads ")}
-    assert delta and all(carriers(d, line) == set(nearest_params(graph, "routed")) for line in delta)
+    assert delta and all(carriers(d, item(line)) == set().union(*(nearest_params(graph, t) for t in readers(d, line)))
+                         for line in delta)
     routed = next(op for op in graph.ops if op.output.name == "routed")
-    assert carriers(d, "routed (backward reads equicorrelated_sum)") == ancestors(graph, routed.inputs)
+    assert readers(d, "routed (backward reads equicorrelated_sum)") == {"routed"}
+    assert carriers(d, "backward reads equicorrelated_sum") == ancestors(graph, routed.inputs)
 
 
 def test_a_parameter_gradient_read_is_stated_on_that_parameter():
@@ -71,7 +98,8 @@ def test_a_parameter_gradient_read_is_stated_on_that_parameter():
     h = g.act(g.linear(g.input("x", d_in), n, "W1"), "tanh", name="h")
     g.loss(g.linear(g.gain(h, "G", (n,)), d_out, "W_out"))
     d = derive(g)
-    assert carriers(d, "G (param_activation reads gain_param_gradient)") == {"G"}
+    assert readers(d, "G (param_activation reads gain_param_gradient)") == {"G"}
+    assert carriers(d, "param_activation reads gain_param_gradient") == {"G"}
 
 
 def test_a_backward_entry_naming_an_input_counts_only_where_the_gradient_reaches_it():
@@ -79,7 +107,7 @@ def test_a_backward_entry_naming_an_input_counts_only_where_the_gradient_reaches
     n = g.dim("hidden", width=1)
     g.lerp(g.input("a", n), g.input("b", n), "y", "w")
     op = next(o for o in g.ops if o.kind == "lerp")
-    reasons = {inputs: set(attainment.upper_only_reasons(op, CLAIMS["lerp_backward"], "backward", frozenset, inputs))
+    reasons = {inputs: set(attainment.upper_only_reasons(op, "lerp_backward", "backward", frozenset, inputs))
                for inputs in (frozenset({0}), frozenset({1}), None)}
     assert reasons[frozenset({0})] and reasons[frozenset({1})]
     assert not reasons[frozenset({0})] & reasons[frozenset({1})]

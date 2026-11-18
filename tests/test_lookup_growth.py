@@ -15,6 +15,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, fired, off, stale
 
 from tensor_engine.model_zoo.models import lookup_mlp
+from tests.test_upper_only_reads import assert_adds_readings
 
 n, ONE = Mono.of(width=1), Mono()
 BASE = {"vocab": 64, "hidden": 32, "out": 32, "ctx": 16}
@@ -56,11 +57,13 @@ def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
 
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_growing_position_table_and_tied_head(opt):
-    """A zero-init position-index table over a growing dim reads as one entry too (no n^-1/2 anywhere); a tied head
-    makes the matrix a dense use as well, but the lookup's own init is still Theta(1)."""
+    """A zero-init position-index table over a growing dim reads as one entry too (no n^-1/2 anywhere; the token
+    table's rule rests on one more premise, the sum of the two lookups read attained); a tied head makes the matrix a
+    dense use as well, but the lookup's own init is still Theta(1)."""
     d, positions = _rules(lookup_mlp(positions=True), opt)
     _, plain = _rules(lookup_mlp(), opt)
-    assert positions["embed"] == plain["embed"] and positions["pos_embed"].init_std is None
+    assert_adds_readings({"embed": positions["embed"]}, {"embed": plain["embed"]}, {"embed": {"delta reads add_bound"}})
+    assert positions["pos_embed"].init_std is None
     assert positions["pos_embed"].lr == plain["embed"].lr
     assert d.forward["pos_embed"] == d.delta["pos_embed"] == ONE
     d, tied = _rules(lookup_mlp(tied=True), opt)

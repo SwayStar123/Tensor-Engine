@@ -25,6 +25,7 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests.cached import copied
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
+from tests.test_upper_only_reads import ancestors, assert_adds_readings
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -100,20 +101,29 @@ def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
     assert observed(without_dropout(2, ADAM)[0]) != observed(hit) and repr(without_dropout(1, SGD)[1]) != repr(rules)
 
 
+def mask_independence(graph) -> dict[str, set[str]]:
+    """The reading a dropout adds: its backward identity read attained, a premise (the mask independent of the output
+    gradient, `positivity.ATTAINS` upper_only) of each parameter whose gradient passes it."""
+    passing = ancestors(graph, [x for op in graph.ops if op.kind == "dropout" for x in op.inputs])
+    return {name: {"backward reads dropout_forward"} for name in passing}
+
+
 @pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
 @pytest.mark.parametrize("per", ["coordinate", "example"])
 @pytest.mark.parametrize("case", range(len(CASES)), ids=["mlp", "stack-half", "stack-one"])
 def test_dropout_changes_no_parameterization(case, per, opt):
     """The mask has mean one, so every parameter's (sigma, mu), every derived factor and the rendered rules are those of
-    the graph without the dropout ops, and the dropout adds no issue."""
+    the graph without the dropout ops, and the dropout adds no issue; its rules rest on one more premise
+    (`mask_independence`)."""
     build_graph, kwargs, independent = CASES[case]
-    with_ = derive_for(build_graph(per=per, **kwargs), opt, init_independent_of=independent)
+    graph = build_graph(per=per, **kwargs)
+    with_ = derive_for(graph, opt, init_independent_of=independent)
     without, rules_without = without_dropout(case, opt)
     assert with_.unresolved == [] and without.unresolved == []
     assert with_.factors == without.factors
     for name, r in without.params.items():
         assert (with_.params[name].sigma, with_.params[name].mu) == (r.sigma, r.mu), name
-    assert parameterize(with_, opt) == rules_without
+    assert_adds_readings(parameterize(with_, opt), rules_without, mask_independence(graph))
     for name, forward in without.forward.items():
         assert with_.forward[name] == forward and with_.delta[name] == without.delta[name], name
 
@@ -495,11 +505,12 @@ def test_a_hand_written_mask_names_the_supported_dropouts():
 
 
 def test_traced_dropout_changes_no_rule():
-    """As for a built graph (`test_dropout_changes_no_parameterization`): a traced dropout leaves every rule alone."""
+    """As for a built graph (`test_dropout_changes_no_parameterization`): a traced dropout leaves every rule alone but
+    for its premise."""
     with_ = _trace_mlp(p=0.2)
     without = _trace_mlp(p=0.0)
     a, b = (derive_for(t.graph, ADAM) for t in (with_, without))
-    assert parameterize(a, ADAM) == parameterize(b, ADAM)
+    assert_adds_readings(parameterize(a, ADAM), parameterize(b, ADAM), mask_independence(with_.graph))
 
 
 # ----- the mask on the attention probabilities: its sequence-length rule ----------------------------------------------------

@@ -262,7 +262,7 @@ class Build:
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
     attained_reads: tuple = field(compare=False)    # the `ClaimRead`s it and the gradients' attainment take as attained
-    path_sums: dict = field(compare=False)    # its gradients attained as sums over several paths
+    path_sums: tuple = field(compare=False)    # its gradients attained as sums over several paths (line, where)
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -1130,11 +1130,11 @@ def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[
 
 
 class ClaimRead(NamedTuple):
-    """A claim the solver reads as attained: by ``op`` in ``direction``; ``inputs``: the backward results it gives
-    (None: every input; empty: the parameter's gradient)."""
+    """A claim the solver reads as attained (``claim``: its name): by ``op`` in ``direction``; ``inputs``: the backward
+    results it gives (None: every input; empty: the parameter's gradient)."""
     op: Op
     direction: str
-    claim: object
+    claim: str
     inputs: frozenset[int] | None = None
 
 
@@ -1147,8 +1147,8 @@ def _gradient_attainment(graph: Graph, a: Assumptions, zero: set[str]):
 
 def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]):
     """(`unattained_gradients`' parameters and tensors, the `ClaimRead`s it takes as attained, the gradients it reads
-    attained as sums over several attained paths: line -> the tensor they meet at, or the parameter used several
-    times)."""
+    attained as sums over several attained paths: (line, the tensor they meet at or the parameter used several
+    times) pairs); immutable, as the memo shares it."""
     attained: set[Tensor] = set(graph.loss_inputs)
     paths: Counter = Counter(graph.loss_inputs)     # the attained paths each tensor's gradient sums (one: the loss)
     uses: dict[str, list] = {}                      # each parameter's attained uses
@@ -1167,17 +1167,18 @@ def _unattained_gradients_of(graph: Graph, a: Assumptions, zero: set[str]):
         attained.update(op.inputs[i] for i in through)
         paths.update(op.inputs[i] for i in through)
         if through:
-            reads += [ClaimRead(op, "backward", claim, through) for claim in _distinct(used)]
+            reads += [ClaimRead(op, "backward", claim.name, through) for claim in _distinct(used)]
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
             if reached and not _unattained_inputs(graph, op, used):
                 strong.add(op.param.name)
                 uses.setdefault(op.param.name, []).append(op)
-                reads += [ClaimRead(op, "param_activation", claim, frozenset()) for claim in _distinct(used)]
-    sums = {f"tensor {t.name}: {n} paths": t for t, n in paths.items() if n > 1}
-    sums |= {f"parameter {name}: {len(ops)} uses": name for name, ops in uses.items() if len(ops) > 1}
-    return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}, tuple(reads), sums
+                reads += [ClaimRead(op, "param_activation", claim.name, frozenset()) for claim in _distinct(used)]
+    sums = tuple((f"tensor {t.name}: {n} paths", t) for t, n in paths.items() if n > 1)
+    sums += tuple((f"parameter {name}: {len(ops)} uses", name) for name, ops in uses.items() if len(ops) > 1)
+    return (frozenset(graph.params) - strong, frozenset(t for t in graph.tensors.values() if t not in attained),
+            tuple(reads), sums)
 
 
 def _distinct(used) -> list:
@@ -1538,9 +1539,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
         whole = claims_ok and name not in weak_params and not any(t in partial for t in rules.operands(op))
         if attained or out.name not in ctx.bounded:      # its forward is read attained
-            attained_reads += [ClaimRead(op, "forward", claim) for claim in _distinct(used[:delta_before])]
+            attained_reads += [ClaimRead(op, "forward", claim.name) for claim in _distinct(used[:delta_before])]
         if attained or whole:      # its change terms are read attained (the non-lazy desideratum, `attained_terms_of`)
-            attained_reads += [ClaimRead(op, "delta", claim) for claim in _distinct(used[delta_before:])]
+            attained_reads += [ClaimRead(op, "delta", claim.name) for claim in _distinct(used[delta_before:])]
         if not whole:
             partial[out] = dict(NO_CHANGE)
         required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
@@ -1711,7 +1712,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
 def _attained_claims(graph: Graph, op: Op, used) -> list[ClaimRead]:
     """The change readings of the claims among ``used`` (an attained part's run, `_split_terms`) not unattained for
     ``op``: its attained part rests on them."""
-    return [ClaimRead(op, "delta", claim) for claim in _distinct(used)
+    return [ClaimRead(op, "delta", claim.name) for claim in _distinct(used)
             if not (claim.unattained and primitives.of(op).unattained_inputs(op, claim, graph))]
 
 
@@ -1719,7 +1720,7 @@ def _upper_only_uses(reads, structure: InitStructure) -> dict[ClaimRead, tuple[s
     """Of ``reads`` (`ClaimRead`s), those of a term the attainment table lists upper_only for the op
     (`attainment.upper_only_reasons`), with its reasons."""
     found = {}
-    for read in {(read.op, read.direction, id(read.claim), read.inputs): read for read in reads}.values():
+    for read in dict.fromkeys(reads):
         reasons = upper_only_reasons(read.op, read.claim, read.direction, lambda: structure.met(read.op), read.inputs)
         if reasons:
             found[read] = reasons
@@ -1738,19 +1739,22 @@ def _state_upper_only(graph: Graph, d: Derivation, uses: dict, upstream: Callabl
         if read.direction == "backward":
             return set().union(*(upstream()[read.op.inputs[i].name] for i in read.inputs))
         return {read.op.param.name}
-    entries = [((f"{read.op.output.name} ({read.direction} reads {read.claim.name})",
-                 {(read.claim.name, why) for why in reasons}), params)
-               for read, reasons in uses.items() for params in [carriers(read)]
-               if params or read.direction != "backward"]
-    if entries:
-        _state_each(d, lambda items: upper_only_attained({line for line, _ in items},
-                                                         {pair for _, pairs in items for pair in pairs}), entries)
+    stated = [(read, {(read.claim, why) for why in reasons}, params)
+              for read, reasons in uses.items() for params in [carriers(read)]
+              if params or read.direction != "backward"]
+    if stated:
+        wide = upper_only_attained({f"{read.op.output.name} ({read.direction} reads {read.claim})"
+                                    for read, _, _ in stated}, set().union(*(pairs for _, pairs, _ in stated)))
+        _state_each(d, wide, lambda items: upper_only_attained({line for line, _ in items},
+                                                               set().union(*(pairs for _, pairs in items))),
+                    [((f"{read.direction} reads {read.claim}", pairs), params) for read, pairs, params in stated])
 
 
-def _state_each(d: Derivation, make: Callable[[list], Stated], entries: list) -> None:
-    """State ``make`` of every item in ``d``, and on each parameter ``make`` of its own items (`with_parts`);
-    ``entries``: (item, the parameters it rests on)."""
-    d.stated += (make([item for item, _ in entries]),)
+def _state_each(d: Derivation, wide: Stated, make: Callable[[list], Stated], entries: list) -> None:
+    """State ``wide`` in ``d``, and on each parameter ``make`` of its own items (`with_parts`); ``entries``: (item, the
+    parameters it rests on). An item names no tensor: a parameter's statement depends on its premises, not the graph's
+    spelling or shape."""
+    d.stated += (wide,)
     for name in sorted({p for _, params in entries for p in params}):
         d.param_stated[name] = d.param_stated.get(name, ()) + (make([item for item, params in entries
                                                                      if name in params]),)
@@ -4711,10 +4715,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     attained_reads = built.attained_reads + desiderata_build().attained_reads + derivation.attained_reads
     _state_upper_only(graph, derivation, _upper_only_uses(attained_reads, structure), upstream)
     sums = [(line, upstream()[at.name] if isinstance(at, Tensor) else {at} if graph.params[at].trainable else set())
-            for line, at in built.path_sums.items()]
+            for line, at in built.path_sums]
     sums = [(line, params) for line, params in sums if params]     # a sum no trained parameter's gradient passes
     if sums:
-        _state_each(derivation, path_sum_noncancellation, sums)
+        _state_each(derivation, path_sum_noncancellation([line for line, _ in sums]),
+                    lambda _items: path_sum_noncancellation(), [(None, params) for _, params in sums])
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
@@ -7303,7 +7308,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         blurred = _blurred(op)
         whole = claims_ok and update_ok and not blurred and not any(t in partial for t in rules.operands(op))
         if whole:
-            ctx.attained_reads += [ClaimRead(op, "delta", claim) for claim in _distinct(used)]
+            ctx.attained_reads += [ClaimRead(op, "delta", claim.name) for claim in _distinct(used)]
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
