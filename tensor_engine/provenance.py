@@ -1022,9 +1022,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     gradient reaches; per trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests
     on; per op, the inputs whose forward scale its backward and its own gradient reading read; the tensors the loss's
     gradient reaches; per tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen
-    parameters cut it; a repeated block is upstream of its own stream. A parameter's own gradient reading must read only
-    regimes its op's `Primitive.stated` gives the parameter (raises otherwise)."""
-    from . import primitives, rules
+    parameters cut it; a repeated block is upstream of its own stream."""
+    from . import rules
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
@@ -1041,11 +1040,6 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
                 activation = rules.param_activation(op, unit, assumptions)
             own[op] = tuple(dict.fromkeys(r for _, r in regimes))
-            stated = primitives.of(op).stated(op, assumptions)
-            unstated = [r.name for _, r in regimes if r not in stated]
-            if unstated:
-                raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
-                                   f"which its {op.kind}'s stated lacks")
         backward, param = set(), set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]
@@ -1083,10 +1077,12 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
     """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
-    gradient's flow (`_gradient_flow`)."""
-    flows, _, _, live, upstream = _gradient_flow(graph, assumptions, scales)
+    gradient's flow (`_gradient_flow`), and those of its own gradient reading at a use the loss's gradient reaches."""
+    flows, own, _, live, upstream = _gradient_flow(graph, assumptions, scales)
     out: dict[str, tuple[Stated, ...]] = {}
     for op in (op for op in graph.ops if op.output.name in live):
+        if own.get(op):
+            out[op.param.name] = tuple(dict.fromkeys(out.get(op.param.name, ()) + own[op]))
         for t, regimes in flows[op]:
             for name in sorted(upstream[t]) if regimes else ():
                 out[name] = tuple(dict.fromkeys(out.get(name, ()) + regimes))

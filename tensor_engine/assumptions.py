@@ -377,6 +377,16 @@ def upper_only_attained(uses, reasons) -> Stated:
                   "hold.")
 
 
+def path_sum_noncancellation(sums) -> Stated:
+    """Gradients `solve._unattained_gradients_of` reads attained as the sum of several attained paths; ``sums``: one
+    line each."""
+    return Stated("path-sum noncancellation",
+                  f"{'; '.join(sorted(sums))}: a gradient summed over several attained paths (a tensor's consumers, a "
+                  "parameter's uses) is read attained where one path is: the paths are assumed not to cancel at "
+                  "leading order. Paths meeting again with opposite signs (y = h + (-1) h) or through tied weights can "
+                  "cancel it exactly; then the attained updates, non-laziness and nondegeneracy resting on it may fail.")
+
+
 def attained_change_uncancelled(uses) -> Stated:
     """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
     (`solve.unattained_below`); ``uses``: a description of each."""
@@ -1157,6 +1167,16 @@ TESTED_USE_NONCANCELLATION = Stated(
     "it. A joint-law assumption on activations, backward signals and any data-dependent mixing weights.",
     special_cases=("sign_sum_second_moment", "sign_sum_small_ball", "sign_sum_coherent"),
 )
+
+BROADCAST_COPIES_UNCORRELATED = Stated(
+    "broadcast copies uncorrelated",
+    "A broadcast parameter's gradient read with no mean over its copies (exactly zero, or one only training builds, at "
+    "the init gradient scale: `rules.broadcast_mean`) is read as its independent term, sqrt(K) x s for K growing copies "
+    "(`rulelang.broadcast_pick`): the copies' contributions xi_c pairwise uncorrelated, of mean zero and independent of "
+    "the x they multiply, the hypothesis of the claim it reads. Nothing in the graph decides it: a part common to the "
+    "copies (a loss or data statistic at init) on an x that does not cancel over them adds coherently, up to sqrt(K) "
+    "above the reading.",
+    consequence=("gain_param_gradient", "broadcast_backward_sum", "convex_mean_plus_noise"))
 
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
