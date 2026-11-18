@@ -264,6 +264,7 @@ ASSUMPTION_DISPOSITIONS = {
     "displacement read at the parameter's data": "conditional modelling assumption — a statistical displacement (set by the data a parameter sees) is read at its exposure; a geometric one fixed by the loss is not",
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
+    "positions confined to a span": "conditional modelling assumption (stated) — the rank and the gradient's rewriting over the producing matrix's columns are exact; reading those columns as the sign step's independent Gaussian positions is the declared P_eff's hypothesis",
     "common part along a position axis": "conditional modelling assumption, an upper bound on the gain (stated) — a part common along a prefix or fan-in axis beside larger per-entry parts makes the sign step less coherent than read",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
