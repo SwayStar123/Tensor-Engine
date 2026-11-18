@@ -2,22 +2,23 @@
    and its change per channel; a stream op's change is its stream's accumulated change S) and the loop around it that
    iterates S to a fixed point (at most `MAX_STREAM_ITERATIONS` sweeps, passed in). The copies' deviations a
    hyper_residual reads are solve's, passed per op in the query, not derived here. Lean core only (run by `rulecheck`'s
-   `sweep` query, compared with solve by `tests/test_rulecheck_differential.py`).
+   `sweep` query, compared with solve by `tests/test_rulecheck_differential.py`). The forward splits (`Split`) are
+   solve's too, passed per op.
 
    Tensors are numbered: the graph's inputs first (scale `1`, no change), then the ops' outputs in order. -/
-import TensorEngine.Rules.Graph
-import TensorEngine.Rules.Model
+import TensorEngine.Rules.SplitForward
 import TensorEngine.Rules.Values
 
 namespace TensorEngine.Rules
 
-/-- One op's forward terms' max and its four channels' delta terms (`_delta_terms`), on its inputs' values.
+/-- One op's forward terms' max (`splitForward`) and its four channels' delta terms (`_delta_terms`), on its inputs'
+    values.
     `strict`: fail when a rule records a violated `require_le` (solve records an issue and goes on; the soundness
     theorems are about strict runs). -/
-def nodeRun (strict : Bool) (op : OpInfo) (p : Option ParamScales) (ctx : Ctx) (vs : List ChangeVal) :
+def nodeRun (strict : Bool) (sp : Split) (op : OpInfo) (p : Option ParamScales) (ctx : Ctx) (vs : List ChangeVal) :
     Option (Exp × List Exp × List Exp × List Exp × List Exp) :=
   let xs := vs.map (·.1)
-  match (forward op xs p ctx).run {}, (deltaChannels op xs (vs.map (·.2.1)) (vs.map (·.2.2.1))
+  match (splitForward sp op xs p ctx).run {}, (deltaChannels op xs (vs.map (·.2.1)) (vs.map (·.2.2.1))
       (vs.map (·.2.2.2.1)) (vs.map (·.2.2.2.2)) p ctx).run {} with
   | .ok (fts, fe), .ok ((tS, tL, tP, tG), de) =>
     if !strict || (fe.requires.all (fun b => b.1.le b.2) && de.requires.all (fun b => b.1.le b.2)) then
@@ -40,7 +41,7 @@ def sweepOp (strict : Bool) (S : Streams) (st : List ChangeVal × Streams) (o : 
     Option (List ChangeVal × Streams) := do
   let (env, updated) := st
   let vs ← o.inputs.mapM (env[·]?)
-  let (f, tS, tL, tP, tG) ← nodeRun strict o.op o.p o.ctx vs
+  let (f, tS, tL, tP, tG) ← nodeRun strict o.split o.op o.p o.ctx vs
   match o.stream with
   | none => pure (env ++ [(f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP, Exp.maxList tG)], updated)
   | some s =>

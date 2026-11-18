@@ -4,6 +4,7 @@
    the PREFIX of both attention graphs (embed, ln, W_q, W_k, W_v: the first five ops of `Attn.ops` and `AttnHd.ops`,
    which coincide) as its own evaluation (`attn_prefix_bounds`): the trained theorems use it to obtain uniform bounds on
    the q, k, v quantities before defining the attention ops' quantities. -/
+import Mathlib.Tactic.IntervalCases
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
 import TensorEngine.Proofs.TrainedAttention.ModelHdBasic
 import TensorEngine.Proofs.TrainedAttention.ModelHdRule
@@ -54,6 +55,9 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     ∀ i (hi : i < AttnHd.vals.length), ChangeR A r (q i) AttnHd.vals[i] := by
   have hlen : AttnHd.ops.length = 13 := rfl
   refine (evaluate_sound_lower hr Attn.lowerSet q AttnHd.ops 1 AttnHd.vals [] 1 AttnHd.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0
@@ -202,6 +206,9 @@ theorem attn_prefix_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     ∀ i (hi : i < AttnPre.vals.length), ChangeR A r (q i) AttnPre.vals[i] := by
   have hlen : AttnPre.ops.length = 5 := rfl
   refine (evaluate_sound_lower hr Attn.lowerSet q AttnPre.ops 1 AttnPre.vals [] 1 AttnPre.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
     (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0

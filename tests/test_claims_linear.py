@@ -19,7 +19,7 @@ from tensor_engine.rulelang.vocabulary import read_share
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
 from tests.coherence import coherent
 from tests.patching import patch_claim
-from tests.tp_models import attention_graph
+from tests.tp_models import attention_graph, gated_writes
 
 F = Fraction
 
@@ -515,13 +515,7 @@ def _gated_writes(gate, init=None):
     """Rows looked up before a unit-scale stream, written in every block through ``gate`` (g, rows) -> tensor beside
     W norm(stream), read by the tied head after a final norm; ``init``: pinned inits."""
     from tensor_engine import ADAM, derive_for
-    g = Graph()
-    vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
-    rows = g.linear(g.input("tokens", vocab), d, "embed")
-    s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
-    s = g.residual(s, g.add(gate(g, rows), g.linear(g.norm(s, "ln", gain=False), d, "W"), "w"), "r", scale=Mono())
-    g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head", shared="embed", scale=None))
-    return derive_for(g, ADAM, init=init or {})
+    return derive_for(gated_writes(gate), ADAM, init=init or {})
 
 
 def _scalar_gate(g, rows):

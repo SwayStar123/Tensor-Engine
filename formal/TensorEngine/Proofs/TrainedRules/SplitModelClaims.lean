@@ -49,7 +49,7 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     (hrest : ∀ c, ∃ Ke : ℝ, 0 ≤ Ke ∧ ∀ N : ℝ, 1 ≤ N → EQ Ω nn (Ee c) N ≤ Ke * EQ Ω nn (DX c) N)
     (hL : TClaims L A r E X DX σ μ gr k (fans op).1 (fans op).2 gs)
     (hplain : Plain op) :
-    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
+    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none, {}⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
   have hpgs := hpgc

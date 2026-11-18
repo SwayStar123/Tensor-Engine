@@ -22,7 +22,7 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hc : LinearInitClaims A r (q i) qy σ μ gr k (fans op).1 pg gs)
     (hplain : Plain op) :
-    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨s2, kk, n, qmu, qG, P, Gq, K, hs2, hkk, hn, hmu, hG, hP, hGq, ⟨ns2, nkk, nmu, nG, nP, nGq⟩,
     ⟨nx, nxc⟩, nyc, hF, hS, hL, hPr, hGr⟩ := hc
   refine ⟨FwdHyp.prim (FwdHypPrim.linearInit hk hf hcoh hs2 hkk hn ⟨ns2, nx, nkk⟩ hF) rfl, ?_, nyc 0, nyc 1, nyc 2,
@@ -32,7 +32,7 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
 
 theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "bias") (hc : BiasZeroClaims A r (q i) qy μ gr) :
-    NodeHyp A r ⟨op, [i], some ⟨none, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], some ⟨none, some μ, some gr⟩, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨qb, qmu, K, hb, hmu, nb, nmu, ⟨nx, nxc⟩, nyc, hF, hS, hrest⟩ := hc
   refine ⟨FwdHyp.prim (FwdHypPrim.biasZero hk hb ⟨nx, nb⟩ K hF) rfl, ?_, nyc 0, nyc 1, nyc 2, nyc 3⟩
   refine DeltaHyp.bias hk hmu nxc nmu K (fun c N hN => ?_)
@@ -44,7 +44,7 @@ theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : 
 
 theorem nodeHyp_relu {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "relu") (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
+    NodeHyp A r ⟨op, [i], p, ctx, none, {}⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hD⟩ := hc
   refine ⟨FwdHyp.prim (FwdHypPrim.actRelu hk hf nx K hF) hng, ?_, nyc 0, nyc 1, nyc 2, nyc 3⟩
   exact DeltaHyp.act hk nxc K hD

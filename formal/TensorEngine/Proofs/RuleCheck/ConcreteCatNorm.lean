@@ -3,6 +3,7 @@
    parameterization solve derives, checked by the differential test). The norm's delta divides by its input's scale,
    the concatenation's, which is attained through its first part (claims.CONCAT_FORWARD's exact size-weighted mean
    from below, the part's dominance computed on the evaluator's inputs). -/
+import Mathlib.Tactic.IntervalCases
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
 import TensorEngine.Proofs.RuleCheck.LowerConcat
 
@@ -33,7 +34,7 @@ def ConcatPairClaims (A : Finset String) (r : String → ℝ) (qa qb qz : Change
 theorem nodeHyp_concatPair {op : OpInfo} {i j : Nat} {p : Option ParamScales} {ctx : Ctx} {sa sb tot : Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "concat") (htot : dominantInputSize op = pure tot)
     (hsz : op.inputSizes = [sa, sb]) (hc : ConcatPairClaims A r (q i) (q j) qz sa sb tot) (hng : pretrainedShape p = false := by rfl) :
-    NodeHyp A r ⟨op, [i, j], p, ctx, none⟩ [q i, q j] qz := by
+    NodeHyp A r ⟨op, [i, j], p, ctx, none, {}⟩ [q i, q j] qz := by
   obtain ⟨na, nb, Kf, -, K, hna, hnb, ⟨n1, n2, nch⟩, ⟨nzS, nzL, nzP⟩, hF, -, hD⟩ := hc
   have hns : List.Forall₂ (fun n sz => ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r sz) [na, nb] op.inputSizes := by
     rw [hsz]; exact List.Forall₂.cons hna (List.Forall₂.cons hnb List.Forall₂.nil)
@@ -85,7 +86,11 @@ theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     ∀ i (hi : i < CatNorm.vals.length), ChangeR A r (q i) CatNorm.vals[i] := by
   have hlen : CatNorm.ops.length = 5 := rfl
   refine (evaluate_sound_lowerC hr CatNorm.lowerSet (fun _ => 0) q CatNorm.ops 1 CatNorm.vals [] 1
-    CatNorm.evaluate_eq (fun i hi => by
+    CatNorm.evaluate_eq
+    (fun j hj _ => by
+      rw [hlen] at hj
+      interval_cases j <;> rfl)
+    (fun i hi => by
       have hi0 : i = 0 := by omega
       subst hi0
       exact ⟨hx, fun _ => hxl⟩)

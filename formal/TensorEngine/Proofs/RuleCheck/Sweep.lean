@@ -17,6 +17,7 @@
      computed, `mlp2_relu_adam_bounds` (Concrete.lean), `attn_plain_adam_bounds` (ConcreteAttn.lean) and, with a
      residual stream at its fixed point, `deep_adam_bounds` (ConcreteDeep.lean). -/
 import TensorEngine.Proofs.RuleCheck.ChannelBridge
+import TensorEngine.Proofs.RuleCheck.SplitBasic
 import TensorEngine.Proofs.RuleCheck.SweepHyp
 import TensorEngine.Rules.Examples
 
@@ -36,7 +37,7 @@ variable {A : Finset String} {r : String → ℝ}
 theorem sweepOp_ok {strict : Bool} {S : Streams} {env : List ChangeVal} {U : Streams} {o : GOp}
     {st : List ChangeVal × Streams} (h : sweepOp strict S (env, U) o = some st) :
     ∃ vs f tS tL tP tG, o.inputs.mapM (env[·]?) = some vs ∧
-      nodeRun strict o.op o.p o.ctx vs = some (f, tS, tL, tP, tG) ∧
+      nodeRun strict o.split o.op o.p o.ctx vs = some (f, tS, tL, tP, tG) ∧
       match o.stream with
       | none => st = (env ++ [(f, Exp.maxList tS, Exp.maxList tL, Exp.maxList tP, Exp.maxList tG)], U)
       | some s =>
@@ -47,7 +48,7 @@ theorem sweepOp_ok {strict : Bool} {S : Streams} {env : List ChangeVal} {U : Str
   cases hm : o.inputs.mapM (env[·]?) with
   | none => simp [hm] at h
   | some vs =>
-    cases hn : nodeRun strict o.op o.p o.ctx vs with
+    cases hn : nodeRun strict o.split o.op o.p o.ctx vs with
     | none => simp [hm, hn] at h
     | some t =>
       obtain ⟨f, tS, tL, tP, tG⟩ := t
@@ -147,16 +148,16 @@ theorem evaluateStreams_fixed (strict : Bool) (ops : List GOp) (env : List Chang
 
 /-! ### soundness at the fixed point -/
 
-/-- An op's rule run on sound inputs: its forward scale bounds `qF` (`FwdHyp`), its channels' terms bound `qv`'s
+/-- An op's rule run on sound inputs: its forward scale bounds `qF` (`SplitHyp`), its channels' terms bound `qv`'s
     channels (`DeltaChannelsSound`). -/
-theorem nodeRun_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List ChangeQ}
-    {qF : ℝ → ℝ} {qv : ChangeQ} (hfwd : FwdHyp A r op p ctx (qIn.map (·.1)) qF)
+theorem nodeRun_sound (hr : ∀ a, 0 ≤ r a) {sp : Split} {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List ChangeQ}
+    {qF : ℝ → ℝ} {qv : ChangeQ} (hfwd : SplitHyp A r sp op p ctx (qIn.map (·.1)) qF)
     (hdel : DeltaChannelsSound A r op p ctx qIn qv) {vs : List ChangeVal} {f : Exp} {tS tL tP tG : List Exp}
-    (h : nodeRun true op p ctx vs = some (f, tS, tL, tP, tG)) (hvs : List.Forall₂ (ChangeR A r) qIn vs) :
+    (h : nodeRun true sp op p ctx vs = some (f, tS, tL, tP, tG)) (hvs : List.Forall₂ (ChangeR A r) qIn vs) :
     Upper A r qF f ∧ UpperSum A r qv.2.1 tS ∧ UpperSum A r qv.2.2.1 tL ∧ UpperSum A r qv.2.2.2.1 tP ∧
       UpperSum A r qv.2.2.2.2 tG := by
   simp only [nodeRun] at h
-  cases hf : (forward op (vs.map (·.1)) p ctx).run {} with
+  cases hf : (splitForward sp op (vs.map (·.1)) p ctx).run {} with
   | error e => rw [hf] at h; cases h
   | ok fr =>
     obtain ⟨fts, fe⟩ := fr
@@ -175,9 +176,7 @@ theorem nodeRun_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSca
         simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h
         simp only [Bool.and_eq_true] at hreq
-        have hnode : (forwardNode op [] p ctx).rule (vs.map (·.1)) = some f' := by
-          simp only [forwardNode, hf, hreq.1, if_true, hm]
-        exact ⟨forwardNode_localSound hr hfwd [] (vs.map (·.1)) f' hnode (forall₂_map_fst hvs),
+        exact ⟨splitForward_sound hr hfwd (forall₂_map_fst hvs) hf (List.all_eq_true.mp hreq.1) hm,
           hdel vs hvs _ _ _ _ de hd⟩
 
 /-- A stream op's value: once the sweep from `S` ends at `S` (`hgrow`), its stream's value there is above every term

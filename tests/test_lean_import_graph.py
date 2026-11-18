@@ -13,8 +13,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # adds modules, not lines), rounded up to the next thousand. Measured 2026-11-16 on master / with #208: 29415 / 29464
 # (Rules.Model), 31995 / 32044 (Rules.Forward; #208's identical-copies branches of RuleCheck.Param), 32716 / 32765
 # (Rules.Delta), 2481 / 2487 (Rules.Backward), 44312 / 44313 (Ops.Norm); a generated claim file's at most 22562 /
-# 22563 (Generated.Norm).
-BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
+# 22563 (Generated.Norm). The forward split (`Rules.SplitForward`, `Proofs.RuleCheck.SplitHyp` / `SplitBasic` /
+# `SplitClaims`, 664 lines, all reading `forward`; `Bridge` reading `RequiresMono`) makes them 30189 / 32793 / 33700.
+BUDGETS = {"TensorEngine.Rules.Model": 31000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 34000,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 45000}
 GENERATED_BUDGET = 23000
 
