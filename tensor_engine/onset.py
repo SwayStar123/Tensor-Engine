@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
-from . import copies as copy_sets, provenance, rule_memo, rules
+from . import copies as copy_sets, provenance, roles, rule_memo, rules
 from .assumptions import (CROSS_ENTROPY_SHIFT, EXACT_COPIES, NESTED_BUILT_SHARE, ZERO_PRODUCTS, Assumptions, Checked,
                           GradientScale, Propagation, Stated, joint_rule)
 from .errors import ScaleTooComplex
@@ -190,10 +190,12 @@ def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str
                          lambda x, previous, start, ops: x.union(*(previous[r.output.name] for r in ops)))
 
 
-def _blocks(graph: Graph, pzero: dict[str, bool]) -> list[tuple[dict[str, bool], dict[str, frozenset[int]]]]:
+def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False
+            ) -> list[tuple[dict[str, bool], dict[str, frozenset[int]]]]:
     """Per block of the streams, whether each tensor is identically zero at init (``pzero`` parameters zero) and the
     axes (positions) along which its slices are identical (a zero tensor's: all, else `Primitive.copy_flow`): each
-    stream start reading what its last update wrote in the block before, until the starts repeat."""
+    stream start reading what its last update wrote in the block before, until the starts repeat. ``every_step``: no
+    parameter keeps copies (a constant one at init need not be after a step)."""
     last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
     inputs = [t.name for t in graph.tensors.values() if t.producer is None]
     starts: dict[str, tuple[bool, frozenset[int]]] = {}
@@ -210,6 +212,7 @@ def _blocks(graph: Graph, pzero: dict[str, bool]) -> list[tuple[dict[str, bool],
                                                 pzero[op.param.name] if op.param else None)
                 copies[out] = (frozenset(range(len(op.output.dims))) if zero[out] else
                                of(op).copy_flow(op, [copies[t.name] for t in op.inputs],
+                                                op.param is None if every_step else
                                                 copy_sets.shared(op, op.param is not None and pzero[op.param.name])))
         blocks.append((zero, copies))
         starts = {name: (zero[written], copies[written]) for name, written in last.items()}
@@ -385,6 +388,63 @@ def cancelled(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
         return frozenset().union(*(invariant_params(graph, {t: c for t, c in copies.items() if not zeros[t]}, zero)
                                    for zeros, copies in _blocks(graph, pzero)))
     return rule_memo.once(("cancelled", graph, frozenset(zero)), graph, compute)
+
+
+class Ignored(NamedTuple):
+    """`invariant_layers`' entry."""
+    layers: tuple[bool, ...]        # per layer whether the loss ignores the parameter there; the last: every later one
+    reliance: tuple[Stated, ...]    # what that rests on (`invariant_reliance`)
+
+
+def invariant_layers(graph: Graph) -> dict[str, Ignored]:
+    """The parameters the loss ignores at some layer at every point training reaches: by its invariance at no copies
+    (every layer), or at a block's copies (`_blocks` with ``every_step``) for a parameter, not depth-tied, used only
+    in the block of a stream reading no other stream's, the copies kept upstream of it (its layers are the lockstep
+    blocks there). Sound since `Primitive.invariance` only gains kinds as copies grow, so dropping copies elsewhere
+    leaves the copy-free kinds (e.g. a residual's POSITION), which hold at every point."""
+    def compute():
+        blocks = _blocks(graph, dict.fromkeys(graph.params, False), every_step=True)
+        last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
+        if len(blocks) > 1 and any(blocks[-1][0][w] != blocks[-2][0][w] or blocks[-1][1][w] != blocks[-2][1][w]
+                                   for w in last.values()):
+            raise RuntimeError("invariant_layers: the stream starts reach no fixed point")
+
+        def entry(p, per_block):
+            return Ignored(tuple(p in found for found in per_block),
+                           tuple(dict.fromkeys(s for found in per_block for s in found.get(p, ()))))
+        whole = [invariant_reliance(graph)] * len(blocks)
+        out = {p: entry(p, whole) for p in whole[0]}
+        for upstream, params in _alone_streams(graph):
+            per_block = [invariant_reliance(graph, {t: c for t, c in copies.items() if not zeros[t] and t in upstream})
+                         for zeros, copies in blocks]
+            out |= {p: entry(p, per_block) for p in params - out.keys() if any(p in found for found in per_block)}
+        return out
+    return rule_memo.once(("invariant layers", graph), graph, compute)
+
+
+def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
+    """Per stream whose start and block read no other stream's block: the tensors upstream of its block, and the
+    parameters, not depth-tied, used only in its block."""
+    containing = roles.containing(graph)
+    uses: dict[str, set[tuple[str, ...]]] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            uses.setdefault(op.param.name, set()).add(tuple(containing.get(id(op), ())))
+    out = []
+    for name, block in roles.blocks(graph).items():
+        seen, stack, upstream = set(), [block.stream.producer, *block.ops], set()
+        while stack:
+            op = stack.pop()
+            if id(op) not in seen:
+                seen.add(id(op))
+                upstream |= {op.output.name, *(t.name for t in op.inputs)}
+                stack.extend(t.producer for t in op.inputs if t.producer is not None)
+                if not set(containing.get(id(op), ())) <= {name}:
+                    break
+        else:
+            out.append((frozenset(upstream), frozenset(p for p, streams in uses.items()
+                                                       if streams == {(name,)} and p not in graph.depth_tied)))
+    return out
 
 
 def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),

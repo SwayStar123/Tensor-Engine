@@ -129,3 +129,10 @@ def test_a_drawn_bias_read_once_is_a_source_its_later_copies_share():
     g.loss(g.linear(g.add(s, x, "out"), vocab, "head"))
     (record,) = [r for r in init_provenance(g).contractions if r.op == "summed"]
     assert record.coherent and "B" in record.reason, record
+
+
+def test_overlapping_pieces_repeat_along_an_axis_unless_it_has_one_entry():
+    """Two reads of one source along different frame axes meet along axis 0, at any extent but 1."""
+    source = lineage.source("b", ("n", "m"))
+    both = lineage.merged([source, lineage.copied(source, (1, 0))])
+    assert [lineage.repeated_along(both, 0, extent) for extent in (None, 2, 1)] == [["b"], ["b"], []]

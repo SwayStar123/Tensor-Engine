@@ -6,11 +6,13 @@ with the RMS of the finite-width tensor (key-masked entries left out, as `valida
 tensor is compared only where the series has converged at r (each lower order small against the leading one: the
 expansion in r^-1/2 is an asymptotic series, and a tensor whose leading order is small against its fluctuation, e.g. a
 normalised readout-like input, is only reached at larger r), and with a tolerance from the number of independent
-entries (a Gaussian's sample RMS fluctuates by 1/sqrt(2 N), which dominates for fixed-size tensors such as logits).
+entries (a Gaussian's sample RMS fluctuates by 1/sqrt(2 N), which dominates for fixed-size tensors such as logits),
+or from the seeds' own scatter where entries share draws and fluctuate together (`Comparison.tolerance`).
 """
 from __future__ import annotations
 
 import math
+import statistics
 from dataclasses import dataclass, field
 from fractions import Fraction
 
@@ -139,15 +141,26 @@ def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[floa
 @dataclass
 class Comparison:
     """limit RMS and finite RMS per width, per (step, tensor key)."""
-    rows: dict = field(default_factory=dict)       # (t, key) -> {"lim": {r: rms}, "n": entries, "fin": {r: rms}, "ok": ...}
+    # (t, key) -> {"lim": {r: rms}, "n": entries, "fin": {r: rms}, "ok": ..., "squares": {r: (limit's, finite's)}}:
+    # "squares" holds each seed's mean square
+    rows: dict = field(default_factory=dict)
     stated: list = field(default_factory=list)
     refusals: list = field(default_factory=list)
     ratios: tuple = ()
     seeds: tuple = (1, 1)
 
-    def tolerance(self, key) -> float:
+    def tolerance(self, key, r: float) -> float:
+        """Three standard errors of fin / lim - 1, plus 0.04 for the finite-width bias: the larger of independent
+        entries' (each seed's RMS off by 1/sqrt(2 N)) and the seeds' own scatter (delta method on the two means of
+        squares), the larger where entries share draws. Every comparison reads both; at the default 2 and 3 seeds the
+        scatter has few degrees of freedom, so 3 is a normal quantile on a rough estimate (the formula is its floor)."""
         n = max(self.rows[key]["n"], 1)
-        return 3 * math.sqrt(1 / (2 * n * self.seeds[0]) + 1 / (2 * n * self.seeds[1])) + 0.04
+        entries = math.sqrt(1 / (2 * n * self.seeds[0]) + 1 / (2 * n * self.seeds[1]))
+        squares = self.rows[key]["squares"][r]
+        seeds = 0.0         # a side of one seed, or of zero mean, has no scatter to read: the formula alone
+        if all(len(v) > 1 and statistics.fmean(v) > 0 for v in squares):
+            seeds = 0.5 * math.sqrt(sum(statistics.variance(v) / len(v) / statistics.fmean(v) ** 2 for v in squares))
+        return 3 * max(entries, seeds) + 0.04
 
     def errors(self, r: float, names=None, floor: float = 1e-3):
         """[(key, relative error fin / lim - 1, tolerance)] at width ratio r over the converged tensors."""
@@ -156,7 +169,7 @@ class Comparison:
             if names is not None and key[1][0] not in names:
                 continue
             if row["lim"].get(r, 0) > floor and row["ok"].get(r) and row["fin"].get(r) is not None:
-                out.append((key, row["fin"][r] / row["lim"][r] - 1, self.tolerance(key)))
+                out.append((key, row["fin"][r] / row["lim"][r] - 1, self.tolerance(key, r)))
         return out
 
     def failures(self, r: float, names=None):
@@ -195,9 +208,10 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                 masks = [tr.masks[t].get(key) for tr in traces]
                 lims = [visible_rms(series_at(s, r), m) if not s.is_zero else (0.0, 0) for s, m in zip(series, masks)]
                 row = out.rows.setdefault((t, key), {"lim": {}, "fin": {}, "ok": {}})
-                row["lim"][r] = math.sqrt(sum(rms ** 2 for rms, _ in lims) / limit_seeds)
+                squares = ([rms ** 2 for rms, _ in lims], [visible_rms(f["values"][t][key])[0] ** 2 for f in fins])
+                row.setdefault("squares", {})[r] = squares
+                row["lim"][r], row["fin"][r] = (math.sqrt(statistics.fmean(v)) for v in squares)
                 row["n"] = lims[0][1]
-                row["fin"][r] = math.sqrt(sum(visible_rms(f["values"][t][key])[0] ** 2 for f in fins) / finite_seeds)
                 row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
                     not s.is_zero for s in series)
         for t in range(steps if gradients else 0):
@@ -207,9 +221,10 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                 series = [tr.grads[t][key] for tr in traces]
                 lims = [visible_rms(series_at(s, r)) if not s.is_zero else (0.0, 0) for s in series]
                 row = out.rows.setdefault((t, (f"grad {key[0]}", key[1])), {"lim": {}, "fin": {}, "ok": {}})
-                row["lim"][r] = math.sqrt(sum(rms ** 2 for rms, _ in lims) / limit_seeds)
+                squares = ([rms ** 2 for rms, _ in lims], [visible_rms(f["grads"][t][key])[0] ** 2 for f in fins])
+                row.setdefault("squares", {})[r] = squares
+                row["lim"][r], row["fin"][r] = (math.sqrt(statistics.fmean(v)) for v in squares)
                 row["n"] = lims[0][1]
-                row["fin"][r] = math.sqrt(sum(visible_rms(f["grads"][t][key])[0] ** 2 for f in fins) / finite_seeds)
                 row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
                     not s.is_zero for s in series)
     return out

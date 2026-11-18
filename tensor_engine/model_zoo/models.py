@@ -507,15 +507,16 @@ def copy_sum(trainable: bool = True, grow_slot: bool = False) -> Graph:
     return g
 
 
-def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6, iters: int = 20) -> Graph:
+def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6, iters: int = 20,
+                 streams: int | None = None) -> Graph:
     """The mHC stack of `primitives.hyper_residual.conformance_graph` from generic primitives, unrolled: the embedding
     copied into n streams (``expand``), per block per-stream read, write and Sinkhorn mixing gates (linear, bias,
     sigmoid / ``sinkhorn``), the read a weighted sum (``mix``) into a norm and an MLP, the streams mixed by a weighted
     sum with target dims (X'_k = sum_j B_jk X_j) plus the write C_k b (``mul`` of two ``expand``s); the streams collapsed
     by a weighted sum and read out. ``mixing="sigmoid"``: an unconstrained per-entry mixing gate (hyper-connections);
-    ``eps``, ``iters``: the Sinkhorn's."""
+    ``eps``, ``iters``: the Sinkhorn's; ``streams``: n's exact extent (as a trace records it)."""
     g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
     X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
     for l in range(blocks):
         xh = g.norm(X, f"xh{l}", gain=False)

@@ -939,10 +939,10 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
-            if i in coherent:
-                continue
             t = op.inputs[i]
             dim = t.dims[axis]
+            if i in coherent or dim.extent == 1:    # one entry: nothing to correlate (`lineage.repeated_along`)
+                continue
             repeated = sorted(set(lineage.repeated_along(lineages[t.name], axis, dim.extent))
                               | prov.undetermined)
             if repeated:

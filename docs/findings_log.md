@@ -18,6 +18,20 @@ still differ between them (Bakhvalov).
   either interval (3.4% and 1.7%).
 - **Sampled:** the composition's integral, by RQMC. Its error is a 95% t-interval over 8 scramblings.
 - **Certifying it** needs interval evaluation of every op on the path (todo O17(f)).
+## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
+
+`norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step
+is linear in the gradient, because SGD's κ coefficient b reads that gradient twice (E ||x||^-4, estimate variance
+E ||x||^-8). The step-0 gradient's own RMS needs only order > 4, and gradients feeding only Adam groups never read it
+twice: GQA's block-0 W_k / W_v through q_norm@1 (head_dim 8) are refused although well defined
+(`test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads`). Sound but too broad; open.
+
+## 2026-11-18 — A product of two copied streams misses the executed Adam step
+
+`tests/test_first_step_mhc.py` `_gated_mix`: copies mixed by a Sinkhorn, times copies of a second embedding, read out.
+Under Adam the predicted gains miss the executed step at 48 seeds (predicted / measured): E_gate 1.23, embed 1.22,
+head 0.85 (standard errors about 1.5%); SGD is within budget, and so are the mix's own weights (zero). Not diagnosed;
+possibly the sign step reading copies along the head's fan-in as independent (2026-11-16, cause 4).
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 

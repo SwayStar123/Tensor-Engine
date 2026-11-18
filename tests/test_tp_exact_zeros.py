@@ -332,17 +332,18 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
 @pytest.mark.slow
 def test_the_first_read_gate_gradient_is_the_eps_term():
     """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
-    network computes (three seeds, width ratio 32), at the first step."""
+    network computes (eight seeds each, width ratio 32, a band of about 40%: their scatter), at the first step; without
+    the term the gradient is zero."""
     tokens, targets = _tokens()
     graph = conformance_graph()
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = 1e-2
     cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
-                          gradients=True, ratios=(32,))
+                          gradients=True, ratios=(32,), limit_seeds=8, finite_seeds=8)
     for key in [(0, (f"grad {name}", layer)) for name in ("A", "S_pre") for layer in (0, 1)]:
         row = cmp.rows[key]
-        assert row["lim"][32] > 0 and abs(row["fin"][32] / row["lim"][32] - 1) < cmp.tolerance(key), key
+        assert row["lim"][32] > 0 and abs(row["fin"][32] / row["lim"][32] - 1) < cmp.tolerance(key, 32), key
     # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): each gate's gradient
     # is undetermined, refused and not compared
     for name in ("A", "S_pre"):
