@@ -18,7 +18,9 @@ Inputs: torch float64, leading axes batch heads; M joint positions (held and tra
 Sources Q (M, M) per head live in the transport's input space: tau U = T(mean_h Q_h) U per unit rate and coordinate
 count (P119 (4.5)); z = (tau restricted to held x training rows) @ `Labels.weights` feeds `gain` and `curvature`
 (class sums (4.10): no K-sized array). Projection sources are range-projected (3.5), so T(Q) entries are not tau_ai
-(under sign those diverge), only their label contraction is: contract labels before reading them.
+(under sign those diverge), only their label contraction tau U is: contract labels before reading them. (tau U is z's
+1/K sum_c z_c - z on the observed classes; with every class observed, z is fixed up to a constant over classes, which
+gain and curvature do not read.)
 
 Exact: every identity, given C, P and the heads. Certified (`Certified.error`): the one-dimensional quadratures, as the
 trapezoid rule on s = e^u (Trefethen & Weideman 2014, Thm 5.1, with strip bounds from |1 + a e^{2iy}| >= (1 + a) cos y
