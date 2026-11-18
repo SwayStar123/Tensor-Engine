@@ -28,6 +28,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    keeps_span = True         # a diagonal map (`linear.span_rank`)
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
     elementwise = True

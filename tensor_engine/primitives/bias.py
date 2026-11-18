@@ -21,6 +21,7 @@ from .dependence import param_copies, pointwise
 
 class Bias(Primitive):
     kind = "bias"
+    keeps_span = True         # its vector added (`linear.span_rank`)
     flip_sum = True             # x + b
     sums = Sums.DECLARED
     elementwise = True

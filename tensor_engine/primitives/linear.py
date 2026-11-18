@@ -222,17 +222,25 @@ def refresh_use_attrs(graph: Graph) -> None:
 
 def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
     """A bound on the rank of the input vectors (along ``fan_in``) a matrix use's weight gradient sums over every
-    position and ``prefix`` coordinate: its input is another matrix use's output, its weight the same at each of them
-    (no prefix axis indexes it) and only it mapping the fan-in, so they lie in that weight's column span, of rank at
-    most its summed side (`SPAN_RANK_POSITIONS`); None otherwise, or where that is no smaller than the use's fan-in."""
+    position and ``prefix`` coordinate: they come from a matrix use's output, through ops mapping each vector alike
+    (`Primitive.keeps_span`, no parameter indexing a prefix axis), its weight the same at each of them and alone
+    mapping the fan-in, so they lie in its column span (rank at most its summed side, times its block axes: a batched
+    group's members), up to a fixed number of directions added (`SPAN_RANK_POSITIONS`); None otherwise, or where that
+    is no smaller than the use's fan-in."""
     from . import of            # cycle: the registry imports this module
-    p = op.inputs[0].producer
-    if p is None or p.param is None or not of(p).applies_matrix or len(p.inputs) != 1:
+    x = op.inputs[0]
+    while (p := x.producer) is not None and not of(p).applies_matrix:
+        if not of(p).keeps_span or len(p.inputs) != 1 or p.inputs[0].dims != x.dims or any(
+                s[0] == "param" for k in prefix for s in linked_slots(p, of(p).axis_links(p)).get(("out", k), ())):
+            return None
+        x = p.inputs[0]
+    if p is None or p.param is None or len(p.inputs) != 1:
         return None
     linked = linked_slots(p, of(p).axis_links(p))
-    carried = {k for k in range(len(p.output.dims))
-               if not any(s[0] == "param" for s in linked.get(("out", k), [("param",)]))}
-    rank = total_size(summed_side(p))
+    sides = [{s[0] for s in linked.get(("out", k), [("param",)])} for k in range(len(p.output.dims))]
+    carried = {k for k, side in enumerate(sides) if "param" not in side}
+    blocks = total_size(tuple(p.output.dims[k] for k, side in enumerate(sides) if {"param", "in"} <= side))
+    rank = total_size(summed_side(p)) + blocks
     confined = set(prefix) <= carried and not set(fan_in) & carried
     return rank if confined and not total_size(summed_side(op)).le(rank) else None
 

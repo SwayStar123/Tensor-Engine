@@ -995,14 +995,18 @@ def test_a_depth_tied_per_entry_bias_is_read_at_every_layer_so_never_taken_as_ze
     assert "b" in facts.flips and not facts.sliced["gate"]
 
 
-def _span_prefix(fixed: bool) -> Graph:
-    """Copies x_c = U v_c along a growing d (v_c: a per-copy lookup over r, ``fixed`` r or growing with width), W
-    applied to each, averaged over d into a readout: W's prefix terms sum over d copies confined to U's span."""
+def _span_prefix(fixed: bool, between: str | None = None) -> Graph:
+    """Copies x_c = U v_c along a growing d (v_c: a per-copy lookup over r, ``fixed`` r or growing with width), mapped
+    alike by a gain or a bias over f (``between``), W applied to each, averaged over d into a readout: W's prefix terms
+    sum over d copies confined to U's span (one direction more after a bias)."""
     g = Graph()
     d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
     r, o = g.dim("r", **({} if fixed else {"width": 1})), g.dim("o", width=1)
     v = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, r), "V")
     x = g.linear(v, (f,), "U", over=(r,))
+    x.layout = ("batch", ONE, d, f)
+    if between is not None:
+        x = g.gain(x, "gn", (f,)) if between == "gain" else g.bias(x, "bb", dims=(f,))
     y = g.linear(x, (o,), "W", over=(f,))
     for t, last in ((v, r), (x, f), (y, o)):
         t.layout = ("batch", ONE, d, last)
@@ -1010,14 +1014,16 @@ def _span_prefix(fixed: bool) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("fixed", [True, False], ids=["fixed_rank", "growing_rank"])
-def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_rank_executed(fixed):
+@pytest.mark.parametrize("fixed, between", [(True, None), (True, "gain"), (True, "bias"), (False, None)],
+                         ids=["fixed_rank", "through_a_gain", "through_a_bias", "growing_rank"])
+def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_rank_executed(fixed, between):
     """W's prefix terms g_c (U v_c)^T = (sum_c g_c v_c^T) U^T: rank r, so a sign step reads r positions, not d
     (`linear.span_rank`, `SPAN_RANK_POSITIONS`): at a fixed r its P_eff is O(1), and Adam's first change of W's output
-    against execution (read as d positions: engine 0, executed +0.31). A growing r is no cap (there W's prefix is read
-    a common part, `provenance.shared_along`; executed -0.19, an over-statement)."""
+    against execution (read as d positions: engine 0, executed +0.31; through a gain or a bias, which map every copy
+    alike, +0.29 / +0.30). A growing r is no cap (there W's prefix is read a common part, `provenance.shared_along`;
+    executed -0.19, an over-statement)."""
     from tensor_engine.assumptions import SPAN_RANK_POSITIONS
-    g = _span_prefix(fixed)
+    g = _span_prefix(fixed, between)
     d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
     w = g.tensors["W"].producer
     assert w.attrs.get("span_rank", False) == fixed and (w.attrs["positions"] == ONE or not fixed)
@@ -1115,3 +1121,14 @@ def test_a_broadcast_groups_members_are_summed_as_copies_executed(fn, readout, r
                                   batch=2, seq=8, seeds=COPY_SEEDS)
     grads = [c for c in checks if c.name == "E" and c.quantity in ("grad", "param")]
     assert grads and validate.off(grads, MLP_SIZES) == []
+
+
+def test_a_batched_groups_span_has_a_block_per_member():
+    """A batched group's G members each map their own input (a block-diagonal map): its output vectors over (G, h)
+    span rank G r, not r, so W reading them over that fan-in is not capped (`linear.span_rank`)."""
+    from tensor_engine.primitives.linear import span_rank, use_axes
+    g = Graph()
+    members, r, h, o = g.dim("G", width=1), g.dim("r", base_size=4), g.dim("h", base_size=4), g.dim("o", width=1)
+    v = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (members, r), "V")
+    w = g.linear(g.grouped(v, members, (h,), "U"), (o,), "W", over=(members, h)).producer
+    assert span_rank(w, *use_axes(w)) is None
