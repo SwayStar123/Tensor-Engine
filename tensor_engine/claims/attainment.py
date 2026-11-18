@@ -180,12 +180,14 @@ def upper_only_reasons(op: Op, claim, direction: str, holds: Callable[[], frozen
 
 
 def read_upper_only(claim) -> tuple[str, ...]:
-    """The reasons of the table's upper_only entries for ``claim`` where the solver reads its terms as attained
-    (`Claim.unattained` empty): what its engine reading rests on beyond its statement (`solve._upper_only_uses`)."""
+    """The reasons of the table's entries for ``claim`` that read upper_only for some op, its structural conditions
+    failing included (`gated`), where the solver reads its terms as attained (`Claim.unattained` empty): what its
+    engine reading may rest on beyond its statement (`solve._upper_only_uses`)."""
     if claim.unattained:
         return ()
-    return tuple(dict.fromkeys(detail for entries in _listed().values() for key, (how, detail) in entries
-                               if key[2] == claim.name and how == "upper_only"))
+    return tuple(dict.fromkeys(detail for entries in _listed().values() for key, value in entries
+                               if key[2] == claim.name
+                               for how, detail in (gated(key, value, frozenset),) if how == "upper_only"))
 
 
 @functools.cache

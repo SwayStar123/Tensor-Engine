@@ -266,16 +266,16 @@ ASSUMPTION_DISPOSITIONS = {
     "declared momentum filter": "conditional modelling assumption — a non-executed variant's first-moment filter is declared as its executed sibling's EMA(beta1), not checked against an execution",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "use-sum noncancellation": "conditional modelling assumption — a parameter's gradients can cancel across its uses",
-    "broadcast copies uncorrelated": ("conditional modelling assumption — a broadcast parameter's gradient read with no "
-                                      "mean over its copies is read as their CLT sum (`rulelang.broadcast_pick`); a "
-                                      "part common to the copies adds coherently"),
+    "broadcast copies uncorrelated": ("conditional modelling assumption — a broadcast parameter's gradient reads its "
+                                      "copies' deviations as a CLT sum (`rulelang.broadcast_pick`); a part common to "
+                                      "the copies adds coherently"),
     "at least one full step": ("conditional transfer regime — the schedule reads K = D/B steps, so B <= D at every "
                                "size it is applied at; undecidable from the size ratios"),
     "swamping read at RMS values": ("conditional modelling approximation — round-to-nearest stall / move bounds read "
                                     "at RMS term and partial-sum sizes, with normal partial sums"),
     "path-sum noncancellation": ("conditional modelling assumption — a gradient summed over several attained paths is "
-                                 "read attained where one path is (`solve.path_sums`); paths meeting with opposite "
-                                 "signs can cancel it"),
+                                 "read attained where one path is (`solve._unattained_gradients_of`); paths meeting "
+                                 "with opposite signs can cancel it"),
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
@@ -688,8 +688,9 @@ ASSUMPTION_DISPOSITIONS = {
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
     "upper-only terms read attained": ("conditional modelling assumption — a claim term the attainment table lists "
-                                       "upper_only for the op reading it is read as attained (`solve._upper_only_uses`); "
-                                       "its claim is demoted to conditional (`attainment.read_upper_only`)"),
+                                       "upper_only for the op reading it is read as attained "
+                                       "(`solve._upper_only_uses`); its claim is demoted to conditional "
+                                       "(`attainment.read_upper_only`)"),
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "

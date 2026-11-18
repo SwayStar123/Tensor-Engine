@@ -11,8 +11,8 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Sums, Tail, equal, heavier, mix, own_first, passes, per_entry_support,
-                   released_zeros_stated, rescaled, pairwise_contractions, param_along, scaled_tail, stored_std,
-                   weight_gradient, weight_std, param_axes, same_axes, suffix_axes)
+                   gradient_reading_stated, released_zeros_stated, rescaled, pairwise_contractions, param_along,
+                   scaled_tail, stored_std, weight_gradient, weight_std, param_axes, same_axes, suffix_axes)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .add import orthogonal_parts
@@ -122,7 +122,7 @@ class Bias(Primitive):
         return op.inputs
 
     def stated(self, op, assumptions=None):
-        return released_zeros_stated(self, op, assumptions) + (ORTHOGONAL_SUMMANDS,)
+        return released_zeros_stated(self, op, assumptions) + (ORTHOGONAL_SUMMANDS,) + gradient_reading_stated(op)
 
     def certificates(self, op):
         return {ORTHOGONAL_SUMMANDS: measurable.orthogonal_sum}

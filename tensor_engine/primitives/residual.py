@@ -21,8 +21,8 @@ from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, 
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
                    OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums, undeclared,
-                   weight_gradient, param_axes, same_axes, suffix_axes)
+                   derived_factor, equal, gradient_reading_stated, identical_share, mix, passes, rescaled,
+                   stream_depth_sums, undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
 
 
 def _floored_end(branch):
@@ -240,8 +240,9 @@ class Residual(Primitive):
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         if not _normalized(op):
-            return (STREAM_WRITES_UNCORRELATED,)
-        return NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT
+            return (STREAM_WRITES_UNCORRELATED,) + gradient_reading_stated(op)
+        return (NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, NORMALIZED_STREAM_TRANSPORT,
+                *gradient_reading_stated(op))
 
     def certificates(self, op):
         return {} if _normalized(op) else {STREAM_WRITES_UNCORRELATED: measurable.uncorrelated_write}

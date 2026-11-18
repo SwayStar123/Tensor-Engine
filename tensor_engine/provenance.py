@@ -1022,8 +1022,9 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     gradient reaches; per trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests
     on; per op, the inputs whose forward scale its backward and its own gradient reading read; the tensors the loss's
     gradient reaches; per tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen
-    parameters cut it; a repeated block is upstream of its own stream."""
-    from . import rules
+    parameters cut it; a repeated block is upstream of its own stream. A parameter's own gradient reading must read only
+    regimes its op's `Primitive.stated` gives the parameter (raises otherwise)."""
+    from . import primitives, rules
     from .claims.core import claims_used, regimes_read
     from .roles import blocks
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
@@ -1040,6 +1041,11 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             with claims_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
                 activation = rules.param_activation(op, unit, assumptions)
             own[op] = tuple(dict.fromkeys(r for _, r in regimes))
+            stated = primitives.of(op).stated(op, assumptions)
+            unstated = [r.name for _, r in regimes if r not in stated]
+            if unstated:
+                raise RuntimeError(f"{op.param.name}'s gradient reading at {op.output.name} rests on {unstated}, "
+                                   f"which its {op.kind}'s stated lacks")
         backward, param = set(), set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]
@@ -1072,6 +1078,11 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             break
         entering = reached
     return flows, own, reads, live, upstream
+
+
+def gradient_upstream(graph: Graph, assumptions, scales: dict) -> dict[str, frozenset[str]]:
+    """Per tensor, the trained parameters whose gradient flows through it (`_gradient_flow`)."""
+    return _gradient_flow(graph, assumptions, scales)[4]
 
 
 def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
