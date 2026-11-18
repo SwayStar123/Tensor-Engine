@@ -333,7 +333,9 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.coherent_averages`)
           _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
-          lambda: hyper_residual_graph(eps=1e-6)]
+          lambda: hyper_residual_graph(eps=1e-6),
+          # exact column sums (eps = 0): a mix's weights' change on stream copies acts on their deviation only
+          lambda: M.multi_stream(blocks=2, eps=0)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
@@ -523,6 +525,19 @@ def _delta_rule(beta: bool, decay: str, shared: bool, erase: bool) -> Graph:
     return _divided(build)
 
 
+def _token_memory(beta: bool) -> Graph:
+    """A non-erasing scan without decay over a growing sequence of embedded token ids: its read's memory sum is a
+    coherent average (`delta_rule.UNCORRELATED_SCORES`)."""
+    g = Graph(seq=Mono.of(seq=1))
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed")
+    b = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta") if beta else None
+    y = g.delta_rule(g.linear(h, (heads, dk), "W_q"), g.linear(h, (heads, dk), "W_k"), g.linear(h, (heads, dv), "W_v"),
+                     None, b, "scan", erase=False)
+    g.loss(g.linear(g.norm(g.reshape(y, (g.dim("flat", width=1),), "flat"), "divisor"), g.dim("out"), "W_out"))
+    return g
+
+
 def _signature_configurations() -> tuple[dict, frozenset]:
     """(name -> graph maker, the builders no graph calls)."""
     cases = primitives.conformance_cases()
@@ -546,7 +561,8 @@ CONFIGURATIONS = (
        for fn in ACTIVATIONS for before in _act_inputs(fn)}
     | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}": partial(_delta_rule, beta, decay, shared, erase)
        for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
-       for shared in (False, True) for erase in (True, False)})
+       for shared in (False, True) for erase in (True, False)}
+    | {f"delta_rule-tokens-beta{beta}": partial(_token_memory, beta) for beta in (True, False)})
 # configurations refused for a reason their builder or the derivation gives (not an attainment-table gap)
 REFUSED = {
     "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
@@ -1007,6 +1023,25 @@ def test_two_updates_in_one_block_use_their_own_flip_sources():
     g.tie_depth("W_down")
     assert _residual_conditions(g) == {"res_attn": ALL_MET - {"renormalised inputs"},
                                        "res_mlp": frozenset({"constant step"})}
+
+
+def test_lerp_lower_needs_orthogonal_ends_from_the_graph():
+    """lerp_lower needs E[a b] = 0 (lerp(a, -a, 1/2) = 0): ends odd in separate fresh draws meet it, one shared end
+    does not, and a zero-init draw certifies nothing."""
+    def met(shared: bool, zero: bool = False) -> frozenset:
+        g = Graph()
+        h = g.input("x", g.dim("in"), encoding="dense")
+        d = g.dim("d", width=1)
+        a = g.act(g.linear(h, d, "W_a", zero_init=zero), "tanh", "a")
+        b = a if shared else g.act(g.linear(h, d, "W_b"), "tanh", "b")
+        g.loss(g.linear(g.lerp(a, b, "mix", "w"), g.dim("out"), "W_out"))
+        op = next(op for op in g.ops if op.kind == "lerp")
+        return attainment.InitStructure(g, *zero_at_init(g)).met(op)
+    assert met(shared=False) == {"orthogonal ends"}
+    assert met(shared=True) == met(shared=False, zero=True) == frozenset()
+    for key in (("lerp", "forward", "lerp_forward", 0, "x0"), ("lerp", "forward", "lerp_forward", 1, "sigma+x1")):
+        how, reason = attainment.gated(key, attains(*key), frozenset)
+        assert how == "upper_only" and "needs orthogonal ends" in reason
 
 
 def test_structural_lower_entry_needs_every_condition():

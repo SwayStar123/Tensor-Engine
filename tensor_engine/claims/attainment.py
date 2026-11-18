@@ -228,6 +228,11 @@ class InitStructure:
                        and not all(holds(o, self) for holds in self._conditions(o).values())}
             self._renormalising -= failing
 
+    @functools.cached_property
+    def facts(self) -> measurable.Facts:
+        """The graph's measurable facts at init (`measurable.analyse`)."""
+        return measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+
     def fresh(self, param) -> bool:
         """Randomly or constantly initialised: neither zero at init nor pretrained."""
         return param.name not in self.zero and not param.pretrained
@@ -271,12 +276,12 @@ class InitStructure:
         """What attained entries rest on (`positivity.READINGS`): stated where some op of the entry's kind and role
         prefix (an activation's function) meets all of its structural conditions and its input does not discharge it
         (`positivity.SYMMETRIC_READS`)."""
-        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
         return tuple(dict.fromkeys(
             reading for key, reading in READINGS.items()
             if any(o.kind == key[0] and key[4].startswith(role_prefix(o))
                    and set(STRUCTURAL.get(key, {})) <= self.met(o)
-                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)) for o in self.graph.ops)))
+                   and not (key in SYMMETRIC_READS and measurable.symmetric_input(self.facts, o))
+                   for o in self.graph.ops)))
 
 
 def forward_attained(op: Op, role: Affine, values: dict, found: list | None, table: dict, init: InitStructure) -> bool:

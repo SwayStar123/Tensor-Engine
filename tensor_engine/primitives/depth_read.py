@@ -54,8 +54,8 @@ UNCORRELATED = Stated(
     "at init the sources a depth read mixes are pairwise uncorrelated: each block's sum ends in its own block's "
     "independently initialised zero-mean random map and the stack's first entry (an embedding) is independent of them, "
     "so their cross moments vanish (claims.depthmix_mean reads the mean of n of them as n^-1/2 of their scale). A "
-    "source not written by an independent random map (a zero-initialised last map, a shared component) makes the mean "
-    "larger, up to the sources' scale (the convex bound)")
+    "shared component makes the mean larger, up to the sources' scale (the convex bound); sources below the stack's "
+    "scale (a zero-initialised last map) make it smaller")
 
 QUERY_UPDATE = Stated(
     "query update as a readout",
