@@ -1,0 +1,86 @@
+{
+ "kappa": {
+  "tok.weight": 5.465966999542008,
+  "blocks.0.attn_norm.weight": 0.15361023208075397,
+  "blocks.0.mixer.wq.weight": 15.751726840054515,
+  "blocks.0.mixer.wk.weight": 7.868819237850414,
+  "blocks.0.mixer.wv.weight": 12.878269146151087,
+  "blocks.0.mixer.wo.weight": 24.078022162530655,
+  "blocks.0.mlp_norm.weight": 0.10020196108081332,
+  "blocks.0.mlp.w1.weight": 26.292304467338084,
+  "blocks.0.mlp.w3.weight": 25.652885685142174,
+  "blocks.0.mlp.w2.weight": 42.397787560103794,
+  "blocks.1.attn_norm.weight": 0.1460327696357641,
+  "blocks.1.mixer.wq.weight": 15.26349601251979,
+  "blocks.1.mixer.wk.weight": 7.445577695608781,
+  "blocks.1.mixer.wv.weight": 12.251201427639536,
+  "blocks.1.mixer.wo.weight": 23.18275395043205,
+  "blocks.1.mlp_norm.weight": 0.09664801199706544,
+  "blocks.1.mlp.w1.weight": 25.30793494644584,
+  "blocks.1.mlp.w3.weight": 24.726135560874138,
+  "blocks.1.mlp.w2.weight": 41.13986395113958,
+  "blocks.2.attn_norm.weight": 0.13923735795593975,
+  "blocks.2.mixer.wq.weight": 14.757405289350661,
+  "blocks.2.mixer.wk.weight": 7.118890468281353,
+  "blocks.2.mixer.wv.weight": 11.57663203155195,
+  "blocks.2.mixer.wo.weight": 22.570223741445307,
+  "blocks.2.mlp_norm.weight": 0.09379964363065144,
+  "blocks.2.mlp.w1.weight": 24.53607003162897,
+  "blocks.2.mlp.w3.weight": 23.978226907222925,
+  "blocks.2.mlp.w2.weight": 39.959415758510914,
+  "blocks.3.attn_norm.weight": 0.13125740873144248,
+  "blocks.3.mixer.wq.weight": 14.03752784957918,
+  "blocks.3.mixer.wk.weight": 6.754763368888782,
+  "blocks.3.mixer.wv.weight": 10.972358674136238,
+  "blocks.3.mixer.wo.weight": 21.717639777580082,
+  "blocks.3.mlp_norm.weight": 0.09122983943779192,
+  "blocks.3.mlp.w1.weight": 23.933891047650956,
+  "blocks.3.mlp.w3.weight": 23.31203592482853,
+  "blocks.3.mlp.w2.weight": 38.71360102845015,
+  "norm.weight": 0.650305729225718,
+  "out.weight": 101.37973845508104
+ },
+ "stated": [
+  [
+   "kappa at init",
+   "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  ],
+  [
+   "data law",
+   "token inputs uniform; targets uniform"
+  ],
+  [
+   "independent tokens and targets",
+   "token inputs i.i.d. over positions and targets independent of the inputs: the first-step constants' model of the data, approximate for text, whose next token depends on its context (`DataLaw`)"
+  ],
+  [
+   "normalisation statistic at its mean",
+   "a normalisation's backward reads 1/(m + eps) at the statistic's mean where its input's rows are neither i.i.d. Gaussian of one variance (chi^2 law, averaged) nor of a fixed statistic: the Jensen gap E 1/m >= 1/E m is O(1/n), its size for non-Gaussian entries not derived (the left tail of m, its correlation with an upstream elementwise gate); where m varies per use with a fixed count of gates (copies read or written by them, mixed streams) the gap is not O(1/n): about 2x for tanh-gated writes over four streams; and where a gate sum reaches 0, the eps share of the radial part at those uses is not carried (measured ~1e-6 of the gain)"
+  ],
+  [
+   "independent score rows",
+   "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is unverified"
+  ],
+  [
+   "masked-row effects unconfirmed",
+   "a fixed mask's visible-key matrix: where it moves a first-step statistic by less than the score-row law's error, execution does not confirm the move (measured at T = 4 to 8: the value projection's step coherence under a causal or sliding-window mask, the query projection's gradient RMS under a window over eight keys; findings 2026-11-06). A blanket flag: the engine does not know which statistics fall below that error"
+  ],
+  [
+   "first-step coherence ratios",
+   "The function-space coherence factors read ratios of random quadratic forms (gamma^2 / w, the Wishart anisotropy) as ratios of their expectations, and a spectral step's response through the Daleckii-Krein divided differences; not proved, not exact at a fixed number of uses."
+  ],
+  [
+   "first-step betas",
+   "base betas=(0.9, 0.95), rendered per group by its clock rules; a momentum filter's first step reads them"
+  ]
+ ],
+ "global": {
+  "gain": 30.55018465550258,
+  "aligned": 696.6234889513354,
+  "rms": 6.03569289465595,
+  "curvature": 35.86913350754494,
+  "greedy": 0.8517123684929959
+ },
+ "seconds": 0.4,
+ "commit": "99b68f4d5098cbc4f6cae9a3a3f655886bff7052"
+}

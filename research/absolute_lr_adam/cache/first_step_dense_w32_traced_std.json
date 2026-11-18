@@ -1,0 +1,52 @@
+{
+ "kappa": {
+  "tok.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.attn_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mixer.wq.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mixer.wk.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mixer.wv.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mixer.wo.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mlp_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mlp.w1.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mlp.w3.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.0.mlp.w2.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.attn_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mixer.wq.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mixer.wk.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mixer.wv.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mixer.wo.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mlp_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mlp.w1.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mlp.w3.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.1.mlp.w2.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.attn_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mixer.wq.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mixer.wk.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mixer.wv.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mixer.wo.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mlp_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mlp.w1.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mlp.w3.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.2.mlp.w2.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.attn_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mixer.wq.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mixer.wk.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mixer.wv.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mixer.wo.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mlp_norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mlp.w1.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mlp.w3.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "blocks.3.mlp.w2.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "norm.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it",
+  "out.weight": "first-step constants refused: first-step coefficients of op kind 'reshape' with attributes {}: view_1: 32 output features for 8 input ones without a recorded selection (`select`): `run` does not execute it"
+ },
+ "stated": [
+  [
+   "kappa at init",
+   "A group's kappa is its first step's output change at init along -dL/df per unit base lr (`StepConstants.function_space` aligned, exact to first order, at most the whole change ||Delta f||), with Adam's sqrt(B_g) inside; not Theorem S's directional derivative at a trained checkpoint. Its ratio stands for kappa_g / kappa_h as in (Q), where the rate reducing each mode's residual is the gradient-aligned one, and only while each group's step keeps its init alignment."
+  ]
+ ],
+ "global": null,
+ "seconds": 0.0,
+ "commit": "99b68f4d5098cbc4f6cae9a3a3f655886bff7052"
+}
