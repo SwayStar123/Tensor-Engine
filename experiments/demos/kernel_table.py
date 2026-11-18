@@ -98,7 +98,7 @@ def _particle_a(model, optimizer, h: str, probe: dict, replicas: int, virtual: i
     batches) less the particle bias `kappa._particle` solves from them, (6 a_V - a_(V/2) - 5 a_2V) / 3 (linear in the
     replicas, so per replica); its mean and standard error, or the estimator's refusal."""
     rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
-    widths, step = [], None
+    widths, step, atoms = [], None, {}
     try:
         for v in (virtual // 2, virtual, 2 * virtual):
             runs = []
@@ -106,7 +106,8 @@ def _particle_a(model, optimizer, h: str, probe: dict, replicas: int, virtual: i
                 gen = torch.Generator().manual_seed(r)
                 batches = [kappa.probe(model.graph, model.shape.base, probe["batch"], probe["seq_len"], probe["data"],
                                        gen) for _ in range(2)]
-                runs.append(kappa._run(model, rules, optimizer, probe["betas"], v, r, probe["data"], batches, step))
+                runs.append(kappa._run(model, h, rules, optimizer, probe["betas"], v, r, probe["data"], batches, step,
+                                       atoms))
                 step = runs[0].step
             x = kappa._differences(runs)
             widths.append((4 * x[:, 2] - x[:, 0]) / 3)

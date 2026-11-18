@@ -88,8 +88,11 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $\mathbb Ea$ by $O(r^{-1})$ once averaged (never one draw), and $\mathbb Eb$ too under SGD or Adam with $\epsilon$
   scaled to the gradient. Not under pure sign descent where an $r^0$ gradient entry is exactly zero with positive
   probability: $G$ sets its sign and $\mathbb Eb$ moves at $O(1)$ (zero vs Gaussian readout, Monte Carlo: 0.369 vs
-  0.637; $\mathbb Ea$ unaffected); refused (`LimitModel._sign_check`: behind an `Activation.plateau`, or a gradient
-  factor zero at $r^0$ and nonzero at a lower order). At $a+b=\tfrac12$ $a,b$ are expectations over the GP $f_0$. **Refuse:** a normaliser over a growing dim whose input is exactly zero at init ($\mathring m=0$, e.g.
+  0.637; $\mathbb Ea$ unaffected). *Sign atoms* (`tp.atoms`, P80/P87/P88): rows value-numbered by exact identities,
+  the finite `DataLaw`'s batches searched for an entry the rows cancel; derived for a readout's one-class exact ties
+  ($\mathbb Eb$ += $\mathbb E[W^TH_0W]$, arcsine, `tp.kernel._correction`), no rate claimed (needs the small-ball
+  condition, P90), no $a_1$ reported (P90 W-3); refused for hidden ties, multi-class environments, limit-only ties
+  (P89) and in the particle estimator; structural and dead-unit zeros harmless. At $a+b=\tfrac12$ $a,b$ are expectations over the GP $f_0$. **Refuse:** a normaliser over a growing dim whose input is exactly zero at init ($\mathring m=0$, e.g.
   RMSNorm after a zero-initialised projection; not parameter-controlled at 0, `tp3.md:183`): there
   $N(c\Delta)=c\Delta/\sqrt{c^2m_\Delta+\epsilon}$ is deterministic in the limit, $a\sim\epsilon^{-1/2}$,
   $b\sim\epsilon^{-1}$, genuinely $\epsilon$-dominated.

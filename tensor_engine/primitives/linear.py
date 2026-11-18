@@ -709,6 +709,17 @@ class Linear(Primitive):
         f = model.factor(op)
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
+    def value_number(self, op, numbering, xs, layer):
+        """Each row through the weight, a fixed linear map (dense over a growing input dim); 0 under a zero init."""
+        from ..tp.atoms import Undecided, each, rows_of
+        if not executes_plain_linear(op):
+            raise Undecided(f"linear {op.output.name}: not a plain per-row map")
+        rows = rows_of(xs[0], op.output.name)
+        if numbering.limit.init[op.param.name] is None:
+            return each(lambda s: (), rows)
+        tag, dense = numbering.weight(op, layer), numbering.grows(op.param.in_dims)
+        return each(lambda s: numbering.linear(s, tag, dense), rows)
+
     def kernel(self, op, model, xs, layer, name):
         """f W x at init: a growing output side is a new Gaussian image (a moment over the input's growing side, an
         exact sum over its fixed one); a fixed output (a readout) is zero at r^0 while its CLT fluctuation is below r^0
@@ -734,6 +745,7 @@ class Linear(Primitive):
         if order >= 0:
             raise KernelRefused(f"{name}: its output's fluctuation is of order r^{order}: a fixed tensor "
                                 f"{'random' if order == 0 else 'growing'} at init (an integral over its entries' law)")
+        model.dropped[(op.output.name, layer)] = order
         return model.zero(axes)
 
     def kernel_backward(self, op, model, xs, g, layer):

@@ -1176,6 +1176,12 @@ class Primitive:
         `Recursion.record` (a refusal raised before them refuses the parameter, one raised after only the inputs)."""
         raise KernelRefused(f"op {self.kind} {op.output.name}: no kernel map backward")
 
+    def value_number(self, op: Op, numbering, xs: list, layer: int):
+        """The output's rows' value numbers (`tp.atoms.Numbering`: an object array of `tp.atoms.Sig`) from the
+        inputs': the exact identities its rows obey at every width."""
+        from ..tp.atoms import Undecided
+        raise Undecided(f"op {self.kind} {op.output.name}: no value numbering")
+
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op: Op, xs: list, y: Moments, sc):
         """The op's `step_constants.StepRule` for the first optimizer step: its output's mean absolute value where it is not
