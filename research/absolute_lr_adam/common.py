@@ -36,6 +36,7 @@ VARIANTS = {
     "gdn_bias2": {"mixers": HYBRID, "decay_bias": 2.0},
     "gdn_bias8": {"mixers": HYBRID, "decay_bias": -8.0},
     "dense_pad8": {"vocab": 8 * dc.VOCAB},
+    "dense_pad64": {"vocab": 64 * dc.VOCAB},
 }
 DEFAULTS = {"width": dc.WIDTH, "mixers": ("attention",), "qk_norm": True, "res": 1.0, "ffn": 1, "out": 1.0,
             "decay_bias": llama.DECAY_BIAS, "vocab": dc.VOCAB}
