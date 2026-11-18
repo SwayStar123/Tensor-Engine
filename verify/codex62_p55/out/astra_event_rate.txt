@@ -1,0 +1,5 @@
+# L=64 c=1/8 rho=1 delta=1.0/n kind=astra
+n trials mu_all/theta mu_exc/theta P_max=max_theta theta*a*exp(-theta*b)=a/(b*e) with a=mu_exc/theta, b=mu_all/theta
+64 200 122.955 0.1100 3.29e-04
+256 60 127.967 0.0833 2.40e-04
+1024 15 126.267 0.0667 1.94e-04

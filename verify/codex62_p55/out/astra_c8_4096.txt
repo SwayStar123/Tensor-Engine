@@ -1,0 +1,2 @@
+# astra arb check: L=64 c=0.125 rho=1.0 delta=1e-08/n prec=320
+n seed variant signagree w.d0/r max|z_exc| z_exc(u*) u* xi_lb S_lb=c*xi V_lb Z_lb xi/sqrt(n) zmax/sqrt(n)
