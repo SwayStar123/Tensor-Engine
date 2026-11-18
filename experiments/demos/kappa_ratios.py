@@ -3,7 +3,7 @@ each group's width-limit κ (`tp.kappa.first_steps`) on both and κ_dense / κ_h
 (`tp.kappa.ratio`), for the readout, every block's w2 and wo, and the hybrid's delta-layer groups (κ on the hybrid
 only). A validation of the estimator's precision, never an input.
 
-    python -m experiments.demos.kappa_ratios gdn kda [--replicas 16] [--virtual 16]
+    python -m experiments.demos.kappa_ratios gdn kda [--replicas 16] [--virtual 16] [--vocab 50304]
 
 Writes results/kappa_ratios/<variant>.json (gitignored) and prints the table.
 """
@@ -13,6 +13,7 @@ import argparse
 import json
 import pickle
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 import sys
 
@@ -39,32 +40,43 @@ def _row(found) -> dict:
         return {"why": found.reason, "kappa": found.estimate.kappa, "error": found.estimate.error}
     if isinstance(found, Undetermined):
         return {"why": found.reason}
-    return {"kappa": found.kappa, "error": found.error, "se": found.se, "particle_bias": found.bias}
+    return {"kappa": found.kappa, "error": found.error, "se": found.se, "correction": found.correction}
 
 
-def _steps(name: str, replicas: int, virtual: int, only=()) -> dict:
+def _config(name: str, vocab: int | None):
+    """`tiny`'s config at depth `DEPTH`, its vocabulary ``vocab`` where given."""
+    cfg = tiny(name, depth=DEPTH)
+    return cfg if vocab is None else replace(cfg, vocab=vocab)
+
+
+def _path(name: str, replicas: int, virtual: int, vocab: int | None, group: str) -> Path:
+    return OUT / "steps" / f"{name}-{replicas}-{virtual}{'' if vocab is None else f'-{vocab}'}-{group}.pkl"
+
+
+def _steps(name: str, replicas: int, virtual: int, vocab: int | None, only=()) -> dict:
     """{group: its `FirstStep` or why undetermined}, each group run in its own process (a run's limit models are
     not all released between groups) and kept under `OUT` / steps."""
-    cfg = tiny(name, depth=DEPTH)
+    cfg = _config(name, vocab)
     found = {}
     for group in groups(architecture_part.graph_model(cfg), cfg):
         if only and not group.startswith(tuple(only)):
             continue
-        path = OUT / "steps" / f"{name}-{replicas}-{virtual}-{group}.pkl"
+        path = _path(name, replicas, virtual, vocab, group)
         if not path.exists():
             subprocess.run([sys.executable, "-m", "experiments.demos.kappa_ratios", "--one", name, group,
-                            "--replicas", str(replicas), "--virtual", str(virtual)], check=True)
+                            "--replicas", str(replicas), "--virtual", str(virtual),
+                            *(() if vocab is None else ("--vocab", str(vocab)))], check=True)
         found[group] = pickle.loads(path.read_bytes())
     return found
 
 
-def _one(name: str, group: str, replicas: int, virtual: int) -> None:
-    cfg = tiny(name, depth=DEPTH)
+def _one(name: str, group: str, replicas: int, virtual: int, vocab: int | None) -> None:
+    cfg = _config(name, vocab)
     model = architecture_part.graph_model(cfg)
     (found,) = first_steps(model, ADAM, betas=tuple(cfg.betas), batch=cfg.batch_seqs, seq_len=cfg.seq,
                            data=architecture_part.data_law(model), replicas=replicas, virtual=virtual,
                            groups={group}).values()
-    path = OUT / "steps" / f"{name}-{replicas}-{virtual}-{group}.pkl"
+    path = _path(name, replicas, virtual, vocab, group)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(pickle.dumps(found))
 
@@ -96,16 +108,18 @@ def main():
     p.add_argument("--only", nargs="*", default=(), help="group-name prefixes to run (default all)")
     p.add_argument("--replicas", type=int, default=16)
     p.add_argument("--virtual", type=int, default=16)
+    p.add_argument("--vocab", type=int, help="the loss classes and token ids (default tiny's)")
     a = p.parse_args()
     if a.one:
-        _one(*a.one, a.replicas, a.virtual)
+        _one(*a.one, a.replicas, a.virtual, a.vocab)
         return
-    dense = _steps("dense", a.replicas, a.virtual, a.only)
+    dense = _steps("dense", a.replicas, a.virtual, a.vocab, a.only)
     OUT.mkdir(parents=True, exist_ok=True)
     for variant in a.variants:
-        rows = table(variant, dense, _steps(variant, a.replicas, a.virtual, a.only))
-        result = {"variant": variant, "replicas": a.replicas, "virtual": a.virtual, "depth": DEPTH, "groups": rows}
-        (OUT / f"{variant}{'-' + '-'.join(a.only) if a.only else ''}.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+        rows = table(variant, dense, _steps(variant, a.replicas, a.virtual, a.vocab, a.only))
+        result = {"variant": variant, "replicas": a.replicas, "virtual": a.virtual, "vocab": a.vocab, "depth": DEPTH,
+                  "groups": rows}
+        (OUT / f"{variant}{'' if a.vocab is None else f'-{a.vocab}'}{'-' + '-'.join(a.only) if a.only else ''}.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ from typing import NamedTuple
 import torch
 
 from ..provenance import source, without_own, zdot_parity
+from .nested import Leading
 from .series import Families, Parity, odd_product, par_merge, par_mul
 
 PINV_RTOL = 1e-9
@@ -209,11 +210,14 @@ class Parts(NamedTuple):
 
 class GaussianMatrix:
     def __init__(self, source: str, c_in: int, c_out: int, rho: float, gen: torch.Generator, dtype=torch.float64,
-                 tol: float = PINV_RTOL, along: tuple | None = None, independent_coordinate_samples: bool = False):
+                 tol: float = PINV_RTOL, along: tuple | None = None, independent_coordinate_samples: bool = False,
+                 leading: tuple[Leading, Leading] | None = None):
         """``along``: (restriction to the sources that vary along the input coordinates, the same for the output ones),
         each a map of parities (`tape.Layout.along`): a moment over the coordinates of one side is zero by parity only
-        under a source that varies along them. Default: every source does."""
+        under a source that varies along them. Default: every source does. ``leading``: (input, output) side's particles
+        in a nested draw (`nested`; default: their own)."""
         self.source, self.c_in, self.c_out, self.rho = source, c_in, c_out, rho
+        self.leading = leading or (Leading(c_in), Leading(c_out))
         self.gen, self.dtype, self.tol = gen, dtype, tol
         self.iid_coordinates = independent_coordinate_samples
         self.zdot_raw_moment_standard_errors: list[RawMomentSEM] = []
@@ -247,10 +251,10 @@ class GaussianMatrix:
               dependencies=None) -> Parts:
         """W-hat x (W-hat^T x) as separate parts, so their parity and order remain distinguishable."""
         if transpose:
-            return self._apply(x, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in,
+            return self._apply(x, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, side=self.leading[0],
                                independent=dependencies is not None and self.family(False) not in dependencies,
                                direction="transpose", dependencies=dependencies)
-        return self._apply(x, parity, self.fwd, self.bwd, var=1.0, s2=1.0, n_out=self.c_out,
+        return self._apply(x, parity, self.fwd, self.bwd, var=1.0, s2=1.0, side=self.leading[1],
                            independent=dependencies is not None and self.family(True) not in dependencies,
                            direction="forward", dependencies=dependencies)
 
@@ -263,7 +267,7 @@ class GaussianMatrix:
             out = par_merge(out, zdot_parity(fed, parity, leaf))
         return out
 
-    def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
+    def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, side: Leading,
                independent: bool, direction: str, dependencies):
         """W-hat x with every column of x scaled to unit RMS first (W-hat acts linearly on each column, and the Gaussian
         conditioning is invariant to a consistent rescaling of the vectors it sees: a Z-dot term y c has y and c scaling
@@ -272,18 +276,18 @@ class GaussianMatrix:
         matrices of the conditioning ill-conditioned."""
         scale = x.pow(2).mean(0).sqrt()
         scale = torch.where(scale > 0, scale, torch.ones_like(scale))
-        hat, dot = self._apply_unit(x / scale, parity, same, other, var, s2, n_out, independent, direction,
+        hat, dot = self._apply_unit(x / scale, parity, same, other, var, s2, side, independent, direction,
                                     dependencies)
         return Parts((hat[0] * scale, *hat[1:]), None if dot is None else (dot[0] * scale, *dot[1:]))
 
-    def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
+    def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, side: Leading,
                     independent: bool, direction: str, dependencies):
         m = x.shape[1]
         parity = Parity.of(parity)
         # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
         # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
         leaf_par = par_mul(without_own(parity), source(self.source))
-        noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
+        noise = side.normal(m, self.gen, self.dtype)
         basis = same.basis
         a = basis.whiten(basis.gram_with(x, parity))
         residual = x.T @ x / x.shape[0] - a.T @ a

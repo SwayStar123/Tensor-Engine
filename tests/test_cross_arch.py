@@ -26,7 +26,7 @@ from tensor_engine.validate import _ratios_of
 
 def _kappa(model) -> dict:
     """Matching tests: kappa's Monte Carlo at its cheapest (`tests/test_tp_kappa.py`) on a skewed target law."""
-    return {"replicas": 2, "virtual": 8, "data": data_law(model)}
+    return {"replicas": 2, "virtual": 16, "data": data_law(model)}
 
 
 GPT_BASE = {"vocab": 64, "ctx": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "rank": 16}
@@ -554,7 +554,7 @@ def test_a_refused_first_step_only_marks_its_group_undetermined(monkeypatch):
     refused = Undetermined("refused for the test")
     gen = torch.Generator().manual_seed(0)
     replicas = 1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)
-    sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 2.0, 0.01, 0.0, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
+    sides = [FirstStep(2.0, 0.1, 1.0, 0.05, 0.1, 2.0, 0.1, 0.1, 0.01, 0.0, 0.5, (), 0.0, tuple(range(16)), 8, x,
                        torch.zeros(16, 3, dtype=torch.float64))
              for x in (replicas, replicas * (1 + 0.05 * torch.randn(16, 12, generator=gen, dtype=torch.float64)))]
     calls = iter(sides)

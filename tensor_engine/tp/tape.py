@@ -28,6 +28,7 @@ import torch
 from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
                      bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth, sum_origin)
+from .nested import Leading
 from .nulltest import Resolution
 from .slices import Slices, SliceView
 from .updates import REACH, UNREACHED, crossover
@@ -115,10 +116,14 @@ def _segments(before, after, base: dict) -> list[tuple[list[Dim], list[Dim]]]:
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
     width-growing dim (a virtual width ratio). A growing dim's base size is any positive real (its size is base * r, so
-    two growing dims may have an irrational ratio); a fixed dim's is its integer size."""
+    two growing dims may have an irrational ratio); a fixed dim's is its integer size. ``nest`` (at least ``virtual``):
+    the virtual width whose draws this run's random sources are the leading particles of (`nested`)."""
 
-    def __init__(self, graph: Graph, base: dict, virtual: int):
+    def __init__(self, graph: Graph, base: dict, virtual: int, nest: int | None = None):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
+        self.nest = virtual if nest is None else nest
+        if self.nest < virtual:
+            raise ValueError(f"nest {nest}: the draw holds this run's {virtual} particles per unit, so at least that")
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self.views: dict[str, tuple[str, frozenset[str]]] = {}      # view key (`regrouped`) -> (its source, dims)
@@ -324,8 +329,20 @@ class Layout:
             raise LimitRefusal(f"a sum over {sorted(names)} reads one source through {shared[0]}: the "
                                "correlation of a CLT fluctuation with its own summands is not represented")
 
-    def vsize(self, d: Dim) -> int:
-        return round(self.base[d.name] * self.virtual) if self.grows(d) else self.base[d.name]
+    def vsize(self, d: Dim, virtual: int | None = None) -> int:
+        """Its particles (at ``virtual`` per unit, default this run's)."""
+        return round(self.base[d.name] * (virtual or self.virtual)) if self.grows(d) else self.base[d.name]
+
+    def leading(self, dims) -> Leading:
+        """The flattened ``dims``' particles inside the nest draw (`nested`)."""
+        return Leading.of([self.vsize(d) for d in dims], [self.vsize(d, self.nest) for d in dims])
+
+    def drawn(self, draw, axes, shape) -> torch.Tensor:
+        """``draw(shape)`` of a random array with ``axes``, made at the nest width and cut to this run's leading
+        particles (`nested`); an axis broadcast (size 1) stays."""
+        full = tuple(self.vsize(a, self.nest) if isinstance(a, Dim) and n == self.vsize(a) else n
+                     for a, n in zip(axes, shape))
+        return draw(full)[tuple(slice(0, n) for n in shape)]
 
     def shape(self, axes, batch: int, positions: int) -> tuple:
         sizes = {"B": batch, "P": positions, "K": positions}

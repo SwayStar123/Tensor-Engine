@@ -121,7 +121,7 @@ def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
     """The kappa of a group whose gradient flows back through the low-order normaliser is refused for that reason, as
     the delta rule's is (`test_tp_kappa`)."""
     graph, _ = build("gated")
-    found = first_steps(_model(graph, ADAM, {**BASE, "in": 8, "hv_out": 32}), ADAM, **PROBE, replicas=2, virtual=8,
+    found = first_steps(_model(graph, ADAM, {**BASE, "in": 8, "hv_out": 32}), ADAM, **PROBE, replicas=2, virtual=16,
                         groups={"W_v"})
     assert "the gradient through it reads E ||x||^-2" in refused(found["W_v"]), found
 
