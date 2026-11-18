@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-18 — A product of two copied streams misses the executed Adam step
+
+`tests/test_first_step_mhc.py` `_gated_mix`: copies mixed by a Sinkhorn, times copies of a second embedding, read out.
+Under Adam the predicted gains miss the executed step at 48 seeds (predicted / measured): E_gate 1.23, embed 1.22,
+head 0.85 (standard errors about 1.5%); SGD is within budget, and so are the mix's own weights (zero). Not diagnosed;
+possibly the sign step reading copies along the head's fan-in as independent (2026-11-16, cause 4).
+
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
 P106, P107 and P117 (round 2; referees `cl-referee-p78`, `cl-referee-routed-r2`) derive ρ at one position (P = 1):

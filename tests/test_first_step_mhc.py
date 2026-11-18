@@ -322,6 +322,7 @@ GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "multi_stream": (lambda: multi_stream(blocks=2), BASE, {}),
     "multi_stream_1": (lambda: multi_stream(blocks=2, streams=1), {**BASE, "n": 1}, {}),
+    "hyper_1": (lambda: conformance_graph(streams=1), {**BASE, "n": 1}, {"stream": 2}),
     "gated_mix": (_gated_mix, BASE, {}),
     "gated_mix_reshaped": (lambda: _gated_mix(reshaped=True), BASE, {}),
     "gated_mix_normalised": (lambda: _gated_mix(normalised=True), BASE, {}),
@@ -449,34 +450,32 @@ def test_mhc_stacks_refuse_a_directed_read_of_a_normalised_read_of_streams(case,
     read their streams so (they derived within budget at 48 seeds, an omission the break-it round inflated 400x on
     near copies): refused where a directed read meets it, the next block's stream mix's weights. A read whose dx meets
     no directed read derives (`bias_before_norm`, `DERIVED_GATED`)."""
-    with pytest.raises(UnsupportedFirstStepError, match=directed(kind)):
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{STREAM_UNDERIVED}"):
         _predict(case, name)
 
 
-STREAM_REFUSALS = {"along": r"output gradient's correlation along fixed axes is not derived",
-                   "radial": r"orthogonality to the weighted sum .* is not derived"}
+# `mix.mixed_stream`'s backward refusals, each by its own text
+STREAM_ALONG = r"output gradient's correlation along fixed axes is not derived"
+STREAM_UNDERIVED = r"orthogonality to the weighted sum \(.*\) is not derived"
+STREAM_OBLIQUE = r"orthogonality was lost along another direction than the weighted sum"
 
 
-@pytest.mark.parametrize(("case", "refusal", "control", "params"),
-                         [("gated_mix_reshaped", "along", "gated_mix", ("W_res", "S_res")),
-                          ("gated_mix_normalised", "radial", "gated_mix", ("W_res", "S_res")),
-                          ("multi_stream", "radial", "multi_stream_1", None)])
+@pytest.mark.parametrize(("case", "refusal"), [("gated_mix_reshaped", STREAM_ALONG),
+                                               ("gated_mix_normalised", STREAM_OBLIQUE)])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refusal, control, params, name):
-    """`mix.mixed_stream`'s backward reads its output gradient's covariance over the targets and its share along the
-    output. A gate through a reshape hands the mix a gradient of no along; a norm after the gate a share lost along
-    the product, not the mix's output (`Stat.oblique`); a normalised read of four streams a share not derived (radial
-    None) to the previous block's stream mix. Each is refused at the mix. The control just inside derives: the gate
-    without the reshape or the norm (the mix's weights within budget of the executed step: zero, copies), the stack
-    over one stream (every gain, `test_one_stream_hands_its_values_the_output_gradient_s_share`)."""
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{STREAM_REFUSALS[refusal]}"):
+def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refusal, name):
+    """A gate through a reshape hands the stream mix a gradient of no along; a norm after the gate a share lost along
+    the product (`Stat.oblique`). Both are refused at the mix; the control (the gate alone) derives, its mix weights
+    within budget of the executed step. Its other gains are not compared: Adam misses E_gate, embed and head by up to
+    23% (findings 2026-11-18 'A product of two copied streams misses the executed Adam step')."""
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
         _predict(case, name)
-    assert _misses(control, name, _predict(control, name), params) == []
+    assert _misses("gated_mix", name, _predict("gated_mix", name), ("W_res", "S_res")) == []
 
 
 def _over_one(monkeypatch, mutant=False):
-    """Records (g's share, dx's share) of every `mix.mixed_stream` backward over one source; ``mutant``: dx's share not
-    derived instead (the rule over several sources)."""
+    """Records g's share at every `mix.mixed_stream` backward over one source; ``mutant``: dx's share not derived
+    instead (the rule over several sources)."""
     rule, seen = mix_module.mixed_stream, []
 
     def recorded(sc, op, w, x, over, targets, rest, scale):
@@ -485,7 +484,7 @@ def _over_one(monkeypatch, mutant=False):
         def back(g):
             dw, dx = backward(g)
             if over == 1:
-                seen.append((g.radial, dx.radial))
+                seen.append(g.radial)
                 if mutant and g.radial != 1.0:
                     dx = dataclasses.replace(dx, radial=None)
             return dw, dx
@@ -494,42 +493,60 @@ def _over_one(monkeypatch, mutant=False):
     return seen
 
 
+@pytest.mark.parametrize("case", ["multi_stream_1", "hyper_1"])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_one_stream_hands_its_values_the_output_gradient_s_share(monkeypatch, name):
-    """Over one stream y_t = w_t x, so g = h - a (h . y^) y^ gives dx = u - a (u . x^) x^ (u = sum_t w_t h_t): x's own
-    direction at g's share (`mix.mixed_stream`; executed:
-    `test_one_stream_s_values_gradient_keeps_the_output_gradient_s_share_in_the_executed_mix`). mHC's stack over one
-    stream (n of extent 1) hands it on and derives within budget; a mutant that does not derive it refuses at the
-    previous block's stream mix."""
+def test_one_stream_hands_its_values_the_output_gradient_s_share(monkeypatch, case, name):
+    """mHC over one stream (n of extent 1; unrolled, and as `hyper_residual`) reaches a one-source stream mix under a
+    share strictly between 0 and 1 and derives within budget of the executed step. The unrolled stack refuses a
+    mutant that does not derive dx's share."""
     seen = _over_one(monkeypatch)
-    predicted = _predict("multi_stream_1", name)
-    assert any(0.0 < q < 1.0 for q, _ in seen) and all(q == dq for q, dq in seen)
-    assert _misses("multi_stream_1", name, predicted) == []
-    _over_one(monkeypatch, mutant=True)
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{STREAM_REFUSALS['radial']}"):
-        _predict("multi_stream_1", name)
+    predicted = _predict(case, name)
+    assert any(0.0 < q < 1.0 for q in seen)
+    assert _misses(case, name, predicted) == []
+    if case == "multi_stream_1":
+        monkeypatch.undo()
+        _over_one(monkeypatch, mutant=True)
+        with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{STREAM_UNDERIVED}"):
+            _predict(case, name)
 
 
-@pytest.mark.parametrize("a", [0.0, 0.5, 0.9])
-def test_one_stream_s_values_gradient_keeps_the_output_gradient_s_share_in_the_executed_mix(a):
-    """The executed `mix.mix_values` over one source into three targets, y_t = w_t x (4096 draws, 256 coordinates): under
-    g = h - a (h . y^) y^ with h correlated over the targets, the values' gradient's share along x,
-    R E (dx . x^)^2 / E |dx|^2, is g's (1 - a)^2 times R / (R - 2a + a^2) (dx's energy), within four standard errors."""
+def _executed_share(a, cov, draws=4096, rest=256):
+    """(R E (dx . x^)^2 / E |dx|^2, its standard error) of the executed `mix.mix_values` over one source into
+    len(cov) targets, y_t = w_t x, under g = h - a (h . y^) y^ with h of covariance ``cov`` over the targets."""
     gen = torch.Generator().manual_seed(0)
-    draws, targets, rest = 4096, 3, 256
-    w = torch.randn(draws, 1, 1, targets, generator=gen, dtype=torch.float64)
+    w = torch.randn(draws, 1, 1, len(cov), generator=gen, dtype=torch.float64)
     x = torch.randn(draws, 1, 1, rest, generator=gen, dtype=torch.float64, requires_grad=True)
     y = mix_module.mix_values(w, x, 1, n_targets=1)
-    mixing = torch.tensor([[1.0, 0.0, 0.0], [0.8, 0.6, 0.0], [0.5, 0.5, 0.7]], dtype=torch.float64)
-    h = torch.einsum("ts,bpsr->bptr", mixing, torch.randn(y.shape, generator=gen, dtype=torch.float64))
+    root = torch.from_numpy(np.linalg.cholesky(cov))
+    h = torch.einsum("ts,bpsr->bptr", root, torch.randn(y.shape, generator=gen, dtype=torch.float64))
     unit = (y / y.norm(dim=(-2, -1), keepdim=True)).detach()
-    g = h - a * (h * unit).sum(dim=(-2, -1), keepdim=True) * unit
-    (dx,) = torch.autograd.grad(y, x, g)
+    (dx,) = torch.autograd.grad(y, x, h - a * (h * unit).sum(dim=(-2, -1), keepdim=True) * unit)
     along = ((dx * x / x.norm(dim=-1, keepdim=True)).sum(-1) ** 2).flatten().detach().numpy()
     energy = dx.square().sum(-1).flatten().numpy()
     share = rest * along.mean() / energy.mean()
-    se = rest * (along - share / rest * energy).std(ddof=1) / (math.sqrt(draws) * energy.mean())
-    assert share == pytest.approx((1 - a) ** 2 * rest / (rest - 2 * a + a * a), abs=4 * se)
+    return share, rest * (along - share / rest * energy).std(ddof=1) / (math.sqrt(draws) * energy.mean())
+
+
+@pytest.mark.parametrize("a", [0.0, 0.5, 0.9])
+def test_a_one_source_mix_hands_its_values_the_executed_share(a):
+    """`mix.mixed_stream`'s backward over one source into four targets (`hyper_residual`'s write) gives dx the share
+    the executed `mix.mix_values` reaches (autograd, 4096 draws, R = 256), up to dx's energy R / (R - 2a + a^2),
+    within four standard errors; a mutant share of 1 misses."""
+    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
+    ctx = SimpleNamespace(size=lambda dim: BASE[dim.name],
+                          numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
+    sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
+    root = np.tril(np.full((4, 4), 0.5)) + np.diag([0.5, 0.3, 0.2, 0.1])
+    cov = root @ root.T / np.outer(np.linalg.norm(root, axis=1), np.linalg.norm(root, axis=1))
+    rest = 256
+    _, backward = mix_module.mixed_stream(sc, op, Stat(1.0, along=Along(0.5)), Stat(1.0, along=Along(0.0)), 1, 4,
+                                          rest, 1.0)
+    _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2))
+    share, se = _executed_share(a, cov, rest=rest)
+    energy = rest / (rest - 2 * a + a * a)
+    assert share == pytest.approx(dx.radial * energy, abs=4 * se)
+    if a:
+        assert share != pytest.approx(energy, abs=4 * se)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
