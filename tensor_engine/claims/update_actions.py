@@ -29,7 +29,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
                                  "TensorEngine.Proofs.UpdateActions.Statements")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "Rules.Actions.nsIter_opBound", "Rules.Actions.exists_orth_diag", "Rules.Actions.actions_of_opBound",
+    "Rules.Actions.nsIter_opBound", "Rules.Actions.orthogonalise_frobenius_le_pow", "Rules.Actions.exists_orth_diag",
+    "Rules.Actions.actions_of_opBound",
     "Rules.Actions.actions_of_frobenius", "Rules.Actions.actions_of_directions", "Rules.Actions.actions_of_adam",
     "Rules.Actions.actions_of_lion", "Rules.Actions.actions_of_muon", "Rules.Actions.actions_of_sgd",
     "Rules.Actions.actions_of_sign_coherent", "Rules.Actions.EQ_linRV_coherent_le",
@@ -107,11 +108,34 @@ MUON_OPERATOR_NORM = Claim(
                "the transposed case is the same iterate), and the scalar orbit bound p^k(s) <= 121/100 on [0, 1] "
                "(p(t) = a t + b t^3 + c t^5, the upper half of `spectral_entry_scale`'s orbit bounds) bounds every "
                "eigenvalue d_j = s_j^2. An upper bound only: it does not say the singular values are near 1 (small ones "
-               "come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`)."),
+               "come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`). Exact "
+               "real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py)."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
   ∑ i, (∑ j, Ops.orthogonalise steps eps g i j * u j) ^ 2 ≤ (121 / 100) ^ 2 * ∑ j, u j ^ 2
+""",
+)
+
+MUON_FROBENIUS_BOUND = Claim(
+    name="muon_frobenius_bound",
+    bounds=Bounds.UPPER,
+    used_by=("`newton_schulz.orthogonal_saturated_branch`: at fixed K at most a^(2K)/lo^2 normalised directions can sit "
+             "in the band [lo, hi], so a band fraction c > 0 of r directions needs r <= a^(2K) / (c lo^2): no uniform "
+             "positive fraction as r grows"),
+    statement=("The executed Muon direction `Ops.orthogonalise steps eps g` (as in `muon_operator_norm`) has, for EVERY "
+               "matrix g : m x n (any entries, including zero), steps and eps >= 0, ||O||_F^2 <= a^(2 steps) with a = "
+               "3.4445 the quintic's linear coefficient, with no rank assumption (the rank-capped bound (121/100)^2 "
+               "min(R, m, n) is `muon_rank_cap` (1)). Proof: on the Gram eigenvalues d of the normalised input (sum = "
+               "||X||_F^2 <= 1) one step maps d to phi(d) = d (a + b d + c d^2)^2, so ||O||_F^2 = Sum phi^k(d) "
+               "(`RankCap.nsIter_frobenius_eq`); p(s) <= a s on [0, 1.21] (b + c s^2 <= 0), hence phi^k(d) <= a^(2k) d. "
+               "An upper bound only, in exact real arithmetic (the op's real instance): the float iteration torch runs "
+               "matches it to rounding only, checked by tests/test_lean_differential_updates.py, not proved. At g = 0 "
+               "with eps = 0 Lean's totalised division gives O = 0, torch 0/0 = NaN."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
+  ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (3.4445 : ℝ) ^ (2 * steps)
 """,
 )
 
@@ -439,8 +463,8 @@ SGD_ACTIONS = Claim(
     lean_identity="Rules.Actions.SgdActionsStatement",
 )
 
-CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
-          ADEMAMIX_SLOW_MOMENT,
+CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, MUON_FROBENIUS_BOUND, ADAM_DIRECTION_BOUND, ADAM_CLOCK_BOUND,
+          ADAM_HORIZON_BOUND, ADEMAMIX_SLOW_MOMENT,
           SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
           UPDATE_GAINS_COVER,
           ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)

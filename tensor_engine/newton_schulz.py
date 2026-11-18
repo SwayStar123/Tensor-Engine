@@ -159,7 +159,9 @@ def orthogonal_saturated_branch() -> Stated:
     return Stated(
         "orthogonal saturated Newton-Schulz branch",
         f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
-        f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
+        "singular directions. The upper half holds for every input (||O||_op <= 121/100, `muon_operator_norm`; "
+        "||O||_F^2 <= (121/100)^2 min(m, n), `muon_rank_cap` (1)); the lower half is stated: "
+        f"a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
         f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
         f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a "
         "width-independent rank window: #{t_k >= delta} delta^2 <= sum t_k^2 <= 1, so at most "
@@ -169,10 +171,16 @@ def orthogonal_saturated_branch() -> Stated:
         "trace-spread bound gives a fraction at delta / sqrt(r), which does not establish a fraction at the fixed "
         "delta, and conditioning alone can leave a single direction at delta / sqrt(r) (`rank_fraction_spread`). A "
         "square Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At "
-        "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
-        "log r / (2 log a)); past r ~ a^(2K) the derived rule is "
-        "`Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",),
+        "fixed K this is a finite-range premise: ||O||_F^2 <= a^(2K) (`muon_frobenius_bound`, a^(2K) = "
+        f"{NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}) leaves a band fraction f <= a^(2K) / (r lo^2), so a required fraction "
+        "c > 0 needs r <= a^(2K) / (c lo^2): no uniform positive fraction as r grows. It is no universal cutoff: "
+        "(1, r^-2, ..., r^-2) keeps a nonlinear leading direction at any rank, so which branch holds depends on the "
+        "spectrum; the linear one (`Orthogonal(branch='linear')`, `ORTHOGONAL_LINEAR_BRANCH`) needs every value "
+        "below a^-K. Polar is asymptotically exact only with K >~ log r / (2 log a). At a fixed stored fan and "
+        "counted rank it is deduplicated for the Frobenius reading (`Orthogonal.capture_entailed`): the capture "
+        "gives ||O||_F^2 = Theta(r), not comparable singular values or a band.",
+        consequence=("muon_operator_norm", "muon_frobenius_bound", "newton_schulz_spectral", "newton_schulz_band",
+                     "muon_rank_cap"), special_cases=("rank_window",),
         gradient_rank=True)
 
 

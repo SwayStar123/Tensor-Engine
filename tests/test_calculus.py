@@ -443,8 +443,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
-    assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                                ATTAINED_STEP_MAGNITUDE)
+    # mlp's fixed-fan W_in comes first: its capture entails the spectrum statements (`Orthogonal.capture_entailed`)
+    assert transforms(MUON) == (ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
+                                CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE, *orthogonal[:2])
     # on the sphere the retraction leaves Muon's row space: its capture is the uncertified one; its normalised step's
     # lr reads the full rank, which the mlp's undeclared counts leave stated
     assert transforms(Sphere(MUON, edge=ADAM)) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
@@ -647,7 +648,9 @@ def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
         if isinstance(transform, Orthogonal):
             assert saturated in transform.assumes, name
             assert ORTHOGONAL_INPUT_CAPTURE in transform.assumes, name
-            assert saturated in derivation.param_stated[name], name
+            # stated unless its fixed fan's capture entails it (`Orthogonal.capture_entailed`)
+            assert (saturated in derivation.param_stated[name]) != (saturated in transform.capture_entailed(
+                geometry[name])), name
             assert ORTHOGONAL_INPUT_CAPTURE in derivation.param_stated[name], name
         elif isinstance(transform, Elementwise):
             assert saturated not in transform.assumes, name

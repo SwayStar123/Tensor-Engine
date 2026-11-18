@@ -182,7 +182,8 @@ def test_newton_schulz_band_drives_spectrum_status_and_the_stated(monkeypatch):
     assert newton_schulz.spectrum_status(flat).polar_like
     shipped = orthogonal_saturated_branch()
     assert "delta = 1/500" in shipped.statement and "at most delta^-2 = 250000 directions" in shipped.statement
-    assert shipped.consequence == ("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap")
+    assert shipped.consequence == ("muon_operator_norm", "muon_frobenius_bound", "newton_schulz_spectral",
+                                   "newton_schulz_band", "muon_rank_cap")
     changed = with_constants(NEWTON_SCHULZ_BAND, delta=F(1, 100), lo=F(4, 5))
     patch_claim(monkeypatch, newton_schulz, "NEWTON_SCHULZ_BAND", changed)
     assert not newton_schulz.spectrum_status(flat).polar_like

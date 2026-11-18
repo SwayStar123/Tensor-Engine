@@ -209,9 +209,11 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
     assert ball_rules.keys() == free_rules.keys()
     for name, free in free_rules.items():
         expected = replace(free, plain_step=False) if name in matrices else free     # the projection is no plain step
-        if name in kept:    # its clip leaves Muon's row space: the capture is uncertified and rests on attainment
+        if name in kept:    # its clip leaves Muon's row space: the capture is uncertified and rests on attainment,
+            # and no longer entails the spectrum statements (`Orthogonal.capture_entailed`)
+            entailed = optimizer.transform_for(graph.params[name], geometry[name]).capture_entailed(geometry[name])
             assert set(ball_rules[name].assumes) == (set(free.assumes) - {ORTHOGONAL_INPUT_CAPTURE}) | {
-                UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE}
+                UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE, *entailed}
             assert free.capture is not None and ball_rules[name].capture is None
             expected = replace(expected, assumes=ball_rules[name].assumes, capture=None)
         assert ball_rules[name] == expected, name

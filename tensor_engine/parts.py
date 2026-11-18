@@ -167,6 +167,9 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
             why = shift if isinstance(shift, str) else _accepted(steps, name, shift)
         else:
             why = _spanned(transform, largest, r, by_reader)
+            if transform.unit_rows(r.geometry):     # every slice in the band: more than a capture entails
+                for statement in transform.capture_entailed(r.geometry):
+                    _state(steps, statement, [name])
         if why is None:
             continue
         listed = ", ".join(f"{reader} {g}" for reader, (g, _) in by_reader.items())

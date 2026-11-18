@@ -247,6 +247,9 @@ class Optimizer:
         assumptions = transform.assumes
         if not kept:
             assumptions = uncertified_capture(assumptions)
+        elif ORTHOGONAL_INPUT_CAPTURE in assumptions:
+            entailed = transform.capture_entailed(geometry)
+            assumptions = tuple(s for s in assumptions if s not in entailed)
         if transform.needs_attained_step(kept) and self.keeps_damping(param, geometry):
             assumptions += (ATTAINED_STEP_MAGNITUDE,)
         degree, damping = self.noise_powers(param, geometry)
@@ -632,6 +635,11 @@ class Transform:
         """A rank-independent RMS operator upper-bound exponent per unit lr, for every input and history.
         None unless this primitive explicitly certifies it; wrappers must declare their own bound."""
         return None
+
+    def capture_entailed(self, geometry: ParamGeometry) -> tuple:
+        """Its stated assumptions that its certified capture (`ORTHOGONAL_INPUT_CAPTURE`, stated at the same use)
+        entails at this geometry; dropped only where that capture is kept."""
+        return ()
 
     def needs_attained_step(self, capture_kept: bool = True) -> bool:
         """Whether its derived step rests on `attained step magnitude`: it is damped (eps enters its step) or its size
@@ -1554,9 +1562,11 @@ class Elementwise(Transform):
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
     "The counted rank r = min(R, fan_in, fan_out) has r comparable singular values; a decaying spectrum instead "
-    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` ||O||_F^2 ~ r is proved "
-    "in part (the upper half for any spectrum, the lower half under the saturated branch's hypothesis); nothing is "
-    "proved for calculus.Rotated.",
+    "sets the effective rank by its decay (findings 2026-10-02). For `Ops.orthogonalise` the upper half of "
+    "||O||_F^2 ~ r is proved for every input (`muon_operator_norm`, `muon_rank_cap` (1), with rank(O) <= "
+    "rank(M): past step one the momentum M can exceed a declared R); this states the lower half. At a fixed stored "
+    "fan and counted rank it is deduplicated for the Frobenius reading (`Orthogonal.capture_entailed`: the capture "
+    "gives ||O||_F^2 = Theta(r), not comparable singular values). Nothing is proved for calculus.Rotated.",
     consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"),
     gradient_rank=True)
 FLAT_GRADIENT_SPECTRUM = Stated(
@@ -2169,6 +2179,19 @@ class Orthogonal(Transform):
         if self.orthogonaliser.rules.proved_op:
             return (ORTHOGONAL_INPUT_CAPTURE,)
         return (UNCERTIFIED_INPUT_CAPTURE, ATTAINED_STEP_MAGNITUDE)
+
+    def capture_entailed(self, geometry):
+        """Its spectrum statements where a stored fan and the counted rank r are fixed: rank(O) <= min(m, n) = O(1)
+        whatever the momentum, so ||O||_F^2 <= (121/100)^2 min(m, n) (claims.MUON_RANK_CAP (1)) and ||O||_F^2
+        >= kappa_in (`bounded_matrix_action` (a)): ||O||_F^2 = Theta(1) = Theta(r) from the capture premise, in either
+        orientation. A read rank growing below a fixed fan (`ExactRank`) is not Theta(1): kept. Readers of unit rows
+        keep them: wrappers by the base hook, a slice-by-slice step by `parts.row_block_steps`."""
+        if not self.orthogonaliser.rules.proved_op:
+            return ()
+        fixed_fan = ONE in (geometry.fan_in, geometry.fan_out)
+        if not fixed_fan or self.counted(geometry.read_fan_in, geometry.fan_out) != ONE:
+            return ()
+        return (self.spectrum_assumption, FLAT_SPECTRUM)
 
     @property
     def step_form(self):

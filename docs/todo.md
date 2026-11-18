@@ -32,7 +32,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R4 Release readiness (task 135).** The public-tree export, the paper-transcription licence audit, a quickstart that runs
   as tests, and the release checklist. Owner actions: licence, PyPI, the public push. → `cloud_leads/135.md`
 - **R5 The review queue.** Open: #189 → #201 → #208 (fixing), #238 (merging master), #233 + exact κ (final merge),
-  #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #203, #204, #209, #232, #235.
+  #241 (after #233), share-bound / #226, #161, #166, #180, #182, #198, #199, #202, #204, #209, #232, #235.
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
@@ -489,6 +489,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/reference_audit.md`
 - **P0.13 Optimizer calculus follow-ups.** Memory classes (Adafactor, AdEMAMix), drawn first steps above
   `DRAWN_ENTRIES`, AdaMuon / NorMuon, capture on a manifold. → `research/optimizer_calculus.md`
+  - Muon's spectrum statements (task 120) stay at growing fans: the entry scale feeds trained scales and crossovers
+    with no recorded bound side. Once #180 lands, its Muon / HyperP safe rule's flat parts read `muon_operator_norm`
+    / `muon_frobenius_bound`.
+  - `EngineOptimizer` accepts eps = 0 on a damped transform: a zero (or underflowing) gradient then gives NaN through
+    the quintic's 0/0 (task 120), which spreads through a dense route: refuse it or say so.
   - P59's universal upper bracket (50), E u² ≤ C_univ R: only its pathwise part is in Lean (`adam_horizon_bound`).
     Open: the oracle model on `Ops.adamUpdate` (filtration, conditional moments), P47's (12) and (13) (martingale
     energy, the denominator's lower tail), then (50)'s two-case assembly. It bears on `FILTERED_RMS`'s upper half,

@@ -153,7 +153,11 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
         # an auto reading of rank one derives it from the declared counts; an explicit rank one declares it
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
         declared = [x for x in b.param_stated[name] if x != RANK_ONE_GRADIENT]
-        assert own == declared and RANK_ONE_GRADIENT not in own, name
+        # a read rank growing below the fixed vocab keeps what the explicit fixed count's capture entails
+        entailed = explicit.transform_for(graph().params[name], geometry[name]).capture_entailed(geometry[name])
+        extra = entailed if name in exact else ()
+        assert [x for x in own if x not in extra] == declared and RANK_ONE_GRADIENT not in own, name
+        assert all(x in own for x in extra), name
     assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
     for name, reading in readings.items():
         for op in graph().ops:
@@ -373,7 +377,8 @@ def test_linear_branch_keeps_mu_and_eps_and_raises_the_lr_by_root_counted_rank()
         assert linear_rules[name].lr == polar_rules[name].lr + rank / 2, name
         assert linear_rules[name].weight_decay == polar_rules[name].weight_decay - rank / 2, name
         branch = orthogonal_saturated_branch() if rank == ONE else ORTHOGONAL_LINEAR_BRANCH   # a fixed rank stays polar
-        assert branch in linear.param_stated[name], name
+        entailed = LINEAR.transform_for(param, geometry[name]).capture_entailed(geometry[name])  # a fixed fan's capture
+        assert (branch in linear.param_stated[name]) != (branch in entailed), name
         grown += rank != ONE
         assert linear.capture[name] == polar.capture[name], name      # the gradient's flat spectrum: same capture
     assert grown == 1
