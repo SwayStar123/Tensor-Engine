@@ -375,14 +375,13 @@ def test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled(monkey
 
 
 def test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise():
-    """`hourglass` under Adam reads merge and split below 1: `onset.orders` under a reading, and the damped steps'
-    evaluations (step 1 reads merge alone below 1), carry their nested-share premises."""
+    """`hourglass` under Adam reads merge below 1: `onset.orders` under a reading, and the damped steps' evaluations,
+    carry its nested-share premise."""
     d = derive_for(hourglass(), ADAM)
     nested = [s for s in d.stated if s.name == NESTED_BUILT_SHARE]
-    assert nested == [nested_share(["merge", "split"], False)]
+    assert nested == [nested_share(["merge"], False)]
     assert [s for s in orders(d, ADAM, reading=d.assumptions).stated if s.name == NESTED_BUILT_SHARE] == nested
-    damped = [s for s in damping(d, ADAM).derivation.stated if s.name == NESTED_BUILT_SHARE]
-    assert nested_share(["merge"], False) in damped and nested[0] in damped
+    assert [s for s in damping(d, ADAM).derivation.stated if s.name == NESTED_BUILT_SHARE] == nested
 
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():

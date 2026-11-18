@@ -1911,18 +1911,19 @@ def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
-    """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
-    experts grow together. At the sampled rule its attained change reaches Theta(1), as a fresh evaluation there finds:
-    nondegenerate."""
+    """Under scale-invariant updates the router's per-axis products (init and lr) read its scores degenerately where
+    width and the experts grow together. At the sampled rules its attained change reaches Theta(1), as a fresh
+    evaluation there finds: nondegenerate."""
     d, _ = _moe_derived("sqrt_softplus", opt)
-    sampled = d.params["W_router"].mu
-    assert "mu[W_router]" in d.coupled
+    router = d.params["W_router"]
+    assert {"sigma[W_router]", "mu[W_router]"} <= set(d.coupled)
     router_read = next(read for read in d.reads if read.tensor == "W_router")
     fresh = evaluate(d.graph, d.scales, d.assumptions, d.factors)
     assert d.regimes()[router_read] is None
     assert {read.tensor: v for read, v in fresh.regimes().items() if not read.ratio}["W_router"] is None
-    product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
-    scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
+    sigma, mu = (Mono.from_dict({axis: m.get(axis) for axis in m.axes}) for m in (router.sigma, router.mu))
+    scales = {name: replace(s, sigma=sigma, mu=mu, grown=mu) if name == "W_router" else s
+              for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
     product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items() if not read.ratio}
     assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}

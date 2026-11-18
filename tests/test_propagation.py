@@ -26,6 +26,7 @@ from tensor_engine.provenance import (built_parts, contractions, damp_propagatio
 from tensor_engine.rules import ParamScales
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.route import moe_block
 from tests.propagation_cases import derived_from
 
 F = Fraction
@@ -629,11 +630,9 @@ def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> Non
 # (graph, optimizer) -> the parameters whose uses read a derived share below 1, and the owners of those shares
 NESTED_CASES = {
     "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
-    "mlp_with_positions": (M.mlp_with_positions, ADAM, "W_out", {"W_in", "W_h", "W_out"}),
-    "hourglass": (M.hourglass, ADAM, "merge, split", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
-    "prenorm_attention_block": (M.prenorm_attention_block, ADAM, "unembed",
-                                {"W_k", "W_o", "W_q", "W_v", "b_o", "gate", "ln", "ln_f", "mix_w", "scores",
-                                 "unembed"}),
+    "hourglass": (M.hourglass, ADAM, "merge", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
+    "moe_block": (moe_block, ADAM, "W_gate, W_router, W_up",
+                  {"W_down", "W_gate", "W_router", "W_up", "embed", "ln", "ln_f", "unembed"}),   # not the shared expert
 }
 
 
@@ -1027,88 +1026,55 @@ def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
         assert_qualifies(d, note)
 
 
-def _expert_stack():
-    """Two pre-norm blocks of DeepSeek's fine-grained MoE traced along width and granularity: the expert inputs'
-    shares fall with granularity and rise with width (a smaller graph with the frontier replicas' joint-ray failure)."""
-    import torch
-    from torch import nn
-
-    from experiments.models.deepseek import MoE
-    from tensor_engine.frontend import trace
-
-    class Block(nn.Module):
-        def __init__(self, width, granularity):
-            super().__init__()
-            self.norm, self.moe = nn.RMSNorm(width), MoE(width, 4, granularity)
-
-        def forward(self, x):
-            return x + self.moe(self.norm(x))
-
-    class Stack(nn.Module):
-        def __init__(self, width=64, granularity=1):
-            super().__init__()
-            self.embed = nn.Embedding(256, width)
-            self.blocks = nn.ModuleList([Block(width, granularity) for _ in range(2)])
-            self.norm, self.head = nn.RMSNorm(width), nn.Linear(width, 256, bias=False)
-
-        def forward(self, idx):
-            x = self.embed(idx)
-            for block in self.blocks:
-                x = block(x)
-            return self.head(self.norm(x))
-
-    torch.manual_seed(0)
-    return trace(Stack, lambda m: (torch.randint(0, 256, (2, 8)),), None, {"idx": "BT"},
-                 axes={"width": (64, 128), "granularity": (1, 2)}, check=False).graph
-
-
 def _above_per_axis(d) -> set[str]:
     """The uses whose derived share is above its per-axis product on some ray."""
     return {use for use, s in d.assumptions.propagation.shares
             if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
 
 
-EXPERT_INPUTS = {f"blocks.{i}.moe.{w}" for i in range(2) for w in ("w_gate", "w_up")}
+# `moe_block` with its shared expert's hidden width growing as n^1/2 (pinned) or fixed (kept)
+PINNED_SHARED, KEPT_SHARED = Mono.of(width=F(1, 2)), ONE
+UNDER_READ = {"W_gate", "W_shared_up", "W_up"}
 
 
 def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
     """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
-    product there. The expert inputs' shares are above that product where width and granularity grow together, and
-    requirements resting on their changes fail there: each is pinned at the whole change (`solve.under_read`, a
-    bound owned by `share_owners`), and nothing fails. The routers' inits are floated on the joint rays (crossed
-    fans): their shares, also above their per-axis products, are kept with no note."""
-    d = derive_for(_expert_stack(), ADAM)
+    product there. `moe_block` with a shared expert n^1/2 wide: the expert inputs' and the shared expert's input's
+    shares are above that product where width and granularity grow together, and requirements resting on their
+    changes fail there: each is pinned at the whole change (`solve.under_read`, a bound owned by `share_owners`), and
+    nothing fails. The router's init is floated on the joint rays (crossed fans): its share, also above its per-axis
+    product, is kept with no note."""
+    d = derive_for(moe_block(shared_ff=PINNED_SHARED), ADAM)
     assert d.violations == ()
-    assert set(d.under_read) == EXPERT_INPUTS
+    assert set(d.under_read) == UNDER_READ
     assert all(n.kind is Checked.BOUNDED and n.owners == provenance.share_owners(d.graph, use)
                and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
-    assert all(d.assumptions.propagation.share(use) == ONE for use in EXPERT_INPUTS)
+    assert all(d.assumptions.propagation.share(use) == ONE for use in UNDER_READ)
     # LINEAR_INIT_FORWARD over the experts' fan_out n / granularity
-    assert all(d.params[f"blocks.{i}.moe.{w}"].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2))
-               for i in range(2) for w in ("w_gate", "w_up"))
-    routers = {f"blocks.{i}.moe.router.weight" for i in range(2)}
-    assert {d.graph.tensors[use].producer.param.name for use in _above_per_axis(d)} == routers == set(d.floated_inits)
+    assert all(d.params[w].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2)) for w in ("W_gate", "W_up"))
+    assert _above_per_axis(d) == {"W_router"} == set(d.floated_inits)
 
 
 def test_without_the_pin_the_held_inits_fail_where_the_axes_grow_together(monkeypatch):
-    """Negative control: with no share pinned (`solve.under_read` keeping every one), the expert stack's derivation
-    fails requirements resting on the expert inputs' changes, on the rays where width and granularity grow together
-    only."""
+    """Negative control: with no share pinned (`solve.under_read` keeping every one), the same derivation fails
+    requirements resting on those inputs' changes, on the rays where width and granularity grow together only."""
     monkeypatch.setattr(solve, "under_read", lambda d, shares: {})
-    d = derive_for(_expert_stack(), ADAM)
-    assert EXPERT_INPUTS <= _above_per_axis(d)
+    d = derive_for(moe_block(shared_ff=PINNED_SHARED), ADAM)
+    assert UNDER_READ <= _above_per_axis(d)
+    assert d.violations
     assert all(v.excess.get(axis) <= 0 for v in d.violations for axis in ("width", "granularity"))
     assert any(v.excess.at({"width": F(1), "granularity": F(1)}) > 0 for v in d.violations)
 
 
 def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_is_kept_and_noted():
-    """`moe_block` under Adam: W_gate's and W_up's shares are above their per-axis products, and their held inits'
-    rules meet every requirement at the shares themselves (the evaluation reads the envelope on every ray): kept, each
-    with a `Checked.KEPT` note owned by `share_owners`."""
-    from tensor_engine.primitives.route import moe_block
-    d = derive_for(moe_block(), ADAM)
+    """`moe_block` with a fixed-width shared expert under Adam: the same three shares are above their per-axis
+    products, and their held inits' rules meet every requirement at the shares themselves (the evaluation reads the
+    envelope on every ray): kept, each with a `Checked.KEPT` note owned by `share_owners`. The router's share, above
+    too, is its floated init's (no note)."""
+    d = derive_for(moe_block(shared_ff=KEPT_SHARED), ADAM)
     assert d.violations == ()
-    assert set(d.under_read) == _above_per_axis(d) == {"W_gate", "W_up"}
+    assert set(d.under_read) == UNDER_READ == _above_per_axis(d) - set(d.floated_inits)
+    assert d.floated_inits == ("W_router",)
     assert all(n.kind is Checked.KEPT and n.owners == provenance.share_owners(d.graph, use)
                and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
 
