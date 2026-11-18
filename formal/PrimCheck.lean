@@ -1,4 +1,4 @@
-/- `primcheck`: evaluates the executable primitive definitions (`TensorEngine/Ops.lean`) on Float.
+/- `primcheck`: evaluates the executable primitive definitions (`TensorEngine/Ops.lean`, `Ops/Rope.lean`) on Float.
 
    Used by `tests/test_lean_differential.py` to compare them with `tensor_engine/torch_ops.py`.
    Protocol: `PrimCheck/Parse.lean`. Area ops have their own executables (`PrimCheck/<Area>.lean`).
@@ -10,10 +10,12 @@
      contract Tq Tk d factor a[Tq*d] b[Tk*d]      -> S[Tq*Tk]
      softmax  T s[T*T]                            -> P[T*T]   (causal, one head)
      attend   Tq Tk d p[Tq*Tk] v[Tk*d]            -> o[Tq*d]
-     rope     T h base x[T*(h+h)]                 -> y[T*(h+h)] (position t = row index)
+     rope     T h scale inverse(0|1) hasFreq(0|1) (freq[h] | base) x[T*(h+h)]
+                                                  -> y[T*(h+h)] (position t = row index)
 -/
 import PrimCheck.Parse
 import TensorEngine.Ops
+import TensorEngine.Ops.Rope
 
 open TensorEngine.Ops PrimCheck
 
@@ -50,9 +52,10 @@ def run : String → Parser (List Float)
     let p ← matrix tq tk; let v ← matrix tk d
     pure (flatten (attendMap p v))
   | "rope" => do
-    let t ← nat; let h ← nat; let base ← float
+    let t ← nat; let h ← nat; let scale ← float; let inverse ← nat; let hasFreq ← nat
+    let freq ← if hasFreq == 1 then vector h else do let base ← float; pure (ropeInvFreq base h)
     let x ← matrix t (h + h)
-    pure (flatten fun (pos : Fin t) => rope base pos.val h (x pos))
+    pure (flatten fun (pos : Fin t) => rope freq scale (inverse == 1) pos.val (x pos))
   | op => throw s!"unknown op '{op}'"
 
 def main : IO Unit := mainWith run

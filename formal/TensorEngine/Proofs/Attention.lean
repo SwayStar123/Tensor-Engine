@@ -34,12 +34,12 @@ theorem rope_rotation_scaling_holds : rope_rotation_scaling := by
   congr 1; ring
 
 theorem rope_rotation_identity_holds : rope_rotation_identity := by
-  intro base t h x dx
+  intro h freq scale inverse t x dx
   refine ⟨?_, fun j => ?_⟩
   · rw [Fin.sum_univ_add, Fin.sum_univ_add, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
     refine Finset.sum_congr rfl fun i _ => ?_
     rw [rope_left, rope_right]
-    have hcs := Real.cos_sq_add_sin_sq (ropeAngle base t h i)
+    have hcs := Real.cos_sq_add_sin_sq (ropeTurn freq scale inverse t i)
     linear_combination (x (Fin.castAdd h i) ^ 2 + x (Fin.natAdd h i) ^ 2) * hcs
   · refine Fin.addCases (fun i => ?_) (fun i => ?_) j
     · simp only [rope_left]; ring

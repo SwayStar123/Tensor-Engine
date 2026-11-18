@@ -135,8 +135,8 @@ theorem rope_step_witness :
       ropeWNode.missing d [gaussIn true] = none ∧
       ∃ c, ropeWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 :=
           by
-  refine ⟨⟨⟨0, _, rfl, ⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000,
-    fun _ p => p + 1, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, le_rfl,
+  refine ⟨⟨⟨0, _, rfl, ⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm,
+    fun _ => Ops.ropeInvFreq 10000 1, fun _ => 1, fun _ => false, fun _ p => p + 1, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, le_rfl,
         gaussStep_changeMeas 0 0 _ true⟩,
     gaussIn_conc asm 0 (fun _ hN => Nat.mul_pos (wdim_pos hN) two_pos) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, ropeWNode, ropeWitness], ?_⟩

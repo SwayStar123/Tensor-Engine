@@ -114,16 +114,4 @@ theorem causalSoftmaxRow_sum {T : ℕ} (q : Fin T) (s : Fin T → ℝ) : ∑ k, 
   rw [← div_self hpos.ne', Finset.sum_div]
   exact Finset.sum_congr rfl fun j _ => by split_ifs <;> simp
 
-theorem rope_left {h : ℕ} (base : ℝ) (t : ℕ) (x : Fin (h + h) → ℝ) (i : Fin h) :
-    rope base t h x (Fin.castAdd h i)
-      = x (Fin.castAdd h i) * Real.cos (ropeAngle base t h i)
-        - x (Fin.natAdd h i) * Real.sin (ropeAngle base t h i) := by
-  simp only [rope, Fin.addCases_left, cos_real, sin_real]
-
-theorem rope_right {h : ℕ} (base : ℝ) (t : ℕ) (x : Fin (h + h) → ℝ) (i : Fin h) :
-    rope base t h x (Fin.natAdd h i)
-      = x (Fin.castAdd h i) * Real.sin (ropeAngle base t h i)
-        + x (Fin.natAdd h i) * Real.cos (ropeAngle base t h i) := by
-  simp only [rope, Fin.addCases_right, cos_real, sin_real]
-
 end TensorEngine.Ops

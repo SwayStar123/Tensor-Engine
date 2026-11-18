@@ -14,21 +14,23 @@ AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
 # shared bridge to ℝ (`OpsReal.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.Attention", "TensorEngine.Ops.Rope", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROPE_ROTATION = Claim(
     name="rope_rotation",
     used_by="rules.forward / rules.delta (rope)",
-    statement=("RoPE as executed (`Ops.rope`, rotate-half, angle_i = t base^(-2i/d)) at any position t and base "
-               "preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx "
-               "of the input changes the output by rope(dx). Deterministic. Exponent: that of its input "
-               "(for the output and for its change)."),
+    statement=("RoPE as executed (`Ops.rope`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its "
+               "negative when inverse) for any inverse frequencies freq (the default base^(-2i/d) or a buffer), "
+               "position scale, direction and position t preserves the sum of squares, sum_j rope(x)_j^2 = "
+               "sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). "
+               "Deterministic. Exponent: that of its input (for the output and for its change)."),
     terms=((("x", F(1)),),),
     lean_identity="""
-∀ (base : ℝ) (t h : ℕ) (x dx : Fin (h + h) → ℝ),
-  (∑ j, (Ops.rope base t h x j) ^ 2 = ∑ j, x j ^ 2) ∧
-    ∀ j, Ops.rope base t h (fun j' => x j' + dx j') j - Ops.rope base t h x j = Ops.rope base t h dx j
+∀ (h : ℕ) (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x dx : Fin (h + h) → ℝ),
+  (∑ j, (Ops.rope freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
+    ∀ j, Ops.rope freq scale inverse t (fun j' => x j' + dx j') j - Ops.rope freq scale inverse t x j =
+      Ops.rope freq scale inverse t dx j
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →

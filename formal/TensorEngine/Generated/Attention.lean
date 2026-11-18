@@ -2,19 +2,21 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Attention.lean. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.Attention
+import TensorEngine.Ops.Rope
 import TensorEngine.OpsReal
 open MeasureTheory
 open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- RoPE as executed (`Ops.rope`, rotate-half, angle_i = t base^(-2i/d)) at any position t and base preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). Deterministic. Exponent: that of its input (for the output and for its change).
+/-- RoPE as executed (`Ops.rope`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its negative when inverse) for any inverse frequencies freq (the default base^(-2i/d) or a buffer), position scale, direction and position t preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). Deterministic. Exponent: that of its input (for the output and for its change).
     Used by: rules.forward / rules.delta (rope).
     Read by (generated): primitives.rope.Rope.rule_set.forward, primitives.rope.Rope.rule_set.delta. -/
 def rope_rotation_identity : Prop :=
-  ∀ (base : ℝ) (t h : ℕ) (x dx : Fin (h + h) → ℝ),
-    (∑ j, (Ops.rope base t h x j) ^ 2 = ∑ j, x j ^ 2) ∧
-      ∀ j, Ops.rope base t h (fun j' => x j' + dx j') j - Ops.rope base t h x j = Ops.rope base t h dx j
+  ∀ (h : ℕ) (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x dx : Fin (h + h) → ℝ),
+    (∑ j, (Ops.rope freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
+      ∀ j, Ops.rope freq scale inverse t (fun j' => x j' + dx j') j - Ops.rope freq scale inverse t x j =
+        Ops.rope freq scale inverse t dx j
 
 /-- Exponent reading of `rope_rotation_identity` (coefficients generated from the engine). -/
 def rope_rotation_scaling : Prop :=

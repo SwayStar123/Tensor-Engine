@@ -203,22 +203,26 @@ theorem pair_pow_le {k : ℕ} (hk : 2 ≤ k) {a b a' b' : ℝ} (h : a' ^ 2 + b' 
 
 /-- RoPE of one block keeps each pair's squared norm, so for `k ≥ 2` its k-th power sum and the input's are within
     `2^(k/2 − 1)` of each other, both ways. -/
-theorem rope_pow_sum (base : ℝ) (t h : ℕ) {k : ℕ} (hk : 2 ≤ k) (y : Fin (h + h) → ℝ) :
-    ∑ c, |Ops.rope base t h y c| ^ k ≤ 2 ^ ((k : ℝ) / 2 - 1) * ∑ c, |y c| ^ k ∧
-      ∑ c, |y c| ^ k ≤ 2 ^ ((k : ℝ) / 2 - 1) * ∑ c, |Ops.rope base t h y c| ^ k := by
-  have hn : ∀ i, Ops.rope base t h y (Fin.castAdd h i) ^ 2 + Ops.rope base t h y (Fin.natAdd h i) ^ 2 =
+theorem rope_pow_sum {h : ℕ} (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) {k : ℕ} (hk : 2 ≤ k)
+    (y : Fin (h + h) → ℝ) :
+    ∑ c, |Ops.rope freq scale inverse t y c| ^ k ≤ 2 ^ ((k : ℝ) / 2 - 1) * ∑ c, |y c| ^ k ∧
+      ∑ c, |y c| ^ k ≤ 2 ^ ((k : ℝ) / 2 - 1) * ∑ c, |Ops.rope freq scale inverse t y c| ^ k := by
+  have hn : ∀ i, Ops.rope freq scale inverse t y (Fin.castAdd h i) ^ 2 +
+      Ops.rope freq scale inverse t y (Fin.natAdd h i) ^ 2 =
       y (Fin.castAdd h i) ^ 2 + y (Fin.natAdd h i) ^ 2 := fun i => by
     rw [Ops.rope_left, Ops.rope_right]
     linear_combination (y (Fin.castAdd h i) ^ 2 + y (Fin.natAdd h i) ^ 2) *
-      Real.cos_sq_add_sin_sq (Ops.ropeAngle base t h i)
+      Real.cos_sq_add_sin_sq (Ops.ropeTurn freq scale inverse t i)
   simp only [Fin.sum_univ_add, ← Finset.sum_add_distrib, Finset.mul_sum]
   exact ⟨Finset.sum_le_sum fun i _ => pair_pow_le hk (hn i), Finset.sum_le_sum fun i _ =>
       pair_pow_le hk (hn i).symm⟩
 
 /-- RoPE is linear: the difference of two rotated vectors is the rotated difference (`rope_rotation_identity`). -/
-theorem rope_sub (base : ℝ) (t h : ℕ) (x y : Fin (h + h) → ℝ) (c : Fin (h + h)) :
-    Ops.rope base t h y c - Ops.rope base t h x c = Ops.rope base t h (fun j => y j - x j) c := by
-  simpa using (rope_rotation_identity_holds base t h x fun j => y j - x j).2 c
+theorem rope_sub {h : ℕ} (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x y : Fin (h + h) → ℝ)
+    (c : Fin (h + h)) :
+    Ops.rope freq scale inverse t y c - Ops.rope freq scale inverse t x c =
+      Ops.rope freq scale inverse t (fun j => y j - x j) c := by
+  simpa using (rope_rotation_identity_holds h freq scale inverse t x fun j => y j - x j).2 c
 
 /-- **`rope` at step t**, executed as `Ops.rope` of rows at fixed positions (`Pre.ropeRows`) at init and at step t,
     order `k ≥ 2`: the change is rotated too (linearity), each pair keeping its squared norm, so its k-th moment is
@@ -231,7 +235,7 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (rope_kindSound A r hr asm S n.toNode μ _ od hkind hpre)
     h0 (StepNode.missing_init hm) hfr he
-  obtain ⟨v, P, h, ix, base, pos, hdd, -, -, hexec, -, -⟩ := hpre
+  obtain ⟨v, P, h, ix, freq, scale, inverse, pos, hdd, -, -, hexec, -, -⟩ := hpre
   simp only [List.cons.injEq, and_true] at hdd
   subst hdd
   have hch := claimX_chans (by rw [hkind]; exact ⟨_, rfl, rfl⟩) (.claim rfl) he
@@ -242,27 +246,27 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
   set blk : ∀ N, Ω → Fin (P N) → Fin (h N + h N) → ℝ := fun N ω p c =>
     tt N ω ((ix N).symm (p, c)) - t0 N ω ((ix N).symm (p, c))
   have hform : ∀ k N ω, dmom k t' N ω = (∑ q : Fin (P N) × Fin (h N + h N),
-      |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k) / td N := fun k N ω => by
+      |Ops.rope (freq N) (scale N) (inverse N) (pos N q.1) (blk N ω q.1) q.2| ^ k) / td N := fun k N ω => by
     simp only [t', dmom, hexT, hexec, List.headD_cons]
     rw [Finset.sum_range]
     simp only [Fin.is_lt, dite_true, Fin.eta, rope_sub]
     exact congrArg (· / _) ((ix N).sum_comp
-      fun q => |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k)
+      fun q => |Ops.rope (freq N) (scale N) (inverse N) (pos N q.1) (blk N ω q.1) q.2| ^ k)
   have hin : ∀ k N ω, dmom k ⟨td, t0, tt⟩ N ω =
       (∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k) / td N := fun k N ω => by
     simp only [dmom]
     rw [Finset.sum_range]
     exact congrArg (· / _) ((ix N).symm.sum_comp fun i => |tt N ω i - t0 N ω i| ^ k).symm
   have hpair : ∀ k : ℕ, 2 ≤ k → ∀ N ω,
-      ∑ q : Fin (P N) × Fin (h N + h N), |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k ≤
+      ∑ q : Fin (P N) × Fin (h N + h N), |Ops.rope (freq N) (scale N) (inverse N) (pos N q.1) (blk N ω q.1) q.2| ^ k ≤
         2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k ∧
       ∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k ≤
         2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N),
-          |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k := fun k hk N ω => by
+          |Ops.rope (freq N) (scale N) (inverse N) (pos N q.1) (blk N ω q.1) q.2| ^ k := fun k hk N ω => by
     simp only [Fintype.sum_prod_type]
     rw [Finset.mul_sum, Finset.mul_sum]
-    exact ⟨Finset.sum_le_sum fun p _ => (rope_pow_sum (base N) _ _ hk _).1,
-      Finset.sum_le_sum fun p _ => (rope_pow_sum (base N) _ _ hk _).2⟩
+    exact ⟨Finset.sum_le_sum fun p _ => (rope_pow_sum (freq N) _ _ _ hk _).1,
+      Finset.sum_le_sum fun p _ => (rope_pow_sum (freq N) _ _ _ hk _).2⟩
   have hup : ∀ k : ℕ, 2 ≤ k → ∀ N ω,
       dmom k t' N ω ≤ 2 ^ ((k : ℝ) / 2 - 1) * dmom k ⟨td, t0, tt⟩ N ω :=
     fun k hk N ω => by
@@ -274,7 +278,7 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
       rw [hform, hin, ← mul_div_assoc]
       refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg _)
       calc _ ≤ 2 ^ (1 - (k : ℝ) / 2) * (2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N),
-            |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k) :=
+            |Ops.rope (freq N) (scale N) (inverse N) (pos N q.1) (blk N ω q.1) q.2| ^ k) :=
           mul_le_mul_of_nonneg_left (hpair k hk N ω).2 (by positivity)
         _ = _ := by
           rw [← mul_assoc, ← Real.rpow_add two_pos, show 1 - (k : ℝ) / 2 + ((k : ℝ) / 2 - 1) = 0 by ring,
@@ -296,7 +300,7 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
     have hm : Measurable fun ω => blk N ω q.1 := measurable_pi_iff.mpr fun c =>
       (measurable_pi_apply ((ix N).symm (q.1, c))).comp (hΔ N)
     exact (continuous_abs.measurable.comp
-      ((continuous_rope (base N) (pos N q.1) (h N) q.2).measurable.comp hm)).pow_const _
+      ((continuous_rope (freq N) (scale N) (inverse N) (pos N q.1) q.2).measurable.comp hm)).pow_const _
   · rw [chanSum_shift _ 0 (fun e => by simp) hord.symm hch (by linarith)]
     simp
 

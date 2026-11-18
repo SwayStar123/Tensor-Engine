@@ -138,8 +138,8 @@ theorem expand_kindSound : KindSound "expand" (Pre.expandRepeat (Ω := Ω)) := b
       fun ω => by simp [hi, Ops.expandCopies]⟩) hval le_rfl rfl (stated_sub (List.Subset.refl _)) rfl⟩
 
 /-- `Ops.rope` is continuous in its input, entry by entry. -/
-theorem continuous_rope (base : ℝ) (t h : ℕ) (f : Fin (h + h)) :
-    Continuous fun x : Fin (h + h) → ℝ => Ops.rope base t h x f := by
+theorem continuous_rope {h : ℕ} (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (f : Fin (h + h)) :
+    Continuous fun x : Fin (h + h) → ℝ => Ops.rope freq scale inverse t x f := by
   refine Fin.addCases (fun i => ?_) (fun i => ?_) f
   · simp only [Ops.rope_left]
     fun_prop
@@ -154,8 +154,8 @@ theorem rot_pow_four_le (a b c s : ℝ) (h : c ^ 2 + s ^ 2 = 1) :
   nlinarith [sq_nonneg ((a * c - b * s) * (a * s + b * c)), sq_nonneg (a ^ 2 - b ^ 2)]
 
 /-- RoPE on one row at most doubles `Σ x⁴`. -/
-theorem rope_sum_four_le (base : ℝ) (t h : ℕ) (x : Fin (h + h) → ℝ) :
-    ∑ f, Ops.rope base t h x f ^ 4 ≤ 2 * ∑ f, x f ^ 4 := by
+theorem rope_sum_four_le {h : ℕ} (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x : Fin (h + h) → ℝ) :
+    ∑ f, Ops.rope freq scale inverse t x f ^ 4 ≤ 2 * ∑ f, x f ^ 4 := by
   rw [Fin.sum_univ_add, Fin.sum_univ_add, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib, Finset.mul_sum]
   exact Finset.sum_le_sum fun i _ => by
     rw [Ops.rope_left, Ops.rope_right]
@@ -170,9 +170,9 @@ theorem sum_rows {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (F : Fin 
 
 /-- The executed RoPE of the rows of `x` (laid out by `ix`, row `p` at position `t p`): its sum of squares is `x`'s
     and its sum of fourth powers at most twice `x`'s. -/
-theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (base : ℝ) (t : Fin P → ℕ)
-    (x : ℕ → ℝ) :
-    let y : ℕ → ℝ := fun i => if hi : i < od then Ops.rope base (t (ix ⟨i, hi⟩).1) h
+theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (freq : Fin h → ℝ) (scale : ℝ)
+    (inverse : Bool) (t : Fin P → ℕ) (x : ℕ → ℝ) :
+    let y : ℕ → ℝ := fun i => if hi : i < od then Ops.rope freq scale inverse (t (ix ⟨i, hi⟩).1)
       (fun f => x (ix.symm ((ix ⟨i, hi⟩).1, f))) (ix ⟨i, hi⟩).2 else 0
     ∑ i ∈ Finset.range od, y i ^ 2 = ∑ i ∈ Finset.range od, x i ^ 2 ∧
       ∑ i ∈ Finset.range od, y i ^ 4 ≤ 2 * ∑ i ∈ Finset.range od, x i ^ 4 := by
@@ -180,28 +180,28 @@ theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (base : 
   have hx : ∀ k : ℕ, ∑ i ∈ Finset.range od, x i ^ k = ∑ p, ∑ f, x (ix.symm (p, f)) ^ k := fun k => by
     rw [Finset.sum_range, ← Equiv.sum_comp ix.symm, Fintype.sum_prod_type]
   have hy : ∀ k : ℕ, ∑ i ∈ Finset.range od, y i ^ k =
-      ∑ p, ∑ f, Ops.rope base (t p) h (fun g => x (ix.symm (p, g))) f ^ k := fun k => by
-    rw [← sum_rows ix fun pf => Ops.rope base (t pf.1) h (fun g => x (ix.symm (pf.1, g))) pf.2 ^ k]
+      ∑ p, ∑ f, Ops.rope freq scale inverse (t p) (fun g => x (ix.symm (p, g))) f ^ k := fun k => by
+    rw [← sum_rows ix fun pf => Ops.rope freq scale inverse (t pf.1) (fun g => x (ix.symm (pf.1, g))) pf.2 ^ k]
     refine Finset.sum_congr rfl fun i hi => ?_
     simp only [y, Finset.mem_range.mp hi, ↓reduceDIte]
   refine ⟨by rw [hx, hy]; exact Finset.sum_congr rfl fun p _ =>
-    (rope_rotation_identity_holds base (t p) h (fun g => x (ix.symm (p, g))) 0).1, ?_⟩
+    (rope_rotation_identity_holds h freq scale inverse (t p) (fun g => x (ix.symm (p, g))) 0).1, ?_⟩
   rw [hx, hy, Finset.mul_sum]
-  exact Finset.sum_le_sum fun p _ => rope_sum_four_le _ _ _ _
+  exact Finset.sum_le_sum fun p _ => rope_sum_four_le _ _ _ _ _
 
 /-- **`rope`** executed as `Ops.rope` on each row (at its own position): a rotation of each feature pair keeps every
     row's sum of squares, so the mean square is kept exactly and the input's certificate (two-sided if the input's
     is) holds unchanged at the rule's exponent; the entry fourth moment at most doubles (`ropeLaw`); the sources are
     the input's. -/
 theorem rope_kindSound : KindSound "rope" (Pre.ropeRows (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨v, P, h, ix, base, t, hd, hv, hng, hexec, hκ, hlaw⟩ cs c hcs _ hc
+  intro A r _ asm S n μ ins od hkind ⟨v, P, h, ix, freq, scale, inverse, t, hd, hv, hng, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inl hkind)) hng he
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
   set w : ℝ → Ω → ℕ → ℝ := fun N ω i =>
-      if hi : i < od N then Ops.rope (base N) (t N (ix N ⟨i, hi⟩).1) (h N)
+      if hi : i < od N then Ops.rope (freq N) (scale N) (inverse N) (t N (ix N ⟨i, hi⟩).1)
     (fun f => v N ω ((ix N).symm ((ix N ⟨i, hi⟩).1, f))) (ix N ⟨i, hi⟩).2 else 0 with hw
-  have hsums := fun N ω => rope_sums (ix N) (base N) (t N) (v N ω)
+  have hsums := fun N ω => rope_sums (ix N) (freq N) (scale N) (inverse N) (t N) (v N ω)
   have hms : ∀ N ω, ms (od N) (w N ω) = ms (od N) (v N ω) := fun N ω => by
     rw [ms, ms, (hsums N ω).1]
   have h4 : ∀ N ω, ms4 (od N) (w N ω) ≤ 2 * ms4 (od N) (v N ω) := fun N ω => by
@@ -209,7 +209,7 @@ theorem rope_kindSound : KindSound "rope" (Pre.ropeRows (Ω := Ω)) := by
     exact div_le_div_of_nonneg_right (hsums N ω).2 (Nat.cast_nonneg _)
   have hout : OutMeas [(od, v)] od w := outMeas_one fun N m hx => measurable_pi_iff.mpr fun i => by
     simp only [hw, Fin.is_lt, ↓reduceDIte, Fin.eta]
-    exact ((continuous_rope (base N) (t N (ix N i).1) (h N) (ix N i).2).comp
+    exact ((continuous_rope (freq N) (scale N) (inverse N) (t N (ix N i).1) (ix N i).2).comp
       (continuous_pi fun g => continuous_apply ((ix N).symm ((ix N i).1, g)))).measurable.comp hx
   have hst : ∀ s ∈ c0.stated, s ∈ (n.stated ++ c0.stated).eraseDups := stated_sub (List.Subset.refl _)
   simp only [Cert.of, hκ, hlaw, Pre.passκ, Pre.ropeLaw]
