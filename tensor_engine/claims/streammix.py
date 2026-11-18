@@ -323,6 +323,8 @@ HYPER_STREAM_DEVIATION = Claim(
                "(1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m|. A change dM acts on the mean only through its "
                "column sums. Conditional exponent reading: eps + change + mean; it is zero for exact column sums."),
     terms=((("eps", F(1)), ("change", F(1)), ("mean", F(1))),),
+    unattained=("an iterated Sinkhorn barely moves its column sums: a doubly centred logit change at uniform logits "
+                "moves them only to second order, and at 20 iters a generic change's stay below 1e-6 eps |dM|"),
     lean_identity="""
 ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →

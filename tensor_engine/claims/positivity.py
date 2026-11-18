@@ -1357,15 +1357,16 @@ READINGS = {('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT
             # the forward lower bounds proved on a Gaussian only
             **{key: GAUSSIAN_ACT_INPUT for key, how in ATTAINS.items()
                if key[:2] == ('act', 'forward') and how.removeprefix('lower: ') in _GAUSSIAN}}
-# the backward lower bounds that read the incoming gradient independent of the pre-activation
+# the backward lower bounds that read the incoming gradient independent of the pre-activation (and the upper bounds read
+# attained under it)
 _INDEPENDENT = set(ACT_GRADIENT_INDEPENDENCE.consequence)
 
 
 def gradient_readings() -> dict:
-    """READINGS of the attained act backward entries that rest on the gradient independence (every area's: claims
-    adds them once all `ATTAINS_ENTRIES` are in)."""
+    """READINGS of the act backward entries read attained under the gradient independence: its lower bounds' and its
+    consequence claims' own (every area's: claims adds them once all `ATTAINS_ENTRIES` are in)."""
     return {key: ACT_GRADIENT_INDEPENDENCE for key, how in ATTAINS.items()
-            if key[:2] == ('act', 'backward') and how.removeprefix('lower: ') in _INDEPENDENT}
+            if key[:2] == ('act', 'backward') and _INDEPENDENT & {key[2], how.removeprefix('lower: ')}}
 
 
 # the pairings proved for every symmetric law (relu6's reads E z^4 = 3 v^2, a Gaussian's): their reading is discharged

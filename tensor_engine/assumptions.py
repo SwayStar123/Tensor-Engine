@@ -1337,7 +1337,7 @@ SPREAD_ATTENTION = Stated(
     "necessary: identical tokens reach them at any keys), and converged scores need not spread (findings 2026-11-10 "
     "\"Spread attention's derivative\" and \"Trained attention at the critical keys rate\")",
     consequence=("softmax_derivative", "softmax_derivative_noncancellation", "softmax_uniform_init",
-                 "sink_softmax_normalisation"),
+                 "sink_softmax_normalisation", "block_softmax_derivative"),
     special_cases=("softmax_uniform_init",))
 
 KEY_COUNT_SCORE_RATE = Stated(
@@ -1524,11 +1524,13 @@ ACT_GRADIENT_INDEPENDENCE = Stated(
     "activation gradient independence",
     "at init, per entry in expectation: an activation's incoming gradient entry is independent of its pre-activation "
     "entry, so E[vjp(g, x)^2] = E[g^2] E[phi'(x)^2]; and the pre-activation is a centred Gaussian N(0, v), v > 0, which "
-    "the bounds E[phi'(x)^2] >= c read (at every v, or at v <= 1 for the saturating tanh, sigmoid, relu6, hardsigmoid "
-    "and bounded_decay, whose input the derivation keeps O(1)). leaky_relu's (|phi'| >= s) and exp's on a sub-Gaussian "
+    "the bounds E[phi'(x)^2] >= c read (at every v, or at v <= 1 for the saturating tanh, sigmoid, relu6, hardsigmoid, "
+    "bounded_decay, softplus and sqrt_softplus, whose input the derivation keeps O(1); softplus's reads the upper bound "
+    "act_softplus_backward as attained, softplus' = sigmoid having no lower bound proved). leaky_relu's (|phi'| >= s) and exp's on a sub-Gaussian "
     "input read only the independence. A pre-activation shifted off phi's active range (relu of a vanishing W x plus "
     "a bias -1) has phi' = 0 on almost every entry: its gradient is not at the incoming one's scale",
-    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward"))
+    consequence=("act_backward_lower", "act_gelu_backward_lower", "act_exp_subgaussian_backward",
+                 "act_softplus_backward"))
 
 GAUSSIAN_ACT_INPUT = Stated(
     "Gaussian activation input",
@@ -1552,7 +1554,8 @@ BOUNDED_RADIAL_SHARE = Stated(
     "the gain over the input's RMS (exact in exponent); a consumer reading the output's magnitude at a higher order than "
     "its direction (a loss on it) breaks this: over-estimate, stable; likewise a normalised (nGPT) residual's stream and "
     "branch gradients, which pass only the tangential part of the gradient at its renormalisation",
-    consequence=("normalized_residual_backward", "normalized_residual_stream_backward"))
+    consequence=("normalized_residual_backward", "normalized_residual_stream_backward", "rms_norm_backward",
+                 "l2_norm_backward"))
 
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
@@ -1560,7 +1563,8 @@ BOUNDED_CENTRED_SHARE = Stated(
     "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
     "shrinks the second by eps / (ms + eps), negligible under `norm eps dominance`), so the input "
     "gradient is u over the centred input's RMS (exact in exponent); a consumer summing or averaging the output over the "
-    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
+    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable",
+    consequence=("layer_norm_backward",))
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",

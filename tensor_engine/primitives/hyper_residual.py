@@ -37,6 +37,14 @@ STREAM_CONSENSUS = Stated(
     "then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 Theorem 8, unverified, "
     "task 85)")
 
+STREAM_SUM_CARRIED = Stated(
+    "stream sum carried",
+    "the stream's change and gradient through the mixing are read at their incoming size "
+    "(claims.COLUMN_SUBSTOCHASTIC_TRANSPORT, an upper bound): the mixing passes their mean over the streams at column "
+    "sums near one but contracts their deviation from it, so this needs a nonzero sum over the streams; one summing to "
+    "zero falls below it, to exactly zero through a uniform mixing (as at init)",
+    consequence=("column_substochastic_transport",))
+
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
 DEPTH, DEFECT, STREAMS = Attr("depth"), Attr("defect"), Var("copy_axis_size")
@@ -103,7 +111,7 @@ class HyperResidual(Primitive):
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
+    assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS, STREAM_SUM_CARRIED)
 
     def axis_links(self, op):
         # stream (n, *d), mixing (n, n), write (n,), branch (*d)

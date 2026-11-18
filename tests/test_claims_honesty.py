@@ -7,7 +7,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, primitives, torch_ops
-from tensor_engine.assumptions import NORMAL_PARTIAL_SUMS
+from tensor_engine.assumptions import (ACT_GRADIENT_INDEPENDENCE, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
+                                      NORMAL_PARTIAL_SUMS)
 from tensor_engine.claims import (ACT_LIPSCHITZ, FIXED_SUM_ANNIHILATION, GAIN_PARAM_GRADIENT, LERP_DELTA,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_STREAM_BACKWARD, ROUND_NEAREST_STALL)
 from tensor_engine.claims.attainment import attains_table
@@ -17,7 +18,12 @@ from tensor_engine.formats import BF16, FP16
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo import models as zoo
 from tensor_engine.model_zoo.models import mlp, multi_stream
+from tensor_engine.primitives.depth_read import attnres_graph, depth_read as depth_read_op
+from tensor_engine.primitives.hyper_residual import STREAM_SUM_CARRIED, conformance_graph as hyper_conformance_graph
 from tensor_engine.primitives.lerp import Lerp
+from tensor_engine.primitives.pool import conformance_graph as pool_graph, pool as pool_op
+from tensor_engine.primitives.route import moe_block
+from tensor_engine.primitives.sink_softmax import conformance_graph as sink_graph, sink_softmax as sink_softmax_op
 from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.precision.stagnation import stays
 from tensor_engine.solve import unattained_gradients
@@ -536,3 +542,135 @@ def test_normalized_residual_stream_gradient_drops_a_radial_output_gradient():
     residual = next(op for op in graph.ops if op.kind == "residual")
     assert premise in {s.name for s in primitives.of(residual).stated(residual)}
     assert premise in {s.name for s in derive_for(graph, ADAM).stated}
+
+
+# ----- upper bounds the solver reads attained on delta / backward: each rests on a stated premise (or is upper only) --
+
+def _w5_ms(t):
+    return t.double().pow(2).mean().item()
+
+
+def _w5_vjp(f, x, dy):
+    x = x.detach().clone().requires_grad_(True)
+    f(x).backward(dy)
+    return x.grad
+
+
+def _w5_stated(graph):
+    return {s.name for s in derive_for(graph, ADAM).stated}
+
+
+def test_softplus_gradient_falls_below_its_bound_on_a_drifting_input():
+    """softplus' = sigmoid vanishes on a pre-activation drifting negative (sqrt_softplus' on one drifting positive),
+    so [g] of `act_softplus_backward` is attained only under the stated O(1) Gaussian input."""
+    gen = torch.Generator().manual_seed(0)
+    for fn, sign, below in (("softplus", -1, 1e-7), ("sqrt_softplus", 1, 0.04)):
+        ratios = []
+        for n in (64, 1024):
+            x = torch.full((8, n), sign * 2 * math.log(n), dtype=torch.float64)
+            dy = torch.randn(8, n, generator=gen, dtype=torch.float64)
+            ratios.append(_w5_ms(_w5_vjp(lambda t: torch_ops.act(t, fn), x, dy)) / _w5_ms(dy))
+        assert ratios[0] < below and ratios[1] < ratios[0] / 1.5, (fn, ratios)
+    claim = formalization_map.CLAIMS["act_softplus_backward"]
+    assert ACT_GRADIENT_INDEPENDENCE.name in formalization_map.conditions(claim)
+    for fn in ("softplus", "sqrt_softplus"):     # no other activation states it here
+        assert ACT_GRADIENT_INDEPENDENCE.name in _w5_stated(zoo.mlp(2, fn))
+
+
+def test_softmax_logit_gradient_vanishes_for_values_concentrated_on_their_mean():
+    """p_k (v_k - out) = 0 when the values (pool) or the output gradient (feature softmax) are constant along the
+    slots, and a sink keeps only p_sink of a constant gradient: `block_softmax_derivative` is attained only under the
+    spread / noncancelling premises each user states."""
+    gen = torch.Generator().manual_seed(1)
+    for r in (4, 16):
+        values = torch.randn(2, 4, 8, generator=gen, dtype=torch.float64).repeat_interleave(r, dim=1)
+        logits = torch.randn(2, 4 * r, 8, generator=gen, dtype=torch.float64)
+        dz = _w5_vjp(lambda z: pool_op(values, z, r), logits, torch.randn(2, 4, 8, generator=gen, dtype=torch.float64))
+        assert _w5_ms(dz) < 1e-28
+    for n in (16, 256):
+        dy = torch.randn(4, 1, generator=gen, dtype=torch.float64).expand(4, n)
+        dz = _w5_vjp(lambda z: torch.softmax(z, -1), torch.randn(4, n, generator=gen, dtype=torch.float64), dy)
+        assert _w5_ms(dy) > 0.1 and _w5_ms(dz) < 1e-28
+    shrunk = []
+    for keys in (16, 256):
+        scores = 0.1 * torch.randn(2, 1, keys, keys, generator=gen, dtype=torch.float64)
+        ds = _w5_vjp(lambda s: sink_softmax_op(s, torch.zeros(1, dtype=torch.float64)), scores,
+                     torch.ones(2, 1, keys, keys, dtype=torch.float64))
+        shrunk.append(_w5_ms(ds) * keys ** 2)      # over its reading v - keys: ms ~ keys^-2
+    assert shrunk[0] < 0.01 and shrunk[1] < shrunk[0] / 100, shrunk
+    claim = formalization_map.CLAIMS["block_softmax_derivative"]
+    assert {"spread pooling", "spread attention", "spread feature softmax"} <= set(formalization_map.conditions(claim))
+    assert "spread pooling" in _w5_stated(pool_graph())
+    assert "spread attention" in _w5_stated(sink_graph())
+    assert "spread feature softmax" in _w5_stated(moe_block("softmax", shared_act="softplus", normalize=False))
+
+
+def test_a_uniform_mixing_annihilates_a_stream_change_summing_to_zero_over_the_streams():
+    """At init the Sinkhorn mixing is uniform: it passes the streams' mean and annihilates their deviation, so the
+    transported change (and the gradient M g) of `column_substochastic_transport` is attained only for a nonzero sum
+    over the streams (stated)."""
+    gen = torch.Generator().manual_seed(2)
+    mixing = torch_ops.sinkhorn(torch.zeros(4, 4, dtype=torch.float64), 20, 1e-6)
+    for d in (16, 256):
+        change = torch.randn(4, d, generator=gen, dtype=torch.float64)
+        deviation = change - change.mean(0, keepdim=True)
+        assert _w5_ms(deviation) > 0.5 and _w5_ms(torch_ops.mix_streams(mixing, deviation)) < 1e-28
+        assert _w5_ms(_w5_vjp(lambda s: torch_ops.mix_streams(mixing, s), change, deviation)) < 1e-28
+    assert STREAM_SUM_CARRIED.name in formalization_map.conditions(formalization_map.CLAIMS["column_substochastic_transport"])
+    assert STREAM_SUM_CARRIED.name in _w5_stated(hyper_conformance_graph())
+
+
+def test_an_iterated_sinkhorn_barely_moves_its_column_sums():
+    """The mixing's change reaches the streams' mean only through its column sums (eps + change in
+    `hyper_stream_deviation`): a doubly centred logit change at uniform logits moves them only to second order (any
+    iters), and a 20-step Sinkhorn leaves a generic change's below 1e-6 eps |dM|. Read as an upper bound only."""
+    gen = torch.Generator().manual_seed(4)
+    eps = 1e-3
+    for n in (4, 8):
+        a = torch.randn(n, n, generator=gen, dtype=torch.float64)
+        centred = a - a.mean(0, keepdim=True) - a.mean(1, keepdim=True) + a.mean()
+        uniform = torch.zeros(n, n, dtype=torch.float64)
+        for iters in (1, 2):
+            shares = []
+            for step in (1e-2, 1e-3):
+                dm = torch_ops.sinkhorn(step * centred, iters, eps) - torch_ops.sinkhorn(uniform, iters, eps)
+                shares.append((dm.sum(0).abs().max() / (eps * dm.abs().max())).item())
+            assert shares[0] < 0.05 and shares[1] < shares[0] / 5, (n, iters, shares)
+        start = torch.randn(n, n, generator=gen, dtype=torch.float64)
+        dm = (torch_ops.sinkhorn(start + 1e-2 * torch.randn(n, n, generator=gen, dtype=torch.float64), 20, eps)
+              - torch_ops.sinkhorn(start, 20, eps))
+        assert dm.abs().max() > 1e-4 and dm.sum(0).abs().max() < 1e-6 * eps * dm.abs().max()
+    claim = formalization_map.CLAIMS["hyper_stream_deviation"]
+    assert claim.unattained and not formalization_map.read_past_bound(claim)
+
+
+def test_keys_that_agree_leave_the_depth_weights_unchanged_by_a_query_step():
+    """Sources that are positive multiples of one vector have one RMS-normalised key, so a query change moves every
+    logit alike and no weight: the weights' change of `depthmix_spread_weights` is attained only for logit changes
+    varying over the sources (stated in `query update as a readout`)."""
+    gen = torch.Generator().manual_seed(5)
+    for d in (16, 256):
+        base = torch.randn(2, 1, 1, d, generator=gen, dtype=torch.float64)
+        stack = base * torch.tensor([0.5, 1.0, 2.0, 3.0], dtype=torch.float64).reshape(1, 1, 4, 1)
+        stack = stack.expand(2, 3, 4, d)       # (batch, T, sources, d)
+        query = torch.zeros(d, dtype=torch.float64)
+        step = torch.randn(d, generator=gen, dtype=torch.float64)
+        moved = depth_read_op(stack, query + step) - depth_read_op(stack, query)
+        assert _w5_ms(stack - stack.mean(2, keepdim=True)) > 0.1 and _w5_ms(moved) < 1e-20
+    assert "query update as a readout" in formalization_map.conditions(formalization_map.CLAIMS["depthmix_spread_weights"])
+    assert "query update as a readout" in _w5_stated(attnres_graph())
+
+
+def test_rms_norm_gradient_vanishes_for_a_radial_output_gradient():
+    """u = lambda x gives dx = u (eps / (ms + eps)) / r: the attained reading of `rms_norm_backward` (read wherever a
+    statistic has two entries) rests on `bounded radial share`."""
+    gen = torch.Generator().manual_seed(6)
+    for n in (64, 1024):
+        x = torch.randn(8, n, generator=gen, dtype=torch.float64)
+        assert _w5_ms(_w5_vjp(lambda t: torch_ops.norm(t, (-1,)), x, 3 * x)) < 1e-20
+        assert _w5_ms(_w5_vjp(lambda t: torch_ops.norm(t, (-1,)), x, torch.randn(8, n, generator=gen,
+                                                                                  dtype=torch.float64))) > 0.5
+    for kind in ("rms", "l2"):
+        assert BOUNDED_RADIAL_SHARE.name in formalization_map.conditions(formalization_map.CLAIMS[f"{kind}_norm_backward"])
+    assert BOUNDED_CENTRED_SHARE.name in formalization_map.conditions(formalization_map.CLAIMS["layer_norm_backward"])
+    assert BOUNDED_RADIAL_SHARE.name in _w5_stated(zoo.transformer())
