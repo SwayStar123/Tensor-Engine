@@ -60,13 +60,13 @@ STREAM_MOMENTS = Stated(
 def _streamed(op, xs) -> bool:
     """Whether a mix's first step reads its operands' second moments along the summed axis (`mixed_stream`): fixed
     summed and target dims, growing other value dims, weights and values with derived means, and values correlated
-    along the summed axis or target dims to feed."""
+    along the summed axis, one source (the sum is its own scaled copy) or target dims to feed."""
     w, x = (t.along for t in xs)
     fixed = all(not d.size.powers for d in (*op.attrs["over"], *op.attrs["targets"]))
     rest = op.inputs[1].dims[len(op.attrs["over"]):]
     return (fixed and all(d.size.powers for d in rest) and "values_order" not in op.attrs and op.attrs.get("keys") is None
             and w is not None and w.mean is not None and x is not None and x.mean is not None
-            and (x.cov is not None or bool(op.attrs["targets"])))
+            and (x.cov is not None or all(d.extent == 1 for d in op.attrs["over"]) or bool(op.attrs["targets"])))
 
 
 def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
@@ -104,11 +104,9 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                                             "correlation along fixed axes is not derived")
         cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
         # values: dx_o = scale sum_t w_ot g_t (claim WEIGHTED_SUM_VJP), across uses its fluctuation part weighs the
-        # weights'. g = h - a (h . y^) y^ (radial share (1 - a)^2) loses W y^ = (W W^T x)^ from dx, not x's own
-        # direction over several streams: a read of dx along V loses (2a - a^2) cos^2(y^, V) of its mean square, up to
-        # all of it as V nears y (streams near scaled copies: O(1 / s) for x_o = c_o b + s e). Its energy moves by
-        # O(1 / rest), but no share bounds a directed read: radial None (not derived; over one stream it would be x's
-        # own at g's share, a read no derivable graph reaches yet)
+        # weights'. Under g = h - a (h . y^) y^ dx loses W y^, over several sources not x's own direction (no share
+        # bounds a directed read of it: radial None); over one (a write into the targets too) W y^ is x^, so dx keeps
+        # g's share (up to its O(1 / rest) energy)
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
@@ -120,10 +118,14 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         # with radial share q = (1 - a)^2 along the output y (h of covariance cg over the targets) loses its terms
         # along y: -a [(cg A) (x) A + A (x) (cg A)] / Y + a^2 A (x) A Z / Y^2 with A_to = y_t . x_o, Y = |y|^2,
         # Z = sum cg_ss' y_s . y_s', read at the ratio of expectations over the weights (exact for copies)
-        if g.radial is None or g.oblique and g.radial != 1.0:
+        if g.radial is None:
             raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality to the weighted sum (a later "
-                                            "normalisation's, through summands of underived means or per group, or "
-                                            "lost along another direction: `Stat.oblique`) is not derived")
+                                            "normalisation's, through summands of underived means or per group) is not "
+                                            "derived")
+        if g.oblique and g.radial != 1.0:
+            raise UnsupportedFirstStepError(op.kind, op, "a gradient whose orthogonality was lost along another "
+                                            "direction than the weighted sum (`Stat.oblique`): its share along it is "
+                                            "not derived")
         a = 1.0 - math.sqrt(g.radial)
         main = np.einsum("ts,op->otps", cg, x2)
         projected = np.einsum("oa,atbs,bp->otps", x2, w2, x2)
@@ -139,7 +141,8 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, op.inputs[0], g, replace(x, rms=x.rms * math.sqrt(energy * ms_w)), rest)
         return (replace(scaled(dw, abs(scale)), along=dw_along, radial=1.0),
-                replace(scaled(dx, abs(scale)), along=dx_along, radial=1.0 if g.radial == 1.0 else None))
+                replace(scaled(dx, abs(scale)), along=dx_along,
+                        radial=g.radial if over == 1 or g.radial == 1.0 else None))
     return out, backward
 
 

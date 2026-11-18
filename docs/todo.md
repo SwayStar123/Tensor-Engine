@@ -65,6 +65,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
     op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
     final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
+  - `_gated_mix` (copied streams times copies of a second embedding) misses the executed Adam step: E_gate 1.23,
+    embed 1.22, head 0.85 (findings 2026-11-18); SGD within budget. Diagnose.
+  - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
+    the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
   - Engine-wide, not mHC's: ln_f misses 0.41–0.55 (Adam) / 0.20 (SGD) at 8x16 and 2x32 in every mHC model and in a
     plain embed→norm→MLP→norm→head (0.44): the stream sum's row law (`NORM_STATISTIC_AT_MEAN`); vocab 4 misses
     engine-wide (token collisions), vocab 2's mHC stack too (W_res1 2.0x).

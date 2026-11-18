@@ -461,10 +461,12 @@ class HyperResidual(Primitive):
                                deviations=lambda: deviations)
 
 
-def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:
-    """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule."""
+def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
+                      streams: int | None = None) -> Graph:
+    """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
+    n's exact extent (as a trace records it)."""
     g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)
