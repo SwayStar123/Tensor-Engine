@@ -770,16 +770,23 @@ def test_a_fractional_update_on_an_input_sharing_its_fan_in_is_refused():
 
 
 def test_a_refreshed_cap_is_dropped_when_it_no_longer_applies_and_a_declared_one_stays():
-    """`refresh_positions` removes the attributes it set (``refreshed``) on the next refresh, never declared ones."""
-    from tensor_engine.primitives.linear import refresh_positions
+    """`refresh_positions` removes the attributes it set (``refreshed``, P_eff included) on the next refresh, never
+    declared ones, and rewrites nothing else: the builder's attributes keep their values (`effective_positions` reads
+    them without writing)."""
+    from tensor_engine.primitives.linear import effective_positions, refresh_positions
     g = Graph(positions=Mono.of(width=2))
     inner, kernel, out = g.dim("in", base_size=4), g.dim("kernel", base_size=3), g.dim("o", width=1)
     op = g.conv(_fan_in_copies(g, inner), out, kernel, "conv").producer
+    built = dict(op.attrs)
+    effective_positions(g)
+    assert op.attrs == built
     refresh_positions(g)
-    assert set(op.attrs["refreshed"]) == {"action_positions", "backward_action_positions"}
+    assert set(op.attrs["refreshed"]) == {"positions", "action_positions", "backward_action_positions"}
+    assert {key: op.attrs[key] for key in built} == built
     op.attrs["declared_positions"] = ONE
     refresh_positions(g)
-    assert "action_positions" not in op.attrs and op.attrs["refreshed"] == ()
+    assert "action_positions" not in op.attrs and op.attrs["refreshed"] == ("positions",)
     op.attrs.update(declared_positions=Mono.of(width=2), backward_action_positions=Mono.of(width=1))
     refresh_positions(g)
-    assert op.attrs["refreshed"] == ("action_positions",) and op.attrs["backward_action_positions"] == Mono.of(width=1)
+    assert op.attrs["refreshed"] == ("positions", "action_positions")
+    assert op.attrs["backward_action_positions"] == Mono.of(width=1)

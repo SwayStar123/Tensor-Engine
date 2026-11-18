@@ -52,7 +52,7 @@ from itertools import product
 from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
-from .errors import DerivationError, ScaleTooComplex, SearchExhausted
+from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedAxes
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
@@ -1857,7 +1857,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             growing = [k for k in axes if op.output.dims[k].size.powers] or list(axes)
             try:
                 paths = set().union(*(_term_paths(graph, op, k, linked) for k in growing))
-            except DerivationError as e:    # what reads the copies apart is not derived: read coherent, a bound
+            except UnlinkedAxes as e:       # what reads the copies apart is not derived: read coherent, a bound
                 out.append(CopySum(op.output.name, count, over, False, bound=f"{op.kind} {op.output.name}: {e}"))
                 continue
             if not paths:
@@ -2117,7 +2117,7 @@ def shared_reads(graph: Graph, t: Tensor, axis: int) -> frozenset[str]:
         op = y.producer
         try:
             ins = {s[1]: s[2] for s in linked_slots(op, of(op).axis_links(op)).get(("out", k), ()) if s[0] == "in"}
-        except DerivationError:         # an unrecorded layout: its links are not derived, so none is read apart
+        except UnlinkedAxes:            # an unrecorded layout: its links are not derived, so none is read apart
             ins = {}
         for m, x in enumerate(op.inputs):
             if m in ins:

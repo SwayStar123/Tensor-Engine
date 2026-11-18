@@ -90,7 +90,7 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           attained_divisors, beside, entry_name, held, joint_rule, name_fields, nested_share,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
-from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
+from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
@@ -4552,6 +4552,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
     _check_assumed_names(graph, assumptions)
     _check_fractional_fan_in(graph, assumptions)
+    _check_sign_positions(graph, assumptions)
     if assumptions.across_overlaps is None:
         coherent = set(assumptions.coherent_averages)
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
@@ -4593,6 +4594,18 @@ def _check_fractional_fan_in(graph: Graph, assumptions: Assumptions) -> None:
                                                   for j in use_axes(op)[1]):
             raise DerivationError(f"{op.output.name}: a fractional update coherence ({how}) read on an input copied "
                                   "along its fan-in (the copies add coherently): not derived")
+
+
+def _check_sign_positions(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses a sign step on a trained matrix use whose P_eff is the min of two incomparable powers
+    (`linear.effective_positions`' ``incomparable``): claims.SIGN_UPDATE_COHERENCE reads one; no other structure reads
+    P_eff."""
+    from .primitives.linear import effective_positions
+    for name, attrs in effective_positions(graph).items():
+        op = graph.tensors[name].producer
+        if "incomparable" in attrs and op.param.trainable and rules.param_structure(op, assumptions) == Structure.SIGN:
+            raise DerivationError(f"{name}: {attrs['incomparable']} are incomparable: a sign step's P_eff, their min, "
+                                  "is no one power")
 
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
@@ -6888,18 +6901,19 @@ def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
 
 
 def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses resolved ``assumptions`` that do not read coherent at init a sum over copies derived neither identical
-    nor mean-zero (`provenance.CopySum.bound`): an expand's `init_coherent` leaves it out, or a parameter use's
-    broadcast mean is not read at init or below the bound's Theta(1) (a use the loss ignores has a derived zero mean,
-    none to leave out). The rules would read it below its bound, not derived. As `_check_averages`."""
+    """Refuses resolved ``assumptions`` that do not read coherent at init a sum over copies derived coherent: identical
+    copies, or neither identical nor mean-zero (`provenance.CopySum.bound`): an expand's `init_coherent` leaves it out,
+    or a parameter use's broadcast mean is not read at init or below the derived Theta(1) (a use the loss ignores has a
+    derived zero mean, none to leave out). The rules would read it below what is derived. As `_check_averages`."""
     ignored = {name for name, mean in broadcast_parameter_means(graph) if mean.exponent is None}
     means = dict(assumptions.broadcast_means or ())
-    if bound := [c for c in copy_sums(graph) if c.bound and c.site not in ignored
-                 and not (reads_copies_coherent(graph, c, assumptions)
-                          and (c.site not in means or ONE.le(means[c.site].exponent)))]:
-        raise BoundedCopySum(f"{bound[0].bound}; the assumptions leave it out or read it below Theta(1) (leave "
-                             "init_coherent / broadcast_means None to read it coherent, a stated upper bound)",
-                             frozenset().union(*(copy_sum_readers(graph, c.site) for c in bound)))
+    if left := [c for c in copy_sums(graph) if (c.bound or c.identical) and c.site not in ignored
+                and not (reads_copies_coherent(graph, c, assumptions)
+                         and (c.site not in means or ONE.le(means[c.site].exponent)))]:
+        why = left[0].bound or f"{left[0].site}: its copies are identical (nothing separates them)"
+        raise CoherentCopySum(f"{why}; the assumptions leave it out or read it below Theta(1) (leave init_coherent / "
+                              "broadcast_means None to read it coherent)",
+                              frozenset().union(*(copy_sum_readers(graph, c.site) for c in left)))
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:

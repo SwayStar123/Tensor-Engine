@@ -956,6 +956,12 @@ COMMON_PART_POSITIONS = Stated(
     "trained per-entry parameter can move apart): the axis is read as one position of the weight gradient and the "
     "sign step coherent along it. Exact for copies; where the per-entry parts are larger it is an upper bound on the "
     "update's gain (a smaller learning rate than maximal).")
+SPAN_RANK_POSITIONS = Stated(
+    "positions confined to a span",
+    "A matrix use's inputs, at every position and prefix coordinate, lie in the column span of the weight U producing "
+    "them (`linear.span_rank`): its gradient sum_p g_p (U v_p)^T = (sum_p g_p v_p^T) U^T is read as that span's rank "
+    "of positions (U's columns as the inputs, the g-side sums as their gradients), not as the positions summed. "
+    "The rank is exact; the columns' reading as independent positions is the P_eff reading's.")
 EXACT_COPIES = Stated(
     "bitwise copies",
     "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "

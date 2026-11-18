@@ -20,6 +20,7 @@ from .graph import Graph, Op, total_size
 from .parameterization import Rule, parameterize
 from .primitives import of
 from .primitives.base import backward_cuts
+from .primitives.linear import effective_positions
 from .provenance import backward_regimes_at
 from .sde import B as BATCH, parameter_exposures
 from .solve import Derivation, path_change, state
@@ -238,7 +239,8 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
     op = _use(graph, name)
     if op.attrs.get("parameter_detached"):
         raise DerivationError(f"{name}: its use is detached, so no weight gradient sums over its examples")
-    examples = BATCH + op.attrs.get("positions", Mono()) + parameter_exposures(graph, (op.output.name,))[name].scale
+    positions = effective_positions(graph).get(op.output.name, op.attrs).get("positions", Mono())
+    examples = BATCH + positions + parameter_exposures(graph, (op.output.name,))[name].scale
     if not of(op).applies_matrix:
         return {"examples": examples}
     fan_in, fan_out = _fans(op)

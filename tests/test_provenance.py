@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine.errors import BoundedCopySum, DerivationError
+from tensor_engine.errors import CoherentCopySum, DerivationError
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive, derive_for,
                            limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
@@ -321,7 +321,7 @@ def test_exact_zero_override_of_a_default_mean_bound_at_init_is_refused():
     shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
                          param_name="key_bias")
     graph.loss(graph.feature_softmax(shifted, keys, "probabilities"))
-    with pytest.raises(BoundedCopySum):
+    with pytest.raises(CoherentCopySum):
         derive_for(graph, ADAM, Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),)))
 
 

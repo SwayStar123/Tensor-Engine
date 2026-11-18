@@ -19,13 +19,18 @@ class ScaleTooComplex(DerivationError):
     (until O14, also the only stop of a non-terminating built-share iteration)."""
 
 
-class BoundedCopySum(DerivationError):
-    """Assumptions reading as a CLT sum a sum over copies derived only as bounded coherent (`provenance.CopySum.bound`):
-    refused; ``params``: the parameters whose gradient reads it."""
+class CoherentCopySum(DerivationError):
+    """Assumptions reading as a CLT sum, or below Theta(1), a sum over copies derived coherent (identical, or a bound:
+    `provenance.CopySum`): refused; ``params``: the parameters whose gradient reads it."""
 
     def __init__(self, message: str, params: frozenset[str]):
         super().__init__(message)
         self.params = params
+
+
+class UnlinkedAxes(DerivationError):
+    """An op whose axis links (`Primitive.axis_links`) are not derived: its executed layout is not recorded, or does
+    not relate its input's axes to its output's."""
 
 
 class SearchExhausted(Exception):

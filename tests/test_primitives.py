@@ -472,7 +472,8 @@ def test_tested_use_conditions_reach_upstream_only_through_a_growing_swapped_fan
 @pytest.mark.parametrize("grows,positions", [(True, True), (False, True), (True, False)],
                          ids=["growing_member_fan_out", "fixed_member_fan_out", "fixed_M"])
 def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows, positions):
-    """x -> B -> routed W -> R: W's backward reads a routed member's M (`BACKWARD_READS_M`), so B, unrouted, rests on
+    """x -> B -> tanh -> routed W -> R (the tanh: W's inputs span no fixed rank, `linear.span_rank`, so its P_eff is M):
+    W's backward reads a routed member's M (`BACKWARD_READS_M`), so B, unrouted, rests on
     ROUTED_SIGN_COHERENCE through it where W's member fan-out (the swapped fan-in) grows, and not where it is fixed; W
     carries its own forward's (growing fan-in). The coherence is over M positions, so where M is fixed (a graph with no
     positions axis) nothing carries it."""
@@ -483,7 +484,7 @@ def test_routed_sign_coherence_reaches_upstream_through_a_routed_backward(grows,
     experts, top = g.dim("experts", base_size=8, experts=1, top=1), g.dim("top", base_size=2, top=1)
     x = g.input("x", d_in, encoding="dense")
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
-    values = g.linear(g.linear(x, d, "B"), (experts, h), "W")
+    values = g.linear(g.act(g.linear(x, d, "B"), "tanh"), (experts, h), "W")
     g.loss(g.linear(g.route(scores, values, experts, top, "routed"), out, "R"))
     d = derive_for(g, ADAM)
     carrying = {name for name, found in d.param_stated.items() if ROUTED_SIGN_COHERENCE in found}

@@ -22,7 +22,7 @@ from experiments.copy_gradient import CASES, mean_fractions
 from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance,
                            validate)
 from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
-from tensor_engine.errors import BoundedCopySum, DerivationError
+from tensor_engine.errors import CoherentCopySum, DerivationError
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import total_size
 from tensor_engine.bounds import bounds
@@ -138,7 +138,7 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     expected = float(engine.grad["E"].get("width"))
     if separated is None:
         assert "coherent copies at x_c" in {s.name for s in engine.stated}
-        with pytest.raises(BoundedCopySum):
+        with pytest.raises(CoherentCopySum):
             derive_for(g, SGD, replace(at, init_coherent=()))
     else:
         other = derive_for(g, SGD, replace(at, init_coherent=(
@@ -424,7 +424,7 @@ def test_a_parameter_shared_by_identical_copies_sums_them_coherently(shared):
         assert mean.exponent == Mono() and mean.bound and not mean.training_only
         assert f"broadcast gradient mean at {use.name}" in {s.name for s in d.param_stated["w"]}
         assert EXACT_COPIES in d.stated     # copies computed from copies stay exact (`provenance.read_apart`)
-        with pytest.raises(BoundedCopySum):
+        with pytest.raises(CoherentCopySum):
             derive_for(graph, SGD, replace(at, broadcast_means=((use.name, BroadcastMean(None)),)))
 
 
@@ -688,7 +688,7 @@ def test_a_bounded_parameter_use_refuses_a_broadcast_mean_that_drops_its_bound(m
     an expand's `init_coherent=()` is."""
     graph = _copy_graph("bias", "gelu")
     assert next(c for c in provenance.copy_sums(graph) if c.site == "b").bound
-    with pytest.raises(BoundedCopySum):
+    with pytest.raises(CoherentCopySum):
         derive_for(graph, SGD, Assumptions(gradient_scale=scale, broadcast_means=(("b", mean),)))
 
 
@@ -993,3 +993,91 @@ def test_a_depth_tied_per_entry_bias_is_read_at_every_layer_so_never_taken_as_ze
     g.loss(g.linear(g.feature_reduce(out, d, (one, f), "mean", "mean", (2,), True), (k,), "W_out"))
     facts = provenance.slice_facts(g)
     assert "b" in facts.flips and not facts.sliced["gate"]
+
+
+def _span_prefix(fixed: bool) -> Graph:
+    """Copies x_c = U v_c along a growing d (v_c: a per-copy lookup over r, ``fixed`` r or growing with width), W
+    applied to each, averaged over d into a readout: W's prefix terms sum over d copies confined to U's span."""
+    g = Graph()
+    d, f, one, k = g.dim("d", width=1), g.dim("f", width=1), g.dim("one", base_size=1), g.dim("classes", base_size=8)
+    r, o = g.dim("r", **({} if fixed else {"width": 1})), g.dim("o", width=1)
+    v = g.linear(g.input("tok", (g.dim("tokens", base_size=16),), "one_hot"), (d, r), "V")
+    x = g.linear(v, (f,), "U", over=(r,))
+    y = g.linear(x, (o,), "W", over=(f,))
+    for t, last in ((v, r), (x, f), (y, o)):
+        t.layout = ("batch", ONE, d, last)
+    g.loss(g.linear(g.feature_reduce(y, d, (one, o), "mean", "mean", (2,), True), (k,), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("fixed", [True, False], ids=["fixed_rank", "growing_rank"])
+def test_a_prefix_confined_to_a_fixed_rank_span_counts_its_positions_by_that_rank_executed(fixed):
+    """W's prefix terms g_c (U v_c)^T = (sum_c g_c v_c^T) U^T: rank r, so a sign step reads r positions, not d
+    (`linear.span_rank`, `SPAN_RANK_POSITIONS`): at a fixed r its P_eff is O(1), and Adam's first change of W's output
+    against execution (read as d positions: engine 0, executed +0.31). A growing r is no cap (there W's prefix is read
+    a common part, `provenance.shared_along`; executed -0.19, an over-statement)."""
+    from tensor_engine.assumptions import SPAN_RANK_POSITIONS
+    g = _span_prefix(fixed)
+    d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
+    w = g.tensors["W"].producer
+    assert w.attrs.get("span_rank", False) == fixed and (w.attrs["positions"] == ONE or not fixed)
+    assert (SPAN_RANK_POSITIONS in d.param_stated["W"]) == fixed
+    if not fixed:
+        return
+    checks = validate.conformance(g, ADAM, "width", ratios=(1, 2, 4, 8), base={**COPY_BASE, "r": 4},
+                                  gradient_scale="init", batch=2, seq=8, seeds=COPY_SEEDS)
+    delta = [c for c in checks if c.name == "W" and c.quantity == "delta"]
+    assert delta and validate.off(delta, MLP_SIZES) == []
+
+
+def _fan_in_copies_over_positions() -> Graph:
+    """Copies of E's output along a growing c read as W's fan-in, at P_eff growing along seq: P_eff (seq) and the fan-in
+    read apart (n) are incomparable."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    c, f, o, k = g.dim("c", width=1), g.dim("f", width=1), g.dim("o", width=1), g.dim("classes", base_size=8)
+    x = g.expand(g.linear(g.input("x", (g.dim("vocab", base_size=16),), "one_hot"), (f,), "E"), (c, f), "copies",
+                 new=(0,))
+    g.loss(g.linear(g.act(g.linear(x, (o,), "W", over=(c, f)), "tanh"), (k,), "W_out"))
+    return g
+
+
+def test_an_incomparable_fan_in_cap_refuses_only_a_sign_step():
+    """Only a sign step reads P_eff (`rules.update_gains`), so the min of an incomparable P_eff and fan-in read apart
+    refuses Adam and derives SGD and Muon (`solve._check_sign_positions`)."""
+    from tensor_engine import MUON
+    for optimizer in (SGD, MUON):
+        assert derive_for(_fan_in_copies_over_positions(), optimizer).params["W"].grad is not None
+    with pytest.raises(DerivationError, match="a sign step's P_eff"):
+        derive_for(_fan_in_copies_over_positions(), ADAM)
+
+
+@pytest.mark.parametrize("site, given", [
+    ("expand", dict(init_coherent=())),
+    ("bias", dict(broadcast_means=(("b", BroadcastMean(None)),))),
+    ("bias", dict(broadcast_means=(("b", BroadcastMean(Mono.of(width=-1))),)))], ids=["expand", "bias-none", "bias-1/n"])
+def test_a_supplied_assumption_reading_identical_copies_below_coherent_is_refused(site, given):
+    """Copies averaged over d are identical (`CopySum.identical`): a supplied `init_coherent` leaving their sum out, or
+    a broadcast mean below its derived Theta(1), would read them CLT (gradient n^-3/2 against the derived n^-1); refused
+    as a bound's is (`solve._check_copy_sums`), never silently taken."""
+    graph = _copy_graph(site, "mean")
+    (c,) = provenance.copy_sums(graph)
+    assert c.identical
+    with pytest.raises(CoherentCopySum):
+        derive_for(graph, SGD, Assumptions(gradient_scale="init", **given))
+
+
+def test_only_underived_axis_links_make_a_copy_sum_a_bound(monkeypatch):
+    """A copy sum whose separators cannot be read for want of axis links (`UnlinkedAxes`) is a stated bound; any other
+    refusal on the way is not swallowed into one."""
+    from tensor_engine.errors import UnlinkedAxes
+    for error, bound in ((UnlinkedAxes("no links"), True), (DerivationError("boom"), False)):
+        def raising(*args, error=error, **kwargs):
+            raise error
+        graph = _copy_graph("expand", "weight")
+        monkeypatch.setattr(provenance, "separated", raising)
+        if bound:
+            (c,) = provenance.copy_sums(graph)
+            assert c.bound and "no links" in c.bound
+        else:
+            with pytest.raises(DerivationError, match="boom"):
+                provenance.copy_sums(graph)
