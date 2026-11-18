@@ -1663,10 +1663,10 @@ def _at_measurement(build, counts):
 
 
 @copied
-def _case_derivation(build, opt, counts, arguments, options):
-    """`derive_for` of a case's graph at its measurement's counts, rebuilt so that one entry serves every axis and
-    every primitive sharing the builder and the counts."""
-    return derive_for(_at_measurement(build, counts), _optimizer(opt), *arguments, **dict(options))
+def _case_derivation(build, optimizer, counts, arguments, options):
+    """`derive_for` of a case's graph at its measurement's counts under ``optimizer`` (with its run's base), rebuilt so
+    that one entry serves every axis and every primitive sharing the builder, the counts and the optimizer."""
+    return derive_for(_at_measurement(build, counts), optimizer, *arguments, **dict(options))
 
 
 @contextmanager
@@ -1684,12 +1684,14 @@ def _deriving(derive, module=validate):
 
 
 def _shared_derivation(case, opt):
-    """A `derive_for` for a case's graph under ``opt``, answered from `_case_derivation`."""
+    """A `derive_for` for a case's graph under ``opt`` at its run's base (`validate.measure`), answered from
+    `_case_derivation`."""
     def shared(graph, optimizer, *arguments, **options):
-        assert optimizer is _optimizer(opt)
+        named = _optimizer(opt)
+        assert optimizer.with_base(named.base.betas, named.base.eps) == named, "the run is not opt's at another base"
         assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
             "the cache key does not stand for the graph run built"
-        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
+        return _case_derivation(case.graph, optimizer, _counts(case), arguments, tuple(sorted(options.items())))
     return shared
 
 
@@ -1794,10 +1796,10 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     def fresh(opt):
         return derive_for(_at_measurement(case.graph, _counts(case)), _optimizer(opt), *arguments, **dict(options))
 
-    first = _case_derivation(case.graph, "adam", _counts(case), arguments, options)
-    assert first is not _case_derivation(case.graph, "adam", _counts(case), arguments, options)
+    first = _case_derivation(case.graph, _optimizer("adam"), _counts(case), arguments, options)
+    assert first is not _case_derivation(case.graph, _optimizer("adam"), _counts(case), arguments, options)
     assert _observed(first) == _observed(fresh("adam"))
-    muon = _case_derivation(case.graph, "muon", _counts(case), arguments, options)
+    muon = _case_derivation(case.graph, _optimizer("muon"), _counts(case), arguments, options)
     assert _observed(muon) == _observed(fresh("muon")) != _observed(first)
 
 

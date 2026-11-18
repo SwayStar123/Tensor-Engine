@@ -55,7 +55,8 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
                                   *(s for capture in d.capture.values() for s in capture.stated),
                                   *(s for rules in rules_list for rule in rules.values() for s in rule.assumes))}
     assert data.keys() == stated.keys()
-    assert analysed["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in d.decided]
+    decided = dict.fromkeys((*d.decided, *(o for rules in rules_list for rule in rules.values() for o in rule.decided)))
+    assert analysed["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]
     # every assumption but a declared irreducible fact or one whose check ran here and confirmed is unchecked, and
     # each failure not stated besides
     run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
@@ -346,9 +347,14 @@ def test_decided_obligations_are_counted_and_a_failed_one_is_unchecked():
                Decided("anything", Decision.FAILED, "the desideratum failed"))
     data = reach.assess(replace(d, decided=decided), rules_list, MODEL, {})
     assert data["stated"] == plain["stated"] == reach.describe(found, MODEL, {})
-    assert data["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided]
+    rendered = tuple(dict.fromkeys(o for rules in rules_list for rule in rules.values() for o in rule.decided))
+    assert data["decided"] == [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason}
+                               for o in (*decided, *rendered)]
     counts = reach.counts(data)
-    assert (counts["derived records"], counts["bounded records"], counts["failed records"]) == (1, 1, 1)
+    rendered_counts = [sum(o.outcome is outcome for o in rendered)
+                       for outcome in (Decision.DERIVED, Decision.BOUNDED, Decision.FAILED)]
+    assert [counts["derived records"], counts["bounded records"], counts["failed records"]] == \
+        [n + 1 for n in rendered_counts]
     assert reach.unchecked(data) == reach.unchecked(plain) + 1
     stated_failure = Decided(d.stated[0].name, Decision.FAILED, "a failure still stated")
     assert reach.unchecked(reach.assess(replace(d, decided=(stated_failure,)), rules_list, MODEL, {})) == \

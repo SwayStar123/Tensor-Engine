@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Mono, Sphere, TrainingScale, derive_for, parameterize, validate
-from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
+from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT
 from tensor_engine.calculus import (SHAMPOO2, Chain, Elementwise, Grafted, Identity, MemoryClass, Orthogonal,
                                     executed_transforms)
 from tensor_engine.errors import DerivationError
@@ -12,7 +12,7 @@ from tensor_engine.model_zoo.models import lookup_mlp, mlp
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.precision.range import stored_tensors
 from tensor_engine.relative import LAMB, Relative
-from tensor_engine.sde import parameter_schedules, schedule
+from tensor_engine.sde import clock_bound_record, parameter_schedules, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.rank_counts import with_base_counts
 from tests.test_rank_reading import FEW, _expected, _graph, _matches, _muon_ends, _rank_crossovers
@@ -69,11 +69,18 @@ def test_range_lists_the_executed_second_moment(optimizer):
     assert ("second moment", "W_h1") in {(t.kind.value, t.name) for t in rows}
 
 
-def test_raw_sphere_adam_schedule_states_the_moving_beta_bound():
-    """A raw step is the transform's own (Manifold docstring), so it rests on what unconstrained Adam's schedule does."""
+def test_raw_sphere_adam_schedule_carries_the_moving_beta_bound():
+    """A raw step is the transform's own (Manifold docstring), so it rests on what unconstrained Adam's schedule does:
+    without base betas and eps the bound is stated; at the optimizer's base (`parameter_schedules`) it is decided by
+    the clock bound, under the representable second moment."""
     sphere = Sphere(ADAM, step="raw")
-    assert MOVING_BETA_STEP_BOUND in _w_h1_schedule(ADAM).assumes
-    assert MOVING_BETA_STEP_BOUND in _w_h1_schedule(sphere).assumes
+    for optimizer in (ADAM, sphere):
+        r = derive_for(mlp(biases=False), optimizer).params["W_h1"]
+        assert MOVING_BETA_STEP_BOUND in schedule(optimizer.rule_data_for(r.param, r.geometry),
+                                                  TrainingScale.weak_force()).assumes
+        based = _w_h1_schedule(optimizer)
+        assert MOVING_BETA_STEP_BOUND not in based.assumes and REPRESENTABLE_SECOND_MOMENT in based.assumes
+        assert based.decided == (clock_bound_record(optimizer.base.betas, optimizer.base.eps),)
 
 
 def test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam():

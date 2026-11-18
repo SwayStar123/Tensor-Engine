@@ -61,7 +61,7 @@ in `tests/test_generality_audit_<area>.py`.
   radius, and a tangent step uses the unit-ball LMO, so neither size is set by v; normalised Relative similarly
   divides out RMS(Q). A graft is sized by v when either part is: its direction's v sets each entry's share of the
   norm part's Frobenius size. The fixed-radius comment now distinguishes raw steps.
-- **evidence**: `test_raw_sphere_adam_schedule_states_the_moving_beta_bound`,
+- **evidence**: `test_raw_sphere_adam_schedule_carries_the_moving_beta_bound`,
   `test_a_graft_whose_direction_keeps_v_states_the_moving_beta_bound` (executed: one stopped entry takes ~sqrt(fan)
   times the entry scale at b1^2 >= b2).
 - **files**: `sde.py`, `calculus.py`.

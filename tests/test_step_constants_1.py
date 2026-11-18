@@ -58,7 +58,7 @@ from tests.step_constants_cases import (
     test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics,
     test_gains_are_positive_and_finite_at_two_widths,
     test_group_constants_equalise_the_group_gains,
-    test_step_constants_requires_betas_and_states_them,
+    test_step_constants_read_and_state_the_optimizers_base_betas,
     test_gpt_residual_merge_retains_the_loss_kernel_for_value_projection,
     test_gpt_matrix_gains_match_the_measured_first_step_for_adam,
     test_gpt_matrix_gains_match_the_measured_first_step_for_sgd,
