@@ -14,6 +14,7 @@ import Mathlib.Analysis.Calculus.Deriv.Inv
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import TensorEngine.Generated.Compression
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
 
@@ -431,40 +432,93 @@ lemma independent_rows_sq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (
     rw [hmean1 c, hmean1 c']
     ring
 
+/-- One fresh-map row's covariance: E[(Σ_i W_i x_i)(Σ_j W_j y_j)] = σ² ⟨x, y⟩ for E[W_i W_j] = σ² δ_ij. -/
+lemma row_cov {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (σ : ℝ) (W : Fin n → Ω → ℝ) (x y : Fin n → ℝ)
+    (hint : ∀ i j, Integrable (fun ω => W i ω * W j ω))
+    (hcov : ∀ i j, ∫ ω, W i ω * W j ω = if i = j then σ ^ 2 else 0) :
+    Integrable (fun ω => (∑ i, W i ω * x i) * (∑ j, W j ω * y j)) ∧
+      ∫ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = σ ^ 2 * ∑ i, x i * y i := by
+  have e : ∀ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = ∑ i, ∑ j, W i ω * W j ω * (x i * y j) :=
+    fun ω => by
+      rw [Finset.sum_mul_sum]
+      exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+  simp_rw [e]
+  refine ⟨integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _, ?_⟩
+  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _]
+  have h : ∀ i, ∫ ω, ∑ j, W i ω * W j ω * (x i * y j) = σ ^ 2 * (x i * y i) := fun i => by
+    rw [integral_finsetSum _ fun j _ => (hint i j).mul_const _]
+    simp only [integral_mul_const, hcov, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
+  simp only [h, Finset.mul_sum]
+
+/-- The executed score of a self-contraction of a map's output, as a sum over the map's rows. -/
+lemma mapped_score {d n T : ℕ} (factor m : ℝ) (W : Fin d → Fin n → ℝ) (x : Fin T → Fin n → ℝ) (q k : Fin T) :
+    Ops.contract factor (fun t => Ops.linear m W (x t)) (fun t => Ops.linear m W (x t)) q k
+      = factor * m ^ 2 * ∑ c, (∑ i, W c i * x q i) * (∑ j, W c j * x k j) := by
+  simp only [Ops.contract_apply, Ops.linear_apply]
+  rw [Finset.sum_mul (a := factor), Finset.mul_sum (a := factor * m ^ 2)]
+  exact Finset.sum_congr rfl fun c _ => by ring
+
 theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identity := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro Ω _ _ n σ W x y hint hcov
-    have e : ∀ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = ∑ i, ∑ j, W i ω * W j ω * (x i * y j) :=
-      fun ω => by
-        rw [Finset.sum_mul_sum]
-        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
+  refine ⟨?_, ?_⟩
+  · intro Ω _ _ T n d factor m σ x W hint hcov q k
+    have hrow : ∀ c (y z : Fin n → ℝ), Integrable (fun ω => (∑ i, W c i ω * y i) * (∑ j, W c j ω * z j)) ∧
+        ∫ ω, (∑ i, W c i ω * y i) * (∑ j, W c j ω * z j) = σ ^ 2 * ∑ i, y i * z i := fun c y z =>
+      row_cov σ (W c) y z (fun i j => hint c c i j) fun i j => by simp [hcov]
+    have hmean : ∀ a b : Fin T, ∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t))
+        (fun t => Ops.linear m (fun c i => W c i ω) (x t)) a b
+          = factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x a i * x b i)) := fun a b => by
+      simp only [mapped_score]
+      rw [integral_const_mul, integral_finsetSum _ fun c _ => (hrow c _ _).1]
+      simp only [fun c => (hrow c (x a) (x b)).2, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+        nsmul_eq_mul]
+      ring
+    refine ⟨hmean q k, fun hL2 => ?_⟩
+    -- (E S)² ≤ E S²: the variance is nonnegative
+    have hv := ProbabilityTheory.variance_eq_sub hL2
+    have h0 := ProbabilityTheory.variance_nonneg (fun ω => Ops.contract factor
+      (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k)
+      volume
+    rw [hv] at h0
+    simp only [Pi.pow_apply] at h0
+    have hn : 0 ≤ (∑ i, x q i ^ 2) * ∑ i, x k i ^ 2 :=
+      mul_nonneg (Finset.sum_nonneg fun i _ => sq_nonneg _) (Finset.sum_nonneg fun i _ => sq_nonneg _)
+    rw [hmean q q, hmean k k]
+    calc factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x q i * x q i))
+          * (factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x k i * x k i))) * (∑ i, x q i * x k i) ^ 2
+        = (factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x q i * x k i))) ^ 2
+          * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2) := by simp only [sq]; ring
+      _ ≤ _ := by
+        rw [← hmean q k]
+        exact mul_le_mul_of_nonneg_right (by linarith) hn
+  · intro Ω _ _ T n d factor m σ ids W hind hmeas hL2 hmean hvar q k hne x
+    have hx : ∀ (c : Fin d) (t : Fin T) ω, ∑ i, W c i ω * x t i = W c (ids t) ω := fun c t ω => by
+      simp [x, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq']
+    have e : ∀ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t))
+        (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2
+          = factor ^ 2 * m ^ 4 * (∑ c, W c (ids q) ω * W c (ids k) ω) ^ 2 := fun ω => by
+      rw [mapped_score]
+      simp only [hx]
+      ring
     simp_rw [e]
-    rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _]
-    have h : ∀ i, ∫ ω, ∑ j, W i ω * W j ω * (x i * y j) = σ ^ 2 * (x i * y i) := fun i => by
-      rw [integral_finsetSum _ fun j _ => (hint i j).mul_const _]
-      simp only [integral_mul_const, hcov, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
-    simp only [h, Finset.mul_sum]
-  · intro Ω _ _ d factor ρ u v hint hcorr
-    have hmean : ∫ ω, factor * ∑ c, u c ω * v c ω = factor * ((d : ℝ) * ρ) := by
-      rw [integral_const_mul, integral_finsetSum _ fun c _ => hint c]
-      simp only [hcorr, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    refine ⟨hmean, fun hL2 => ?_, fun m hint2 hdiag hoff => ?_⟩
-    · -- (E S)² ≤ E S²: the variance is nonnegative
-      have hv := ProbabilityTheory.variance_eq_sub hL2
-      have h0 := ProbabilityTheory.variance_nonneg (fun ω => factor * ∑ c, u c ω * v c ω) volume
-      rw [hv] at h0
-      simp only [Pi.pow_apply] at h0
-      rw [← hmean]
-      linarith
-    · have e : ∀ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * (∑ c, u c ω * v c ω) ^ 2 :=
-        fun ω => by ring
-      simp_rw [e]
-      rw [integral_const_mul, sum_sq_integral (fun c ω => u c ω * v c ω) m ρ hint2 hdiag hoff]
-  · intro Ω _ _ d factor σ u v hind hmeas hL2 hmean hvar
-    have e : ∀ ω, (factor * ∑ c, u c ω * v c ω) ^ 2 = factor ^ 2 * (∑ c, u c ω * v c ω) ^ 2 :=
-      fun ω => by ring
-    simp_rw [e]
-    rw [integral_const_mul, independent_rows_sq σ u v hind hmeas hL2 hmean hvar]
+    set g : Fin d ⊕ Fin d → Fin d × Fin n := Sum.elim (fun c => (c, ids q)) (fun c => (c, ids k))
+    have hg : Function.Injective g := by
+      rintro (a | a) (b | b) h <;> simp [g, Prod.ext_iff] at h ⊢
+      · exact h
+      · exact hne h.2
+      · exact hne h.2.symm
+      · exact h
+    have hcomp : (fun i => W (g i).1 (g i).2) = Sum.elim (fun c => W c (ids q)) (fun c => W c (ids k)) := by
+      funext i
+      cases i <;> rfl
+    have hind' : iIndepFun (Sum.elim (fun c => W c (ids q)) (fun c => W c (ids k))) := by
+      rw [← hcomp]
+      exact hind.precomp hg
+    have hcase : ∀ (P : (Ω → ℝ) → Prop), (∀ c i, P (W c i)) →
+        ∀ j, P (Sum.elim (fun c => W c (ids q)) (fun c => W c (ids k)) j) := fun P hP j => by
+      cases j <;> exact hP _ _
+    rw [integral_const_mul, independent_rows_sq σ _ _ hind' (hcase (fun f => Measurable f) hmeas)
+      (hcase (fun f => MemLp f 2) hL2)
+      (hcase (fun f => ∫ ω, f ω = 0) hmean) (hcase (fun f => ∫ ω, f ω ^ 2 = σ ^ 2) hvar)]
 
 theorem keymask_hidden_diagonal_scaling_holds : keymask_hidden_diagonal_scaling := by
   intro N ξ o hN

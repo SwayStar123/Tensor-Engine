@@ -10,6 +10,7 @@ from tensor_engine import Graph, Mono
 from tensor_engine.calculus import ADAM
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives.keymask import Keymask, visible
+from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
 from tensor_engine.solve import derive_for
 from tensor_engine.validate import SMALL_SIZES, conformance, fired, gate
 from tests.lean_runner import requires_lean
@@ -113,6 +114,17 @@ def _position_ids() -> Graph:
     return g
 
 
+def _dense_twice() -> Graph:
+    """Two block masks on a self-contraction of a dense input growing with width (its Gram underived)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats", width=1), encoding=DENSE), d, "W_in")
+    hidden = g.keymask(g.contract(h, h, over=d, name="scores"), "mask0", "blocks", block=g.dim("block"))
+    m = g.keymask(hidden, "mask", "blocks", block=g.dim("block2"))
+    g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"))
+    return g
+
+
 def _softcapped() -> Graph:
     """Scores through a tanh (an op declaring no carry) before the mask: no contraction is certified behind it."""
     g = Graph()
@@ -135,6 +147,7 @@ def _softcapped() -> Graph:
     (lambda: _mixed_chain("window"), False),                        # its coherent diagonal shown: any operand
     (lambda: _hidden_twice("blocks"), False),                       # a diagonal hidden earlier
     (lambda: _hidden_twice("window"), True),                        # no key provably visible
+    (_dense_twice, True),                                           # hidden earlier, the first read underived
     (_softcapped, True),                                            # an undeclared op between scores and mask
     (_position_ids, False),                                         # P's 1/d floor: distinct rows of an i.i.d. table
 ])
@@ -146,6 +159,14 @@ def test_premises_are_stated_only_where_not_derived(make, restriction):
     text = " ".join(s.statement for s in d.stated if s.name == "upper-only terms read attained")
     assert ("mask (forward reads keymask_restriction)" in text) == restriction
     assert "forward reads keymask_hidden_diagonal" not in text
+
+
+@pytest.mark.parametrize("ids, gram_stated", [(True, False), (False, True)])
+def test_a_dense_inputs_gram_is_a_stated_premise(ids, gram_stated):
+    """The hidden diagonal over a fixed-size dense input reads its Gram Theta(1) (`overlap.gram`), which data with
+    orthogonal positions breaks: `GRAM_ACROSS_POSITIONS` is stated there; a lookup's ids derive it."""
+    d = derive_for(self_masked_attention("blocks", ids, grown=ids), ADAM)
+    assert (GRAM_ACROSS_POSITIONS in d.stated) == gram_stated
 
 
 @requires_lean

@@ -276,7 +276,8 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    assert "Ops." not in claim.lean_identity                        # self-contained Mathlib statements
+    # self-contained Mathlib statements, but the hidden diagonal's, on the executed contract of a map's output
+    assert ("Ops." in claim.lean_identity) == (claim is C.KEYMASK_HIDDEN_DIAGONAL)
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     for i, term in enumerate(claim.terms):
         for name, _ in term:

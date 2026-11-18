@@ -82,7 +82,10 @@ class Keymask(Primitive):
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
     def stated(self, op, assumptions=None):
-        return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
+        if op.attrs["mode"] == "topk":
+            return self.assumes                 # both are about the top-k selection
+        # a dense input's Gram read Theta(1) (`overlap.gram`): orthogonal positions would leave the 1/d floor
+        return (provenance.GRAM_ACROSS_POSITIONS,) if _dense_gram(op) else ()
 
     builders = ("keymask",)
 
@@ -349,12 +352,11 @@ def hidden_diagonal(op: Op) -> Mono | None:
     return None if pairs is None else gram(pairs.inputs[0], _contracted(pairs))
 
 
-def _from_data(t: Tensor) -> bool:
-    """Whether ``t`` carries a graph input position by position: through fresh maps and lookups (`overlap.Role` MAP,
-    LOOKUP) and ops returning their input (`overlap.through`), so its position q reads only the input's position q."""
-    while (step := producer(t, Role.MAP) or producer(t, Role.LOOKUP)) is not None:
-        t = step[0].inputs[0]
-    return through(t).producer is None
+def _dense_gram(op: Op) -> bool:
+    """Whether ``op``'s hidden-diagonal reading rests on a dense input's Gram (not a lookup's ids)."""
+    pairs = _hiding(op)
+    return (pairs is not None and producer(pairs.inputs[0], Role.LOOKUP) is None
+            and hidden_diagonal(op) is not None)
 
 
 def keeps_input_scale(op: Op, assumptions) -> bool:
@@ -362,8 +364,7 @@ def keeps_input_scale(op: Op, assumptions) -> bool:
     masks on the chain (`_behind`) provably leaving each row a key (all windows, all block causality, or one top-k):
     entries alike (neither one tensor past `overlap.through` nor init-coherent, `rules.init_coherent`; unresolved
     ``assumptions`` fail closed); or windows showing the coherent diagonal among a fixed count of keys (a growing
-    count averages it down); or block causality on a self-contraction of a graph input carried position by position
-    (`_from_data`) whose diagonal an earlier mask hid."""
+    count averages it down); or block causality whose first mask read the hidden diagonal (`hidden_diagonal`)."""
     behind = _behind(op)
     if behind is None:
         return False
@@ -377,7 +378,7 @@ def keeps_input_scale(op: Op, assumptions) -> bool:
         return True
     if windows:
         return op.attrs["keys"] == ONE
-    return blocks and len(masks) > 1 and a is b and _from_data(a)
+    return blocks and len(masks) > 1 and hidden_diagonal(masks[0]) is not None
 
 
 def conformance_graph() -> Graph:

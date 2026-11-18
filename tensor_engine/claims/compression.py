@@ -21,15 +21,16 @@ Every claim here is about a softmax over a finite set of slots and what it is ap
   entry i to T - r (i + 1), a top-k selection a key to at most Q queries.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`, proofs in
-`formal/TensorEngine/Proofs/Compression.lean`; self-contained Mathlib statements (no `Ops.*`: the executable pool /
-mask / sink ops are torch functions of their primitive modules)."""
+`formal/TensorEngine/Proofs/Compression.lean`; Mathlib statements (the executable pool / mask / sink ops are torch
+functions of their primitive modules), but for the hidden diagonal's, on the executed `Ops.contract` of `Ops.linear`."""
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING
 
 AREA = "Compression"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the softmax weight of slot k over n slots, and its derivative's value (Lean fragments used below)
@@ -209,44 +210,42 @@ KEYMASK_RESTRICTION = Claim(
 """,
 )
 
-# a score S_qk = factor sum_c u_c v_c of rows u = W h_q, v = W h_k, and its square
-_S = "(factor * ∑ c, u c ω * v c ω)"
+# the executed scores of a self-contraction of a map's output, `Ops.contract factor a a` with a_t = `Ops.linear m W h_t`
+_MAPPED = "(fun t => Ops.linear m (fun c i => W c i ω) (x t))"
+_SCORE = f"Ops.contract factor {_MAPPED} {_MAPPED}"
 KEYMASK_HIDDEN_DIAGONAL = Claim(
     name="keymask_hidden_diagonal",
-    bounds=Bounds.EXACT,
-    used_by=("the keymask primitive's forward where it is the first mask to hide every query's own position from a "
+    bounds=Bounds.LOWER,
+    used_by=("the keymask primitive's forward where it alone hides every query's own position from a "
              "self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores "
              "are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL)"),
-    statement=("Off-diagonal scores S_qk = factor sum_c u_c v_c (q != k) of a self-contraction of fresh-map rows "
-               "u = W h_q, v = W h_k, given h. A row with E[W_i W_j] = sigma^2 delta_ij gives E[u_c v_c] = rho = "
-               "sigma^2 <h_q, h_k>. Then E[S] = factor d rho and E[S^2] >= (factor d rho)^2: the RMS is at least the "
-               "diagonal factor d s^2 times |C_qk| (s^2 = sigma^2 |h|^2, C the input's normalised Gram), so P >= "
-               "E[C^2]. With uncorrelated products across coordinates, E[S^2] = factor^2 (d m + d (d - 1) rho^2), m = "
-               "E[(u_c v_c)^2]. Two distinct rows of an i.i.d. table (a lookup's distinct ids: independent entries, "
-               "mean 0, variance sigma^2) give rho = 0, m = sigma^4 and E[S^2] = factor^2 d sigma^4, the 1/d floor of "
-               "P = max(E[C^2], 1/d). Exponent reading: x + overlap, overlap the exponent of P^1/2 (`overlap.gram`)."),
+    statement=("The executed scores S = Ops.contract factor a a of a = Ops.linear m W x (rows of a fresh map; a "
+               "lookup is the map of one-hot ids), q != k, given the inputs x. (1) Any W with E[W_ci W_c'j] = sigma^2 "
+               "delta_cc' delta_ij: E[S_qk] = factor d m^2 sigma^2 <x_q, x_k>, and E[S_qk^2] |x_q|^2 |x_k|^2 >= "
+               "E[S_qq] E[S_kk] <x_q, x_k>^2: the RMS is at least the geometric mean of the two diagonals times "
+               "|C_qk|, C the inputs' normalised Gram (P >= E[C^2]). (2) A lookup's distinct ids, all entries of W "
+               "independent, mean 0, variance sigma^2: E[S_qk^2] = factor^2 m^4 d sigma^4 = E[S_qq] E[S_kk] / d, P's "
+               "1/d floor. Not in Lean: the upper side, the fresh map's 1/d floor (a fourth moment), the mixture over "
+               "colliding and distinct ids. Exponent reading: x + overlap, overlap the exponent of P^1/2 "
+               "(`overlap.gram`), a lower bound."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
 (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (σ : ℝ) (W : Fin n → Ω → ℝ) (x y : Fin n → ℝ),
-    (∀ i j, Integrable (fun ω => W i ω * W j ω)) →
-    (∀ i j, ∫ ω, W i ω * W j ω = if i = j then σ ^ 2 else 0) →
-    ∫ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = σ ^ 2 * ∑ i, x i * y i) ∧
-  (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (d : ℕ) (factor ρ : ℝ) (u v : Fin d → Ω → ℝ),
-    (∀ c, Integrable (fun ω => u c ω * v c ω)) →
-    (∀ c, ∫ ω, u c ω * v c ω = ρ) →
-    ∫ ω, {_S} = factor * ((d : ℝ) * ρ) ∧
-    (MemLp (fun ω => {_S}) 2 → (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, {_S} ^ 2) ∧
-    ∀ m : ℝ, (∀ c c', Integrable (fun ω => u c ω * v c ω * (u c' ω * v c' ω))) →
-      (∀ c, ∫ ω, u c ω * v c ω * (u c ω * v c ω) = m) →
-      (∀ c c', c ≠ c' → ∫ ω, u c ω * v c ω * (u c' ω * v c' ω) = ρ ^ 2) →
-      ∫ ω, {_S} ^ 2 = factor ^ 2 * ((d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2)) ∧
+    (T n d : ℕ) (factor m σ : ℝ) (x : Fin T → Fin n → ℝ) (W : Fin d → Fin n → Ω → ℝ),
+    (∀ c c' i j, Integrable (fun ω => W c i ω * W c' j ω)) →
+    (∀ c c' i j, ∫ ω, W c i ω * W c' j ω = if c = c' ∧ i = j then σ ^ 2 else 0) →
+    ∀ q k : Fin T,
+      ∫ ω, {_SCORE} q k = factor * ((d : ℝ) * (m ^ 2 * σ ^ 2 * ∑ i, x q i * x k i)) ∧
+      (MemLp (fun ω => {_SCORE} q k) 2 →
+        (∫ ω, {_SCORE} q q) * (∫ ω, {_SCORE} k k) * (∑ i, x q i * x k i) ^ 2
+          ≤ (∫ ω, ({_SCORE} q k) ^ 2) * ((∑ i, x q i ^ 2) * ∑ i, x k i ^ 2))) ∧
   ∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (d : ℕ) (factor σ : ℝ) (u v : Fin d → Ω → ℝ),
-    iIndepFun (Sum.elim u v) → (∀ i, Measurable (Sum.elim u v i)) → (∀ i, MemLp (Sum.elim u v i) 2) →
-    (∀ i, ∫ ω, Sum.elim u v i ω = 0) → (∀ i, ∫ ω, Sum.elim u v i ω ^ 2 = σ ^ 2) →
-    ∫ ω, {_S} ^ 2 = factor ^ 2 * ((d : ℝ) * σ ^ 4)
+    (T n d : ℕ) (factor m σ : ℝ) (ids : Fin T → Fin n) (W : Fin d → Fin n → Ω → ℝ),
+    iIndepFun (fun p : Fin d × Fin n => W p.1 p.2) → (∀ c i, Measurable (W c i)) → (∀ c i, MemLp (W c i) 2) →
+    (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
+    ∀ q k : Fin T, ids q ≠ ids k →
+      let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
+      ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)
 """,
     lean_scaling="""
 ∀ (N ξ o : ℝ), 0 < N →
