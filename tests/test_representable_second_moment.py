@@ -49,7 +49,7 @@ def test_above_the_rendered_floor_a_bfloat16_step_leaves_the_proved_set():
     """The floor covers underflow, not relative rounding. bfloat16 at constant betas (0.999, 0.9999) and twice the
     rendered floor: a constant gradient's executed step at t = 384 is 1.73, above the largest step any real history
     reaches there (S_t = 1.005), so the real-arithmetic bound does not describe the executed recursion. It stays below
-    the clock-uniform kappa^-1/2 = 3.16: no executed run past that constant was found."""
+    the clock-uniform kappa^-1/2 = 3.16."""
     betas, t = (0.999, 0.9999), 384
     eps = 2 * _floor(torch.bfloat16, betas[1])
     executed, _ = _run([1.0] * t, betas, eps, torch.bfloat16)
