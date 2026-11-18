@@ -780,7 +780,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
         b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
         stencils.append(math.fsum(b) / math.fsum(a))
     assert math.isclose(found.kappa, (4 * stencils[1] - stencils[0]) / 3)
-    runs = [run(None, None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
+    runs = [run(None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
     a_h, a_half = ([(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs] for i, h in enumerate((0.3, 0.15)))
     assert math.isclose(found.a, math.fsum((4 * y - x) / 3 for x, y in zip(a_h, a_half)) / 6)
     assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
