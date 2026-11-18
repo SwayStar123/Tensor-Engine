@@ -6,6 +6,7 @@ import pytest
 import torch
 from scipy import integrate
 
+from tensor_engine.tp import adam_gauss
 from tensor_engine.tp.adam_gauss import (Layer, Readout, Site, Source, Transport, class_tangent,
                                          curvature, damped_gain, gain, gradient_variance, mu, projection_source,
                                          range_moment, tangent_source)
@@ -476,3 +477,30 @@ def test_tangent_source_keeps_small_nonzero_variance():
         value = gain([tangent_source((null + eps * top)[None, :, None], 1.0, site)], transport, readout)[0]
         assert value == pytest.approx(target, rel=10 * eps) and abs(target) > 1e-2
     assert not tangent_source(null[None, :, None], 1.0, site).q.any()
+
+
+def test_invalid_inputs_raise(monkeypatch):
+    """Every refusal path: indefinite Gram, a quadrature budget missed at the panel cap, and each malformed Readout."""
+    with pytest.raises(ValueError, match="indefinite"):
+        range_moment(np.eye(3), np.diag([1.0, 1.0, -1e-3]), 0.0)
+    monkeypatch.setattr(adam_gauss, "_MAX_PANELS", 8)
+    with pytest.raises(ArithmeticError, match="budget"):
+        damped_gain(1.0, 0.5, rtol=1e-12)
+    monkeypatch.undo()
+    good = dict(rows=5, train=np.arange(3), held=np.arange(3, 5), train_weight=np.ones(3), held_weight=np.ones(2),
+                train_class=np.array([0, 1, 1]), held_prob=np.full((2, 2), 0.3), vocab=3)
+    Readout(**good)
+    for change in (dict(held=np.arange(2, 4)), dict(train_weight=np.ones(2)), dict(held_weight=np.ones(3)),
+                   dict(held_prob=np.full((2, 3), 0.3)), dict(held_prob=np.array([[0.7, 0.4], [0.3, 0.3]])),
+                   dict(held_prob=np.array([[-0.1, 0.3], [0.3, 0.3]])), dict(vocab=2)):
+        with pytest.raises(ValueError):
+            Readout(**{**good, **change})
+
+
+def test_head_width_sets_the_isotropy_constant():
+    """n Var(W_o) = sigma_o^2 (n / H) / d_v with H != n / d_h: A_j scales with the given width per head."""
+    f, jac, site, transport, readout = _system(2, 5, 2, 3, 3, [0, 1, 1], 0.0)
+    wide = Site(site.gram, site.adjoint, 2.0, 6.0, 3, 0.0)
+    assert wide.head_var == 4.0
+    direct = 4.0 * np.einsum("jsuc,st,jtvc->juv", jac, site.adjoint, jac)
+    assert np.allclose(gradient_variance(jac, wide), (direct + direct.transpose(0, 2, 1)) / 2, rtol=1e-12, atol=0)

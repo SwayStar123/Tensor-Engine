@@ -22,10 +22,7 @@ from dataclasses import dataclass
 from typing import Callable, Sequence
 
 import numpy as np
-import torch
 from scipy import special
-
-from .gaussian import sqrt_psd
 
 _CSTAR = 2 * np.sqrt(2) / np.pi
 _EPS = np.finfo(float).eps
@@ -127,11 +124,12 @@ def _null(lam: np.ndarray) -> float:
 
 
 def _sqrt_psd(c: np.ndarray) -> np.ndarray:
-    """C^1/2 of a covariance; an eigenvalue below -`_null` (an indefinite estimate) raises."""
-    lam = np.linalg.eigvalsh((c + c.T) / 2)
+    """C^1/2 of a covariance; an eigenvalue below -`_null` (an indefinite estimate) raises. One numpy eigh for check
+    and root (`tp.gaussian.sqrt_psd` is torch and clips silently)."""
+    lam, vec = np.linalg.eigh((c + c.T) / 2)
     if lam.min() < -_null(lam):
         raise ValueError(f"covariance is indefinite (eigenvalue {lam.min():.3g}); pass a PSD (e.g. population) Gram")
-    return sqrt_psd(torch.as_tensor(c, dtype=torch.float64)).numpy()
+    return (vec * np.sqrt(np.clip(lam, 0, None))) @ vec.T
 
 
 def range_moment(a: np.ndarray, gram: np.ndarray, damping: float, rtol: float = 1e-8) -> RangeMoment:
@@ -209,9 +207,9 @@ def tangent_source(tangents: np.ndarray, weight: float, site: Site, rtol: float 
     q, err = np.zeros((m, m)), np.zeros((m, m))
     for t in tangents:
         tt = weight * t @ t.T
-        terms = site.adjoint * tt
-        v = float(terms.sum())
-        if v <= 2 * terms.size * _EPS * np.abs(terms).sum():
+        v = float(np.sum(site.adjoint * tt))
+        # forming tt and summing P o tt err by at most (m + size) eps sum |P| (weight |t||t|') (rounding to first order)
+        if v <= 2 * (t.shape[1] + tt.size) * _EPS * np.sum(np.abs(site.adjoint) * (weight * np.abs(t) @ np.abs(t).T)):
             continue
         gain, gain_err = damped_gain(v, site.damping, rtol)
         q += gain * tt
