@@ -1,7 +1,7 @@
 """Multi-stream residual update ``X'_k = sum_j M_jk X_j + scale * c_k b``."""
 from __future__ import annotations
 
-from .. import provenance, rulelang, rules
+from .. import lineage, provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
@@ -309,6 +309,10 @@ class HyperResidual(Primitive):
 
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
+
+    def lineage(self, op, ins, sweep):
+        # X'_k = sum_j M_jk X_j: every stream reads every other's entries
+        return lineage.merged(lineage.spread(l, op.output.dims) for l in ins)
 
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and

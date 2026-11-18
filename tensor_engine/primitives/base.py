@@ -206,10 +206,10 @@ class Dependence:
     (`lineage.normed`) is theirs (stated, `provenance.GIVEN_INPUT`; an average over positions holds it only over a fixed
     count: over a growing one their cross moment at each position does not average down); ``uncorrelated``: the entries
     of an input along a fixed-size axis ((input, axis)) it reads as uncorrelated where lineage cannot tell (a rotation
-    and a copy read alike): stated where they repeat a source or may share a mean; ``across``: input pairs whose covariances across the
-    averaged positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of
-    products): both reading one graph input, they meet across positions through its Gram even where lineage has them
-    apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
+    and a copy read alike): stated where they repeat a source or may share a mean, unless
+    `measurable.uncorrelated_along` certifies them; ``across``: input pairs whose covariances across the averaged
+    positions multiply in its second moment (sum_{s, s'} E[a_s a_s'] E[b_s b_s'], an unnormalised sum of products):
+    both reading one graph input, they meet across positions through its Gram even where lineage has them apart (`provenance.correlated_operands`; a pair of one tensor with itself: its Gram read aligned by the op's rule);
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
@@ -253,6 +253,9 @@ def passes(out: frozenset, kinds=()) -> frozenset:
 
 
 PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
+# a grid's entries alike in law given the data (`measurable`, `Primitive.alike_map`): i.i.d., or jointly exchangeable
+# within each normalisation group, the groups i.i.d. copies (every entry one marginal law)
+IID, EXCHANGEABLE = "iid", "exchangeable"
 
 
 @dataclass(frozen=True)
@@ -811,6 +814,12 @@ class Primitive:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
         return None
 
+    def alike_map(self, op: Op, level: str, axes: tuple[int, ...]) -> str | None:
+        """The level (`IID`, `EXCHANGEABLE`, None: not alike) at the output of a grid of the one varying input's
+        entries along its ``axes``, alike at ``level`` (`measurable`). Default: a scalar function at every place keeps
+        it."""
+        return level if self.scalar_function(op) is not None else None
+
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
         (no parameter, table or randomness), which `run` evaluates on tensors of any shape (`scalar_maps`): the values
@@ -1051,6 +1060,31 @@ class Primitive:
         """The slots (input indices, `PARAM`) in each of which alone the output is odd at every width, the rest fixed:
         f(.., -s, ..) = -f(.., s, ..). Default: where it is linear (`linear_inputs`)."""
         return self.linear_inputs(op)
+
+    def flip_local(self, op: Op, dim: Dim, index: int) -> bool | str | None:
+        """Whether negating input ``index``'s slice at a coordinate of ``dim`` negates the output's entries at that
+        coordinate alone (`measurable`). Default: `local_along`, which a gradient's support reads: an uncentred
+        normalisation differs, its statistic even in each entry."""
+        return self.local_along(op, dim, index)
+
+    def regroups(self, op: Op) -> tuple[tuple[tuple[int, ...], tuple[int, ...]], ...]:
+        """The blocks of input 0's axes the op regroups row-major into output axes, entry for entry, the other axes
+        kept in place (`axis_links`): a grid over a whole block is a grid over its output axes (`measurable`).
+        Default: none."""
+        return ()
+
+    def entry_maps(self, op: Op) -> tuple[bool, frozenset[int]]:
+        """How input 0's entries reach the output's, for uncorrelatedness (`measurable`): whether each output entry is
+        one of them unchanged (a rearrangement, selection or repeat), and the output axes along which fixed pairs of
+        entries are rotated. Default: neither."""
+        return False, frozenset()
+
+    def links(self, op: Op) -> dict | None:
+        """`linked_slots` of `axis_links`; None where positions are not derived (an unrecorded layout)."""
+        try:
+            return linked_slots(op, self.axis_links(op))
+        except DerivationError:
+            return None
 
     def flip_parity(self, op: Op, xs: list, w) -> Mapping:
         """The output's parity under each certified flip (`measurable`) from its slots' (None: an exactly zero slot;

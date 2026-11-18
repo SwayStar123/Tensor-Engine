@@ -785,7 +785,8 @@ UNCORRELATED_COORDINATES = Stated(
     "ops reading an operand's coordinates along a fixed dim as uncorrelated where its lineage reads one source entry "
     "at several of them, or no flip makes them odd so they may share a nonzero mean (`Dependence.uncorrelated`): a "
     "rotation of each pair keeps them uncorrelated, a copy or a shared mean does not (k copies multiply a "
-    "contraction's second moment by k); lineage cannot tell them apart, so it is not derived")
+    "contraction's second moment by k); stated unless `measurable` certifies the operand's coordinates uncorrelated "
+    "(slices through the rotation)")
 
 
 def noncancelling(found: list[Correlated]) -> Stated:
@@ -854,9 +855,11 @@ def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Co
 
 
 def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tuple[Stated, ...]]:
+    from . import measurable        # cycle: measurable reads provenance
     from .primitives import of
     prov = init_provenance(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
+    facts = measurable.analyse(graph, init)
 
     found, stated, given, rotated, gram = [], [], [], [], []
     for op in graph.canonical_ops():
@@ -955,9 +958,11 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:
             t = op.inputs[i]
+            if t.name in prov.deterministic:     # fixed at init: a contraction reads only the other operand's moments
+                continue
             dim = t.dims[axis]
             shared = lineage.repeated_along(lineages[t.name], axis, dim.extent) or mean_sources(t, prov)
-            if shared:
+            if shared and not measurable.uncorrelated_along(facts, t, axis):
                 rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {_names(shared)})")
         for i in dependence.layers:
             t = op.inputs[i]

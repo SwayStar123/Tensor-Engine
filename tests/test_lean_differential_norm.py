@@ -2,6 +2,7 @@
 `primcheck_norm`, helpers: tests/lean_runner.py) against `tensor_engine.torch_ops.norm` (float64):
 
   * `l2norm` (+ gain): the forward of `torch_ops.norm(kind="l2")`;
+  * `l2norm_clamp` (+ gain): the forward of `torch_ops.norm(kind="l2", clamp=True)`;
   * `layernorm` (+ gain): the forward of `torch_ops.norm(kind="layer")`;
   * `rmsnorm_vjp` / `l2norm_vjp` / `layernorm_vjp` (with and without gain): the backward maps, against `torch.autograd.grad` of
     `torch_ops.norm` itself w.r.t. x (the gradient the engine's graph executes), never a reimplementation.
@@ -68,6 +69,28 @@ def test_l2norm_forward(lean):
     x = _randn(gen, 6)
     (rms_out,) = lean([["l2norm", "6", *floats(EPS), "0", *floats(x)]])
     assert (rms_out - x / x.pow(2).mean().sqrt()).abs().max() > 1e-3          # not an RMSNorm
+
+
+def test_l2norm_clamp_forward(lean):
+    gen = torch.Generator().manual_seed(23)
+    cases, refs = [], []
+    for n, scale in SHAPES:
+        x, gain = _randn(gen, n, scale=scale), _randn(gen, n)
+        cases.append(["l2norm_clamp", str(n), *floats(EPS), "0", *floats(x)])
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), None, EPS, "l2", clamp=True))
+        cases.append(["l2norm_clamp", str(n), *floats(EPS), "1", *floats(gain), *floats(x)])
+        refs.append(torch_ops.norm(x.view(1, 1, n), (-1,), gain, EPS, "l2", clamp=True))
+    x, gain = _randn(gen, 3, 4), _randn(gen, 3, 4)            # normalised over two trailing dims
+    cases.append(["l2norm_clamp", "12", *floats(EPS), "1", *floats(gain), *floats(x)])
+    refs.append(torch_ops.norm(x.view(1, 1, 3, 4), (-2, -1), gain, EPS, "l2", clamp=True))
+    x = _randn(gen, 6)                                        # eps above the norm: the clamp is active
+    eps = 2 * x.norm().item()
+    cases.append(["l2norm_clamp", "6", *floats(eps), "0", *floats(x)])
+    refs.append(torch_ops.norm(x.view(1, 1, 6), (-1,), None, eps, "l2", clamp=True))
+    outs = lean(cases)
+    _check(outs, refs, "l2norm clamp")
+    assert (outs[-1] - x / x.norm()).abs().max() > 1e-3
+    assert torch.allclose(outs[-1], x / eps)
 
 
 def test_rmsnorm_backward(lean):

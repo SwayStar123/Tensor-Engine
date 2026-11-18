@@ -21,7 +21,10 @@ Exactness: negation and equal-operand arithmetic are bitwise under IEEE rounding
 comparisons are `torch.equal`, except that a structural -inf (a masked score) is a position, not a value, and stays
 -inf when the entries around it are negated.
 """
+import math
+from collections import Counter
 from dataclasses import replace
+from statistics import NormalDist
 
 import pytest
 import torch
@@ -30,8 +33,7 @@ from tensor_engine import Graph, Mono, measurable, parameterize, roles
 from tensor_engine.calculus import SGD
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
 from tensor_engine.primitives.base import PARAM
-from tensor_engine.provenance import Parity
-from tensor_engine.provenance import local_sources
+from tensor_engine.provenance import Parity, count_grows, local_sources
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _draw_inputs, at_measurement
@@ -96,6 +98,14 @@ class Experiment:
                 params[key].copy_(self.model._init(self.drawn_by[key]))
         return self.run(edit)
 
+    def draw(self, seed: int):
+        """A run from a fresh init draw of every stored parameter (seeded), the data fixed."""
+        def edit(params):
+            torch.manual_seed(seed)
+            for key, op in self.drawn_by.items():
+                params[key].copy_(self.model._init(op))
+        return self.run(edit)
+
     def negate(self, name: str, layer: int | None, axis: int | None = None, index: int = 0):
         """Negate the copies of ``name``, or only their slice ``index`` of stored ``axis``."""
         def edit(params):
@@ -116,9 +126,10 @@ def case(request):
     return make_case(request.param, GRAPHS[request.param]())
 
 
-def make_case(name, graph):
-    """(graph name, experiment, facts, layers of each tensor's block (None: outside), layers of each local parameter)."""
-    model, inputs = build(graph)
+def make_case(name, graph, base=None):
+    """(graph name, experiment, facts, layers of each tensor's block (None: outside), layers of each local parameter),
+    the model at ``base`` sizes."""
+    model, inputs = build(graph, base)
     graph = model.graph
     layers = {op.output.name: None if op not in model.in_block else model.shape.blocks(graph, model.in_block[op])
               for op in graph.ops}
@@ -235,6 +246,133 @@ def test_slices(case):
                         checked += 1
     print(f"slices {name}: slice claims checked {checked}")
     assert checked, name
+
+
+def grid_entries(base: torch.Tensor, lead: int, axes: tuple, regrouped: bool, index: int) -> torch.Tensor:
+    """The entries one parameter-slice ``index`` indexes: coordinate ``index`` of each of ``axes``, or (regrouped) the
+    row-major unravelling of ``index`` over their extents."""
+    where = torch.zeros(base.shape, dtype=torch.bool)
+    sizes = [base.shape[lead + k] for k in axes]
+    coords = ([index] * len(axes) if not regrouped else
+              [int(c) for c in torch.unravel_index(torch.tensor(index), sizes)])
+    idx = [slice(None)] * base.dim()
+    for k, c in zip(axes, coords):
+        idx[lead + k] = c
+    where[tuple(idx)] = True
+    return where
+
+
+CROSS_DRAWS, CROSS_LEVEL = 200, 1e-3
+
+
+def cross_moment_t(exp: Experiment, axes: dict[str, set[int]], draws: int = CROSS_DRAWS) -> tuple[float, float]:
+    """(the largest |t|, its threshold) over the cells of ``axes`` (tensor -> axes): each record, pair of entries
+    (i < j) along an axis and coordinate of the other axes, t = sum p / sqrt(sum p^2) of p = x_i x_j over ``draws``
+    independent init draws (seeds 1.., the data fixed). Null (zero raw cross moment given the data): t is N(0, 1) up to
+    the CLT over the draws; the threshold is Bonferroni at family level `CROSS_LEVEL` over the cells (valid whatever
+    their dependence)."""
+    sums: dict[tuple, list] = {}
+    for seed in range(1, draws + 1):
+        rec = exp.draw(seed)
+        for tname, ks in axes.items():
+            for i, x in enumerate(rec[tname]):
+                for k in ks:
+                    x_k = x.movedim(x.dim() - len(exp.model.graph.tensors[tname].dims) + k, -1)
+                    assert torch.isfinite(x_k).all(), (tname, seed, "a non-finite sample is no evidence of a null")
+                    upper = torch.triu_indices(x_k.shape[-1], x_k.shape[-1], 1)
+                    p = x_k[..., upper[0]] * x_k[..., upper[1]]
+                    total = sums.setdefault((tname, i, k), [0, 0])
+                    total[0], total[1] = total[0] + p, total[1] + p * p
+    assert all(torch.isfinite(s).all() and torch.isfinite(sq).all() for s, sq in sums.values()), "non-finite moments"
+    t = torch.cat([torch.where(sq > 0, s / sq.sqrt(), 0).reshape(-1) for s, sq in sums.values()])
+    return t.abs().max().item(), NormalDist().inv_cdf(1 - CROSS_LEVEL / (2 * t.numel()))
+
+
+def test_cross_moment_t_rejects_non_finite_samples():
+    """A NaN in a rotated record makes its moments NaN, which `torch.where(sq > 0, ...)` would read as t = 0 (a pass):
+    `cross_moment_t` must fail instead."""
+    from types import SimpleNamespace
+    dims = SimpleNamespace(tensors={"r": SimpleNamespace(dims=(None, None))})
+
+    def draw(seed):
+        x = torch.randn(1, 3, 4, generator=torch.Generator().manual_seed(seed))
+        x[0, 1, 2] = float("nan")
+        return {"r": [x]}
+    stub = SimpleNamespace(draw=draw, model=SimpleNamespace(graph=dims))
+    with pytest.raises(AssertionError, match="non-finite"):
+        cross_moment_t(stub, {"r": {1}}, draws=4)
+
+
+def check_grids(case) -> Counter:
+    """Negating a parameter slice negates exactly the entries of every grid fact it indexes (torch.equal on the rest).
+    Every uncorrelated axis is an axis of a grid, one an entry copy keeps from an input's uncorrelated axis, or one a
+    rotation keeps of an input's alike grid; where a copy justifies one, the entries that change at the output are
+    exactly those equal to an entry that changed at the input; where a rotation does, the entries' raw cross moments
+    over independent init draws are at their null (`cross_moment_t`). Returns what was checked."""
+    name, exp, facts, layers, local = case
+    model, found = exp.model, Counter()
+    copied, rotations = {}, {}
+    for tname, axes in facts.uncorrelated.items():
+        op = model.graph.tensors[tname].producer
+        if op is None:
+            assert not axes, (name, tname)
+            continue
+        copy, rotated = of(op).entry_maps(op)
+        links = of(op).links(op) or {}
+        grid = {k for els in facts.grids[tname].values() for a, _, _, _ in els for k in a}
+        alike = {k for els in facts.grids[op.inputs[0].name].values() for a, _, like, _ in els if like for k in a}
+        kept = {s[1] for axis in facts.uncorrelated[op.inputs[0].name] for s in links.get(("in", 0, axis), ())
+                if s[0] == "out"} if copy else set()
+        assert axes <= grid | kept | (rotated & alike), (name, tname, axes)
+        copied[tname] = bool(kept - grid & axes)
+        if rotation := (rotated & alike & axes) - grid - kept:
+            rotations[tname] = rotation
+    found["rotation"] = sum(map(len, rotations.values()))
+    found["copy"] = sum(copied.values())
+    if rotations:
+        largest, threshold = cross_moment_t(exp, rotations)
+        assert largest <= threshold, (name, rotations, largest, threshold)
+    for flip, (side, j) in sorted({(f, pair) for per in facts.grids.values() for f, els in per.items()
+                                   for _, pair, _, _ in els}):
+        axis = stored_axis(model, flip, side, j)
+        extent = model.params[copies(model, flip)[0]].shape[axis]
+        for layer in range(local[flip]) if flip in local else [None]:
+            for index in probed(model.graph.params[flip], side, j, extent):
+                rec = exp.negate(flip, layer, axis, index)
+                for tname, i in flip_records(layers, layer):
+                    base, new = exp.base[tname][i], rec[tname][i]
+                    lead = base.dim() - len(model.graph.tensors[tname].dims)
+                    for axes, pair, _, regrouped in sorted(facts.grids[tname].get(flip, ())):
+                        if pair == (side, j):
+                            sizes = [base.shape[lead + k] for k in axes]
+                            assert sizes == [extent] * len(sizes) or regrouped and math.prod(sizes) == extent, \
+                                (name, tname, axes)
+                            assert negated(base, new, grid_entries(base, lead, axes, regrouped, index)), \
+                                (name, flip, layer, index, tname, i, axes)
+                            found["grids"] += 1
+                            found["multi"] += len(axes) > 1
+                            found["regrouped"] += regrouped
+                    source = model.graph.tensors[tname].producer.inputs[0].name \
+                        if model.graph.tensors[tname].producer else None
+                    if copied.get(tname) and layers.get(source, 0) == layers[tname]:
+                        changed = exp.base[source][i] != rec[source][i]
+                        was = exp.base[source][i][changed]
+                        assert torch.equal(base != new, torch.isin(base, was)), (name, flip, layer, index, tname, i)
+                        found["copy executed"] += bool(changed.any())
+    return found
+
+
+def probed(param, side: str, j: int, extent: int) -> list[int]:
+    """The slice indices a grid check negates: every one along a fixed-size axis, else the first, a middle and the last
+    (interior indices tell coordinate maps apart that the ends do not)."""
+    grows = count_grows(getattr(param, side)[j].size)
+    return sorted({0, extent // 2, extent - 1}) if grows else list(range(extent))
+
+
+def test_grids(case):
+    found = check_grids(case)
+    print(f"grids {case[0]}: {dict(found)}")
+    assert found["grids"], case[0]
 
 
 def test_primitives_are_deterministic_unless_noisy():
@@ -386,7 +524,7 @@ def test_a_one_hot_gains_energy_is_one_entry():
         base = {"d": size, "out": SIZE}
         model, inputs = build(g, base, batch=BATCH, seq=size)
         facts = measurable.analyse(model.graph)
-        assert facts.sliced["gn"] == {"gn": frozenset({(0, ("out_dims", 0), False)})}
+        assert facts.sliced["gn"] == {"gn": frozenset({(0, ("out_dims", 0), None)})}
         model.tape = []
         with torch.no_grad():
             model(None, inputs=inputs)

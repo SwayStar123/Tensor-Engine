@@ -988,7 +988,8 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     branches, which the stream already carries; the attentions' weights and values of one token input; the multi-stream
     graphs' reads and mixings over copied streams; the roundtrips' two maps of one W^T c, which share c's norm (a fixed
     code), and the tied one's W on W^T c (coherent). Every other shipped graph and torch model: nothing found; RoPE's
-    rotated q, k (the zoo's and the torch llama's) state their head_dim coordinates uncorrelated."""
+    rotated q, k (the zoo's) are certified uncorrelated along head_dim (`measurable`); the torch llama's hand-written
+    rotation (an add of rotate_half) is no rope op, so its coordinates stay stated."""
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
@@ -1003,7 +1004,7 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     assert found == {name: expected.get(name, set()) for name in found}
     stated = {name: [s.name for s in correlated_operands(build())[1]] for name, build in MODEL_ZOO.items()
               if name not in expected}
-    assert stated == {name: [UNCORRELATED_COORDINATES.name] * (name == "deep_transformer_modern") for name in stated}
+    assert stated == {name: [] for name in stated}
     for name in ("cnn", "gpt", "mlp"):
         assert correlated_operands(_frontend_graph(name)) == ([], ())
     found, stated = correlated_operands(_frontend_graph("llama"))
@@ -2461,3 +2462,51 @@ def test_a_diluted_clt_reading_the_user_did_not_change_keeps_its_premise():
     supplied = Assumptions(init_coherent=derived + ((graph.tensors["matmul"], (dim.name,)),))
     stated = derive_for(graph, ADAM, assumptions=supplied).stated
     assert [s.statement.split(":")[0] for s in stated if s.name == DILUTED_READS.name] == [f"matmul_2 along {dim.name}"]
+
+
+def _spread_halves_normed():
+    """u = W_q a over (heads, r = 4); each half u_i spread over a 4-wide piece (expand then regroup); z = rms_norm of
+    their concat over r2 = 8, a fixed group; read as p1 * p2 of z's halves."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, heads = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1)
+    r, a, r2 = g.dim("r", base_size=4), g.dim("a", base_size=2), g.dim("r2", base_size=8)
+    u = g.linear(g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln"), (heads, r), "W_q")
+    halves = ((Fraction(0), Fraction(1, 2)), (Fraction(1, 2), Fraction(1)))
+    spread = [g.reshape(g.expand(g.slice(u, (heads, a), f"u{i}", select={1: half}), (heads, a, a), f"x{i}", new=(2,)),
+                        (heads, r), f"e{i}") for i, half in enumerate(halves)]
+    z = g.norm(g.concat(spread, (heads, r2), "z0"), "z", gain=False, over=(r2,))
+    p1, p2 = (g.slice(z, (heads, r), f"p{i}", select={1: half}) for i, half in enumerate(halves))
+    g.loss(g.linear(g.mul(p1, p2, "prod"), vocab, "unembed"))
+    return g
+
+
+def test_spread_pieces_through_a_fixed_group_norm_stay_coupled():
+    """z's halves share its normaliser (|p1|^2 + |p2|^2 = 8 at every draw, executed): the product is found coupled
+    though each half reads W_q spread, and its exponent rests on the stated non-cancellation."""
+    from tests.test_measurable import Experiment, build
+    graph = _spread_halves_normed()
+    found, _ = correlated_operands(graph)
+    assert [str(c) for c in found] == ["prod: mul reads p0 and p1 as independent at init, but both read 'W_q' within "
+                                       "one group a fixed-size statistic couples"]
+    assert NONCANCELLING.name in {s.name for s in derive_for(graph, ADAM).stated}
+    model, inputs = build(graph, {"vocab": 8, "d_model": 16, "heads": 4, "r": 4, "a": 2, "r2": 8}, batch=1, seq=2)
+    exp = Experiment(model, inputs)
+    totals = torch.stack([sum((exp.draw(seed)[p][0] ** 2).sum(-1) for p in ("p0", "p1")) for seed in range(1, 5)])
+    assert torch.allclose(totals, torch.full_like(totals, 8.0), rtol=1e-6) and totals.std(0).max() < 1e-6
+
+
+def test_a_hyper_residual_mixes_every_stream():
+    """X'_k = sum_j B_jk X_j: a stream W_s x of distinct rows per stream is repeated along n after the mixing."""
+    from tensor_engine.graph import Graph
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    stream = g.stream(g.linear(x, (n, d), "W_s"), "stream", depth=Mono.of(depth=1))
+    xh = g.norm(stream, "xh", gain=False)
+    c = g.act(g.linear(xh, (n,), "W_post"), "sigmoid", name="c")
+    mixing = g.sinkhorn(g.linear(xh, (n, n), "W_res"), n, n, "B")
+    branch = g.linear(g.norm(g.mix(c, stream, n, "read"), "ln"), d, "W_down")
+    out = g.hyper_residual(stream, mixing, c, branch, "res")
+    g.loss(g.linear(g.norm(g.mix(c, out, n, "collapse"), "ln_f"), vocab, "head"))
+    assert "W_s" in lineage.repeated_along(provenance.init_provenance(g).lineage["res"], 0, 4)

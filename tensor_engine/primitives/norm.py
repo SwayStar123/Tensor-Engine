@@ -11,7 +11,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NO
                            LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence)
 from ..capture import Law
-from ..claims import CENTRED_MEAN_SQUARE
+from ..claims import CENTRED_MEAN_SQUARE, NORM_ODD_IN_SLICE
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
@@ -19,7 +19,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
+from .base import (ANY, EXCHANGEABLE, FEATURES, IID, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
                    Primitive, per_entry_support, Sums, backward_sum, constant_start, gradient_formed, mapped_parameter,
                    passes, refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes,
                    suffix_axes)
@@ -132,7 +132,8 @@ class Norm(Primitive):
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=L2_SHIFT, mean=ONE_, noise=ONE_),
                                         (UNCORRELATED_COPY_GRADIENTS,)))
-    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
+    # LayerNorm's centring (predict, first_step); the slice flip a normalisation passes (flip_local)
+    claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_ODD_IN_SLICE")
 
     builders = ("norm",)
 
@@ -210,6 +211,25 @@ class Norm(Primitive):
         if couples_slots(op):
             return None             # the statistics' gradient adds a small dense part at every position: not derived
         return dim not in op.attrs["over"].extents
+
+    def flip_local(self, op, dim, index):
+        # out_i = g_i x_i / r(x) with r even in each entry: negating x_i negates out_i alone, whatever ``over``, for the
+        # kinds with an odd-in-slice fact; centring moves every entry of its group, so only a dim outside ``over``
+        # (whole groups negated) is local, not formalised
+        if couples_slots(op):
+            return None
+        kind = op.attrs.get("norm_kind", "rms")
+        if f"{kind}{'_clamp' if op.attrs.get('clamp') else ''}_odd_in_slice" in NORM_ODD_IN_SLICE.facts:
+            return True
+        return kind == "layer" and dim not in op.attrs["over"].extents
+
+    def alike_map(self, op, level, axes):
+        # a permutation-equivariant map of each group: i.i.d. groups stay i.i.d. where no grid axis is normalised, a
+        # normalised one leaves its entries exchangeable within the group; an exchangeable input is not derived. A
+        # varying gain is excluded by `measurable`'s one varying slot
+        if couples_slots(op) or level != IID:
+            return None
+        return EXCHANGEABLE if any(op.inputs[0].dims[a] in op.attrs["over"].extents for a in axes) else IID
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or

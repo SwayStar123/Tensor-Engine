@@ -1,7 +1,7 @@
 """Fixed padding and nearest-neighbour resizing of physical spatial axes, and cyclic rolls of physical axes."""
 from __future__ import annotations
 
-from .. import provenance, rulelang
+from .. import lineage, provenance, rulelang
 from ..errors import DerivationError, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
@@ -17,6 +17,16 @@ from .offset import runtime_leaf
 def inserts_constant(transform) -> bool:
     """Padding writes a nonzero constant only where some amount is positive (negative amounts crop)."""
     return transform[0] == "pad" and transform[2] not in (None, 0) and any(amount > 0 for amount in transform[1])
+
+
+def _moved_axes(transform, rank: int) -> tuple:
+    """The physical axes (of ``rank``) whose entries the transform moves: rolled, padded or resized."""
+    if transform[0] == "roll":
+        return tuple(axis for shift, axis in zip(transform[1], transform[2]) if shift)
+    if transform[0] == "pad":       # F.pad's (before, after) pairs, last axis first
+        pad = transform[1]
+        return tuple(rank - 1 - k for k in range(len(pad) // 2) if pad[2 * k] != 0 or pad[2 * k + 1] != 0)
+    return tuple(range(2, rank))    # a resize of the axes after (batch, channel)
 
 
 class SpatialTransform(Gather, Primitive):
@@ -89,6 +99,12 @@ class SpatialTransform(Gather, Primitive):
 
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
+
+    def lineage(self, op, ins, sweep):
+        # positions are not tracked; a moved feature axis (or an unrecorded layout) spreads its entries' reads
+        shape = op.attrs["input_shape"]
+        moves = not shape or any(isinstance(shape[a], Dim) for a in _moved_axes(op.attrs["transform"], len(shape)))
+        return lineage.spread(ins[0], op.output.dims) if moves else ins[0]
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)

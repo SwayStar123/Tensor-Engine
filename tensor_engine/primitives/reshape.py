@@ -275,6 +275,18 @@ class Reshape(Gather, Primitive):
         return len(growth) == 1 and math.prod(d.base_size * kept for d, kept in before) == \
             math.prod(d.base_size for d, _ in after)
 
+    def regroups(self, op):
+        x, y = op.inputs[0], op.output
+        if op.attrs or y.size != x.size or _base_count(y.dims) != _base_count(x.dims):
+            return ()           # an order, selection or layout is not a row-major regroup of the features
+        kept = _row_major_kept(x.dims, y.dims, middle=True)     # as `axis_links` links them
+        block = (tuple(p for p in range(len(x.dims)) if p not in {p for p, _ in kept}),
+                 tuple(q for q in range(len(y.dims)) if q not in {q for _, q in kept}))
+        return (block,) if all(block) else ()
+
+    def entry_maps(self, op):
+        return True, frozenset()    # entry for entry: `axis_links` unlinks every axis a regroup changed
+
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 

@@ -73,6 +73,14 @@ class Unfold(Reshape):
     def keeps_entries(self, op):
         return False
 
+    # sign flips (`measurable`): each entry an input entry or a padding zero (Reshape's `entry_maps`), the overlapping
+    # windows' repeats along the window and tap axes, which no input axis links to
+    def flip_local(self, op, dim, index):
+        # a kept axis keeps its coordinate in every window and tap; the unfolded one spreads it over them
+        links, dims = self.links(op), op.inputs[0].dims
+        return links is not None and dim in dims and all(
+            any(s[0] == "out" for s in links.get(("in", 0, k), ())) for k, d in enumerate(dims) if d == dim)
+
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
         return Dependence()

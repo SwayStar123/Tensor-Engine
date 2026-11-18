@@ -6,6 +6,8 @@
    Ops here (the RMS forward `rmsnorm` / `rmsnormGain` is in the shared `Ops.lean`):
    * `l2norm` / `l2normGain`: `torch_ops.norm(kind="l2")`, x * (1 / sqrt(sum_j x_j^2 + eps)) (* gain). As for
      rmsnorm, torch's `rsqrt` is executed as 1 / sqrt.
+   * `l2normClamp` / `l2normClampGain`: `torch_ops.norm(kind="l2", clamp=True)` (`F.normalize`'s form),
+     x / max(sqrt(sum_j x_j^2), eps) (* gain).
    * `rmsnormVjp` / `rmsnormGainVjp`: the backward map of `rmsnorm` (the vector-Jacobian product torch autograd
      computes w.r.t. x) with r = sqrt(ms + eps), u = gain * dy: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3).
    * `l2normVjp` / `l2normGainVjp`: the same for `l2norm` with r = sqrt(sum x^2 + eps):
@@ -35,6 +37,16 @@ def l2norm [Zero α] [One α] [Add α] [Mul α] [Div α] [Scalar α] {n : Nat} (
 def l2normGain [Zero α] [One α] [Add α] [Mul α] [Div α] [Scalar α] {n : Nat} (eps : α) (g x : Fin n → α) :
     Fin n → α :=
   fun i => l2norm eps x i * g i
+
+/-- `torch_ops.norm(kind="l2", clamp=True)` without gain: x_i / max(sqrt(sumSq x), eps). -/
+def l2normClamp [Zero α] [Add α] [Mul α] [Div α] [Max α] [Scalar α] {n : Nat} (eps : α) (x : Fin n → α) :
+    Fin n → α :=
+  fun i => x i / max (Scalar.sqrt (sumSq n x)) eps
+
+/-- `torch_ops.norm(kind="l2", clamp=True)` with a gain: l2normClamp(x)_i * g_i. -/
+def l2normClampGain [Zero α] [Add α] [Mul α] [Div α] [Max α] [Scalar α] {n : Nat} (eps : α) (g x : Fin n → α) :
+    Fin n → α :=
+  fun i => l2normClamp eps x i * g i
 
 /-- Backward map of `rmsnorm` w.r.t. x, for the gradient `u` at the normalised output (u = dy without a gain,
     u = dy * gain with one): dx_i = u_i * (1 / r) - x_i * ((sum_j u_j x_j) / (n r^3)), r = sqrt(ms + eps). -/

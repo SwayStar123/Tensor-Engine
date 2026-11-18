@@ -5,6 +5,7 @@ import math
 
 from .. import lineage, rulelang
 from ..capture import Law
+from ..claims import ROPE_PAIR_ZERO_CROSS_MOMENT
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -34,6 +35,12 @@ class Rope(Primitive):
 
     def local_along(self, op, dim, index):
         return dim != op.attrs["over"]          # rotates pairs within ``over``
+
+    def entry_maps(self, op):
+        # rotates fixed pairs within ``over``: they keep zero cross moments where equal in second moment
+        kept = "rotation_keeps_zero_cross_moments" in ROPE_PAIR_ZERO_CROSS_MOMENT.facts
+        dims = op.output.dims
+        return False, frozenset({dims.index(op.attrs["over"])} if kept and dims.count(op.attrs["over"]) == 1 else ())
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
@@ -107,7 +114,7 @@ class Rope(Primitive):
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     rule_set = rulelang.RuleSet(
         "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("ROPE_PAIR_ZERO_CROSS_MOMENT",)     # the pairs it keeps uncorrelated (entry_maps)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import rules
