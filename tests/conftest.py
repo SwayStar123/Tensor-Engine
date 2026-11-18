@@ -812,6 +812,19 @@ def _marked_torch_threads(request):
         yield
 
 
+@pytest.fixture(autouse=True)
+def _primitive_instances_restored():
+    """A rule patched on a registered primitive instance (`monkeypatch.setattr(PRIMITIVES[k], "forward", f)`) is undone
+    by setting the old bound method back, leaving the name in the instance, where it shadows every later patch of the
+    class and counts as a planted mutant. Every test leaves each instance's own attributes as it found them."""
+    from tensor_engine.primitives import PRIMITIVES
+    before = {kind: dict(vars(primitive)) for kind, primitive in PRIMITIVES.items()}
+    yield
+    for kind, primitive in PRIMITIVES.items():
+        vars(primitive).clear()
+        vars(primitive).update(before[kind])
+
+
 @pytest.fixture(scope="session")
 def replica_tier(pytestconfig):
     """The frontier replicas of this run (``--replicas``): "full" or "reduced"."""

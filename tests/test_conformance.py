@@ -1836,9 +1836,11 @@ def _rules_of(kind, graph):
     return [rule for rule in RULES if rule != "param_activation" or (has_param and PRIMITIVES[kind].defines(rule))]
 
 
-def _shifted_rule(patch, primitive, rule, shift):
-    """Monkeypatch ``primitive`` (the registry's instance: its class keeps `Primitive.runs_rule_set`) so its ``rule``
-    returns every term raised by ``shift``; terms a rule sends to another channel with ``ctx.emit`` are not shifted."""
+@contextmanager
+def _shifted_rule(primitive, rule, shift):
+    """``primitive`` (the registry's instance: its class keeps `Primitive.runs_rule_set`) with its ``rule`` returning
+    every term raised by ``shift``, removed on exit (a monkeypatch would leave the bound method in the instance, which
+    shadows later patches of the class); terms a rule sends to another channel with ``ctx.emit`` are not shifted."""
     original = getattr(primitive, rule)
 
     def shifted(*args, **kwargs):
@@ -1847,7 +1849,11 @@ def _shifted_rule(patch, primitive, rule, shift):
             return [None if term is None else term + shift for term in terms]
         return terms + shift
 
-    patch.setattr(primitive, rule, shifted)
+    setattr(primitive, rule, shifted)
+    try:
+        yield
+    finally:
+        delattr(primitive, rule)
 
 
 def _observed(d):
@@ -1945,8 +1951,8 @@ def _unseen_reasons(kind, rule, sign, runs) -> list:
     label, silent = f"{kind} {rule} {sign:+d}/2", []
     for axis, allowance, baseline, measure in runs:
         base_checks, base_d = baseline()
-        with pytest.MonkeyPatch.context() as patch:
-            _shifted_rule(patch, PRIMITIVES[kind], rule, Mono.of(**{axis: Fraction(sign, 2)}))
+        with pytest.MonkeyPatch.context() as patch, _shifted_rule(PRIMITIVES[kind], rule,
+                                                                  Mono.of(**{axis: Fraction(sign, 2)})):
             if rule == "forward" and kind in CERTIFIED_FORWARD:
                 patch.setattr(primitives, "check_forward_homogeneity", lambda *args: None)
             try:
