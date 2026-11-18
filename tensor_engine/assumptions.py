@@ -695,6 +695,17 @@ KAPPA_LIMIT_READOUT = Stated(
     "gives E[r0^T fddot] ~ 1.3 E[b] at the finite-width residual, `tests/test_tp_kappa.py`); the tangent lies in the span of the step targets' "
     "residuals. The data law draws targets i.i.d., independently of the inputs.")
 
+KAPPA_GAUSSIAN_HEADS = Stated(
+    "kappa gaussian heads",
+    "`tp.kappa` reads a residual branch's group under entrywise Adam by Gaussian readout elimination "
+    "(`tp.head_state`, P118 Th 2, P119 §2-4): with residuals frozen at r0 (`KAPPA_LIMIT_READOUT`), W_out's fresh "
+    "Gaussian columns read every unit's output isotropically (P119 (2.2), leave-one-unit backward isotropy: measured "
+    "to converge like n^-1/2 by P119's referee, not derived); a projection coordinate's input row is N(0, C) "
+    "independently of its unit; the held-out logit tangent self-averages over the coordinates, so E[b] = b(E z, E z) "
+    "(P118 Th 11, read by a U-statistic of two independent copies); a tangent crosses each later branch and norm as an "
+    "isotropic one (P119 (4.8)-(4.9): the norms' projection terms and the tangent's correlation with the later "
+    "branches' weights dropped). Not derived.")
+
 KAPPA_SAMPLING_NORMAL = Stated(
     "kappa sampling normal",
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "

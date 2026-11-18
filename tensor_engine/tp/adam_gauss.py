@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from functools import cached_property
+from typing import Callable, Iterable, Sequence
 
 import numpy as np
 from scipy import special
@@ -123,7 +124,7 @@ def _null(lam: np.ndarray) -> float:
     return 8 * len(lam) * _EPS * max(np.abs(lam).max(), 0.0)
 
 
-def _sqrt_psd(c: np.ndarray) -> np.ndarray:
+def sqrt_psd(c: np.ndarray) -> np.ndarray:
     """C^1/2 of a covariance; an eigenvalue below -`_null` (an indefinite estimate) raises. One numpy eigh for check
     and root (`tp.gaussian.sqrt_psd` is torch and clips silently)."""
     lam, vec = np.linalg.eigh((c + c.T) / 2)
@@ -132,9 +133,8 @@ def _sqrt_psd(c: np.ndarray) -> np.ndarray:
     return (vec * np.sqrt(np.clip(lam, 0, None))) @ vec.T
 
 
-def range_moment(a: np.ndarray, gram: np.ndarray, damping: float, rtol: float = 1e-8) -> RangeMoment:
-    """The range-projected determinant integral of a PSD quadratic form A under x ~ N(0, gram)."""
-    root = _sqrt_psd(gram)
+def range_moment(a: np.ndarray, root: np.ndarray, damping: float, rtol: float = 1e-8) -> RangeMoment:
+    """The range-projected determinant integral of a PSD quadratic form A under x ~ N(0, C), ``root`` = C^1/2."""
     lam, vec = np.linalg.eigh(root @ ((a + a.T) / 2) @ root)
     keep = lam > _null(lam)
     lam, factor = lam[keep], root @ vec[:, keep]
@@ -155,56 +155,85 @@ def range_moment(a: np.ndarray, gram: np.ndarray, damping: float, rtol: float = 
 
 @dataclass(frozen=True)
 class Site:
-    """The covariance state where a parameter group acts; joint rows are the training and held-out positions."""
-
+    """The covariance state where a parameter group acts; joint rows are B sequences x T positions (row b T + t)."""
     gram: np.ndarray     # C: covariance of the group's input coordinate N(x^l)_beta over joint rows
     adjoint: np.ndarray  # P = T*(U U'): the training-label seed pulled back to the block output (P119 (4.2))
-    out_var: float       # sigma_o^2: Var(W_o) times its fan-in H d_v
-    head_width: float    # n / H, the width per head (d_h when H = n / d_h)
-    d_v: int             # value dimension per head
+    out_var: float       # sigma_o^2: Var(W_o) times its fan-in (units' outputs)
+    head_width: float    # n / H, the stream width per unit (d_h when H = n / d_h)
+    d_v: int             # outputs per unit
     damping: float       # e: effective Adam damping at width scale (0: sign descent)
 
     @property
     def head_var(self) -> float:
-        """n Var(W_o) = sigma_o^2 (n / H) / d_v: a head's backward isotropy constant (P119 (2.2), W_o fan-in H d_v)."""
+        """n Var(W_o) = sigma_o^2 (n / H) / d_v: a unit's backward isotropy constant (P119 (2.2), W_o fan-in H d_v)."""
         return self.out_var * self.head_width / self.d_v
+
+    @cached_property
+    def root(self) -> np.ndarray:
+        return sqrt_psd(self.gram)
 
 
 @dataclass(frozen=True)
 class Source:
-    """A head's tangent covariance source Q at its block output, and a PSD bound E: -E <= Q - exact <= E."""
-
+    """A unit's tangent covariance source Q at its block output (PSD), within a relative bound: -rel Q <= Q - exact
+    <= rel Q (each certified weight's error over the weight, at most ``rel``: the errors share the weights' PSD factors)."""
     q: np.ndarray
-    err: np.ndarray
+    rel: float
+
+
+def mean(sources: Sequence[Source]) -> Source:
+    """The sources' mean (over sampled units: unbiased for the unit law's)."""
+    return Source(np.mean([s.q for s in sources], 0), max(s.rel for s in sources))
+
+
+def _blocks(x: np.ndarray, shape) -> np.ndarray:
+    b, t = shape
+    return x.reshape(b, t, b, t)
 
 
 def gradient_variance(jac: np.ndarray, site: Site) -> np.ndarray:
-    """A_j = n Var(W_o) sum_c J_c' P J_c (P119 (4.3)) per channel j; jac (d, M, M, d_v) is do_{s,c} / da_{u,j}."""
-    a = site.head_var * np.einsum("jsuc,st,jtvc->juv", jac, site.adjoint, jac, optimize=True)
-    return (a + a.transpose(0, 2, 1)) / 2
+    """A_j = n Var(W_o) sum_c J_c' P J_c (P119 (4.3)) per channel j; jac (d, B, T, T, d_v): do_{b,s,c} / da_{b,u,j},
+    each sequence's own."""
+    _, b, t, _, _ = jac.shape
+    p = _blocks(site.adjoint, (b, t))
+    out = []
+    for j in jac:
+        live = j[..., np.abs(j).reshape(-1, j.shape[-1]).max(0) > 0]     # output columns the channel reaches
+        a = site.head_var * np.einsum("bsuc,bsBt,Btvc->buBv", live, p, live, optimize=True).reshape(b * t, b * t)
+        out.append((a + a.T) / 2)
+    return np.array(out)
+
+
+def _through(j: np.ndarray, factor: np.ndarray) -> np.ndarray:
+    """(B T, columns r): sum_u J_{b,s,u,c} F_{(b,u), r} stacked over the live output columns c."""
+    b, t, _, _ = j.shape
+    live = j[..., np.abs(j).reshape(-1, j.shape[-1]).max(0) > 0]
+    return np.einsum("bsuc,bur->bscr", live, factor.reshape(b, t, -1), optimize=True).reshape(b * t, -1)
 
 
 def projection_source(jac: np.ndarray, site: Site, rtol: float = 1e-8) -> Source:
-    """Q = n Var(W_o) sum_{j,c} J_c M_{A_j}^+ J_c' (P119 (4.4)) for one head of a projection group."""
-    m = jac.shape[1]
-    q, err = np.zeros((m, m)), np.zeros((m, m))
-    for j, a in enumerate(gradient_variance(jac, site)):
-        rm = range_moment(a, site.gram, site.damping, rtol)
-        jf = np.einsum("suc,ur->scr", jac[j], rm.factor)
-        q += site.head_var * np.einsum("scr,r,tcr->st", jf, rm.weights, jf)
-        err += site.head_var * np.einsum("scr,r,tcr->st", jf, rm.err, jf)
-    return Source(q, err)
+    """Q = n Var(W_o) sum_{j,c} J_c M_{A_j}^+ J_c' (P119 (4.4)) for one unit of a projection group."""
+    _, b, t, _, _ = jac.shape
+    q, rel = np.zeros((b * t, b * t)), 0.0
+    for j, a in zip(jac, gradient_variance(jac, site)):
+        rm = range_moment(a, site.root, site.damping, rtol)
+        if not len(rm.weights):
+            continue
+        g = _through(j, rm.factor * np.sqrt(rm.weights))
+        q += site.head_var * g @ g.T
+        rel = max(rel, float(np.max(rm.err / rm.weights)))
+    return Source(q, rel)
 
 
 def tangent_source(tangents: np.ndarray, weight: float, site: Site, rtol: float = 1e-8) -> Source:
     """Q = sum_k g T_k T_k' L_e(g tr(P T_k T_k')) (P119 (4.6)-(4.7)) for coordinates with no input integral.
 
-    tangents (k, M, m): each coordinate's head tangent; g = 1 for W_o (T_k = o_c), `Site.head_var` for a per-head
+    tangents (k, M, m): each coordinate's unit tangent; g = 1 for W_o (T_k = o_c), `Site.head_var` for a per-unit
     parameter. A coordinate whose gradient variance is zero to rounding contributes nothing (T(T T')U = 0 when
     tr(P T T') = 0); any larger variance counts, however small (under sign it moves tau U by O(1)).
     """
     m = tangents.shape[1]
-    q, err = np.zeros((m, m)), np.zeros((m, m))
+    q, rel = np.zeros((m, m)), 0.0
     for t in tangents:
         tt = weight * t @ t.T
         v = float(np.sum(site.adjoint * tt))
@@ -213,34 +242,62 @@ def tangent_source(tangents: np.ndarray, weight: float, site: Site, rtol: float 
             continue
         gain, gain_err = damped_gain(v, site.damping, rtol)
         q += gain * tt
-        err += gain_err * tt
-    return Source(q, err)
+        rel = max(rel, gain_err / gain)
+    return Source(q, rel)
+
+
+_CHUNK = 128    # Jacobian blocks per batched product (`Layer._dense`): (chunk B T, B T) intermediates
 
 
 @dataclass(frozen=True)
 class Layer:
-    """A later block's step Q -> Q + alpha^2 sigma_o^2 / d_v E_head sum_{b,j,c} sigma_b^2 J (D Q D) J' (P119 (4.9)).
+    """A later branch's step Q -> Q + K o (D Q D) + sum_k w_k J_k (D Q D) J_k' (P119 (4.9)): J_k its units' channel
+    Jacobians to one output coordinate each, per sequence; the position-diagonal ones (J_k = diag d_k) folded into the
+    Hadamard kernel K = sum w_k d_k d_k'."""
+    blocks: np.ndarray   # (k, B, T, T): do_{b,s} / da_{b,u}
+    weight: np.ndarray   # (k,): sigma_b^2 sigma_o^2 / (units' outputs) per block
+    kernel: np.ndarray   # (B T, B T)
+    scale: np.ndarray    # (B T,) (C_tt + eps)^-1/2: the branch's input norm on its population Gram
 
-    Joint rows are B sequences x T positions (row b T + t); a head's Jacobian acts within its sequence only.
-    """
-
-    jac: np.ndarray     # (V, P, B, T, T, d_v): sampled heads' do_{b,s,c} / da_{b,u} per projection channel (b, j)
-    in_var: np.ndarray  # (P,) sigma_b^2 of each channel's projection (Var times fan-in n)
-    scale: np.ndarray   # (B T,) (C_tt + eps)^-1/2: the block's input RMSNorm on its population Gram
-    alpha: float        # the block's residual multiplier
-    out_var: float      # sigma_o^2 of its W_o (Var times fan-in H d_v)
-
-    def _sum(self, x: np.ndarray, spec: str) -> np.ndarray:
-        _, _, b, t, _, _ = self.jac.shape
-        x = x.reshape(b, t, b, t)
-        out = sum(np.einsum(spec, head, self.in_var, x, head, optimize=True) for head in self.jac)
-        return self.alpha ** 2 * self.out_var / (self.jac.shape[-1] * len(self.jac)) * out.reshape(b * t, b * t)
+    def _dense(self, x: np.ndarray, adjoint: bool) -> np.ndarray:
+        k, b, t, _ = self.blocks.shape
+        x, out = x.reshape(b, t, b * t), np.zeros((b, b * t, t))
+        for lo in range(0, k, _CHUNK):
+            j = self.blocks[lo:lo + _CHUNK]
+            j = j.swapaxes(-1, -2) if adjoint else j
+            n = len(j)
+            z = (j.transpose(1, 0, 2, 3).reshape(b, n * t, t) @ x).reshape(b, n, t, b, t)     # (b, k, s, B, v)
+            z = z.transpose(3, 0, 2, 1, 4).reshape(b, b * t, n * t)                        # (B, (b, s), (k, v))
+            w = (self.weight[lo:lo + _CHUNK, None, None, None] * j).transpose(1, 0, 3, 2).reshape(b, n * t, t)
+            out += z @ w
+        return out.reshape(b, b, t, t).transpose(1, 2, 0, 3).reshape(b * t, b * t)
 
     def __call__(self, q: np.ndarray) -> np.ndarray:
-        return q + self._sum(self.scale[:, None] * q * self.scale[None, :], "pbsuc,p,buBv,pBtvc->bsBt")
+        y = self.scale[:, None] * q * self.scale[None, :]
+        return q + self.kernel * y + self._dense(y, False)
 
     def adjoint(self, x: np.ndarray) -> np.ndarray:
-        return x + self.scale[:, None] * self._sum(x, "pbsuc,p,bsBt,pBtvc->buBv") * self.scale[None, :]
+        return x + self.scale[:, None] * (self.kernel * x + self._dense(x, True)) * self.scale[None, :]
+
+
+def layer(units: Iterable[np.ndarray], weight: np.ndarray, scale: np.ndarray, shape: tuple[int, int]) -> Layer:
+    """The `Layer` of sampled units' Jacobians, each (channels, B, T, T, d) on ``shape`` = (B, T), channel j weighted
+    ``weight[j]``: blocks zero to the last bit are dropped, position-diagonal ones go to the kernel."""
+    b, t = shape
+    off = ~np.eye(t, dtype=bool)
+    blocks, weights, kernel = [], [], np.zeros((b * t, b * t))
+    for jac in units:
+        for j, w in zip(jac, weight):
+            for c in np.moveaxis(j, -1, 0):
+                if not c.any():
+                    continue
+                if c[:, off].any():
+                    blocks.append(c)
+                    weights.append(w)
+                else:
+                    d = np.diagonal(c, axis1=1, axis2=2).reshape(-1)
+                    kernel += w * np.outer(d, d)
+    return Layer(np.array(blocks).reshape(-1, b, t, t), np.array(weights, dtype=float), kernel, scale)
 
 
 @dataclass(frozen=True)
@@ -256,15 +313,26 @@ class Transport:
 
     def __call__(self, q: np.ndarray) -> np.ndarray:
         q = self.alpha ** 2 * q
-        for layer in self.layers:
-            q = layer(q)
+        for later in self.layers:
+            q = later(q)
         return self.scale[:, None] * q * self.scale[None, :]
 
     def adjoint(self, x: np.ndarray) -> np.ndarray:
         x = self.scale[:, None] * x * self.scale[None, :]
-        for layer in reversed(self.layers):
-            x = layer.adjoint(x)
+        for later in reversed(self.layers):
+            x = later.adjoint(x)
         return self.alpha ** 2 * x
+
+
+@dataclass(frozen=True)
+class Moved:
+    """T(Q) of a source and its relative bound (T positive: -rel T(Q) <= T(Q - exact) <= rel T(Q))."""
+    t: np.ndarray
+    rel: float
+
+
+def move(source: Source, transport) -> Moved:
+    return Moved(transport(source.q), source.rel)
 
 
 @dataclass(frozen=True)
@@ -318,16 +386,14 @@ class Readout:
         return self._embed(self.held, self.train, y) + self._embed(self.train, self.held, y.T)
 
 
-def gain(sources: Sequence[Source], transport, readout: Readout) -> tuple[float, float]:
-    """E a over the heads' law (the sources' mean; unbiased for sampled heads) and its certified error.
+def gain(moved: Moved, readout: "Readout") -> tuple[float, float]:
+    """E a = tr(T(Q) X) over the units' law (``moved`` of the units' mean source) and its certified error.
 
-    |tr(T(E) X)| <= tr(T(err) |X|) for -err <= E <= err, T a positive map.
+    |tr(T(E) X)| <= tr(F |X|) for -F <= T(E) <= F, F = rel T(Q).
     """
     x = readout.gain_form()
     w, v = np.linalg.eigh(x)
-    t = transport(np.mean([s.q for s in sources], 0))
-    bound = transport(np.mean([s.err for s in sources], 0))
-    return float(np.sum(t * x)), float(np.sum(bound * ((v * np.abs(w)) @ v.T)))
+    return float(np.sum(moved.t * x)), moved.rel * float(np.sum(moved.t * ((v * np.abs(w)) @ v.T)))
 
 
 @dataclass(frozen=True)
@@ -339,13 +405,12 @@ class ClassTangent:
     readout: Readout
 
 
-def class_tangent(source: Source, transport, readout: Readout) -> ClassTangent:
-    """Contract a head's source with the training labels (tau U, P119 (4.5)); never one label at a time.
+def class_tangent(moved: Moved, readout: Readout) -> ClassTangent:
+    """Contract a source's T(Q) with the training labels (tau U, P119 (4.5)); never one label at a time.
 
-    For -F <= E' <= F: |e_a' E' g| <= sqrt(F_aa g'F g), so ||dz_a||^2 <= F_aa tr(F sum_c g_c g_c').
+    For -F <= E' <= F (F = rel T(Q)): |e_a' E' g| <= sqrt(F_aa g'F g), so ||dz_a||^2 <= F_aa tr(F sum_c g_c g_c').
     """
-    t = transport(source.q)
-    bound = transport(source.err)
+    t, bound = moved.t, moved.rel * moved.t
     sums = readout.class_sum()
     z = t[np.ix_(readout.held, readout.train)] @ sums
     spread = np.sum(bound[np.ix_(readout.train, readout.train)] * (sums @ sums.T))

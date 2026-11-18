@@ -41,8 +41,8 @@ from dataclasses import dataclass, field, replace
 import torch
 from scipy import stats
 
-from ..assumptions import (KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION,
-                           DataLaw, Stated)
+from ..assumptions import (KAPPA_GAUSSIAN_HEADS, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+                           KAPPA_STEP_EXPANSION, DataLaw, Stated)
 from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Op
 from ..init_law import InitLaw
@@ -55,6 +55,7 @@ from ..primitives import of
 from ..primitives.base import sign_symmetric_draw
 from ..primitives.linear import executes_plain_linear
 from ..validate import expected_loss, mean_loss
+from . import head_state
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, transform_of, with_init
 from .series import Saturated
@@ -99,8 +100,9 @@ class FirstStep:
     kappa less its 2V value (what the width extrapolation removed) and ``step_error`` (kappa_(h/2) - kappa_h) / 3 of
     the extrapolated kappa; ``error`` P115 (92)'s bound on kappa; ``stated`` what the limit's value rests on;
     ``reach`` the stencil's largest rho (`_step_bound`); ``seeds`` the replica seeds and ``virtual`` V, ``replicas``
-    per replica (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls`` its control variates
-    (`_controls`): what `ratio` pairs across models."""
+    per replica (rows, in seed order) a and b at each of ``stencils`` steps (2: finite differences at h and h / 2; 1:
+    exact derivatives, `head_state`) at V/2, V and 2V, ``controls`` its control variates (`_controls`): what `ratio`
+    pairs across models."""
     kappa: float
     se: float
     a: float
@@ -118,6 +120,7 @@ class FirstStep:
     virtual: int
     replicas: torch.Tensor = field(compare=False)     # their summaries above compare
     controls: torch.Tensor = field(compare=False)
+    stencils: int = 2
 
 
 def _sizes(graph, base: dict) -> tuple[int, int]:
@@ -635,17 +638,36 @@ def _averaged(model, group: str, optimizer) -> bool:
     return False
 
 
-def _stencil(m: torch.Tensor) -> torch.Tensor:
-    """The means a_h, b_h, a_(h/2), b_(h/2), each extrapolated over the widths (`_nested`)."""
-    return torch.stack([_nested(lambda m, i, j=j: m[4 * i + j])(m) for j in range(4)])
+def _moment(m: torch.Tensor, column: int, stencils: int) -> torch.Tensor:
+    """E[a] (``column`` 0) or E[b] (1) of one width's means: Richardson-extrapolated in the step over h, h/2, or the
+    exact derivatives' (one stencil)."""
+    return m[column] if stencils == 1 else (4 * m[column + 2] - m[column]) / 3
 
 
-def _bounded(y: torch.Tensor, column: int, z: float, reach: float) -> tuple[float, float, float]:
-    """(a mean of columns ``column`` (h) and ``column`` + 2 (h/2) per width, Richardson-extrapolated in the step and
-    over the widths (`_nested`); its se; e, the bound on its error: t se and its removed h^2 term with its remainder
-    (`_step_bound`))."""
-    value, psi, _ = _delta(lambda m: (4 * _stencil(m)[column + 2] - _stencil(m)[column]) / 3, y)
-    step, psi_step, _ = _delta(lambda m: (_stencil(m)[column + 2] - _stencil(m)[column]) / 3, y)
+def _moment_step(m: torch.Tensor, column: int, stencils: int) -> torch.Tensor:
+    """The h^2 term `_moment` removed (0 for exact derivatives)."""
+    return 0 * m[column] if stencils == 1 else (m[column + 2] - m[column]) / 3
+
+
+def _kappa_at(m: torch.Tensor, stencils: int) -> torch.Tensor:
+    """kappa of one width's means: `_richardson`'s, or b / a of exact derivatives."""
+    return m[1] / m[0] if stencils == 1 else _richardson(m)
+
+
+def _kappa_step(m: torch.Tensor, stencils: int) -> torch.Tensor:
+    return 0 * m[0] if stencils == 1 else _step(m)
+
+
+def _width(m: torch.Tensor, i: int, stencils: int) -> torch.Tensor:
+    """Width i's means (V/2, V, 2V: 0, 1, 2)."""
+    return m[2 * stencils * i:2 * stencils * (i + 1)]
+
+
+def _bounded(y: torch.Tensor, column: int, z: float, reach: float, stencils: int) -> tuple[float, float, float]:
+    """(E[a] (``column`` 0) or E[b] (1), extrapolated in the step (`_moment`) and over the widths (`_nested`); its se;
+    e, the bound on its error: t se and its removed h^2 term with its remainder (`_step_bound`))."""
+    value, psi, _ = _delta(_nested(lambda m, i: _moment(_width(m, i, stencils), column, stencils)), y)
+    step, psi_step, _ = _delta(_nested(lambda m, i: _moment_step(_width(m, i, stencils), column, stencils)), y)
     return value, _se(psi), z * _se(psi) + _step_bound(abs(step) + z * _se(psi_step), reach)
 
 
@@ -686,27 +708,87 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
         blocks.append(torch.tensor([run.row for run in runs], dtype=torch.float64))
         reach = max(reach, *(r.reach for r in runs))
         stated += [s for run in runs for s in run.stated]
-    x, c = torch.cat(blocks, 1), torch.stack(controls)
+    stated = (*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL)
+    return _estimate(torch.cat(blocks, 1), torch.stack(controls), 2, reach, stated, seeds, virtual)
+
+
+def _estimate(x: torch.Tensor, c: torch.Tensor, stencils: int, reach: float, stated, seeds, virtual: int,
+              certified: tuple[float, float] = (0.0, 0.0)) -> FirstStep | Unbounded:
+    """The `FirstStep` of replicas ``x`` (a, b per stencil per width) with controls ``c``; ``certified``: bounds on the
+    replicas' own a and b errors (their quadratures'), added through the width extrapolation (|1/3| + 2 + 8/3)."""
     y = _adjusted(x, c)
     _quadratic(y)
-    z = _quantile(replicas)
-    a, a_se, e_a = _bounded(y, 0, z, reach)
-    b, b_se, e_b = _bounded(y, 1, z, reach)
-    def at(m):          # E[b] / E[a] of the stencil m, each Richardson-extrapolated in the step
-        return (4 * m[3] - m[1]) / (4 * m[2] - m[0])
-    kappa, psi, _ = _delta(lambda m: at(_stencil(m)), y)
-    correction = kappa - _delta(lambda m: at(m[8:]), y)[0]
-    step_error = _delta(lambda m: _step(_stencil(m)), y)[0]
-    stated = tuple(dict.fromkeys((*stated, KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS,
-                                  KAPPA_SAMPLING_NORMAL)))
+    z = _quantile(len(seeds))
+    a, a_se, e_a = _bounded(y, 0, z, reach, stencils)
+    b, b_se, e_b = _bounded(y, 1, z, reach, stencils)
+    e_a, e_b = e_a + 5 * certified[0], e_b + 5 * certified[1]
+    at = lambda m: _nested(lambda m, i: _moment(_width(m, i, stencils), 1, stencils))(m) / \
+        _nested(lambda m, i: _moment(_width(m, i, stencils), 0, stencils))(m)
+    kappa, psi, _ = _delta(at, y)
+    correction = kappa - _delta(lambda m: _kappa_at(_width(m, 2, stencils), stencils), y)[0]
+    step_error = _delta(_nested(lambda m, i: _kappa_step(_width(m, i, stencils), stencils)), y)[0]
     error = (e_b + abs(kappa) * e_a) / (a - e_a) if a > e_a else math.inf      # P115 (92)
-    found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, correction, step_error, error, stated, reach, seeds,
-                      virtual, x, c)
+    found = FirstStep(kappa, _se(psi), a, a_se, e_a, b, b_se, e_b, correction, step_error, error,
+                      tuple(dict.fromkeys(stated)), reach, seeds, virtual, x, c, stencils)
     if error < found.kappa:
         return found
     return Unbounded(f"kappa {found.kappa:.6g} is within its error bound {error:.3g} of 0 (E[a] {a:.4g} with error "
                      f"bound {e_a:.3g}, E[b] {b:.4g} with {e_b:.3g}; kappa's width extrapolation {correction:.3g}, "
                      f"step term {step_error:.3g})", found)
+
+
+def _eliminated(model, names, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> dict:
+    """{group: its `FirstStep` or why undetermined} for branch sites under entrywise Adam (`head_state`): per replica
+    and width, a and b exact (one stencil) by Gaussian readout elimination on the limit's covariance state; then as
+    `_group`. A group whose eps dominates its gradient (a step linear in it) is left out: `_group` runs it."""
+    if _uniform_targets(data):
+        return {h: Undetermined(_ZERO_GAIN) for h in names}
+    law = _laws(model.graph, model.shape.base, data)[1]
+    seeds = tuple(range(seed, seed + replicas))
+    rows = {h: [] for h in names}
+    refused, stated, controls, certified = {}, [], [], {h: [0.0, 0.0] for h in names}
+    for v in (virtual // 2, virtual, 2 * virtual):
+        for r in seeds:
+            gen = torch.Generator().manual_seed(r)
+            batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
+            if v == virtual:
+                controls.append(_controls(model.graph, model.shape.base, data, batches))
+            try:
+                moments, why = head_state.first_moments(model, names, optimizer, betas, v, 2 * virtual, r, law,
+                                                        *batches)
+            except LimitRefusal as e:
+                return {h: Undetermined(str(e)) for h in names}
+            stated += why
+            for h, m in moments.items():
+                if isinstance(m, str):
+                    refused.setdefault(h, m)
+                    continue
+                rows[h].append((v, r, m.a, m.b))
+                certified[h] = [max(certified[h][0], m.a_err), max(certified[h][1], m.b_err)]
+    found = {}
+    for h in names:
+        if refused.get(h) == "linear":
+            continue
+        if h in refused:
+            found[h] = Undetermined(refused[h])
+            continue
+        x = torch.tensor([[a, b] for _, _, a, b in rows[h]], dtype=torch.float64)
+        x = x.reshape(3, replicas, 2).permute(1, 0, 2).reshape(replicas, 6)
+        if not x.any():
+            found[h] = Undetermined(_STRUCTURAL_ZERO)
+            continue
+        try:
+            found[h] = _estimate(x, torch.stack(controls), 1, 0.0,
+                                 (*stated, KAPPA_LIMIT_READOUT, KAPPA_GAUSSIAN_HEADS, KAPPA_PARTICLE_BIAS,
+                                  KAPPA_SAMPLING_NORMAL), seeds, virtual, tuple(certified[h]))
+        except LimitRefusal as e:
+            found[h] = Undetermined(str(e))
+    return found
+
+
+_STRUCTURAL_ZERO = ("E[a] = E[b] = 0 exactly (a structural zero, not an estimate): every unit's source vanishes on "
+                    "every replica (its coordinates' gradient variance is zero to rounding), so its first step does "
+                    "not move the held-out logits and kappa has no value")
 
 
 @dataclass(frozen=True)
@@ -745,24 +827,30 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
         _quadratic(y)
     except LimitRefusal as e:
         return Undetermined(f"paired: {e}")
-    width = source.replicas.shape[1]    # each side: a, b at h and h / 2 per virtual width
+    sides = (("source", 0, source.stencils), ("target", source.replicas.shape[1], target.stencils))
+
+    def block(m, side, i):      # a side's means at width i
+        _, offset, stencils = side
+        return _width(m[offset:], i, stencils)
 
     def at(m, i):       # R at width i
-        return _richardson(m[4 * i:4 * i + 4]) / _richardson(m[width + 4 * i:width + 4 * i + 4])
+        return _kappa_at(block(m, sides[0], i), source.stencils) / _kappa_at(block(m, sides[1], i), target.stencils)
+
+    def kappa_h(m, side, i, half):      # a side's kappa at h (or h / 2); an exact side's is the same at both
+        x = block(m, side, i)
+        return x[3] / x[2] if half and side[2] == 2 else x[1] / x[0]
 
     def step(m, i):     # R's (R_(h/2) - R_h) / 3 at width i
-        source_at, target_at = m[4 * i:4 * i + 4], m[width + 4 * i:width + 4 * i + 4]
-        return (source_at[3] / source_at[2] / (target_at[3] / target_at[2])
-                - source_at[1] / source_at[0] / (target_at[1] / target_at[0])) / 3
+        return (kappa_h(m, sides[0], i, True) / kappa_h(m, sides[1], i, True)
+                - kappa_h(m, sides[0], i, False) / kappa_h(m, sides[1], i, False)) / 3
     z, reach = _quantile(len(y)), max(source.reach, target.reach)
     try:
-        for (side, at_side), i in product((("source", 0), ("target", width)), range(width // 4)):    # no pole
-            columns = slice(at_side + 4 * i, at_side + 4 * i + 4)
-            kappa, psi, second = _delta(lambda m: _richardson(m[columns]), y)
-            step_error, psi_step, _ = _delta(lambda m: _step(m[columns]), y)
+        for side, i in product(sides, range(3)):    # no pole
+            kappa, psi, second = _delta(lambda m: _kappa_at(block(m, side, i), side[2]), y)
+            step_error, psi_step, _ = _delta(lambda m: _kappa_step(block(m, side, i), side[2]), y)
             if z * _se(psi) + abs(second) + _step_bound(abs(step_error) + z * _se(psi_step), reach) >= kappa:
-                return Undetermined(f"paired: the {side}'s kappa {kappa:.4g} at width {i} is not bounded away from 0 "
-                                    "by its Monte Carlo and step terms alone")
+                return Undetermined(f"paired: the {side[0]}'s kappa {kappa:.4g} at width {i} is not bounded away from "
+                                    "0 by its Monte Carlo and step terms alone")
         value, psi, second = _delta(_nested(at), y)
         step_error, psi_step, _ = _delta(_nested(step), y)
         steps = _step_bound(abs(step_error) + z * _se(psi_step), reach)
@@ -799,8 +887,13 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
         ("base std", bool(model.base_std))) if differs]
     if unrun:
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
-    found = {}
+    stack = head_state.graph_stack(model.graph, _readout(model.graph))
+    eliminated = [h for h in groups if head_state.qualifies(model, h, optimizer, stack)]
+    found = _eliminated(model, eliminated, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) \
+        if eliminated else {}
     for h in groups:
+        if h in found:
+            continue
         try:
             found[h] = _group(model, h, optimizer, betas, batch, seq_len, data, replicas, virtual, seed)
         except LimitRefusal as e:
@@ -813,11 +906,13 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
 @dataclass(frozen=True)
 class Executed:
     """The executed first step's quadratic model at one finite width: ``kappa`` (`_richardson`'s) with standard error
-    ``se``, ``a`` = E[a] (Richardson-extrapolated) with ``a_se``."""
+    ``se``, ``a`` = E[a] (Richardson-extrapolated) with ``a_se``; ``replicas`` per seed a and b at h and h / 2 (as
+    measured, before the controls)."""
     kappa: float
     se: float
     a: float
     a_se: float
+    replicas: torch.Tensor = field(compare=False)
 
 
 def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch: int, seq_len: int, seeds,
@@ -866,11 +961,12 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
             plus, minus = loss(c), loss(-c)
             row += [(minus - plus) / (2 * c), (plus - 2 * zero + minus) / c ** 2]
         rows.append(row)
-    y = _adjusted(torch.tensor(rows, dtype=torch.float64), torch.stack(controls))
+    x = torch.tensor(rows, dtype=torch.float64)
+    y = _adjusted(x, torch.stack(controls))
     try:
         _quadratic(y)
     except LimitRefusal as e:
         raise UnsupportedMeasurementError(str(e)) from None
     kappa, psi, _ = _delta(_richardson, y)
     a = (4 * y[:, 2] - y[:, 0]) / 3
-    return Executed(kappa, _se(psi), a.mean().item(), _se(a))
+    return Executed(kappa, _se(psi), a.mean().item(), _se(a), x)
