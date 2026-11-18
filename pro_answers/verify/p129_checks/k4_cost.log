@@ -1,0 +1,24 @@
+PASS multiset table (own, float64) == hl.SameRow: 1.332778418641e-01 vs 1.332778418641e-01
+PASS M-Mhat resid T=32: rel omitted 3.59e-10
+T=32: states C(T+3,4)=52,360; multiset 0.0001389s [measured (table build 0s, excluded)]; BLAS 0.0004746s; 5-contraction+bound 0.0001614s; kernel prep (6 exp) 8.914e-05s; r=3 exact 1.417e-05s; mem multiset 1MB, BLAS 0.0MB, 5c 0.1MB
+PASS M-Mhat resid T=64: rel omitted 1.35e-10
+T=64: states C(T+3,4)=766,480; multiset 0.002947s [measured (table build 1s, excluded)]; BLAS 0.001927s; 5-contraction+bound 0.0004636s; kernel prep (6 exp) 0.0001678s; r=3 exact 3.78e-05s; mem multiset 18MB, BLAS 0.1MB, 5c 0.4MB
+PASS M-Mhat resid T=128: rel omitted 4.27e-11
+T=128: states C(T+3,4)=11,716,640; multiset 0.1775s [measured (table build 9s, excluded)]; BLAS 0.023s; 5-contraction+bound 0.0023s; kernel prep (6 exp) 0.0005829s; r=3 exact 0.000165s; mem multiset 281MB, BLAS 0.4MB, 5c 1.3MB
+PASS M-Mhat resid T=256: rel omitted 1.21e-11
+T=256: states C(T+3,4)=183,181,376; multiset 2.776s [extrapolated: per-state cost x C(T+3,4) (arrays not materialised)]; BLAS 0.3046s; 5-contraction+bound 0.02418s; kernel prep (6 exp) 0.002316s; r=3 exact 0.0009533s; mem multiset 4396MB, BLAS 1.2MB, 5c 4.8MB
+fitted exponent multiset: 4.88 (T=32..256), 4.94 (T=64..256)
+fitted exponent exact BLAS: 3.16 (T=32..256), 3.65 (T=64..256)
+fitted exponent 5-contraction: 2.40 (T=32..256), 2.85 (T=64..256)
+fitted exponent r=3 exact: 2.03 (T=32..256), 2.33 (T=64..256)
+multiset per-state cost (T=128 measured): 15.2 ns
+
+pairs (t>s): 32640 ; moments per Wishart node of one pair's n=2 two-floor bracket (mixed N/Qt/Qs x (i,j), i+j<=2): r=4: 9, r=3: 6, r=2: 3
+mean prefix cubic factor over pairs <((nt+ns)/2T)^3> = 0.189
+5-contraction: one pair, full prefix: 257 s; all 32640 pairs, full-prefix upper bound 8.399e+06 s; prefix-averaged 1.587e+06 s
+exact BLAS: one pair, full prefix: 3,165 s; all 32640 pairs, full-prefix upper bound 1.033e+08 s; prefix-averaged 1.952e+07 s
+multiset: states per Wishart node summed over all pairs: 2.656e+13; x 1152 nodes x per-state cost 15.2 ns (x~2 for 3 qf terms) -> 4.636e+08 s (x2: 9.273e+08 s)
+states for one pair (T=256,255): 6.498e+09 -> 1.134e+05 s per pair
+same-row, 40 chi nodes: rows' cubic sum 64.5 full-T equivalents; 5-contraction 65 s; BLAS O(T^4) 632 s; multiset 5.774e+03 s
+floor report all-pairs cost: 2.6e7 s
+0 FAIL

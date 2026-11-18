@@ -1,0 +1,79 @@
+PASS 4.1 det formula lam_max=0.050: formula 1.306186 MC 1.305173+-8.5e-04 z=-1.20
+PASS 4.1 control wrong power fires lam=0.05: z=320.8 (formula-with-power-1/2 1.033953)
+PASS 4.1 control exp(trace) fires lam=0.05: z=7.5 (1.298827)
+PASS 4.1 det formula lam_max=0.120: formula 1.937946 MC 1.934327+-3.2e-03 z=-1.13
+PASS 4.1 control wrong power fires lam=0.12: z=265.8 (formula-with-power-1/2 1.086220)
+PASS 4.1 control exp(trace) fires lam=0.12: z=19.2 (1.872935)
+# divergence demo (single-row scalar B, Q=K=1, d=8): lam = (th/d)^2 B^2
+lam=0.2 formula=2.4414062499999996; N=1e+04: 2.37,2.35,2.39 | N=1e+05: 2.44,2.4,2.43 | N=1e+06: 2.42,2.44,2.45 | N=4e+06: 2.44,2.44,2.45
+lam=0.9 formula=9999.999999999964; N=1e+04: 75.9,65.2,154 | N=1e+05: 139,115,153 | N=1e+06: 155,267,419 | N=4e+06: 357,418,354
+PASS 4.1 lam=0.9 (finite mean, infinite variance): MC with 1e6 samples badly underestimates (unstable, SE meaningless): MC 196 (reported SE 23) vs formula 1e+04; max weight share 0.08
+lam=1.5 formula=inf; N=1e+04: 1.17e+03,967,4.74e+03 | N=1e+05: 4.32e+03,3.14e+03,5.47e+03 | N=1e+06: 6.25e+03,2.55e+04,4.69e+04 | N=4e+06: 5.69e+04,6.87e+04,3.78e+04
+PASS 4.1 past threshold MC mean grows with N (infinite mean): median MC mean N=1e4 2.17e+03, N=1e6 3.95e+04
+T=8: single-row max Q_tt*var_u=0.7760 -> smallest r (total multiplicity) with lam>=1: 10; cross-row max lam/r^2=0.7760 -> r*=10 (forward numerator uses r=k+2 => k*=8; r=k => k*=10); floor report: k>~5
+PASS 4.1 toy threshold T=8 computed (monotone check lam(r*-1)<1<=lam(r*)): r*=10
+T=32: single-row max Q_tt*var_u=0.9600 -> smallest r (total multiplicity) with lam>=1: 9; cross-row max lam/r^2=0.9600 -> r*=9 (forward numerator uses r=k+2 => k*=7; r=k => k*=9); floor report: k>~5
+PASS 4.1 toy threshold T=32 computed (monotone check lam(r*-1)<1<=lam(r*)): r*=9
+T=256: single-row max Q_tt*var_u=0.9960 -> smallest r (total multiplicity) with lam>=1: 9; cross-row max lam/r^2=0.9960 -> r*=9 (forward numerator uses r=k+2 => k*=7; r=k => k*=9); floor report: k>~5
+PASS 4.1 toy threshold T=256 computed (monotone check lam(r*-1)<1<=lam(r*)): r*=9
+PASS 4.2 S_8 closed form vs chi2.sf: max rel err 2.41e-15
+PASS 4.2 table x=28: 2S_8=9.4850e-04 claimed 9.4850e-04 radius sqrt(x)=5.292
+PASS 4.2 table x=34: 2S_8=8.1253e-05 claimed 8.1260e-05 radius sqrt(x)=5.831
+PASS 4.2 table x=45: 2S_8=7.3600e-07 claimed 7.3600e-07 radius sqrt(x)=6.708
+PASS 4.2 table x=55: 2S_8=8.8299e-09 claimed 8.8300e-09 radius sqrt(x)=7.416
+PASS 4.2 table x=65: 2S_8=9.6522e-11 claimed 9.6530e-11 radius sqrt(x)=8.062
+PASS 4.2 table x=81: 2S_8=6.1498e-14 claimed 6.1500e-14 radius sqrt(x)=9.000
+PASS 4.2 control (wrong df) fires: 2*sf(28,df=7)=4.398e-04
+toy max|R|=0.999999, max over MC of |p_t^T R p_s| = 0.462712
+PASS 4.2 B_F = max|R| bounds integrand: max|integrand|=0.462712 <= 0.999999
+PASS 4.2 union bound x=10.0: P(either)=4.439e-01 <= 2S8=5.301e-01; truncated |integrand| mass 1.429e-01 <= 5.301e-01
+PASS 4.2 union bound x=15.0: P(either)=1.109e-01 <= 2S8=1.183e-01; truncated |integrand| mass 3.594e-02 <= 1.183e-01
+PASS 4.2 union bound x=20.0: P(either)=2.002e-02 <= 2S8=2.067e-02; truncated |integrand| mass 6.525e-03 <= 2.067e-02
+tail budget 0.001 (B_F/S_*=1): cutoff x=27.87, radius 5.279; with B_F=max|R|=1.0000, same
+PASS 4.2 cutoff for 0.001: x=27.868
+tail budget 0.0001 (B_F/S_*=1): cutoff x=33.50, radius 5.788; with B_F=max|R|=1.0000, same
+PASS 4.2 cutoff for 0.0001: x=33.502
+tail budget 1e-05 (B_F/S_*=1): cutoff x=38.96, radius 6.242; with B_F=max|R|=1.0000, same
+PASS 4.2 cutoff for 1e-05: x=38.960
+tail budget 1e-06 (B_F/S_*=1): cutoff x=44.30, radius 6.656; with B_F=max|R|=1.0000, same
+PASS 4.2 cutoff for 1e-06: x=44.297
+PASS 4.3 moments up to order 3 (19 monomials) vs direct Gaussian: max |z|=2.03 over 19 monomials
+PASS 4.3 KS |q_t|^2: D=0.0009 p=0.789
+PASS 4.3 KS |q_t|^2 repeated 5 seeds (4e5 each): p-values 0.903, 0.974, 0.247, 0.027, 0.548
+PASS 4.3 KS |q_t|^2 (param. sample) vs exact scaled chi2_8: D=0.0006 p=0.911
+PASS 4.3 KS q_t.q_s: D=0.0018 p=0.079
+PASS 4.3 KS q_t.q_s repeated 5 seeds (4e5 each): p-values 0.291, 0.339, 0.105, 0.328, 0.349
+FAIL 4.3 KS |q_s|^2: D=0.0028 p=0.001
+PASS 4.3 KS |q_s|^2 repeated 5 seeds (4e5 each): p-values 0.132, 0.375, 0.453, 0.222, 0.086
+PASS 4.3 KS |q_s|^2 (param. sample) vs exact scaled chi2_8: D=0.0019 p=0.001
+PASS 4.3 control V~chi2_8 fires: KS D=0.0667 p=0.0e+00, mean z=108.8
+PASS 4.3 identical to headlaw.wishart_nodes map (Cholesky/Bartlett) pathwise: max pathwise diff 1.1e-14; wishart_nodes uses (R1,Z,R2)=(L,U,sqrt V), same law, Cholesky of Q instead of rho
+PASS 5.2 replication m=1: class-level softmax unchanged: max |class mass - base| = 0.0e+00, E p1^2 = 0.299456 (base 0.299456)
+PASS 5.2 replication m=10: class-level softmax unchanged: max |class mass - base| = 4.4e-16, E p1^2 = 0.299456 (base 0.299456)
+PASS 5.2 replication m=100: class-level softmax unchanged: max |class mass - base| = 6.7e-16, E p1^2 = 0.299456 (base 0.299456)
+PASS 5.2 replication m=1000: class-level softmax unchanged: max |class mass - base| = 6.7e-16, E p1^2 = 0.299456 (base 0.299456)
+PASS 5.2 +-X coupling R=I: one-row equal, cross differs: one-row 0.678151/0.678151; E p_t^T R p_s: Y=X 0.678151  Y=-X 0.321849
+PASS 5.2 +-X coupling R=[[1,-1],[-1,1]]: one-row equal, cross differs: one-row 0.356302/0.356302; E p_t^T R p_s: Y=X 0.356302  Y=-X -0.356302
+PASS 5.2 quadrature vs MC (control for quadrature): MC 0.67837
+PASS 5.3 E|rho|^1 d=8: formula 0.29102618 quad 0.29102618 MC 0.290898+-2.0e-04
+PASS 5.3 E|rho|^2 d=8: formula 0.12500000 quad 0.12500000 MC 0.124969+-1.5e-04
+PASS 5.3 E|rho|^3 d=8: formula 0.06467248 quad 0.06467248 MC 0.064672+-1.1e-04
+PASS 5.3 E|rho|^4 d=8: formula 0.03750000 quad 0.03750000 MC 0.037503+-8.0e-05
+PASS 5.3 E|rho|^5 d=8: formula 0.02351727 quad 0.02351727 MC 0.023518+-6.2e-05
+PASS 5.3 E|rho|^6 d=8: formula 0.01562500 quad 0.01562500 MC 0.015622+-4.9e-05
+PASS 5.3 E rho^2=1/8, E rho^4=3/80: 0.12499999999999997 0.03750000000000001
+PASS 5.3 control wrong formula fires: 3/64 != formula
+PASS 5.3 joint canonical corr = |rho_q| * cc(key blocks): max abs diff 1.7e-15
+PASS 5.3 ||K_c|| <= |rho_q| (toy, all row pairs T=8, 5 random queries each): max(||K_c|| - |rho_q|) = 7.77e-16; max key-block canonical corr 1.000000
+PASS 5.3 control: ||K_c|| <= |rho_q|/2 must fire: control: bound with factor 1/2 violated on toy (see next line)
+control |rho_q|/2 bound violated for 21/28 row pairs (needs >0)
+PASS 5.3 control fires: 21/28
+PASS 5.3 chaos projection rho=0.3 h=0 (1-key Hermite): |E fg - E PfPg|=2.767e-02 <= rho^(h+1) d_f d_g=3.047e-02
+PASS 5.3 chaos projection rho=0.3 h=1 (1-key Hermite): |E fg - E PfPg|=1.512e-04 <= rho^(h+1) d_f d_g=8.479e-04
+PASS 5.3 chaos projection rho=0.3 h=2 (1-key Hermite): |E fg - E PfPg|=1.512e-04 <= rho^(h+1) d_f d_g=2.099e-04
+PASS 5.3 chaos projection rho=0.3 h=3 (1-key Hermite): |E fg - E PfPg|=2.432e-06 <= rho^(h+1) d_f d_g=1.709e-05
+PASS 5.3 chaos projection rho=0.8 h=0 (1-key Hermite): |E fg - E PfPg|=7.658e-02 <= rho^(h+1) d_f d_g=8.126e-02
+PASS 5.3 chaos projection rho=0.8 h=1 (1-key Hermite): |E fg - E PfPg|=3.206e-03 <= rho^(h+1) d_f d_g=6.029e-03
+PASS 5.3 chaos projection rho=0.8 h=2 (1-key Hermite): |E fg - E PfPg|=3.206e-03 <= rho^(h+1) d_f d_g=3.980e-03
+PASS 5.3 chaos projection rho=0.8 h=3 (1-key Hermite): |E fg - E PfPg|=3.856e-04 <= rho^(h+1) d_f d_g=8.642e-04
+1 FAIL: 4.3 KS |q_s|^2

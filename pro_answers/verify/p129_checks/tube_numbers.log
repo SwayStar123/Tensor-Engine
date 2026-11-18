@@ -1,0 +1,27 @@
+=== 8.3 numbers ===
+derivative coefficient 2.8310, value coefficient 0.028291, limit sqrt(8) 2.8284
+PASS 2.831 eta (derivative): 2.83097
+FAIL 0.028292 eta (value): 0.0282913
+PASS 8.3 derivative coefficient = 8.2 coefficient at rho'=sqrt(2d) rho times sqrt(2d) (||H_joint|| <= sqrt(2d)||H||): 2.830974 vs 2.830974
+PASS limit sqrt(8): 2.8284
+  note: without the sqrt(2d) conversion the coefficient would be 0.7077 per joint-Frobenius unit
+
+=== 8.3 compression: joint relative Frobenius radius <= sqrt(2d) rho on the toy C ===
+PASS T=8: joint radius <= sqrt(2d) rho; op norm does not grow: max joint/(sqrt(2d)rho) 0.7150; max op ratio 0.9995
+PASS T=16: joint radius <= sqrt(2d) rho; op norm does not grow: max joint/(sqrt(2d)rho) 0.7055; max op ratio 0.9996
+  lambda_min(C) 0.586; sample rho 0.085
+
+=== 9.1 recurrence, closed form ===
+PASS closed form = recurrence with A_l = j+z+h r_l/2, r_l = e_l (equality): 0 mismatches of 200
+PASS closed form upper-bounds the recurrence when r_l >= e_l: 0 violations
+PASS control: dropping the h r/2 term can under-bound: 194/200 under-bound
+PASS 3.99 and 56.4: 3.9900, 56.405 (11 terms sum_{k<11} 1.3^k = 56.405)
+
+=== 9.1 normalization chain rule ===
+PASS ||D(F-G)|| <= H_N ||delta|| ||DA|| + L_N ||D delta|| (sup-probe constants): max lhs/rhs 0.786
+
+=== 9.3 kappa interval ===
+PASS kappa in [b-/a+, b+/a-] with four endpoint ratios (b->=0): 0 violations
+PASS relative half-width (U-L)/(U+L) = half-width / midpoint: 0
+PASS control: naive [b-/a-, b+/a+] misses extremes: true max 1.2222 vs naive max 1.0000
+1 FAIL: 0.028292 eta (value)

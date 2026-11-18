@@ -1,0 +1,505 @@
+== pair (1, 0) node q8r.3 r=1: truth 0.679132149 +- 0.0e+00, m_t=1.021077 m_s=1.0
+PASS taylor n=2 (1, 0) q8r.3 r=1: deg(lo,up)=(4,2) lo 0.6785863 up 0.6791883 width/value 0.000886519 lo-gap 0.0008038013 up-gap 8.271762e-5
+PASS taylor n=4 (1, 0) q8r.3 r=1: deg(lo,up)=(8,6) lo 0.6791253 up 0.6791336 width/value 1.230289e-5 lo-gap 1.01145e-5 up-gap 2.188391e-6
+PASS taylor n=6 (1, 0) q8r.3 r=1: deg(lo,up)=(12,10) lo 0.6791318 up 0.6791322 width/value 6.02467e-7 lo-gap 4.59593e-7 up-gap 1.428741e-7
+PASS matrix h=0 (1, 0) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.6785863 up 0.679164 width/value 0.0008507091 lo-gap 0.0008038013 up-gap 4.690779e-5
+PASS matrix h=1 (1, 0) q8r.3 r=1: deg(lo,up)=(4,6) lo 0.6791297 up 0.6791324 width/value 3.917498e-6 lo-gap 3.581744e-6 up-gap 3.357538e-7
+PASS matrix h=2 (1, 0) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.6791321 up 0.6791322 width/value 4.182947e-8 lo-gap 3.712051e-8 up-gap 4.708962e-9
+PASS matrix h=3 (1, 0) q8r.3 r=1: deg(lo,up)=(8,10) lo 0.6791321 up 0.6791321 width/value 7.779783e-10 lo-gap 6.719218e-10 up-gap 1.060565e-10
+PASS matrix h=4 (1, 0) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.6791321 up 0.6791321 width/value 2.168796e-11 lo-gap 1.858215e-11 up-gap 3.105811e-12
+PASS prodGR k=1 (1, 0) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.6785863 up 0.679164 width/value 0.0008507091 lo-gap 0.0008038013 up-gap 4.690779e-5
+PASS prodGR k=2 (1, 0) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.6791297 up 0.6791324 width/value 3.917498e-6 lo-gap 3.581744e-6 up-gap 3.357538e-7
+PASS prodGR k=3 (1, 0) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.6791321 up 0.6791322 width/value 4.182946e-8 lo-gap 3.712052e-8 up-gap 4.708938e-9
+   budget deg<= 4: taylor n=2 0.000886519, matrix h=0 0.0008507091, prodGR k=1 0.0008507091  -> narrowest: matrix
+   budget deg<= 6: taylor n=2 0.000886519, matrix h=1 3.917498e-6, prodGR k=1 0.0008507091  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 1.230289e-5, matrix h=2 4.182947e-8, prodGR k=2 3.917498e-6  -> narrowest: matrix
+   budget deg<=10: taylor n=4 1.230289e-5, matrix h=3 7.779783e-10, prodGR k=2 3.917498e-6  -> narrowest: matrix
+   budget deg<=12: taylor n=6 6.02467e-7, matrix h=4 2.168796e-11, prodGR k=3 4.182946e-8  -> narrowest: matrix
+   control K=1 (n=2): lower 0.6785863 upper 0.6791883 truth 0.679132149 -> not violated here
+   control K=1 (n=4): lower 0.6791253 upper 0.6791336 truth 0.679132149 -> not violated here
+   control odd n=1: lower 0.6785863 upper 0.6785863 truth 0.679132149 -> violated
+   control odd n=3: lower 0.6791759 upper 0.6791242 truth 0.679132149 -> violated
+   control odd n=5: lower 0.6791335 upper 0.6791318 truth 0.679132149 -> violated
+PASS fixedP h=0 (1, 0) q8r.3 r=1: int L = matrix lower (diff 0.0), int U 0.6791883 >= matrix upper 0.679164, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (1, 0) q8r.3 r=1: int L = matrix lower (diff -1.336382e-51), int U 0.6791326 >= matrix upper 0.6791324, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 2/3 B 2
+PASS fixedP h=2 (1, 0) q8r.3 r=1: int L = matrix lower (diff 1.603659e-50), int U 0.6791322 >= matrix upper 0.6791322, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/6 B 3
+PASS fixedP h=3 (1, 0) q8r.3 r=1: int L = matrix lower (diff -5.479168e-50), int U 0.6791321 >= matrix upper 0.6791321, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 4/10 B 4
+PASS fixedP h=4 (1, 0) q8r.3 r=1: int L = matrix lower (diff -8.953762e-50), int U 0.6791321 >= matrix upper 0.6791321, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 5/15 B 5
+   control swap h=0: truth - lower = 0.0005458873 ; upper - truth = 3.185659e-5 (exact truth)
+PASS control_swap h=0 (1, 0) q8r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 2.432478e-6 ; upper - truth = 2.280212e-7 (exact truth)
+PASS control_swap h=1 (1, 0) q8r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 2.520973e-8 ; upper - truth = 3.198007e-9 (exact truth)
+PASS control_swap h=2 (1, 0) q8r.3 r=1: lower-as-upper violated
+== pair (1, 0) node q8r.3 r=2: truth 0.666145391 +- 0.0e+00, m_t=1.021077 m_s=1.0
+PASS taylor n=2 (1, 0) q8r.3 r=2: deg(lo,up)=(4,2) lo 0.6645787 up 0.66636 width/value 0.002674093 lo-gap 0.002351878 up-gap 0.0003222153
+PASS taylor n=4 (1, 0) q8r.3 r=2: deg(lo,up)=(8,6) lo 0.6661128 up 0.6661539 width/value 6.167806e-5 lo-gap 4.892293e-5 up-gap 1.275513e-5
+PASS taylor n=6 (1, 0) q8r.3 r=2: deg(lo,up)=(12,10) lo 0.6661433 up 0.6661461 width/value 4.223414e-6 lo-gap 3.113508e-6 up-gap 1.109906e-6
+PASS matrix h=0 (1, 0) q8r.3 r=2: deg(lo,up)=(4,8) lo 0.6640017 up 0.6664024 width/value 0.003603837 lo-gap 0.003217999 up-gap 0.0003858384
+PASS matrix h=1 (1, 0) q8r.3 r=2: deg(lo,up)=(6,10) lo 0.666124 up 0.6661497 width/value 3.856197e-5 lo-gap 3.215063e-5 up-gap 6.41134e-6
+PASS matrix h=2 (1, 0) q8r.3 r=2: deg(lo,up)=(8,12) lo 0.666145 up 0.6661455 width/value 7.526485e-7 lo-gap 5.884647e-7 up-gap 1.641838e-7
+PASS prodGR k=1 (1, 0) q8r.3 r=2: deg(lo,up)=(2,4) lo 0.6645787 up 0.6662652 width/value 0.002531766 lo-gap 0.002351878 up-gap 0.0001798886
+PASS prodGR k=2 (1, 0) q8r.3 r=2: deg(lo,up)=(6,8) lo 0.6661341 up 0.6661466 width/value 1.874094e-5 lo-gap 1.6875e-5 up-gap 1.865942e-6
+PASS prodGR k=3 (1, 0) q8r.3 r=2: deg(lo,up)=(10,12) lo 0.6661452 up 0.6661454 width/value 2.703918e-7 lo-gap 2.366474e-7 up-gap 3.374444e-8
+   budget deg<= 4: taylor n=2 0.002674093, prodGR k=1 0.002531766  -> narrowest: prodGR
+   budget deg<= 6: taylor n=2 0.002674093, prodGR k=1 0.002531766  -> narrowest: prodGR
+   budget deg<= 8: taylor n=4 6.167806e-5, matrix h=0 0.003603837, prodGR k=2 1.874094e-5  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 6.167806e-5, matrix h=1 3.856197e-5, prodGR k=2 1.874094e-5  -> narrowest: prodGR
+   budget deg<=12: taylor n=6 4.223414e-6, matrix h=2 7.526485e-7, prodGR k=3 2.703918e-7  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.6645787 upper 0.6651808 truth 0.666145391 -> violated
+   control K=1 (n=4): lower 0.6661128 upper 0.6661212 truth 0.666145391 -> violated
+   control odd n=1: lower 0.6645787 upper 0.6645787 truth 0.666145391 -> violated
+   control odd n=3: lower 0.6663111 upper 0.6661076 truth 0.666145391 -> violated
+   control odd n=5: lower 0.6661529 upper 0.6661431 truth 0.666145391 -> violated
+PASS fixedP h=0 (1, 0) q8r.3 r=2: int L = matrix lower (diff -1.336382e-51), int U 0.66662 >= matrix upper 0.6664024, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (1, 0) q8r.3 r=2: int L = matrix lower (diff -5.345529e-51), int U 0.6661545 >= matrix upper 0.6661497, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 2/3 B 2
+PASS fixedP h=2 (1, 0) q8r.3 r=2: int L = matrix lower (diff 1.336382e-50), int U 0.6661456 >= matrix upper 0.6661455, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/6 B 3
+   control swap h=0: truth - lower = 0.002143655 ; upper - truth = 0.0002570245 (exact truth)
+PASS control_swap h=0 (1, 0) q8r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 2.141699e-5 ; upper - truth = 4.270885e-6 (exact truth)
+PASS control_swap h=1 (1, 0) q8r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 3.92003e-7 ; upper - truth = 1.093703e-7 (exact truth)
+PASS control_swap h=2 (1, 0) q8r.3 r=2: lower-as-upper violated
+== pair (1, 0) node q26r.3 r=1: truth 0.679132149 +- 0.0e+00, m_t=1.076428 m_s=1.0
+PASS taylor n=2 (1, 0) q26r.3 r=1: deg(lo,up)=(4,2) lo 0.6734029 up 0.681162 width/value 0.01142503 lo-gap 0.008436106 up-gap 0.002988924
+PASS taylor n=4 (1, 0) q26r.3 r=1: deg(lo,up)=(8,6) lo 0.6782995 up 0.6798221 width/value 0.002242073 lo-gap 0.00122608 up-gap 0.001015993
+PASS taylor n=6 (1, 0) q26r.3 r=1: deg(lo,up)=(12,10) lo 0.6786084 up 0.6798006 width/value 0.0017555 lo-gap 0.0007711976 up-gap 0.0009843029
+PASS matrix h=0 (1, 0) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.6734029 up 0.6801455 width/value 0.00992825 lo-gap 0.008436106 up-gap 0.001492144
+PASS matrix h=1 (1, 0) q26r.3 r=1: deg(lo,up)=(4,6) lo 0.6789054 up 0.6791927 width/value 0.0004230034 lo-gap 0.0003338875 up-gap 8.911595e-5
+PASS matrix h=2 (1, 0) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.6791136 up 0.6791385 width/value 3.677417e-5 lo-gap 2.735425e-5 up-gap 9.419916e-6
+PASS matrix h=3 (1, 0) q26r.3 r=1: deg(lo,up)=(8,10) lo 0.6791297 up 0.6791332 width/value 5.049712e-6 lo-gap 3.574796e-6 up-gap 1.474917e-6
+PASS matrix h=4 (1, 0) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.6791317 up 0.6791324 width/value 9.645863e-7 lo-gap 6.546455e-7 up-gap 3.099409e-7
+PASS prodGR k=1 (1, 0) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.6734029 up 0.6801455 width/value 0.00992825 lo-gap 0.008436106 up-gap 0.001492144
+PASS prodGR k=2 (1, 0) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.6789054 up 0.6791927 width/value 0.0004230034 lo-gap 0.0003338875 up-gap 8.911595e-5
+PASS prodGR k=3 (1, 0) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.6791136 up 0.6791385 width/value 3.677417e-5 lo-gap 2.735425e-5 up-gap 9.419916e-6
+   budget deg<= 4: taylor n=2 0.01142503, matrix h=0 0.00992825, prodGR k=1 0.00992825  -> narrowest: matrix
+   budget deg<= 6: taylor n=2 0.01142503, matrix h=1 0.0004230034, prodGR k=1 0.00992825  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 0.002242073, matrix h=2 3.677417e-5, prodGR k=2 0.0004230034  -> narrowest: matrix
+   budget deg<=10: taylor n=4 0.002242073, matrix h=3 5.049712e-6, prodGR k=2 0.0004230034  -> narrowest: matrix
+   budget deg<=12: taylor n=6 0.0017555, matrix h=4 9.645863e-7, prodGR k=3 3.677417e-5  -> narrowest: matrix
+   control K=1 (n=2): lower 0.6734029 upper 0.681162 truth 0.679132149 -> not violated here
+   control K=1 (n=4): lower 0.6782995 upper 0.6798221 truth 0.679132149 -> not violated here
+   control odd n=1: lower 0.6734029 upper 0.6734029 truth 0.679132149 -> violated
+   control odd n=3: lower 0.6806111 upper 0.6781228 truth 0.679132149 -> violated
+   control odd n=5: lower 0.679714 upper 0.6785239 truth 0.679132149 -> violated
+PASS fixedP h=0 (1, 0) q26r.3 r=1: int L = matrix lower (diff 0.0), int U 0.681162 >= matrix upper 0.6801455, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (1, 0) q26r.3 r=1: int L = matrix lower (diff 2.672765e-51), int U 0.6792793 >= matrix upper 0.6791927, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 2/3 B 2
+PASS fixedP h=2 (1, 0) q26r.3 r=1: int L = matrix lower (diff 1.336382e-51), int U 0.6791501 >= matrix upper 0.6791385, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/6 B 3
+PASS fixedP h=3 (1, 0) q26r.3 r=1: int L = matrix lower (diff -1.870935e-50), int U 0.6791353 >= matrix upper 0.6791332, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 4/10 B 4
+PASS fixedP h=4 (1, 0) q26r.3 r=1: int L = matrix lower (diff -1.603659e-50), int U 0.6791329 >= matrix upper 0.6791324, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 5/15 B 5
+   control swap h=0: truth - lower = 0.005729231 ; upper - truth = 0.001013363 (exact truth)
+PASS control_swap h=0 (1, 0) q26r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 0.0002267537 ; upper - truth = 6.052151e-5 (exact truth)
+PASS control_swap h=1 (1, 0) q26r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 1.857715e-5 ; upper - truth = 6.397368e-6 (exact truth)
+PASS control_swap h=2 (1, 0) q26r.3 r=1: lower-as-upper violated
+== pair (1, 0) node q26r.3 r=2: truth 0.640659228 +- 0.0e+00, m_t=1.076428 m_s=1.0
+PASS taylor n=2 (1, 0) q26r.3 r=2: deg(lo,up)=(4,2) lo 0.6255904 up 0.6477659 width/value 0.03461357 lo-gap 0.02352079 up-gap 0.01109278
+PASS taylor n=4 (1, 0) q26r.3 r=2: deg(lo,up)=(8,6) lo 0.6370896 up 0.6442705 width/value 0.01120857 lo-gap 0.005571804 up-gap 0.005636769
+PASS taylor n=6 (1, 0) q26r.3 r=2: deg(lo,up)=(12,10) lo 0.6374974 up 0.6453351 width/value 0.01223369 lo-gap 0.004935225 up-gap 0.007298461
+PASS matrix h=0 (1, 0) q26r.3 r=2: deg(lo,up)=(4,8) lo 0.6189649 up 0.6487993 width/value 0.04656829 lo-gap 0.03386246 up-gap 0.01270583
+PASS matrix h=1 (1, 0) q26r.3 r=2: deg(lo,up)=(6,10) lo 0.6387923 up 0.6418089 width/value 0.004708677 lo-gap 0.002914096 up-gap 0.001794581
+PASS matrix h=2 (1, 0) q26r.3 r=2: deg(lo,up)=(8,12) lo 0.6404001 up 0.6408813 width/value 0.0007511353 lo-gap 0.0004044666 up-gap 0.0003466687
+PASS prodGR k=1 (1, 0) q26r.3 r=2: deg(lo,up)=(2,4) lo 0.6255904 up 0.6440401 width/value 0.02879798 lo-gap 0.02352079 up-gap 0.005277191
+PASS prodGR k=2 (1, 0) q26r.3 r=2: deg(lo,up)=(6,8) lo 0.6397579 up 0.640935 width/value 0.001837242 lo-gap 0.001406829 up-gap 0.0004304128
+PASS prodGR k=3 (1, 0) q26r.3 r=2: deg(lo,up)=(10,12) lo 0.6405647 up 0.6406949 width/value 0.0002032407 lo-gap 0.000147547 up-gap 5.569361e-5
+   budget deg<= 4: taylor n=2 0.03461357, prodGR k=1 0.02879798  -> narrowest: prodGR
+   budget deg<= 6: taylor n=2 0.03461357, prodGR k=1 0.02879798  -> narrowest: prodGR
+   budget deg<= 8: taylor n=4 0.01120857, matrix h=0 0.04656829, prodGR k=2 0.001837242  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 0.01120857, matrix h=1 0.004708677, prodGR k=2 0.001837242  -> narrowest: prodGR
+   budget deg<=12: taylor n=4 0.01120857, matrix h=2 0.0007511353, prodGR k=3 0.0002032407  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.6255904 upper 0.6333495 truth 0.640659228 -> violated
+   control K=1 (n=4): lower 0.6370896 upper 0.6386123 truth 0.640659228 -> violated
+   control odd n=1: lower 0.6255904 upper 0.6255904 truth 0.640659228 -> violated
+   control odd n=3: lower 0.6456796 upper 0.6362564 truth 0.640659228 -> violated
+   control odd n=5: lower 0.6436602 upper 0.6369419 truth 0.640659228 -> violated
+PASS fixedP h=0 (1, 0) q26r.3 r=2: int L = matrix lower (diff 0.0), int U 0.6605002 >= matrix upper 0.6487993, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (1, 0) q26r.3 r=2: int L = matrix lower (diff 2.672765e-51), int U 0.6445339 >= matrix upper 0.6418089, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 2/3 B 2
+PASS fixedP h=2 (1, 0) q26r.3 r=2: int L = matrix lower (diff 2.405488e-50), int U 0.6416502 >= matrix upper 0.6408813, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/6 B 3
+   control swap h=0: truth - lower = 0.0216943 ; upper - truth = 0.008140107 (exact truth)
+PASS control_swap h=0 (1, 0) q26r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 0.001866942 ; upper - truth = 0.001149715 (exact truth)
+PASS control_swap h=1 (1, 0) q26r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 0.0002591253 ; upper - truth = 0.0002220965 (exact truth)
+PASS control_swap h=2 (1, 0) q26r.3 r=2: lower-as-upper violated
+== pair (2, 1) node q8r.3 r=1: truth 0.557521293 +- 0.0e+00, m_t=1.029541 m_s=1.021333
+PASS taylor n=2 (2, 1) q8r.3 r=1: deg(lo,up)=(4,2) lo 0.5566129 up 0.5576394 width/value 0.001841336 lo-gap 0.001629429 up-gap 0.0002119071
+PASS taylor n=4 (2, 1) q8r.3 r=1: deg(lo,up)=(8,6) lo 0.5575117 up 0.5575237 width/value 2.156397e-5 lo-gap 1.719839e-5 up-gap 4.365579e-6
+PASS taylor n=6 (2, 1) q8r.3 r=1: deg(lo,up)=(12,10) lo 0.5575209 up 0.5575214 width/value 9.555146e-7 lo-gap 7.017205e-7 up-gap 2.537941e-7
+PASS matrix h=0 (2, 1) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.5565445 up 0.5576128 width/value 0.001916108 lo-gap 0.001752027 up-gap 0.000164081
+PASS matrix h=1 (2, 1) q8r.3 r=1: deg(lo,up)=(4,6) lo 0.5575166 up 0.557522 width/value 9.617988e-6 lo-gap 8.428345e-6 up-gap 1.189642e-6
+PASS matrix h=2 (2, 1) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.5575212 up 0.5575213 width/value 1.006506e-7 lo-gap 8.458331e-8 up-gap 1.606727e-8
+PASS matrix h=3 (2, 1) q8r.3 r=1: deg(lo,up)=(8,10) lo 0.5575213 up 0.5575213 width/value 1.832467e-9 lo-gap 1.480448e-9 up-gap 3.520187e-10
+PASS matrix h=4 (2, 1) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.5575213 up 0.5575213 width/value 5.103853e-11 lo-gap 4.026121e-11 up-gap 1.077733e-11
+PASS prodGR k=1 (2, 1) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.5565445 up 0.5576128 width/value 0.001916108 lo-gap 0.001752027 up-gap 0.000164081
+PASS prodGR k=2 (2, 1) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.5575142 up 0.5575223 width/value 1.450765e-5 lo-gap 1.270661e-5 up-gap 1.801043e-6
+PASS prodGR k=3 (2, 1) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.5575212 up 0.5575213 width/value 2.618757e-7 lo-gap 2.198241e-7 up-gap 4.205156e-8
+   budget deg<= 4: taylor n=2 0.001841336, matrix h=0 0.001916108, prodGR k=1 0.001916108  -> narrowest: taylor
+   budget deg<= 6: taylor n=2 0.001841336, matrix h=1 9.617988e-6, prodGR k=1 0.001916108  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 2.156397e-5, matrix h=2 1.006506e-7, prodGR k=2 1.450765e-5  -> narrowest: matrix
+   budget deg<=10: taylor n=4 2.156397e-5, matrix h=3 1.832467e-9, prodGR k=2 1.450765e-5  -> narrowest: matrix
+   budget deg<=12: taylor n=6 9.555146e-7, matrix h=4 5.103853e-11, prodGR k=3 2.618757e-7  -> narrowest: matrix
+   control K=1 (n=2): lower 0.5566129 upper 0.5576394 truth 0.557521293 -> not violated here
+   control K=1 (n=4): lower 0.5575117 upper 0.5575237 truth 0.557521293 -> not violated here
+   control odd n=1: lower 0.5565427 upper 0.556579 truth 0.557521293 -> violated
+   control odd n=3: lower 0.5575848 upper 0.5575073 truth 0.557521293 -> violated
+   control odd n=5: lower 0.557523 upper 0.5575208 truth 0.557521293 -> violated
+PASS fixedP h=0 (2, 1) q8r.3 r=1: int L = matrix lower (diff 1.336382e-51), int U 0.5576541 >= matrix upper 0.5576128, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (2, 1) q8r.3 r=1: int L = matrix lower (diff -6.681912e-51), int U 0.5575224 >= matrix upper 0.557522, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (2, 1) q8r.3 r=1: int L = matrix lower (diff 1.870935e-50), int U 0.5575213 >= matrix upper 0.5575213, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+PASS fixedP h=3 (2, 1) q8r.3 r=1: int L = matrix lower (diff -9.488315e-50), int U 0.5575213 >= matrix upper 0.5575213, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 10/10 B 10
+PASS fixedP h=4 (2, 1) q8r.3 r=1: int L = matrix lower (diff -1.086479e-48), int U 0.5575213 >= matrix upper 0.5575213, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 15/15 B 15
+   control swap h=0: truth - lower = 0.0009767921 ; upper - truth = 9.147868e-5 (exact truth)
+PASS control_swap h=0 (2, 1) q8r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 4.698982e-6 ; upper - truth = 6.632508e-7 (exact truth)
+PASS control_swap h=1 (2, 1) q8r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 4.7157e-8 ; upper - truth = 8.957844e-9 (exact truth)
+PASS control_swap h=2 (2, 1) q8r.3 r=1: lower-as-upper violated
+== pair (2, 1) node q8r.3 r=2: truth 0.531976094 +- 0.0e+00, m_t=1.029541 m_s=1.021333
+PASS taylor n=2 (2, 1) q8r.3 r=2: deg(lo,up)=(4,2) lo 0.5294422 up 0.5324749 width/value 0.00570084 lo-gap 0.004763179 up-gap 0.0009376609
+PASS taylor n=4 (2, 1) q8r.3 r=2: deg(lo,up)=(8,6) lo 0.5319322 up 0.5319912 width/value 0.0001108452 lo-gap 8.244947e-5 up-gap 2.839571e-5
+PASS taylor n=6 (2, 1) q8r.3 r=2: deg(lo,up)=(12,10) lo 0.5319736 up 0.5319773 width/value 6.869925e-6 lo-gap 4.683641e-6 up-gap 2.186283e-6
+PASS matrix h=0 (2, 1) q8r.3 r=2: deg(lo,up)=(4,8) lo 0.5282495 up 0.5327097 width/value 0.008384169 lo-gap 0.007005222 up-gap 0.001378947
+PASS matrix h=1 (2, 1) q8r.3 r=2: deg(lo,up)=(6,10) lo 0.531931 up 0.53199 width/value 0.0001110535 lo-gap 8.484054e-5 up-gap 2.621298e-5
+PASS matrix h=2 (2, 1) q8r.3 r=2: deg(lo,up)=(8,12) lo 0.5319752 up 0.5319765 width/value 2.348223e-6 lo-gap 1.640463e-6 up-gap 7.077599e-7
+PASS prodGR k=1 (2, 1) q8r.3 r=2: deg(lo,up)=(2,4) lo 0.529251 up 0.5323132 width/value 0.005756316 lo-gap 0.005122599 up-gap 0.0006337171
+PASS prodGR k=2 (2, 1) q8r.3 r=2: deg(lo,up)=(6,8) lo 0.5319444 up 0.5319814 width/value 6.961094e-5 lo-gap 5.961301e-5 up-gap 9.997932e-6
+PASS prodGR k=3 (2, 1) q8r.3 r=2: deg(lo,up)=(10,12) lo 0.5319754 up 0.5319763 width/value 1.683196e-6 lo-gap 1.385249e-6 up-gap 2.979475e-7
+   budget deg<= 4: taylor n=2 0.00570084, prodGR k=1 0.005756316  -> narrowest: taylor
+   budget deg<= 6: taylor n=2 0.00570084, prodGR k=1 0.005756316  -> narrowest: taylor
+   budget deg<= 8: taylor n=4 0.0001108452, matrix h=0 0.008384169, prodGR k=2 6.961094e-5  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 0.0001108452, matrix h=1 0.0001110535, prodGR k=2 6.961094e-5  -> narrowest: prodGR
+   budget deg<=12: taylor n=6 6.869925e-6, matrix h=2 2.348223e-6, prodGR k=3 1.683196e-6  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.5294472 upper 0.5304738 truth 0.531976094 -> violated
+   control K=1 (n=4): lower 0.5319322 upper 0.5319443 truth 0.531976094 -> violated
+   control odd n=1: lower 0.5291751 upper 0.5293166 truth 0.531976094 -> violated
+   control odd n=3: lower 0.532208 upper 0.5319037 truth 0.531976094 -> violated
+   control odd n=5: lower 0.5319855 upper 0.5319723 truth 0.531976094 -> violated
+PASS fixedP h=0 (2, 1) q8r.3 r=2: int L = matrix lower (diff 0.0), int U 0.5330883 >= matrix upper 0.5327097, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (2, 1) q8r.3 r=2: int L = matrix lower (diff 2.405488e-50), int U 0.5320015 >= matrix upper 0.53199, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (2, 1) q8r.3 r=2: int L = matrix lower (diff 1.135925e-49), int U 0.5319769 >= matrix upper 0.5319765, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+   control swap h=0: truth - lower = 0.003726611 ; upper - truth = 0.0007335668 (exact truth)
+PASS control_swap h=0 (2, 1) q8r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 4.513314e-5 ; upper - truth = 1.394468e-5 (exact truth)
+PASS control_swap h=1 (2, 1) q8r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 8.726871e-7 ; upper - truth = 3.765114e-7 (exact truth)
+PASS control_swap h=2 (2, 1) q8r.3 r=2: lower-as-upper violated
+== pair (2, 1) node q26r.3 r=1: truth 0.561753119 +- 0.0e+00, m_t=1.107318 m_s=1.079364
+PASS taylor n=2 (2, 1) q26r.3 r=1: deg(lo,up)=(4,2) lo 0.551811 up 0.5666279 width/value 0.02637615 lo-gap 0.01769842 up-gap 0.008677724
+PASS taylor n=4 (2, 1) q26r.3 r=1: deg(lo,up)=(8,6) lo 0.5604436 up 0.5631885 width/value 0.004886414 lo-gap 0.002331165 up-gap 0.002555249
+PASS taylor n=6 (2, 1) q26r.3 r=1: deg(lo,up)=(12,10) lo 0.5608872 up 0.5632025 width/value 0.004121562 lo-gap 0.001541534 up-gap 0.002580028
+PASS matrix h=0 (2, 1) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.5508471 up 0.5654028 width/value 0.02591125 lo-gap 0.01941429 up-gap 0.006496958
+PASS matrix h=1 (2, 1) q26r.3 r=1: deg(lo,up)=(4,6) lo 0.5612132 up 0.5620223 width/value 0.001440244 lo-gap 0.000961133 up-gap 0.0004791106
+PASS matrix h=2 (2, 1) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.5617025 up 0.5617862 width/value 0.0001489939 lo-gap 9.009143e-5 up-gap 5.890252e-5
+PASS matrix h=3 (2, 1) q26r.3 r=1: deg(lo,up)=(8,10) lo 0.5617456 up 0.5617592 width/value 2.415775e-5 lo-gap 1.341165e-5 up-gap 1.074611e-5
+PASS matrix h=4 (2, 1) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.5617515 up 0.5617546 width/value 5.542927e-6 lo-gap 2.856528e-6 up-gap 2.686399e-6
+PASS prodGR k=1 (2, 1) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.5508471 up 0.5654028 width/value 0.02591125 lo-gap 0.01941429 up-gap 0.006496958
+PASS prodGR k=2 (2, 1) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.5608526 up 0.5622134 width/value 0.002422287 lo-gap 0.001602996 up-gap 0.0008192907
+PASS prodGR k=3 (2, 1) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.5615756 up 0.5618748 width/value 0.0005326423 lo-gap 0.0003160695 up-gap 0.0002165728
+   budget deg<= 4: taylor n=2 0.02637615, matrix h=0 0.02591125, prodGR k=1 0.02591125  -> narrowest: matrix
+   budget deg<= 6: taylor n=2 0.02637615, matrix h=1 0.001440244, prodGR k=1 0.02591125  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 0.004886414, matrix h=2 0.0001489939, prodGR k=2 0.002422287  -> narrowest: matrix
+   budget deg<=10: taylor n=4 0.004886414, matrix h=3 2.415775e-5, prodGR k=2 0.002422287  -> narrowest: matrix
+   budget deg<=12: taylor n=6 0.004121562, matrix h=4 5.542927e-6, prodGR k=3 0.0005326423  -> narrowest: matrix
+   control K=1 (n=2): lower 0.551811 upper 0.5666279 truth 0.561753119 -> not violated here
+   control K=1 (n=4): lower 0.5604436 upper 0.5631885 truth 0.561753119 -> not violated here
+   control odd n=1: lower 0.5507392 upper 0.5513963 truth 0.561753119 -> violated
+   control odd n=3: lower 0.564013 upper 0.5596352 truth 0.561753119 -> violated
+   control odd n=5: lower 0.5626355 upper 0.5604875 truth 0.561753119 -> violated
+PASS fixedP h=0 (2, 1) q26r.3 r=1: int L = matrix lower (diff 0.0), int U 0.5676658 >= matrix upper 0.5654028, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (2, 1) q26r.3 r=1: int L = matrix lower (diff -4.009147e-51), int U 0.562314 >= matrix upper 0.5620223, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (2, 1) q26r.3 r=1: int L = matrix lower (diff -5.345529e-51), int U 0.5618371 >= matrix upper 0.5617862, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+PASS fixedP h=3 (2, 1) q26r.3 r=1: int L = matrix lower (diff -3.340956e-50), int U 0.5617715 >= matrix upper 0.5617592, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 10/10 B 10
+PASS fixedP h=4 (2, 1) q26r.3 r=1: int L = matrix lower (diff -7.884656e-50), int U 0.5617586 >= matrix upper 0.5617546, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 15/15 B 15
+   control swap h=0: truth - lower = 0.01090604 ; upper - truth = 0.003649686 (exact truth)
+PASS control_swap h=0 (2, 1) q26r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 0.0005399195 ; upper - truth = 0.0002691419 (exact truth)
+PASS control_swap h=1 (2, 1) q26r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 5.060914e-5 ; upper - truth = 3.308868e-5 (exact truth)
+PASS control_swap h=2 (2, 1) q26r.3 r=1: lower-as-upper violated
+== pair (2, 1) node q26r.3 r=2: truth 0.486405310 +- 0.0e+00, m_t=1.107318 m_s=1.079364
+PASS taylor n=2 (2, 1) q26r.3 r=2: deg(lo,up)=(4,2) lo 0.4621011 up 0.5047345 width/value 0.08764996 lo-gap 0.04996703 up-gap 0.03768292
+PASS taylor n=4 (2, 1) q26r.3 r=2: deg(lo,up)=(8,6) lo 0.4811851 up 0.494287 width/value 0.02693626 lo-gap 0.01073227 up-gap 0.01620399
+PASS taylor n=6 (2, 1) q26r.3 r=2: deg(lo,up)=(12,10) lo 0.4803746 up 0.4970213 width/value 0.03422396 lo-gap 0.01239853 up-gap 0.02182543
+PASS matrix h=0 (2, 1) q26r.3 r=2: deg(lo,up)=(4,8) lo 0.4489665 up 0.5158448 width/value 0.1374949 lo-gap 0.07697038 up-gap 0.06052456
+PASS matrix h=1 (2, 1) q26r.3 r=2: deg(lo,up)=(6,10) lo 0.4817915 up 0.4925883 width/value 0.02219705 lo-gap 0.009485501 up-gap 0.01271154
+PASS matrix h=2 (2, 1) q26r.3 r=2: deg(lo,up)=(8,12) lo 0.4855912 up 0.4880228 width/value 0.004999265 lo-gap 0.001673802 up-gap 0.003325463
+PASS prodGR k=1 (2, 1) q26r.3 r=2: deg(lo,up)=(2,4) lo 0.4604243 up 0.4976758 width/value 0.07658527 lo-gap 0.05341426 up-gap 0.02317101
+PASS prodGR k=2 (2, 1) q26r.3 r=2: deg(lo,up)=(6,8) lo 0.4832548 up 0.4882566 width/value 0.0102831 lo-gap 0.006477036 up-gap 0.003806064
+PASS prodGR k=3 (2, 1) q26r.3 r=2: deg(lo,up)=(10,12) lo 0.4856466 up 0.4869715 width/value 0.002723948 lo-gap 0.001559883 up-gap 0.001164065
+   budget deg<= 4: taylor n=2 0.08764996, prodGR k=1 0.07658527  -> narrowest: prodGR
+   budget deg<= 6: taylor n=2 0.08764996, prodGR k=1 0.07658527  -> narrowest: prodGR
+   budget deg<= 8: taylor n=4 0.02693626, matrix h=0 0.1374949, prodGR k=2 0.0102831  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 0.02693626, matrix h=1 0.02219705, prodGR k=2 0.0102831  -> narrowest: prodGR
+   budget deg<=12: taylor n=4 0.02693626, matrix h=2 0.004999265, prodGR k=3 0.002723948  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.4630478 upper 0.4778647 truth 0.486405310 -> violated
+   control K=1 (n=4): lower 0.481543 upper 0.4842879 truth 0.486405310 -> violated
+   control odd n=1: lower 0.4589338 upper 0.4613429 truth 0.486405310 -> violated
+   control odd n=3: lower 0.4929574 upper 0.476835 truth 0.486405310 -> violated
+   control odd n=5: lower 0.4899067 upper 0.4784424 truth 0.486405310 -> violated
+PASS fixedP h=0 (2, 1) q26r.3 r=2: int L = matrix lower (diff -6.681912e-52), int U 0.5470824 >= matrix upper 0.5158448, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (2, 1) q26r.3 r=2: int L = matrix lower (diff -1.470021e-50), int U 0.5085494 >= matrix upper 0.4925883, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (2, 1) q26r.3 r=2: int L = matrix lower (diff 7.350103e-50), int U 0.4964311 >= matrix upper 0.4880228, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+   control swap h=0: truth - lower = 0.0374388 ; upper - truth = 0.02943947 (exact truth)
+PASS control_swap h=0 (2, 1) q26r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 0.004613798 ; upper - truth = 0.006182963 (exact truth)
+PASS control_swap h=1 (2, 1) q26r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 0.0008141463 ; upper - truth = 0.001617523 (exact truth)
+PASS control_swap h=2 (2, 1) q26r.3 r=2: lower-as-upper violated
+   control-variate truth (h=2 polynomial): plain MC 0.375562325 -> 0.375562605298 +- 1.2e-09
+== pair (5, 2) node q8r.3 r=1: truth 0.375562605 +- 1.2e-09, m_t=1.040727 m_s=1.029596
+PASS taylor n=2 (5, 2) q8r.3 r=1: deg(lo,up)=(4,2) lo 0.3750041 up 0.3756339 width/value 0.001676941 lo-gap 0.001487188 up-gap 0.0001897528
+PASS taylor n=4 (5, 2) q8r.3 r=1: deg(lo,up)=(8,6) lo 0.3755588 up 0.3755635 width/value 1.244711e-5 lo-gap 1.006628e-5 up-gap 2.380827e-6
+PASS taylor n=6 (5, 2) q8r.3 r=1: deg(lo,up)=(12,10) lo 0.3755625 up 0.3755626 width/value 3.844235e-7 lo-gap 2.886136e-7 up-gap 9.580986e-8
+PASS matrix h=0 (5, 2) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.3749715 up 0.3756236 width/value 0.00173631 lo-gap 0.001573788 up-gap 0.0001625218
+PASS matrix h=1 (5, 2) q8r.3 r=1: deg(lo,up)=(4,6) lo 0.3755605 up 0.3755629 width/value 6.395451e-6 lo-gap 5.574064e-6 up-gap 8.213867e-7
+PASS matrix h=2 (5, 2) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.3755626 up 0.3755626 width/value 5.196892e-8 lo-gap 4.49902e-8 up-gap 6.978717e-9
+PASS matrix h=3 (5, 2) q8r.3 r=1: deg(lo,up)=(8,10) lo 0.3755626 up 0.3755626 width/value 8.219558e-10 lo-gap 2.416023e-9 up-gap -1.594068e-9
+PASS matrix h=4 (5, 2) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.3755626 up 0.3755626 width/value 2.167785e-11 lo-gap 1.780569e-9 up-gap -1.758891e-9
+PASS prodGR k=1 (5, 2) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.3749715 up 0.3756236 width/value 0.00173631 lo-gap 0.001573788 up-gap 0.0001625218
+PASS prodGR k=2 (5, 2) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.3755595 up 0.3755631 width/value 9.462744e-6 lo-gap 8.277256e-6 up-gap 1.185488e-6
+PASS prodGR k=3 (5, 2) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.3755626 up 0.3755626 width/value 1.204853e-7 lo-gap 1.030021e-7 up-gap 1.748321e-8
+   budget deg<= 4: taylor n=2 0.001676941, matrix h=0 0.00173631, prodGR k=1 0.00173631  -> narrowest: taylor
+   budget deg<= 6: taylor n=2 0.001676941, matrix h=1 6.395451e-6, prodGR k=1 0.00173631  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 1.244711e-5, matrix h=2 5.196892e-8, prodGR k=2 9.462744e-6  -> narrowest: matrix
+   budget deg<=10: taylor n=4 1.244711e-5, matrix h=3 8.219558e-10, prodGR k=2 9.462744e-6  -> narrowest: matrix
+   budget deg<=12: taylor n=6 3.844235e-7, matrix h=4 2.167785e-11, prodGR k=3 1.204853e-7  -> narrowest: matrix
+   control K=1 (n=2): lower 0.3750041 upper 0.3756339 truth 0.375562605 -> not violated here
+   control K=1 (n=4): lower 0.3755588 upper 0.3755635 truth 0.375562605 -> not violated here
+   control odd n=1: lower 0.3749704 upper 0.374988 truth 0.375562605 -> violated
+   control odd n=3: lower 0.3755905 upper 0.3755564 truth 0.375562605 -> violated
+   control odd n=5: lower 0.3755632 upper 0.3755624 truth 0.375562605 -> violated
+PASS fixedP h=0 (5, 2) q8r.3 r=1: int L = matrix lower (diff 6.681912e-52), int U 0.3756399 >= matrix upper 0.3756236, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (5, 2) q8r.3 r=1: int L = matrix lower (diff -4.009147e-51), int U 0.375563 >= matrix upper 0.3755629, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (5, 2) q8r.3 r=1: int L = matrix lower (diff 2.004574e-50), int U 0.3755626 >= matrix upper 0.3755626, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+PASS fixedP h=3 (5, 2) q8r.3 r=1: int L = matrix lower (diff -2.325305e-49), int U 0.3755626 >= matrix upper 0.3755626, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 10/10 B 10
+PASS fixedP h=4 (5, 2) q8r.3 r=1: int L = matrix lower (diff -2.766311e-49), int U 0.3755626 >= matrix upper 0.3755626, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 15/15 B 15
+   control swap h=0: truth - lower = 509230.0 se (>0 => 'lower as upper' violated); upper - truth = 52587.1 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (5, 2) q8r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 1803.6 se (>0 => 'lower as upper' violated); upper - truth = 265.8 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (5, 2) q8r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 14.6 se (>0 => 'lower as upper' violated); upper - truth = 2.3 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (5, 2) q8r.3 r=1: lower-as-upper violated
+   control-variate truth (h=2 polynomial): plain MC 0.351564225 -> 0.351554621997 +- 2.3e-08
+== pair (5, 2) node q8r.3 r=2: truth 0.351554622 +- 2.3e-08, m_t=1.040727 m_s=1.029596
+PASS taylor n=2 (5, 2) q8r.3 r=2: deg(lo,up)=(4,2) lo 0.3500147 up 0.3518637 width/value 0.00525943 lo-gap 0.004380397 up-gap 0.000879033
+PASS taylor n=4 (5, 2) q8r.3 r=2: deg(lo,up)=(8,6) lo 0.3515375 up 0.3515603 width/value 6.478975e-5 lo-gap 4.871864e-5 up-gap 1.607111e-5
+PASS taylor n=6 (5, 2) q8r.3 r=2: deg(lo,up)=(12,10) lo 0.3515539 up 0.3515549 width/value 2.799004e-6 lo-gap 1.968075e-6 up-gap 8.309287e-7
+PASS matrix h=0 (5, 2) q8r.3 r=2: deg(lo,up)=(4,8) lo 0.3493442 up 0.3520363 width/value 0.007657639 lo-gap 0.006287527 up-gap 0.001370111
+PASS matrix h=1 (5, 2) q8r.3 r=2: deg(lo,up)=(6,10) lo 0.3515349 up 0.3515609 width/value 7.380948e-5 lo-gap 5.596082e-5 up-gap 1.784866e-5
+PASS matrix h=2 (5, 2) q8r.3 r=2: deg(lo,up)=(8,12) lo 0.3515543 up 0.3515547 width/value 1.191841e-6 lo-gap 8.571027e-7 up-gap 3.347385e-7
+PASS prodGR k=1 (5, 2) q8r.3 r=2: deg(lo,up)=(2,4) lo 0.3499253 up 0.3517797 width/value 0.005274801 lo-gap 0.004634686 up-gap 0.0006401154
+PASS prodGR k=2 (5, 2) q8r.3 r=2: deg(lo,up)=(6,8) lo 0.3515407 up 0.351557 width/value 4.6286e-5 lo-gap 3.954563e-5 up-gap 6.740371e-6
+PASS prodGR k=3 (5, 2) q8r.3 r=2: deg(lo,up)=(10,12) lo 0.3515544 up 0.3515547 width/value 7.96546e-7 lo-gap 6.916504e-7 up-gap 1.048956e-7
+   budget deg<= 4: taylor n=2 0.00525943, prodGR k=1 0.005274801  -> narrowest: taylor
+   budget deg<= 6: taylor n=2 0.00525943, prodGR k=1 0.005274801  -> narrowest: taylor
+   budget deg<= 8: taylor n=4 6.478975e-5, matrix h=0 0.007657639, prodGR k=2 4.6286e-5  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 6.478975e-5, matrix h=1 7.380948e-5, prodGR k=2 4.6286e-5  -> narrowest: prodGR
+   budget deg<=12: taylor n=6 2.799004e-6, matrix h=2 1.191841e-6, prodGR k=3 7.96546e-7  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.3500169 upper 0.3506466 truth 0.351554622 -> violated
+   control K=1 (n=4): lower 0.3515375 upper 0.3515422 truth 0.351554622 -> violated
+   control odd n=1: lower 0.3498879 upper 0.3499559 truth 0.351554622 -> violated
+   control odd n=3: lower 0.3516552 upper 0.3515219 truth 0.351554622 -> violated
+   control odd n=5: lower 0.3515576 upper 0.3515534 truth 0.351554622 -> violated
+PASS fixedP h=0 (5, 2) q8r.3 r=2: int L = matrix lower (diff 0.0), int U 0.3521819 >= matrix upper 0.3520363, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (5, 2) q8r.3 r=2: int L = matrix lower (diff -2.672765e-51), int U 0.3515641 >= matrix upper 0.3515609, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (5, 2) q8r.3 r=2: int L = matrix lower (diff 2.058029e-49), int U 0.3515548 >= matrix upper 0.3515547, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+   control swap h=0: truth - lower = 97746.9 se (>0 => 'lower as upper' violated); upper - truth = 21300.0 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (5, 2) q8r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 870.0 se (>0 => 'lower as upper' violated); upper - truth = 277.5 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (5, 2) q8r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 13.3 se (>0 => 'lower as upper' violated); upper - truth = 5.2 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (5, 2) q8r.3 r=2: lower-as-upper violated
+   control-variate truth (h=1 polynomial): plain MC 0.379120732 -> 0.379121318068 +- 4.4e-06
+== pair (5, 2) node q26r.3 r=1: truth 0.379121318 +- 4.4e-06, m_t=1.145585 m_s=1.108009
+PASS taylor n=2 (5, 2) q26r.3 r=1: deg(lo,up)=(4,2) lo 0.3728788 up 0.3822666 width/value 0.02476208 lo-gap 0.01646571 up-gap 0.008296365
+PASS taylor n=4 (5, 2) q26r.3 r=1: deg(lo,up)=(8,6) lo 0.3785102 up 0.3798119 width/value 0.003433378 lo-gap 0.00161192 up-gap 0.001821458
+PASS taylor n=6 (5, 2) q26r.3 r=1: deg(lo,up)=(12,10) lo 0.3787543 up 0.3798014 width/value 0.002761788 lo-gap 0.000968015 up-gap 0.001793773
+PASS matrix h=0 (5, 2) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.3724394 up 0.3817589 width/value 0.0245818 lo-gap 0.01762471 up-gap 0.006957093
+PASS matrix h=1 (5, 2) q26r.3 r=1: deg(lo,up)=(4,6) lo 0.3788289 up 0.3792955 width/value 0.001230761 lo-gap 0.0007712215 up-gap 0.0004595399
+PASS matrix h=2 (5, 2) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.3790919 up 0.3791431 width/value 0.0001350691 lo-gap 7.765589e-5 up-gap 5.74132e-5
+PASS matrix h=3 (5, 2) q26r.3 r=1: deg(lo,up)=(8,10) lo 0.3791151 up 0.3791249 width/value 2.567849e-5 lo-gap 1.633097e-5 up-gap 9.34752e-6
+PASS matrix h=4 (5, 2) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.3791187 up 0.3791214 width/value 7.226359e-6 lo-gap 6.967157e-6 up-gap 2.59202e-7
+PASS prodGR k=1 (5, 2) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.3724394 up 0.3817589 width/value 0.0245818 lo-gap 0.01762471 up-gap 0.006957093
+PASS prodGR k=2 (5, 2) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.3786646 up 0.3793949 width/value 0.001926427 lo-gap 0.001204791 up-gap 0.000721636
+PASS prodGR k=3 (5, 2) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.3790357 up 0.3791932 width/value 0.0004153757 lo-gap 0.0002257663 up-gap 0.0001896095
+   budget deg<= 4: taylor n=2 0.02476208, matrix h=0 0.0245818, prodGR k=1 0.0245818  -> narrowest: matrix
+   budget deg<= 6: taylor n=2 0.02476208, matrix h=1 0.001230761, prodGR k=1 0.0245818  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 0.003433378, matrix h=2 0.0001350691, prodGR k=2 0.001926427  -> narrowest: matrix
+   budget deg<=10: taylor n=4 0.003433378, matrix h=3 2.567849e-5, prodGR k=2 0.001926427  -> narrowest: matrix
+   budget deg<=12: taylor n=6 0.002761788, matrix h=4 7.226359e-6, prodGR k=3 0.0004153757  -> narrowest: matrix
+   control K=1 (n=2): lower 0.3728788 upper 0.3822666 truth 0.379121318 -> not violated here
+   control K=1 (n=4): lower 0.3785102 upper 0.3798119 truth 0.379121318 -> not violated here
+   control odd n=1: lower 0.3723719 upper 0.3726891 truth 0.379121318 -> violated
+   control odd n=3: lower 0.3802241 upper 0.3780092 truth 0.379121318 -> violated
+   control odd n=5: lower 0.3795057 upper 0.3785323 truth 0.379121318 -> violated
+PASS fixedP h=0 (5, 2) q26r.3 r=1: int L = matrix lower (diff -6.681912e-52), int U 0.3827102 >= matrix upper 0.3817589, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (5, 2) q26r.3 r=1: int L = matrix lower (diff -1.336382e-51), int U 0.3794185 >= matrix upper 0.3792955, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (5, 2) q26r.3 r=1: int L = matrix lower (diff -8.018294e-51), int U 0.3791692 >= matrix upper 0.3791431, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+PASS fixedP h=3 (5, 2) q26r.3 r=1: int L = matrix lower (diff 2.338669e-50), int U 0.3791332 >= matrix upper 0.3791249, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 10/10 B 10
+PASS fixedP h=4 (5, 2) q26r.3 r=1: int L = matrix lower (diff 5.612806e-50), int U 0.3791251 >= matrix upper 0.3791214, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 15/15 B 15
+   control swap h=0: truth - lower = 1510.4 se (>0 => 'lower as upper' violated); upper - truth = 596.2 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (5, 2) q26r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 66.1 se (>0 => 'lower as upper' violated); upper - truth = 39.4 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (5, 2) q26r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 6.7 se (>0 => 'lower as upper' violated); upper - truth = 4.9 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (5, 2) q26r.3 r=1: lower-as-upper violated
+   control-variate truth (h=0 polynomial): plain MC 0.308462751 -> 0.308418909209 +- 2.4e-05
+== pair (5, 2) node q26r.3 r=2: truth 0.308418909 +- 2.4e-05, m_t=1.145585 m_s=1.108009
+PASS taylor n=2 (5, 2) q26r.3 r=2: deg(lo,up)=(4,2) lo 0.2939372 up 0.3203231 width/value 0.08555223 lo-gap 0.04695473 up-gap 0.0385975
+PASS taylor n=4 (5, 2) q26r.3 r=2: deg(lo,up)=(8,6) lo 0.3061694 up 0.3121858 width/value 0.01950735 lo-gap 0.007293731 up-gap 0.01221362
+PASS taylor n=6 (5, 2) q26r.3 r=2: deg(lo,up)=(12,10) lo 0.3061804 up 0.3133023 width/value 0.02309159 lo-gap 0.007257969 up-gap 0.01583362
+PASS matrix h=0 (5, 2) q26r.3 r=2: deg(lo,up)=(4,8) lo 0.2869894 up 0.3291619 width/value 0.1367379 lo-gap 0.06948197 up-gap 0.06725589
+PASS matrix h=1 (5, 2) q26r.3 r=2: deg(lo,up)=(6,10) lo 0.3060899 up 0.3124718 width/value 0.02069217 lo-gap 0.00755145 up-gap 0.01314072
+PASS matrix h=2 (5, 2) q26r.3 r=2: deg(lo,up)=(8,12) lo 0.3080074 up 0.3095855 width/value 0.005116998 lo-gap 0.001334356 up-gap 0.003782642
+PASS prodGR k=1 (5, 2) q26r.3 r=2: deg(lo,up)=(2,4) lo 0.2932203 up 0.3165346 width/value 0.07559303 lo-gap 0.04927926 up-gap 0.02631377
+PASS prodGR k=2 (5, 2) q26r.3 r=2: deg(lo,up)=(6,8) lo 0.3068773 up 0.3095429 width/value 0.008642757 lo-gap 0.004998364 up-gap 0.003644394
+PASS prodGR k=3 (5, 2) q26r.3 r=2: deg(lo,up)=(10,12) lo 0.3080793 up 0.308773 width/value 0.002249402 lo-gap 0.001101208 up-gap 0.001148195
+   budget deg<= 4: taylor n=2 0.08555223, prodGR k=1 0.07559303  -> narrowest: prodGR
+   budget deg<= 6: taylor n=2 0.08555223, prodGR k=1 0.07559303  -> narrowest: prodGR
+   budget deg<= 8: taylor n=4 0.01950735, matrix h=0 0.1367379, prodGR k=2 0.008642757  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 0.01950735, matrix h=1 0.02069217, prodGR k=2 0.008642757  -> narrowest: prodGR
+   budget deg<=12: taylor n=4 0.01950735, matrix h=2 0.005116998, prodGR k=3 0.002249402  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.2943409 upper 0.3037287 truth 0.308418909 -> violated
+   control K=1 (n=4): lower 0.3062479 upper 0.3075495 truth 0.308418909 -> violated
+   control odd n=1: lower 0.2924833 upper 0.2936136 truth 0.308418909 -> violated
+   control odd n=3: lower 0.3115161 upper 0.3034468 truth 0.308418909 -> violated
+   control odd n=5: lower 0.3099786 upper 0.3047703 truth 0.308418909 -> violated
+PASS fixedP h=0 (5, 2) q26r.3 r=2: int L = matrix lower (diff -6.681912e-52), int U 0.3415214 >= matrix upper 0.3291619, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (5, 2) q26r.3 r=2: int L = matrix lower (diff 3.340956e-51), int U 0.3191287 >= matrix upper 0.3124718, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (5, 2) q26r.3 r=2: int L = matrix lower (diff -3.675051e-50), int U 0.3143728 >= matrix upper 0.3095855, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+   control swap h=0: truth - lower = 909.4 se (>0 => 'lower as upper' violated); upper - truth = 880.3 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (5, 2) q26r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 98.8 se (>0 => 'lower as upper' violated); upper - truth = 172.0 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (5, 2) q26r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 17.5 se (>0 => 'lower as upper' violated); upper - truth = 49.5 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (5, 2) q26r.3 r=2: lower-as-upper violated
+   control-variate truth (h=2 polynomial): plain MC 0.319909816 -> 0.319906188001 +- 1.8e-10
+== pair (7, 6) node q8r.3 r=1: truth 0.319906188 +- 1.8e-10, m_t=1.044784 m_s=1.043
+PASS taylor n=2 (7, 6) q8r.3 r=1: deg(lo,up)=(4,2) lo 0.3195077 up 0.319958 width/value 0.001407556 lo-gap 0.001245546 up-gap 0.0001620109
+PASS taylor n=4 (7, 6) q8r.3 r=1: deg(lo,up)=(8,6) lo 0.3199046 up 0.3199065 width/value 6.207616e-6 lo-gap 5.106022e-6 up-gap 1.101594e-6
+PASS taylor n=6 (7, 6) q8r.3 r=1: deg(lo,up)=(12,10) lo 0.3199062 up 0.3199062 width/value 1.030949e-7 lo-gap 7.993272e-8 up-gap 2.316216e-8
+PASS matrix h=0 (7, 6) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.3194719 up 0.3199559 width/value 0.00151299 lo-gap 0.001357642 up-gap 0.0001553486
+PASS matrix h=1 (7, 6) q8r.3 r=1: deg(lo,up)=(4,6) lo 0.319905 up 0.3199064 width/value 4.105443e-6 lo-gap 3.571772e-6 up-gap 5.336708e-7
+PASS matrix h=2 (7, 6) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.3199062 up 0.3199062 width/value 2.213279e-8 lo-gap 1.889854e-8 up-gap 3.234248e-9
+PASS matrix h=3 (7, 6) q8r.3 r=1: deg(lo,up)=(8,10) lo 0.3199062 up 0.3199062 width/value 2.208163e-10 lo-gap 5.024281e-10 up-gap -2.816119e-10
+PASS matrix h=4 (7, 6) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.3199062 up 0.3199062 width/value 3.48295e-12 lo-gap 3.274618e-10 up-gap -3.239789e-10
+PASS prodGR k=1 (7, 6) q8r.3 r=1: deg(lo,up)=(2,4) lo 0.3194719 up 0.3199559 width/value 0.00151299 lo-gap 0.001357642 up-gap 0.0001553486
+PASS prodGR k=2 (7, 6) q8r.3 r=1: deg(lo,up)=(6,8) lo 0.3199044 up 0.3199064 width/value 6.309931e-6 lo-gap 5.495001e-6 up-gap 8.149298e-7
+PASS prodGR k=3 (7, 6) q8r.3 r=1: deg(lo,up)=(10,12) lo 0.3199062 up 0.3199062 width/value 5.908645e-8 lo-gap 5.000179e-8 up-gap 9.084655e-9
+   budget deg<= 4: taylor n=2 0.001407556, matrix h=0 0.00151299, prodGR k=1 0.00151299  -> narrowest: taylor
+   budget deg<= 6: taylor n=2 0.001407556, matrix h=1 4.105443e-6, prodGR k=1 0.00151299  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 6.207616e-6, matrix h=2 2.213279e-8, prodGR k=2 6.309931e-6  -> narrowest: matrix
+   budget deg<=10: taylor n=4 6.207616e-6, matrix h=3 2.208163e-10, prodGR k=2 6.309931e-6  -> narrowest: matrix
+   budget deg<=12: taylor n=6 1.030949e-7, matrix h=4 3.48295e-12, prodGR k=3 5.908645e-8  -> narrowest: matrix
+   control K=1 (n=2): lower 0.3195077 upper 0.319958 truth 0.319906188 -> not violated here
+   control K=1 (n=4): lower 0.3199046 upper 0.3199065 truth 0.319906188 -> not violated here
+   control odd n=1: lower 0.3194703 upper 0.3194899 truth 0.319906188 -> violated
+   control odd n=3: lower 0.3199198 upper 0.319903 truth 0.319906188 -> violated
+   control odd n=5: lower 0.3199064 upper 0.3199061 truth 0.319906188 -> violated
+PASS fixedP h=0 (7, 6) q8r.3 r=1: int L = matrix lower (diff 0.0), int U 0.3199642 >= matrix upper 0.3199559, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (7, 6) q8r.3 r=1: int L = matrix lower (diff -2.004574e-51), int U 0.3199064 >= matrix upper 0.3199064, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (7, 6) q8r.3 r=1: int L = matrix lower (diff -2.004574e-50), int U 0.3199062 >= matrix upper 0.3199062, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+PASS fixedP h=3 (7, 6) q8r.3 r=1: int L = matrix lower (diff 6.08054e-50), int U 0.3199062 >= matrix upper 0.3199062, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 10/10 B 10
+PASS fixedP h=4 (7, 6) q8r.3 r=1: int L = matrix lower (diff -7.049417e-49), int U 0.3199062 >= matrix upper 0.3199062, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 15/15 B 15
+   control swap h=0: truth - lower = 2434998.3 se (>0 => 'lower as upper' violated); upper - truth = 278625.4 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (7, 6) q8r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 6406.2 se (>0 => 'lower as upper' violated); upper - truth = 957.2 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (7, 6) q8r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 33.9 se (>0 => 'lower as upper' violated); upper - truth = 5.8 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (7, 6) q8r.3 r=1: lower-as-upper violated
+   control-variate truth (h=2 polynomial): plain MC 0.294346723 -> 0.294337176680 +- 3.8e-09
+== pair (7, 6) node q8r.3 r=2: truth 0.294337177 +- 3.8e-09, m_t=1.044784 m_s=1.043
+PASS taylor n=2 (7, 6) q8r.3 r=2: deg(lo,up)=(4,2) lo 0.2932526 up 0.2945666 width/value 0.004464274 lo-gap 0.003684717 up-gap 0.0007795574
+PASS taylor n=4 (7, 6) q8r.3 r=2: deg(lo,up)=(8,6) lo 0.2943299 up 0.2943395 width/value 3.260187e-5 lo-gap 2.482541e-5 up-gap 7.776463e-6
+PASS taylor n=6 (7, 6) q8r.3 r=2: deg(lo,up)=(12,10) lo 0.294337 up 0.2943372 width/value 7.561585e-7 lo-gap 5.476639e-7 up-gap 2.084946e-7
+PASS matrix h=0 (7, 6) q8r.3 r=2: deg(lo,up)=(4,8) lo 0.292741 up 0.2947244 width/value 0.006738526 lo-gap 0.005423107 up-gap 0.001315418
+PASS matrix h=1 (7, 6) q8r.3 r=2: deg(lo,up)=(6,10) lo 0.2943264 up 0.2943407 width/value 4.864429e-5 lo-gap 3.672811e-5 up-gap 1.191618e-5
+PASS matrix h=2 (7, 6) q8r.3 r=2: deg(lo,up)=(8,12) lo 0.2943371 up 0.2943372 width/value 5.373824e-7 lo-gap 3.856216e-7 up-gap 1.517608e-7
+PASS prodGR k=1 (7, 6) q8r.3 r=2: deg(lo,up)=(2,4) lo 0.2931549 up 0.2945197 width/value 0.00463688 lo-gap 0.004016668 up-gap 0.0006202122
+PASS prodGR k=2 (7, 6) q8r.3 r=2: deg(lo,up)=(6,8) lo 0.2943294 up 0.2943386 width/value 3.127162e-5 lo-gap 2.653922e-5 up-gap 4.732397e-6
+PASS prodGR k=3 (7, 6) q8r.3 r=2: deg(lo,up)=(10,12) lo 0.2943371 up 0.2943372 width/value 3.982175e-7 lo-gap 3.368646e-7 up-gap 6.135289e-8
+   budget deg<= 4: taylor n=2 0.004464274, prodGR k=1 0.00463688  -> narrowest: taylor
+   budget deg<= 6: taylor n=2 0.004464274, prodGR k=1 0.00463688  -> narrowest: taylor
+   budget deg<= 8: taylor n=4 3.260187e-5, matrix h=0 0.006738526, prodGR k=2 3.127162e-5  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 3.260187e-5, matrix h=1 4.864429e-5, prodGR k=2 3.127162e-5  -> narrowest: prodGR
+   budget deg<=12: taylor n=6 7.561585e-7, matrix h=2 5.373824e-7, prodGR k=3 3.982175e-7  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.293254 upper 0.2937042 truth 0.294337177 -> violated
+   control K=1 (n=4): lower 0.2943299 upper 0.2943319 truth 0.294337177 -> violated
+   control odd n=1: lower 0.2931127 upper 0.293188 truth 0.294337177 -> violated
+   control odd n=3: lower 0.2943855 upper 0.2943204 truth 0.294337177 -> violated
+   control odd n=5: lower 0.2943381 upper 0.2943368 truth 0.294337177 -> violated
+PASS fixedP h=0 (7, 6) q8r.3 r=2: int L = matrix lower (diff 0.0), int U 0.294798 >= matrix upper 0.2947244, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (7, 6) q8r.3 r=2: int L = matrix lower (diff -2.672765e-51), int U 0.2943419 >= matrix upper 0.2943407, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (7, 6) q8r.3 r=2: int L = matrix lower (diff -3.207318e-50), int U 0.2943372 >= matrix upper 0.2943372, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+   control swap h=0: truth - lower = 416962.2 se (>0 => 'lower as upper' violated); upper - truth = 101137.5 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (7, 6) q8r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 2823.9 se (>0 => 'lower as upper' violated); upper - truth = 916.2 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (7, 6) q8r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 29.6 se (>0 => 'lower as upper' violated); upper - truth = 11.7 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (7, 6) q8r.3 r=2: lower-as-upper violated
+   control-variate truth (h=2 polynomial): plain MC 0.324847615 -> 0.324838611695 +- 1.6e-06
+== pair (7, 6) node q26r.3 r=1: truth 0.324838612 +- 1.6e-06, m_t=1.160122 m_s=1.154244
+PASS taylor n=2 (7, 6) q26r.3 r=1: deg(lo,up)=(4,2) lo 0.3202739 up 0.3272335 width/value 0.02142481 lo-gap 0.01405232 up-gap 0.007372487
+PASS taylor n=4 (7, 6) q26r.3 r=1: deg(lo,up)=(8,6) lo 0.3245487 up 0.3251517 width/value 0.001856204 lo-gap 0.0008924221 up-gap 0.0009637822
+PASS taylor n=6 (7, 6) q26r.3 r=1: deg(lo,up)=(12,10) lo 0.3247238 up 0.3250455 width/value 0.0009901905 lo-gap 0.0003533001 up-gap 0.0006368905
+PASS matrix h=0 (7, 6) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.319802 up 0.3271215 width/value 0.02253266 lo-gap 0.01550488 up-gap 0.007027777
+PASS matrix h=1 (7, 6) q26r.3 r=1: deg(lo,up)=(4,6) lo 0.3246595 up 0.3249578 width/value 0.0009184222 lo-gap 0.0005513995 up-gap 0.0003670227
+PASS matrix h=2 (7, 6) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.3248232 up 0.3248524 width/value 8.992299e-5 lo-gap 4.738025e-5 up-gap 4.254274e-5
+PASS matrix h=3 (7, 6) q26r.3 r=1: deg(lo,up)=(8,10) lo 0.3248356 up 0.3248413 width/value 1.765254e-5 lo-gap 9.295237e-6 up-gap 8.357307e-6
+PASS matrix h=4 (7, 6) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.3248374 up 0.3248392 width/value 5.596807e-6 lo-gap 3.709706e-6 up-gap 1.887101e-6
+PASS prodGR k=1 (7, 6) q26r.3 r=1: deg(lo,up)=(2,4) lo 0.319802 up 0.3271215 width/value 0.02253266 lo-gap 0.01550488 up-gap 0.007027777
+PASS prodGR k=2 (7, 6) q26r.3 r=1: deg(lo,up)=(6,8) lo 0.3245535 up 0.3250313 width/value 0.001470881 lo-gap 0.0008776471 up-gap 0.0005932343
+PASS prodGR k=3 (7, 6) q26r.3 r=1: deg(lo,up)=(10,12) lo 0.3247911 up 0.3248863 width/value 0.0002932683 lo-gap 0.0001463597 up-gap 0.0001469086
+   budget deg<= 4: taylor n=2 0.02142481, matrix h=0 0.02253266, prodGR k=1 0.02253266  -> narrowest: taylor
+   budget deg<= 6: taylor n=2 0.02142481, matrix h=1 0.0009184222, prodGR k=1 0.02253266  -> narrowest: matrix
+   budget deg<= 8: taylor n=4 0.001856204, matrix h=2 8.992299e-5, prodGR k=2 0.001470881  -> narrowest: matrix
+   budget deg<=10: taylor n=4 0.001856204, matrix h=3 1.765254e-5, prodGR k=2 0.001470881  -> narrowest: matrix
+   budget deg<=12: taylor n=6 0.0009901905, matrix h=4 5.596807e-6, prodGR k=3 0.0002932683  -> narrowest: matrix
+   control K=1 (n=2): lower 0.3202739 upper 0.3272335 truth 0.324838612 -> not violated here
+   control K=1 (n=4): lower 0.3245487 upper 0.3251517 truth 0.324838612 -> not violated here
+   control odd n=1: lower 0.3197152 upper 0.3200573 truth 0.324838612 -> violated
+   control odd n=3: lower 0.3254256 upper 0.3242176 truth 0.324838612 -> violated
+   control odd n=5: lower 0.324983 upper 0.3246251 truth 0.324838612 -> violated
+PASS fixedP h=0 (7, 6) q26r.3 r=1: int L = matrix lower (diff 0.0), int U 0.3276496 >= matrix upper 0.3271215, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (7, 6) q26r.3 r=1: int L = matrix lower (diff -8.686485e-51), int U 0.3250171 >= matrix upper 0.3249578, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (7, 6) q26r.3 r=1: int L = matrix lower (diff 1.135925e-50), int U 0.3248651 >= matrix upper 0.3248524, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+PASS fixedP h=3 (7, 6) q26r.3 r=1: int L = matrix lower (diff -8.218751e-50), int U 0.3248462 >= matrix upper 0.3248413, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 10/10 B 10
+PASS fixedP h=4 (7, 6) q26r.3 r=1: int L = matrix lower (diff 5.27871e-50), int U 0.3248419 >= matrix upper 0.3248392, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 15/15 B 15
+   control swap h=0: truth - lower = 3056.8 se (>0 => 'lower as upper' violated); upper - truth = 1385.5 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (7, 6) q26r.3 r=1: lower-as-upper violated
+   control swap h=1: truth - lower = 108.7 se (>0 => 'lower as upper' violated); upper - truth = 72.4 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (7, 6) q26r.3 r=1: lower-as-upper violated
+   control swap h=2: truth - lower = 9.3 se (>0 => 'lower as upper' violated); upper - truth = 8.4 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (7, 6) q26r.3 r=1: lower-as-upper violated
+   control-variate truth (h=0 polynomial): plain MC 0.249625355 -> 0.249633771295 +- 1.5e-05
+== pair (7, 6) node q26r.3 r=2: truth 0.249633771 +- 1.5e-05, m_t=1.160122 m_s=1.154244
+PASS taylor n=2 (7, 6) q26r.3 r=2: deg(lo,up)=(4,2) lo 0.2394893 up 0.2586619 width/value 0.07680293 lo-gap 0.04063731 up-gap 0.03616562
+PASS taylor n=4 (7, 6) q26r.3 r=2: deg(lo,up)=(8,6) lo 0.2485813 up 0.2512933 width/value 0.0108638 lo-gap 0.004215881 up-gap 0.006647919
+PASS taylor n=6 (7, 6) q26r.3 r=2: deg(lo,up)=(12,10) lo 0.2489174 up 0.2510571 width/value 0.008571553 lo-gap 0.002869733 up-gap 0.00570182
+PASS matrix h=0 (7, 6) q26r.3 r=2: deg(lo,up)=(4,8) lo 0.2343436 up 0.2669586 width/value 0.1306511 lo-gap 0.06125027 up-gap 0.06940087
+PASS matrix h=1 (7, 6) q26r.3 r=2: deg(lo,up)=(6,10) lo 0.2482059 up 0.2523987 width/value 0.01679564 lo-gap 0.005719804 up-gap 0.01107583
+PASS matrix h=2 (7, 6) q26r.3 r=2: deg(lo,up)=(8,12) lo 0.2493716 up 0.2503935 width/value 0.004093643 lo-gap 0.001050263 up-gap 0.00304338
+PASS prodGR k=1 (7, 6) q26r.3 r=2: deg(lo,up)=(2,4) lo 0.2386346 up 0.2565101 width/value 0.07160677 lo-gap 0.04406112 up-gap 0.02754566
+PASS prodGR k=2 (7, 6) q26r.3 r=2: deg(lo,up)=(6,8) lo 0.2486553 up 0.2503761 width/value 0.006893183 lo-gap 0.003919658 up-gap 0.002973525
+PASS prodGR k=3 (7, 6) q26r.3 r=2: deg(lo,up)=(10,12) lo 0.2494062 up 0.2498229 width/value 0.001669439 lo-gap 0.0009116544 up-gap 0.0007577847
+   budget deg<= 4: taylor n=2 0.07680293, prodGR k=1 0.07160677  -> narrowest: prodGR
+   budget deg<= 6: taylor n=2 0.07680293, prodGR k=1 0.07160677  -> narrowest: prodGR
+   budget deg<= 8: taylor n=4 0.0108638, matrix h=0 0.1306511, prodGR k=2 0.006893183  -> narrowest: prodGR
+   budget deg<=10: taylor n=4 0.0108638, matrix h=1 0.01679564, prodGR k=2 0.006893183  -> narrowest: prodGR
+   budget deg<=12: taylor n=6 0.008571553, matrix h=2 0.004093643, prodGR k=3 0.001669439  -> narrowest: prodGR
+   control K=1 (n=2): lower 0.23974 upper 0.2466996 truth 0.249633771 -> violated
+   control K=1 (n=4): lower 0.248611 upper 0.249214 truth 0.249633771 -> violated
+   control odd n=1: lower 0.2378269 upper 0.2390157 truth 0.249633771 -> violated
+   control odd n=3: lower 0.2511427 upper 0.2468373 truth 0.249633771 -> violated
+   control odd n=5: lower 0.2501517 upper 0.248286 truth 0.249633771 -> violated
+PASS fixedP h=0 (7, 6) q26r.3 r=2: int L = matrix lower (diff -3.340956e-52), int U 0.2735403 >= matrix upper 0.2669586, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 1/1 B 1
+PASS fixedP h=1 (7, 6) q26r.3 r=2: int L = matrix lower (diff -1.336382e-51), int U 0.2555493 >= matrix upper 0.2523987, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 3/3 B 3
+PASS fixedP h=2 (7, 6) q26r.3 r=2: int L = matrix lower (diff -5.211891e-50), int U 0.2529989 >= matrix upper 0.2503935, pointwise L<=1/D<=U on 200 pts [1,50]^2: True, rank A 6/6 B 6
+   control swap h=0: truth - lower = 1045.6 se (>0 => 'lower as upper' violated); upper - truth = 1184.7 se (>0 => 'upper as lower' violated)
+PASS control_swap h=0 (7, 6) q26r.3 r=2: lower-as-upper violated
+   control swap h=1: truth - lower = 97.6 se (>0 => 'lower as upper' violated); upper - truth = 189.1 se (>0 => 'upper as lower' violated)
+PASS control_swap h=1 (7, 6) q26r.3 r=2: lower-as-upper violated
+   control swap h=2: truth - lower = 17.9 se (>0 => 'lower as upper' violated); upper - truth = 52.0 se (>0 => 'upper as lower' violated)
+PASS control_swap h=2 (7, 6) q26r.3 r=2: lower-as-upper violated
+0 FAIL

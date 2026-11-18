@@ -1,0 +1,4 @@
+T=32: omega4 0.15s
+T=64: omega4 0.54s
+T=128: omega4 6.17s
+T=256: omega4 76.60s

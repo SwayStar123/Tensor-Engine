@@ -1,0 +1,36 @@
+8.3 derivative coefficient (small radius) 2.8310
+
+=== lambda_min of the centre C (layer 0) and along the closure trajectory ===
+  T=8: lambda_min(C_0) = 0.5856
+  T=32: lambda_min(C_0) = 0.5828
+  T=256: lambda_min(C_0) = 0.5826
+  T=8 along closure trajectory l=0..3: ['0.5856', '0.5899', '0.5929', '0.5953']
+
+=== eta growth with T (entries with eta>0) ===
+  T=8: N=1000000 pairs; eta max 1.881e-03, median 1.489e-04, rms 4.165e-04; sqrt(sum_{t>=s} eta^2) 2.464e-03; sqrt(sum_full eta^2) 2.627e-03; max se_rel 0.086; diag-rms 8.65e-04, offdiag-rms 1.72e-04
+  T=16: N=400000 pairs; eta max 1.705e-03, median 6.855e-05, rms 2.100e-04; sqrt(sum_{t>=s} eta^2) 2.441e-03; sqrt(sum_full eta^2) 2.656e-03; max se_rel 0.153; diag-rms 5.69e-04, offdiag-rms 9.57e-05
+  T=32: N=120000 pairs; eta max 1.780e-03, median 2.973e-05, rms 1.097e-04; sqrt(sum_{t>=s} eta^2) 2.519e-03; sqrt(sum_full eta^2) 2.773e-03; max se_rel 0.286; diag-rms 4.02e-04, offdiag-rms 5.20e-05
+  T=64: N=20000 pairs; eta max 1.627e-03, median 1.133e-05, rms 5.391e-05; sqrt(sum_{t>=s} eta^2) 2.458e-03; sqrt(sum_full eta^2) 2.751e-03; max se_rel 0.396; diag-rms 2.68e-04, offdiag-rms 2.75e-05
+  fit eta_rms ~ T^-0.98 (log-log over T=[8, 16, 32, 64]); eta_rms(T) = 3.19e-03 T^-0.98
+
+=== aggregated entrywise-derivative bound z_l (F->F, relative-to-absolute via 1/lambda_min) ===
+  T=8 (layer-0 centre): z <= alpha^2 * 2.831 * sqrt(sum_full eta^2) / lambda_min = 3.1751e-03   (lambda_min 0.586)
+  T=8 layer-3 centre: eta max 5.022e-04, rms(nonzero) 1.279e-04; z <= 9.8689e-04
+  measured ||D(F-F_closure)|| (P127 referee, finite differences) 1.0e-4..3.1e-4; j = 1.20..1.30; d_l = 1.8e-4..4.4e-4; tube r_L = 1.73e-3
+   toy recurrence with z=0 (defect-only): r_L = 1.7276e-03
+   toy recurrence with z = measured 3e-4: r_L = 1.7285e-03
+   toy recurrence with z = certified-by-eta bound: r_L = 1.7370e-03
+
+=== Hilbert-Schmidt aggregates HS_W(T) = sqrt(sum_full eta^2) (within sequence) and HS_X(T) (one cross-sequence block, independent heads) ===
+  T=8: HS_W 2.627e-03, HS_X 1.016e-03
+  T=16: HS_W 2.656e-03, HS_X 1.223e-03
+  T=32: HS_W 2.773e-03, HS_X 1.418e-03
+  T=64: HS_W 2.751e-03
+  fit HS_W ~ T^0.03
+  fit HS_X ~ T^0.24
+
+=== extrapolation: z = alpha^2 * COEF * sqrt(B HS_W^2 + B(B-1) HS_X^2) / lambda_min (lambda_min >= 0.5) ===
+  toy: B=1, T=8, M=8, alpha^2=0.250: HS_W 2.63e-03 (measured), HS_X 1.02e-03 -> z ~ 0.0037; z/j(1.3) = 0.0029; amplification (1.3+z)/1.3 per block, ^4 blocks = 1.0115
+  tiny: B=4, T=32, M=128, alpha^2=0.250: HS_W 2.77e-03 (measured), HS_X 1.42e-03 -> z ~ 0.0105; z/j(1.3) = 0.0081; amplification (1.3+z)/1.3 per block, ^4 blocks = 1.0327
+  demo: B=2, T=256, M=512, alpha^2=0.083: HS_W 2.88e-03 (extrapolated by power law), HS_X 2.35e-03 -> z ~ 0.0025; z/j(1.3) = 0.0019; amplification (1.3+z)/1.3 per block, ^12 blocks = 1.0231
+0 FAIL

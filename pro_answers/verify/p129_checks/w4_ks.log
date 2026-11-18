@@ -1,0 +1,4 @@
+PASS 4.3 KS p-values for |q_t|^2 uniform over 40 seeds: min p 0.0545, #p<0.01: 0, uniformity KS p=0.985
+PASS 4.3 KS p-values for q_t.q_s uniform over 40 seeds: min p 0.0158, #p<0.01: 0, uniformity KS p=0.777
+PASS 4.3 KS p-values for |q_s|^2 uniform over 40 seeds: min p 0.0185, #p<0.01: 0, uniformity KS p=0.427
+0 FAIL

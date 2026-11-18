@@ -1,0 +1,14 @@
+PASS 7.1 DN vs mpmath derivative: max abs err 1.4e-17
+PASS 7.1 D2N vs mpmath mixed second derivative: max abs err 1.8e-15
+PASS 7.1 control DN missing a term fires: err 6.43e-01
+PASS 7.1 control D2N (0.75 -> 0.5) fires: 
+PASS 7.1 diagonal DN_ii = eps H_ii / a_i^2: 2.8e-17
+PASS 7.1 diagonal D2N_ii = -2 eps H_ii J_ii / a_i^3: 1.9e-15
+PASS 7.1 DN vs central finite difference: 1.1e-10
+PASS 7.2 DN majorant valid on random enclosures: 0 violations / 322620 entries (300 enclosures x 60 samples); max |DN|/bound = 1.0000
+PASS 7.2 control: drop N_ij/2 term fires: 95876 violations / 322620
+PASS 7.2 D2N majorant valid on random enclosures: 0 violations / 322620
+PASS 7.2 diagonal estimate valid: 0 violations / 71700; attained (equality) at the lower corner: max rel dev 4.2e-11
+PASS 7.2 control diagonal estimate with a-hat^2 fires: 900 violations / 900
+diag derivative per unit H_ii: naive 6.384e+00 vs simplified 1.019e-05, ratio 6.27e+05
+0 FAIL

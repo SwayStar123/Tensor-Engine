@@ -1,0 +1,12 @@
+PASS identity: 1280 cases (1020 with Z/m>2) p=1..4 n=1..8, max rel err 6.6e-38
+PASS bound_p1: violations 0, sup ratio/K = 1.0 (Z/m>2 samples 18858)
+PASS bound_p2: violations 0, sup ratio/K = 1.0 (Z/m>2 samples 18528)
+PASS bound_p3: violations 0, sup ratio/K = 1.0 (Z/m>2 samples 19399)
+PASS bound_p4: violations 0, sup ratio/K = 1.0 (Z/m>2 samples 18737)
+PASS sharp_Z1: ratio at Z=1 equals K, max rel dev 2.08e-46
+PASS K2_K4_formula: K_n2=1+n/m dev 5.35e-51, K_n4 formula dev 1.09e-47
+PASS control_K=1: wrong constant violated in 281/558 points
+PASS control_K=K_{n,p-1}: wrong constant violated in 73/558 points
+PASS control_Z<1: bound violated for Z<1 in 72/72 points
+PASS control_series_diverges: Z/m=3: tail series partial sums ['-8.156e+6', '1.701e+7', '-1.588e+13'] (finite identity gives 1.1111111)
+0 FAIL

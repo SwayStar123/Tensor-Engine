@@ -1,0 +1,4 @@
+G_ts(u,v) = E[p_tu p_sv - P5] over 200000 antithetic pairs, 148s; max |G| 1.46e-04, max se 4.9e-06, median |G|/se over nonzero entries 6.8
+  ||G||_F 3.115e-04; ||se||_F (noise floor of ||G||) 1.231e-05
+alpha^2 ||D_R delta||_F->F (coefficient part, symmetrised output) = 5.698e-05   (unsymmetrised 5.698e-05); pure-noise control operator norm 3.778e-06
+  compare P127 measured ||D(F-F_closure)|| 1e-4..3e-4 (all parts), j = 1.2-1.3

@@ -1,0 +1,38 @@
+t= 1 beta 0.8312  eps(n) 3.85e-02 4.87e-03 1.13e-03 3.80e-04 1.67e-04   [0s]
+t= 2 beta 0.7495  eps(n) 3.80e-02 4.69e-03 1.22e-03 4.96e-04 2.67e-04   [0s]
+t= 3 beta 0.6950  eps(n) 3.65e-02 4.26e-03 1.14e-03 5.06e-04 3.00e-04   [0s]
+t= 4 beta 0.6535  eps(n) 3.51e-02 3.88e-03 1.05e-03 4.87e-04 3.05e-04   [0s]
+t= 5 beta 0.6197  eps(n) 3.40e-02 3.58e-03 9.57e-04 4.58e-04 2.98e-04   [0s]
+t= 6 beta 0.5910  eps(n) 3.31e-02 3.34e-03 8.74e-04 4.26e-04 2.85e-04   [0s]
+t= 7 beta 0.5662  eps(n) 3.22e-02 3.13e-03 8.01e-04 3.93e-04 2.68e-04   [1s]
+t= 8 beta 0.5443  eps(n) 3.15e-02 2.96e-03 7.36e-04 3.62e-04   [1s]
+t= 9 beta 0.5247  eps(n) 3.09e-02 2.80e-03 6.77e-04 3.33e-04   [3s]
+t=10 beta 0.5071  eps(n) 3.02e-02 2.66e-03 6.25e-04 3.06e-04   [4s]
+t=11 beta 0.4911  eps(n) 2.97e-02 2.54e-03 5.78e-04 2.81e-04   [8s]
+t=12 beta 0.4764  eps(n) 2.91e-02 2.42e-03 5.36e-04 2.59e-04   [14s]
+t=13 beta 0.4630  eps(n) 2.86e-02 2.32e-03 4.97e-04 2.38e-04   [24s]
+t=14 beta 0.4506  eps(n) 2.81e-02 2.22e-03 4.63e-04 2.19e-04   [44s]
+t=15 beta 0.4391  eps(n) 2.77e-02 2.13e-03 4.32e-04 2.03e-04   [74s]
+t=16 beta 0.4284  eps(n) 2.72e-02 2.04e-03 4.03e-04   [80s]
+t=17 beta 0.4185  eps(n) 2.68e-02 1.96e-03 3.77e-04   [88s]
+t=18 beta 0.4092  eps(n) 2.64e-02 1.89e-03 3.54e-04   [101s]
+t=19 beta 0.4004  eps(n) 2.60e-02 1.82e-03 3.32e-04   [119s]
+t=20 beta 0.3922  eps(n) 2.56e-02 1.75e-03 3.13e-04   [147s]
+t=21 beta 0.3845  eps(n) 2.52e-02 1.69e-03 2.95e-04   [185s]
+t=22 beta 0.3772  eps(n) 2.49e-02 1.63e-03   [187s]
+t=23 beta 0.3703  eps(n) 2.45e-02 1.58e-03   [191s]
+t=24 beta 0.3637  eps(n) 2.42e-02 1.53e-03   [196s]
+t=25 beta 0.3575  eps(n) 2.39e-02 1.48e-03   [202s]
+t=26 beta 0.3516  eps(n) 2.35e-02 1.43e-03   [210s]
+t=27 beta 0.3460  eps(n) 2.32e-02 1.39e-03   [220s]
+t=28 beta 0.3406  eps(n) 2.29e-02 1.35e-03   [232s]
+t=29 beta 0.3354  eps(n) 2.27e-02 1.31e-03   [247s]
+t=30 beta 0.3305  eps(n) 2.24e-02 1.27e-03   [264s]
+t=31 beta 0.3258  eps(n) 2.21e-02 1.24e-03   [285s]
+uniform n=1: max-entry bound / max|Omega| = 4.857e-02
+uniform n=2: max-entry bound / max|Omega| = 5.968e-03
+uniform n=3 (rows>21 at 2): max-entry bound / max|Omega| = 1.463e-03
+max available: max-entry bound / max|Omega| = 6.161e-04
+greedy n_t (tau=0.001): [1, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+  max-entry bound 9.987e-04 at (np.int64(3), np.int64(15)); Frobenius 2.841e-03 of ||Omega||_F
+  A_ts vertices r = n_t + n_s: histogram {np.int64(3): np.int64(17), np.int64(4): np.int64(148), np.int64(5): np.int64(206), np.int64(6): np.int64(100), np.int64(7): np.int64(24), np.int64(8): np.int64(1)}; multiset tuples over all pairs per Wishart node 1.440e+08; x 1152 nodes x ~15 ns = 2.489e+03 s per block (one sequence)

@@ -1,0 +1,8 @@
+t=31: integral M=1.347551e-01, integral omitted=2.002e-08
+   |q|^2 in [0,26): share of integral M 9.988e-01, omitted 1.633e-08 (81.58% of total omitted)
+   |q|^2 in [26,60): share of integral M 1.227e-03, omitted 3.687e-09 (18.42% of total omitted)
+   |q|^2 in [60,1000000000.0): share of integral M 4.223e-09, omitted 1.458e-12 (0.01% of total omitted)
+t=3: integral M=5.583614e-01, integral omitted=3.224e-07
+   |q|^2 in [0,26): share of integral M 9.991e-01, omitted 2.801e-07 (86.87% of total omitted)
+   |q|^2 in [26,60): share of integral M 9.447e-04, omitted 4.235e-08 (13.13% of total omitted)
+   |q|^2 in [60,1000000000.0): share of integral M 2.573e-09, omitted 6.519e-12 (0.00% of total omitted)

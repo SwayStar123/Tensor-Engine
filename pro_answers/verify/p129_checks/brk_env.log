@@ -1,0 +1,15 @@
+PASS lower_r1: 37 node sets n=2..5: polynomial (deg<=2n-1 / U deg<=2n-2) violations 0; v^-r-L = G S/v^r >= 0 violations 0 on 155 exact pts
+PASS upper_r1: U >= v^-r violations 0
+PASS lower_r2: 39 node sets n=2..5: polynomial (deg<=2n-1 / U deg<=2n-2) violations 0; v^-r-L = G S/v^r >= 0 violations 0 on 155 exact pts
+PASS upper_r2: U >= v^-r violations 0
+PASS S1_T1_formulas: S_1 = 1+2vsum 1/x, T_1 = 1+v(1+2 sum 1/x) mismatches 0, 0
+PASS control_drop(1-v)_r1: U built without (1-v) is below v^-r at 155/155 points (it equals the lower envelope)
+PASS control_drop(1-v)_r2: U built without (1-v) is below v^-r at 155/155 points (it equals the lower envelope)
+PASS control_S deg 0 (S=1): 1 - G S has nonzero coefficient at v^[1]: L is not a polynomial (pole)
+PASS control_S_1 with coefficient 1 not 2: 1 - G S has nonzero coefficient at v^[1]: L is not a polynomial (pole)
+PASS control_T1_replaced_by_S1: using S_1 in place of T_1 for the upper envelope: 1 - H S_1 not divisible by v^2
+PASS bivariate_r1: U=U_z U_w, L=L_z U_w+U_z L_w-U_z U_w: violations U 0, L 0 of 961 grid points
+PASS control_LzLw_r1: L_z L_w as lower bound violated at 574/961 grid points
+PASS bivariate_r2: U=U_z U_w, L=L_z U_w+U_z L_w-U_z U_w: violations U 0, L 0 of 961 grid points
+PASS control_LzLw_r2: L_z L_w as lower bound violated at 460/961 grid points
+0 FAIL

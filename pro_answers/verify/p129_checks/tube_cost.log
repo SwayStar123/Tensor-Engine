@@ -1,0 +1,7 @@
+entry (t,s): E f^2, E f P5, E P5^2 (all O(1)), eta^2 = E h^2 - (E h)^2, E f^2/eta^2, digits needed for 20% eta
+  (1,1): E f^2 0.47765, E fP5 0.47752, E P5^2 0.47739, eta^2 2.421e-06, combination 2.451e-06, E f^2/eta^2 2.0e+05; relative accuracy of each of the 3 moments needed for 40% on eta^2 ~ 2.0e-06
+  (3,1): E f^2 0.22499, E fP5 0.22499, E P5^2 0.22498, eta^2 9.379e-08, combination 9.391e-08, E f^2/eta^2 2.4e+06; relative accuracy of each of the 3 moments needed for 40% on eta^2 ~ 1.7e-07
+  (7,3): E f^2 0.09795, E fP5 0.09795, E P5^2 0.09795, eta^2 7.881e-09, combination 7.883e-09, E f^2/eta^2 1.2e+07; relative accuracy of each of the 3 moments needed for 40% on eta^2 ~ 3.2e-08
+  (7,7): E f^2 0.10290, E fP5 0.10291, E P5^2 0.10292, eta^2 8.026e-08, combination 8.090e-08, E f^2/eta^2 1.3e+06; relative accuracy of each of the 3 moments needed for 40% on eta^2 ~ 3.1e-07
+  (7,0): E f^2 0.07337, E fP5 0.07336, E P5^2 0.07336, eta^2 7.097e-09, combination 7.098e-09, E f^2/eta^2 1.0e+07; relative accuracy of each of the 3 moments needed for 40% on eta^2 ~ 3.9e-08
+count: f^2 -> degree-4 probabilities (the Psi moment itself); f P5 -> degree-2 probability times score polynomial degree <= 5; P5^2 -> score polynomial degree 10 (= q,k degree 20): pure Wick, no softmax denominators.

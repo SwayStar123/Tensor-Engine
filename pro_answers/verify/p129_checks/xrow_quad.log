@@ -1,0 +1,37 @@
+  (1,0) nodes (12, 8, 12): A(n=1) quad 0.67913215  MC 0.67915075 +- 4.8e-05  z -0.39
+  (1,0) nodes (12, 8, 12): A(n=2) quad 0.67844909  MC 0.67847378 +- 4.3e-05  z -0.57
+    N-states (i+j<=2) 16, 1152 nodes, 0.2s
+  (1,0) nodes (16, 10, 16): A(n=1) quad 0.67913215  MC 0.67915075 +- 4.8e-05  z -0.39
+  (1,0) nodes (16, 10, 16): A(n=2) quad 0.67844909  MC 0.67847378 +- 4.3e-05  z -0.57
+    N-states (i+j<=2) 16, 2560 nodes, 0.6s
+PASS (1,0): quadrature A_ts (n=1,2) agrees with MC within 4 se: see lines above
+  (3,1) nodes (12, 8, 12): A(n=1) quad 0.47318271  MC 0.47319878 +- 3.1e-05  z -0.52
+  (3,1) nodes (12, 8, 12): A(n=2) quad 0.47207745  MC 0.47210255 +- 2.4e-05  z -1.03
+    N-states (i+j<=2) 126, 1152 nodes, 0.2s
+  (3,1) nodes (16, 10, 16): A(n=1) quad 0.47318271  MC 0.47319878 +- 3.1e-05  z -0.52
+  (3,1) nodes (16, 10, 16): A(n=2) quad 0.47207745  MC 0.47210255 +- 2.4e-05  z -1.03
+    N-states (i+j<=2) 126, 2560 nodes, 0.6s
+PASS (3,1): quadrature A_ts (n=1,2) agrees with MC within 4 se: see lines above
+  (7,6) nodes (12, 8, 12): A(n=1) quad 0.32059576  MC 0.32060698 +- 1.4e-05  z -0.79
+  (7,6) nodes (12, 8, 12): A(n=2) quad 0.31991774  MC 0.31993048 +- 7.4e-06  z -1.71
+    N-states (i+j<=2) 3052, 1152 nodes, 0.8s
+  (7,6) nodes (16, 10, 16): A(n=1) quad 0.32059576  MC 0.32060698 +- 1.4e-05  z -0.79
+  (7,6) nodes (16, 10, 16): A(n=2) quad 0.31991774  MC 0.31993048 +- 7.4e-06  z -1.71
+    N-states (i+j<=2) 3052, 2560 nodes, 2.7s
+PASS (7,6): quadrature A_ts (n=1,2) agrees with MC within 4 se: see lines above
+  (12,3) nodes (12, 8, 12): A(n=1) quad 0.20530535  MC 0.20528407 +- 1.9e-05  z +1.11
+  (12,3) nodes (12, 8, 12): A(n=2) quad 0.20495572  MC 0.20493293 +- 1.8e-05  z +1.29
+    N-states (i+j<=2) 3536, 1152 nodes, 1.1s
+  (12,3) nodes (16, 10, 16): A(n=1) quad 0.20530535  MC 0.20528407 +- 1.9e-05  z +1.11
+  (12,3) nodes (16, 10, 16): A(n=2) quad 0.20495572  MC 0.20493293 +- 1.8e-05  z +1.29
+    N-states (i+j<=2) 3536, 2560 nodes, 3.4s
+PASS (12,3): quadrature A_ts (n=1,2) agrees with MC within 4 se: see lines above
+  (15,14) nodes (12, 8, 12): A(n=1) quad 0.19121334  MC 0.19120339 +- 7.8e-06  z +1.27
+  (15,14) nodes (12, 8, 12): A(n=2) quad 0.19089851  MC 0.19089881 +- 4.3e-06  z -0.07
+    N-states (i+j<=2) 43640, 1152 nodes, 10.2s
+  (15,14) nodes (16, 10, 16): A(n=1) quad 0.19121334  MC 0.19120339 +- 7.8e-06  z +1.27
+  (15,14) nodes (16, 10, 16): A(n=2) quad 0.19089851  MC 0.19089881 +- 4.3e-06  z -0.07
+    N-states (i+j<=2) 43640, 2560 nodes, 31.8s
+PASS (15,14): quadrature A_ts (n=1,2) agrees with MC within 4 se: see lines above
+PASS control: independent-query Gram misses A_76 (|z| > 5): z -228.1
+0 FAIL

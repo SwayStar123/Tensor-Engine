@@ -1,0 +1,13 @@
+|q|^2=8.0 n=3: moments 1.338897e-08; GH 40/80/120 nodes: 1.338897e-08, 1.338897e-08, 1.338897e-08
+PASS |q|^2=8.0 n=3: moment value equals converged GH quadrature (rel 1e-4): rel diff 2.1e-07
+|q|^2=8.0 n=4: moments 2.332557e-10; GH 40/80/120 nodes: 2.332429e-10, 2.332429e-10, 2.332429e-10
+PASS |q|^2=8.0 n=4: moment value equals converged GH quadrature (rel 1e-4): rel diff 5.5e-05
+|q|^2=26.0 n=3: moments 7.218529e-05; GH 40/80/120 nodes: 7.218529e-05, 7.218529e-05, 7.218529e-05
+PASS |q|^2=26.0 n=3: moment value equals converged GH quadrature (rel 1e-4): rel diff 2.3e-11
+|q|^2=26.0 n=4: moments 1.727484e-05; GH 40/80/120 nodes: 1.727484e-05, 1.727484e-05, 1.727484e-05
+PASS |q|^2=26.0 n=4: moment value equals converged GH quadrature (rel 1e-4): rel diff 3.2e-10
+|q|^2=50.0 n=3: moments 8.558061e-03; GH 40/80/120 nodes: 8.558061e-03, 8.558061e-03, 8.558061e-03
+PASS |q|^2=50.0 n=3: moment value equals converged GH quadrature (rel 1e-4): rel diff 3.1e-14
+|q|^2=50.0 n=4: moments 5.442856e-03; GH 40/80/120 nodes: 5.442856e-03, 5.442856e-03, 5.442856e-03
+PASS |q|^2=50.0 n=4: moment value equals converged GH quadrature (rel 1e-4): rel diff 1.1e-13
+0 FAIL

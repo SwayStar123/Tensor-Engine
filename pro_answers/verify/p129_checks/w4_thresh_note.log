@@ -1,0 +1,7 @@
+T=8: lam(r)=r^2 s1/64: mean diverges r>=10; infinite-variance (4 lam>=1, plain MC of the moment unusable) r>=5
+PASS 4.1 thresholds T=8: r_mean=10, r_var=5
+T=32: lam(r)=r^2 s1/64: mean diverges r>=9; infinite-variance (4 lam>=1, plain MC of the moment unusable) r>=5
+PASS 4.1 thresholds T=32: r_mean=9, r_var=5
+T=256: lam(r)=r^2 s1/64: mean diverges r>=9; infinite-variance (4 lam>=1, plain MC of the moment unusable) r>=5
+PASS 4.1 thresholds T=256: r_mean=9, r_var=5
+0 FAIL

@@ -1,0 +1,20 @@
+PASS pointwise (5, 2) q8r.3 r=1 n=2(even): identity max rel dev 3.0e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (5, 2) q8r.3 r=1 n=4(even): identity max rel dev 3.2e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (5, 2) q8r.3 r=1 n=3(ODD control): identity dev 3.7e-16; control fires: sign-bracket violations (393053,289528), polynomial-envelope violations (393053,393018) of 1e6
+PASS pointwise (5, 2) q8r.3 r=2 n=2(even): identity max rel dev 6.7e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (5, 2) q8r.3 r=2 n=4(even): identity max rel dev 6.9e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (5, 2) q8r.3 r=2 n=3(ODD control): identity dev 6.6e-16; control fires: sign-bracket violations (394346,365564), polynomial-envelope violations (394346,381100) of 1e6
+PASS pointwise (7, 6) q8r.3 r=1 n=2(even): identity max rel dev 3.5e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q8r.3 r=1 n=4(even): identity max rel dev 3.7e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q8r.3 r=1 n=3(ODD control): identity dev 4.2e-16; control fires: sign-bracket violations (412664,262352), polynomial-envelope violations (412665,412615) of 1e6
+PASS pointwise (7, 6) q8r.3 r=2 n=2(even): identity max rel dev 6.9e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q8r.3 r=2 n=4(even): identity max rel dev 7.4e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q8r.3 r=2 n=3(ODD control): identity dev 7.6e-16; control fires: sign-bracket violations (413947,348321), polynomial-envelope violations (413948,404010) of 1e6
+PASS pointwise (7, 6) q26r.3 r=1 n=2(even): identity max rel dev 2.6e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q26r.3 r=1 n=4(even): identity max rel dev 8.4e-16; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q26r.3 r=1 n=3(ODD control): identity dev 4.2e-16; control fires: sign-bracket violations (361982,403330), polynomial-envelope violations (361990,362040) of 1e6
+PASS pointwise (7, 6) q26r.3 r=2 n=2(even): identity max rel dev 1.0e-15; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q26r.3 r=2 n=4(even): identity max rel dev 5.5e-15; sign-bracket violations (lo,up) = (0,0); polynomial-envelope violations (0,0) of 1e6
+PASS pointwise (7, 6) q26r.3 r=2 n=3(ODD control): identity dev 1.4e-15; control fires: sign-bracket violations (366035,419259), polynomial-envelope violations (366054,355299) of 1e6
+PASS identity_mp_Z/m>2: two-floor identity, Z up to 7 with m=1.2 (Z/m up to 5.8): max abs dev 2.8e-45
+0 FAIL

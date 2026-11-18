@@ -1,0 +1,1 @@
+T=8 cross-sequence (independent heads), 100000 pairs, 46s: eta_cross max 3.416e-04, rms over all T^2 ordered entries 1.270e-04, sqrt(sum_all eta^2) 1.016e-03; max |mean| 3.53e-06

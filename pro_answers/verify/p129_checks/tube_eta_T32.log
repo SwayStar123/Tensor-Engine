@@ -1,0 +1,26 @@
+  T=32 10000/120000 pairs 36s
+  T=32 20000/120000 pairs 72s
+  T=32 30000/120000 pairs 110s
+  T=32 40000/120000 pairs 145s
+  T=32 50000/120000 pairs 182s
+  T=32 60000/120000 pairs 218s
+  T=32 70000/120000 pairs 254s
+  T=32 80000/120000 pairs 291s
+  T=32 90000/120000 pairs 327s
+  T=32 100000/120000 pairs 363s
+  T=32 110000/120000 pairs 403s
+  T=32 120000/120000 pairs 441s
+/home/user/wt129/pro_answers/verify/p129_checks/tube_eta.py:86: RuntimeWarning: invalid value encountered in divide
+  kurt = (acc["h4"] / n) / e2 ** 2
+/home/user/wt129/pro_answers/verify/p129_checks/tube_eta.py:87: RuntimeWarning: invalid value encountered in divide
+  split = np.sqrt(acc["q_h0"] / acc["n_h0"]) / np.sqrt(acc["q_h1"] / acc["n_h1"])
+/home/user/wt129/pro_answers/verify/p129_checks/tube_eta.py:88: RuntimeWarning: invalid value encountered in divide
+  rel_se = se_e2 / e2 / 2
+
+T=32 layer=0 theta=1.0: 120000 antithetic pairs (240000 heads), 441s
+  eta_ts = sqrt(Var h): max 1.780e-03, median 2.973e-05, mean 5.110e-05, rms 1.097e-04; sqrt(E h^2) max 1.789e-03  (527 random entries of 528)
+  mean delta_ts: max |mean| 1.804e-04, median |mean| 9.703e-07; max se_mean 5.1e-06; median |mean|/se 14.6
+  tails: E h^4/(E h^2)^2 median 1424, max 60451; max|h|/eta median 106, max 345
+  MC se of eta (relative, from variance of h^2): median 0.047, max 0.286; split-half eta ratio: median 0.980, min 0.518, max 1.657
+  worst entry (t,s)=(1,1): eta 1.780e-03
+0 FAIL

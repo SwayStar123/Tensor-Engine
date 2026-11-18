@@ -1,0 +1,34 @@
+PASS (ii) h_0 recursion vs Cauchy Taylor: max abs diff 6.7e-16
+PASS (ii) h_1 recursion vs Cauchy Taylor: max abs diff 1.6e-15
+PASS (ii) h_2 recursion vs Cauchy Taylor: max abs diff 1.2e-15
+PASS (ii) h_3 recursion vs Cauchy Taylor: max abs diff 6.6e-15
+PASS (ii) h_4 recursion vs Cauchy Taylor: max abs diff 3.6e-14
+PASS (ii) h_5 recursion vs Cauchy Taylor: max abs diff 1.4e-13
+PASS (ii) explicit h_0 of 6.1 vs Cauchy: max abs diff 6.7e-16
+PASS (ii) explicit h_1 of 6.1 vs Cauchy: max abs diff 1.6e-15
+PASS (ii) explicit h_2 of 6.1 vs Cauchy: max abs diff 1.2e-15
+PASS (ii) explicit h_3 of 6.1 vs Cauchy: max abs diff 6.6e-15
+PASS (ii) explicit h_4 of 6.1 vs Cauchy: max abs diff 3.6e-14
+PASS (ii) control: h4 without centring terms fires: max abs diff 1.52e+00
+PASS (i) F_u (t row) vs 1e7-sample MC: max|z|=1.45 max abs diff 7.0e-04
+PASS (i) F_v (s row) vs 1e7-sample MC: max|z|=0.95 max abs diff 2.3e-04
+PASS (i) G_uv vs 1e7-sample MC: max|z|=1.68 max abs diff 7.3e-04
+PASS (i) G'_vu = E[x_u h3(y_v)] vs 1e7-sample MC: max|z|=1.42 max abs diff 3.3e-04
+PASS (i) H_uv vs 1e7-sample MC: max|z|=2.55 max abs diff 3.8e-04
+PASS (i) control G without last term fires: max|z|=454.3
+PASS (i) control H without centring fires: max|z|=1858.8
+PASS (iv) headlaw.omega2 == answer 2nd-order formula integrated, T=8: max abs diff 8.7e-18 (max|Omega2|=1.287e-02)
+PASS (iv) control (wrong d) fires T=8: max abs diff 1.29e-02
+PASS (iv) headlaw.omega2 == answer 2nd-order formula integrated, T=32: max abs diff 1.4e-17 (max|Omega2|=1.287e-02)
+PASS (iv) control (wrong d) fires T=32: max abs diff 1.29e-02
+omega4 T=8 max|.| 0.0012904278411453981 diag: [ 0.00e+00 -1.29e-03 -6.80e-04 -3.51e-04 -1.71e-04 -6.50e-05  0.00e+00
+  4.40e-05]
+PASS (iii) Omega_4 vs pathwise MC T=8 N=1000000: max|z|=3.33, max abs diff 1.24e-05, max|Omega4|=1.290e-03, max SE=6.3e-06
+PASS (v) control mean-Gram shortcut fires T=8: max|z|=57.6; max|Omega4_meangram - Omega4|=2.58e-04 = 20.0% of max|Omega4|; ||.||_F ratio mg/exact=0.8107
+   T=8 omega4 time 0.01s; diag Omega4 mean -3.1412e-04, meangram -2.5130e-04, ratio 0.8000
+PASS (iii) control dropping H(W^2) term fires T=8: max|z|=295.9
+PASS (iii) Omega_4 vs pathwise MC T=32 N=200000: max|z|=3.50, max abs diff 3.78e-06, max|Omega4|=1.290e-03, max SE=1.4e-05
+PASS (v) control mean-Gram shortcut fires T=32: max|z|=60.8; max|Omega4_meangram - Omega4|=2.58e-04 = 20.0% of max|Omega4|; ||.||_F ratio mg/exact=0.7961
+   T=32 omega4 time 0.07s; diag Omega4 mean 2.7683e-05, meangram 2.2146e-05, ratio 0.8000
+PASS (iii) control dropping H(W^2) term fires T=32: max|z|=226.7
+0 FAIL

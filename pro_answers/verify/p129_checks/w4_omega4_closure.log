@@ -1,0 +1,16 @@
+T=8 th=1.0 N=1000000 (14s): max|O|=1.0000 max|th^2 O2|=1.287e-02 max|th^4 O4|=1.290e-03; closure err (O0+O2) max=1.121e-03 at (np.int64(1), np.int64(1)); with O4 max=1.689e-04; max SE=4.6e-06; ratio 0.151; mean |err| 8.367e-05 -> 8.478e-06
+   regression of (truth-closure2) on th^4 O4: slope 0.904; remainder after O4 (max) 1.689e-04; remainder/err2 0.151; (SE-limited floor 1.4e-05)
+PASS (vi) O4 reduces the closure defect T=8 th=1.0: 1.121e-03 -> 1.689e-04
+T=32 th=1.0 N=200000 (41s): max|O|=1.0000 max|th^2 O2|=1.287e-02 max|th^4 O4|=1.290e-03; closure err (O0+O2) max=1.093e-03 at (np.int64(1), np.int64(1)); with O4 max=1.973e-04; max SE=9.8e-06; ratio 0.180; mean |err| 1.912e-05 -> 1.697e-06
+   regression of (truth-closure2) on th^4 O4: slope 0.901; remainder after O4 (max) 1.973e-04; remainder/err2 0.180; (SE-limited floor 2.9e-05)
+PASS (vi) O4 reduces the closure defect T=32 th=1.0: 1.093e-03 -> 1.973e-04
+T=8 th=0.5 N=300000 (6s): max|O|=1.0000 max|th^2 O2|=3.217e-03 max|th^4 O4|=8.065e-05; closure err (O0+O2) max=7.791e-05 at (np.int64(1), np.int64(1)); with O4 max=2.743e-06; max SE=6.6e-07; ratio 0.035; mean |err| 5.363e-06 -> 1.870e-07
+   regression of (truth-closure2) on th^4 O4: slope 0.973; remainder after O4 (max) 2.743e-06; remainder/err2 0.035; (SE-limited floor 2.0e-06)
+PASS (vi) O4 reduces the closure defect T=8 th=0.5: 7.791e-05 -> 2.743e-06
+T=8 th=1.5 N=300000 (7s): max|O|=1.0000 max|th^2 O2|=2.896e-02 max|th^4 O4|=6.533e-03; closure err (O0+O2) max=4.891e-03 at (np.int64(1), np.int64(1)); with O4 max=1.642e-03; max SE=3.3e-05; ratio 0.336; mean |err| 4.012e-04 -> 8.266e-05
+   regression of (truth-closure2) on th^4 O4: slope 0.808; remainder after O4 (max) 1.642e-03; remainder/err2 0.336; (SE-limited floor 9.8e-05)
+PASS (vi) O4 reduces the closure defect T=8 th=1.5: 4.891e-03 -> 1.642e-03
+T=8 th=2.0 N=300000 (4s): max|O|=1.0000 max|th^2 O2|=5.148e-02 max|th^4 O4|=2.065e-02; closure err (O0+O2) max=1.314e-02 at (np.int64(1), np.int64(1)); with O4 max=7.511e-03; max SE=7.9e-05; ratio 0.572; mean |err| 1.199e-03 -> 3.810e-04
+   regression of (truth-closure2) on th^4 O4: slope 0.713; remainder after O4 (max) 7.511e-03; remainder/err2 0.572; (SE-limited floor 2.4e-04)
+PASS (vi) O4 reduces the closure defect T=8 th=2.0: 1.314e-02 -> 7.511e-03
+0 FAIL

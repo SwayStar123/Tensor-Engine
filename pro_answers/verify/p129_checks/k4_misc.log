@@ -1,0 +1,42 @@
+PASS 10T^3+5T^2 at 256: 168,099,840
+PASS T^4 at 256: 4,294,967,296; ratio 25.550
+PASS 3.4 m=C(r,2)-1 r=4: m=5; cost 2mT^(r-1)+mT^(r-2) at r=4: 168,099,840
+PASS 3.4 m=C(r,2)-1 r=5: m=9; cost 2mT^(r-1)+mT^(r-2) at r=4: 77,460,406,272
+PASS 3.4 m=C(r,2)-1 r=6: m=14; cost 2mT^(r-1)+mT^(r-2) at r=4: 30,846,455,119,872
+PASS fallback table v=0.125: 6.0889e-05 vs claimed 6.090e-05
+PASS fallback table v=0.25: 3.9130e-03 vs claimed 3.910e-03
+PASS fallback table v=0.5: 5.1491e-01 vs claimed 5.150e-01
+PASS E[e^{3v}(e^v-1)^5], v=chi2_8/64: quad 1.123069e-03, mpmath 1.123069e-03, claimed 1.12307e-3
+INFO 3.6 k=0 vertices=2: direct 6.554e+04
+INFO 3.6 k=1 vertices=3: direct 1.678e+07, Toeplitz T^(k+1)log2T 5.243e+05
+INFO 3.6 k=2 vertices=4: direct 4.295e+09, Toeplitz T^(k+1)log2T 1.342e+08
+INFO 3.6 k=3 vertices=5: direct 1.100e+12, Toeplitz T^(k+1)log2T 3.436e+10
+INFO 3.6 k=4 vertices=6: direct 2.815e+14, Toeplitz T^(k+1)log2T 8.796e+12
+PASS 3.6 table direct column: all match to 3 digits
+PASS 3.6 table Toeplitz column: all match to 3 digits
+PASS 32640 off-diagonal pairs: 
+PASS 3.2 three-bag tr(A12 A23 A31), r=6, T=4: trace -7.5242537607e-01 brute -7.5242537607e-01
+PASS CONTROL drop one cross edge: rel 1.07e-01
+INFO r=6, T=256 lifted matrices: 32 GiB each (float64)
+PASS 3.5 exp(c*centred Toeplitz) = Toeplitz x unary x const: max dev 4.44e-16; exp(cK0) Toeplitz dev 0.0e+00
+PASS 3.5 Toeplitz FFT r=3 vs brute n=24: -3.1027121066e-02 vs -3.1027121066e-02
+PASS 3.5 Toeplitz FFT r=3 vs brute n=64: -4.9499365209e-03 vs -4.9499365209e-03
+INFO control: Toeplitz route without R (R=1 on that edge) differs from the R-weighted brute by 2.51e+02 rel (R cannot be put on the FFT edge)
+timings r=3 (best of 3): FFT route T^2 log T vs BLAS route T^3
+   n=256: FFT 9.8 ms, GEMM 1.0 ms; agree rel 6.7e-16
+   n=512: FFT 21.2 ms, GEMM 4.7 ms; agree rel 1.0e-15
+   n=1024: FFT 141.7 ms, GEMM 42.2 ms; agree rel 6.7e-16
+   n=2048: FFT 745.5 ms, GEMM 381.2 ms; agree rel 3.3e-15
+semiseparable exp(ij/T^2), i,j=1..T: exact rank T (Vandermonde, distinct nodes e^{i/T^2}); numerical eps-ranks
+PASS semiseparable full rank (exact, mpmath) T=8: sigma_min = 4.5353e-13
+   T=8: sigma_min/sigma_1 3.88e-14, eps-rank(1e-8)=5, eps-rank(1e-12)=7, first sv [1.00e+00 7.58e-02 2.39e-03 4.40e-05 5.24e-07]; mpmath(80 digits) sigma_min/sigma_1 3.876e-14 > 0 (full rank)
+PASS semiseparable full rank (exact, mpmath) T=16: sigma_min = 8.3707e-33
+   T=16: sigma_min/sigma_1 3.01e-19, eps-rank(1e-8)=5, eps-rank(1e-12)=7, first sv [1.00e+00 7.74e-02 2.56e-03 5.30e-05 7.89e-07]; mpmath(80 digits) sigma_min/sigma_1 3.722e-34 > 0 (full rank)
+   T=32: sigma_min/sigma_1 7.18e-19, eps-rank(1e-8)=6, eps-rank(1e-12)=7, first sv [1.00e+00 7.79e-02 2.61e-03 5.55e-05 8.67e-07]
+   T=64: sigma_min/sigma_1 1.15e-19, eps-rank(1e-8)=6, eps-rank(1e-12)=8, first sv [1.00e+00 7.82e-02 2.62e-03 5.62e-05 8.88e-07]
+toy centred kernel e^Gamma, T=256, |q|^2=2: eps-rank of K (rel sigma_1): 1e-8 -> 256, 1e-12 -> 256; of H=K-1 (rel sigma_1(K)): 1e-8 -> 256, 1e-12 -> 256; sigma(K)[:4]=[2.560e+02 1.105e-01 1.100e-01 1.090e-01]
+toy centred kernel e^Gamma, T=256, |q|^2=8: eps-rank of K (rel sigma_1): 1e-8 -> 256, 1e-12 -> 256; of H=K-1 (rel sigma_1(K)): 1e-8 -> 256, 1e-12 -> 256; sigma(K)[:4]=[256.012   0.451   0.449   0.445]
+toy centred kernel e^Gamma, T=256, |q|^2=40: eps-rank of K (rel sigma_1): 1e-8 -> 256, 1e-12 -> 256; of H=K-1 (rel sigma_1(K)): 1e-8 -> 256, 1e-12 -> 256; sigma(K)[:4]=[256.339   2.525   2.515   2.497]
+PASS 3.5 token classes: G^4 sum equals T^4 sum: -1.3350359422e-01 vs -1.3350359422e-01 (G=3, T=12)
+PASS CONTROL token classes without aggregating numerator: rel 9.38e-01
+0 FAIL

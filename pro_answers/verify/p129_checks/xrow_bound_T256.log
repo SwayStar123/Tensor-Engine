@@ -1,0 +1,35 @@
+
+--- T=256 fwd: max|entry| 1.0000 (row 0), N=100000 ---
+/home/user/wt129/pro_answers/verify/p129_checks/xrow_bound.py:44: RuntimeWarning: invalid value encountered in divide
+  ratio = (act / Bd)[resolved].max() if resolved.any() else float("nan")
+  n=1: eps_t = d_t/b_t max 3.36e-02 (row 1), median 1.08e-02; max-entry bound/top 4.73e-02 (2e+e^2 = 6.84e-02); actual max|Om-A|/top 1.88e-03; max actual/bound on resolved entries 0.041
+PASS T=256 fwd n=1: |Omega - A| <= bound (+3 se) on every entry: worst excess -3.56e-09
+PASS T=256 fwd n=1: max-entry bound <= (2e+e^2) max|entry|: 4.727e-02 vs 6.842e-02
+  n=2: eps_t = d_t/b_t max 7.33e-03 (row 1), median 3.35e-04; max-entry bound/top 1.02e-02 (2e+e^2 = 1.47e-02); actual max|Om-A|/top 1.53e-03; max actual/bound on resolved entries 0.314
+PASS T=256 fwd n=2: |Omega - A| <= bound (+3 se) on every entry: worst excess -3.56e-09
+PASS T=256 fwd n=2: max-entry bound <= (2e+e^2) max|entry|: 1.016e-02 vs 1.471e-02
+  n=3: eps_t = d_t/b_t max 3.92e-03 (row 5), median 2.22e-05; max-entry bound/top 5.09e-03 (2e+e^2 = 7.86e-03); actual max|Om-A|/top 2.40e-04; max actual/bound on resolved entries nan
+PASS T=256 fwd n=3: |Omega - A| <= bound (+3 se) on every entry: worst excess -3.56e-09
+PASS T=256 fwd n=3: max-entry bound <= (2e+e^2) max|entry|: 5.087e-03 vs 7.861e-03
+  n=4: eps_t = d_t/b_t max 3.55e-03 (row 5), median 2.17e-06; max-entry bound/top 3.27e-03 (2e+e^2 = 7.10e-03); actual max|Om-A|/top 7.04e-05; max actual/bound on resolved entries nan
+PASS T=256 fwd n=4: |Omega - A| <= bound (+3 se) on every entry: worst excess -3.56e-09
+PASS T=256 fwd n=4: max-entry bound <= (2e+e^2) max|entry|: 3.270e-03 vs 7.105e-03
+  adaptive n_t (MC delta, tau=0.001): rows per n {1: 1, 2: 227, 3: 20, 4: 2, 'none': 6}; first rows [1, -1, -1, -1, -1, -1, 4, 4]; max-entry bound/top 3.27e-03
+  adaptive n_t (certifiable majorant, tau=0.001): rows per n {1: 1, 2: 222, 3: 23, 4: 4, 'none': 6}; first rows [1, -1, -1, -1, -1, -1, 4, 4]; max-entry bound/top 3.55e-03
+
+--- T=256 adj: max|entry| 1.0000 (row 0), N=100000 ---
+  n=1: eps_t = d_t/b_t max 7.63e-02 (row 1), median 2.23e-02; max-entry bound/top 7.57e-02 (2e+e^2 = 1.58e-01); actual max|Om-A|/top 7.10e-03; max actual/bound on resolved entries 0.094
+PASS T=256 adj n=1: |Omega - A| <= bound (+3 se) on every entry: worst excess -1.02e-09
+PASS T=256 adj n=1: max-entry bound <= (2e+e^2) max|entry|: 7.570e-02 vs 1.585e-01
+  n=2: eps_t = d_t/b_t max 3.21e-02 (row 1), median 1.11e-03; max-entry bound/top 3.11e-02 (2e+e^2 = 6.52e-02); actual max|Om-A|/top 3.45e-03; max actual/bound on resolved entries 0.311
+PASS T=256 adj n=2: |Omega - A| <= bound (+3 se) on every entry: worst excess -1.02e-09
+PASS T=256 adj n=2: max-entry bound <= (2e+e^2) max|entry|: 3.114e-02 vs 6.519e-02
+  n=3: eps_t = d_t/b_t max 3.40e-02 (row 5), median 1.04e-04; max-entry bound/top 2.38e-02 (2e+e^2 = 6.92e-02); actual max|Om-A|/top 1.23e-03; max actual/bound on resolved entries 0.052
+PASS T=256 adj n=3: |Omega - A| <= bound (+3 se) on every entry: worst excess -1.02e-09
+PASS T=256 adj n=3: max-entry bound <= (2e+e^2) max|entry|: 2.376e-02 vs 6.921e-02
+  n=4: eps_t = d_t/b_t max 4.06e-02 (row 5), median 1.43e-05; max-entry bound/top 2.02e-02 (2e+e^2 = 8.29e-02); actual max|Om-A|/top 2.23e-04; max actual/bound on resolved entries nan
+PASS T=256 adj n=4: |Omega - A| <= bound (+3 se) on every entry: worst excess -1.02e-09
+PASS T=256 adj n=4: max-entry bound <= (2e+e^2) max|entry|: 2.018e-02 vs 8.291e-02
+  adaptive n_t (MC delta, tau=0.001): rows per n {1: 104, 2: 120, 3: 15, 4: 8, 'none': 9}; first rows [1, -1, -1, -1, -1, -1, -1, -1]; max-entry bound/top 2.02e-02
+  adaptive n_t (certifiable majorant, tau=0.001): rows per n {1: 1, 2: 6, 3: 205, 4: 21, 'none': 23}; first rows [1, -1, -1, -1, -1, -1, -1, -1]; max-entry bound/top 2.38e-02
+0 FAIL

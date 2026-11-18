@@ -1,0 +1,43 @@
+PASS var_bracket_atomic: 300 random atomic measures on [1,41]: bracket violations 0, identity failures 0
+PASS control_var_bracket_v<1: supports allowed below 1: upper bound violated in 175/300 measures
+PASS var_bracket_toy (1, 0) q8r.3: truth 0.679132+-0e+00 in [0.6785863, 0.6791883], width/value 0.0008865
+PASS var_bracket_toy (1, 0) q26r.3: truth 0.679132+-0e+00 in [0.6734029, 0.681162], width/value 0.01143
+PASS var_bracket_toy (2, 1) q8r.3: truth 0.557521+-0e+00 in [0.5565445, 0.5576541], width/value 0.00199
+PASS var_bracket_toy (2, 1) q26r.3: truth 0.561753+-0e+00 in [0.5508471, 0.5676658], width/value 0.02994
+PASS var_bracket_toy (5, 2) q8r.3: truth 0.375562+-7e-06 in [0.3749715, 0.3756399], width/value 0.00178
+PASS var_bracket_toy (5, 2) q26r.3: truth 0.379121+-2e-05 in [0.3724394, 0.3827102], width/value 0.02709
+PASS var_bracket_toy (7, 6) q8r.3: truth 0.319910+-5e-06 in [0.3194719, 0.3199642], width/value 0.001539
+PASS var_bracket_toy (7, 6) q26r.3: truth 0.324848+-1e-05 in [0.319802, 0.3276496], width/value 0.02416
+PASS cosh_moments_s2=4.0: max_j |E[e^(jX) h]| / E[e^(jX)] = 1.57e-31 (j=-6..6, mp.quad)
+PASS cosh_moments_s2=2.0: max_j |E[e^(jX) h]| / E[e^(jX)] = 3.26e-33 (j=-6..6, mp.quad)
+PASS cosh_moments_s2=1.0: max_j |E[e^(jX) h]| / E[e^(jX)] = 2.81e-33 (j=-6..6, mp.quad)
+PASS cosh_moments_s2=0.5: max_j |E[e^(jX) h]| / E[e^(jX)] = 1.31e-30 (j=-6..6, mp.quad)
+PASS cosh_moments_s2=0.25: max_j |E[e^(jX) h]| / E[e^(jX)] = 1.71e-33 (j=-6..6, mp.quad)
+PASS cosh_moments_s2=0.1: max_j |E[e^(jX) h]|/E[e^(jX)] = 1.42e-33 (j=-6,0,6, mp.quad)
+PASS cosh_moments_s2=0.05: max_j |E[e^(jX) h]|/E[e^(jX)] = 7.02e-34 (j=-6,0,6, mp.quad)
+PASS parseval_s2=4.0: direct 0.177896630499 vs Parseval 0.177896630499
+PASS parseval_s2=2.0: direct 0.0558157150891 vs Parseval 0.0558157150891
+PASS parseval_s2=1.0: direct 0.00209803872627 vs Parseval 0.00209803872627
+sigma^2   k   c=e^{-2pi^2/s2}   E[sech^2]   E[sech^2 cos kX]   Delta=E[sech^2 h]   Delta/E[sech^2]   log10 Delta   -7pi^2/(8 s2) log10
+  0.05    125.66  3.527e-172  0.9543979  1.03126e-72  1.03126e-72  1.081e-72  -71.9866   -75.011
+PASS cosh_gap_positive_s2=0.05: Delta = 1.03126e-72 > 0 and min(1 +- h/2) >= (1-c)/2 = 0.5 > 0
+   0.1    62.832   1.878e-86 0.91578607  1.16702e-35  1.16702e-35  1.274e-35  -34.9329   -37.505
+PASS cosh_gap_positive_s2=0.1: Delta = 1.16702e-35 > 0 and min(1 +- h/2) >= (1-c)/2 = 0.5 > 0
+  0.25    25.133   5.123e-35 0.82648386  9.40415e-14  9.40415e-14  1.138e-13  -13.0267   -15.002
+PASS cosh_gap_positive_s2=0.25: Delta = 9.40415e-14 > 0 and min(1 +- h/2) >= (1-c)/2 = 0.5 > 0
+   0.5    12.566   7.157e-18 0.72632369   1.05396e-6   1.05396e-6   1.451e-6  -5.97717   -7.5011
+PASS cosh_gap_positive_s2=0.5: Delta = 1.05396e-6 > 0 and min(1 +- h/2) >= (1-c)/2 = 0.5 > 0
+   1.0    6.2832    2.675e-9 0.60570551   0.00209804   0.00209804   0.003464  -2.67819   -3.7505
+PASS cosh_gap_positive_s2=1.0: Delta = 0.00209804 > 0 and min(1 +- h/2) >= (1-c)/2 = 0.5 > 0
+   2.0    3.1416    5.172e-5 0.48002425    0.0558157    0.0557909     0.1162  -1.25344   -1.8753
+PASS cosh_gap_positive_s2=2.0: Delta = 0.0557909 > 0 and min(1 +- h/2) >= (1-c)/2 = 0.499974 > 0
+   4.0    1.5708    0.007192 0.36473877     0.177897     0.175273     0.4805 -0.756284  -0.93763
+PASS cosh_gap_positive_s2=4.0: Delta = 0.175273 > 0 and min(1 +- h/2) >= (1-c)/2 = 0.496404 > 0
+toy node q8r.3: diag Gamma (row 7) in [0.079, 0.097], largest eigenvalue of Gamma_tt 0.172
+toy node q26r.3: diag Gamma (row 7) in [0.255, 0.315], largest eigenvalue of Gamma_tt 0.560
+PASS tanh_identity: p^T R p = (p0-p1)^2 = tanh^2 X = 1 - sech^2 X, max dev 3.94e-31 over 41 pts
+PASS cov_formula (5, 2) q8r.3: formula 0.000039 vs MC 0.000039 +- 5.9e-07  (control: formula without '-1' = E[Z_t Z_s] = 1.0697, 1798946 se from MC cov)
+PASS cov_formula (5, 2) q26r.3: formula 0.000488 vs MC 0.000484 +- 7.7e-06  (control: formula without '-1' = E[Z_t Z_s] = 1.2450, 160983 se from MC cov)
+PASS cov_formula (7, 6) q8r.3: formula 0.000055 vs MC 0.000055 +- 5.2e-07  (control: formula without '-1' = E[Z_t Z_s] = 1.0880, 2086866 se from MC cov)
+PASS cov_formula (7, 6) q26r.3: formula 0.000710 vs MC 0.000710 +- 7.2e-06  (control: formula without '-1' = E[Z_t Z_s] = 1.3161, 182821 se from MC cov)
+0 FAIL
