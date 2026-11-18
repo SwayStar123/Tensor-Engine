@@ -97,25 +97,32 @@ one role on both sides (its head or channel axis is not a scaling axis).
   that a one-sided role also writes (`architecture_part.changed_operands`). That is `f_down`, `f_up` and `decay_bias`,
   and each delta block's norm, which feeds the decay among other operands. The engine's `architecture_part` matches
   `f_down` and `f_up` to `a_proj` as a factorised map (split ½ each) and `decay_bias` to `decay_bias`; the protocol does
-  not use those matches: the composed map writes heads × 64 decays where `a_proj` writes heads, a spectral-shape change
+  not use those matches, neither to convert nor for the zero-shot value (b puts them at GDN's global optimum, as
+  unmatched groups): the composed map writes heads × 64 decays where `a_proj` writes heads, a spectral-shape change
   no finite statistic converts (Theorem I). Whether the scalar gate embeds in the channel-wise one is P130 (pending);
   if it shows that, ("gdn", "kda") joins `arm_d.EMBEDDED` and the matches convert. Even then every delta-mixer group
-  stays in U through the output gate (`g_proj` gates it: "gated").
+  stays in U through the output gate (`g_proj` gates it: "gated"), so at most 13 of KDA's 63 stepped groups can
+  convert (embedding, head, final norm, the down and output projections, the attention block's q / k / o). The
+  delta blocks' q / k / v / o act through the changed decay too; that their constants still convert rests on κ
+  carrying the change (Theorem S's Jacobian factor), stated.
 - **Residual tune** ("Arm (d)", (d1)): the decay gate's summed replacement regret decides whether it gets one tuned
   scalar.
 
 ## Stage-1 checkpoint (go / no-go)
 
-After P and Px, before W1, for every pair: x = B's own Engine proxy optimum (the parabola vertex through seed 1's best
-and its neighbours, `arm_d.vertex`) minus A's transferred proxy optimum (`plan.proxy_optimum`), in octaves.
+After P and Px, before W1, for every pair: x = B's own Engine proxy optimum (`plan.own_optimum`: the parabola vertex,
+`arm_d.vertex`, of P's seed-mean curve over seeds 1–3; of seed 1's extended curve where that mean's best is an edge)
+minus A's transferred proxy optimum (`plan.proxy_optimum`), in octaves.
 
 - **Rule** (`plan.checkpoint`, registered): **no-go** if |x| > h/2 = ¼ octave, else go. Under the quadratic loss in log₂
-  lr the zero-shot point's excess over B's own optimum is κx²/2, inside the headline's margin Δ = κh²/8 exactly when
-  |x| ≤ h/2, whatever κ. Stated: B's Engine at its own optimum stands in for the baseline tuned on B (the headline's
-  reference), and seed 1's curve for the optimum (as `plan.proxy_optimum`).
+  lr the zero-shot point's excess over B's own optimum is κx²/2, inside Δ = κh²/8 exactly when |x| ≤ h/2. Go is
+  necessary, not sufficient: the headline's Δ uses κ's lower bound (a narrower band), reads every width, and compares
+  with the tuned baseline, for which B's Engine at its own optimum stands in here (stated). x carries the proxy seeds'
+  noise; no interval is attached.
 - **On a no-go** the pair's zero-shot headline is reported as expected **fail** (not shown), before any width stage is
   spent, and the owner decides whether to run W1 onwards. `python -m experiments.demos.plan checkpoint --root ROOT`
-  prints each pair's x and verdict and exits 1 on a no-go, which stops the vast loop (`vast/README.md`). The width stages
+  prints each pair's x and verdict and exits 1 unless every pair goes (a no-go, an undetermined optimum or a pending
+  run), which stops the vast loop before W1 (`vast/README.md`). The width stages
   also answer question 2, which does not depend on the checkpoint.
 - Theorem I makes a no-go a real possibility for dense → hybrid (see "What transfers"). A no-go is a result, reported;
   the zero-shot arm still runs if the owner continues, and its verdict is the one read.
@@ -324,7 +331,10 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   non-inferiority margin Δ (`plan.margin`, the headline's), or B has no Δ, their one common lr scalar is tuned on B: a
   1-D scan of 2^m on all of them at once on top of d0 (m ∈ `plan.ARM_D_SCAN`, edge extensions as the per-group scans,
   seed 1, vertex fit), then the seeds at the fit (`plan.ARM_D_SEEDS`). Reported as R = residual − a with the
-  multiplier: an **explicitly tuned residual**, never a transferred constant, and not read by the pass / fail rule.
+  multiplier: an **explicitly tuned residual**, never a transferred constant, and not read by the pass / fail rule
+  (a diverged or unbracketed residual scan leaves the verdict standing, the residual undetermined). Limits, stated:
+  the trigger is a 3-seed point estimate, and the sum of one-at-a-time regrets omits the groups' cross terms; a
+  non-finite sum tunes.
   On GDN → KDA these are the decay gate (`f_down`, `f_up`, `decay_bias` of each delta block); on dense → hybrid, the
   delta mixers' unmatched groups. Cost: 5 + 3 runs per pair, counted.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
@@ -340,15 +350,16 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 - **Cost** (`plan.arm_d_cost`, `sweep.config_gpu_hours` at the proxy config, before extensions): 5 scan runs per
   stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more, and the residual tune's 5 + 3 where B has
   Theorem I's groups; each pair less what an earlier pair runs (a variant's scans and a are the same in every pair, so
-  GDN → KDA adds only B's b, d0, d1, replacements and residual tune); the wall-clock on `plan.ARM_D_GPUS` GPUs, each
+  GDN → KDA adds only B's b, d0, d1, replacements and residual tune, if the dense pairs fire too; the block also gives
+each pair's cost alone); the wall-clock on `plan.ARM_D_GPUS` GPUs, each
   scan step after the one before (A and B side by side), then B's runs, then d1's best and the residual tune. Per pair
   below; the groups, matches, changed operands and κ are in `arm_d_inputs.json`.
 
 <!-- arm (d) inputs: generated by `python -m experiments.demos.architecture_part --write`; do not edit -->
 
-- **dense → gdn**: cannot fire: no group is converted (gated 12, unmatched 41, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 702, 10.6 GPU-h before extensions, beyond the earlier pairs' (`plan.arm_d_cost`).
-- **dense → kda**: cannot fire: no group is converted (gated 12, unmatched 44, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 531, 8.1 GPU-h before extensions, beyond the earlier pairs' (`plan.arm_d_cost`).
-- **gdn → kda**: cannot fire: no group is converted (changed operand 12, gated 38, κ undetermined 13; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 213, 3.2 GPU-h before extensions, beyond the earlier pairs' (`plan.arm_d_cost`).
+- **dense → gdn**: cannot fire: no group is converted (gated 12, unmatched 41, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 702, 10.6 GPU-h before extensions beyond the earlier pairs' (702, 10.6 GPU-h alone).
+- **dense → kda**: cannot fire: no group is converted (gated 12, unmatched 44, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 531, 8.1 GPU-h before extensions beyond the earlier pairs' (726, 11.0 GPU-h alone).
+- **gdn → kda**: cannot fire: no group is converted (changed operand 12, gated 38, κ undetermined 13; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 213, 3.2 GPU-h before extensions beyond the earlier pairs' (831, 12.6 GPU-h alone).
 
 <!-- /arm (d) inputs -->
 

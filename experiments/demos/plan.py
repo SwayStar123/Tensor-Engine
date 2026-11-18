@@ -391,8 +391,10 @@ def cross_runs(rows):
         except (Diverged, BeyondGrid) as undetermined:
             notes.append(f"X {name}: {undetermined}")
             continue
-        configs.update((c["name"], c) for width in WIDTHS for seed in fixed_seeds("engine")
-                       for c in [config(b, "engine", width, lr, seed)])
+        for width in WIDTHS:
+            for seed in fixed_seeds("engine"):
+                c = config(b, "engine", width, lr, seed)
+                configs[c["name"]] = c
     if pending:
         raise verdicts.Pending("; ".join(map(str, pending)), [m for wait in pending for m in wait.missing])
     return list(configs.values()), notes
@@ -418,25 +420,35 @@ def margin(rows, variant):
     return verdicts.tolerance(bound) if bound > 0 else None
 
 
+def own_optimum(rows, variant):
+    """The variant's Engine proxy optimum for the checkpoint: the vertex (`arm_d.vertex`) of P's seed-mean curve over
+    PROXY_SEEDS on the registered grid; of seed 1's extended curve where that mean's best is an edge or not finite."""
+    found = losses(rows, variant, "engine", PROXY)
+    grid = registered(rows, variant, "engine", PROXY)
+    if missing := [(lr, seed) for lr in grid for seed in PROXY_SEEDS if (lr, seed) not in found]:
+        raise verdicts.Pending(f"{variant} engine proxy lacks runs (lr, seed) {missing}", missing)
+    means = [sum(found[lr, seed] for seed in PROXY_SEEDS) / len(PROXY_SEEDS) for lr in grid]
+    finite = [value for value in means if math.isfinite(value)]
+    if finite and 0 < means.index(min(finite)) < len(grid) - 1:
+        return arm_d.vertex(grid, means)
+    return arm_d.vertex(*curve(rows, variant, "engine", PROXY))
+
+
 def checkpoint(rows):
     """Stage 1's go / no-go (PROTOCOL "Stage-1 checkpoint"), per pair whose sides the engine derives: {pair: {"shift":
-    x, "verdict": "go" or "no-go"}} or {pair: {"why": ...}} where a proxy optimum is undetermined. x = B's own Engine
-    optimum (the vertex of its seed-1 proxy curve, `arm_d.vertex`) minus A's transferred proxy optimum, in octaves;
-    "no-go" (the zero-shot arm's expected verdict is fail) iff |x| > h/2, outside the band where the quadratic excess
-    κx²/2 stays within Δ = κh²/8. `verdicts.Pending` while P or Px lacks a run."""
+    x, "verdict": "go" or "no-go"}}, or {pair: {"why": ...}} where a proxy optimum is undetermined. x = B's
+    `own_optimum` minus A's transferred `proxy_optimum`, in octaves; no-go iff |x| > h/2 (the quadratic excess κx²/2
+    outside Δ = κh²/8). `verdicts.Pending` while P or Px lacks a run."""
     skipped = refused()
     out = {}
     for name, (a, b) in PAIRS.items():
         if {a, b} & skipped.keys():
             continue
         try:
-            source = proxy_optimum(rows, a, "engine")
-            lrs, values = curve(rows, b, "engine", PROXY)
-            best(values, f"{b} engine proxy seed 1")
+            x = own_optimum(rows, b) - proxy_optimum(rows, a, "engine")
         except (Diverged, BeyondGrid) as undetermined:
             out[name] = {"why": str(undetermined)}
             continue
-        x = arm_d.vertex(lrs, values) - source
         out[name] = {"shift": x, "verdict": "no-go" if abs(x) > verdicts.STEP / 2 else "go"}
     return out
 
@@ -515,14 +527,14 @@ def arm_d_scan(found, variant, groups, centre):
 
 def residual_tuned(rows, pair, regrets):
     """(whether the residual tune runs, Δ of B): Theorem I's groups (`arm_d.residual`) exist and their summed
-    replacement regret's seed mean (``regrets``: {seed: {group: reg_h(b)}}) exceeds B's Δ (`margin`), or B has no
-    Δ."""
+    replacement regret's seed mean (``regrets``: {seed: {group: reg_h(b)}}) is not within B's Δ (`margin`: above it,
+    not finite, or no Δ)."""
     groups = arm_d.residual(pair)
     delta = margin(rows, pair["B"])
     if not groups:
         return False, delta
     summed = sum(sum(regret[h] for h in groups) for regret in regrets.values()) / len(regrets)
-    return delta is None or summed > delta, delta
+    return delta is None or not summed <= delta, delta
 
 
 def arm_d_plan(rows, pair):
@@ -561,15 +573,20 @@ def arm_d_plan(rows, pair):
                    for s in ARM_D_SEEDS}
         tuned, delta = residual_tuned(rows, pair, regrets)
         out["residual"] = {"tuned": tuned, "margin": delta}
-        if tuned:
-            members = arm_d.residual(pair)
+    wait = []
+    if out["residual"] and out["residual"]["tuned"]:    # a reported residual: its failure leaves the verdict standing
+        members = arm_d.residual(pair)
+        try:
             fit, wait = _scan(found, b, centres[a], at_a["d0"], members, f"{b} arm (d) residual tune")
-            runs["residual"] = {s: arm_d_config(b, centres[a], {**at_a["d0"], **{h: at_a["d0"][h] + fit for h in members}},
-                                                s) for s in ARM_D_SEEDS} if not wait else {}
+        except (Diverged, BeyondGrid) as undetermined:
+            out["residual"]["why"] = str(undetermined)
+        else:
             out["residual"]["multiplier"] = fit
-            out["scan_missing"] = wait
+            if not wait:
+                shifts = {**at_a["d0"], **{h: at_a["d0"][h] + fit for h in members}}
+                runs["residual"] = {s: arm_d_config(b, centres[a], shifts, s) for s in ARM_D_SEEDS}
     missing = [c for label in runs.values() for c in label.values() if c["name"] not in found]
-    return {**out, "missing": out.pop("scan_missing", []) + missing}
+    return {**out, "missing": wait + missing}
 
 
 def arm_d_phase(rows):
@@ -726,7 +743,7 @@ def main(argv=None):
         print("\n".join(f"{name} {PAIRS[name][0]} → {PAIRS[name][1]}: " + (
             f"{result['verdict']}, B's own optimum {result['shift']:+.3g} octaves from A's" if "verdict" in result
             else f"undetermined ({result['why']})") for name, result in found.items()))
-        return int(any(result.get("verdict") == "no-go" for result in found.values()))
+        return int(any(result.get("verdict") != "go" for result in found.values()))    # fail closed
     if args.command == "jobs":
         path, count, notes = write_jobs(args.root, args.phase)
         print("\n".join([*notes, f"{path}: {count} runs"]))

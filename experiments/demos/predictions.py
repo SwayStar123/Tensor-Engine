@@ -21,12 +21,11 @@ from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # this checkout, not the editable install
-import re
-
 from experiments.demos import plan
 from experiments.models import llama
 from experiments.release import arms
@@ -160,7 +159,8 @@ def _role_line(prefix, entry):
 
 
 def _mixers(variant, names):
-    """The mixer kinds (`llama.layer_mixers`) of the blocks ``names`` sit in, "-" outside the blocks; reported only."""
+    """The mixer kinds (`llama.layer_mixers`) of the blocks ``names`` sit in, "-" outside: presentation, read from the
+    block index in the name (the roles themselves are structural)."""
     kinds = llama.layer_mixers(plan.VARIANTS[variant]["mixers"], plan.DEPTH)
     found = {kinds[int(m.group(1))] if (m := re.match(r"blocks\.(\d+)\.", name)) else "-" for name in names}
     return ", ".join(sorted(found))
@@ -173,8 +173,8 @@ def _shown(names):
 def _role_table(a, b, pair):
     """The pair's role-matching table from the rule dumps: one row per structural role, its groups and mixer kinds on
     each side, and whether the rules agree."""
-    differ = {json.dumps(role["B"]["groups"]) for role in pair["rule_diff"]}
-    rows = [(role["A"], role["B"], "differ" if json.dumps(role["B"]) in differ else "equal") for role in pair["shared"]]
+    differ = [role["B"]["groups"] for role in pair["rule_diff"]]
+    rows = [(role["A"], role["B"], "differ" if role["B"] in differ else "equal") for role in pair["shared"]]
     rows += [(entry["groups"], [], "only A") for entry in pair["only_A"]]
     rows += [([], entry["groups"], "only B") for entry in pair["only_B"]]
     lines = [f"| {a} groups | {a} mixer | {b} groups | {b} mixer | rules |", "|---|---|---|---|---|"]

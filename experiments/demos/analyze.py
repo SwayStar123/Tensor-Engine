@@ -124,11 +124,12 @@ def arm_d_verdicts(rows):
         if result["verdict"] != "undetermined":
             result["theorem I regret"] = arm_d.mean_se([sum(records[s]["replaced"][h] - records[s]["a"] for h in residual)
                                                         for s in plan.ARM_D_SEEDS])
-            if planned["residual"]["tuned"]:
+            if "residual" in runs:
                 result["R"] = arm_d.mean_se([found[runs["residual"][s]["name"]] - records[s]["a"]
                                              for s in plan.ARM_D_SEEDS])
         out[name] = {**result, "margin": planned["residual"]["margin"],
                      "residual multiplier": planned["residual"].get("multiplier"),
+                     "residual undetermined": planned["residual"].get("why"),
                      "signature": {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}}
     return out
 

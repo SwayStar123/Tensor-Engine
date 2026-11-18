@@ -28,9 +28,8 @@ INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 # counts and budget"), so a pair this rejects is vacuous at any noise the release plans for
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
-# {(A, B): why}: pairs whose changed-operand groups the architecture part's match converts. Empty: Theorem I leaves them
-# undetermined. P130 (pending) adds ("gdn", "kda") if it shows GDN's per-head scalar decay gate embeds in KDA's
-# channel-wise one.
+# {(A, B): why}: pairs whose changed-operand groups use the architecture part's match. Empty: Theorem I leaves them
+# undetermined. P130 (a pending math question) adds ("gdn", "kda") if GDN's scalar decay gate embeds in KDA's.
 EMBEDDED = {}
 
 
@@ -59,9 +58,8 @@ def unconverted(pair):
 
 
 def residual(pair):
-    """Theorem I's groups of U, graph order: the unmatched, and the changed-operand groups none of whose paths is
-    unchanged (a group feeding a changed operand among others, an upstream norm, stays in U but is not tuned with
-    them): the groups the residual tune's one scalar sets."""
+    """Theorem I's groups, graph order: the unmatched and the changed-operand groups with no unchanged path (an upstream
+    norm stays in U, untuned). The residual tune's one scalar sets them."""
     return [h for h, (kind, _) in unconverted(pair).items()
             if kind == "unmatched" or kind == "changed operand" and not pair["groups"][h]["unchanged_paths"]]
 
@@ -91,11 +89,13 @@ def conversion(pair, optima, alpha=None):
 
 
 def zero_shot(pair, optima, centre):
-    """{B's stepped group: log2 lr of run b}: a matched group at its match's optimum, an unmatched one at A's global
-    optimum ``centre``; a group with several matches has none (refused)."""
+    """{B's stepped group: log2 lr of run b}: a matched group at its match's optimum; an unmatched or changed-operand
+    one (`unconverted`: its match is not used) at A's global optimum ``centre``; a group with several matches has none
+    (refused)."""
+    unused = {h for h, (kind, _) in unconverted(pair).items() if kind == "changed operand"}
     out = {}
     for h in pair["stepped"][pair["B"]]:
-        matches = pair["groups"][h]["matches"]
+        matches = [] if h in unused else pair["groups"][h]["matches"]
         if len(matches) > 1:
             raise ValueError(f"{h} has {len(matches)} matches: no zero-shot value")
         out[h] = optima[matches[0]["name"]] if matches else centre

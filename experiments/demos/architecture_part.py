@@ -85,9 +85,9 @@ def _exposure(model, group):
 
 
 def changed_operands(source, target):
-    """{B group: (the groups, "A:name" / "B:name", whose structural role (`roles.role_writes`) the other side lacks and
-    that reach a write, output or input path the B group reaches; how many of its paths no such group reaches)}: an
-    operand whose writers changed, so its spectral shape may have (`docs/research/cross_arch_conversion.md` §1)."""
+    """{B group: (the one-sided groups, "A:name" / "B:name", reaching a path it reaches; its paths none reaches)}. A
+    one-sided group's structural role (`roles.role_writes`) is absent on the other side; a path it reaches is an operand
+    whose writers changed, so its spectral shape may have (`docs/research/cross_arch_conversion.md` §1)."""
     roles = {side: role_writes(model.graph)[0] for side, model in (("A", source), ("B", target))}
     keys = {side: {role.role_key for role in found.values()} for side, found in roles.items()}
     one_sided = {}
@@ -134,15 +134,16 @@ def generate(configure=proxy):
 
 def render(data):
     """PROTOCOL.md's generated block: one line per pair, its blockers (`arm_d.blockers` at `plan.ARM_D_SEEDS`) and arm
-    (d)'s cost (`plan.arm_d_cost`); the groups, matches and κ: `arm_d_inputs.json`."""
-    costs = plan.arm_d_cost(data["pairs"])
+    (d)'s cost (`plan.arm_d_cost`), net of the earlier pairs' runs and alone; the groups, matches and κ:
+    `arm_d_inputs.json`."""
+    net = plan.arm_d_cost(data["pairs"])
     lines = [BEGIN, ""]
     for name, pair in data["pairs"].items():
         blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
-        cost = costs[name]
+        alone = plan.arm_d_cost({name: pair})[name]
         lines.append(f"- **{pair['A']} → {pair['B']}**: {'cannot fire: ' + '; '.join(blocked) if blocked else 'fires'}. "
-                     f"Runs {sum(cost['runs'].values())}, {cost['gpu_hours']:.1f} GPU-h before extensions, beyond "
-                     "the earlier pairs' (`plan.arm_d_cost`).")
+                     f"Runs {sum(net[name]['runs'].values())}, {net[name]['gpu_hours']:.1f} GPU-h before extensions "
+                     f"beyond the earlier pairs' ({sum(alone['runs'].values())}, {alone['gpu_hours']:.1f} GPU-h alone).")
     return "\n".join([*lines, "", END])
 
 
