@@ -5,8 +5,10 @@ secondary rule. Nothing here reads the live engine.
 
 A pair's export: ``A``, ``B``; ``engine_arm`` {variant: refusal or None}; ``stepped`` {variant: stepped groups in graph
 order}; ``groups`` {B group: {"kappa", "why" (None, or why κ is undetermined), "matches": [{"name", "kappa", "why",
-"exposure" (e_h/e_g)}], "share", "gates", "unmatched", ...}}. Log2 lrs are absolute: a group's base lr times its
-multiplier.
+"exposure" (e_h/e_g)}], "share", "gates", "unmatched", "changed" (the groups, "A:name" / "B:name", whose structural
+role the other side lacks and that write an operand the B group writes), "unchanged_paths" (how many of its paths none
+of them writes), ...}}. Log2 lrs are absolute: a group's base lr
+times its multiplier.
 """
 from __future__ import annotations
 
@@ -26,6 +28,10 @@ INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 # counts and budget"), so a pair this rejects is vacuous at any noise the release plans for
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
+# {(A, B): why}: pairs whose changed-operand groups the architecture part's match converts. Empty: Theorem I leaves them
+# undetermined. P130 (pending) adds ("gdn", "kda") if it shows GDN's per-head scalar decay gate embeds in KDA's
+# channel-wise one.
+EMBEDDED = {}
 
 
 def inputs():
@@ -34,19 +40,30 @@ def inputs():
 
 
 def unconverted(pair):
-    """U: {B's stepped group: (why the conversion leaves it at its zero-shot value, detail)}: "unmatched", "gated",
-    or "κ undetermined" on either side."""
+    """U: {B's stepped group: (why the conversion leaves it at its zero-shot value, detail)}: "unmatched", "changed
+    operand" (it writes an operand a one-sided role also writes, unless the pair is `EMBEDDED`), "gated", or "κ
+    undetermined" on either side."""
     out = {}
     for h in pair["stepped"][pair["B"]]:
         group = pair["groups"][h]
         undetermined = [entry["why"] for entry in (group, *group["matches"]) if entry["why"] is not None]
         if group["unmatched"] is not None:
             out[h] = ("unmatched", group["unmatched"])
+        elif group["changed"] and (pair["A"], pair["B"]) not in EMBEDDED:
+            out[h] = ("changed operand", ", ".join(group["changed"]))
         elif group["gates"]:
             out[h] = ("gated", ", ".join(group["gates"]))
         elif undetermined:
             out[h] = ("κ undetermined", undetermined[0])
     return out
+
+
+def residual(pair):
+    """Theorem I's groups of U, graph order: the unmatched, and the changed-operand groups none of whose paths is
+    unchanged (a group feeding a changed operand among others, an upstream norm, stays in U but is not tuned with
+    them): the groups the residual tune's one scalar sets."""
+    return [h for h, (kind, _) in unconverted(pair).items()
+            if kind == "unmatched" or kind == "changed operand" and not pair["groups"][h]["unchanged_paths"]]
 
 
 def _exposure_power(exposure, alpha):
@@ -130,8 +147,8 @@ def _vacuous(pair, seeds, alpha):
 
 
 def vertex(points, values):
-    """The fitted optimum of a unit-step scan: the parabola's vertex over the best point ± 1, unrounded; the best point
-    itself where a neighbour diverged or the three are flat. `ValueError` when every point diverged or the best is an
+    """The fitted optimum of an evenly spaced scan: the parabola's vertex over the best point ± 1, unrounded; the best
+    point itself where a neighbour diverged or the three are flat. `ValueError` when every point diverged or the best is an
     edge."""
     finite = [v for v in values if math.isfinite(v)]
     if not finite:
@@ -143,10 +160,10 @@ def vertex(points, values):
     curvature = low - 2 * mid + high
     if not (math.isfinite(low) and math.isfinite(high)) or curvature == 0:
         return float(points[i])
-    return points[i] + (low - high) / (2 * curvature)
+    return points[i] + (points[i] - points[i - 1]) * (low - high) / (2 * curvature)
 
 
-def _mean_se(samples):
+def mean_se(samples):
     x = np.asarray(samples, dtype=float)
     return float(x.mean()), float(x.std(ddof=1) / math.sqrt(len(x)))
 
@@ -167,7 +184,7 @@ def verdict(runs, unconverted_groups):
         for key, value in (("I_b", gap - sum(regret.values())), ("S", s), ("D", d), ("D - S", d - s),
                            ("D - H", d - gap / 2), ("D1", run["d1"] - run["a"])):
             per_seed[key].append(value)
-    out = {key: _mean_se(values) for key, values in per_seed.items()}
+    out = {key: mean_se(values) for key, values in per_seed.items()}
 
     def outside(key):
         mean, se = out[key]

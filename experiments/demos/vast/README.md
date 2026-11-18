@@ -42,11 +42,19 @@ missing):
 ```bash
 torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run smoke
 python -m experiments.demos.plan mfu --root $RELEASE_ROOT       # measured MFU and peak memory; rerun cost with it
-for phase in P Px W1 Wx W2 X D; do
+for phase in P Px; do
+    torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run $phase && [ -z "$(ls -A $RELEASE_ROOT/failed 2>/dev/null)" ] || break
+done
+python -m experiments.demos.plan checkpoint --root $RELEASE_ROOT    # stage 1's go / no-go; exit 1 on a no-go
+for phase in W1 Wx W2 X D; do
     torchrun --standalone --nproc_per_node=gpu -m experiments.demos.vast.run $phase && [ -z "$(ls -A $RELEASE_ROOT/failed 2>/dev/null)" ] || break
 done
 python -m experiments.demos.analyze --root $RELEASE_ROOT
 ```
+
+Stop after the checkpoint if it prints a no-go: that pair's zero-shot headline is expected to fail (`../PROTOCOL.md`,
+"Stage-1 checkpoint"), and whether to spend the width stages is your decision. They also answer the width-transfer
+question, which does not depend on it.
 
 Every rank trains one run at a time on its own GPU. Px and Wx relist themselves until every edge optimum is bracketed
 (at most 3 extensions); D (arm (d), `../PROTOCOL.md`) until its sequential per-group scans and B's runs are in, on the

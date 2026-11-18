@@ -18,6 +18,9 @@ Three architectures on one Llama skeleton: **dense** (every layer attention), th
    hybrid at that width?
 2. **Width transfer, per architecture.** Does the Engine's base-lr optimum stay fixed as width grows 256 → 2048, and does
    each baseline's drift where its exponents differ from the engine's (gate 2.1)?
+3. **GDN hybrid → KDA hybrid** ("GDN → KDA"). The two share every structural role but the decay gate. The GDN hybrid's
+   Engine base lr used zero-shot on the KDA hybrid, at every width, against SP and μP tuned on KDA; and, once κ is
+   determined, Theorem S's per-group conversion on the matched roles with the decay gate left unconverted (arm (d)).
 
 ## Model
 
@@ -69,6 +72,53 @@ O(1) base constants are what the engine leaves open.
   q / k, and that refuses the whole first-step pass, matched groups included. No κ-conversion fires.
 - **Tuned on the hybrid itself** (reported as such, never the headline's Engine): the Engine's own proxy optimum on each
   hybrid (phase P), for the cost of transferring dense's base lr instead of tuning it ("Statistics").
+- **Can fail.** Theorem I (`docs/research/cross_arch_conversion.md` §3): the delta mixers' groups fit structure outside
+  dense's function class, so no tuning on dense predicts their constants; with one global base lr their optimum may sit
+  away from dense's. The stage-1 checkpoint reads this from the proxy before the width stages are spent.
+
+## GDN → KDA
+
+The decay logit is the only difference: GDN's per-head scalar `a_proj` (width → heads) against KDA's channel-wise
+low-rank `f_down`, `f_up` (width → 64 → heads × 64), each with its bias `decay_bias` (heads, resp. heads × 64). Neither
+has the published per-head e^A temperature ("Model"), so the decay gate here is {`a_proj`, `decay_bias`} → {`f_down`,
+`f_up`, `decay_bias`}. The engine's role match (generated in "Predictions", from the rule dumps by structural role,
+names unread): 22 roles shared with equal rules, `a_proj` only in GDN, `f_down` and `f_up` only in KDA; `decay_bias` is
+one role on both sides (its head or channel axis is not a scaling axis).
+
+- **Arms.** The cross arm reads runs the protocol makes anyway: KDA's Engine at GDN's Engine proxy optimum (phase X,
+  most of it on KDA's own compared block), against SP and μP tuned on KDA per width (the headline's rule), and its cost
+  against KDA's own optimum. Arm (d)'s pair gdn → kda shares both variants' scans and KDA's a with the dense pairs; its
+  own runs are b, d0, d1 and the replacements (cost: "Arm (d)").
+- **Predictions** (arm (d), generated): every matched group converts by Theorem S's second form,
+  c_KDA,h = c*_GDN,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) with every e_h/e_g = 1 here (no α̂ needed), κ from the engine at init,
+  the refused groups listed with the refusal. Today κ is undetermined at every group (the L2 `normalize` of q / k), so no
+  group converts.
+- **The decay gate is unconverted** (`arm_d.unconverted`, kind "changed operand"): every KDA group writing an operand
+  that a one-sided role also writes (`architecture_part.changed_operands`). That is `f_down`, `f_up` and `decay_bias`,
+  and each delta block's norm, which feeds the decay among other operands. The engine's `architecture_part` matches
+  `f_down` and `f_up` to `a_proj` as a factorised map (split ½ each) and `decay_bias` to `decay_bias`; the protocol does
+  not use those matches: the composed map writes heads × 64 decays where `a_proj` writes heads, a spectral-shape change
+  no finite statistic converts (Theorem I). Whether the scalar gate embeds in the channel-wise one is P130 (pending);
+  if it shows that, ("gdn", "kda") joins `arm_d.EMBEDDED` and the matches convert. Even then every delta-mixer group
+  stays in U through the output gate (`g_proj` gates it: "gated").
+- **Residual tune** ("Arm (d)", (d1)): the decay gate's summed replacement regret decides whether it gets one tuned
+  scalar.
+
+## Stage-1 checkpoint (go / no-go)
+
+After P and Px, before W1, for every pair: x = B's own Engine proxy optimum (the parabola vertex through seed 1's best
+and its neighbours, `arm_d.vertex`) minus A's transferred proxy optimum (`plan.proxy_optimum`), in octaves.
+
+- **Rule** (`plan.checkpoint`, registered): **no-go** if |x| > h/2 = ¼ octave, else go. Under the quadratic loss in log₂
+  lr the zero-shot point's excess over B's own optimum is κx²/2, inside the headline's margin Δ = κh²/8 exactly when
+  |x| ≤ h/2, whatever κ. Stated: B's Engine at its own optimum stands in for the baseline tuned on B (the headline's
+  reference), and seed 1's curve for the optimum (as `plan.proxy_optimum`).
+- **On a no-go** the pair's zero-shot headline is reported as expected **fail** (not shown), before any width stage is
+  spent, and the owner decides whether to run W1 onwards. `python -m experiments.demos.plan checkpoint --root ROOT`
+  prints each pair's x and verdict and exits 1 on a no-go, which stops the vast loop (`vast/README.md`). The width stages
+  also answer question 2, which does not depend on the checkpoint.
+- Theorem I makes a no-go a real possibility for dense → hybrid (see "What transfers"). A no-go is a result, reported;
+  the zero-shot arm still runs if the owner continues, and its verdict is the one read.
 
 ## Data
 
@@ -111,7 +161,8 @@ from the finished ones.
 | W1 | d512, d1024, d2048: 7 points centred on the cell's proxy optimum, seed 1 |
 | Wx | as Px at d512–d2048 |
 | W2 | every width whose optimum is bracketed: the cell's compared seeds (`plan.compared`) on seed 1's finite block (`sweep.finite_block`), look by look until the cell stops ("Seeds"); the Engine also at its own proxy optimum at every width |
-| X | each hybrid's Engine at dense's Engine proxy optimum (the cross-architecture zero-shot), every width, the first look's 8 compared seeds (`plan.fixed_seeds`; mostly already on its grid) |
+| (checkpoint) | a command, not a phase, no runs: stage 1's go / no-go per pair ("Stage-1 checkpoint"); a no-go stops the loop for the owner's decision |
+| X | per pair (`plan.PAIRS`: dense → each hybrid, GDN → KDA), B's Engine at A's Engine proxy optimum (the cross-architecture zero-shot), every width, the first look's 8 compared seeds (`plan.fixed_seeds`; mostly already on B's grid) |
 | D | arm (d) ("Arm (d)"), only for pairs its frozen export lets fire (none today) |
 
 ## Seeds
@@ -192,18 +243,18 @@ Ranges over the laws:
   miss, or the data show no optimum, `verdicts.NoOptimum`), not shown to drift. Gated on the Engine and SP arms; μP's 3
   seeds make its slope and bounds descriptive. A width whose optimum lies beyond its extended grid decides without the
   test: "beyond grid, consistent" where the prediction drifts that way (falls: below; rises: above), else FAIL.
-- **Cross-architecture headline** (`analyze.headline`; per architecture, baseline and width; dense above the proxy,
-  each hybrid at every width): the Engine zero-shot from dense (the architecture's engine rules at dense's Engine proxy
-  optimum) minus the baseline tuned on that architecture at that width (the best seed-mean point of its compared block,
+- **Cross-architecture headline** (`analyze.headline`; per source A, architecture B, baseline and width; dense on
+  itself above the proxy, each `plan.PAIRS` pair at every width): B's Engine zero-shot from A (B's engine rules at A's
+  Engine proxy optimum) minus the baseline tuned on B at that width (the best seed-mean point of its compared block,
   chosen on the same seeds, which favours it), paired over the first look's 8 compared seeds (μP's 3;
   `plan.fixed_seeds`: fixed before any data, so no gate's stopping selects them). Verdict, one-sided at 0.05
   (`verdicts.non_inferior`): "superior" (shown below 0), "non-inferior" (shown below Δ) or "not shown"; Δ = κ_lcb h²/8,
-  the release's rule (`analyze.margin`: the curvature's 0.95 lower bound from the architecture's Engine on those seeds at
+  the release's rule (`plan.margin`: the curvature's 0.95 lower bound from B's Engine on those seeds at
   the proxy anchor; none without a positive bound). Δ's own bound holds at 0.05, so the level is ≤ 0.10. SP is gated;
   μP descriptive.
-- **Cross-architecture cost** (`analyze.cross_costs`; per hybrid and width): the hybrid's Engine at dense's proxy optimum
-  minus at its own, paired over the same 8 seeds (`verdicts.interval`), with its diverged count, and the octaves from
-  dense's optimum to the hybrid's own. Reported, not a gate.
+- **Cross-architecture cost** (`analyze.cross_costs`; per pair and width): B's Engine at A's proxy optimum minus at
+  its own, paired over the same 8 seeds (`verdicts.interval`), with its diverged count, and the octaves from A's optimum
+  to B's own. Reported, not a gate.
 - A cell whose seed-1 grid diverged everywhere, or whose proxy optimum lies beyond its extended grid, is undetermined
   (`plan.Diverged`, `plan.BeyondGrid`): no later phase runs it.
 - **Prediction rule** (the stated reading that turns exponents into drift directions; not a theorem): for an arm, δ_p is
@@ -219,7 +270,7 @@ Ranges over the laws:
 The release's arm (d) (`experiments/release/PROTOCOL.md`; `docs/research/cross_arch_conversion.md` §6, Theorem S's
 second form) on each `plan.PAIRS` pair, A → B, Engine arm, at the proxy, with κ at init from the engine (d-init) in
 place of a measured κ. Registered, not run: a pair runs only once its preconditions hold (below, generated). Today
-neither pair can: κ is undetermined at every hybrid group (the delta mixers' L2 `normalize` has no first-step rule).
+no pair can: κ is undetermined at every hybrid group (the delta mixers' L2 `normalize` has no first-step rule).
 Another lead (`cl-134b-first-step`, stacked on #233) adds the L2 `normalize` and `delta_rule` first steps; once it
 lands, regenerating the export says whether the pairs fire.
 
@@ -249,13 +300,17 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which the plan does not run.
 - **Conversion** (`arm_d.conversion`). A matched group h of B gets c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1))
   over its matches g (s_h = 1/m for one of m factors of a composed map, `FACTORISED_RATE_SPLIT`; else 1).
-- **U** (`arm_d.unconverted`), each stepped B group once: the unmatched, the gated (non-empty gates), and the matched
-  ones with κ_g or κ_h undetermined. No taring.
+- **U** (`arm_d.unconverted`), each stepped B group once: the unmatched; the changed operand (a group reaching a
+  write, output or input path that a role only one side has also reaches, `architecture_part.changed_operands`: the
+  operand's spectral shape changed, Theorem I; unless the pair is in `arm_d.EMBEDDED`, the hook for a result such as
+  P130 that embeds one side's operand in the other's); the gated (non-empty gates); and the matched ones with κ_g or
+  κ_h undetermined. No taring. Theorem I's groups (`arm_d.residual`): the unmatched, and the changed-operand groups
+  none of whose paths is unchanged (an upstream norm feeding the changed operand among others stays in U, untuned).
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
   proxy optimum, a matched group at c*_A,g of its one match (several matches: refused), an unmatched one at c*_A;
   d0 = the conversion, U at its b value; d1 = d0 times one global scalar re-tuned on B (a `plan.ARM_D_GRID`-point
   half-octave grid around 1 at seed 1, then the seeds at its best); per stepped group h, a replacement run (a but h at
-  its b value), reg_h(b) = R − a. R = proxy val loss. A run is named by a digest of its base lr and group multipliers,
+  its b value), reg_h(b) = R − a. R = proxy val loss. Then the residual tune (below). A run is named by a digest of its base lr and group multipliers,
   so a point several steps ask for runs once. `python -m experiments.demos.plan jobs D` lists the next step's runs from
   the finished ones (each scan step waits for the one before); rerun it until it lists none.
 - **Rules** (`arm_d.verdict`). The release's: per seed I_b = (b − a) − Σ_h reg_h(b), S = Σ_{h∈U} reg_h(b), D = d0 − a;
@@ -264,6 +319,14 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   sd over √3 (2 df); a diverged run makes the verdict undetermined. Reported: D1 = d1 − a, and per converted group
   log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive premise and the
   premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`).
+- **Residual tune, (d1) of Theorem I's groups** (`plan.residual_tuned`, registered). Once a and the replacements are
+  in: if Theorem I's groups exist and their summed replacement regret Σ_h reg_h(b), mean over the seeds, exceeds B's
+  non-inferiority margin Δ (`plan.margin`, the headline's), or B has no Δ, their one common lr scalar is tuned on B: a
+  1-D scan of 2^m on all of them at once on top of d0 (m ∈ `plan.ARM_D_SCAN`, edge extensions as the per-group scans,
+  seed 1, vertex fit), then the seeds at the fit (`plan.ARM_D_SEEDS`). Reported as R = residual − a with the
+  multiplier: an **explicitly tuned residual**, never a transferred constant, and not read by the pass / fail rule.
+  On GDN → KDA these are the decay gate (`f_down`, `f_up`, `decay_bias` of each delta block); on dense → hybrid, the
+  delta mixers' unmatched groups. Cost: 5 + 3 runs per pair, counted.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
   only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
   zero-shot value A's global optimum.
@@ -275,14 +338,17 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   sd √2σ, at r = σ/(κh²) = 0.05, the least noise the release's power table considers. A pair failing it is vacuous at
   any noise the release plans for.
 - **Cost** (`plan.arm_d_cost`, `sweep.config_gpu_hours` at the proxy config, before extensions): 5 scan runs per
-  stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more; the wall-clock on `plan.ARM_D_GPUS` GPUs, each
-  scan step after the one before (A and B side by side), then B's runs, then d1's best. Per pair below; the groups,
-  matches and κ are in `arm_d_inputs.json`.
+  stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more, and the residual tune's 5 + 3 where B has
+  Theorem I's groups; each pair less what an earlier pair runs (a variant's scans and a are the same in every pair, so
+  GDN → KDA adds only B's b, d0, d1, replacements and residual tune); the wall-clock on `plan.ARM_D_GPUS` GPUs, each
+  scan step after the one before (A and B side by side), then B's runs, then d1's best and the residual tune. Per pair
+  below; the groups, matches, changed operands and κ are in `arm_d_inputs.json`.
 
 <!-- arm (d) inputs: generated by `python -m experiments.demos.architecture_part --write`; do not edit -->
 
-- **dense → gdn**: cannot fire: no group is converted (gated 12, unmatched 41, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 694, 10.5 GPU-h before extensions.
-- **dense → kda**: cannot fire: no group is converted (gated 12, unmatched 44, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 718, 10.9 GPU-h before extensions.
+- **dense → gdn**: cannot fire: no group is converted (gated 12, unmatched 41, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 702, 10.6 GPU-h before extensions, beyond the earlier pairs' (`plan.arm_d_cost`).
+- **dense → kda**: cannot fire: no group is converted (gated 12, unmatched 44, κ undetermined 7; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 531, 8.1 GPU-h before extensions, beyond the earlier pairs' (`plan.arm_d_cost`).
+- **gdn → kda**: cannot fire: no group is converted (changed operand 12, gated 38, κ undetermined 13; first-step constants refused: first-step coefficients of normalize: an L2 norm). Runs 213, 3.2 GPU-h before extensions, beyond the earlier pairs' (`plan.arm_d_cost`).
 
 <!-- /arm (d) inputs -->
 
@@ -306,6 +372,33 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   - only in B: `blocks.0.mixer.a_proj.weight` and 2 more: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
   - only in B: `blocks.0.mixer.decay_bias` and 2 more: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
   - only in B: `blocks.0.mixer.g_proj.weight` and 2 more: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+
+| dense groups | dense mixer | gdn groups | gdn mixer | rules |
+|---|---|---|---|---|
+| `tok.weight` | - | `tok.weight` | - | equal |
+| `blocks.0.attn_norm.weight` +3 | attention | `blocks.3.attn_norm.weight` | attention | equal |
+| `blocks.0.mixer.wq.weight` +3 | attention | `blocks.3.mixer.wq.weight` | attention | equal |
+| `blocks.0.mixer.wk.weight` +3 | attention | `blocks.3.mixer.wk.weight` | attention | equal |
+| `blocks.0.mixer.wv.weight` +3 | attention | `blocks.3.mixer.wv.weight` | attention | equal |
+| `blocks.0.mixer.wo.weight` +3 | attention | `blocks.3.mixer.wo.weight` | attention | equal |
+| `blocks.0.mlp_norm.weight` +3 | attention | `blocks.0.mlp_norm.weight` +3 | attention, gdn | equal |
+| `blocks.0.mlp.w1.weight` +3 | attention | `blocks.0.mlp.w1.weight` +3 | attention, gdn | equal |
+| `blocks.0.mlp.w3.weight` +3 | attention | `blocks.0.mlp.w3.weight` +3 | attention, gdn | equal |
+| `blocks.0.mlp.w2.weight` +3 | attention | `blocks.0.mixer.wo.weight` +6 | attention, gdn | equal |
+| `norm.weight` | - | `norm.weight` | - | equal |
+| `out.weight` | - | `out.weight` | - | equal |
+| - | - | `blocks.0.attn_norm.weight` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.wq.weight` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.q_conv` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.wk.weight` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.k_conv` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.wv.weight` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.v_conv` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.b_proj.weight` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.a_proj.weight` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.decay_bias` +2 | gdn | only B |
+| - | - | `blocks.0.mixer.g_proj.weight` +2 | gdn | only B |
+
 - Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base constants open); measured and reported ("Statistics").
 
 ### kda: dense (A) → kda (B)
@@ -323,6 +416,71 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   - only in B: `blocks.0.mixer.f_up.weight` and 2 more: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
   - only in B: `blocks.0.mixer.decay_bias` and 2 more: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
   - only in B: `blocks.0.mixer.g_proj.weight` and 2 more: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+
+| dense groups | dense mixer | kda groups | kda mixer | rules |
+|---|---|---|---|---|
+| `tok.weight` | - | `tok.weight` | - | equal |
+| `blocks.0.attn_norm.weight` +3 | attention | `blocks.3.attn_norm.weight` | attention | equal |
+| `blocks.0.mixer.wq.weight` +3 | attention | `blocks.3.mixer.wq.weight` | attention | equal |
+| `blocks.0.mixer.wk.weight` +3 | attention | `blocks.3.mixer.wk.weight` | attention | equal |
+| `blocks.0.mixer.wv.weight` +3 | attention | `blocks.3.mixer.wv.weight` | attention | equal |
+| `blocks.0.mixer.wo.weight` +3 | attention | `blocks.3.mixer.wo.weight` | attention | equal |
+| `blocks.0.mlp_norm.weight` +3 | attention | `blocks.0.mlp_norm.weight` +3 | attention, kda | equal |
+| `blocks.0.mlp.w1.weight` +3 | attention | `blocks.0.mlp.w1.weight` +3 | attention, kda | equal |
+| `blocks.0.mlp.w3.weight` +3 | attention | `blocks.0.mlp.w3.weight` +3 | attention, kda | equal |
+| `blocks.0.mlp.w2.weight` +3 | attention | `blocks.0.mixer.wo.weight` +6 | attention, kda | equal |
+| `norm.weight` | - | `norm.weight` | - | equal |
+| `out.weight` | - | `out.weight` | - | equal |
+| - | - | `blocks.0.attn_norm.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.wq.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.q_conv` +2 | kda | only B |
+| - | - | `blocks.0.mixer.wk.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.k_conv` +2 | kda | only B |
+| - | - | `blocks.0.mixer.wv.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.v_conv` +2 | kda | only B |
+| - | - | `blocks.0.mixer.b_proj.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.f_down.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.f_up.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.decay_bias` +2 | kda | only B |
+| - | - | `blocks.0.mixer.g_proj.weight` +2 | kda | only B |
+
+- Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base constants open); measured and reported ("Statistics").
+
+### gdn_kda: gdn (A) → kda (B)
+
+- Engine rule diff by structural role (`roles.role_writes`, names unread): 0 of 22 roles both have differ (57 groups of A, 57 of B); roles only in A: 1, only in B: 2 (6 groups).
+  - only in A: `blocks.0.mixer.a_proj.weight` and 2 more: init_std n^(-1/2), lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.0.mixer.f_down.weight` and 2 more: init_std n^-1, lr B^(1/2) D^(-1/2) n^-1, eps B^(-1/2), weight_decay B^(1/2) D^(-1/2) n
+  - only in B: `blocks.0.mixer.f_up.weight` and 2 more: init_std 1, lr B^(1/2) D^(-1/2), eps B^(-1/2) n^-1, weight_decay B^(1/2) D^(-1/2)
+
+| gdn groups | gdn mixer | kda groups | kda mixer | rules |
+|---|---|---|---|---|
+| `tok.weight` | - | `tok.weight` | - | equal |
+| `blocks.0.attn_norm.weight` +2 | gdn | `blocks.0.attn_norm.weight` +2 | kda | equal |
+| `blocks.0.mixer.wq.weight` +2 | gdn | `blocks.0.mixer.wq.weight` +2 | kda | equal |
+| `blocks.0.mixer.q_conv` +2 | gdn | `blocks.0.mixer.q_conv` +2 | kda | equal |
+| `blocks.0.mixer.wk.weight` +2 | gdn | `blocks.0.mixer.wk.weight` +2 | kda | equal |
+| `blocks.0.mixer.k_conv` +2 | gdn | `blocks.0.mixer.k_conv` +2 | kda | equal |
+| `blocks.0.mixer.wv.weight` +2 | gdn | `blocks.0.mixer.wv.weight` +2 | kda | equal |
+| `blocks.0.mixer.v_conv` +2 | gdn | `blocks.0.mixer.v_conv` +2 | kda | equal |
+| `blocks.0.mixer.b_proj.weight` +2 | gdn | `blocks.0.mixer.b_proj.weight` +2 | kda | equal |
+| `blocks.0.mixer.decay_bias` +2 | gdn | `blocks.0.mixer.decay_bias` +2 | kda | equal |
+| `blocks.0.mixer.g_proj.weight` +2 | gdn | `blocks.0.mixer.g_proj.weight` +2 | kda | equal |
+| `blocks.0.mixer.wo.weight` +6 | attention, gdn | `blocks.0.mixer.wo.weight` +6 | attention, kda | equal |
+| `blocks.0.mlp_norm.weight` +3 | attention, gdn | `blocks.0.mlp_norm.weight` +3 | attention, kda | equal |
+| `blocks.0.mlp.w1.weight` +3 | attention, gdn | `blocks.0.mlp.w1.weight` +3 | attention, kda | equal |
+| `blocks.0.mlp.w3.weight` +3 | attention, gdn | `blocks.0.mlp.w3.weight` +3 | attention, kda | equal |
+| `blocks.3.attn_norm.weight` | attention | `blocks.3.attn_norm.weight` | attention | equal |
+| `blocks.3.mixer.wq.weight` | attention | `blocks.3.mixer.wq.weight` | attention | equal |
+| `blocks.3.mixer.wk.weight` | attention | `blocks.3.mixer.wk.weight` | attention | equal |
+| `blocks.3.mixer.wv.weight` | attention | `blocks.3.mixer.wv.weight` | attention | equal |
+| `blocks.3.mixer.wo.weight` | attention | `blocks.3.mixer.wo.weight` | attention | equal |
+| `norm.weight` | - | `norm.weight` | - | equal |
+| `out.weight` | - | `out.weight` | - | equal |
+| `blocks.0.mixer.a_proj.weight` +2 | gdn | - | - | only A |
+| - | - | `blocks.0.mixer.f_down.weight` +2 | kda | only B |
+| - | - | `blocks.0.mixer.f_up.weight` +2 | kda | only B |
+
 - Cross-architecture (B at A's proxy base lr): no engine prediction (the engine leaves the O(1) base constants open); measured and reported ("Statistics").
 
 ### Width transfer, per variant
@@ -350,9 +508,10 @@ tokens forward, ≈ 2.5% of a run's training FLOPs) is not counted. The smoke ph
 delta mixers' chunked scan runs small matmuls in a Python loop over tiles, so its MFU may fall well below the assumed
 one. Running it: `vast/README.md`.
 
-Before extensions, at 40 compared seeds per gated cell (every cell to the last look, as under the null): 641 GPU-h with
-contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's expectation at half the registered noise):
-296 GPU-h, $591 and $443. `python -m experiments.demos.plan cost --seeds 40 16` prints the tables.
+Before extensions, at 40 compared seeds per gated cell (every cell to the last look, as under the null): 644 GPU-h with
+contingency, $1,288 at $2 and $966 at $1.5 per GPU-h; at 16 (the cubic law's expectation at half the registered noise):
+298 GPU-h, $597 and $447. GDN → KDA's X runs add at most 3 GPU-h (fewer where GDN's optimum lies on KDA's compared
+block, which W2 runs anyway); arm (d), counted only where a pair fires (none today), is in its generated block. `python -m experiments.demos.plan cost --seeds 40 16` prints the tables.
 
 ## Change log
 
@@ -380,3 +539,7 @@ contingency, $1,283 at $2 and $962 at $1.5 per GPU-h; at 16 (the cubic law's exp
   only on the data's `verdicts.NoOptimum`; every verdict reads the loss through `plan.loss`; arm (d)'s block one line per
   pair; the rejected seed options' code removed; a seed-1 block under 3 points is a FAIL decided without the test
   (`verdicts.NoOptimum` in the gate).
+- 2026-11-18, before any run: the GDN → KDA pair (zero-shot in X, the headline and the cost; arm (d) with the decay
+  gate as changed operands, unconverted, and the P130 hook `arm_d.EMBEDDED`); the residual tune of Theorem I's groups
+  when their summed regret exceeds Δ; the stage-1 go / no-go checkpoint (|x| > h/2); arm (d)'s cost net of runs shared
+  across pairs; predictions and arm (d)'s inputs regenerated (no pair fires).

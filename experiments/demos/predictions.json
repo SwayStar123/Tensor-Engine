@@ -346,6 +346,317 @@
     }
    ]
   },
+  "gdn_kda": {
+   "A": "gdn",
+   "B": "kda",
+   "only_A": [
+    {
+     "groups": [
+      "blocks.0.mixer.a_proj.weight",
+      "blocks.1.mixer.a_proj.weight",
+      "blocks.2.mixer.a_proj.weight"
+     ],
+     "rules": [
+      {
+       "eps": "B^(-1/2) n^-1",
+       "init_std": "n^(-1/2)",
+       "lr": "B^(1/2) D^(-1/2) n^-1",
+       "multiplier": "1",
+       "one_minus_beta1": "B D^-1",
+       "one_minus_beta2": "B D^-1",
+       "weight_decay": "B^(1/2) D^(-1/2) n"
+      }
+     ]
+    }
+   ],
+   "only_B": [
+    {
+     "groups": [
+      "blocks.0.mixer.f_down.weight",
+      "blocks.1.mixer.f_down.weight",
+      "blocks.2.mixer.f_down.weight"
+     ],
+     "rules": [
+      {
+       "eps": "B^(-1/2)",
+       "init_std": "n^-1",
+       "lr": "B^(1/2) D^(-1/2) n^-1",
+       "multiplier": "1",
+       "one_minus_beta1": "B D^-1",
+       "one_minus_beta2": "B D^-1",
+       "weight_decay": "B^(1/2) D^(-1/2) n"
+      }
+     ]
+    },
+    {
+     "groups": [
+      "blocks.0.mixer.f_up.weight",
+      "blocks.1.mixer.f_up.weight",
+      "blocks.2.mixer.f_up.weight"
+     ],
+     "rules": [
+      {
+       "eps": "B^(-1/2) n^-1",
+       "init_std": "1",
+       "lr": "B^(1/2) D^(-1/2)",
+       "multiplier": "1",
+       "one_minus_beta1": "B D^-1",
+       "one_minus_beta2": "B D^-1",
+       "weight_decay": "B^(1/2) D^(-1/2)"
+      }
+     ]
+    }
+   ],
+   "rule_diff": [],
+   "shared": [
+    {
+     "A": [
+      "tok.weight"
+     ],
+     "B": [
+      "tok.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.attn_norm.weight",
+      "blocks.1.attn_norm.weight",
+      "blocks.2.attn_norm.weight"
+     ],
+     "B": [
+      "blocks.0.attn_norm.weight",
+      "blocks.1.attn_norm.weight",
+      "blocks.2.attn_norm.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.wq.weight",
+      "blocks.1.mixer.wq.weight",
+      "blocks.2.mixer.wq.weight"
+     ],
+     "B": [
+      "blocks.0.mixer.wq.weight",
+      "blocks.1.mixer.wq.weight",
+      "blocks.2.mixer.wq.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.q_conv",
+      "blocks.1.mixer.q_conv",
+      "blocks.2.mixer.q_conv"
+     ],
+     "B": [
+      "blocks.0.mixer.q_conv",
+      "blocks.1.mixer.q_conv",
+      "blocks.2.mixer.q_conv"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.wk.weight",
+      "blocks.1.mixer.wk.weight",
+      "blocks.2.mixer.wk.weight"
+     ],
+     "B": [
+      "blocks.0.mixer.wk.weight",
+      "blocks.1.mixer.wk.weight",
+      "blocks.2.mixer.wk.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.k_conv",
+      "blocks.1.mixer.k_conv",
+      "blocks.2.mixer.k_conv"
+     ],
+     "B": [
+      "blocks.0.mixer.k_conv",
+      "blocks.1.mixer.k_conv",
+      "blocks.2.mixer.k_conv"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.wv.weight",
+      "blocks.1.mixer.wv.weight",
+      "blocks.2.mixer.wv.weight"
+     ],
+     "B": [
+      "blocks.0.mixer.wv.weight",
+      "blocks.1.mixer.wv.weight",
+      "blocks.2.mixer.wv.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.v_conv",
+      "blocks.1.mixer.v_conv",
+      "blocks.2.mixer.v_conv"
+     ],
+     "B": [
+      "blocks.0.mixer.v_conv",
+      "blocks.1.mixer.v_conv",
+      "blocks.2.mixer.v_conv"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.b_proj.weight",
+      "blocks.1.mixer.b_proj.weight",
+      "blocks.2.mixer.b_proj.weight"
+     ],
+     "B": [
+      "blocks.0.mixer.b_proj.weight",
+      "blocks.1.mixer.b_proj.weight",
+      "blocks.2.mixer.b_proj.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.decay_bias",
+      "blocks.1.mixer.decay_bias",
+      "blocks.2.mixer.decay_bias"
+     ],
+     "B": [
+      "blocks.0.mixer.decay_bias",
+      "blocks.1.mixer.decay_bias",
+      "blocks.2.mixer.decay_bias"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.g_proj.weight",
+      "blocks.1.mixer.g_proj.weight",
+      "blocks.2.mixer.g_proj.weight"
+     ],
+     "B": [
+      "blocks.0.mixer.g_proj.weight",
+      "blocks.1.mixer.g_proj.weight",
+      "blocks.2.mixer.g_proj.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mixer.wo.weight",
+      "blocks.0.mlp.w2.weight",
+      "blocks.1.mixer.wo.weight",
+      "blocks.1.mlp.w2.weight",
+      "blocks.2.mixer.wo.weight",
+      "blocks.2.mlp.w2.weight",
+      "blocks.3.mlp.w2.weight"
+     ],
+     "B": [
+      "blocks.0.mixer.wo.weight",
+      "blocks.0.mlp.w2.weight",
+      "blocks.1.mixer.wo.weight",
+      "blocks.1.mlp.w2.weight",
+      "blocks.2.mixer.wo.weight",
+      "blocks.2.mlp.w2.weight",
+      "blocks.3.mlp.w2.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mlp_norm.weight",
+      "blocks.1.mlp_norm.weight",
+      "blocks.2.mlp_norm.weight",
+      "blocks.3.mlp_norm.weight"
+     ],
+     "B": [
+      "blocks.0.mlp_norm.weight",
+      "blocks.1.mlp_norm.weight",
+      "blocks.2.mlp_norm.weight",
+      "blocks.3.mlp_norm.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mlp.w1.weight",
+      "blocks.1.mlp.w1.weight",
+      "blocks.2.mlp.w1.weight",
+      "blocks.3.mlp.w1.weight"
+     ],
+     "B": [
+      "blocks.0.mlp.w1.weight",
+      "blocks.1.mlp.w1.weight",
+      "blocks.2.mlp.w1.weight",
+      "blocks.3.mlp.w1.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.0.mlp.w3.weight",
+      "blocks.1.mlp.w3.weight",
+      "blocks.2.mlp.w3.weight",
+      "blocks.3.mlp.w3.weight"
+     ],
+     "B": [
+      "blocks.0.mlp.w3.weight",
+      "blocks.1.mlp.w3.weight",
+      "blocks.2.mlp.w3.weight",
+      "blocks.3.mlp.w3.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.3.attn_norm.weight"
+     ],
+     "B": [
+      "blocks.3.attn_norm.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.3.mixer.wq.weight"
+     ],
+     "B": [
+      "blocks.3.mixer.wq.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.3.mixer.wk.weight"
+     ],
+     "B": [
+      "blocks.3.mixer.wk.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.3.mixer.wv.weight"
+     ],
+     "B": [
+      "blocks.3.mixer.wv.weight"
+     ]
+    },
+    {
+     "A": [
+      "blocks.3.mixer.wo.weight"
+     ],
+     "B": [
+      "blocks.3.mixer.wo.weight"
+     ]
+    },
+    {
+     "A": [
+      "norm.weight"
+     ],
+     "B": [
+      "norm.weight"
+     ]
+    },
+    {
+     "A": [
+      "out.weight"
+     ],
+     "B": [
+      "out.weight"
+     ]
+    }
+   ]
+  },
   "kda": {
    "A": "dense",
    "B": "kda",

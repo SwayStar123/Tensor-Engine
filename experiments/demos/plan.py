@@ -4,6 +4,7 @@ their cost.
     python -m experiments.demos.plan jobs PHASE --root ROOT      # ROOT/configs/*.json and ROOT/jobs/PHASE.txt
     python -m experiments.demos.plan cost                         # the planned GPU-hours and $ (PROTOCOL "Compute")
     python -m experiments.demos.plan mfu --root ROOT              # the smoke runs' measured MFU against the assumed
+    python -m experiments.demos.plan checkpoint --root ROOT       # stage 1's go / no-go per pair; exit 1 on a no-go
 
 A phase's runs follow from the finished runs under ROOT (`finished`); a run already finished is not listed again. A
 variant the registered predictions (predictions.json) mark refused has no runs.
@@ -33,7 +34,8 @@ VARIANTS = {    # each architecture's layer pattern (`llama.layer_mixers`), QK-n
     "kda": {"mixers": ("kda",) * HYBRID + ("attention",)},
 }
 SOURCE = "dense"    # the architecture whose proxy base constants every architecture receives zero-shot
-PAIRS = {variant: (SOURCE, variant) for variant in VARIANTS if variant != SOURCE}    # (A, B): dense → each hybrid
+# (A, B): dense → each hybrid; GDN → KDA, whose hybrids differ only in the decay gate
+PAIRS = {**{variant: (SOURCE, variant) for variant in VARIANTS if variant != SOURCE}, "gdn_kda": ("gdn", "kda")}
 ARMS = ("engine", "sp", "mup")
 WIDTHS = (256, 512, 1024, 2048)
 PROXY = WIDTHS[0]
@@ -369,12 +371,74 @@ def _phase_runs(phase, rows, variant, arm):
         return [config(variant, arm, width, lr, seed)
                 for width, lrs in _per_width(block, rows, variant, arm, WIDTHS).items()
                 for lr in sorted({*lrs, *zero_shot}) for seed in seeds]
-    if phase == "X":    # a hybrid's Engine zero-shot from dense: at dense's proxy optimum, every width
-        if arm != "engine" or variant == SOURCE:
-            return []
-        lr, seeds = proxy_optimum(rows, SOURCE, arm), fixed_seeds(arm)
-        return [config(variant, arm, width, lr, seed) for width in WIDTHS for seed in seeds]
     raise ValueError(f"unknown phase {phase!r}: one of {PHASES}")
+
+
+def cross_runs(rows):
+    """(phase X's configs, notes): per pair whose sides the engine derives, B's Engine zero-shot from A (at A's Engine
+    proxy optimum), every width, `fixed_seeds`; a pair whose source optimum is undetermined gets a note;
+    `verdicts.Pending` while a source's proxy curve waits."""
+    skipped = refused()
+    configs, notes, pending = {}, [], []
+    for name, (a, b) in PAIRS.items():
+        if {a, b} & skipped.keys():
+            continue
+        try:
+            lr = proxy_optimum(rows, a, "engine")
+        except verdicts.Pending as wait:
+            pending.append(wait)
+            continue
+        except (Diverged, BeyondGrid) as undetermined:
+            notes.append(f"X {name}: {undetermined}")
+            continue
+        configs.update((c["name"], c) for width in WIDTHS for seed in fixed_seeds("engine")
+                       for c in [config(b, "engine", width, lr, seed)])
+    if pending:
+        raise verdicts.Pending("; ".join(map(str, pending)), [m for wait in pending for m in wait.missing])
+    return list(configs.values()), notes
+
+
+def margin(rows, variant):
+    """Δ = κ_lcb h²/8 (`verdicts.tolerance`) of ``variant``: κ_lcb the one-sided 0.95 lower bound on the curvature from
+    its Engine cell's `fixed_seeds` at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`); None without a
+    positive bound, or where the compared seeds' block lacks a neighbour of the best (seed 1 diverged there)."""
+    lrs, values = curve(rows, variant, "engine", PROXY)
+    i = best(values, f"{variant} engine proxy seed 1")
+    anchor = lrs[i - 1:i + 2]
+    if not set(anchor) <= set(block(rows, variant, "engine", PROXY)):
+        return None
+    found = losses(rows, variant, "engine", PROXY)
+    seeds = fixed_seeds("engine")
+    if missing := [(lr, seed) for seed in seeds for lr in anchor if (lr, seed) not in found]:
+        raise verdicts.Pending(f"{variant}: Δ lacks runs (lr, seed) {missing}", missing)
+    table = [[found[lr, seed] for lr in anchor] for seed in seeds]
+    if not all(math.isfinite(x) for row in table for x in row):
+        return None
+    bound = verdicts.curvature_bound(table, verdicts.LEVEL)[1]
+    return verdicts.tolerance(bound) if bound > 0 else None
+
+
+def checkpoint(rows):
+    """Stage 1's go / no-go (PROTOCOL "Stage-1 checkpoint"), per pair whose sides the engine derives: {pair: {"shift":
+    x, "verdict": "go" or "no-go"}} or {pair: {"why": ...}} where a proxy optimum is undetermined. x = B's own Engine
+    optimum (the vertex of its seed-1 proxy curve, `arm_d.vertex`) minus A's transferred proxy optimum, in octaves;
+    "no-go" (the zero-shot arm's expected verdict is fail) iff |x| > h/2, outside the band where the quadratic excess
+    κx²/2 stays within Δ = κh²/8. `verdicts.Pending` while P or Px lacks a run."""
+    skipped = refused()
+    out = {}
+    for name, (a, b) in PAIRS.items():
+        if {a, b} & skipped.keys():
+            continue
+        try:
+            source = proxy_optimum(rows, a, "engine")
+            lrs, values = curve(rows, b, "engine", PROXY)
+            best(values, f"{b} engine proxy seed 1")
+        except (Diverged, BeyondGrid) as undetermined:
+            out[name] = {"why": str(undetermined)}
+            continue
+        x = arm_d.vertex(lrs, values) - source
+        out[name] = {"shift": x, "verdict": "no-go" if abs(x) > verdicts.STEP / 2 else "go"}
+    return out
 
 
 def phase_configs(phase, rows):
@@ -387,6 +451,9 @@ def phase_configs(phase, rows):
     notes = [f"{variant}: refused by the engine, no runs ({why})" for variant, why in skipped.items()]
     if phase == "smoke":
         return [smoke(variant) for variant in VARIANTS if variant not in skipped], notes
+    if phase == "X":
+        configs, more = cross_runs(rows)
+        return configs, notes + more
     configs, pending = {}, []
     for variant, arm in cells():
         try:
@@ -413,28 +480,49 @@ def arm_d_config(variant, log2_lr, group_lr, seed):
     return c
 
 
+def _scan(found, variant, centre, base, members, what):
+    """(fitted log2 multiplier or None, missing runs): seed 1 at base lr 2^centre and group shifts ``base``, the lrs of
+    ``members`` times a further 2^m over ARM_D_SCAN, two points beyond an edge best (at most EXTENSION_ROUNDS times,
+    then `BeyondGrid`), the fit `arm_d.vertex`; None with the runs missing from ``found`` ({name: loss})."""
+    points = list(ARM_D_SCAN)
+    while True:
+        runs = [arm_d_config(variant, centre, {**base, **{g: base.get(g, 0.0) + m for g in members}}, 1)
+                for m in points]
+        if missing := [c for c in runs if c["name"] not in found]:
+            return None, missing
+        values = [found[c["name"]] for c in runs]
+        lowest = best(values, what)
+        if 0 < lowest < len(points) - 1:
+            return arm_d.vertex(points, values), []
+        if len(points) == len(ARM_D_SCAN) + 2 * EXTENSION_ROUNDS:
+            raise BeyondGrid(what, "below" if lowest == 0 else "above")
+        beyond = [points[0] - 2, points[0] - 1] if lowest == 0 else [points[-1] + 1, points[-1] + 2]
+        points = sorted([*points, *beyond])
+
+
 def arm_d_scan(found, variant, groups, centre):
-    """(fitted {group: log2 multiplier}, missing runs): one coordinate pass over ``groups`` in order at base lr
-    2^centre, seed 1, a group's lr times 2^m over ARM_D_SCAN with the groups before it at their fits, two points beyond
-    an edge best (at most EXTENSION_ROUNDS times, then `BeyondGrid`), its fit `arm_d.vertex`; it stops at the first
-    group whose runs are missing (``found``: {name: loss}), as each step waits for the one before."""
+    """(fitted {group: log2 multiplier}, missing runs): one coordinate pass over ``groups`` in order (`_scan`), the
+    groups before each at their fits; it stops at the first group whose runs are missing, as each step waits for the
+    one before."""
     fitted = {}
     for group in groups:
-        points = list(ARM_D_SCAN)
-        while True:
-            runs = [arm_d_config(variant, centre, {**fitted, group: m}, 1) for m in points]
-            if missing := [c for c in runs if c["name"] not in found]:
-                return fitted, missing
-            values = [found[c["name"]] for c in runs]
-            lowest = best(values, f"{variant} arm (d) scan of {group}")
-            if 0 < lowest < len(points) - 1:
-                break
-            if len(points) == len(ARM_D_SCAN) + 2 * EXTENSION_ROUNDS:
-                raise BeyondGrid(f"{variant} arm (d) scan of {group}", "below" if lowest == 0 else "above")
-            beyond = [points[0] - 2, points[0] - 1] if lowest == 0 else [points[-1] + 1, points[-1] + 2]
-            points = sorted([*points, *beyond])
-        fitted[group] = arm_d.vertex(points, values)
+        fit, missing = _scan(found, variant, centre, fitted, [group], f"{variant} arm (d) scan of {group}")
+        if missing:
+            return fitted, missing
+        fitted[group] = fit
     return fitted, []
+
+
+def residual_tuned(rows, pair, regrets):
+    """(whether the residual tune runs, Δ of B): Theorem I's groups (`arm_d.residual`) exist and their summed
+    replacement regret's seed mean (``regrets``: {seed: {group: reg_h(b)}}) exceeds B's Δ (`margin`), or B has no
+    Δ."""
+    groups = arm_d.residual(pair)
+    delta = margin(rows, pair["B"])
+    if not groups:
+        return False, delta
+    summed = sum(sum(regret[h] for h in groups) for regret in regrets.values()) / len(regrets)
+    return delta is None or summed > delta, delta
 
 
 def arm_d_plan(rows, pair):
@@ -466,8 +554,22 @@ def arm_d_plan(rows, pair):
     if all(c["name"] in found for c in grid):
         top = grid[best([found[c["name"]] for c in grid], f"{b} arm (d) d1 grid")]
         runs["d1"] = {s: arm_d_config(b, top["log2_lr"], at_a["d0"], s) for s in ARM_D_SEEDS}
+    out = {"runs": runs, "conversion": conversion, "optima": optima[b], "residual": None}
+    regret_runs = [runs["a"][s] for s in ARM_D_SEEDS] + list(runs["replaced"].values())
+    if all(c["name"] in found for c in regret_runs):
+        regrets = {s: {h: found[runs["replaced"][h, s]["name"]] - found[runs["a"][s]["name"]] for h in pair["stepped"][b]}
+                   for s in ARM_D_SEEDS}
+        tuned, delta = residual_tuned(rows, pair, regrets)
+        out["residual"] = {"tuned": tuned, "margin": delta}
+        if tuned:
+            members = arm_d.residual(pair)
+            fit, wait = _scan(found, b, centres[a], at_a["d0"], members, f"{b} arm (d) residual tune")
+            runs["residual"] = {s: arm_d_config(b, centres[a], {**at_a["d0"], **{h: at_a["d0"][h] + fit for h in members}},
+                                                s) for s in ARM_D_SEEDS} if not wait else {}
+            out["residual"]["multiplier"] = fit
+            out["scan_missing"] = wait
     missing = [c for label in runs.values() for c in label.values() if c["name"] not in found]
-    return {"runs": runs, "missing": missing, "conversion": conversion, "optima": optima[b]}
+    return {**out, "missing": out.pop("scan_missing", []) + missing}
 
 
 def arm_d_phase(rows):
@@ -491,15 +593,22 @@ def arm_d_phase(rows):
 
 def arm_d_cost(pairs=None):
     """{pair: {"runs": {variant: count}, "gpu_hours", "wall_hours", "fires"}} of arm (d) on each exported pair
-    (``pairs``, default `arm_d.inputs`) before extensions: on A and B a seed-1 scan of every stepped group over
-    ARM_D_SCAN; on B also a, b, d0, a replacement per stepped group and d1's best over ARM_D_SEEDS, and d1's grid. The
-    wall-clock on ARM_D_GPUS GPUs at the slower variant's run time: each scan step waits for the one before (A's and
-    B's side by side), then B's runs, then d1's best."""
-    out = {}
+    (``pairs``, default `arm_d.inputs`, in order) before extensions, less the runs an earlier pair of ``pairs`` makes: on
+    A and B a seed-1 scan of every stepped group over ARM_D_SCAN (a variant's scan and a are the same in every pair); on
+    B also a, b, d0, a replacement per stepped group and d1's best over ARM_D_SEEDS, d1's grid, and where B has
+    Theorem I's groups (`arm_d.residual`) the residual tune's scan and seeds (counted: an upper bound). The wall-clock
+    on ARM_D_GPUS GPUs at the slower variant's run time: each scan step waits for the one before (A's and B's side by
+    side), then B's runs, then d1's best and the residual tune."""
+    out, scanned, a_run = {}, set(), set()
     for name, pair in (arm_d.inputs() if pairs is None else pairs).items():
-        stepped = {variant: len(pair["stepped"][variant]) for variant in (pair["A"], pair["B"])}
+        stepped = {variant: len(pair["stepped"][variant]) if variant not in scanned else 0
+                   for variant in (pair["A"], pair["B"])}
         hours = {variant: sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) for variant in stepped}
-        tail = [(stepped[pair["B"]] + 3) * len(ARM_D_SEEDS) + ARM_D_GRID, len(ARM_D_SEEDS)]
+        b = len(pair["stepped"][pair["B"]])
+        residual = [len(ARM_D_SCAN), len(ARM_D_SEEDS)] if arm_d.residual(pair) else []
+        tail = [(b + 2 + (pair["B"] not in a_run)) * len(ARM_D_SEEDS) + ARM_D_GRID, len(ARM_D_SEEDS), *residual]
+        scanned.update(stepped)
+        a_run.add(pair["B"])
         runs = {variant: len(ARM_D_SCAN) * count for variant, count in stepped.items()}
         runs[pair["B"]] += sum(tail)
         rounds = [len(ARM_D_SCAN) * sum(count > step for count in stepped.values())
@@ -550,8 +659,9 @@ def planned(seeds=COMPARED_SEEDS):
             wide = config(variant, arm, width, lr, 1)
             out += [("W1", wide, POINTS["width"]), ("Wx", wide, 2 * EXTENSION_ROUNDS),
                     ("W2", wide, POINTS["width"] * count[arm])]
-        if arm == "engine" and variant != SOURCE and SOURCE not in skipped:
-            out += [("X", config(variant, arm, width, lr, 1), len(fixed_seeds(arm))) for width in WIDTHS]
+        if arm == "engine":
+            out += [("X", config(variant, arm, width, lr, 1), len(fixed_seeds(arm))) for a, b in PAIRS.values()
+                    if b == variant and a not in skipped for width in WIDTHS]
     return out
 
 
@@ -563,8 +673,9 @@ def cost_table(seeds=COMPARED_SEEDS):
     for phase, c, runs in planned(seeds):
         hours[variant_of(c), phase] += sweep.config_gpu_hours(c) * runs
     arm_d_costs = arm_d_cost()
-    for cost in arm_d_costs.values():
-        for variant, runs in cost["runs"].items() if cost["fires"] else ():
+    firing = {name: pair for name, pair in arm_d.inputs().items() if arm_d_costs[name]["fires"]}
+    for cost in arm_d_cost(firing).values():
+        for variant, runs in cost["runs"].items():
             hours[variant, "D"] += sweep.config_gpu_hours(config(variant, "engine", PROXY, 0.0, 1)) * runs
     lines = [f"{seeds} compared seeds (Engine, SP), {MUP_SEEDS} (μP):", "",
              "| variant | " + " | ".join(phases) + " | total |", "|---" * (len(phases) + 2) + "|"]
@@ -577,7 +688,8 @@ def cost_table(seeds=COMPARED_SEEDS):
                  + " and ".join(f"${with_margin * usd:,.0f} at ${usd:g}" for usd in USD_PER_GPU_HOUR)
                  + f" per GPU-hour. TOKENS 2^{math.log2(TOKENS):g}. MFU assumed (`sweep._assumed_mfu`, H100 peak "
                  f"{sweep.PROTOCOL['peak_flops']:.3g} FLOP/s) until the smoke phase measures it.")
-    lines.append("\nArm (d), phase D (`arm_d_cost`; counted only where the pair can fire): " + "; ".join(
+    lines.append("\nArm (d), phase D (`arm_d_cost`, each pair less the earlier pairs' runs; counted only where the pair "
+                 "can fire): " + "; ".join(
         f"{name} {cost['gpu_hours']:.1f} GPU-h, {cost['wall_hours']:.1f} h wall-clock on {ARM_D_GPUS} GPUs "
         f"({'fires' if cost['fires'] else 'cannot fire'})" for name, cost in arm_d_costs.items()) + ".")
     return "\n".join(lines)
@@ -602,9 +714,19 @@ def main(argv=None):
     jobs.add_argument("--root", required=True)
     cost = sub.add_parser("cost")
     cost.add_argument("--seeds", type=int, nargs="+", default=[COMPARED_SEEDS])
-    mfu = sub.add_parser("mfu")
-    mfu.add_argument("--root", required=True)
+    for command in ("mfu", "checkpoint"):
+        sub.add_parser(command).add_argument("--root", required=True)
     args = parser.parse_args(argv)
+    if args.command == "checkpoint":
+        try:
+            found = checkpoint(finished(args.root))
+        except verdicts.Pending as wait:
+            print(f"pending ({wait})")
+            return 1
+        print("\n".join(f"{name} {PAIRS[name][0]} → {PAIRS[name][1]}: " + (
+            f"{result['verdict']}, B's own optimum {result['shift']:+.3g} octaves from A's" if "verdict" in result
+            else f"undetermined ({result['why']})") for name, result in found.items()))
+        return int(any(result.get("verdict") == "no-go" for result in found.values()))
     if args.command == "jobs":
         path, count, notes = write_jobs(args.root, args.phase)
         print("\n".join([*notes, f"{path}: {count} runs"]))

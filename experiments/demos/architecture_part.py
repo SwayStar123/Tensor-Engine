@@ -1,7 +1,8 @@
 """Arm (d)'s frozen inputs (PROTOCOL.md, "Arm (d)"): the engine's architecture part
 (`tensor_engine.cross_arch.architecture_part`) on each pair of the plan at the proxy config, per B group its A match, κ
 on both sides or why undetermined, the exposure ratio, shares, gates, factorised splits and what stays unmatched; per
-variant its engine arm's refusal and its stepped groups. The engine's output only: the conversion is `arm_d`'s.
+variant its engine arm's refusal and its stepped groups; per B group the one-sided structural roles
+(`roles.role_writes`) writing an operand it writes. The engine's output only: the conversion is `arm_d`'s.
 
     python -m experiments.demos.architecture_part --write    # arm_d_inputs.json and PROTOCOL.md's generated block
     python -m experiments.demos.architecture_part --check    # exit 1 when either is stale
@@ -24,6 +25,7 @@ from experiments.demos import arm_d, plan, predictions
 from experiments.release import arms
 from tensor_engine import ADAM, architecture_part
 from tensor_engine.parameterization import Status
+from tensor_engine.roles import role_writes
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -82,10 +84,27 @@ def _exposure(model, group):
     return exposure.constant * Fraction(exposure.scale.value(model.shape.ratios))
 
 
+def changed_operands(source, target):
+    """{B group: (the groups, "A:name" / "B:name", whose structural role (`roles.role_writes`) the other side lacks and
+    that reach a write, output or input path the B group reaches; how many of its paths no such group reaches)}: an
+    operand whose writers changed, so its spectral shape may have (`docs/research/cross_arch_conversion.md` §1)."""
+    roles = {side: role_writes(model.graph)[0] for side, model in (("A", source), ("B", target))}
+    keys = {side: {role.role_key for role in found.values()} for side, found in roles.items()}
+    one_sided = {}
+    for side, other in (("A", "B"), ("B", "A")):
+        for name, role in roles[side].items():
+            if role.role_key not in keys[other]:
+                for path in role.paths:
+                    one_sided.setdefault(path, []).append(f"{side}:{name}")
+    return {name: (sorted({w for path in role.paths for w in one_sided.get(path, ())}),
+                   sum(path not in one_sided for path in role.paths)) for name, role in roles["B"].items()}
+
+
 def export(name, configure=proxy):
     """The pair's arm (d) inputs (`arm_d`'s module doc), JSON-ready."""
     configs, (source, target), part = _parts(name, configure)
     a, b = plan.PAIRS[name]
+    changed = changed_operands(source, target)
     groups = {}
     for group in part.groups.values():
         matches = [{"name": m.name, **_kappa(m.kappa),
@@ -93,8 +112,9 @@ def export(name, configure=proxy):
                    for m in group.matches]
         groups[group.name] = {**_kappa(group.kappa), "matches": matches, "share": str(group.share),
                               "factors": list(group.factors), "agreement": group.agreement,
-                              "unmatched": group.unmatched, "shares": list(group.shares), "gates": list(group.gates),
-                              "differences": list(group.differences)}
+                              "unmatched": group.unmatched, "changed": changed[group.name][0],
+                              "unchanged_paths": changed[group.name][1], "shares": list(group.shares),
+                              "gates": list(group.gates), "differences": list(group.differences)}
     stepped = {variant: [n for n, rule in model.rules.items() if rule.status is Status.STEPPED]
                for variant, model in ((a, source), (b, target))}
     return {"A": a, "B": b, "seq": configs[1].seq, "batch": configs[1].batch_seqs, "betas": list(configs[1].betas),
@@ -121,7 +141,8 @@ def render(data):
         blocked = arm_d.blockers(pair, len(plan.ARM_D_SEEDS))
         cost = costs[name]
         lines.append(f"- **{pair['A']} → {pair['B']}**: {'cannot fire: ' + '; '.join(blocked) if blocked else 'fires'}. "
-                     f"Runs {sum(cost['runs'].values())}, {cost['gpu_hours']:.1f} GPU-h before extensions.")
+                     f"Runs {sum(cost['runs'].values())}, {cost['gpu_hours']:.1f} GPU-h before extensions, beyond "
+                     "the earlier pairs' (`plan.arm_d_cost`).")
     return "\n".join([*lines, "", END])
 
 

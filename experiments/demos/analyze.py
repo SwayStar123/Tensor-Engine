@@ -33,68 +33,48 @@ def width_verdicts(rows):
     return out
 
 
-def margin(rows, variant):
-    """Δ = κ_lcb h²/8 (`verdicts.tolerance`) of ``variant``: κ_lcb the one-sided 0.95 lower bound on the curvature from
-    its Engine cell's `plan.fixed_seeds` at the proxy, at seed 1's best ± 1 (`verdicts.curvature_bound`); None without a
-    positive bound, or where the compared seeds' block lacks a neighbour of the best (seed 1 diverged there)."""
-    lrs, values = plan.curve(rows, variant, "engine", plan.PROXY)
-    i = plan.best(values, f"{variant} engine proxy seed 1")
-    anchor = lrs[i - 1:i + 2]
-    if not set(anchor) <= set(plan.block(rows, variant, "engine", plan.PROXY)):
-        return None
-    found = plan.losses(rows, variant, "engine", plan.PROXY)
-    seeds = plan.fixed_seeds("engine")
-    if missing := [(lr, seed) for seed in seeds for lr in anchor if (lr, seed) not in found]:
-        raise verdicts.Pending(f"{variant}: Δ lacks runs (lr, seed) {missing}", missing)
-    table = [[found[lr, seed] for lr in anchor] for seed in seeds]
-    if not all(math.isfinite(x) for row in table for x in row):
-        return None
-    bound = verdicts.curvature_bound(table, verdicts.LEVEL)[1]
-    return verdicts.tolerance(bound) if bound > 0 else None
-
-
 def headline(rows):
-    """Per architecture, baseline arm and width: the Engine zero-shot from dense (its rules at dense's Engine proxy
-    optimum; dense itself above the proxy) minus the baseline tuned on that architecture at that width (the best
-    seed-mean point of its compared block), paired over their common `plan.fixed_seeds` (`verdicts.paired`): its interval
-    (one-sided 0.05 bounds), the Engine's diverged seeds, Δ (`margin`) and the verdict: "superior" (non-inferior at 0),
-    "non-inferior" (at Δ, `verdicts.non_inferior`), "not shown", or None without Δ; μP's (3 seeds) descriptive. The
-    baseline's best is chosen on the same seeds, which favours it. None where dense is refused (no source)."""
+    """Per (source A, architecture B), baseline arm and width, over dense on itself above the proxy and every
+    `plan.PAIRS` pair at every width: B's Engine zero-shot from A (its rules at A's Engine proxy optimum) minus the
+    baseline tuned on B at that width (the best seed-mean point of its compared block), paired over their common
+    `plan.fixed_seeds` (`verdicts.paired`): its interval (one-sided 0.05 bounds), the Engine's diverged seeds, Δ
+    (`plan.margin`) and the verdict: "superior" (non-inferior at 0), "non-inferior" (at Δ, `verdicts.non_inferior`), "not
+    shown", or None without Δ; μP's (3 seeds) descriptive. The baseline's best is chosen on the same seeds, which favours
+    it. None where A or B is refused."""
     out = {}
-    if plan.SOURCE in plan.refused():
-        return out
-    for variant, arm in plan.cells():
-        if arm == "engine":
+    skipped = plan.refused()
+    sources = [(plan.SOURCE, plan.SOURCE), *plan.PAIRS.values()]
+    for (a, variant), arm in ((pair, arm) for pair in sources for arm in plan.ARMS if arm != "engine"):
+        if {a, variant} & skipped.keys():
             continue
         seeds = sorted(set(plan.fixed_seeds("engine")) & set(plan.fixed_seeds(arm)))
-        for width in plan.WIDTHS[variant == plan.SOURCE:]:
+        for width in plan.WIDTHS[a == variant:]:
             try:
-                lr = plan.proxy_optimum(rows, plan.SOURCE, "engine")
+                lr = plan.proxy_optimum(rows, a, "engine")
                 block = plan.block(rows, variant, arm, width)
-                delta = margin(rows, variant)
+                delta = plan.margin(rows, variant)
             except (plan.Diverged, plan.BeyondGrid) as undetermined:
-                out[variant, arm, width] = {"verdict": None, "why": str(undetermined)}
+                out[a, variant, arm, width] = {"verdict": None, "why": str(undetermined)}
                 continue
             engine = plan.losses(rows, variant, "engine", width)
             tuned = plan.losses(rows, variant, arm, width)
             if missing := [(key, at, seed) for key, found, lrs in (("engine", engine, [lr]), (arm, tuned, block))
                            for at in lrs for seed in seeds if (at, seed) not in found]:
-                raise verdicts.Pending(f"headline {variant} {arm} d{width} lacks runs {missing}", missing)
+                raise verdicts.Pending(f"headline {a} → {variant} {arm} d{width} lacks runs {missing}", missing)
             best = min(block, key=lambda x: statistics.fmean(tuned[x, seed] for seed in seeds))
             ours, theirs = {s: engine[lr, s] for s in seeds}, {s: tuned[best, s] for s in seeds}
             record = verdicts.paired(ours, theirs)
             verdict = (None if delta is None else "superior" if verdicts.non_inferior(ours, theirs, 0.0)
                        else "non-inferior" if verdicts.non_inferior(ours, theirs, delta) else "not shown")
-            out[variant, arm, width] = {"interval": record["interval"], "diverged": record["diverged"], "margin": delta,
+            out[a, variant, arm, width] = {"interval": record["interval"], "diverged": record["diverged"], "margin": delta,
                                         "verdict": verdict and _gated(arm, verdict)}
     return out
 
 
 def cross_costs(rows):
-    """Per hybrid and width: the Engine at dense's proxy optimum minus the Engine at the hybrid's own (the price of
-    transferring dense's base lr in place of tuning it on the hybrid), paired over `plan.fixed_seeds`:
-    (`verdicts.interval` of the finite differences, the non-finite count), and the octaves from dense's optimum to the
-    hybrid's own. Reported, not a gate."""
+    """Per pair and width: B's Engine at A's proxy optimum minus B's Engine at its own (the price of transferring A's
+    base lr in place of tuning it on B), paired over `plan.fixed_seeds`: (`verdicts.interval` of the finite
+    differences, the non-finite count), and the octaves from A's optimum to B's own. Reported, not a gate."""
     out = {}
     for name, (a, b) in plan.PAIRS.items():
         if {a, b} & plan.refused().keys():
@@ -109,7 +89,7 @@ def cross_costs(rows):
         for width in plan.WIDTHS:
             found = plan.losses(rows, b, "engine", width)
             if missing := [(lr, seed) for seed in seeds for lr in lrs if (lr, seed) not in found]:
-                raise verdicts.Pending(f"{name} d{width} lacks the hybrid's runs (lr, seed) {missing}", missing)
+                raise verdicts.Pending(f"{name} d{width} lacks {b}'s runs (lr, seed) {missing}", missing)
             d = verdicts.differences({s: found[lrs[0], s] for s in seeds}, {s: found[lrs[1], s] for s in seeds})
             finite = [x for x in d if math.isfinite(x)]
             costs[width] = (verdicts.interval(finite) if len(finite) >= 2 else None, len(d) - len(finite))
@@ -118,9 +98,11 @@ def cross_costs(rows):
 
 
 def arm_d_verdicts(rows):
-    """Per exported pair that can fire (`arm_d.blockers`): arm (d)'s verdict (`arm_d.verdict`) and per converted group
-    log₂(c_B,h / c*_B,h); "undetermined" where a scan or the d1 grid diverged or a scan's optimum lies beyond its grid;
-    `verdicts.Pending` while a run is absent."""
+    """Per exported pair that can fire (`arm_d.blockers`): arm (d)'s verdict (`arm_d.verdict`), per converted group
+    log₂(c_B,h / c*_B,h), and the residual tune (`plan.residual_tuned`): Theorem I's groups' summed regret, B's Δ, and
+    where it ran, its multiplier and R = residual − a, an explicitly tuned constant, never transferred; "undetermined"
+    where a scan or the d1 grid diverged or a scan's optimum lies beyond its grid; `verdicts.Pending` while a run is
+    absent."""
     out = {}
     for name, pair in arm_d.inputs().items():
         if arm_d.blockers(pair, len(plan.ARM_D_SEEDS)):
@@ -137,9 +119,24 @@ def arm_d_verdicts(rows):
         records = {s: {**{label: found[runs[label][s]["name"]] for label in ("a", "b", "d0", "d1")},
                        "replaced": {h: found[runs["replaced"][h, s]["name"]] for h in pair["stepped"][pair["B"]]}}
                    for s in plan.ARM_D_SEEDS}
-        out[name] = {**arm_d.verdict(records, set(arm_d.unconverted(pair))),
+        residual = arm_d.residual(pair)
+        result = arm_d.verdict(records, set(arm_d.unconverted(pair)))
+        if result["verdict"] != "undetermined":
+            result["theorem I regret"] = arm_d.mean_se([sum(records[s]["replaced"][h] - records[s]["a"] for h in residual)
+                                                        for s in plan.ARM_D_SEEDS])
+            if planned["residual"]["tuned"]:
+                result["R"] = arm_d.mean_se([found[runs["residual"][s]["name"]] - records[s]["a"]
+                                             for s in plan.ARM_D_SEEDS])
+        out[name] = {**result, "margin": planned["residual"]["margin"],
+                     "residual multiplier": planned["residual"].get("multiplier"),
                      "signature": {h: c - planned["optima"][h] for h, c in planned["conversion"].items()}}
     return out
+
+
+def checkpoint_lines(rows):
+    """Stage 1's go / no-go (`plan.checkpoint`), one line per pair."""
+    return [f"| {name} | {found.get('shift', found.get('why'))} | {found.get('verdict', 'undetermined')} | "
+            f"{'fail' if found.get('verdict') == 'no-go' else ''} |" for name, found in plan.checkpoint(rows).items()]
 
 
 def _section(lines, build):
@@ -156,9 +153,9 @@ def _width_lines(rows):
 
 
 def _headline_lines(rows):
-    return [f"| {variant} | {arm} | d{width} | {found.get('interval', found.get('why'))} | {found.get('diverged')} | "
+    return [f"| {a} → {variant} | {arm} | d{width} | {found.get('interval', found.get('why'))} | {found.get('diverged')} | "
             f"{found.get('margin')} | {found['verdict'] or 'undetermined'} |"
-            for (variant, arm, width), found in headline(rows).items()]
+            for (a, variant, arm, width), found in headline(rows).items()]
 
 
 def _cost_lines(rows):
@@ -169,7 +166,8 @@ def _cost_lines(rows):
 
 def _arm_d_lines(rows):
     return [f"| {name} | " + " | ".join(str(result.get(key, result.get("why"))) for key in
-                                        ("verdict", "secondary", "I_b", "D - S", "D - H", "D1"))
+                                        ("verdict", "secondary", "I_b", "D - S", "D - H", "D1", "theorem I regret",
+                                         "margin", "R"))
             + f" | {result.get('signature', '')} |" for name, result in arm_d_verdicts(rows).items()]
 
 
@@ -178,12 +176,15 @@ def report(root):
     rows = plan.finished(root)
     lines = _section(["| variant | arm | seeds | predicted | verdict | slope | bounds |",
                       "|---|---|---|---|---|---|---|"], lambda: _width_lines(rows))
-    lines = _section(lines + ["", "| architecture | baseline | width | Engine zero-shot from dense − baseline tuned | "
+    lines = _section(lines + ["", "| pair | go / no-go: B's own optimum − A's (octaves) | checkpoint | expected zero-shot "
+                              "verdict |", "|---|---|---|---|"], lambda: checkpoint_lines(rows))
+    lines = _section(lines + ["", "| A → B | baseline | width | B's Engine zero-shot from A − baseline tuned on B | "
                               "diverged | Δ | verdict |", "|---|---|---|---|---|---|---|"], lambda: _headline_lines(rows))
-    lines = _section(lines + ["", "| hybrid | dense → own proxy optimum (octaves) | cost of dense's base lr, per width |",
+    lines = _section(lines + ["", "| pair | A's → B's own proxy optimum (octaves) | cost of A's base lr on B, per width |",
                               "|---|---|---|"], lambda: _cost_lines(rows))
-    lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | "
-                              "log₂(c_B,h / c*_B,h) |", "|---|---|---|---|---|---|---|---|"], lambda: _arm_d_lines(rows))
+    lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | Theorem I regret | Δ | "
+                              "R (tuned residual, not transferred) | log₂(c_B,h / c*_B,h) |",
+                              "|---|---|---|---|---|---|---|---|---|---|---|"], lambda: _arm_d_lines(rows))
     return "\n".join(lines)
 
 

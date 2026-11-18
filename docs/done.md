@@ -1,4 +1,9 @@
 # Done
+- **Demos: GDN → KDA arm, residual tune, stage-1 checkpoint (task 131, 2026-11-18).** The GDN hybrid's base lr zero-shot
+  on the KDA hybrid (X, headline, cost) and arm (d) gdn → kda: 22 shared roles with equal rules, the decay gate
+  (`f_down`, `f_up`, `decay_bias`) unconverted as a changed operand (P130 hook `arm_d.EMBEDDED`); Theorem I's groups get
+  one tuned scalar when their summed regret exceeds Δ (reported, never transferred); a go / no-go after the proxy
+  (|x| > h/2 predicts the zero-shot headline fails); arm (d)'s cost net of runs shared across pairs. No GPU run yet.
 - **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
   layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
   and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with
