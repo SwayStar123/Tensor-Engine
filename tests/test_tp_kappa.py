@@ -845,8 +845,9 @@ def test_an_undamped_sign_step_on_a_batch_its_rows_cancel_is_refused(fn, eps, ba
     if balanced:
         tokens, targets = torch.zeros(1, 8, dtype=torch.long), torch.arange(8).reshape(1, 8)
     trace = _sign_mlp(fn, eps, zero_readout).train(tokens, targets, 1)
-    assert trace.refusals == [f"{key}: {SIGN_ATOM}" for key in refused]
-    assert {key[2] for key, read in trace.refused.items() if key[0] == "update" and read} == set(refused)
+    signs = [why for why in trace.refusals if SIGN_ATOM in why]     # damped, the exactly cancelled change refuses too
+    assert signs == [f"{key}: {SIGN_ATOM}" for key in refused]
+    assert {key[2] for key, read in trace.refused.items() if key[0] == "update" and set(signs) & read} == set(refused)
 
 
 @pytest.mark.parametrize("eps, lower, refused", [(None, 1.0, True), (None, 0.0, False), (1e-8, 1.0, False)])
