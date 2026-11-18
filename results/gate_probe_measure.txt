@@ -1,0 +1,14 @@
+== SGD on w_down; width 256, 256 tokens, 3 seeds
+g   k   s2 (random 1/g)   s2*g   r2 (CLT 1, whole-built ~g)
+1   2   1.0000 ±0.0000   1.000   1.186 ±0.012
+2   4   0.5461 ±0.0006   1.092   1.187 ±0.003
+4   8   0.2863 ±0.0016   1.145   1.196 ±0.006
+8   16  0.1447 ±0.0016   1.158   1.182 ±0.009
+r2 log-slope in g (1..8): -0.001 (whole built: 1, CLT: 0)
+== Adam step 1 (sign) on w_down; width 256, 256 tokens, 3 seeds
+g   k   s2 (random 1/g)   s2*g   r2 (CLT 1, whole-built ~g)
+1   2   1.0000 ±0.0000   1.000   1.142 ±0.008
+2   4   0.5347 ±0.0031   1.069   1.143 ±0.007
+4   8   0.2777 ±0.0019   1.111   1.149 ±0.005
+8   16  0.1400 ±0.0014   1.120   1.137 ±0.010
+r2 log-slope in g (1..8): -0.002 (whole built: 1, CLT: 0)

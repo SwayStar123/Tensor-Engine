@@ -1,0 +1,12 @@
+propagation default: 1
+use blocks.0.0.mixer.f_down.weight (weight blocks.0.0.mixer.f_down.weight): share default, change 1, capped None
+use blocks.0.0.mixer.wk (weight blocks.0.0.mixer.wk): share default, change 1, capped None
+use blocks.0.0.mixer.wq (weight blocks.0.0.mixer.wq): share default, change 1, capped None
+use blocks.0.0.mixer.wv (weight blocks.0.0.mixer.wv): share default, change 1, capped None
+use blocks.0.0.moe.router.weight (weight blocks.0.0.moe.router.weight): share default, change 1, capped None
+use blocks.0.0.moe.w_gate (weight blocks.0.0.moe.w_gate): share default, change 1, capped None
+use blocks.0.0.moe.w_in (weight blocks.0.0.moe.w_in): share default, change 1, capped None
+blocks.0.0.moe.w_gate: sigma granularity^(-1/2) n^(-1/2)
+blocks.0.0.moe.w_in: sigma granularity^(-1/2) n^(-1/2)
+blocks.0.0.moe.w_out: sigma granularity^(1/2) n^(-1/2)
+blocks.0.0.mixer.wq: sigma n^-1
