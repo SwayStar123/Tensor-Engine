@@ -22,11 +22,15 @@ from dataclasses import dataclass
 from typing import Callable, Sequence
 
 import numpy as np
+import torch
 from scipy import special
 
+from .gaussian import sqrt_psd
+
 _CSTAR = 2 * np.sqrt(2) / np.pi
-_NULL = 1e-12        # a variance or eigenvalue below this share of its scale is a rounding-level (structural) zero
-_ASYMPTOTIC = 40.0   # mu: asymptotic series (12 terms) from here, sici below; relative error < 1e-11 either side
+_EPS = np.finfo(float).eps
+_ASYMPTOTIC = 40.0   # mu: sici below (cancellation < 3e-12 relative); from here 12 terms of the alternating Stieltjes
+                     # series, truncation below the first omitted term 26! / z^26 (< 1e-12 relative)
 _SERIES = [(-1) ** k * math.factorial(2 * k + 2) for k in range(12)]
 _MAX_PANELS = 1 << 14
 
@@ -82,8 +86,10 @@ def _laplace(profile: Callable[[np.ndarray], np.ndarray], e: float, s_head: floa
         budget = rtol * np.abs(value)
         err = head_err + width.sum(0) / 2
         split = (width > 2 * budget / len(lo)).any(1)
-        if (err <= budget).all() or not split.any() or len(lo) + split.sum() > _MAX_PANELS:
+        if (err <= budget).all():
             return value, err
+        if not split.any() or len(lo) + split.sum() > _MAX_PANELS:
+            raise ArithmeticError(f"Laplace quadrature misses its relative budget {rtol:g} at {len(lo)} panels")
         edges = np.insert(edges, np.flatnonzero(split) + 1, (lo[split] + hi[split]) / 2)
 
 
@@ -115,16 +121,24 @@ class RangeMoment:
     cutoff: float        # U: the quadrature covers s in [0, U]
 
 
+def _null(lam: np.ndarray) -> float:
+    """Eigenvalues at most this are zero to the symmetric eigensolver's backward error (~ m eps ||M||)."""
+    return 8 * len(lam) * _EPS * max(np.abs(lam).max(), 0.0)
+
+
 def _sqrt_psd(c: np.ndarray) -> np.ndarray:
-    w, v = np.linalg.eigh((c + c.T) / 2)
-    return (v * np.sqrt(np.clip(w, 0, None))) @ v.T
+    """C^1/2 of a covariance; an eigenvalue below -`_null` (an indefinite estimate) raises."""
+    lam = np.linalg.eigvalsh((c + c.T) / 2)
+    if lam.min() < -_null(lam):
+        raise ValueError(f"covariance is indefinite (eigenvalue {lam.min():.3g}); pass a PSD (e.g. population) Gram")
+    return sqrt_psd(torch.as_tensor(c, dtype=torch.float64)).numpy()
 
 
 def range_moment(a: np.ndarray, gram: np.ndarray, damping: float, rtol: float = 1e-8) -> RangeMoment:
     """The range-projected determinant integral of a PSD quadratic form A under x ~ N(0, gram)."""
     root = _sqrt_psd(gram)
     lam, vec = np.linalg.eigh(root @ ((a + a.T) / 2) @ root)
-    keep = lam > _NULL * max(lam.max(), 0.0)
+    keep = lam > _null(lam)
     lam, factor = lam[keep], root @ vec[:, keep]
     r = len(lam)
     if r == 0:
@@ -148,14 +162,14 @@ class Site:
     gram: np.ndarray     # C: covariance of the group's input coordinate N(x^l)_beta over joint rows
     adjoint: np.ndarray  # P = T*(U U'): the training-label seed pulled back to the block output (P119 (4.2))
     out_var: float       # sigma_o^2: Var(W_o) times its fan-in H d_v
-    d_h: int             # head dimension: H = n / d_h heads
+    head_width: float    # n / H, the width per head (d_h when H = n / d_h)
     d_v: int             # value dimension per head
     damping: float       # e: effective Adam damping at width scale (0: sign descent)
 
     @property
     def head_var(self) -> float:
-        """n Var(W_o) = sigma_o^2 d_h / d_v: a head's backward isotropy constant (P119 (2.2) with W_o's fan-in H d_v)."""
-        return self.out_var * self.d_h / self.d_v
+        """n Var(W_o) = sigma_o^2 (n / H) / d_v: a head's backward isotropy constant (P119 (2.2), W_o fan-in H d_v)."""
+        return self.out_var * self.head_width / self.d_v
 
 
 @dataclass(frozen=True)
@@ -188,14 +202,16 @@ def tangent_source(tangents: np.ndarray, weight: float, site: Site, rtol: float 
     """Q = sum_k g T_k T_k' L_e(g tr(P T_k T_k')) (P119 (4.6)-(4.7)) for coordinates with no input integral.
 
     tangents (k, M, m): each coordinate's head tangent; g = 1 for W_o (T_k = o_c), `Site.head_var` for a per-head
-    parameter. A coordinate with zero gradient variance contributes nothing (T(T T')U = 0 when tr(P T T') = 0).
+    parameter. A coordinate whose gradient variance is zero to rounding contributes nothing (T(T T')U = 0 when
+    tr(P T T') = 0); any larger variance counts, however small (under sign it moves tau U by O(1)).
     """
     m = tangents.shape[1]
     q, err = np.zeros((m, m)), np.zeros((m, m))
     for t in tangents:
         tt = weight * t @ t.T
-        v = float(np.sum(site.adjoint * tt))
-        if v <= _NULL * np.linalg.norm(site.adjoint, 2) * np.trace(tt):
+        terms = site.adjoint * tt
+        v = float(terms.sum())
+        if v <= 2 * terms.size * _EPS * np.abs(terms).sum():
             continue
         gain, gain_err = damped_gain(v, site.damping, rtol)
         q += gain * tt
@@ -205,25 +221,28 @@ def tangent_source(tangents: np.ndarray, weight: float, site: Site, rtol: float 
 
 @dataclass(frozen=True)
 class Layer:
-    """A later block's step Q -> Q + alpha^2 sigma_o^2 / d_v E_head sum_{b,j,c} sigma_b^2 J (D Q D) J' (P119 (4.9))."""
+    """A later block's step Q -> Q + alpha^2 sigma_o^2 / d_v E_head sum_{b,j,c} sigma_b^2 J (D Q D) J' (P119 (4.9)).
 
-    jac: np.ndarray     # (V, P, M, M, d_v): sampled heads' do_{s,c} / da_u for every projection channel (b, j)
+    Joint rows are B sequences x T positions (row b T + t); a head's Jacobian acts within its sequence only.
+    """
+
+    jac: np.ndarray     # (V, P, B, T, T, d_v): sampled heads' do_{b,s,c} / da_{b,u} per projection channel (b, j)
     in_var: np.ndarray  # (P,) sigma_b^2 of each channel's projection (Var times fan-in n)
-    scale: np.ndarray   # (M,) (C_tt + eps)^-1/2: the block's input RMSNorm on its population Gram
+    scale: np.ndarray   # (B T,) (C_tt + eps)^-1/2: the block's input RMSNorm on its population Gram
     alpha: float        # the block's residual multiplier
     out_var: float      # sigma_o^2 of its W_o (Var times fan-in H d_v)
 
-    @property
-    def _coef(self) -> float:
-        return self.alpha ** 2 * self.out_var / (self.jac.shape[-1] * self.jac.shape[0])
+    def _sum(self, x: np.ndarray, spec: str) -> np.ndarray:
+        _, _, b, t, _, _ = self.jac.shape
+        x = x.reshape(b, t, b, t)
+        out = sum(np.einsum(spec, head, self.in_var, x, head, optimize=True) for head in self.jac)
+        return self.alpha ** 2 * self.out_var / (self.jac.shape[-1] * len(self.jac)) * out.reshape(b * t, b * t)
 
     def __call__(self, q: np.ndarray) -> np.ndarray:
-        dq = self.scale[:, None] * q * self.scale[None, :]
-        return q + self._coef * np.einsum("hpsuc,p,uv,hptvc->st", self.jac, self.in_var, dq, self.jac, optimize=True)
+        return q + self._sum(self.scale[:, None] * q * self.scale[None, :], "pbsuc,p,buBv,pBtvc->bsBt")
 
     def adjoint(self, x: np.ndarray) -> np.ndarray:
-        back = np.einsum("hpsuc,p,st,hptvc->uv", self.jac, self.in_var, x, self.jac, optimize=True)
-        return x + self._coef * self.scale[:, None] * back * self.scale[None, :]
+        return x + self.scale[:, None] * self._sum(x, "pbsuc,p,bsBt,pBtvc->buBv") * self.scale[None, :]
 
 
 @dataclass(frozen=True)
@@ -266,6 +285,15 @@ class Readout:
     def __post_init__(self):
         if np.intersect1d(self.train, self.held).size:
             raise ValueError("training and held-out loss rows must be distinct")
+        if not len(self.train) == len(self.train_weight) == len(self.train_class):
+            raise ValueError("training rows, weights and labels differ in length")
+        if self.held_prob.shape != (len(self.held), len(self.classes)) or len(self.held_weight) != len(self.held):
+            raise ValueError("held_prob must be (held rows, observed classes) and held_weight one per held row")
+        total = self.held_prob.sum(1)
+        tol = 1e-12 * self.held_prob.shape[1]
+        if (self.held_prob < 0).any() or (total > 1 + tol).any() or (
+                len(self.classes) == self.vocab and (np.abs(total - 1) > tol).any()):
+            raise ValueError("held_prob rows must be probabilities (summing to 1 when every class is observed)")
 
     @property
     def classes(self) -> np.ndarray:

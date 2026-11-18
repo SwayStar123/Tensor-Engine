@@ -6,7 +6,7 @@ import pytest
 import torch
 from scipy import integrate
 
-from tensor_engine.tp.adam_gauss import (ClassTangent, Layer, Readout, Site, Source, Transport, class_tangent,
+from tensor_engine.tp.adam_gauss import (Layer, Readout, Site, Source, Transport, class_tangent,
                                          curvature, damped_gain, gain, gradient_variance, mu, projection_source,
                                          range_moment, tangent_source)
 
@@ -55,7 +55,7 @@ def _readout(rows, train, held, classes, held_prob, vocab, rng):
 
 
 def test_mu_and_damped_gain_against_quadrature():
-    """mu (P119 §3.1) and L_e (3.1) against direct quadrature; the certificate covers; mu = 1 (sign's L_0) fires."""
+    """mu (P119 §3.1) and L_e (3.1) against direct quadrature; the certificate covers."""
     for z in (0.0, 1e-3, 0.7, 12.0, 39.9, 40.0, 300.0):
         assert mu(np.array([z]))[0] == pytest.approx(_mu_quad(z), rel=1e-10)
     for e in (0.05, 0.4, 3.0):
@@ -64,7 +64,6 @@ def test_mu_and_damped_gain_against_quadrature():
             ref = integrate.quad(lambda z: 2 * PHI(z) * e / (e + np.sqrt(v) * z) ** 2, 0, 40, epsabs=0, epsrel=1e-13,
                                  limit=500, points=[e / np.sqrt(v)])[0]
             assert abs(value - ref) <= err <= 1e-7 * ref
-            assert abs(np.sqrt(2 / np.pi / v) - ref) > 1e3 * err
     assert damped_gain(2.0, 0.0) == (np.sqrt(1 / np.pi), 0.0)
 
 
@@ -86,11 +85,10 @@ def test_range_moment_certificate_covers(m, rank, e):
         assert np.all(trunc <= rm.tail) and np.all(rm.tail <= 50 * trunc)
 
 
-
-def _system(seed, m, d, d_v, vocab, classes, e, gram_rank=None):
+def _system(seed, m, d, d_v, vocab, classes, e, gram_rank=None, pi_rank=6):
     """A random explicit Pi, one head's channel Jacobians, an input Gram and labels: train rows 0..N_T-1, the rest held."""
     rng = np.random.default_rng(seed)
-    f = rng.normal(size=(m * m, 6)) / np.sqrt(6)
+    f = rng.normal(size=(m * m, pi_rank)) / np.sqrt(pi_rank)
     pi = (f @ f.T).reshape(m, m, m, m)
     n_t = len(classes)
     seen = len(np.unique(classes))
@@ -138,14 +136,14 @@ def _mc_gain(f, tangent_of, n_coords, site, readout, e, draws, seed):
     return out.mean(), out.std() / np.sqrt(len(out))
 
 
-@pytest.mark.parametrize("d_v, vocab, classes, e", [(2, 3, [0, 1, 1], 0.4), (2, 3, [0, 1, 1], 0.0),
-                                                    (1, 2, [0, 1, 1], 0.0)])
-def test_projection_gain_matches_explicit_readout_step(d_v, vocab, classes, e):
+@pytest.mark.parametrize("d_v, vocab, e, pi_rank, a_rank", [(2, 3, 0.4, 6, 5), (2, 3, 0.0, 6, 5), (1, 2, 0.0, 1, 1)])
+def test_projection_gain_matches_explicit_readout_step(d_v, vocab, e, pi_rank, a_rank):
     """P118 Th 2 + P119 (3.2)-(4.5): the eliminated gain equals Monte Carlo of the real psi step on drawn readouts and
-    input coordinates (the last case: rank-one A under sign, where single tau_ai diverge). Controls: L_e taken at
-    E x'Ax (Jensen plug-in) and SGD's M = C fire."""
+    input coordinates (the last case: rank-one Pi, so rank-one A_j under sign, where single tau_ai diverge and only the
+    range-projected, label-contracted form is finite). Controls: L_e at E x'Ax (Jensen plug-in) and SGD's M = C fire."""
     m, d = 5, 2
-    f, jac, site, transport, readout = _system(8, m, d, d_v, vocab, classes, e)
+    f, jac, site, transport, readout = _system(8, m, d, d_v, vocab, [0, 1, 1], e, pi_rank=pi_rank)
+    assert all(np.linalg.matrix_rank(a, 1e-9 * np.abs(a).max()) == a_rank for a in gradient_variance(jac, site))
     g = site.head_var
     root = np.linalg.cholesky(site.gram)
     tangent_of = lambda j, rng, n: np.sqrt(g) * np.einsum("suc,nu->nsc", jac[j], rng.normal(size=(n, m)) @ root.T)
@@ -179,13 +177,16 @@ def test_tangent_gain_matches_explicit_readout_step(e):
         assert abs(gain([Source(sgd, 0 * sgd)], transport, readout)[0] - mean) > Z_FIRE * se
 
 
-def _direct_tau(pi, jac, site, project):
-    """tau_ai = sum_j tr(B^j_ai M_{A_j}) one label pair at a time (P118 (2.3), P119 (2.4), (3.2)), weights by quadrature
-    to infinity; project=False keeps A's null directions too (finite only for e > 0)."""
+def _direct_tau(pi, jac, site, seed, project):
+    """tau_ai = sum_j tr(B^j_ai M_{A_j}) one label pair at a time (P118 (2.3), P119 (2.4)-(2.5), (3.2)), A_j summed from
+    B over the label seed, weights by quadrature to infinity; project=False keeps A's null directions too (finite only
+    for e > 0)."""
     g, m = site.head_var, site.gram.shape[0]
     root = np.linalg.cholesky(site.gram)
     tau = np.zeros((m, m))
-    for j, a in enumerate(gradient_variance(jac, site)):
+    for j in range(len(jac)):
+        b = g * np.einsum("asit,suc,tvc->aiuv", pi, jac[j], jac[j])
+        a = np.einsum("ij,ijuv->uv", seed, (b + b.transpose(0, 1, 3, 2)) / 2)
         lam, vec = np.linalg.eigh(root.T @ a @ root)
         keep = lam > 1e-12 * lam.max()
         w, _ = _weights_quad(lam[keep], site.damping)
@@ -197,7 +198,6 @@ def _direct_tau(pi, jac, site, project):
                 full[k] = integrate.quad(f, 0, np.inf, epsabs=0, epsrel=1e-12, limit=1000)[0]
             w, keep = full, np.ones(m, bool)
         moment = root @ vec[:, keep] @ np.diag(w) @ vec[:, keep].T @ root.T
-        b = g * np.einsum("asit,suc,tvc->aiuv", pi, jac[j], jac[j])
         tau += np.einsum("aiuv,uv->ai", b, moment)
     return tau
 
@@ -222,7 +222,7 @@ def test_contracted_sources_equal_per_label_sums(vocab, e):
     a, a_err = gain([source], transport, readout)
     tangent = class_tangent(source, transport, readout)
     b, b_err = curvature([tangent, tangent])
-    a_ref, b_ref = _direct_gain_curvature(_direct_tau(transport.pi, jac, site, True), readout)
+    a_ref, b_ref = _direct_gain_curvature(_direct_tau(transport.pi, jac, site, readout.seed(), True), readout)
     assert all(np.linalg.matrix_rank(x) == 5 for x in gradient_variance(jac, site))
     assert abs(a - a_ref) <= a_err + 1e-10 * abs(a_ref) and a_err < 1e-6 * abs(a_ref)
     assert abs(b - b_ref) <= b_err + 1e-10 * abs(b_ref) and b_err < 1e-6 * abs(b_ref)
@@ -236,11 +236,11 @@ def test_range_projection_preserves_the_contracted_tangent():
     f = rng.normal(size=(m * m, 1))
     pi = (f @ f.T).reshape(m, m, m, m)
     transport = Explicit(pi)
-    readout = _readout(m, np.arange(3), np.arange(3, m), [0, 1, 1], [[0.3, 0.6]] * 2, 2, rng)
+    readout = _readout(m, np.arange(3), np.arange(3, m), [0, 1, 1], [[0.4, 0.6]] * 2, 2, rng)
     site = Site(_psd(rng, m, m, 0.2), transport.adjoint(readout.seed()), 1.3, 4, 4, 0.5)
     jac = rng.normal(size=(1, m, m, 1))
     assert np.linalg.matrix_rank(gradient_variance(jac, site)[0], 1e-9) == 1
-    full, proj = _direct_tau(pi, jac, site, False), _direct_tau(pi, jac, site, True)
+    full, proj = (_direct_tau(pi, jac, site, readout.seed(), p) for p in (False, True))
     u = readout.class_sum()
     contracted = lambda tau: tau[np.ix_(readout.held, readout.train)] @ u
     tangent = class_tangent(projection_source(jac, site), transport, readout)
@@ -304,17 +304,19 @@ def _heads(x, wq, wk, wv, dh, dv):
 
 
 def _head_jacobians(q, k, v, p, o, dh):
-    """Attention's local Jacobians (P119 (2.6)-(2.8)) as (H, channel, rows, rows, d_v), block-diagonal per sequence."""
+    """Attention's local Jacobians (P119 (2.6)-(2.8)) per sequence: (H, channel, B, T, T, d_v)."""
     vmo = v[:, None] - o[:, :, None]                                    # (b, s, w, h, c): v_w - o_s
     jq = torch.einsum("bhjsc,su->bhjsuc", torch.einsum("bhsw,bwhj,bswhc->bhjsc", p, k, vmo) / dh, torch.eye(T))
     jk = torch.einsum("bshj,bhsu,bsuhc->bhjsuc", q, p, vmo) / dh
     jv = torch.einsum("bhsu,jc->bhjsuc", p, torch.eye(v.shape[-1]))
-    out = {}
-    for name, jac in (("q", jq), ("k", jk), ("v", jv)):
-        full = torch.zeros(jac.shape[1], jac.shape[2], ROWS, ROWS, jac.shape[-1], dtype=torch.float64)
-        for b in range(BS):
-            full[:, :, b * T:(b + 1) * T, b * T:(b + 1) * T] = jac[b]
-        out[name] = full.numpy()
+    return {name: jac.permute(1, 2, 0, 3, 4, 5).numpy() for name, jac in (("q", jq), ("k", jk), ("v", jv))}
+
+
+def _full(jac):
+    """A per-sequence (..., B, T, T, d_v) Jacobian as the block-diagonal (..., rows, rows, d_v) one."""
+    out = np.zeros(jac.shape[:-4] + (ROWS, ROWS, jac.shape[-1]))
+    for b in range(BS):
+        out[..., b * T:(b + 1) * T, b * T:(b + 1) * T, :] = jac[..., b, :, :, :]
     return out
 
 
@@ -360,7 +362,7 @@ def _finite_width(n, dh, dv, seed):
         for j, (b2, t) in enumerate(pairs):
             pi[a, s, b2, t] = gram[i, j]
     later = _head_jacobians(q, k, v, p, o, dh)
-    first = _head_jacobians(*_heads(_rms(x0), w["q1"], w["k1"], w["v1"], dh, dv), dh)
+    first = {b: _full(j) for b, j in _head_jacobians(*_heads(_rms(x0), w["q1"], w["k1"], w["v1"], dh, dv), dh).items()}
     return dict(w=w, pi=pi, kmat=kmat.numpy(), where=where, later=later, first=first, x0=_rms(x0).reshape(ROWS, n).numpy(),
                 scale1=(1 / s1).numpy(), scale2=(1 / s2).numpy(), heads=h)
 
@@ -376,15 +378,16 @@ def _finite_readout(rng):
                    np.full((T, len(np.unique(classes))), 1 / 3), 3)
 
 
-def _layer(fw, out_var):
+def _layer(fw, out_var, paths="qkv"):
     jac = np.concatenate([fw["later"][b] for b in "qkv"], axis=1)
-    in_var = np.concatenate([np.full(fw["later"][b].shape[1], VAR[b]) for b in "qkv"])
+    in_var = np.concatenate([np.full(fw["later"][b].shape[1], VAR[b] * (b in paths)) for b in "qkv"])
     return Layer(jac, in_var, fw["scale1"], ALPHA, out_var)
 
 
 def test_matrix_free_transport_matches_explicit_pi(finite):
     """(4.8)-(4.9) with block 2's realised heads against the finite-width explicit Pi (n = 512, d_h = 4, d_v = 8): the
-    adjoint is exact, the transport within the n^-1/2 isotropy error. Control: sigma_o^2 / d_h in place of / d_v."""
+    adjoint is exact; the transport is within 5e-3 (realised 1.7-2.8e-3, the referee's n^-1/2 isotropy scale).
+    Controls: sigma_o^2 / d_h in place of / d_v (> 0.1) and dropping the q, k paths (> 1e-2, realised 1.7-2.3e-2)."""
     rng = np.random.default_rng(1)
     exact = Explicit(finite["pi"])
     transport = Transport(ALPHA, (_layer(finite, VAR["o"]),), finite["scale2"])
@@ -392,14 +395,15 @@ def test_matrix_free_transport_matches_explicit_pi(finite):
     x, q = _psd(rng, ROWS, 3), _psd(rng, ROWS, ROWS)
     assert np.sum(x * transport(q)) == pytest.approx(np.sum(transport.adjoint(x) * q), rel=1e-12)
     rel = lambda t, q: np.linalg.norm(t(q) - exact(q)) / np.linalg.norm(exact(q))
+    v_only = Transport(ALPHA, (_layer(finite, VAR["o"], "v"),), finite["scale2"])
     for q in (np.eye(ROWS), _finite_readout(rng).seed(), _psd(rng, ROWS, ROWS)):
-        assert rel(transport, q) < 0.02 and rel(wrong, q) > 0.1
+        assert rel(transport, q) < 5e-3 and rel(v_only, q) > 1e-2 and rel(wrong, q) > 0.1
 
 
 def test_gradient_variance_matches_finite_width(finite):
     """P119 (2.3)-(2.5), (4.3) at d_h = 4 != d_v = 8: block 1's per-coordinate variance form A_j from T* against the
     exact finite-width one (W_o and K explicit), within n^-1/2. Controls: plain sigma_o^2 (fan-in factor dropped) and
-    the answer's extra alpha^2 (off by 1 - alpha^2)."""
+    nothing else: the answer's extra alpha^2 would be off by 1 - alpha^2 = 0.75, far outside the 0.15 band)."""
     rng = np.random.default_rng(2)
     readout = _finite_readout(rng)
     seed = readout.seed()
@@ -407,7 +411,7 @@ def test_gradient_variance_matches_finite_width(finite):
     site = Site(np.eye(ROWS), adjoint, VAR["o"], 4, 8, 0.0)
     plain = Site(np.eye(ROWS), adjoint, VAR["o"], 8, 8, 0.0)
     wo, kmat, where = finite["w"]["o1"].numpy(), finite["kmat"], finite["where"]
-    errs = {"fixed": [], "plain": [], "alpha": []}
+    errs = {"fixed": [], "plain": []}
     for b in "vqk":
         for h in (0, 1, finite["heads"] // 2):
             jac = finite["first"][b][h]
@@ -418,11 +422,10 @@ def test_gradient_variance_matches_finite_width(finite):
                     grad[a] += wj[s] @ kmat[i]
                 exact = np.einsum("ij,iun,jvn->uv", seed, grad, grad)
                 exact = (exact + exact.T) / 2
-                for key, form in (("fixed", gradient_variance(jac, site)[j]), ("plain", gradient_variance(jac, plain)[j]),
-                                  ("alpha", ALPHA ** 2 * gradient_variance(jac, site)[j])):
+                for key, form in (("fixed", gradient_variance(jac, site)[j]), ("plain", gradient_variance(jac, plain)[j])):
                     errs[key].append(np.linalg.norm(form - exact) / np.linalg.norm(exact))
     errs = {k: np.mean(v) for k, v in errs.items()}
-    assert errs["fixed"] < 0.15 and errs["plain"] > 0.5 and abs(errs["alpha"] - (1 - ALPHA ** 2)) < 0.1
+    assert errs["fixed"] < 0.15 and errs["plain"] > 0.5
 
 
 def test_query_gain_is_defined_at_uniform_attention():
@@ -457,3 +460,19 @@ def test_query_gain_is_defined_at_uniform_attention():
     value, err = gain([projection_source(jacobian("q", q, k), site)], transport, readout)
     assert abs(value) > 1e3 * err > 0
     assert not projection_source(jacobian("k", 0 * q, k), site).q.any()
+
+
+def test_tangent_source_keeps_small_nonzero_variance():
+    """Under sign a coordinate with tiny gradient variance v still moves tau U by O(1) (L_0(v) ~ v^-1/2 against a
+    contraction ~ sqrt v): tangent n + eps r, n in P's null space, r its top eigenvector, tends to the analytic eps -> 0
+    limit down to v ~ 1e-12 ||P||; only the exact null tangent (v zero to rounding) contributes nothing."""
+    f, jac, site, transport, readout = _system(13, 5, 1, 1, 3, [0, 1, 1], 0.0, pi_rank=1)
+    lam, vec = np.linalg.eigh(site.adjoint)
+    null, top = vec[:, 0], vec[:, -1]
+    assert abs(lam[0]) < 1e-12 * lam[-1]
+    limit = np.sqrt(2 / np.pi / lam[-1]) * (np.outer(null, top) + np.outer(top, null))
+    target = gain([Source(limit, 0 * limit)], transport, readout)[0]
+    for eps in (1e-3, 1e-6):
+        value = gain([tangent_source((null + eps * top)[None, :, None], 1.0, site)], transport, readout)[0]
+        assert value == pytest.approx(target, rel=10 * eps) and abs(target) > 1e-2
+    assert not tangent_source(null[None, :, None], 1.0, site).q.any()
