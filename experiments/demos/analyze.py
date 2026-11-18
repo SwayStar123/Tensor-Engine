@@ -99,7 +99,7 @@ def cross_costs(rows):
 
 def arm_d_verdicts(rows):
     """Per exported pair that can fire (`arm_d.blockers`): arm (d)'s verdict (`arm_d.verdict`), per converted group
-    log₂(c_B,h / c*_B,h), and the residual tune (`plan.residual_tuned`): Theorem I's groups' summed regret, B's Δ, and
+    log₂(c_B,h / c*_B,h), and the residual tune (`plan.residual_tuned`): the residual groups' summed regret, B's Δ, and
     where it ran, its multiplier and R = residual − a, an explicitly tuned constant, never transferred; "undetermined"
     where a scan or the d1 grid diverged or a scan's optimum lies beyond its grid; `verdicts.Pending` while a run is
     absent."""
@@ -122,7 +122,7 @@ def arm_d_verdicts(rows):
         residual = arm_d.residual(pair)
         result = arm_d.verdict(records, set(arm_d.unconverted(pair)))
         if result["verdict"] != "undetermined":
-            result["theorem I regret"] = arm_d.mean_se([sum(records[s]["replaced"][h] - records[s]["a"] for h in residual)
+            result["residual regret"] = arm_d.mean_se([sum(records[s]["replaced"][h] - records[s]["a"] for h in residual)
                                                         for s in plan.ARM_D_SEEDS])
             if "residual" in runs:
                 result["R"] = arm_d.mean_se([found[runs["residual"][s]["name"]] - records[s]["a"]
@@ -167,7 +167,7 @@ def _cost_lines(rows):
 
 def _arm_d_lines(rows):
     return [f"| {name} | " + " | ".join(str(result.get(key, result.get("why"))) for key in
-                                        ("verdict", "secondary", "I_b", "D - S", "D - H", "D1", "theorem I regret",
+                                        ("verdict", "secondary", "I_b", "D - S", "D - H", "D1", "residual regret",
                                          "margin", "R"))
             + f" | {result.get('signature', '')} |" for name, result in arm_d_verdicts(rows).items()]
 
@@ -183,7 +183,7 @@ def report(root):
                               "diverged | Δ | verdict |", "|---|---|---|---|---|---|---|"], lambda: _headline_lines(rows))
     lines = _section(lines + ["", "| pair | A's → B's own proxy optimum (octaves) | cost of A's base lr on B, per width |",
                               "|---|---|---|"], lambda: _cost_lines(rows))
-    lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | Theorem I regret | Δ | "
+    lines = _section(lines + ["", "| arm (d) pair | verdict | secondary | I_b | D − S | D − H | D1 | residual regret | Δ | "
                               "R (tuned residual, not transferred) | log₂(c_B,h / c*_B,h) |",
                               "|---|---|---|---|---|---|---|---|---|---|---|"], lambda: _arm_d_lines(rows))
     return "\n".join(lines)

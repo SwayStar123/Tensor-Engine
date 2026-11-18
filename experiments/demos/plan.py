@@ -526,7 +526,7 @@ def arm_d_scan(found, variant, groups, centre):
 
 
 def residual_tuned(rows, pair, regrets):
-    """(whether the residual tune runs, Δ of B): Theorem I's groups (`arm_d.residual`) exist and their summed
+    """(whether the residual tune runs, Δ of B): the residual groups (`arm_d.residual`) exist and their summed
     replacement regret's seed mean (``regrets``: {seed: {group: reg_h(b)}}) is not within B's Δ (`margin`: above it,
     not finite, or no Δ)."""
     groups = arm_d.residual(pair)
@@ -613,7 +613,7 @@ def arm_d_cost(pairs=None):
     (``pairs``, default `arm_d.inputs`, in order) before extensions, less the runs an earlier pair of ``pairs`` makes: on
     A and B a seed-1 scan of every stepped group over ARM_D_SCAN (a variant's scan and a are the same in every pair); on
     B also a, b, d0, a replacement per stepped group and d1's best over ARM_D_SEEDS, d1's grid, and where B has
-    Theorem I's groups (`arm_d.residual`) the residual tune's scan and seeds (counted: an upper bound). The wall-clock
+    the residual groups (`arm_d.residual`) the residual tune's scan and seeds (counted: an upper bound). The wall-clock
     on ARM_D_GPUS GPUs at the slower variant's run time: each scan step waits for the one before (A's and B's side by
     side), then B's runs, then d1's best and the residual tune."""
     out, scanned, a_run = {}, set(), set()

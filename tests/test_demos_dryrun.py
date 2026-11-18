@@ -1243,7 +1243,9 @@ def test_changed_operand_groups_are_unconverted_and_the_whole_ones_are_residual(
 
     assert kinds() == {"w1": "changed operand", "f_down": "changed operand", "gate": "changed operand",
                        "new": "unmatched", "odd": "κ undetermined"}
-    assert arm_d.unconverted(pair)["w1"] == ("changed operand", "B:decay")
+    found = arm_d.unconverted(pair)
+    assert (found["w1"], found["new"]) == (("changed operand", "optimizer mismatch, unverified finite-horizon Q: B:decay"),
+                                           ("unmatched", "new component: no candidate"))
     assert arm_d.residual(pair) == ["w1", "gate", "new"]
     assert arm_d.conversion(pair, optima).keys() == {"f_up"}
     zero = arm_d.zero_shot(pair, optima | {"w1": -7.0, "gate": -6.0}, -8.5)    # a changed operand's match is unused
@@ -1251,6 +1253,7 @@ def test_changed_operand_groups_are_unconverted_and_the_whole_ones_are_residual(
     monkeypatch.setattr(arm_d, "EMBEDDED", {("dense", "gdn"): "embeds"})
     assert arm_d.zero_shot(pair, optima | {"w1": -7.0, "gate": -6.0}, -8.5)["w1"] == -7.0
     assert kinds() == {"gate": "gated", "new": "unmatched", "odd": "κ undetermined"}
+    assert arm_d.unconverted(pair)["gate"] == ("gated", "interaction, unverified finite-horizon Q: w1")
     assert arm_d.residual(pair) == ["new"]
     assert arm_d.conversion(pair, optima).keys() == {"w1", "f_down", "f_up"}
 
@@ -1288,7 +1291,7 @@ def test_changed_operands_leave_every_converted_group_of_a_dense_pair_alone(name
 
 
 @pytest.mark.parametrize("gate_optimum, delta, tuned", [(-7.6, 0.5, True), (-8.7, 1.0, False)])
-def test_arm_d_residual_tune_scans_one_multiplier_on_theorem_is_groups_when_their_regret_exceeds_delta(
+def test_arm_d_residual_tune_scans_one_multiplier_on_the_residual_groups_when_their_regret_exceeds_delta(
         monkeypatch, gate_optimum, delta, tuned):
     """Phase D on a synthetic export whose "gate" group sits wholly on a changed operand (residual set: gate and the
     unmatched "new"), separable quadratic losses, Δ fixed: when the two groups' replacement regret (zero-shot lr against
@@ -1311,7 +1314,7 @@ def test_arm_d_residual_tune_scans_one_multiplier_on_theorem_is_groups_when_thei
     assert (regret > delta) is tuned
     assert planned["residual"]["tuned"] is tuned and planned["residual"]["margin"] == delta
     found = analyze.arm_d_verdicts(rows)["gdn"]
-    assert found["theorem I regret"][0] == pytest.approx(regret) and found["margin"] == delta
+    assert found["residual regret"][0] == pytest.approx(regret) and found["margin"] == delta
     steps = len(pair["stepped"]["gdn"]) + 1 + 1    # the scans (f_up's with an extension), then B's runs
     if not tuned:
         assert len(rounds) == steps and "residual" not in planned["runs"]
@@ -1355,7 +1358,7 @@ def test_arm_d_cost_counts_the_runs_and_waits_for_each_scan_step(monkeypatch):
     hours = {variant: sweep.config_gpu_hours(plan.config(variant, "engine", plan.PROXY, 0.0, 1))
              for variant in ("dense", "gdn")}
     cost = plan.arm_d_cost({"gdn": pair})["gdn"]
-    residual = len(plan.ARM_D_SCAN) + len(plan.ARM_D_SEEDS)    # "new" is unmatched: Theorem I's group
+    residual = len(plan.ARM_D_SCAN) + len(plan.ARM_D_SEEDS)    # "new" is unmatched: a residual group
     assert arm_d.residual(pair) == ["new"]
     assert cost["runs"] == {"dense": 5 * 4, "gdn": 5 * 6 + (6 + 4) * 3 + plan.ARM_D_GRID + residual}
     assert cost["gpu_hours"] == pytest.approx(sum(runs * hours[variant] for variant, runs in cost["runs"].items()))
@@ -1412,7 +1415,7 @@ def test_arm_d_inputs_are_current():
     assert architecture_part.stale() == [], "stale: python -m experiments.demos.architecture_part --write"
 
 
-def test_a_pair_without_theorem_is_groups_neither_tunes_nor_waits_for_delta(monkeypatch):
+def test_a_pair_without_residual_groups_neither_tunes_nor_waits_for_delta(monkeypatch):
     """No residual group: no tune, and Δ (whose runs come from W2) is not read, so phase D never waits on it."""
     pair = _changing(_export(), new={"unmatched": None, "matches": [_match("gate", 2.0)]})
     assert arm_d.residual(pair) == []

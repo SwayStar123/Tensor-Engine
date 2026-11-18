@@ -11,7 +11,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R1 Cross-architecture transfer demos (tasks 131–133).** The base lr tuned once on dense Llama at the proxy,
   zero-shot across width and to 3:1 Gated DeltaNet / Kimi Delta Attention hybrids on their engine rules, Engine vs SP
   and μP tuned per condition; predictions generated and frozen, gate 2.1's seeds in group-sequential looks. GPU runs on the
-  owner's vast.ai credit. GDN → KDA cross arm (decay gate unconverted until P130) and a stage-1 go / no-go
+  owner's vast.ai credit. GDN → KDA cross arm (decay gate unconverted: optimizer mismatch, P130) and a stage-1 go / no-go
   checkpoint registered. → `experiments/demos/PROTOCOL.md`, `cloud_leads/131.md`
   Task 133 opens:
   - Adam's ε at the trained gradient leaves KDA's fixed-rank decay gate n^-1/2 short at every fixed step in the TP
@@ -30,8 +30,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     none). The demo arm (d) needs a per-group lr field in the runner.
   - `architecture_part` matches KDA's `f_down`, `f_up` to GDN's `a_proj` as a factorised map (½ each) and the two
     `decay_bias` to each other, though the decays are per channel against per head (an axis it does not compare); the
-    rule dumps by role call `a_proj`, `f_down`, `f_up` one-sided. The demo leaves the decay gate unconverted (changed
-    operand) until P130 says whether the scalar gate embeds in the channel-wise one.
+    rule dumps by role call `a_proj`, `f_down`, `f_up` one-sided. P130: a factorised match with both factors trained is
+    `optimizer mismatch` (the flat split is a policy); only a frozen factor converts exactly (its eq. (18)). The
+    engine should report it so; a frozen-factor notion would allow the (GDN, restricted KDA) positive control.
   - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured), a chi² scale mixture
     (`NORM_STATISTIC_AT_MEAN`); later-block mHC read gates 0.62-0.67 under SGD; `grouped_block` rms over-read.
   - Refused: sigmoid stream mixing; sink attention over keys or values correlated across positions, a drawn sink; a

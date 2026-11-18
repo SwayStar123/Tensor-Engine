@@ -28,8 +28,9 @@ INPUTS = Path(__file__).with_name("arm_d_inputs.json")
 # counts and budget"), so a pair this rejects is vacuous at any noise the release plans for
 FAVOURABLE_R = 0.05
 SES = 2    # the release rule's band: 2 standard errors
-# {(A, B): why}: pairs whose changed-operand groups use the architecture part's match. Empty: Theorem I leaves them
-# undetermined. P130 (a pending math question) adds ("gdn", "kda") if GDN's scalar decay gate embeds in KDA's.
+# {(A, B): why}: pairs whose changed-operand groups use the architecture part's match (a proved training embedding).
+# Empty: P130 embeds GDN's decay gate only in a restricted KDA (`f_up` frozen, one shared bias coordinate, heads ≤
+# head_dim), not in the demo's, which trains both factors and every channel's bias.
 EMBEDDED = {}
 
 
@@ -39,26 +40,26 @@ def inputs():
 
 
 def unconverted(pair):
-    """U: {B's stepped group: (why the conversion leaves it at its zero-shot value, detail)}: "unmatched", "changed
-    operand" (it writes an operand a one-sided role also writes, unless the pair is `EMBEDDED`), "gated", or "κ
-    undetermined" on either side."""
+    """U: {B's stepped group: (kind, detail with its obstruction)}: "unmatched" (new component), "changed operand" (it
+    writes an operand a one-sided role also writes, unless the pair is `EMBEDDED`: optimizer mismatch), "gated"
+    (interaction), or "κ undetermined" on either side; the first three also rest on an unverified finite-horizon Q."""
     out = {}
     for h in pair["stepped"][pair["B"]]:
         group = pair["groups"][h]
         undetermined = [entry["why"] for entry in (group, *group["matches"]) if entry["why"] is not None]
         if group["unmatched"] is not None:
-            out[h] = ("unmatched", group["unmatched"])
+            out[h] = ("unmatched", f"new component: {group['unmatched']}")
         elif group["changed"] and (pair["A"], pair["B"]) not in EMBEDDED:
-            out[h] = ("changed operand", ", ".join(group["changed"]))
+            out[h] = ("changed operand", "optimizer mismatch, unverified finite-horizon Q: " + ", ".join(group["changed"]))
         elif group["gates"]:
-            out[h] = ("gated", ", ".join(group["gates"]))
+            out[h] = ("gated", "interaction, unverified finite-horizon Q: " + ", ".join(group["gates"]))
         elif undetermined:
             out[h] = ("κ undetermined", undetermined[0])
     return out
 
 
 def residual(pair):
-    """Theorem I's groups, graph order: the unmatched and the changed-operand groups with no unchanged path (an upstream
+    """The residual groups, graph order: the unmatched and the changed-operand groups with no unchanged path (an upstream
     norm stays in U, untuned). The residual tune's one scalar sets them."""
     return [h for h, (kind, _) in unconverted(pair).items()
             if kind == "unmatched" or kind == "changed operand" and not pair["groups"][h]["unchanged_paths"]]

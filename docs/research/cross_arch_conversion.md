@@ -30,11 +30,22 @@ Classification of transformations (the graph tells which applies to which role):
 - **Exposure** (routed expert $k/N$, token frequency for lookup rows): exact with $\alpha$; the engine's $\sqrt B$ rule
   is the $\alpha=1$ case.
 - **Additive mode sharing** (C1 / C2): the mode's total rate is conserved, the split is flat. Architecture only.
-- **Multiplicative gate on a multi-coordinate output**: the gate reaches the branch output's radial direction only;
-  its share is a data statistic and the conversion is not first-order additive (section 4).
-- **Spectral-shape change** (a role reading a different tensor: the mHC read mix, latent attention): no
-  finite-statistic conversion; measurement or sweep.
+- **Multiplicative gate on a multi-coordinate output**: its first-order tangent is additive (P130 §6.5; checked on the
+  demos' shipped output and decay gates, remainder O(ε), joint tangent the sum), and it need not be radial (the
+  demos' channel-wise output gate: median |cos| 0.51 with the gated branch). What it lacks is a matched optimizer
+  response and Q along training through the gate (code `interaction`); section 4's toy shows the gated optimum is a
+  data statistic there.
+- **Spectral-shape change** (a role reading a different tensor: the mHC read mix, latent attention, a scalar decay
+  turned channel-wise): Theorem S does not apply as an exact rescale, but under (Q) one statistic per role or ray
+  converts (P130 §9.3); without (Q) verified at the horizon, undetermined (`spectral change`, `unverified
+  finite-horizon Q`). Not by itself Theorem I, which needs its novelty premise.
 - **Regime crossing** ($\chi_h=e_h\chi_g$ moves a group to another row of `adam_clock_rule.md`): the exponents change.
+
+Status of each target group (P130 §11): **converted** (exact: a proved training equivalence, or (Q)/S with every
+quantity known), **converted given one statistic** (eq. (36) of P130 with one stated $\omega$, under the exponent and
+model premises), or **undetermined from source**, with its obstruction: `new component / Theorem I` (only this code is
+"by Theorem I", after the novelty test), `spectral change`, `optimizer mismatch` (e.g. one source constant for two
+trained factors, independent per-channel Adam), `interaction`, `unknown exponent`, `unverified finite-horizon Q`.
 
 ## 2. The spectral-norm lineage as a conversion map
 

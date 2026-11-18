@@ -72,8 +72,9 @@ O(1) base constants are what the engine leaves open.
   q / k, and that refuses the whole first-step pass, matched groups included. No κ-conversion fires.
 - **Tuned on the hybrid itself** (reported as such, never the headline's Engine): the Engine's own proxy optimum on each
   hybrid (phase P), for the cost of transferring dense's base lr instead of tuning it ("Statistics").
-- **Can fail.** Theorem I (`docs/research/cross_arch_conversion.md` §3): the delta mixers' groups fit structure outside
-  dense's function class, so no tuning on dense predicts their constants; with one global base lr their optimum may sit
+- **Can fail.** The delta mixers' groups are new components: where they fit structure outside dense's function class
+  (Theorem I, `docs/research/cross_arch_conversion.md` §3, under its novelty premise, not checked here) no tuning on
+  dense predicts their constants; with one global base lr their optimum may sit
   away from dense's. The stage-1 checkpoint reads this from the proxy before the width stages are spent.
 
 ## GDN → KDA
@@ -89,22 +90,32 @@ one role on both sides (its head or channel axis is not a scaling axis).
   most of it on KDA's own compared block), against SP and μP tuned on KDA per width (the headline's rule), and its cost
   against KDA's own optimum. Arm (d)'s pair gdn → kda shares both variants' scans and KDA's a with the dense pairs; its
   own runs are b, d0, d1 and the replacements (cost: "Arm (d)").
-- **Predictions** (arm (d), generated): every matched group converts by Theorem S's second form,
+- **Predictions** (arm (d), generated): every matched group outside U converts by Theorem S's second form,
   c_KDA,h = c*_GDN,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1)) with every e_h/e_g = 1 here (no α̂ needed), κ from the engine at init,
   the refused groups listed with the refusal. Today κ is undetermined at every group (the L2 `normalize` of q / k), so no
-  group converts.
+  group converts. Stated premise, not derived: B's shared-role response operators equal A's up to scale along
+  training. Checked at init only (P130's referee, `pro_answers/verify/p130.md`): swapping GDN for KDA moves the shared
+  roles' response kernels no more than redrawing GDN's own decay weights; nothing guarantees it during training.
 - **The decay gate is unconverted** (`arm_d.unconverted`, kind "changed operand"): every KDA group writing an operand
   that a one-sided role also writes (`architecture_part.changed_operands`). That is `f_down`, `f_up` and `decay_bias`,
   and each delta block's norm, which feeds the decay among other operands. The engine's `architecture_part` matches
   `f_down` and `f_up` to `a_proj` as a factorised map (split ½ each) and `decay_bias` to `decay_bias`; the protocol does
   not use those matches, neither to convert nor for the zero-shot value (b puts them at GDN's global optimum, as
-  unmatched groups): the composed map writes heads × 64 decays where `a_proj` writes heads, a spectral-shape change
-  no finite statistic converts (Theorem I). Whether the scalar gate embeds in the channel-wise one is P130 (pending);
-  if it shows that, ("gdn", "kda") joins `arm_d.EMBEDDED` and the matches convert. Even then every delta-mixer group
-  stays in U through the output gate (`g_proj` gates it: "gated"), so at most 13 of KDA's 63 stepped groups can
-  convert (embedding, head, final norm, the down and output projections, the attention block's q / k / o). The
-  delta blocks' q / k / v / o act through the changed decay too; that their constants still convert rests on κ
-  carrying the change (Theorem S's Jacobian factor), stated.
+  unmatched groups). Obstructions (P130 §4.3, §5.3, §11.1): **optimizer mismatch** (one source constant cannot set
+  two trained factors' rates, and independent per-channel Adam on the biases has no mean conversion; `decay_bias` →
+  `decay_bias` is exact only for one shared coordinate) and an **unverified finite-horizon Q**. Not "no finite statistic
+  converts": under Q one statistic per role does (P130 §9.3).
+- **`arm_d.EMBEDDED` stays empty** (registered). P130 proves GDN embeds in a restricted KDA (`f_up` frozen, the channel
+  biases one shared coordinate, tied init) and, with the demo's `f_down` shared across heads, only for heads ≤ head
+  dim (width ≤ 4096). The demo's KDA trains `f_up`, has independent channel biases and an untied init (channel
+  deviation sd 0.28–0.32 at init), so the embedding does not license its matches.
+- **Gated groups.** Every delta-mixer group also stays in U through the output gate (`g_proj`: "gated"), so at most 13
+  of KDA's 63 stepped groups can convert (embedding, head, final norm, the down and output projections, the attention
+  block's q / k / o). Not because a gate is non-additive: its first-order tangent is additive, and the demo's gate is
+  channel-wise, not radial (median |cos| 0.51 with the gated branch; P130 §6.5 and its referee). The premise a gated
+  group lacks is a matched optimizer response and Q along training through the gate (**interaction**, unverified).
+- **Size evidence, not a prediction.** On a width-64 toy (P130's referee: 300 Adam steps, 3 seeds) full KDA's lr optimum
+  sits +0.013 octaves from GDN's, against about 0.25 octaves of seed scatter. One toy; the demo measures its own.
 - **Residual tune** ("Arm (d)", (d1)): the decay gate's summed replacement regret decides whether it gets one tuned
   scalar.
 
@@ -124,7 +135,7 @@ minus A's transferred proxy optimum (`plan.proxy_optimum`), in octaves.
   prints each pair's x and verdict and exits 1 unless every pair goes (a no-go, an undetermined optimum or a pending
   run), which stops the vast loop before W1 (`vast/README.md`). The width stages
   also answer question 2, which does not depend on the checkpoint.
-- Theorem I makes a no-go a real possibility for dense → hybrid (see "What transfers"). A no-go is a result, reported;
+- New components make a no-go a real possibility for dense → hybrid (see "What transfers"). A no-go is a result, reported;
   the zero-shot arm still runs if the owner continues, and its verdict is the one read.
 
 ## Data
@@ -307,12 +318,14 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   A's per-group optima at a second horizon (c*_T ∝ T^(−α/(α+1))), which the plan does not run.
 - **Conversion** (`arm_d.conversion`). A matched group h of B gets c_B,h = s_h Σ_g c*_A,g (κ_g/κ_h)(e_h/e_g)^(1/(α̂+1))
   over its matches g (s_h = 1/m for one of m factors of a composed map, `FACTORISED_RATE_SPLIT`; else 1).
-- **U** (`arm_d.unconverted`), each stepped B group once: the unmatched; the changed operand (a group reaching a
-  write, output or input path that a role only one side has also reaches, `architecture_part.changed_operands`: the
-  operand's spectral shape changed, Theorem I; unless the pair is in `arm_d.EMBEDDED`, the hook for a result such as
-  P130 that embeds one side's operand in the other's); the gated (non-empty gates); and the matched ones with κ_g or
-  κ_h undetermined. No taring. Theorem I's groups (`arm_d.residual`): the unmatched, and the changed-operand groups
-  none of whose paths is unchanged (an upstream norm feeding the changed operand among others stays in U, untuned).
+- **U** (`arm_d.unconverted`), each stepped B group once, with its obstruction code (P130 §11): the unmatched (new
+  component); the changed operand (a group reaching a write, output or input path that a role only one side has also
+  reaches, `architecture_part.changed_operands`: optimizer mismatch; unless the pair is in `arm_d.EMBEDDED`, pairs
+  with a proved training embedding: none); the gated (non-empty gates: interaction); each also an unverified
+  finite-horizon Q; and the matched ones with κ_g or κ_h undetermined. No taring. Status (P130's three): converted
+  (exact), converted given one statistic, undetermined from source; every group of U is the last. The residual groups
+  (`arm_d.residual`): the unmatched, and the changed-operand groups none of whose paths is unchanged (an upstream norm
+  feeding the changed operand among others stays in U, untuned).
 - **Runs on B** (phase D, `plan.arm_d_plan`; seeds `plan.ARM_D_SEEDS` = 2–4): a = B at c*_B,h; b = B zero-shot at A's
   proxy optimum, a matched group at c*_A,g of its one match (several matches: refused), an unmatched one at c*_A;
   d0 = the conversion, U at its b value; d1 = d0 times one global scalar re-tuned on B (a `plan.ARM_D_GRID`-point
@@ -324,10 +337,11 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   void if |I_b| > 2 SE(I_b), else pass if |D − S| ≤ 2 SE(D − S), else fail. Secondary, H = ½(b − a): substantial,
   inconclusive or insufficient as D − H is below −2 SE, within ±2 SE, or above 2 SE. Each SE is the per-seed values'
   sd over √3 (2 df); a diverged run makes the verdict undetermined. Reported: D1 = d1 − a, and per converted group
-  log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive premise and the
-  premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`).
-- **Residual tune, (d1) of Theorem I's groups** (`plan.residual_tuned`, registered). Once a and the replacements are
-  in: if Theorem I's groups exist and their summed replacement regret Σ_h reg_h(b), mean over the seeds, exceeds B's
+  log₂(c_B,h / c*_B,h) (the release's spectral-shape signature). Prediction: pass, under the additive premise, the
+  premise that κ at init stands for Theorem S's κ (`KAPPA_AT_INIT`), and the premise that B's matched roles' response
+  operators equal A's up to scale along training (stated; at most checked at init).
+- **Residual tune, (d1) of the residual groups** (`plan.residual_tuned`, registered). Once a and the replacements are
+  in: if residual groups exist and their summed replacement regret Σ_h reg_h(b), mean over the seeds, exceeds B's
   non-inferiority margin Δ (`plan.margin`, the headline's), or B has no Δ, their one common lr scalar is tuned on B: a
   1-D scan of 2^m on all of them at once on top of d0 (m ∈ `plan.ARM_D_SCAN`, edge extensions as the per-group scans,
   seed 1, vertex fit), then the seeds at the fit (`plan.ARM_D_SEEDS`). Reported as R = residual − a with the
@@ -336,7 +350,7 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   the trigger is a 3-seed point estimate, and the sum of one-at-a-time regrets omits the groups' cross terms; a
   non-finite sum tunes.
   On GDN → KDA these are the decay gate (`f_down`, `f_up`, `decay_bias` of each delta block); on dense → hybrid, the
-  delta mixers' unmatched groups. Cost: 5 + 3 runs per pair with Theorem I's groups, counted. Δ reads B's Engine at the
+  delta mixers' unmatched groups. Cost: 5 + 3 runs per pair with residual groups, counted. Δ reads B's Engine at the
   proxy on the first look's seeds (W2), so D waits for those runs.
 - **Deviations from the release arm.** Groups, not roles; per-group scans on both sides, not role scans on the source
   only; κ at init from the engine, not measured; U at its zero-shot value, not the gauge default; unmatched groups'
@@ -350,7 +364,7 @@ would read "fail". The arm therefore tunes each group on both variants first, as
   any noise the release plans for.
 - **Cost** (`plan.arm_d_cost`, `sweep.config_gpu_hours` at the proxy config, before extensions): 5 scan runs per
   stepped group on A and B, and on B (stepped groups + 4) × 3 + 7 more, and the residual tune's 5 + 3 where B has
-  Theorem I's groups; each pair less what an earlier pair runs (a variant's scans and a are the same in every pair, so
+  residual groups; each pair less what an earlier pair runs (a variant's scans and a are the same in every pair, so
   GDN → KDA adds only B's b, d0, d1, replacements and residual tune, if the dense pairs fire too; the block also gives
 each pair's cost alone); the wall-clock on `plan.ARM_D_GPUS` GPUs, each
   scan step after the one before (A and B side by side), then B's runs, then d1's best and the residual tune. Per pair
@@ -552,6 +566,10 @@ block, which W2 runs anyway); arm (d), counted only where a pair fires (none tod
   pair; the rejected seed options' code removed; a seed-1 block under 3 points is a FAIL decided without the test
   (`verdicts.NoOptimum` in the gate).
 - 2026-11-18, before any run: the GDN → KDA pair (zero-shot in X, the headline and the cost; arm (d) with the decay
-  gate as changed operands, unconverted, and the P130 hook `arm_d.EMBEDDED`); the residual tune of Theorem I's groups
+  gate as changed operands, unconverted, and the P130 hook `arm_d.EMBEDDED`); the residual tune of the residual groups
   when their summed regret exceeds Δ; the stage-1 go / no-go checkpoint (|x| > h/2); arm (d)'s cost net of runs shared
   across pairs; predictions and arm (d)'s inputs regenerated (no pair fires).
+- 2026-11-18, before any run (P130 and its referee): `arm_d.EMBEDDED` kept empty for GDN → KDA (the demo's KDA breaks
+  the training embedding); U's reasons are P130's obstruction codes (optimizer mismatch, interaction, new component,
+  unverified finite-horizon Q), not Theorem I or a non-additive gate; the matched roles' conversion rests on a stated
+  response-operator premise; "Theorem I's groups" renamed the residual groups.
