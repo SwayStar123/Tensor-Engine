@@ -1635,12 +1635,13 @@ NORMALIZED_STREAM_TRANSPORT = Stated(
     "that average is open. Risks: over the whole sphere the bound can fail polynomially in width for activations whose "
     "derivative grows polynomially. Trained it is refuted as stated (P55, astra Theorem 2, `pro-answers` "
     "results/codex62/p55/gpt-6.2-astra.md; referee `cl-verify-codex62-p55` verify/codex62_p55.md): one Adam step, a "
-    "fixed C^3 activation, readout and loss fixed before the init, five inputs ~1/n apart give S ~ sqrt(n), V ~ n "
-    "with probability bounded below. It survives bounded loss derivatives with eps_A = 0, and eps_A > 0 with a "
-    "readout growing in width; it fails for separated inputs and for eps_A > 0 with an output gradient Lipschitz "
-    "uniformly in width. The engine's use rests on either of those two, not proved to suffice. Proved: for ReLU at "
-    "a fixed floor the data certificate is width-tight at each fixed depth. The engine enforces none of these "
-    "restrictions",
+    "C^3 activation, readout and loss fixed before the init, and five inputs within O(1/n) of each other give "
+    "S >~ sqrt(n), V >~ n with probability bounded below in n (the width threshold is astronomical). The "
+    "counterexample still applies with bounded loss derivatives and eps_A = 0, and with eps_A > 0 and a readout "
+    "growing in width. It does not apply to separated inputs, nor to eps_A > 0 with an output gradient bounded and "
+    "Lipschitz uniformly in width. The engine's use rests on one of those two, not proved to suffice. Proved: for "
+    "ReLU at a fixed floor the data certificate Z is width-tight at each fixed depth >= 16 (1 + D_a)^2. The engine "
+    "enforces none of these restrictions",
     special_cases=("ngpt_transport_local",))
 
 INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(

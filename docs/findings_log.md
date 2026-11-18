@@ -7,18 +7,20 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Astra Theorem 2 (`pro-answers`, `results/codex62/p55/gpt-6.2-astra.md`; referee `cl-verify-codex62-p55`,
 `verify/codex62_p55.md`) refutes the trained clause of `NORMALIZED_STREAM_TRANSPORT`. The readout and loss are fixed
-before the init and the loss reads the output only, as P55 required. One Adam step, a C³ activation and five inputs
-~1/n apart (a fourth difference of output cotangents isolates one row) give S ~ √n and V ~ n with probability bounded
-below. At astra's literal constants the width threshold is ~10¹⁹⁰; the referee checked the mechanism at n = 64–4096
-in 320-bit arithmetic (S ~ √n, V ~ n).
-- **Survives:** loss derivatives bounded uniformly in width with ε_A = 0 (sign step); ε_A > 0 with a readout growing
-  in width.
-- **Dies:** separated inputs; ε_A > 0 with an output gradient Lipschitz uniformly in width.
-- **Still proved:** the data certificate Z ≤ exp(S + 8(1+D_a)²V); for ReLU at a fixed floor V is tight in width and
-  depth, so |S| ≤ √(L·V) and Z is width-tight at each fixed depth.
+before the init and the loss reads the output only, as P55 required; the loss derivatives grow like n¹⁰, which P55
+allowed. One Adam step, a C³ activation (astra's φ, not every smooth one) and five inputs within O(1/n) of each other
+(a fourth difference of output cotangents isolates one row) give S ≳ √n and V ≳ n with probability bounded below. At
+astra's literal constants the width threshold is ~10¹⁹⁰. The referee checked the mechanism in 320-bit arithmetic
+(isolated row, steering, n-free forward-event rate; with a larger amplitude and c = 1/2, L = 4, S ~ √n and V ~ n over
+n = 64–4096). At the theorem's own constants no finite width shows the growth.
+- **Counterexample still applies:** loss derivatives bounded uniformly in width with ε_A = 0 (sign step); ε_A > 0
+  with a readout growing in width.
+- **Does not apply:** separated inputs; ε_A > 0 with an output gradient bounded and Lipschitz uniformly in width.
+- **Still proved:** Z ≤ exp(S + 8(1+D_a)²V); for ReLU at a fixed floor V is tight jointly in width and depth,
+  |S| ≤ √(L·V), so Z is tight in width at each fixed depth L ≥ 16(1+D_a)².
 
-The engine's depth-free step rests on separated inputs, or ε_A > 0 with a width-uniformly Lipschitz output gradient
-(not proved to suffice); the stated text names them. Open: trained S under them.
+The assumption is not refuted in the two regimes where the counterexample does not apply; neither is proved. The
+engine's depth-free step rests on one of them. Open: trained S there.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 

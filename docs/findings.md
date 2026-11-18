@@ -300,7 +300,7 @@ depth-independent step (lr L^−½), resting on a stated pathwise tangent operat
 (`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included; its inverse branch RMS is that of the
 floored normaliser ending each branch). Init transport is proved at fixed
 width with numerical constants (width-uniformity up to n^o(1) is asymptotic and numerically useless); the trained case
-is open, its decoupling lemma refuted; the first-step movement's fall in L is a finite-depth correction on a heuristic
+is open, its decoupling lemma refuted, and refuted as stated for output losses with growing derivatives (2026-11-18); the first-step movement's fall in L is a finite-depth correction on a heuristic
 width-first calculation (findings log 2026-10-29: init transport, trained transport, alpha-half drift).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
