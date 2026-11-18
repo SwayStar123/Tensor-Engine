@@ -1093,14 +1093,14 @@ def test_an_act_bound_the_solver_reads_attained_is_attained_in_the_table(claim):
 
 
 def test_two_sided_change_claims_retire_the_lipschitz_upper_only_reading():
-    """relu's, leaky_relu's and tanh's changes read their two-sided claims, attained in the table (relu under its stated
-    unmasked premise, tanh under its range premise), so the solver no longer states act_lipschitz as an upper-only term
+    """relu's, leaky_relu's, tanh's and sigmoid's changes read their two-sided claims, attained in the table (relu under
+    its stated unmasked premise, tanh and sigmoid under their range premise), so the solver no longer states act_lipschitz as an upper-only term
     read attained; relu6's change still reads act_lipschitz, upper-only, and states it."""
     def stated(act):
         return {s.name: s.statement for s in derive_for(M.mlp(act=act), ADAM).stated}
     upper = "upper-only terms read attained"
-    relu, leaky, tanh, relu6 = stated("relu"), stated("leaky_relu"), stated("tanh"), stated("relu6")
-    assert all("act_lipschitz" not in s.get(upper, "") for s in (relu, leaky, tanh))
-    assert ": act_lipschitz: " in relu6[upper]
-    assert "activation change in range" in tanh and "activation change in range" not in leaky
+    relu, leaky, tanh, sigmoid, relu6 = (stated(a) for a in ("relu", "leaky_relu", "tanh", "sigmoid", "relu6"))
+    assert all("act_lipschitz" not in s.get(upper, "") for s in (relu, leaky, tanh, sigmoid))
+    assert " (delta reads act_lipschitz)" in relu6[upper]
+    assert all("activation change in range" in s for s in (tanh, sigmoid)) and "activation change in range" not in leaky
     assert "relu change unmasked" in relu and "relu change unmasked" not in leaky

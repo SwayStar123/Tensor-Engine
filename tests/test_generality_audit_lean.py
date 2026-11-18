@@ -125,7 +125,7 @@ def _link_fns(paths: list[str], pattern: str) -> list[tuple[set[str], list[str]]
 
 def _covered(links, claim, direction_claims, fns) -> list[str]:
     """The ``fns`` a route reading ``claim`` has links for: a link citing that claim, or citing none of the claims
-    the act rule reads in that direction (relu's forward from ACT_LIPSCHITZ holds whatever the route)."""
+    the act rule reads in that direction (relu's change from ACT_RELU_CHANGE holds whatever the route)."""
     return sorted({fn for cited, hf in links if claim in cited or not cited & direction_claims for fn in hf} & set(fns))
 
 

@@ -106,7 +106,7 @@ def BiasZeroClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) (�
     (∀ N : ℝ, 1 ≤ N → qy.2.1 N ≤ K * (qx.2.1 N + qmu N)) ∧
     ∀ c, c ≠ 0 → ∀ N : ℝ, 1 ≤ N → chq qy c N ≤ K * chq qx c N
 
-/-- ReLU: claims.ACT_RELU_FORWARD (second moment) and claims.ACT_LIPSCHITZ (the change, every channel). -/
+/-- ReLU: claims.ACT_RELU_FORWARD (second moment) and claims.ACT_RELU_CHANGE (the change, every channel). -/
 def ReluClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) : Prop :=
   ∃ K : ℝ, (Nonneg qx.1 ∧ ∀ c, Nonneg (chq qx c)) ∧ (∀ c, Nonneg (chq qy c)) ∧
     (∀ N : ℝ, 1 ≤ N → qy.1 N ≤ K * qx.1 N) ∧ ∀ c (N : ℝ), 1 ≤ N → chq qy c N ≤ K * chq qx c N

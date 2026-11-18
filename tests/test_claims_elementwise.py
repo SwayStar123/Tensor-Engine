@@ -819,6 +819,30 @@ def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_ha
     assert ratio(-z.abs(), -w.abs()) == 0.0
 
 
+@pytest.mark.parametrize("fn", ["tanh", "sigmoid"])
+def test_saturating_change_floor_holds_in_range_and_collapses_when_saturated(fn):
+    """ACT_SATURATING_CHANGE through `torch_ops.act`: c(R)^2 ms(d_R) <= ms(Delta) (R = 1, 3) with margin to spare; with
+    the input pushed into saturation (x = s + |z|) ms(Delta) / ms(d) collapses, the case `ACT_CHANGE_IN_RANGE` excludes."""
+    gen = torch.Generator().manual_seed(0)
+    z, d = (torch.randn(200000, generator=gen, dtype=torch.float64) for _ in range(2))
+
+    def derivative(y):
+        t = torch.tanh(y) if fn == "tanh" else torch.sigmoid(y)
+        return 1 - t * t if fn == "tanh" else t * (1 - t)
+
+    def ms_delta(x):
+        return float((torch_ops.act(x + d, fn) - torch_ops.act(x, fn)).pow(2).mean())
+
+    for R in (1.0, 3.0):
+        inside = ((z.abs() <= R) & ((z + d).abs() <= R)).to(z.dtype)
+        floor = float(derivative(torch.tensor(R, dtype=torch.float64))) ** 2 * float((d * inside).pow(2).mean())
+        assert floor <= ms_delta(z) <= (1 if fn == "tanh" else 0.25) ** 2 * float(d.pow(2).mean())
+        assert floor <= 0.9 * ms_delta(z)
+    ratios = [ms_delta(s + z.abs()) / float(d.pow(2).mean()) for s in (5.0, 10.0, 20.0)]
+    assert ratios[0] < 0.1 * ms_delta(z) / float(d.pow(2).mean())
+    assert ratios == sorted(ratios, reverse=True) and ratios[-1] < 1e-6
+
+
 def _uncorrelated_dependent(samples, K, seed, s=1.0):
     gen = torch.Generator().manual_seed(seed)
     z = torch.randn(samples, 1, generator=gen, dtype=torch.float64)
