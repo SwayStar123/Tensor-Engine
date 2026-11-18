@@ -108,13 +108,23 @@ def test_contract_softmax_attend(lean):
 def test_rope(lean):
     g = torch.Generator().manual_seed(3)
     cases, refs = [], []
+
+    def case(x, lead, h, base=10000.0, inverse=False, position_scale=1.0, frequencies=None):
+        y = torch_ops.rope(x, lead, base, inverse, position_scale, frequencies)
+        source = ["1", *floats(frequencies)] if frequencies is not None else ["0", *floats(base)]
+        for head in range(x.shape[2] if lead else 1):
+            rows = x[0, :, head] if lead else x[0]
+            cases.append(["rope", str(x.shape[1]), str(h), *floats(position_scale), str(int(inverse)), *source,
+                          *floats(rows)])
+            refs.append(y[0, :, head] if lead else y[0])
+
     for T, h, heads, base in [(1, 1, 1, 10000.0), (5, 2, 1, 10000.0), (8, 4, 2, 10000.0), (6, 3, 1, 100.0)]:
-        x = _randn(g, 1, T, heads, 2 * h)
-        y = torch_ops.rope(x, 1, base)
-        for head in range(heads):
-            cases.append(["rope", str(T), str(h), *floats(base), *floats(x[0, :, head])])
-            refs.append(y[0, :, head])
-    x = _randn(g, 1, 4, 6)                                        # no head dim (lead = 0)
-    cases.append(["rope", "4", "3", *floats(10000.0), *floats(x[0])])
-    refs.append(torch_ops.rope(x, 0))
+        case(_randn(g, 1, T, heads, 2 * h), 1, h, base)
+    case(_randn(g, 1, 4, 6), 0, 3)                                 # no head dim (lead = 0)
+    # the executed variants: the transpose, a non-integer position scale, a frequency buffer, and all three
+    case(_randn(g, 1, 6, 2, 6), 1, 3, inverse=True)
+    case(_randn(g, 1, 7, 1, 4), 1, 2, base=500.0, position_scale=0.37)
+    frequencies = _randn(g, 3).abs() * 2
+    case(_randn(g, 1, 5, 2, 6), 1, 3, frequencies=frequencies)
+    case(_randn(g, 1, 5, 1, 6), 1, 3, inverse=True, position_scale=2.5, frequencies=frequencies)
     _check(lean(cases), refs, "rope")

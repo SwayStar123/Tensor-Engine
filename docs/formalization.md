@@ -59,7 +59,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)
-- [x] Executable Lean definitions (`Ops.lean`: linear, linearT, linearWeightVjp, rmsnorm, contract, causal softmax, attend, rope) + bridge lemmas to ℝ (`OpsReal.lean`)
+- [x] Executable Lean definitions (`Ops.lean`: linear, linearT, linearWeightVjp, rmsnorm, contract, causal softmax, attend, rope; `Ops/Rope.lean`: ropeFreq, the general rope) + bridge lemmas to ℝ (`OpsReal.lean`, `OpsReal/Rope.lean`)
 - [x] Ops for act (relu/tanh/sigmoid/silu/exact gelu), bias, gain, scale, mul, residual, normalized residual, lerp, offset, concat, expand, reshape (`Ops/Elementwise.lean`, differential test ≤ 1.1e-15)
 - [x] Float erf for the exact GELU (`Ops.floatErf`, `Ops/Gelu.lean`: Maclaurin series for |t| < 1, Laplace's continued
   fraction for erfc on 1 ≤ |t| < 6, ±1 beyond): numeric only, within ~2e-16 of torch forward and backward on a dense
@@ -118,7 +118,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] gain / scale / reshape / expand: exact mean-square identities (`gain_forward`, `reshape_forward`, `expand_forward`); a selection (`select_forward`, `select_backward_scatter`) reads [x] conditionally
 - [x] add: sum of two (independent / aligned) tensors
 - [x] mul (SwiGLU): E[(xy)²] = E[x²]E[y²] for independent x, y
-- [x] rope: norm preservation and linearity (`rope_rotation`)
+- [x] rope: norm preservation and linearity for any frequencies, position scale and direction (`rope_rotation`; the differential test runs the inverse, a position scale and a frequency buffer)
 - [x] contract (scores): E[S²] = factor² d s_a² s_b² for independent mean-zero coordinates
   (`contract_init_forward`); self-contraction: E[S_qq] = factor d s² (`contract_self_diagonal`; the rule's `a is b`
   branch reads the row's largest entry, not its RMS). Round 3: with kurtosis κ, E[S_qq²] = factor²(d²s⁴ + d(κ−1)s⁴), so the

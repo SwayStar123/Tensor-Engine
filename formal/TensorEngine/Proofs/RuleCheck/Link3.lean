@@ -238,14 +238,15 @@ theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Opti
 
 /-- RoPE at any position, from claims.ROPE_ROTATION: a rotation of each pair keeps the mean square. -/
 theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}
-    {rest : List (ℝ → ℝ)} (h : ℝ → ℕ) (base : ℝ) (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ) :
+    {rest : List (ℝ → ℝ)} (h : ℝ → ℕ) (freq : ∀ N, Fin (h N) → ℝ) (scale : ℝ → ℝ) (inverse : ℝ → Bool)
+    (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ) :
     FwdHypPrim A r op p ctx (EQ Ω (fun N => h N + h N) X :: rest)
-      (EQ Ω (fun N => h N + h N) fun N ω => Ops.rope base (t N) (h N) (X N ω)) :=
+      (EQ Ω (fun N => h N + h N) fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) :=
   FwdHypPrim.rope hk (EQ_nonneg _ X) (fun N _ => by
     have := EQ_eq_mul (Ω := Ω) (n := fun N => h N + h N) (m := fun N => h N + h N)
-      (fun N ω => Ops.rope base (t N) (h N) (X N ω)) X (fun _ => 1) N (fun ω => by
+      (fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) X (fun _ => 1) N (fun ω => by
         rw [one_mul, Ops.meanSquare_eq, Ops.meanSquare_eq,
-          (rope_rotation_identity_holds base (t N) (h N) (X N ω) 0).1])
+          (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (X N ω) 0).1])
     rw [this, one_mul])
 
 /-- A normalised residual (nGPT), from claims.NORMALIZED_RESIDUAL_FORWARD: the output's mean square is ≤ 1. -/

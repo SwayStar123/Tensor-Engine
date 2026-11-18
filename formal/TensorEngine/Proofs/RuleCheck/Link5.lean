@@ -86,21 +86,24 @@ theorem deltaHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : 
 
 /-- RoPE: linear, so the change is the rotated change (claims.ROPE_ROTATION), with the same mean square. -/
 theorem deltaHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}
-    {rest : List ChangeQ} (h : ℝ → ℕ) (base : ℝ) (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ)
+    {rest : List ChangeQ} (h : ℝ → ℕ) (freq : ∀ N, Fin (h N) → ℝ) (scale : ℝ → ℝ) (inverse : ℝ → Bool)
+    (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (h N + h N) → ℝ) :
     DeltaHyp A r op p ctx (CQ Ω (fun N => h N + h N) X DX :: rest)
-      (CQ Ω (fun N => h N + h N) (fun N ω => Ops.rope base (t N) (h N) (X N ω)) fun c N ω =>
-        Ops.rope base (t N) (h N) (fun j => X N ω j + DX c N ω j) - Ops.rope base (t N) (h N) (X N ω)) :=
+      (CQ Ω (fun N => h N + h N) (fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) fun c N ω =>
+        Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
+          Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) :=
   DeltaHyp.passthrough (Or.inr (Or.inr (Or.inl hk))) (fun c => CQ_nonneg _ X DX c) 1 (fun c N _ => by
     simp only [chq_CQ]
     refine le_of_eq (EQ_eq_mul (n := fun N => h N + h N) (m := fun N => h N + h N) _ (DX c) (fun _ => 1) N
       (fun ω => ?_))
-    have he : Ops.rope base (t N) (h N) (fun j => X N ω j + DX c N ω j) - Ops.rope base (t N) (h N) (X N ω)
-        = Ops.rope base (t N) (h N) (DX c N ω) := by
+    have he : Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
+        Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)
+        = Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (DX c N ω) := by
       funext j; simp only [Pi.sub_apply]
-      exact (rope_rotation_identity_holds base (t N) (h N) (X N ω) (DX c N ω)).2 j
+      exact (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (X N ω) (DX c N ω)).2 j
     rw [he, one_mul, Ops.meanSquare_eq, Ops.meanSquare_eq,
-      (rope_rotation_identity_holds base (t N) (h N) (DX c N ω) 0).1])
+      (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (DX c N ω) 0).1])
 
 /-- A fixed multiplier: its change is the scaled change, ms = k² ms (claims.GAIN_FORWARD). -/
 theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Option ParamScales} {ctx : Ctx} {k : Exp}

@@ -218,7 +218,8 @@ theorem rope_pow_sum (base : ℝ) (t h : ℕ) {k : ℕ} (hk : 2 ≤ k) (y : Fin 
 /-- RoPE is linear: the difference of two rotated vectors is the rotated difference (`rope_rotation_identity`). -/
 theorem rope_sub (base : ℝ) (t h : ℕ) (x y : Fin (h + h) → ℝ) (c : Fin (h + h)) :
     Ops.rope base t h y c - Ops.rope base t h x c = Ops.rope base t h (fun j => y j - x j) c := by
-  simpa using (rope_rotation_identity_holds base t h x fun j => y j - x j).2 c
+  simpa [Ops.rope_eq_ropeFreq] using
+    (rope_rotation_identity_holds h (Ops.ropeInvFreq base h) 1 false t x fun j => y j - x j).2 c
 
 /-- **`rope` at step t**, executed as `Ops.rope` of rows at fixed positions (`Pre.ropeRows`) at init and at step t,
     order `k ≥ 2`: the change is rotated too (linearity), each pair keeping its squared norm, so its k-th moment is
