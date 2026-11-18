@@ -1,0 +1,6 @@
+p=0.9 q=0.999 eta/eta_c=1.1: a=1.0000e-04  first iterates=[-1.  1. -1.  1.]  last/a=[-0.  0. -0.  0.]
+p=0.9 q=0.999 eta/eta_c=2.0: a=1.0000e-03  first iterates=[-1.  1. -1.  1.]  last/a=[-0.  0. -0.  0.]
+p=0.9 q=0.999 eta/eta_c=5.0: a=4.0000e-03  first iterates=[-1.  1. -1.  1.]  last/a=[ 0. -0.  0. -0.]
+p=0.5 q=0.9 eta/eta_c=1.1: a=1.0000e-04  first iterates=[-1.  1. -1.  1.]  last/a=[-1.  1. -1.  1.]
+p=0.5 q=0.9 eta/eta_c=2.0: a=1.0000e-03  first iterates=[-1.  1. -1.  1.]  last/a=[-1.3885  1.7781 -1.9511  1.6946]
+p=0.5 q=0.9 eta/eta_c=5.0: a=4.0000e-03  first iterates=[-1.  1. -1.  1.]  last/a=[ 0.6808 -0.884   1.1992 -1.5686]

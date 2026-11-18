@@ -1,0 +1,45 @@
+== Sol (19): S=1 diagonal H Gaussian, P0=1/sqrt(mu^2+sig^2): eta_F/eta_A in [1/sqrt2, 1.2 sqrt(pi/2)=1.504] ==
+   single coordinate: min f/g=0.9363 at r=2.14; max f/g=1.2533 at r=0.001
+   3D trial 0: r=[0.1  0.44 0.16]  eta_A(MC)=0.0577 eta_F(MC)=0.0696 ratio=1.2061
+   3D trial 1: r=[0.27 0.03 0.59]  eta_A(MC)=0.3033 eta_F(MC)=0.3496 ratio=1.1524
+   3D trial 2: r=[0.13 0.31 0.07]  eta_A(MC)=0.0911 eta_F(MC)=0.1122 ratio=1.2315
+   3D trial 3: r=[0.39 0.05 1.39]  eta_A(MC)=0.3505 eta_F(MC)=0.3566 ratio=1.0172
+   3D trial 4: r=[0.38 0.39 0.25]  eta_A(MC)=0.1460 eta_F(MC)=0.1753 ratio=1.2001
+== Astra criterion: S=1, all |mu|/sigma>=2, any noise law: eta_A/eta_F in [1/2, sqrt5/2=1.118] ==
+   gauss            r=2.0: eta_A/eta_F=1.0668
+   gauss            r=2.5: eta_A/eta_F=1.0636
+   gauss            r=4.0: eta_A/eta_F=1.0307
+   laplace          r=2.0: eta_A/eta_F=1.0515
+   laplace          r=2.5: eta_A/eta_F=1.0455
+   laplace          r=4.0: eta_A/eta_F=1.0274
+   twopoint(a=0.2)  r=2.0: eta_A/eta_F=1.1180
+   twopoint(a=0.2)  r=2.5: eta_A/eta_F=1.0770
+   twopoint(a=0.2)  r=4.0: eta_A/eta_F=1.0308
+   twopoint(a=0.8)  r=2.0: eta_A/eta_F=0.8946
+   twopoint(a=0.8)  r=2.5: eta_A/eta_F=1.0770
+   twopoint(a=0.8)  r=4.0: eta_A/eta_F=1.0308
+   student3         r=2.0: eta_A/eta_F=1.0729
+   student3         r=2.5: eta_A/eta_F=1.0529
+   student3         r=4.0: eta_A/eta_F=1.0244
+== two-point counterexample (both): mean 1 var 1, eta_A=2a-1, eta_F=1/sqrt2 ==
+   a=0.9: mean=0.9989 var=1.0030  eta_A=0.7993 (2a-1=0.8000)  eta_F=0.7060  eta_F/eta_A=0.88
+   a=0.6: mean=0.9997 var=1.0001  eta_A=0.1997 (2a-1=0.2000)  eta_F=0.7071  eta_F/eta_A=3.54
+   a=0.51: mean=0.9993 var=1.0000  eta_A=0.0193 (2a-1=0.0200)  eta_F=0.7071  eta_F/eta_A=36.64
+   a=0.501: mean=0.9997 var=1.0000  eta_A=0.0017 (2a-1=0.0020)  eta_F=0.7071  eta_F/eta_A=424.43
+== Sol counterexample: H=I2, x0=(1,delta), no noise, p=q=eps=0, P0=diag(1,1/delta) ==
+   delta=0.1 S=2: eta_F formula=0.25953 grid=0.25953  eta_A(grid)=0.4992  eta_F/eta_A=0.52
+   delta=0.1 S=5: eta_F formula=0.20294 grid=0.20295  eta_A(grid)=0.1958  eta_F/eta_A=1.04
+   delta=0.1 S=20: eta_F formula=0.18632 grid=0.18631  eta_A(grid)=0.05002  eta_F/eta_A=3.72
+   delta=0.01 S=2: eta_F formula=0.053913 grid=0.053914  eta_A(grid)=0.4992  eta_F/eta_A=0.108
+   delta=0.01 S=5: eta_F formula=0.026243 grid=0.026243  eta_A(grid)=0.1929  eta_F/eta_A=0.136
+   delta=0.01 S=20: eta_F formula=0.021017 grid=0.021017  eta_A(grid)=0.08337  eta_F/eta_A=0.252
+   delta=0.0001 S=2: eta_F formula=0.0022496 grid=0.0022496  eta_A(grid)=0.4992  eta_F/eta_A=0.00451
+   delta=0.0001 S=5: eta_F formula=0.00037815 grid=0.00037815  eta_A(grid)=0.1922  eta_F/eta_A=0.00197
+   delta=0.0001 S=20: eta_F formula=0.00022661 grid=0.00022661  eta_A(grid)=0.08337  eta_F/eta_A=0.00272
+== empirical multi-step map (Gaussian, 1D, H=1, p=0.9): log2(eta_frozen*/eta_adam*); frozen P0=1/sqrt(mu0^2+sig^2) ==
+   q=0.9 S=10: r0=0.1:+0.37  r0=1:+0.00  r0=10:+0.37  r0=100:+2.60
+   q=0.9 S=100: r0=0.1:+0.00  r0=1:+0.37  r0=10:+1.86  r0=100:+2.23
+   q=0.9 S=1000: r0=0.1:+0.00  r0=1:+0.37  r0=10:+2.23  r0=100:+2.60
+   q=0.999 S=10: r0=0.1:-0.37  r0=1:+0.00  r0=10:+0.37  r0=100:+2.60
+   q=0.999 S=100: r0=0.1:+0.00  r0=1:+0.37  r0=10:+0.74  r0=100:+0.37
+   q=0.999 S=1000: r0=0.1:+0.00  r0=1:+0.37  r0=10:+1.12  r0=100:+1.12

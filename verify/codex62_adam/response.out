@@ -1,0 +1,71 @@
+== F(r): integral (1) vs stationary Monte Carlo (2e5 replicas), slow-v r/sqrt(1+r^2), Sol (4) 1+coef/r^2 ==
+p=0.9 q=0.999: slope c=0.99939  Sol coef(4)=-0.5002
+   r=  0.1  F_int=0.09944  F_mc=0.09996±0.00072  z=-0.72  slowv=0.09950  c*r=0.09994  1+coef/r^2=-49.02407
+   r=  0.5  F_int=0.44702  F_mc=0.44757±0.00065  z=-0.85  slowv=0.44721  c*r=0.49969  1+coef/r^2=-1.00096
+   r=  1.0  F_int=0.70696  F_mc=0.70713±0.00051  z=-0.34  slowv=0.70711  c*r=0.99939  1+coef/r^2=0.49976
+   r=  2.0  F_int=0.89437  F_mc=0.89460±0.00032  z=-0.70  slowv=0.89443  c*r=1.99877  1+coef/r^2=0.87494
+   r=  5.0  F_int=0.98057  F_mc=0.98066±0.00014  z=-0.66  slowv=0.98058  c*r=4.99693  1+coef/r^2=0.97999
+   r= 10.0  F_int=0.99503  F_mc=0.99496±0.00007  z=+1.06  slowv=0.99504  c*r=9.99385  1+coef/r^2=0.99500
+p=0.9 q=0.99: slope c=0.99467  Sol coef(4)=-0.5016
+   r=  0.1  F_int=0.09898  F_mc=0.09951±0.00051  z=-1.04  slowv=0.09950  c*r=0.09947  1+coef/r^2=-49.16366
+   r=  0.5  F_int=0.44556  F_mc=0.44571±0.00044  z=-0.34  slowv=0.44721  c*r=0.49734  1+coef/r^2=-1.00655
+   r=  1.0  F_int=0.70586  F_mc=0.70607±0.00034  z=-0.62  slowv=0.70711  c*r=0.99467  1+coef/r^2=0.49836
+   r=  2.0  F_int=0.89400  F_mc=0.89419±0.00020  z=-0.94  slowv=0.89443  c*r=1.98935  1+coef/r^2=0.87459
+   r=  5.0  F_int=0.98051  F_mc=0.98056±0.00009  z=-0.54  slowv=0.98058  c*r=4.97336  1+coef/r^2=0.97993
+   r= 10.0  F_int=0.99502  F_mc=0.99501±0.00004  z=+0.29  slowv=0.99504  c*r=9.94673  1+coef/r^2=0.99498
+p=0.5 q=0.9: slope c=0.95444  Sol coef(4)=-0.5120
+   r=  0.1  F_int=0.09504  F_mc=0.09485±0.00123  z=+0.15  slowv=0.09950  c*r=0.09544  1+coef/r^2=-50.19617
+   r=  0.5  F_int=0.43267  F_mc=0.43032±0.00109  z=+2.16  slowv=0.44721  c*r=0.47722  1+coef/r^2=-1.04785
+   r=  1.0  F_int=0.69599  F_mc=0.69687±0.00081  z=-1.08  slowv=0.70711  c*r=0.95444  1+coef/r^2=0.48804
+   r=  2.0  F_int=0.89082  F_mc=0.89178±0.00048  z=-2.00  slowv=0.89443  c*r=1.90887  1+coef/r^2=0.87201
+   r=  5.0  F_int=0.98007  F_mc=0.97974±0.00020  z=+1.67  slowv=0.98058  c*r=4.77219  1+coef/r^2=0.97952
+   r= 10.0  F_int=0.99492  F_mc=0.99521±0.00010  z=-2.93  slowv=0.99504  c*r=9.54437  1+coef/r^2=0.99488
+p=0.0 q=0.5: slope c=0.83120  Sol coef(4)=-0.5000
+   r=  0.1  F_int=0.08289  F_mc=0.08474±0.00197  z=-0.94  slowv=0.09950  c*r=0.08312  1+coef/r^2=-49.00000
+   r=  0.5  F_int=0.38877  F_mc=0.38629±0.00179  z=+1.39  slowv=0.44721  c*r=0.41560  1+coef/r^2=-1.00000
+   r=  1.0  F_int=0.65830  F_mc=0.65731±0.00137  z=+0.72  slowv=0.70711  c*r=0.83120  1+coef/r^2=0.50000
+   r=  2.0  F_int=0.88167  F_mc=0.88317±0.00074  z=-2.03  slowv=0.89443  c*r=1.66240  1+coef/r^2=0.87500
+   r=  5.0  F_int=0.98005  F_mc=0.98000±0.00027  z=+0.19  slowv=0.98058  c*r=4.15599  1+coef/r^2=0.98000
+   r= 10.0  F_int=0.99500  F_mc=0.99526±0.00013  z=-1.95  slowv=0.99504  c*r=8.31198  1+coef/r^2=0.99500
+p=0.9 q=0.1: slope c=1.73287  Sol coef(4)=+0.6284
+   r=  0.1  F_int=0.17248  F_mc=0.17415±0.00115  z=-1.45  slowv=0.09950  c*r=0.17329  1+coef/r^2=63.83716
+   r=  0.5  F_int=0.77422  F_mc=0.77610±0.00166  z=-1.13  slowv=0.44721  c*r=0.86643  1+coef/r^2=3.51349
+   r=  1.0  F_int=1.16007  F_mc=1.16029±0.00205  z=-0.11  slowv=0.70711  c*r=1.73287  1+coef/r^2=1.62837
+   r=  2.0  F_int=1.17038  F_mc=1.16736±0.00144  z=+2.09  slowv=0.89443  c*r=3.46574  1+coef/r^2=1.15709
+   r=  5.0  F_int=1.02683  F_mc=1.02695±0.00041  z=-0.27  slowv=0.98058  c*r=8.66435  1+coef/r^2=1.02513
+   r= 10.0  F_int=1.00639  F_mc=1.00643±0.00019  z=-0.21  slowv=0.99504  c*r=17.32870  1+coef/r^2=1.00628
+== eps kernels: Sol W_delta closed form vs Astra K_e quadrature, and Laplace identity int e^{-tv}W dt = 1/(sqrt v+delta) ==
+   delta=0.1 t=0.01: W_sol=5.543014 K_astra=5.543014
+   delta=0.1 t=1.0: W_sol=0.474544 K_astra=0.474544
+   delta=0.1 t=10.0: W_sol=0.106055 K_astra=0.106055
+   delta=0.1 v=0.3: Laplace=1.543871  1/(sqrt v+delta)=1.543871
+   delta=0.1 v=2.0: Laplace=0.660409  1/(sqrt v+delta)=0.660409
+   delta=1.0 t=0.01: W_sol=4.745439 K_astra=4.745439
+   delta=1.0 t=1.0: W_sol=0.136606 K_astra=0.136606
+   delta=1.0 t=10.0: W_sol=0.007835 K_astra=0.007835
+   delta=1.0 v=0.3: Laplace=0.646111  1/(sqrt v+delta)=0.646111
+   delta=1.0 v=2.0: Laplace=0.414214  1/(sqrt v+delta)=0.414214
+   delta=3.0 t=0.01: W_sol=3.438098 K_astra=3.438098
+   delta=3.0 t=1.0: W_sol=0.027186 K_astra=0.027186
+   delta=3.0 t=10.0: W_sol=0.000975 K_astra=0.000975
+   delta=3.0 v=0.3: Laplace=0.281871  1/(sqrt v+delta)=0.281871
+   delta=3.0 v=2.0: Laplace=0.226541  1/(sqrt v+delta)=0.226541
+   eps>0: p=0.9 q=0.99 r=1.0 delta=0.5: F_int=0.52154 F_mc=0.52187±0.00036
+   eps>0: p=0.9 q=0.999 r=0.3 delta=2.0: F_int=0.09853 F_mc=0.09842±0.00024
+== step bound C_s (8)/(both): formula vs attained by history a/b, and C_s<=C_inf when p^2<q ==
+   p=0.9 q=0.999 s=1: C_s=1.0000 attained=1.0000 max_random=1.0000 C_inf=7.2703
+   p=0.9 q=0.999 s=5: C_s=1.0108 attained=1.0108 max_random=0.9998 C_inf=7.2703
+   p=0.9 q=0.999 s=50: C_s=1.6143 attained=1.6143 max_random=0.8113 C_inf=7.2703
+   p=0.9 q=0.999 s=500: C_s=4.5613 attained=4.5613 max_random=0.7464 C_inf=7.2703
+   p=0.9 q=0.95 s=1: C_s=1.0000 attained=1.0000 max_random=1.0000 C_inf=1.1650
+   p=0.9 q=0.95 s=5: C_s=1.0029 attained=1.0029 max_random=0.9691 C_inf=1.1650
+   p=0.9 q=0.95 s=50: C_s=1.1249 attained=1.1249 max_random=0.7252 C_inf=1.1650
+   p=0.9 q=0.95 s=500: C_s=1.1650 attained=1.1650 max_random=0.7184 C_inf=1.1650
+   p=0.95 q=0.9 s=1: C_s=1.0000 attained=1.0000 max_random=1.0000 C_inf=inf
+   p=0.95 q=0.9 s=5: C_s=1.0029 attained=1.0029 max_random=0.9809 C_inf=inf
+   p=0.95 q=0.9 s=50: C_s=1.2504 attained=1.2504 max_random=0.5831 C_inf=inf
+   p=0.95 q=0.9 s=500: C_s=5.1985 attained=5.1985 max_random=0.4724 C_inf=inf
+   p=0.0 q=0.5 s=1: C_s=1.0000 attained=1.0000 max_random=1.0000 C_inf=1.4142
+   p=0.0 q=0.5 s=5: C_s=1.3919 attained=1.3919 max_random=1.3901 C_inf=1.4142
+   p=0.0 q=0.5 s=50: C_s=1.4142 attained=1.4142 max_random=1.4033 C_inf=1.4142
+   p=0.0 q=0.5 s=500: C_s=1.4142 attained=1.4142 max_random=1.4068 C_inf=1.4142

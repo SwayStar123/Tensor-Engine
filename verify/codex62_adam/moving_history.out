@@ -1,0 +1,6 @@
+p=0.9 q=0.999 s=30: E[U]=0.9241  Sol(6) with mean history=0.9241  fixed-signal F(current)=0.9403
+p=0.9 q=0.999 s=100: E[U]=0.7998  Sol(6) with mean history=0.8008  fixed-signal F(current)=0.9050
+p=0.9 q=0.999 s=300: E[U]=0.4384  Sol(6) with mean history=0.4389  fixed-signal F(current)=0.6627
+p=0.9 q=0.99 s=30: E[U]=0.8991  Sol(6) with mean history=0.8989  fixed-signal F(current)=0.9277
+p=0.9 q=0.99 s=100: E[U]=0.6538  Sol(6) with mean history=0.6530  fixed-signal F(current)=0.8060
+p=0.9 q=0.99 s=300: E[U]=0.0754  Sol(6) with mean history=0.0739  fixed-signal F(current)=0.0759

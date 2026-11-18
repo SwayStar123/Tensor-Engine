@@ -1,0 +1,35 @@
+== deterministic Adam, eps>0: threshold eta_c=2 eps(1+p)/((1-p)h) (Sol 18 / Astra 10) and two-cycle amplitude a ==
+   p=0.9 q=0.999 h=1.0 eps=0.001 eta/eta_c=0.9: late max|x|=3.091e-320  predicted cycle a=0.000e+00
+   p=0.9 q=0.999 h=1.0 eps=0.001 eta/eta_c=0.99: late max|x|=1.508e-320  predicted cycle a=0.000e+00
+   p=0.9 q=0.999 h=1.0 eps=0.001 eta/eta_c=1.01: late max|x|=1.476e-09  predicted cycle a=1.000e-05
+   p=0.9 q=0.999 h=1.0 eps=0.001 eta/eta_c=1.1: late max|x|=1.971e-08  predicted cycle a=1.000e-04
+   p=0.9 q=0.999 h=1.0 eps=0.001 eta/eta_c=2.0: late max|x|=2.678e-04  predicted cycle a=1.000e-03
+   p=0.9 q=0.999 h=1.0 eps=0.001 eta/eta_c=5.0: late max|x|=3.729e-02  predicted cycle a=4.000e-03
+   p=0.0 q=0.99 h=2.0 eps=0.01 eta/eta_c=0.9: late max|x|=8.399e-323  predicted cycle a=0.000e+00
+   p=0.0 q=0.99 h=2.0 eps=0.01 eta/eta_c=0.99: late max|x|=3.300e-321  predicted cycle a=0.000e+00
+   p=0.0 q=0.99 h=2.0 eps=0.01 eta/eta_c=1.01: late max|x|=5.000e-05  predicted cycle a=5.000e-05
+   p=0.0 q=0.99 h=2.0 eps=0.01 eta/eta_c=1.1: late max|x|=5.000e-04  predicted cycle a=5.000e-04
+   p=0.0 q=0.99 h=2.0 eps=0.01 eta/eta_c=2.0: late max|x|=5.000e-03  predicted cycle a=5.000e-03
+   p=0.0 q=0.99 h=2.0 eps=0.01 eta/eta_c=5.0: late max|x|=2.000e-02  predicted cycle a=2.000e-02
+   p=0.5 q=0.9 h=1.0 eps=0.001 eta/eta_c=0.9: late max|x|=3.162e-321  predicted cycle a=0.000e+00
+   p=0.5 q=0.9 h=1.0 eps=0.001 eta/eta_c=0.99: late max|x|=4.557e-320  predicted cycle a=0.000e+00
+   p=0.5 q=0.9 h=1.0 eps=0.001 eta/eta_c=1.01: late max|x|=1.000e-05  predicted cycle a=1.000e-05
+   p=0.5 q=0.9 h=1.0 eps=0.001 eta/eta_c=1.1: late max|x|=1.000e-04  predicted cycle a=1.000e-04
+   p=0.5 q=0.9 h=1.0 eps=0.001 eta/eta_c=2.0: late max|x|=1.947e-03  predicted cycle a=1.000e-03
+   p=0.5 q=0.9 h=1.0 eps=0.001 eta/eta_c=5.0: late max|x|=7.885e-03  predicted cycle a=4.000e-03
+== sign-SGD (p=q=eps=0) with Gaussian noise: sup_s E R bounded for large eta (Sol) ==
+   eta=0.1: sup_s E R (MC) = 12.01   Sol bound = 2.808e+10
+   eta=1.0: sup_s E R (MC) = 8   Sol bound = 180.2
+   eta=10.0: sup_s E R (MC) = 12.51   Sol bound = 7857
+== Astra (9): sign-SGD, uniform noise U[-d,d]: exact risk vs Monte Carlo (2e5 reps) ==
+   eta=0.05: noise-set=[ True  True False]  exact(9)=7.689148  MC=7.689182±0.000119
+   eta=0.1: noise-set=[ True  True False]  exact(9)=6.385487  MC=6.385663±0.000227
+   eta=0.2: noise-set=[ True  True False]  exact(9)=4.192606  MC=4.192932±0.000449
+== Astra global prescription: exact DP over sign-sums vs MC across regime crossings ==
+   eta=0.1: DP=0.745212  MC=0.745279±0.000075
+   eta=0.25: DP=0.178624  MC=0.178351±0.000250
+   eta=0.5: DP=0.375152  MC=0.375568±0.000718
+   DP global argmin on fine grid: eta*=0.2361  R*=0.17667
+   MC argmin on coarse grid: eta*=0.2500  R*=0.17838
+== Astra (8)/Sol: one-step optimum eta*=[(Hx0)^T E u]_+/E[u^T H u], general H, Gaussian noise ==
+   formula eta*=0.5041   grid argmin of MC risk=0.5038

@@ -1,0 +1,165 @@
+== A noise-dominated 1D: d=1 p=0.9 q=0.999 eps=1e-08 S=200 r0=[0.3] noise-dominated=[ True]
+   eta=0.001  R_adam=0.030619±2.1e-05  R_sol10=0.030144  R_frozen=0.030658
+   eta=0.001428  R_adam=0.026007±2.7e-05  R_sol10=0.025393  R_frozen=0.026012
+   eta=0.00204  R_adam=0.020509±3.3e-05  R_sol10=0.019899  R_frozen=0.02059
+   eta=0.002914  R_adam=0.014736±3.7e-05  R_sol10=0.01412  R_frozen=0.01481
+   eta=0.004162  R_adam=0.009342±3.8e-05  R_sol10=0.0088519  R_frozen=0.0094299
+   eta=0.005944  R_adam=0.0052143±3.5e-05  R_sol10=0.0050202  R_frozen=0.0053815
+   eta=0.00849  R_adam=0.0032759±3e-05  R_sol10=0.0032024  R_frozen=0.003314
+   eta=0.01213  R_adam=0.003164±3.2e-05  R_sol10=0.0032067  R_frozen=0.0031321
+   eta=0.01732  R_adam=0.0043103±4.3e-05  R_sol10=0.004341  R_frozen=0.0041633
+   eta=0.02474  R_adam=0.0061713±6.1e-05  R_sol10=0.0061888  R_frozen=0.0059277
+   eta=0.03533  R_adam=0.0087276±8.7e-05  R_sol10=0.0088419  R_frozen=0.0084687
+   eta=0.05047  R_adam=0.012551±0.00013  R_sol10=0.012634  R_frozen=0.0121
+   eta=0.07208  R_adam=0.017789±0.00018  R_sol10=0.018055  R_frozen=0.017292
+   eta=0.103  R_adam=0.024982±0.00025  R_sol10=0.025809  R_frozen=0.024718
+   eta=0.1471  R_adam=0.035521±0.00035  R_sol10=0.036907  R_frozen=0.035344
+   eta=0.21  R_adam=0.049853±0.0005  R_sol10=0.052802  R_frozen=0.050563
+   eta=0.3  R_adam=0.071855±0.00071  R_sol10=0.075597  R_frozen=0.072384
+   ARGMIN eta*: adam=0.01213  sol10=0.00849 (-0.51 oct)  frozen=0.01213 (+0.00 oct)
+== B signal-dominated 1D: d=1 p=0.9 q=0.999 eps=1e-08 S=50 r0=[100.] noise-dominated=[False]
+   eta=0.01  R_adam=45.154±2.4e-05  R_sol10=45.125  R_frozen=45.211
+   eta=0.01393  R_adam=43.336±3.3e-05  R_sol10=43.28  R_frozen=43.443
+   eta=0.01939  R_adam=40.88±4.5e-05  R_sol10=40.774  R_frozen=41.08
+   eta=0.027  R_adam=37.61±6.2e-05  R_sol10=37.409  R_frozen=37.975
+   eta=0.03761  R_adam=33.338±8.2e-05  R_sol10=32.965  R_frozen=33.988
+   eta=0.05237  R_adam=27.924±0.00011  R_sol10=27.244  R_frozen=29.039
+   eta=0.07293  R_adam=21.379±0.00014  R_sol10=20.185  R_frozen=23.18
+   eta=0.1016  R_adam=14.064±0.00016  R_sol10=12.114  R_frozen=16.715
+   eta=0.1414  R_adam=6.9633±0.00017  R_sol10=4.2893  R_frozen=10.288
+   eta=0.1969  R_adam=1.7881±0.00013  R_sol10=0.01172  R_frozen=4.8578
+   eta=0.2742  R_adam=0.0084113±1.3e-05  R_sol10=6.891  R_frozen=1.3647
+   eta=0.3819  R_adam=0.29035±0.00011  R_sol10=41.363  R_frozen=0.070371
+   eta=0.5318  R_adam=0.017073±3.3e-05  R_sol10=137.64  R_frozen=0.083068
+   eta=0.7406  R_adam=0.20443±0.00015  R_sol10=365.32  R_frozen=0.11086
+   eta=1.031  R_adam=0.014019±4.7e-05  R_sol10=863.9  R_frozen=0.00078909
+   eta=1.436  R_adam=0.065071±0.00013  R_sol10=1910.2  R_frozen=0.084949
+   eta=2  R_adam=0.15136±0.00024  R_sol10=4050  R_frozen=0.0016766
+   ARGMIN eta*: adam=0.2742  sol10=0.1969 (-0.48 oct)  frozen=1.031 (+1.91 oct)
+== C noise-dominated 1D, p=0 q=0.99: d=1 p=0.0 q=0.99 eps=1e-08 S=100 r0=[0.333] noise-dominated=[ True]
+   eta=0.001  R_adam=0.46972±6.1e-05  R_sol10=0.4678  R_frozen=0.4694
+   eta=0.001475  R_adam=0.45599±8.8e-05  R_sol10=0.45328  R_frozen=0.45556
+   eta=0.002175  R_adam=0.43665±0.00013  R_sol10=0.43272  R_frozen=0.43593
+   eta=0.003207  R_adam=0.40973±0.00018  R_sol10=0.40418  R_frozen=0.40859
+   eta=0.004729  R_adam=0.37281±0.00025  R_sol10=0.36567  R_frozen=0.37154
+   eta=0.006973  R_adam=0.32449±0.00033  R_sol10=0.31589  R_frozen=0.32331
+   eta=0.01028  R_adam=0.26484±0.00042  R_sol10=0.25545  R_frozen=0.26416
+   eta=0.01516  R_adam=0.1985±0.0005  R_sol10=0.18874  R_frozen=0.19787
+   eta=0.02236  R_adam=0.13254±0.00055  R_sol10=0.12504  R_frozen=0.13305
+   eta=0.03297  R_adam=0.082013±0.00055  R_sol10=0.076967  R_frozen=0.082135
+   eta=0.04862  R_adam=0.055917±0.00051  R_sol10=0.054404  R_frozen=0.055836
+   eta=0.0717  R_adam=0.057417±0.00057  R_sol10=0.057957  R_frozen=0.056169
+   eta=0.1057  R_adam=0.079347±0.00081  R_sol10=0.081046  R_frozen=0.076983
+   eta=0.1559  R_adam=0.11726±0.0012  R_sol10=0.12007  R_frozen=0.11376
+   eta=0.2299  R_adam=0.17591±0.0018  R_sol10=0.17932  R_frozen=0.16977
+   eta=0.3391  R_adam=0.26234±0.0026  R_sol10=0.26953  R_frozen=0.25492
+   eta=0.5  R_adam=0.39264±0.004  R_sol10=0.40909  R_frozen=0.3863
+   ARGMIN eta*: adam=0.04862  sol10=0.04862 (+0.00 oct)  frozen=0.04862 (+0.00 oct)
+== D 4D non-diagonal, all noise-dominated: d=4 p=0.9 q=0.99 eps=1e-08 S=100 r0=[ 0.32  -0.08   0.28   0.317] noise-dominated=[ True  True  True  True]
+   eta=0.001  R_adam=0.1114±2.1e-05  R_sol10=0.11075  R_frozen=0.11134
+   eta=0.001428  R_adam=0.1059±2.8e-05  R_sol10=0.10507  R_frozen=0.10583
+   eta=0.00204  R_adam=0.098964±3.7e-05  R_sol10=0.097843  R_frozen=0.098778
+   eta=0.002914  R_adam=0.090188±4.8e-05  R_sol10=0.088994  R_frozen=0.090088
+   eta=0.004162  R_adam=0.079909±6.1e-05  R_sol10=0.078625  R_frozen=0.079832
+   eta=0.005944  R_adam=0.068358±7.5e-05  R_sol10=0.067037  R_frozen=0.068291
+   eta=0.00849  R_adam=0.055962±9e-05  R_sol10=0.054725  R_frozen=0.055955
+   eta=0.01213  R_adam=0.043756±0.0001  R_sol10=0.04258  R_frozen=0.043694
+   eta=0.01732  R_adam=0.032988±0.00011  R_sol10=0.032322  R_frozen=0.033161
+   eta=0.02474  R_adam=0.02679±0.00012  R_sol10=0.026494  R_frozen=0.026851
+   eta=0.03533  R_adam=0.027278±0.00014  R_sol10=0.027339  R_frozen=0.027077
+   eta=0.05047  R_adam=0.034414±0.00018  R_sol10=0.035436  R_frozen=0.034566
+   eta=0.07208  R_adam=0.049146±0.00027  R_sol10=0.050122  R_frozen=0.048674
+   eta=0.103  R_adam=0.069121±0.00037  R_sol10=0.071923  R_frozen=0.069763
+   eta=0.1471  R_adam=0.098134±0.00052  R_sol10=0.10333  R_frozen=0.10021
+   eta=0.21  R_adam=0.13919±0.00073  R_sol10=0.14814  R_frozen=0.14369
+   eta=0.3  R_adam=0.19665±0.001  R_sol10=0.21212  R_frozen=0.20575
+   ARGMIN eta*: adam=0.02474  sol10=0.02474 (+0.00 oct)  frozen=0.02474 (+0.00 oct)
+== E 2D mixed signal/noise: d=2 p=0.9 q=0.999 eps=1e-08 S=100 r0=[10.   0.2] noise-dominated=[False  True]
+   eta=0.001  R_adam=12.025±2.6e-05  R_sol10=12.021  R_frozen=12.028
+   eta=0.00154  R_adam=11.764±4e-05  R_sol10=11.757  R_frozen=11.77
+   eta=0.002371  R_adam=11.37±5.9e-05  R_sol10=11.355  R_frozen=11.383
+   eta=0.003652  R_adam=10.78±8.7e-05  R_sol10=10.751  R_frozen=10.81
+   eta=0.005623  R_adam=9.915±0.00013  R_sol10=9.8536  R_frozen=9.98
+   eta=0.00866  R_adam=8.6784±0.00018  R_sol10=8.5501  R_frozen=8.8173
+   eta=0.01334  R_adam=6.991±0.00025  R_sol10=6.7258  R_frozen=7.2694
+   eta=0.02054  R_adam=4.8675±0.00034  R_sol10=4.3461  R_frozen=5.3681
+   eta=0.03162  R_adam=2.5662±0.00039  R_sol10=1.6965  R_frozen=3.3136
+   eta=0.0487  R_adam=0.74317±0.00034  R_sol10=0.020686  R_frozen=1.5128
+   eta=0.07499  R_adam=0.053064±0.00021  R_sol10=3.1411  R_frozen=0.40659
+   eta=0.1155  R_adam=0.032764±0.00029  R_sol10=21.466  R_frozen=0.057155
+   eta=0.1778  R_adam=0.049447±0.00043  R_sol10=81.745  R_frozen=0.046232
+   eta=0.2738  R_adam=0.075576±0.00065  R_sol10=250.6  R_frozen=0.07107
+   eta=0.4217  R_adam=0.11681±0.00097  R_sol10=690.9  R_frozen=0.10979
+   eta=0.6494  R_adam=0.17868±0.0014  R_sol10=1796.5  R_frozen=0.17004
+   eta=1  R_adam=0.2683±0.0022  R_sol10=4512.8  R_frozen=0.26419
+   ARGMIN eta*: adam=0.1155  sol10=0.0487 (-1.25 oct)  frozen=0.1778 (+0.62 oct)
+== F 2D stiff tiny-gradient coord (frozen-P0 pathology): d=2 p=0.9 q=0.999 eps=1e-08 S=100 r0=[20.  1.] noise-dominated=[False  True]
+   eta=0.0001  R_adam=0.49008±2.4e-07  R_sol10=0.49005  R_frozen=0.4901
+   eta=0.0001649  R_adam=0.48371±3.9e-07  R_sol10=0.48364  R_frozen=0.48377
+   eta=0.000272  R_adam=0.47332±6.3e-07  R_sol10=0.47317  R_frozen=0.4735
+   eta=0.0004487  R_adam=0.45652±1e-06  R_sol10=0.45614  R_frozen=0.45699
+   eta=0.0007401  R_adam=0.42969±1.7e-06  R_sol10=0.42873  R_frozen=0.4309
+   eta=0.001221  R_adam=0.38781±2.7e-06  R_sol10=0.38538  R_frozen=0.39085
+   eta=0.002013  R_adam=0.32498±4e-06  R_sol10=0.31893  R_frozen=0.33219
+   eta=0.003321  R_adam=0.23734±5.9e-06  R_sol10=0.22306  R_frozen=0.25278
+   eta=0.005477  R_adam=0.1315±7.5e-06  R_sol10=0.10228  R_frozen=0.15876
+   eta=0.009034  R_adam=0.038293±6.9e-06  R_sol10=0.0046686  R_frozen=0.070439
+   eta=0.0149  R_adam=0.0013223±2.1e-06  R_sol10=0.12011  R_frozen=0.015683
+   eta=0.02458  R_adam=6.079e-05±5.5e-07  R_sol10=7.4474  R_frozen=0.00070636
+   eta=0.04054  R_adam=8.3896e-05±8.2e-07  R_sol10=1.0071e+58  R_frozen=1.1126e+06
+   eta=0.06686  R_adam=0.00017739±1.7e-06  R_sol10=5.8393e+141  R_frozen=1.6612e+91
+   eta=0.1103  R_adam=0.00033004±3.3e-06  R_sol10=4.8553e+198  R_frozen=2.7537e+160
+   eta=0.1819  R_adam=0.00057652±5.7e-06  R_sol10=6.9637e+248  R_frozen=3.7312e+214
+   eta=0.3  R_adam=0.0010247±1e-05  R_sol10=9.6872e+295  R_frozen=3.681e+263
+   ARGMIN eta*: adam=0.02458  sol10=0.009034 (-1.44 oct)  frozen=0.02458 (+0.00 oct)
+== G 2D tiny-gradient coord, warmup+cosine: d=2 p=0.9 q=0.999 eps=1e-08 S=100 r0=[20.  1.] noise-dominated=[False  True]
+   eta=0.0001  R_adam=0.49502±1.2e-07  R_sol10=0.49501  R_frozen=0.49503
+   eta=0.0001649  R_adam=0.49181±2e-07  R_sol10=0.49179  R_frozen=0.49182
+   eta=0.000272  R_adam=0.48653±3.2e-07  R_sol10=0.48649  R_frozen=0.48658
+   eta=0.0004487  R_adam=0.47792±5.3e-07  R_sol10=0.47782  R_frozen=0.47803
+   eta=0.0007401  R_adam=0.46392±8.6e-07  R_sol10=0.46368  R_frozen=0.46423
+   eta=0.001221  R_adam=0.44143±1.4e-06  R_sol10=0.44083  R_frozen=0.44223
+   eta=0.002013  R_adam=0.40591±2.2e-06  R_sol10=0.4044  R_frozen=0.40796
+   eta=0.003321  R_adam=0.35154±3.5e-06  R_sol10=0.34775  R_frozen=0.35653
+   eta=0.005477  R_adam=0.27288±5.2e-06  R_sol10=0.26364  R_frozen=0.2841
+   eta=0.009034  R_adam=0.17087±7.1e-06  R_sol10=0.15032  R_frozen=0.19254
+   eta=0.0149  R_adam=0.066192±7.5e-06  R_sol10=0.032506  R_frozen=0.096712
+   eta=0.02458  R_adam=0.0060707±3.6e-06  R_sol10=0.026181  R_frozen=0.02596
+   eta=0.04054  R_adam=0.00044638±1.4e-06  R_sol10=2.2552e+11  R_frozen=0.00087659
+   eta=0.06686  R_adam=8.8865e-05±6.7e-07  R_sol10=5.0919e+53  R_frozen=8.2279e+22
+   eta=0.1103  R_adam=7.0742e-05±6.5e-07  R_sol10=1.2383e+97  R_frozen=1.6034e+66
+   eta=0.1819  R_adam=0.00010455±9.4e-07  R_sol10=5.6667e+138  R_frozen=4.4144e+110
+   eta=0.3  R_adam=0.00011067±1.1e-06  R_sol10=1.5727e+183  R_frozen=8.0205e+153
+   ARGMIN eta*: adam=0.1103  sol10=0.02458 (-2.17 oct)  frozen=0.04054 (-1.44 oct)
+== H 3D signal-dominated init, long horizon: d=3 p=0.9 q=0.999 eps=1e-08 S=300 r0=[30.  9.  3.] noise-dominated=[False False False]
+   eta=0.001  R_adam=5.1337±1.6e-05  R_sol10=5.103  R_frozen=5.1605
+   eta=0.001428  R_adam=4.6856±2.2e-05  R_sol10=4.6289  R_frozen=4.7361
+   eta=0.00204  R_adam=4.0962±2.8e-05  R_sol10=3.9917  R_frozen=4.1881
+   eta=0.002914  R_adam=3.352±3.7e-05  R_sol10=3.1635  R_frozen=3.5107
+   eta=0.004162  R_adam=2.4713±4.6e-05  R_sol10=2.1473  R_frozen=2.7242
+   eta=0.005944  R_adam=1.5356±5.2e-05  R_sol10=1.0363  R_frozen=1.8897
+   eta=0.00849  R_adam=0.70991±5e-05  R_sol10=0.1436  R_frozen=1.1126
+   eta=0.01213  R_adam=0.19073±3.6e-05  R_sol10=0.28492  R_frozen=0.51402
+   eta=0.01732  R_adam=0.018025±1.6e-05  R_sol10=3.3762  R_frozen=0.16488
+   eta=0.02474  R_adam=0.0007808±5.1e-06  R_sol10=13.686  R_frozen=0.030203
+   eta=0.03533  R_adam=0.0010022±6.9e-06  R_sol10=40.436  R_frozen=0.0025531
+   eta=0.05047  R_adam=0.0016051±1.1e-05  R_sol10=103.18  R_frozen=0.00060883
+   eta=0.07208  R_adam=0.0025777±1.7e-05  R_sol10=242.83  R_frozen=0.00082943
+   eta=0.103  R_adam=0.0040082±2.6e-05  R_sol10=544.4  R_frozen=0.001185
+   eta=0.1471  R_adam=0.0062611±4e-05  R_sol10=1183.4  R_frozen=0.0016931
+   eta=0.21  R_adam=0.0094039±5.9e-05  R_sol10=2521  R_frozen=0.0024196
+   eta=0.3  R_adam=0.01374±8.6e-05  R_sol10=5298.3  R_frozen=0.0034586
+   ARGMIN eta*: adam=0.02474  sol10=0.00849 (-1.54 oct)  frozen=0.05047 (+1.03 oct)
+== target 1 along a trajectory: mean U_s vs F(E[mu_s]/sigma) (finite-s bias-corrected weights) and slow-v ==
+   p=0.9 q=0.999 s=5: E[mu]/sig=2.961  E[U]=0.9559  F_fixed-signal=0.9559  slowv=0.9474
+   p=0.9 q=0.999 s=30: E[mu]/sig=2.726  E[U]=0.9243  F_fixed-signal=0.9403  slowv=0.9388
+   p=0.9 q=0.999 s=100: E[mu]/sig=2.120  E[U]=0.8013  F_fixed-signal=0.9050  slowv=0.9045
+   p=0.9 q=0.999 s=300: E[mu]/sig=0.885  E[U]=0.4391  F_fixed-signal=0.6627  slowv=0.6628
+   p=0.9 q=0.99 s=5: E[mu]/sig=2.922  E[U]=0.9548  F_fixed-signal=0.9548  slowv=0.9461
+   p=0.9 q=0.99 s=30: E[mu]/sig=2.457  E[U]=0.8991  F_fixed-signal=0.9277  slowv=0.9262
+   p=0.9 q=0.99 s=100: E[mu]/sig=1.363  E[U]=0.6515  F_fixed-signal=0.8060  slowv=0.8063
+   p=0.9 q=0.99 s=300: E[mu]/sig=0.076  E[U]=0.0754  F_fixed-signal=0.0758  slowv=0.0763
+   p=0.0 q=0.9 s=5: E[mu]/sig=1.927  E[U]=0.8825  F_fixed-signal=0.8935  slowv=0.8876
+   p=0.0 q=0.9 s=30: E[mu]/sig=1.514  E[U]=0.7834  F_fixed-signal=0.8264  slowv=0.8343
+   p=0.0 q=0.9 s=100: E[mu]/sig=0.608  E[U]=0.4818  F_fixed-signal=0.5018  slowv=0.5194
+   p=0.0 q=0.9 s=300: E[mu]/sig=0.016  E[U]=0.0236  F_fixed-signal=0.0153  slowv=0.0161
