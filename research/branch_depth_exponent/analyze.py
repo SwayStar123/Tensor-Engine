@@ -146,6 +146,57 @@ def probe_summary(rows):
                       f"{m(lambda p: p['final_change']):.3f} |")
 
 
+def flatness(rows):
+    """The L = 4 not-flat check: each arm's seed-mean argmin against the points 2 octaves either side (paired over seeds)."""
+    print("\n### L = 4 not-flat check (val rise 2 octaves from the argmin, mean ± SE over seeds)\n")
+    for model, delta, seeds in ARMS:
+        own = cell_rows(rows, model, delta, L0)
+        c = curve(own)
+        best = min(c, key=c.get)
+        val = {(r["k"], r["seed"]): r["val"] for r in own}
+        rises = []
+        for k in (best - 2, best + 2):
+            d = [val[k, s] - val[best, s] for s in seeds]
+            rises.append((k, statistics.mean(d), statistics.stdev(d) / math.sqrt(len(d))))
+        flat = any(mean <= 2 * se for _, mean, se in rises)
+        print(f"{model} delta={delta:+g}: argmin {best:+g}; " + "; ".join(f"k={k:+g}: {m:.4f} ± {se:.4f}"
+                                                                     for k, m, se in rises)
+              + f" -> {'flat' if flat else 'not flat'}")
+
+
+def probe_slopes(rows):
+    """Log-log slopes in L of the end-of-training probes (PREREGISTRATION.md criteria), engine arms at the L0 centre."""
+    print("\n### end-of-training probe slopes in L (log2-log2 OLS over L = 4..32; values per L)\n")
+    neff = lambda x: math.exp(x["entropy"] * math.log(x["n"])) / x["n"]
+    probes = {"write sum ratio": lambda p: p["write_coherence"]["sum_ratio"], "final change": lambda p: p["final_change"]}
+    reads = {"n_eff/n, mean over reads": lambda p: statistics.mean(neff(x) for x in p["reads"]),
+             "n_eff/n, lowest read": lambda p: min(neff(x) for x in p["reads"]),
+             "n_eff/n, final read": lambda p: neff(p["reads"][-1]),
+             "source cos, mean over reads": lambda p: statistics.mean(x["cos"] for x in p["reads"]),
+             "read/source RMS, mean over reads": lambda p: statistics.mean(x["read_over_source"] for x in p["reads"])}
+    for model, delta, _ in ARMS:
+        if delta:
+            continue
+        k = round(fit_optimum(curve(cell_rows(rows, model, delta, L0)))[0])
+        own = {d: [r for r in cell_rows(rows, model, delta, d) if r["k"] == k] for d in DEPTHS}
+        for name, f in {**probes, **(reads if model == "attnres" else {})}.items():
+            for i, when in ((0, "init"), (-1, "end")):
+                if when == "init" and name in probes:
+                    continue
+                v = [statistics.mean(f(r["probes"][i]) for r in own[d]) for d in DEPTHS]
+                if min(v) <= 0:
+                    print(f"{model} k={k:+d} {name} ({when}): " + " ".join(f"{x:.3f}" for x in v))
+                    continue
+                slope, se = ols([math.log2(d / L0) for d in DEPTHS], [math.log2(x) for x in v])
+                print(f"{model} k={k:+d} {name} ({when}): " + " ".join(f"{x:.3f}" for x in v) +
+                      f"; slope {slope:+.3f} ± {se:.3f}")
+        for d in DEPTHS:
+            ks = sorted({r["k"] for r in own[d] + cell_rows(rows, model, delta, d)})
+            fc = [math.log2(statistics.mean(r["probes"][-1]["final_change"] for r in cell_rows(rows, model, delta, d)
+                                            if r["k"] == x)) for x in ks]
+            print(f"{model} L={d}: d log2(final change) / dk = {ols(ks, fc)[0]:+.3f}")
+
+
 def raw(rows):
     print("\n### raw (seed-mean val / test per k)\n")
     for model, delta, _ in ARMS:
@@ -164,6 +215,8 @@ def raw(rows):
 if __name__ == "__main__":
     data = load(sys.argv[1])
     report_exponents(data)
+    flatness(data)
     probe_summary(data)
+    probe_slopes(data)
     if "--raw" in sys.argv:
         raw(data)
