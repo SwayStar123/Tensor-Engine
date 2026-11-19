@@ -835,7 +835,9 @@ def test_disjoint_rows_of_a_tied_projection_contract_as_a_clt_sum():
 
 def test_a_read_zeroed_by_the_derivation_s_init_is_an_average():
     """A read built with a random query but zeroed by ``derive(init=...)`` averages: over entries every layer writes
-    through tied weights, coherently (claims.depthmix_convex_bound, not depthmix_mean's L^-1/2)."""
+    through tied weights, coherently; its scale is then the stack's state over n (claims.depthmix_uniform_weights), not
+    the convex bound of the state a random query reads."""
+    from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph()
@@ -845,9 +847,12 @@ def test_a_read_zeroed_by_the_derivation_s_init_is_an_average():
     stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
     g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=False), "ln_f"), vocab, "unembed"))
     g.tie_depth("W_up", "W_down", "ln0", "read0")
-    assert derive_for(g, ADAM).assumptions.coherent_averages == ()        # random queries: convex bounds
+    random = derive_for(g, ADAM)
+    assert random.assumptions.coherent_averages == ()        # random queries: convex bounds
     zeroed = derive_for(g, ADAM, init={"read0": "zero", "read_out": "zero"})
-    assert zeroed.assumptions.coherent_averages == ("read0", "read_out") and zeroed.forward["read0"] == Mono()
+    (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=g.tensors["stack"].producer.attrs["depth"])
+    assert zeroed.assumptions.coherent_averages == ("read0", "read_out")
+    assert zeroed.forward["read0"] == random.forward["read0"] + weight
 
 
 def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
@@ -866,7 +871,10 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
 
 def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_coherent():
     """A depth read averages its stack's entries: with the block's weights tied over depth every layer writes one source
-    into them, so the uniform average is coherent (claims.depthmix_convex_bound), not depthmix_mean's L^-1/2."""
+    into them, so the uniform average is coherent. The derivation reads that coherence where the entries are summed into
+    the stack's state, at the push (`depth_push`: depth-tied, a coherent sum; untied, a CLT sum); a read is that state
+    over n either way."""
+    from tensor_engine import primitives
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph()
@@ -875,13 +883,19 @@ def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_co
     m = g.norm(g.depth_read(stack, "read0"), "ln0")
     stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
     g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
-    assert correlated_operands(g)[0] == [] and derive_for(g, ADAM).forward["read0"] == Mono.of(depth="-1/2")
+    assert correlated_operands(g)[0] == []
+    untied = derive_for(g, ADAM)
     g.tie_depth("W_up", "W_down", "ln0", "read0")
     found = {c.op: str(c) for c in correlated_operands(g)[0]}
     assert found["read0"] == ("read0: depth_read reads the entries of stack over its stream's layers as independent at "
                               "init, but every layer writes 'W_down'" + _coherent("depth"))
-    derivation = derive_for(g, ADAM)
-    assert derivation.assumptions.coherent_averages == ("read0", "read_out") and derivation.forward["read0"] == Mono()
+    tied = derive_for(g, ADAM)
+    assert (untied.assumptions.coherent_averages, tied.assumptions.coherent_averages) == ((), ("read0", "read_out"))
+    assert (untied.assumptions.depth_tied, tied.assumptions.depth_tied) == ((), ("push",))
+    push = g.tensors["push"].producer
+    for d, summed in ((untied, Mono.of(depth="1/2")), (tied, Mono.of(depth=1))):       # the L entries: CLT, coherent
+        assert primitives.of(push).depth_share(push, d).init == d.forward["W_down"] + summed
+    assert untied.forward["read0"] == tied.forward["read0"]
 
 
 def test_a_pretrained_source_does_not_make_a_pair_uncorrelated():

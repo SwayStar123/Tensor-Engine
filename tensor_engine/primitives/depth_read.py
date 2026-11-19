@@ -45,7 +45,6 @@ from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
                    product_sum, weight_gradient, same_axes)
-from .depth_push import UNCORRELATED
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 QUERY_UPDATE = Stated(
@@ -53,8 +52,8 @@ QUERY_UPDATE = Stated(
     "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
     "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
     "diluted action, including its independent fluctuation term; the weights' change re-weights the sources, whose "
-    "sum is read as the stack's state at its trained scale (the entries' aligned sum, below it where each entry's "
-    "init is below its change)")
+    "sum is read at the stack's state's trained scale: its init entries summed coherently are within the start "
+    "(`depth_push`), its changes summed by channel (`rules.depth_coherence`)")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -65,15 +64,14 @@ RANDOM = Var("sigma")               # the query's random part (absent: zero init
 WEIGHT = claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=SOURCES)    # each source's weight at a zero query
 PARTIAL = Each(Item("input"), first=1)        # the in-block partial sum, if any (the builder gives a read one or two inputs)
 CHANGED = present_(Each(Item("change")))
-CONVEX = Each(claim("DEPTHMIX_CONVEX_BOUND", x=Item("input")))      # bounded by its sources
-FORWARD = If(
-    Absent(RANDOM),
-    # a zero query: exactly uniform weights (claims.DEPTHMIX_UNIFORM_WEIGHTS), the stack's state over n, the partial at 1/n
-    Cat(Sum(X, WEIGHT), Each(Sum(Item("input"), WEIGHT), first=1)),
-    # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the sources,
-    # so the read is bounded by its sources (claims.DEPTHMIX_CONVEX_BOUND)
-    Do(Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
-               "{name}: the mixture's logits are O(1) at init"), CONVEX))
+# the stack's state over n, the partial at 1/n: exact at a zero query (claims.DEPTHMIX_UNIFORM_WEIGHTS); a random query's
+# logits sum over the features (CLT) and must be O(1), so every weight is within a constant of 1/n
+# (claims.DEPTHMIX_SPREAD_WEIGHTS (1)) and the read at most a constant times its sources' sum over n, which the
+# entries' coherent depth bound (`depth_push`) keeps within the state's scale
+MEAN = Cat(Sum(X, WEIGHT), Each(Sum(Item("input"), WEIGHT), first=1))
+FORWARD = If(Absent(RANDOM), MEAN, Do(
+    Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
+            "{name}: the mixture's logits are O(1) at init"), MEAN))
 
 
 def logit_read(dls: Expr) -> Expr:
@@ -146,8 +144,7 @@ class DepthRead(Primitive):
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
         query read aligned, `QUERY_UPDATE`; else CLT); over the n sources the softmax's denominator (positive,
-        aligned) and the mixture sum_s alpha_s v_s (`product_sum`: weights 1/n, on `UNCORRELATED` sources for a zero
-        query whose sources do not meet, else the convex bound). Backward (`backward_sum`): the mixing weights' g . v_s over the
+        aligned) and the mixture sum_s alpha_s v_s (`product_sum`: the state over n). Backward (`backward_sum`): the mixing weights' g . v_s over the
         features, sum_s alpha_s dalpha_s over the sources, each key's radial projection over the features; the query's
         gradient over its uses times the sources (`weight_gradient`). The stack's gradient over its later reads is
         `DepthPush`'s."""
@@ -157,12 +154,9 @@ class DepthRead(Primitive):
                   Accumulation("logits", features, rules.init_gain(features)))
         weight = semantics.quantity(WEIGHT, op)
         term = weight + mono_max([d.trained(t.name) for t in op.inputs])
-        mean = (d.scales[op.param.name].sigma is None
-                and rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT) == Coherence.INDEPENDENT)
-        uncorrelated = (UNCORRELATED,) if mean else ()
         sums = (Accumulation("key mean square", features, aligned), logits,
                 Accumulation("denominator", n, rules.aligned_gain(n, Coherence.ALIGNED)),
-                product_sum("mixture", n, term, op, d, uncorrelated))
+                product_sum("mixture", n, term, op, d))
         inputs = any(gradient_formed(op, d, i) for i in range(len(op.inputs)))
         if d.grad.get(op.output.name) is not None and (inputs or op.param.trainable):
             sums += (backward_sum("mixing-weight gradient", features, d), backward_sum("weighted gradient", n, d))
@@ -222,11 +216,7 @@ class DepthRead(Primitive):
         return op.inputs                    # mixes the sources' coordinates
 
     def dependence(self, op):
-        # claims.depthmix_mean's uncorrelated sources (UNCORRELATED states a hypothesis, not a structural dependence):
-        # the stack's entries over the layers and the partial sum, averaged at a zero query (a random one reads the
-        # convex bound)
-        return Dependence(((0, 1),) if _partial(op) else (), layers=(0,), averaged=stack_depth(op.inputs[0]),
-                          weights=op.param.name)
+        return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def forward_zero(self, op, z, pz):
@@ -416,44 +406,28 @@ ATTNRES_BASE = (("vocab", 64), ("d_model", 32), ("heads", 2), ("head_dim", 16), 
 # the finite-size allowance (`validate.off`) of the transformer width check at the same settings: d_model 32-256 with a
 # fixed head count, where a pre-norm block's slopes still carry its subleading terms
 ATTNRES_SIZES = 0.3
-# the case's settings (`validate.conformance`'s keywords)
+# the case's settings (`validate.conformance`'s keywords); inits may depend on depth: without a branch multiplier the
+# branch outputs' init carries the stack's depth factor
 ATTNRES_KWARGS = (("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16),
-                  ("seeds", 24), ("gradient_scale", "init"))
+                  ("seeds", 24), ("gradient_scale", "init"), ("init_independent_of", ()))
 
 
 def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[str, ...] = ("adam", "muon")):
     """The conformance case of the depth-mixing primitives: `attnres_graph` (Kimi K3's configuration: zero queries, no
-    depth multiplier) along width and depth (blocks), Adam and Muon, gradients compared at init, the tolerance of the
-    transformer width check (0.3). The three primitives share the graph, so each measures part of it: depth_read
-    width (Adam and Muon), depth_push depth (Adam), depth_stack depth (Muon). Expected deviations, measured and
-    explained (`_deviations`): along depth, optimizer-dependent per-step changes that persist through step 50 and the
-    gradients (a depth profile: per layer ~ l^-1/2, not a function of l / L); along width, two the plain
-    pre-norm transformer shows at the same settings."""
+    depth multiplier, so the branch outputs' init carries the depth factor) along width and depth (blocks), Adam and
+    Muon, gradients compared at init, the tolerance of the transformer width check (0.3). The three primitives share
+    the graph, so each measures part of it: depth_read width (Adam and Muon), depth_push depth (Adam), depth_stack
+    depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
+    recorded entries; along width, two the plain pre-norm transformer shows at the same settings."""
     from ..validate import ConformanceCase
     return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
                            kwargs=ATTNRES_KWARGS,
                            deviations=functools.cache(lambda: _deviations(axes, dict(ATTNRES_KWARGS))))
 
 
-_TRANSIENT = ("updates from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
-              "every read (a block's change) while a read starts at n^-1/2 of its sources, so its pre-norm turns by "
-              "~n^1/2 of a block's relative change and every block downstream follows. The "
-              "engine reads the norm's saturated change, O(1): its input's trained scale is its change. Later-step "
-              "behavior remains under calibration; see the dated AttnRes finding. One coarse cap for every changing "
-              "tensor (+0.5 to +1.27 measured): a regression tripwire at the largest held-out size, not a bound")
-# its cap (`validate.Deviation`: a tripwire): the largest size at held-out seeds (1000+) and the gate's, rounded up to a
-# tenth; coarse (docs/todo.md)
-TRANSIENT_CAP = 1.3
-_PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
-            "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
-            "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the queries are "
-            "dominated by the early reads")
-_FIRST_ENTRY = ("an engine error, not a profile (docs/findings_log.md, 2026-11-06 'A wrong rule of a primitive's own'): "
-                "at init, with zero queries, same-scale sources and a norm after each read, entry s gets "
-                "G_typ (L/s)^1/2 (K = 1 approximation), so the first entry's gradient (the executor records the stack "
-                "as its first entry) is L^1/2 above the typical entry's that depth_stack's backward passes it")
-_READS = ("as `_PROFILE`, seen from a read's output: its gradient is its layer's, which the early reads' 1/l weights "
-          "pull below the typical layer's")
+_ENTRIES = ("the executor records a depth stack as its entries side by side, not as the state (their sum) the engine's "
+            "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
+            "n^1/2")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
 HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
                "widths (as an MLP's readout does, flat by width ~1000)")
@@ -497,28 +471,16 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
     return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend)
 
 
-# the profile's entries seen beyond the allowance, listed, not derived (docs/todo.md: the AttnRes profile's per-tensor
-# signs): every block tensor is downstream of the first read, and the profile is not one-signed per tensor
-PROFILED = (("grad", "W_v1"), ("param", "read_attn0"), ("param", "read_attn1"), ("param", "read_mlp0"),
-            ("param", "ln_attn1"), ("param", "W_v1"), ("param", "W_o1"))
-# the stack's first entry's gradient and its writer's, seen through `_FIRST_ENTRY`
-FIRST_ENTRY = (("grad", "embed"), ("grad", "stack"), ("param", "embed"))
-
-
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
-    """The known deviations along ``axes`` (`validate.Deviation`): along depth, every per-step change downstream of the
-    first read (`_TRANSIENT`), the gradient profile's entries seen beyond the allowance (`_PROFILE`, `PROFILED`; a
-    read's own, `_READS`) and the first entry's (`_FIRST_ENTRY`, `FIRST_ENTRY`); along width, the final gain's
-    gradient (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain
-    transformer's)."""
+    """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
+    its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2); along width, the final gain's gradient
+    (`final_gain_mean`, at the case's settings ``kwargs``) and the head's change (also the plain transformer's)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()
-    changing = [t.name for t in g.tensors.values() if t.producer is not None and t.name not in ("embed", "stack")]
-    depth = (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth", cap=TRANSIENT_CAP) for name in changing)
-             + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
-             + tuple(Deviation(q, name, "lower", _FIRST_ENTRY, axis="depth") for q, name in FIRST_ENTRY)
-             + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),))
+    (push,) = (op for op in g.ops if op.kind == "depth_push")
+    entries = stack_depth(push.output).get("depth")
+    depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2),)
     if "width" not in axes:
         return depth if "depth" in axes else ()
     width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))

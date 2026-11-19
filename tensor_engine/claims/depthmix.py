@@ -4,8 +4,8 @@
 A read mixes n sources v_s (a depth stack's entries: an embedding and the completed block sums, plus possibly the
 current block's partial sum) with weights alpha_s = softmax_s(w . u_s) over its sources, u_s = RMSNorm(v_s) and w a
 learned pseudo-query: h = sum_s alpha_s v_s. With w = 0 (AttnRes initialises every pseudo-query at zero) the weights
-are exactly uniform (`depthmix_uniform_weights`), so a read at init is the mean of its sources; the mean of n
-pairwise-uncorrelated sources is n^-1/2 of their scale (`depthmix_mean`). Bounded logits keep the weights within
+are exactly uniform (`depthmix_uniform_weights`), so a read at init is the mean of its sources: a depth stack's state
+(the sum of its entries) over n; the mean of n pairwise-uncorrelated sources is n^-1/2 of their scale (`depthmix_mean`). Bounded logits keep the weights within
 e^{+-2M} / n of uniform, and a logit change of size M moves each weight by at most alpha_s 2 M e^{2M}
 (`depthmix_spread_weights`). A convex combination is never larger than its largest part (`depthmix_convex_bound`):
 a read whose weights depend on its sources is bounded by them.
@@ -20,9 +20,8 @@ AREA = "DepthMix"
 
 DEPTHMIX_UNIFORM_WEIGHTS = Claim(
     name="depthmix_uniform_weights",
-    used_by=("the depth_read primitive (its weights at a zero pseudo-query: the gradient each read sends to each source, "
-             "the weight of the in-block partial sum) and the depth stack's change, that of its uniform mixture over its "
-             "entries (depth_stack, depth_push: each entry's change counts 1/n)"),
+    used_by=("the depth_read primitive at a zero pseudo-query: its forward and change (the stack's state, the sum of its "
+             "entries, and the in-block partial sum, each over n) and the gradient each read sends to each source"),
     statement=("A softmax mixture over n >= 1 sources with logits w . u_s and a zero pseudo-query w = 0 has, exactly, "
                "weights alpha_s = 1 / n for every source s (exp(0) / (n exp(0))), whatever the keys u_s, so the read "
                "sum_s alpha_s v_s is the mean (1 / n) sum_s v_s of its sources. Exponent reading with n = N^sources: "
@@ -43,8 +42,8 @@ DEPTHMIX_UNIFORM_WEIGHTS = Claim(
 DEPTHMIX_MEAN = Claim(
     name="depthmix_mean",
     bounds=Bounds.UPPER,
-    used_by=("the depth_read primitive's forward at a zero pseudo-query: the mean of its sources (the stack's entries "
-             "and the in-block partial sum), pairwise uncorrelated at init"),
+    used_by=("no rule: depth_read.predict, the executor's RMS prediction of a zero-query read (the mean of its "
+             "sources, pairwise uncorrelated at init, depth_push.UNCORRELATED)"),
     statement=("The mean of m sources v_s in L^2 that are pairwise uncorrelated (E[v_s v_t] = 0 for s != t; no "
                "independence and no mean zero needed beyond that) has, exactly, E[((1/m) sum_s v_s)^2] = "
                "(1/m^2) sum_s E[v_s^2]. So n sources of second moment at most X^2 contribute at most X^2 / n and one "
@@ -99,8 +98,7 @@ DEPTHMIX_CONVEX_BOUND = Claim(
     name="depthmix_convex_bound",
     bounds=Bounds.UPPER,
     used_by=("the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the "
-             "sources, or a zero one over sources that meet (`Assumptions.coherent_averages`): the read is no larger "
-             "than its largest source"),
+             "sources: the read is no larger than its largest source"),
     statement=("For weights alpha_s >= 0 with sum_s alpha_s <= 1 and vectors x_s in R^d (pathwise, any weights and "
                "vectors): ||sum_s alpha_s x_s||^2 <= sum_s alpha_s ||x_s||^2 (Cauchy-Schwarz with the weights), so "
                "if every ||x_s||^2 <= D then ||sum_s alpha_s x_s||^2 <= D: a convex combination is no larger than "
@@ -130,7 +128,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
 _QUERY = ("upper_only: the pseudo-query's update moves the weights coherently with the sources (its action on the unit "
-          "keys as a readout's, the weights' change summed over the n sources with the activation alignment; "
+          "keys as a readout's, the weights' change re-weighting the stack's state at its trained scale; "
           "depth_read.QUERY_UPDATE): an assumption, and a training statement (one step's update)")
 _RANDOM_QUERY = ("upper_only: a random query on a changed key, the key's change read at its unit bound; exact only when "
                  "the change is independent of the query; " + _QUERY)
@@ -143,7 +141,7 @@ ATTAINS_ENTRIES = {
     ('depth_push', 'delta', 'passthrough', 0, 'dx0'):
         "upper_only: the stack's own change plus the new entries' changes: ties with them can cancel",
     ('depth_push', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
-        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (the stated depth-coherence "
+        "upper_only: coherent depth sum of the blocks' changes into the stack's state (the stated depth-coherence "
         "policy)",
     ('depth_push', 'delta', 'equicorrelated_sum', 1, 'dx1+gain'):
         ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (the 'prop' / 'local' "

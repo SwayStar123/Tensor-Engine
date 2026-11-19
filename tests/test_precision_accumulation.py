@@ -34,7 +34,8 @@ from tensor_engine.rules import sum_gains
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import Accumulation, Primitive, Sums, UndeclaredSums, derived_factor
 from tensor_engine.primitives.delta_rule import UNCORRELATED_SCORES, conformance_graph as delta_rule_graph
-from tensor_engine.primitives.depth_read import UNCORRELATED, attnres_graph, source_keys
+from tensor_engine.primitives.depth_push import UNCORRELATED
+from tensor_engine.primitives.depth_read import attnres_graph, source_keys
 from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES
 from tensor_engine.assumptions import ALIGNED_MEMBERS
 from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph

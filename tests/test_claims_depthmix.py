@@ -4,7 +4,8 @@
 (b) the identities, numerically: exactly where they are algebraic (zero-query weights), by an exact finite law (the
     mean of pairwise-uncorrelated sources), and on random instances (the spread / perturbation bounds, the convex
     bound);
-(c) the rules compute from the claims: patch a claim, the depth-mixing primitives' rules change with it;
+(c) the rules compute from the claims: patch a claim, the depth-mixing primitives' rules change with it (depthmix_mean
+    is read by no rule: `depth_read.predict` computes its exact law numerically);
 (d) the Lean templates fill without a missing placeholder.
 """
 import itertools
@@ -127,21 +128,26 @@ def _graph():
 
 
 def test_rules_compute_from_the_claims(monkeypatch):
+    """A zero-query read's forward (the state and the partial over n), change (theirs over n) and backward (each source
+    its weight) follow the uniform weight; the stack's own rules (a residual stream's) do not read it."""
     g, start, read, push = _graph()
     ctx, zero = _Ctx(), rules.ParamScales(None, Mono.of(width=-1), Mono.of(width=-1))
+    frozen = rules.ParamScales(None, None)
     one = [Mono(), Mono()]
-    assert rules.forward(read, one, zero, ctx) == [L(F(-1, 2)), L(-1)]
-    assert rules.backward(read, one, Mono(), zero, None, ctx.assumptions) == [L(-1), L(-1)]
-    ctx.channel = "prop"
-    assert rules.delta(push, one, [None, Mono()], None, ctx) == [L(F(-1, 2))]
-    patch_claim(monkeypatch, rules, "DEPTHMIX_MEAN", _with_terms(
-        DEPTHMIX_MEAN, ((("x", F(1)), ("sources", F(-1, 3))), (("p", F(1)), ("sources", F(-1))))))
+
+    def read_rules():
+        return (rules.forward(read, one, zero, ctx), rules.delta(read, one, one, frozen, ctx),
+                rules.backward(read, one, Mono(), zero, None, ctx.assumptions))
+
+    def stack_rules():
+        return rules.delta(push, one, [None, Mono()], None, ctx), rules.delta(start, [Mono()], [Mono()], None, ctx)
+
+    assert read_rules() == ([L(-1)] * 2,) * 3
+    stack = stack_rules()
     patch_claim(monkeypatch, rules, "DEPTHMIX_UNIFORM_WEIGHTS", _with_terms(
         DEPTHMIX_UNIFORM_WEIGHTS, ((("sources", F(-2)),),)))
-    assert rules.forward(read, one, zero, ctx) == [L(F(-1, 3)), L(-1)]
-    assert rules.backward(read, one, Mono(), zero, None, ctx.assumptions) == [L(-2), L(-2)]
-    assert rules.delta(push, one, [None, Mono()], None, ctx) == [L(F(-3, 2))]       # n^1/2 x n^-2
-    assert rules.delta(start, [Mono()], [Mono()], None, ctx) == [L(-2)]
+    assert read_rules() == ([L(-2)] * 2,) * 3
+    assert stack_rules() == stack
 
 
 def test_weight_change_and_convex_bound_drive_the_read(monkeypatch):
@@ -151,10 +157,10 @@ def test_weight_change_and_convex_bound_drive_the_read(monkeypatch):
     mu = Mono.of(width=-1)
     scales = rules.ParamScales(None, mu, mu)
     before = rules.delta(read, [Mono(), Mono()], [None, None], scales, ctx)
-    assert before == [Mono(), L(-1)]               # dalpha v over the entries (coherent), over the partial
+    assert before == [L(-1), L(-1)]               # dalpha = dl / n times the stack's state, and times the partial
     patch_claim(monkeypatch, rules, "DEPTHMIX_SPREAD_WEIGHTS", _with_terms(
         DEPTHMIX_SPREAD_WEIGHTS, ((("dl", F(1)), ("sources", F(-2))),)))
-    assert rules.delta(read, [Mono(), Mono()], [None, None], scales, ctx) == [L(-1), L(-2)]
+    assert rules.delta(read, [Mono(), Mono()], [None, None], scales, ctx) == [L(-2), L(-2)]
     random = rules.ParamScales(Mono.of(width=F(-1, 2)), mu, mu)
     assert rules.forward(read, [Mono(), Mono.of(width=-1)], random, ctx) == [Mono(), Mono.of(width=-1)]
     patch_claim(monkeypatch, rules, "DEPTHMIX_CONVEX_BOUND", _with_terms(DEPTHMIX_CONVEX_BOUND, ((("x", F(2)),),)))

@@ -1,6 +1,6 @@
 import pytest
 
-from experiments.attnres_depth_steps import calibrated_changes, selected
+from experiments.attnres_depth_steps import calibrated_changes
 
 
 def test_paired_calibration_removes_null_bias_and_computes_interval():
@@ -19,10 +19,3 @@ def test_paired_calibration_requires_matching_three_seed_controls():
     with pytest.raises(ValueError, match="three paired seeds"):
         calibrated_changes({"change": [0, 0]}, {"change": [0, 0]})
 
-
-def test_the_selected_changes_are_the_case_s_depth_deviations():
-    """The experiment reads the depth deviations alone, built without the width settings' derivation."""
-    from tensor_engine.primitives.depth_read import attnres_graph
-    g = attnres_graph()
-    changing = {t.name for t in g.tensors.values() if t.producer is not None} - {"embed", "stack"}
-    assert selected() == changing
