@@ -1512,6 +1512,18 @@ def test_a_two_sided_check_fires_on_a_mutated_init(shift):
     assert _fired(checks, MLP_SIZES, "forward W_h1 ")
 
 
+def test_a_lower_bound_fires_on_its_closed_side():
+    """A lifted first-step change is a derived lower bound, open above; lrs off by n^-1 on the hidden weight and the
+    input weight before it push the hidden change below the bound, which fails. No shipped rule keeps a one-use lift at
+    declared counts, so the subject is the stated-full Sign-Muon fixture (`tests.test_bounds_rank.LIFTED`)."""
+    from tests.test_bounds_rank import LIFTED
+    assert _lifts(mlp(), LIFTED)
+    shift = {("W_in", "lr"): Fraction(-1), ("W_h1", "lr"): Fraction(-1)}
+    checks = conformance(mlp(), LIFTED, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
+    fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
+    assert fired and "(lower bound)" in fired[0]
+
+
 def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     """`test_transformer_depth`'s run with every block parameter stepping L^+1 too fast: the stream's change, a derived
     depth-sum upper bound (`bounds`), rises above its exponent, which fails."""
