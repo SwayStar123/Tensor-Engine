@@ -58,7 +58,8 @@ from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DEEPSEEK_ISSUES, DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, Issue
-from tests.test_mhc_depth import assert_mhc_ratio_steps, behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
+from tests.test_mhc_depth import (assert_mhc_row_refusals, assert_mhc_slice_steps, behind_sinkhorns, mhc_projections,
+                                  mixing_logits, upper_gradients)
 
 
 def registry(tier):
@@ -205,9 +206,6 @@ SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, "deepseek_v41": _V41_SINKHORN}
 # mHC's coefficient projections: the weight each Sinkhorn's logits are sliced from (beside its read and write slices)
 MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param in reads]
                    for model, reads in SINKHORN_READS.items()}
-# DUAL leaves the share open, V4.1's row threshold zeroes the smaller slice, and HyperP retracts the whole matrix.
-ROW_COUPLED = {"dual": "declares no share (`RowBlocks`)", "deepseek_v41": "zeroed by the relative row threshold tau",
-               "hyperp": "manifold's retraction couples them"}
 # DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
 # experts' and the routers' (on V4.1 also enc_collapse's and both KV projections') built sweeps outgrow the scale cap at
 # the full ratio budget and fit it with every ratio read within 1 monomial (`provenance._coarsened`, `RATIO_READ`):
@@ -301,10 +299,8 @@ def define_tests(namespace):
             detached = {use.output.name for use in contractions(d.graph)
                         if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
             assert detached and {use for use, share in shares.shares if share is None} == detached
-        assert [issue.params for issue in row_coupled] == ([(name,) for name in projections]
-                                                          if optimizer in ROW_COUPLED else [])
-        assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
-        assert_mhc_ratio_steps(d, OPTIMIZERS[optimizer], projections)
+        assert_mhc_row_refusals(d, OPTIMIZERS[optimizer], projections, row_coupled)
+        assert_mhc_slice_steps(d, OPTIMIZERS[optimizer], projections)
         if (model, optimizer) in ROUTER_DEGENERATE:
             # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}

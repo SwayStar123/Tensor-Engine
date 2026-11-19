@@ -15,6 +15,7 @@ from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, St
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
+from .newton_schulz import ROW_BLOCK_SATURATION
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
 
@@ -96,6 +97,10 @@ ROW_BLOCK_SPECTRA = Stated(
     "others'.")
 
 
+# the finite-size premise each conditional share rests on
+ROW_BLOCK_PREMISES = {RowBlocks.SPANNED_BAND: ROW_BLOCK_SATURATION}
+
+
 GRADIENT_FREE_SLICE = Stated(
     "gradient-free slice",
     "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no step: it is "
@@ -138,7 +143,8 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         r, transform = d.params[name], steps_of[name]
         share = transform.row_blocks
         gradients = [g for g, _ in by_reader.values()]
-        if len(set(gradients)) == 1:
+        unequal = len(set(gradients)) > 1
+        if not unequal and share is not RowBlocks.THRESHOLD:
             continue
         # an envelope's order on every ray is exact (`Scale.le`), so the smallest and largest are read off it
         smallest = next((g for g in gradients if all(g.le(h) for h in gradients)), None)
@@ -148,6 +154,8 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         manifold = optimizer.manifold_for(r.param, r.geometry)
         if _whole_matrix(manifold):
             why = "its manifold's retraction couples them (not declared)"
+        elif share is RowBlocks.THRESHOLD:
+            why = _threshold(fan_out, by_reader)
         elif share is RowBlocks.OWN and smallest is not None and _reads_no_scale(transform):
             # each slice's step reads its own statistic, damped by none at or below the smallest: at the rule
             if not undamped:
@@ -165,22 +173,21 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
                 damped_at = steps.eps_gradients[name] = _axiswise(min, *gradients)
             shift = _own_shifts(transform, g_fused, damped_at, fan_in, fan_out, by_reader)
             why = shift if isinstance(shift, str) else _accepted(steps, name, shift)
-        elif share not in (RowBlocks.SPANNED, RowBlocks.RATIO, RowBlocks.THRESHOLD):
+        elif share not in (RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO):
             why = "its transform declares no share (`RowBlocks`)"
         elif largest is None and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray"
-        elif share is RowBlocks.THRESHOLD:
-            why = _threshold(fan_out, by_reader)
         else:
             why = _spanned(steps, name, transform, largest, r, by_reader, manifold)
         if why is None:
-            # a thresholded slice at the largest's power keeps its rows only for comparable constants: still stated
+            # Rows at the mean's power stay above the threshold for comparable constants.
             if name in shared and share is not RowBlocks.THRESHOLD:
                 shared.remove(name)
             continue
         listed = ", ".join(f"{reader} {g}" for reader, (g, _) in by_reader.items())
-        steps.issues.append(NotDerived(f"coefficients not derived: {name}'s one {transform.name} step over slices of "
-                                       f"unequal gradients ({listed}): {why}", (name,)))
+        slices_desc = "slices of unequal gradients" if unequal else "row slices"
+        steps.issues.append(NotDerived(f"coefficients not derived: {name}'s one {transform.name} step over "
+                                       f"{slices_desc} ({listed}): {why}", (name,)))
     if shared:
         _state(steps, ROW_BLOCK_SPECTRA, shared)
     return steps
@@ -370,7 +377,7 @@ def _threshold(fan_out: Mono, blocks: dict[str, tuple[Scale, Mono]]) -> str | No
 
 def _spanned(steps: RowBlockSteps, name: str, transform, g_fused: Scale | None, r,
              blocks: dict[str, tuple[Scale, Mono]], manifold) -> str | None:
-    """Read a spectral share at the gradient ratio where applicable, or report its bracket."""
+    """Read a spectral share at its declared endpoint, or report its bracket."""
     weight = {reader: g * 2 + rows for reader, (g, rows) in blocks.items()}
     top = [reader for reader, w in weight.items() if all(v.le(w) for v in weight.values())]
     if g_fused is None or not top or len({blocks[reader] for reader in top}) > 1:
@@ -381,13 +388,18 @@ def _spanned(steps: RowBlockSteps, name: str, transform, g_fused: Scale | None, 
     fan_out = r.param.fan_out
     fused, lead = transform.entry(g_fused, fan_in, fan_out), transform.entry(g_top, fan_in, rows)
     lower = {reader: lead + g - g_top - fused for reader, (g, _) in blocks.items()}
-    # Proportional row counts keep zero padding from changing the Frobenius ratios in `spectral_entry_scale`.
-    if (transform.row_blocks is RowBlocks.RATIO and manifold is None
-            and all(n == fan_out for _, n in blocks.values())):
+    # Proportional rows keep zero padding from changing the Frobenius ratios.
+    can_derive = manifold is None and all(n == fan_out for _, n in blocks.values())
+    if can_derive and transform.row_blocks is RowBlocks.RATIO:
         return _accepted(steps, name, lower)
-    bounds = "; ".join(f"{reader} moves by its rule times {lower[reader]} to "
-                       f"{transform.entry(g, fan_in, n) - fused}"
-                       for reader, (g, n) in blocks.items() if reader not in top)
+    upper = {reader: transform.entry(g, fan_in, n) - fused for reader, (g, n) in blocks.items()}
+    if can_derive and transform.row_blocks is RowBlocks.SPANNED_BAND and transform.unit_rows(r.geometry):
+        why = _accepted(steps, name, upper)
+        if why is None:
+            _state(steps, ROW_BLOCK_PREMISES[RowBlocks.SPANNED_BAND], [name])
+        return why
+    bounds = "; ".join(f"{reader} moves by its rule times {lower[reader]} to {upper[reader]}"
+                       for reader in blocks if reader not in top)
     return f"{bounds}, as far as {', '.join(top)}'s gradient spectrum covers the step's (not derived)"
 
 

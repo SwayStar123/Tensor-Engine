@@ -583,7 +583,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
   - mHC mixing-only gradients (findings 2026-11-19): read their attained double-centred part and size SGD lr / Adam
-    eps there; formalise J^T M = S * M (eps = 0). DUAL / SOAP / HyperP fused steps still declare no row-block share.
+    eps there; formalise J^T M = S * M (eps = 0). Row-block shares still undeclared: DUAL (reachable: its resolved
+    kind's, spectral as Newton-Schulz's, rows / sign `EQUAL`; needs `Dual.unit_rows`), SOAP (its eigenbasis rotation
+    mixes rows), HyperP (the sphere's tangent projection subtracts <Q, W> W, coupling slices through the weight).
+  - mHC fused projection along depth (findings 2026-11-19): its gap-0 slices' deltas miss the base rule by ~0.1
+    (validate, depth 2–16); `validate` cannot measure an embedding under Balanced (incomplete execution records).
   - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
     gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
     muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on

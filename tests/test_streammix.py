@@ -883,9 +883,9 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_mhc_derives_and_leaves_its_mixing_reads_unknown(opt):
     d = mhc_derivation(opt)
-    # Muon: the coefficient projection's read / write / mixing slices have gradients L^-2, L^-1, 1, and fixed-K
-    # Newton-Schulz leaves the smaller below its band: their share is bracketed, not derived (`parts`)
-    _assert_sinkhorn_reads_unknown(d, ("h.0.hc_attn.fn.weight", "h.0.hc_mlp.fn.weight") if opt is MUON else ())
+    # Muon: the coefficient projection's slices (gradients L^-2, L^-1, L^-1) move at the rule in Newton-Schulz's band
+    # (`ROW_BLOCK_SATURATION`, `parts`)
+    _assert_sinkhorn_reads_unknown(d)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth

@@ -322,8 +322,9 @@ class RowBlocks(Choice):
     POOLED = "pooled"       # each entry over a statistic of its column pooled over every row: derived
     # Q_i = G_i f(G^T G), f set by the heaviest blocks D: block i between g_i / g_D and its own step (bracketed)
     SPANNED = "spanned"
-    RATIO = "ratio"                 # fixed-K Newton-Schulz: ||Q_i||_F / ||Q_D||_F = Theta(||G_i||_F / ||G_D||_F)
-    THRESHOLD = "threshold"         # row-scale free; rows below a relative threshold zeroed: those slices take no step
+    SPANNED_BAND = "spanned_band"   # own step with unit rows in the declared band, otherwise bracketed
+    RATIO = "ratio"                 # each slice moves by its gradient ratio to the largest slice
+    THRESHOLD = "threshold"         # rows a power below the mean row RMS take no step in the limit
     EQUAL = "equal"                 # the step's input has unit entries whatever the gradient (Sign): the fused step's scale
 
 
@@ -2135,7 +2136,10 @@ class Orthogonal(Transform):
 
     @property
     def row_blocks(self):
-        return RowBlocks.RATIO if self.orthogonaliser.rules.linear_branch else RowBlocks.SPANNED
+        if not self.orthogonaliser.rules.linear_branch:
+            return RowBlocks.SPANNED
+        return RowBlocks.RATIO if self.branch == "linear" else RowBlocks.SPANNED_BAND
+
 
     @property
     def orthogonalised(self) -> Expression:

@@ -25,7 +25,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Mono, mono_max, mono_min
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
-from tensor_engine.newton_schulz import Orthogonaliser
+from tensor_engine.newton_schulz import Orthogonaliser, ROW_BLOCK_SATURATION
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parts import below_maximum, sliced, split
 from tensor_engine.provenance import backward_regimes
@@ -412,17 +412,19 @@ def row_issues(d):
 @pytest.mark.parametrize("optimizer", [MUON, SHAMPOO, SOAP, ADAM, Chain(Balanced())], ids=lambda o: o.name)
 def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     """Fused q / k / v with an output projection: the slices' gradients share one scale at the derived point, so the
-    step moves each at the rule; a row-coupled one rests on the slices' comparable spectra."""
+    step moves each at the rule. A row-coupled step assumes comparable spectra."""
     _, d = derived(lambda w: Attention(w), optimizer)
     assert len({d.grad[name] for name in slices(d)}) == 1
     coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
+    premises = {parts.ROW_BLOCK_SPECTRA} if coupled else set()
     steps = parts.row_block_steps(d, optimizer)
     assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {}, [])
     regimes = set(backward_regimes(d.graph, d.assumptions, d.scales)["qkv.weight"])    # the slices' gradients' own
-    assert set(steps.stated) - regimes == ({parts.ROW_BLOCK_SPECTRA} if coupled else set())
+    assert set(steps.stated) - regimes == premises
     assert set(steps.param_stated) <= {"qkv.weight"}
-    assert set(steps.param_stated.get("qkv.weight", ())) - regimes == ({parts.ROW_BLOCK_SPECTRA} if coupled else set())
-    assert (parts.ROW_BLOCK_SPECTRA in parameterize(d, optimizer)["qkv.weight"].assumes) == coupled
+    assert set(steps.param_stated.get("qkv.weight", ())) - regimes == premises
+    rule = parameterize(d, optimizer)["qkv.weight"]
+    assert (parts.ROW_BLOCK_SPECTRA in rule.assumes) == coupled
     assert not [i for i in d.issues if "qkv.weight" in i.params]
 
 
@@ -578,47 +580,64 @@ def mhc_muon():
     return d, parts.slices_of(d.graph)
 
 
-def _mhc_slice_ratios(d, optimizer, split):
+def _slice_ratios(d, optimizer, split, name):
     readings = parts.RowBlockSteps()
-    blocks = dict(parts._slice_gradients(d, optimizer, split, {MHC_FUSED}, readings))[MHC_FUSED]
-    assert all(rows == d.params[MHC_FUSED].param.fan_out for _, rows in blocks.values())
+    blocks = dict(parts._slice_gradients(d, optimizer, split, {name}, readings))[name]
+    assert all(rows == d.params[name].param.fan_out for _, rows in blocks.values())
     largest = mono_max(g for g, _ in blocks.values())
     ratios = {reader: g - largest for reader, (g, _) in blocks.items()}
     assert 0 < list(ratios.values()).count(ONE) < len(ratios)      # a largest and a smaller slice
-    return ratios, readings.param_stated.get(MHC_FUSED, ())
+    return ratios, readings.param_stated.get(name, ())
 
 
-def test_polar_branch_moves_each_slice_by_its_gradient_ratio(mhc_muon):
-    """Muon derives each mHC slice's ratio without an extra share premise."""
+def test_polar_branch_moves_each_slice_at_the_rule_under_its_band_premise(mhc_muon):
     d, split = mhc_muon
-    ratios, premises = _mhc_slice_ratios(d, MUON, split)
+    _, premises = _slice_ratios(d, MUON, split, MHC_FUSED)
+    r = d.params[MHC_FUSED]
+    assert MUON.transform_for(r.param, r.geometry).unit_rows(r.geometry)
     steps = d.row_steps[1]
     assert not [issue for issue in d.unresolved if isinstance(issue, NotDerived) and MHC_FUSED in issue.params]
-    assert steps.shifts[MHC_FUSED] == ratios
-    assert steps.param_stated.get(MHC_FUSED, ()) == premises
+    assert MHC_FUSED not in steps.shifts
+    assert set(steps.param_stated[MHC_FUSED]) - set(premises) == {ROW_BLOCK_SATURATION}
+    assert ROW_BLOCK_SATURATION in parameterize(d, MUON)[MHC_FUSED].assumes
 
 
-def test_linear_branch_moves_each_slice_by_its_gradient_ratio(mhc_muon):
-    """The linear branch derives the same ratios without an extra share premise."""
-    d, split = mhc_muon
+def test_linear_branch_moves_each_slice_by_its_gradient_ratio(tied_muon):
+    """Read the linear share at Muon's point with growing fans. A fixed counted rank resolves to polar."""
+    d, split = tied_muon
+    name = "W_p"
     linear = Chain(Orthogonal(branch="linear"))
-    ratios, premises = _mhc_slice_ratios(d, linear, split)
+    p = d.params[name]
+    assert linear.transform_for(p.param, p.geometry).row_blocks is RowBlocks.RATIO
+    ratios, premises = _slice_ratios(d, linear, split, name)
     steps = parts.row_block_steps(d, linear, split)
-    assert not [i for i in steps.issues if MHC_FUSED in i.params]
-    assert steps.shifts[MHC_FUSED] == ratios
-    assert steps.param_stated.get(MHC_FUSED, ()) == premises
+    assert steps.issues == [] and steps.shifts == {name: ratios}
+    assert steps.param_stated.get(name, ()) == premises
 
 
 def test_exact_polar_brackets_unequal_slices(mhc_muon):
     d, split = mhc_muon
     optimizer = Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))
-    ratios, _ = _mhc_slice_ratios(d, optimizer, split)
+    ratios, _ = _slice_ratios(d, optimizer, split, MHC_FUSED)
     steps = parts.row_block_steps(d, optimizer, split)
     (issue,) = [i for i in steps.issues if i.params == (MHC_FUSED,)]
     assert isinstance(issue, NotDerived) and MHC_FUSED not in steps.shifts
     assert all(f"{reader} moves by its rule times {ratio} to 1" in issue
                for reader, ratio in ratios.items() if ratio != ONE)
     assert "gradient spectrum covers the step's (not derived)" in issue
+    assert ROW_BLOCK_SATURATION not in steps.param_stated.get(MHC_FUSED, ())
+
+
+def test_balanced_reports_the_slices_zeroed_in_the_limit(mhc_muon):
+    d, split = mhc_muon
+    optimizer = Chain(Balanced())
+    ratios, _ = _slice_ratios(d, optimizer, split, MHC_FUSED)
+    steps = parts.row_block_steps(d, optimizer, split)
+    (issue,) = [i for i in steps.issues if i.params == (MHC_FUSED,)]
+    assert isinstance(issue, NotDerived) and MHC_FUSED not in steps.shifts
+    dropped = [reader for reader, ratio in ratios.items() if ratio != ONE]
+    assert issue.endswith(f"{', '.join(dropped)} {'takes' if len(dropped) == 1 else 'take'} no step in the limit "
+                          "where the gradient is below the mean row RMS (zeroed by the relative row threshold tau)")
 
 
 def tied_halves():
@@ -643,6 +662,12 @@ def tied_halves():
 ENVELOPE, DEPTH = Mono().max(Mono.of(depth=1, width=-1)), Mono.of(depth=1)
 
 
+@pytest.fixture(scope="module")
+def tied_muon():
+    d = derive_for(tied_halves(), MUON)
+    return d, parts.slices_of(d.graph)
+
+
 def tied_gradients(d, optimizer):
     (blocks,) = [b for p, b in parts._slice_gradients(d, optimizer, parts.slices_of(d.graph), {"W_p"}, parts.RowBlockSteps())
                 if p == "W_p"]
@@ -662,20 +687,28 @@ def test_peak_slice_gradients_report_the_init_backward_reading(gradient_scale):
         assert {name for name, stated in steps.param_stated.items() if RANDOM_BACKWARD_INDEPENDENCE in stated} == {"W_p"}
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))],
-                         ids=["adam", "sgd", "muon", "exact-polar"])
-def test_envelope_slice_gradients_ordered_on_every_ray_are_read_exactly(optimizer):
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, Chain(Orthogonal(branch="linear")),
+                                       Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))],
+                         ids=["adam", "sgd", "linear", "exact-polar"])
+def test_envelope_slice_gradients_ordered_on_every_ray_are_read_exactly(optimizer, request):
     """An envelope's order on every ray is exact: Adam's eps sits at the smaller (an envelope) and both slices move
-    at the rule; SGD and Muon move q by its gradient ratio (q - k, an envelope); exact polar reports its bracket."""
-    d = derive_for(tied_halves(), optimizer)
+    at the rule. A gradient-linear or ratio step moves q by its gradient ratio. Exact polar reports its bracket."""
+    if optimizer.transform.row_blocks is RowBlocks.RATIO:
+        # This graph gives a frame. Read the linear share at Muon's point without deriving the full linear rule.
+        d, split = request.getfixturevalue("tied_muon")
+    else:
+        d = derive_for(tied_halves(), optimizer)
+        split = parts.slices_of(d.graph)
     assert tied_gradients(d, optimizer) == {"q": ENVELOPE, "k": DEPTH}
-    steps = parts.row_block_steps(d, optimizer)
-    if optimizer is ADAM:
+    steps = parts.row_block_steps(d, optimizer, split)
+    p = d.params["W_p"]
+    transform = optimizer.transform_for(p.param, p.geometry)
+    assert transform.row_blocks is optimizer.transform.row_blocks
+    if transform.row_blocks is RowBlocks.OWN and transform.eps(ONE, ONE, ONE) is not None:
         assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {"W_p": ENVELOPE}, [])
-        transform = optimizer.transform_for(d.params["W_p"].param, d.params["W_p"].geometry)
         rule = parameterize(d, optimizer)["W_p"]
         assert rule.eps == transform.eps(rule.multiplier + ENVELOPE, ONE, ONE)
-    elif optimizer in (SGD, MUON):
+    elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.RATIO):
         assert steps.issues == [] and steps.shifts == {"W_p": {"q": ENVELOPE - DEPTH, "k": ONE}}
     else:
         (issue,) = steps.issues
@@ -684,14 +717,21 @@ def test_envelope_slice_gradients_ordered_on_every_ray_are_read_exactly(optimize
 
 @pytest.mark.parametrize("optimizer", [SGD, MUON, Chain(Orthogonal(branch="linear")), Chain(Balanced())],
                          ids=["sgd", "muon", "linear", "balanced"])
-def test_envelope_slice_gradients_not_ordered_are_reported_for_that_parameter(monkeypatch, optimizer):
-    """Two envelopes neither below the other on every ray: the share is not derived, an issue on that parameter."""
+def test_crossed_slice_envelopes_report_why_the_share_is_refused(monkeypatch, optimizer):
+    """Each slice falls below the threshold on some ray. The other shares need a common gradient order."""
     d = derive_for(tied_halves(), SGD)
     crossed = {"q": (Mono.of(width=2).max(Mono.of(depth=1)), Mono.of(width=1)),
                "k": (Mono.of(width=1).max(Mono.of(depth=2)), Mono.of(width=1))}
     monkeypatch.setattr(parts, "_slice_gradients", lambda *args: [("W_p", crossed)])
-    (issue,) = parts.row_block_steps(d, optimizer).issues
-    assert issue.params == ("W_p",) and "not ordered on every ray" in issue
+    steps = parts.row_block_steps(d, optimizer)
+    (issue,) = steps.issues
+    assert isinstance(issue, NotDerived) and issue.params == ("W_p",) and "W_p" not in steps.shifts
+    r = d.params["W_p"]
+    if optimizer.transform_for(r.param, r.geometry).row_blocks is RowBlocks.THRESHOLD:
+        assert all(rows == r.param.fan_out for _, rows in crossed.values())
+        assert "q, k take no step in the limit" in issue and "zeroed by the relative row threshold tau" in issue
+    else:
+        assert "not ordered on every ray" in issue
 
 
 def test_axiswise_reads_plain_exponents_only():
@@ -709,47 +749,54 @@ def test_a_shared_slices_unchecked_step_is_in_its_rule():
     (Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)), "moves by its rule times n^-1 to 1, as far as"),
     (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"),
     (SOAP, "declares no share"), (Chain(Balanced(side="out")), "declares no share"),
-    (Chain(Balanced()), "{slice} takes no step in the limit"),
     (Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere"), "manifold's retraction")],
-    ids=["exact-polar", "shampoo", "soap", "balanced-out", "balanced-in", "sphere"])
+    ids=["exact-polar", "shampoo", "soap", "balanced-out", "sphere"])
 def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
     """Exact polar / Shampoo: the hidden slice moves between its gradient ratio and its own step, set by the pooled slice's
-    gradient spectrum: reported with the bracket. Row balancing reports the thresholded slice, column balancing and
-    SOAP report an undeclared share, and the whole-matrix sphere reports its coupled retraction."""
+    gradient spectrum: reported with the bracket. Column balancing and SOAP report an undeclared share, and the
+    whole-matrix sphere reports its coupled retraction."""
     _, d, (a, _) = pooled(optimizer)
     (issue,) = row_issues(d)
-    assert why.format(slice=a) in issue and a in issue
-    r = d.params[issue.params[0]]
-    if optimizer.transform_for(r.param, r.geometry).row_blocks is RowBlocks.THRESHOLD:
-        assert parts.ROW_BLOCK_SPECTRA in d.param_stated[issue.params[0]]
+    assert why in issue and a in issue
 
 
-def test_a_per_row_sphere_keeps_the_newton_schulz_bracket():
-    optimizer = Assignment([(is_vector, MUON, None), (is_matrix, MUON, Manifold(per="row"))], "row_sphere")
-    _, d, (a, z) = pooled(optimizer)
-    (issue,) = row_issues(d)
-    assert issue.params == ("fused.weight",) and "fused.weight" not in d.row_steps[1].shifts
-    assert f"{a} moves by its rule times {d.grad[a] - d.grad[z]} to 1, as far as {z}'s gradient spectrum" in issue
+@pytest.mark.parametrize("step", [MUON, Chain(Orthogonal(branch="linear"))], ids=["polar", "linear"])
+def test_a_per_row_sphere_keeps_the_newton_schulz_bracket(request, step):
+    d, split = request.getfixturevalue("mhc_muon" if step is MUON else "tied_muon")
+    name = MHC_FUSED if step is MUON else "W_p"
+    optimizer = Assignment([(is_vector, step, None), (is_matrix, step, Manifold(per="row"))], "row_sphere")
+    ratios, _ = _slice_ratios(d, optimizer, split, name)
+    steps = parts.row_block_steps(d, optimizer, split)
+    (issue,) = [i for i in steps.issues if i.params == (name,)]
+    assert name not in steps.shifts and ROW_BLOCK_SATURATION not in steps.param_stated[name]
+    assert all(f"{reader} moves by its rule times {ratio} to 1" in issue
+               for reader, ratio in ratios.items() if ratio != ONE)
+    assert "gradient spectrum covers the step's (not derived)" in issue
 
 
-@pytest.mark.parametrize("optimizer", [MUON, Chain(Balanced())], ids=["ratio", "threshold"])
+@pytest.mark.parametrize("optimizer", [Chain(Orthogonal(branch="linear")), Chain(Balanced())],
+                         ids=["linear", "threshold"])
 def test_slices_with_different_row_growth_are_reported(monkeypatch, optimizer):
-    """A fixed-row slice and a growing one require a padding correction before their gradients set a share."""
-    _, d, (a, z) = pooled(SGD)
-    name = "fused.weight"
+    """Non-proportional rows leave the linear step bracketed and the threshold share undetermined."""
+    d = derive_for(tied_halves(), SGD)
+    name = "W_p"
     r = d.params[name]
     rows = r.param.fan_out
-    assert ONE.strictly_below(rows) and d.grad[a].strictly_below(d.grad[z])
-    blocks = {a: (d.grad[a], ONE), z: (d.grad[z], rows)}
+    gradients = tied_gradients(d, SGD)
+    g_q, g_k = gradients["q"], gradients["k"]
+    assert ONE.strictly_below(rows) and g_q.le(g_k) and g_q != g_k
+    blocks = {"q": (g_q, ONE), "k": (g_k, rows)}
     monkeypatch.setattr(parts, "_slice_gradients", lambda *args: [(name, blocks)])
     steps = parts.row_block_steps(d, optimizer)
     (issue,) = steps.issues
     assert issue.params == (name,) and name not in steps.shifts
     transform = optimizer.transform_for(r.param, r.geometry)
+    assert transform.row_blocks is optimizer.transform.row_blocks
+    assert ROW_BLOCK_SATURATION not in steps.param_stated[name]
     if transform.row_blocks is RowBlocks.RATIO:
         fan_in = r.geometry.read_fan_in
-        upper = transform.entry(d.grad[a], fan_in, ONE) - transform.entry(d.grad[z], fan_in, rows)
-        assert f"{a} moves by its rule times {d.grad[a] - d.grad[z]} to {upper}, as far as {z}'s" in issue
+        upper = transform.entry(g_q, fan_in, ONE) - transform.entry(g_k, fan_in, rows)
+        assert f"q moves by its rule times {g_q - g_k} to {upper}, as far as k's gradient spectrum" in issue
     else:
         assert "slices' row counts scale unlike the fused rows (not derived)" in issue
         assert parts.ROW_BLOCK_SPECTRA in steps.param_stated[name]
@@ -769,7 +816,7 @@ def test_row_block_declarations():
     column one pools them; Shampoo's roots are bracketed only up to e_left + e_right = 1/2, blocked Shampoo is not
     declared; MARS's corrected gradient and AdEMAMix's numerator keep the inner's."""
     assert SignOrthogonal().row_blocks is RowBlocks.EQUAL
-    assert Orthogonal().row_blocks is RowBlocks.RATIO
+    assert Orthogonal().row_blocks is RowBlocks.SPANNED_BAND
     assert Orthogonal(branch="linear").row_blocks is RowBlocks.RATIO
     assert Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR).row_blocks is Kronecker().row_blocks is RowBlocks.SPANNED
     assert Balanced().row_blocks is RowBlocks.THRESHOLD
@@ -778,7 +825,7 @@ def test_row_block_declarations():
     assert Kronecker(0.5, 0.5).row_blocks is Kronecker(block=(ONE, ONE)).row_blocks is None
     assert {m: Elementwise(moment=m).row_blocks for m in ("entry", "rows", "factored", "columns")} == {
         "entry": RowBlocks.OWN, "rows": RowBlocks.OWN, "factored": RowBlocks.OWN, "columns": RowBlocks.POOLED}
-    assert Corrected(Orthogonal()).row_blocks is RowBlocks.RATIO
+    assert Corrected(Orthogonal()).row_blocks is RowBlocks.SPANNED_BAND
     assert Corrected(Orthogonal(branch="linear")).row_blocks is RowBlocks.RATIO
     assert AdEMAMix().row_blocks is RowBlocks.OWN
 
