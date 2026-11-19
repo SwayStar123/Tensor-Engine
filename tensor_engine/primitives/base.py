@@ -1359,9 +1359,10 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     sums = (Accumulation("depth", depth, gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
     if d.grad.get(op.output.name) is None:
         return sums
+    # the transposed blocks' maps: init (untied blocks' Jacobians independent) or grown, as the forward reads them
     how, stated = backward_coherence(d)
-    if how == Coherence.INDEPENDENT:
-        how = rules.depth_coherence(rules.Channel.PROP, op, d.assumptions)     # untied blocks' Jacobians are independent
+    channel = rules.Channel.PROP if how == Coherence.INDEPENDENT else rules.Channel.PROP_GROWN
+    how = rules.depth_coherence(channel, op, d.assumptions)
     return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
 
 

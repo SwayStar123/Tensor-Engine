@@ -854,14 +854,13 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both. In training the changes the blocks' updates build add with `Assumptions.depth_coherence`: each keeps a "
-    "common share rho, rho^2 = L^-beta (K_eff = 1 / rho^2, `rules.sum_gains`), so L of them add as "
-    "L^max(1 - beta/2, 1/2) and the per-block change that keeps the stream within its start is L^-alpha, "
-    "alpha = max(1 - beta/2, 1/2). The default (aligned, beta = 0, alpha = 1) is the depth-continuum reading: blocks at "
-    "nearby relative depth share their input and backward gradient, so the common share stays Theta(1) in L; beta = 1 "
-    "(no common share beyond chance) gives alpha = 1/2. beta is not derived. At a fixed rho the sum crosses from "
-    "the independent to the coherent law at L* = (1 - rho^2) / rho^2, below which the depth exponent is nearer 1/2: a "
-    "base-constant effect no exponent states.",
+    "gives both. In training the changes the blocks' updates build, and the gradients their transposed grown maps carry "
+    "back (a stream's, a depth stack's repeated reads), add over depth with `Assumptions.depth_coherence`: each keeps a "
+    "common share rho, rho^2 = L^-beta (K_eff = 1 / rho^2, `rules.sum_gains`), so L of them add as L^(1 - beta/2) and "
+    "the per-block change that keeps the stream within its start is L^-(1 - beta/2). The default (aligned, beta = 0) "
+    "is a proven upper bound whatever the coherence (claims.RESIDUAL_DEPTH_SUMS (2)) and the depth-continuum reading "
+    "(blocks at nearby relative depth share their input and backward gradient, CompleteP's and Depth-muP's correlated "
+    "updates); beta > 0 trades it for this assumption. beta is not derived.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 
@@ -878,8 +877,11 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The engine "
     "checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - D0) "
     "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
-    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. An update without the applied check states "
-    "`grown response unchecked`.",
+    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. At a fractional `depth coherence policy` "
+    "(beta > 0) the per-block deviation is L^-(1 - beta/2), outside the claim: the check is then that the deviations "
+    "summed with that coherence stay within the incoming change, and that their product stays within a constant of "
+    "the identity is stated (a common part L^-(1 - beta/2) summed over L blocks, and independent rests whose squares "
+    "sum to L^(beta - 1)). An update without the applied check states `grown response unchecked`.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )
@@ -1944,10 +1946,9 @@ class Assumptions:
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
-    depth_coherence: how the blocks' own per-step changes add over the L blocks of a stream (`DEPTH_COHERENCE`): ALIGNED
-        (default: each change keeps a common share Theta(1) in L, L terms add as L, alpha = 1) or a beta in [0, 1]
-        (K_eff = L^beta: the common share falls as L^-beta/2, the sum as L^max(1 - beta/2, 1/2), alpha = 1 - beta/2;
-        beta = 1 is INDEPENDENT, alpha = 1/2).
+    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream
+        (`DEPTH_COHERENCE`): ALIGNED (default, beta = 0: a common share Theta(1) in L, L terms add as L) or a beta in
+        [0, 1] (K_eff = L^beta: the sum is L^(1 - beta/2), so is the inverse per-block change; 1 is INDEPENDENT).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
@@ -2061,7 +2062,8 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        put("depth_coherence", _unit(coherence(self.depth_coherence), "depth_coherence"))
+        how = _unit(coherence(self.depth_coherence), "depth_coherence")       # beta 0 / 1 are aligned / independent
+        put("depth_coherence", {Beta("0"): Coherence.ALIGNED, Beta("1"): Coherence.INDEPENDENT}.get(how, how))
         for named in name_fields():
             if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
                 put(named.path[0], tuple(getattr(self, named.path[0])))

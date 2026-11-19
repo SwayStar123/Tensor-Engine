@@ -49,23 +49,25 @@ STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("nor
 # the multiplier of the branch: the fixed / free factor, times the learned step of a normalised (nGPT) residual
 BRANCH_FACTOR = If(NORMALIZED, Sum(K, Need(Var("sigma"), "the step's sigma")), K)
 SUMMED = dict(stream=STREAM, factor=K, depth=DEPTH, branch=BRANCH)      # the stream plus the branches over depth
-# a stream change compounded through the L blocks' near-identity grown maps (the grown-map channel, read coherently,
-# with both changes): the incoming change times the response's depth exponent (claims.FORCED_RESPONSE_NEAR_IDENTITY;
-# this tested L^-1 check is necessary for its hypothesis, not sufficient: `GROWN_MAP_NEAR_IDENTITY`), plus the
-# coherent depth sum of the per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
-GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"),
-                                                                     And(present_(Change(0)), present_(Change(1)))))
+# a stream change compounded through the L blocks' grown maps (the grown-map channel, with both changes): the per-block
+# grown actions summed over depth with the stated coherence must stay within the incoming change (`GROWN_MAP_NEAR_IDENTITY`;
+# this tested check is necessary for it, not sufficient). Read coherently (alpha = 1), the response keeps the incoming
+# change's depth exponent by claims.FORCED_RESPONSE_NEAR_IDENTITY; at a fractional coherence that is stated, not claimed.
+# The per-block actions summed over depth are the forcing (claims.RESIDUAL_DEPTH_SUMS)
+GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(present_(Change(0)), present_(Change(1))))
 
 
 def grown_response(per_block: Expr, depth: Expr) -> Expr:
     """`GROWN_RESPONSE` for a stream update writing ``per_block`` per block over ``depth`` blocks."""
+    over_depth = SumGains(depth, Str("depth_how"))
     return Let("per_block", per_block, Do(
-        Require(Sum(Ref("per_block"), depth),
-                "per-block grown-map action through {name} must be at most L^-1 relative to its incoming stream change",
-                bound=Change(0)),
-        Cat(Sum(Change(0), claim("FORCED_RESPONSE_NEAR_IDENTITY", depth=depth,
-                                 per_block=Sub(Ref("per_block"), Change(0)))),
-            Sum(Ref("per_block"), SumGains(depth, "aligned")))))
+        Require(Sum(Ref("per_block"), over_depth),
+                "per-block grown-map actions through {name} summed over depth must stay within its incoming stream "
+                "change", bound=Change(0)),
+        Cat(Sum(Change(0), If(str_eq(Str("depth_how"), "aligned"),
+                              claim("FORCED_RESPONSE_NEAR_IDENTITY", depth=depth,
+                                    per_block=Sub(Ref("per_block"), Change(0))), ONE_)),
+            Sum(Ref("per_block"), over_depth))))
 
 
 def summed_forward(summed: dict) -> Expr:
@@ -83,12 +85,17 @@ def summed_forward(summed: dict) -> Expr:
 
 
 GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
-SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+def summed_bound(a) -> str:
+    """How the per-block changes are summed per step (`Assumptions.depth_coherence`)."""
+    if a.depth_coherence == Coherence.ALIGNED:
+        return ("a coherent bound given the per-block changes, true whatever their coherence, "
+                "claims.RESIDUAL_DEPTH_SUMS (2)")
+    return f"the per-block changes summed with coherence {a.depth_coherence}: stated (`DEPTH_COHERENCE`), not a bound"
 
 
 def summed_share(primitive, op, derivation) -> DepthShare:
-    """A stream update's L writes (its input 1) summed as its rules sum them (`Primitive.depth_rules`): per step
-    coherently (claims.RESIDUAL_DEPTH_SUMS (2)), at init the forward rule's requirement (CLT, or coherent if
+    """A stream update's L writes (its input 1) summed as its rules sum them (`Primitive.depth_rules`): per step with
+    the stated depth coherence (`summed_bound`), at init the forward rule's requirement (CLT, or coherent if
     depth-tied; a part identical in every block, or coinciding buffers, read so)."""
     stream, branch = op.inputs
     dxs = [None, derivation.delta[branch.name]]
@@ -106,7 +113,7 @@ def summed_share(primitive, op, derivation) -> DepthShare:
         attained = primitive.depth_share(op, differ)
         init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
     return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
-                      mono_max(changes) if changes else None, reading, SUMMED_BOUND)
+                      mono_max(changes) if changes else None, reading, summed_bound(derivation.assumptions))
 
 
 def _normalized(op) -> bool:
@@ -252,7 +259,7 @@ class Residual(Primitive):
                           mono_max(changes) if changes else None,
                           "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
                           "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
-                          "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
+                          "earlier writes by a factor no rule bounds)", summed_bound(derivation.assumptions))
 
     def base_counts(self, op, graph):
         start = graph.stream_of(op.output).name       # the blocks the branches are summed over

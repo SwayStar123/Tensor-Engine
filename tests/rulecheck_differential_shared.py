@@ -74,7 +74,8 @@ from tests import disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
-from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
+from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
+                                   OPTIMIZERS as SHARED_OPTIMIZERS)
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
@@ -1554,7 +1555,7 @@ def _units(graphs=None, builtin: bool = True) -> list:
     the named extras."""
     units: list = [(gname, aname, oname)
                    for gname in GRAPHS if graphs is None or gname in graphs
-                   for aname in ASSUME if aname == "default" or gname in FULL
+                   for aname in ASSUME if aname == "default" or gname in ASSUMPTION_GRAPHS.get(aname, FULL)
                    for oname in OPTS if oname in SLOW.get(gname, OPTS) and not (oname in RANK_OPTS and gname not in RANKED)]
     units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
               if graphs is None or set(selected) & set(graphs)]

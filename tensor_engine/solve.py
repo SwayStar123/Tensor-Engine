@@ -6967,7 +6967,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
               *_diluted_reads(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = _growing_updates(graph)
-    if any(change[op.output][Channel.PROP] is not None for op in growing):
+    if any(change[op.output][Channel.PROP] is not None for op in growing) or (
+            growing and assumptions.depth_coherence != Coherence.ALIGNED):
         stated.append(DEPTH_COHERENCE)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:

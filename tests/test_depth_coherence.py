@@ -34,18 +34,29 @@ def test_a_free_branch_factor_is_the_inverse_of_the_blocks_change_sum(graph, how
     assert "depth coherence policy" in {s.name for s in d.stated}
 
 
-@pytest.mark.parametrize("how", READINGS)
+def lr_depth(graph, how) -> dict:
+    d = derive_for(graph, ADAM, Assumptions(depth_coherence=how))
+    return {n: r.lr.get("depth") for n, r in parameterize(d, ADAM, MultiplierFree()).items() if r.lr is not None}
+
+
 @pytest.mark.parametrize("graph", (attnres_graph, mhc), ids=("attnres", "mhc"))
-def test_the_branch_outputs_lr_is_the_inverse_of_the_blocks_change_sum(graph, how):
-    """A fixed branch factor: the branch outputs' lr carries the depth exponent (a depth stack's repeated reads sum
-    their gradient with the grown maps' coherence, so the fixed points settle at every reading)."""
-    d = derive_for(graph(), ADAM, Assumptions(depth_coherence=how))
-    lrs = [r.lr.get("depth") for r in parameterize(d, ADAM, MultiplierFree()).values() if r.lr is not None]
-    assert min(lrs) == -depth_sum(how).get("depth")
+def test_a_fixed_branch_factor_moves_the_branch_outputs_lr_only(graph):
+    """A fixed branch factor: the parameters the coherent reading gives a depth lr (the branch outputs) take the
+    inverse of the blocks' change sum, every other lr is unchanged (a depth stack's repeated reads sum their gradient
+    with the grown maps' coherence, so its fixed points settle at every reading)."""
+    g = graph()
+    aligned = lr_depth(g, "aligned")
+    branch = {n for n, e in aligned.items() if e}
+    assert branch
+    for how in READINGS[1:]:
+        moved = lr_depth(g, how)
+        assert {n: moved[n] for n in branch} == dict.fromkeys(branch, -depth_sum(how).get("depth"))
+        assert {n: e for n, e in moved.items() if n not in branch} == {n: e for n, e in aligned.items() if n not in branch}
 
 
-def test_the_family_spans_alpha_one_to_one_half():
-    assert [depth_sum(how) for how in READINGS] == [Mono.of(depth=1), Mono.of(depth="3/4"), Mono.of(depth="1/2")]
+def test_the_family_ends_are_the_coherence_vocabulary():
+    assert Assumptions(depth_coherence="0") == Assumptions()
+    assert Assumptions(depth_coherence="1") == Assumptions(depth_coherence="independent")
 
 
 @pytest.mark.parametrize("how", ("-1/2", "3/2", "coherent"))

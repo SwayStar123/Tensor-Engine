@@ -89,11 +89,11 @@ ASSUMPTIONS = {
     "default": Assumptions(),
     "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
-    "depth_independent": Assumptions(depth_coherence="independent"),    # the alpha = 1/2 end of the depth family
+    "depth_half": Assumptions(depth_coherence="1/2"),     # a fractional depth coherence: per-block change L^-3/4
 }
 
 FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu", "moe"}
-ASSUMPTION_GRAPHS = {"depth_independent": {"deep", "attnres"}}     # a set read only on these (else FULL_ASSUMPTIONS)
+ASSUMPTION_GRAPHS = {"depth_half": {"deep", "attnres"}}     # a set read only on these (else FULL_ASSUMPTIONS)
 
 TRAINING_SCALES = (       # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
     None, TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"),
