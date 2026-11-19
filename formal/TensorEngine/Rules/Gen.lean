@@ -256,7 +256,7 @@ def linearFanOut : Expr :=
 
 /-- `primitives.grouped.PROPAGATION_FAN_OUT` -/
 def groupedPropagationFanOut : Expr :=
-  (.ite (.flag .batched) linearFanOut groupedStackedFanOut)
+  (.ite (.flag .batched) linearFanOut (.sum groupedActive (.var .paramFanOut)))
 
 /-- `primitives.linear._USED_FAN_IN` -/
 def linearUsedFanIn : Expr :=

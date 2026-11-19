@@ -108,6 +108,21 @@ def test_a_broadcast_stack_derives_as_the_matrix_it_stacks(latent, heads, monkey
     assert n_dense == n_stack
 
 
+def test_a_routed_stack_reads_its_change_on_the_active_members_rows():
+    """A route's k active members are the rows a built change reaches (k x a member's fan-out); a batched stack is
+    block-diagonal, each member's change its own (its member fans)."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.linear import read_fans
+    from tensor_engine.primitives.route import moe_block
+    stacks = [op for op in moe_block().ops if op.kind == "grouped"]
+    assert {op.attrs["batched"] for op in stacks} == {False, True}
+    for op in stacks:
+        fan_in, fan_out = read_fans(op)
+        rows = fan_out if op.attrs["batched"] else op.attrs["support"] + fan_out
+        assert of(op).propagation_fans(op) == (fan_in, rows)
+        assert op.attrs["batched"] or rows != op.param.group + fan_out      # k, not every member
+
+
 # ----- a weak consumer: a vanishing share ----------------------------------------------------------------------------
 
 # the owners of W_side's built share: its weight and the parameters upstream of its input (not W_main)
