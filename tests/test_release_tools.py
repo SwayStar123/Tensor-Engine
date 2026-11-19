@@ -5,6 +5,7 @@ import math
 import random
 import shutil
 import statistics
+import types
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ from experiments.models.llama import Llama
 from experiments.release import (
     advance,
     analyze,
+    arms,
     check_env,
     collect,
     coord,
@@ -159,8 +161,9 @@ def test_parameter_estimate_is_exact_model_count(arch):
 def test_medium_target_resources_follow_time_and_parallel_rules():
     llama = sweep.base_config("medium", "T", "llama", "engine", 2048, 24, -8, 1)
     deepseek = sweep.base_config("medium", "T", "deepseek", "engine", 1536, 6, -8, 1)
-    assert llama["nodes"] == 4
-    assert deepseek["nodes"] == 2
+    for config in (llama, deepseek):    # whole nodes finishing within 10 h at the assumed MFU
+        assert config["nodes"] == math.ceil(sweep.config_gpu_hours(config) / (10 * sweep.GPUS_PER_NODE))
+    assert (llama["nodes"], deepseek["nodes"]) == (4, 1)
     assert llama["parallel"] == "ddp"
     assert deepseek["parallel"] == "ddp"
 
@@ -256,6 +259,22 @@ def test_duration_followups_preserve_each_curve_identity(tmp_path):
         assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
 
 
+@pytest.mark.parametrize("mixers, blocks, sequence", [
+    (("attention",), 2 * (768 + 3 * 16 * 44 + 32), 2 * 6 * 8 * 16),
+    # gdn: q / k / v 768, their convolutions 3 · 2 heads · 8 · 4 taps, b / a projections 32 each, decay bias 2, gate 256,
+    # wo 256; its scan 3 d (8 SCAN_CHUNK + 6 head_dim) per position
+    (("gdn", "attention"), (768 + 192 + 32 + 32 + 2 + 256 + 256) + 768 + 2 * (3 * 16 * 44 + 32),
+     3 * 16 * (8 * 16 + 6 * 8) + 6 * 8 * 16),
+])
+def test_flops_per_token_counts_each_matmul_once(mixers, blocks, sequence):
+    """d 16, L 2, V 11, T 8, head_dim 8: 6 × (per block: wq 256 + wk, wv 128 each + wo 256 + the FFN + norms 32, or
+    the delta mixer's weights; final norm 16; head 11·16, once) + each block's sequence term."""
+    with torch.device("meta"):
+        model = Llama(16, 2, 11, 8, 8, False, mixers)
+    cfg = types.SimpleNamespace(arch="llama", mixers=mixers, depth=2, seq=8, width=16, vocab=11, head_dim=8)
+    assert arms.flops_per_token(cfg, model) == 6 * (blocks + 16 + 11 * 16) + sequence
+
+
 def test_protocols_compute_table_and_the_stage_totals_it_quotes_are_the_generated_ones(capsys):
     protocol = (Path(sweep.__file__).parent / "PROTOCOL.md").read_text(encoding="utf-8")
     sweep.main(["--compute-table"])
@@ -304,7 +323,7 @@ def test_identity_requires_embedded_fields_and_distinguishes_beta_control():
     with pytest.raises(ValueError, match="duration_factor"):
         analyze.ExperimentIdentity.from_row({**missing, "config": missing})
     with pytest.raises(ValueError, match="disagrees"):
-        analyze.ExperimentIdentity.from_row({**config, "gauge": "unit", "config": config})
+        analyze.ExperimentIdentity.from_row({**config, "transfer_source": "own", "config": config})
 
 
 def test_analysis_math():
@@ -567,7 +586,6 @@ def _write_run(root, row, events=()):
         "experts": row.get("experts", 0),
         "tokens": row.get("tokens", 1),
         "batch_seqs": row.get("batch_seqs", 1),
-        "gauge": row.get("gauge", "mup"),
         "role_lr": row.get("role_lr", {}),
         "engine_hold_betas": row.get("engine_hold_betas", False),
         "transfer_source": row.get("transfer_source", ""),
@@ -1468,7 +1486,7 @@ def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path, planted):
     assert _gate_status("2", tmp_path, "2.5") == "PASS"
     _set_val_loss(    # seed-1 minimum at the scan's lowest lr: monotone in the scanned role's lr
         tmp_path,
-        lambda row: row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == "hidden" and row["gauge"] == "mup",
+        lambda row: row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == "hidden",
         lambda row: 1 + math.log2(row["role_lr"]["hidden"]) / 100,
     )
     assert _gate_status("2", tmp_path, "2.5") == "FAIL"
@@ -1525,9 +1543,7 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
         pass
     while save("P", "kappa-seeds"):    # P's κ looks until the walk is done
         pass
-    for stage, phase in (
-        ("T", "target"), ("T", "target-seeds"), ("T", "parity"), ("X", "xglobal"), ("X", "xglobal-seeds"),
-    ):
+    for stage, phase in (("T", "target"), ("T", "target-seeds"), ("T", "parity")):
         save(stage, phase)
     for role in TUNED_ROLES:
         assert {row["scan_role"] for row in save("X", "xroles")} == {role}
@@ -1535,26 +1551,24 @@ def _synthetic_small_run(root, engine_drift=0.0, noise=True):
         save(stage, phase)
 
 
-def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_config(tmp_path, planted):
+def test_no_x_config_duplicates_a_p_config(tmp_path, planted):
     planted(tmp_path, _synthetic_small_run)
     runs = tmp_path / "runs"
-    xglobal = sweep.generate("small", "X", "xglobal", runs)
-    assert {c["gauge"] for c in xglobal} == {"unit"}
     everything = [
         c
         for stage, phase in (
-            ("P", "grid"), ("X", "xglobal"), ("X", "xglobal-seeds"), ("X", "xroles"), ("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget"),
+            ("P", "grid"), ("X", "xroles"), ("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget"),
         )
         for c in sweep.generate("small", stage, phase, runs)
     ]
     identities = [json.dumps({k: v for k, v in c.items() if k not in ("name", "stage")}, sort_keys=True) for c in everything]
     assert len(identities) == len(set(identities))
-    x_mup = [c for c in everything if c["stage"] == "X" and c["gauge"] == "mup"]
-    assert {c["arch"] for c in x_mup} == {"llama", "deepseek"}
-    assert all(c["role_lr"] for c in x_mup)    # no global-grid run in the μP gauge
+    x = [c for c in everything if c["stage"] == "X"]
+    assert {c["arch"] for c in x} == {"llama", "deepseek"}
+    assert all(c["role_lr"] for c in x)    # no global-grid X run: the global grid is P's
     rows = sweep._results(runs)
     for c in sweep.generate("small", "X", "xfinal", runs):
-        assert c["log2_lr"] == sweep.proxy_lr(rows, c["arch"], gauge=c["gauge"])    # P's optimum in the μP gauge
+        assert c["log2_lr"] == sweep.proxy_lr(rows, c["arch"])    # P's optimum
 
 
 def _averaged_best_moved(rows):
@@ -1795,6 +1809,7 @@ def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):
 
 def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
     spec = sweep.PROTOCOL["requeue"]
+    assert spec["slices"] == 2    # PROTOCOL Stage 1b: two slices' work, so two or three 20-min slices
     config = sweep.generate("small", "requeue", "requeue", tmp_path)[0]
     assert (config["nodes"], config["batch_seqs"]) == (2, 256)
     assert config["batch_seqs"] % (4 * config["nodes"] * config["micro_seqs"]) == 0
@@ -1804,7 +1819,7 @@ def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
     )
     slice_seconds = (spec["minutes"] - spec["lead_minutes"]) * 60
     assert config["tokens"] / rate == pytest.approx(spec["slices"] * slice_seconds, rel=1e-3)
-    assert config["tokens"] < 5_000_000_000    # was 20B: about ten requeue cycles and never finished
+    assert slice_seconds < config["tokens"] / rate < 3 * slice_seconds    # requeues once at least, ends within three
 
 
 def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):
@@ -1915,13 +1930,13 @@ def test_a_duplicate_target_or_exploratory_seed_is_that_lines_error_not_a_crash(
     planted(tmp_path, _synthetic_small_run)
     target = _run_dir(tmp_path, stage="T", arch="llama", arm="engine", seed=2, transfer_source="", engine_hold_betas=False)
     shutil.copytree(target, tmp_path / "runs" / "duplicate-target")
-    own = _run_dir(tmp_path, stage="X", arch="deepseek", gauge="mup", transfer_source="own", seed=2)
+    own = _run_dir(tmp_path, stage="X", arch="deepseek", transfer_source="own", seed=2)
     shutil.copytree(own, tmp_path / "runs" / "duplicate-own")
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     gates = (tmp_path / "analysis" / "small" / "gates.md").read_text()
     assert "llama: seed 2 has two runs" in gates
     assert "deepseek Engine vs tuned SP" in gates
-    assert "mup own: seed 2 has two runs" in (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
+    assert "- own: seed 2 has two runs" in (tmp_path / "analysis" / "small" / "exploratory.md").read_text()
 
 
 def test_missing_p_runs_print_pending_not_undetermined(tmp_path, planted):

@@ -819,7 +819,7 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.validate import _inputs, _mean_loss
+    from tensor_engine.validate import _inputs, mean_loss
     seq = 8
     for graph, base, depth in ((zoo_mlp(), {"in": 16, "hidden": 32, "out": 8}, {}),
                                (deep_transformer(modern=True),
@@ -839,7 +839,7 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
         before = {k: p.detach().clone() for k, p in model.params.items()}
         opt = EngineOptimizer(groups)
         logits, _ = model(None, inputs=_inputs(graph, shape, 4, seq))
-        _mean_loss(graph, logits, None, 4).backward()
+        mean_loss(graph, logits, None, 4).backward()
         opt.step()
         for group in groups:
             (p,) = group["params"]

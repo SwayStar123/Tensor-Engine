@@ -341,7 +341,7 @@ T5_PLACED = ({**_moves((*(f"model.decoder.block.0.layer.0.SelfAttention.{p}.weig
 # fixed position table (tied proj_out is read); gauges: the decoder's stream, each fc1 against its norm, the encoder's
 # attention; placements: the decoder's scores and tied head (its final norm carries the head's n^-1), the encoder's
 # scores
-WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing", *("gauge",) * 6)
+WHISPER_LINT = ("vanishing", "vanishing", "vanishing", *("gauge",) * 6)
 # theory: Whisper's fixed n^-1/2 on q (derived 1) and unscaled scores (derived n^-1) rescale each self-attention's q
 # (weight and bias) and k, n^(-1/4) each (their exchange split equally), and the cross-attention's k, n^(-1/2); the
 # decoder's also moves the tied head (unscaled against the derived n^-1), carried by the decoder's final norm (weight
@@ -478,6 +478,23 @@ def test_attention_projections_bind_every_slice(name, fused):
     assert [(s.param, s.reason) for s in sliced(traced.graph)] == [(param, None) for param in fused]
     assert not [issue for issue in derivation.issues if isinstance(issue, (NotMaximal, NotDerived))]
     assert "slice maximality unchecked" not in [s.name for s in derivation.stated]
+
+
+@pytest.mark.slow
+def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
+    """`UserModule.live` executes GPT-2 at its example's shapes (the position axis no FX node records): softmax's shift
+    invariance proves the key third of c_attn.bias dead, so the dense check refutes it, resting on exact cancellation."""
+    case = next(case for case in CASES if case.name == "hf_gpt2")
+    require_pinned(case.package)
+    traced = traced_case(case.name)
+    d = derive_for(traced.graph, ADAM)
+    module = validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+    bias = "model.transformer.h.0.attn.c_attn.bias"
+    live = module.live()
+    third = live.params[f"{bias}__0"].numel() // 3
+    assert live.proved(f"{bias}__0").nonzero().flatten().tolist() == list(range(third, 2 * third))
+    found = validate.dense_gradient_support(module, seeds=3)
+    assert bias in found.refuted and found.failures[bias].endswith("assumes: exact cancellation")
 
 
 @pytest.mark.slow

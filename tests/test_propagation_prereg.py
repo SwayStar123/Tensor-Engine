@@ -12,13 +12,11 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
 
-import re
-
 import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CASE_KEYS, DATA, DEEPSEEK_ISSUES, DERIVED, OLD, Issue
+from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, MOE_ISSUES, OLD, ROUTE_UNSPLIT_ISSUE, Issue
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -73,35 +71,28 @@ SHARES_COARSENED = {
 }
 
 
-# #169 (ed320f8): a linear-in-gradient step sized at one gradient scale is reported not maximal where the other
-# is larger
-STEP_SIZED_ISSUE = re.compile(r"(\S+)'s step, linear in its gradient, is sized at the larger of its training-scale "
-                              r"gradient .+ and init-scale one .+ \(`ParamResult\.grad_peak`\), so it is below its "
-                              r"derived update (?:at init|in training) by .+ on the rays where that ratio is below 1")
-STEP_SIZED = ("#169 reports an SGD step sized at the larger of its training- and init-scale gradients as not maximal "
-              "where the other is larger (`solve`, `ParamResult.grad_peak`): a new issue, no exponent changes")
-# the uses #169 reports, in issue order
-STEP_SIZED_USES = {
-    "gqa_fixed_kv/sgd": ("ln_attn", "W_q", "W_k", "W_v", "q_norm", "k_norm", "W_o"),
-    "gqa_head_dim/sgd": ("W_q", "W_k", "q_norm", "k_norm"),
-    "shared_qk_head_dim/sgd": ("W_q",),
-    "tied_unit_logits/sgd": ("q_norm", "k_norm"),
-    "transformer_head_dim_unembed/sgd": ("W_q", "W_k", "q_norm", "k_norm"),
-    "transformer_tied_blocks/sgd": ("q_norm", "k_norm"),
-    "transformer_tied_head/sgd": ("q_norm", "k_norm"),
-    "transformer_unembed/sgd": ("q_norm", "k_norm"),
-}
 # the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the coupled
 # derivation fails its evaluation, so the routers' crossed inits are held (`Checked.HELD`); master's capped-share issues
 # are gone (the uses are read coarsened, and stated)
-GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`DEEPSEEK_ISSUES`; "
+GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed inits held (`MOE_ISSUES`; "
                   "master's V4 derivation gives them too, re-run 2026-11-15; its frontier issue tests fail on both "
                   "replicas, their expectations predating them)")
 
+# The K3 rows were last regenerated on 2026-10-16 (b253b86d); the reduced replica, bisected over master's engine
+# commits, gives no issue at #109, the held inits from ed320f8b on and the grown maps from #190 on, the same at #251's
+# parent as at #251 (findings 2026-11-17)
+KIMI_GROWN_AND_HELD = ("DeepSeek's two kinds (`GROWN_AND_HELD`) on K3's routed experts and routers: #190 refutes the "
+                       "w_in / w_gate sign updates' tested gain; from ed320f8b (Task 110) the coupled rules' evaluation "
+                       "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
+KIMI_UNSPLIT_AND_HELD = ("from ed320f8b (Task 110) each route refuses its scores' upstream parameters, whose Muon "
+                         "(polar, flat) update has no coherent / own split (`route._unsplit`), and the routers' crossed "
+                         "inits are held as under Adam")
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
+EARLIEST_ENTRIES = ("a depth stack's writers are read at its earliest entries' gradient (DepthStack.earliest_gradient), "
+                    "so a block parameter's training gradient loses the typical entry's L^-1")
 
 
 def _leaf_paths(old, new, path=()):
@@ -119,11 +110,12 @@ def _record(changes, prefix, names, old, new, reason):
         changes[prefix + (name,)] = (old, new, reason)
 
 
-def _router_changes(changes, ops, routers, optimizer):
-    """``ops``: the activations reading the routers, in issue order."""
+def _router_changes(changes, ops, routers, optimizer, depth="L^-1 "):
+    """``ops``: the activations reading the routers, in issue order; ``depth``: the block gradients' depth factor."""
+    reason = ROUTER_GRAD if depth else f"{ROUTER_GRAD}; {EARLIEST_ENTRIES}"
     for router in routers:
         changes[("uses", router, "fan_out")] = ("experts", "experts granularity", ROUTER_FAN_OUT)
-        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)", "L^-1 experts^(-1/2) granularity^-1", ROUTER_GRAD)
+        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)", f"{depth}experts^(-1/2) granularity^-1", reason)
         if optimizer == "muon":
             changes[("uses", router, "output_delta")] = ("1", "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
                                                          ROUTER_VANISHES)
@@ -131,22 +123,24 @@ def _router_changes(changes, ops, routers, optimizer):
         changes[("issues",)] = ([], [ROUTER_ISSUE.format(op, router) for op, router in zip(ops, routers)], ROUTER_VANISHES)
 
 
-def _expert_use_leaves(changes, names, optimizer):
+def _expert_use_leaves(changes, names, optimizer, depth="L^-1 "):
     values = {
         "fan_in": (None, "n"),
         "fan_out": (None, "granularity^-1 n"),
         "input_delta": (None, "1"),
         "output_delta": (None, "1"),
         "sigma": (None, "granularity^(-1/2) n^(-1/2)"),
-        "grad": (None, ("min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), "
-                         "L^-1 experts^(-1/2) n^-1)" if optimizer == "adam"
-                        else "L^-1 experts^(-1/2) n^-1")),
+        "grad": (None, (f"min({depth}experts^(-1/2) granularity^(-1/2) n^(-1/2), "
+                         f"{depth}experts^(-1/2) n^-1)" if optimizer == "adam"
+                        else f"{depth}experts^(-1/2) n^-1")),
         "mu": (None, "n^-1" if optimizer == "adam" else "granularity^(-1/2) n^(-1/2)"),
     }
     for name in names:
         local = {**values, "input": (None, None), "param": (None, name)}
         for field, (old, new) in local.items():
-            changes[("uses", name, field)] = (old, new, EXPERT_USE_REASONS[field])
+            reason = EXPERT_USE_REASONS[field]
+            changes[("uses", name, field)] = (old, new, reason if depth or field != "grad"
+                                              else f"{reason}; {EARLIEST_ENTRIES}")
 
 
 def _deepseek_changes(version, optimizer):
@@ -200,7 +194,7 @@ def _deepseek_changes(version, optimizer):
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     if capped:
-        changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in DEEPSEEK_ISSUES[version]],
+        changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"]],
                                 GROWN_AND_HELD)
     if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
         mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
@@ -212,8 +206,20 @@ def _deepseek_changes(version, optimizer):
     return changes
 
 
-def _kimi_changes(optimizer):
+# each mixer use's grad without its L^-1: layers 0-2, then layer 3 (MLA)
+KIMI_MIXERS = {"f_down.weight": "1", "wk": "n^-1", "wq": "n^-1", "wv": "n^-1"}
+KIMI_MLA = {"wkv_a.weight": "1", "wq_b": "n^-1"}
+
+
+def _kimi_changes(optimizer, stacked):
+    """``stacked``: the depth-stack replica (kimi_k3), whose block gradients are read at the earliest entries'."""
     changes = {}
+    depth = "" if stacked else "L^-1 "
+    if stacked:
+        for i, mixers in ((0, KIMI_MIXERS), (1, KIMI_MIXERS), (2, KIMI_MIXERS), (3, KIMI_MLA)):
+            for name, grad in mixers.items():
+                old = "L^-1" if grad == "1" else f"L^-1 {grad}"
+                changes[("uses", f"blocks.0.layers.{i}.mixer.{name}", "grad")] = (old, grad, EARLIEST_ENTRIES)
     for i in range(4):
         body = f"blocks.0.layers.{i}.moe"
         narrow_old = ["n^(-1/2)", "n^-1" if optimizer == "adam" else "n^(-1/2)"]
@@ -226,11 +232,18 @@ def _kimi_changes(optimizer):
                     else "granularity^(1/2) n^(-1/2)"]
         changes[("params", f"{body}.w_out")] = (narrow_old, wide_new, EXPERT_PARAM)
         names = [f"{body}.w_gate", f"{body}.w_in"]
-        _expert_use_leaves(changes, names, optimizer)
+        _expert_use_leaves(changes, names, optimizer, depth)
         for name in names:
             changes[("uses", name, "input")] = (None, f"{body}.w_down.weight", EXPERT_USE_REASONS["input"])
     _router_changes(changes, ("sigmoid_2", "sigmoid_8", "sigmoid_14", "sigmoid_19"),
-                    [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer)
+                    [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer, depth)
+    held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"kimi_k3/{optimizer}"]]
+    if optimizer == "adam":
+        changes[("issues",)] = ([], held, KIMI_GROWN_AND_HELD)
+    else:
+        _, degenerate, reason = changes[("issues",)]
+        refused = [Issue(ROUTE_UNSPLIT_ISSUE, f"route{f'_{i}' if i else ''}") for i in range(4)]
+        changes[("issues",)] = ([], refused + degenerate + held, f"{reason}; {KIMI_UNSPLIT_AND_HELD}")
     return changes
 
 
@@ -241,10 +254,8 @@ CHANGED = {
                                  ("uses", "W_side", "sigma"): ("n^-1", "n^(-1/2)", STOP_GRADIENT)},
     **{f"{model}/{opt}": _deepseek_changes(model, opt)
        for model in ("deepseek_v4", "deepseek_v41") for opt in ("adam", "muon")},
-    **{f"{model}/{opt}": _kimi_changes(opt)
+    **{f"{model}/{opt}": _kimi_changes(opt, model == "kimi_k3")
        for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
-    **{key: {("issues",): ([], [Issue(STEP_SIZED_ISSUE, use) for use in uses], STEP_SIZED)}
-       for key, uses in STEP_SIZED_USES.items()},
 }
 
 

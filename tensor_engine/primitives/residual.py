@@ -12,17 +12,17 @@ from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCO
                            Stated)
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..crossover import BaseCount
-from ..errors import DerivationError, UnsupportedMeasurementError
+from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
-from .base import (BUFFERS_DIFFER, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence, DepthShare,
-                   OwnGains, Primitive, per_entry_support, Sums, backward_sum, buffers_differ, constant_start,
-                   derived_factor, equal, identical_share, mix, passes, rescaled, stream_depth_sums,
-                   undeclared, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
+                   DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
+                   equal, identical_share, mix, param_axes, passes, per_entry_support, rescaled, same_axes,
+                   stream_depth_sums, suffix_axes, undeclared, weight_gradient)
 
 
 def _floored_end(branch):
@@ -73,6 +73,7 @@ class _DerivedScales(dict):
 
 class Residual(Primitive):
     kind = "residual"
+    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
     layout_preserving = True
     equivariant = True
@@ -361,16 +362,6 @@ class Residual(Primitive):
         x, branch = step.constants
         return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
 
-    def demand(self, op, step, out):
-        from .dependence import pointwise, reduce_to
-        if not _normalized(op):
-            return pointwise(step, out), None
-        # the renormalisation over the stream's features makes each output read the whole position
-        features = tuple(range(-len(op.output.dims), 0))
-        position = out.any(features, keepdim=True).expand(out.shape)
-        moved = (step.constants[1] - step.constants[0] != 0) & (not step.same(0, 1))   # the step multiplies branch - x
-        return pointwise(step, position), reduce_to(position & moved, step.w_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
         return not _normalized(op)     # entrywise; the normalised variant normalises the trailing axes
@@ -409,13 +400,18 @@ class Residual(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, mix_uses, scaled, sum_kurtosis
+        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_scales
         if _normalized(op):
-            raise DerivationError(f"first-step coefficients of {op.output.name}: a normalised residual")
+            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
         energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
         uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None
-        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], scaled(xs[1], a)), uses=uses)                  # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
+        branch = scaled(xs[1], a)
+        scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
+                  if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
+        # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
+        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], branch), uses=uses,
+                        **sum_flags([xs[0], branch], scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its

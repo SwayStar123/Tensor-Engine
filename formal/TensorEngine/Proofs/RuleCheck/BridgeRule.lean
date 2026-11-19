@@ -117,7 +117,7 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       FwdHypPrim A r op p ctx (qw :: qs :: rest) qz
   | attendOverlap {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {kx eff e : Exp} {qw qs ql : ℝ → ℝ}
       {rest : List (ℝ → ℝ)} {qz qm n : ℝ → ℝ} (hk : op.kind = "attend") (hkeys : op.keys = some kx)
-      (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
+      (hcoh : averagedCoherent op ctx.assumptions = true)
       (heff : acrossEffectiveCount op ctx.assumptions kx = pure eff)
       (hao : acrossOverlapOf op ctx.assumptions = some e)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (h0 : Nonneg qw ∧ Nonneg qm ∧ Nonneg qs ∧ Nonneg ql) (Km : ℝ)

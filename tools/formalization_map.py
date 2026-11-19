@@ -266,6 +266,7 @@ ASSUMPTION_DISPOSITIONS = {
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
+    "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
@@ -306,6 +307,15 @@ ASSUMPTION_DISPOSITIONS = {
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
+    "kappa at init": "transfer reading, approximation, stated — kappa is E[b] / E[a] of the loss's quadratic model "
+                     "along the first step at init, exact in the width limit, Monte Carlo with a stated error",
+    "kappa step expansion": "estimator premise, stated — `tp.kappa._step_bound` widens the removed h^2 term by a "
+                            "remainder bounded only if kappa's step expansion decays at the nearest recorded "
+                            "singularity's rate",
+    "kappa particle bias": "estimator premise, stated — `tp.kappa` reads the particle bias at 2V as |kappa_V - "
+                           "kappa_2V|, exact only for an O(1/V) bias",
+    "factorised rate split":"transfer policy, stated — role matching's first-order flat split of one group's rate "
+                             "over the factors of its factorised counterpart",
     "head-averaged scores": "conditional modelling assumption: head scores, score changes and shares read as averages "
     "over a growing head count (shown for canonical-rate SGD in P43, not formalised); their maxima over heads grow "
     "polylogarithmically",
@@ -371,7 +381,7 @@ ASSUMPTION_DISPOSITIONS = {
         "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
         "covariance reading)"),
     "position-reduction initialization independence and trained-change coherence":
-        "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
+        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "rare threshold straddles": (
@@ -468,6 +478,15 @@ ASSUMPTION_DISPOSITIONS = {
                                "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
                                "bounded own-channel sums and an O(1/L) remainder, which fails under the engine's "
                                "alpha = 1/2 weight decay"),
+    "depth entries below the first": "not derived, stated where it applies — a depth stack's pushed entries below its "
+                                     "first entry's scale make the same-scale read forward over-state the reads; the "
+                                     "gradients through them may be under-stated",
+    "depth stack early reads": "conditional modelling assumption — a read's share of an entry's gradient depends on its "
+                               "block only through its source count; the profile's exponent is read at share constant "
+                               "c = 1, not proved",
+    "random depth query": "not derived, stated where it applies — a random depth query's read is taken at the convex "
+                          "bound and its weights' spread sets the early entries' share constant; gradients may be "
+                          "under-stated",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
     "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands, and dense data as sign-symmetric (an odd map of it keeps mean zero); a property of the data law",
@@ -550,6 +569,15 @@ ASSUMPTION_DISPOSITIONS = {
                                       "fluctuations, an init fluctuation recorded for a zero-limit sum, or carried "
                                       "through a reduction, is an RMS estimate reading the summed coordinates as "
                                       "independent and centred (sqrt(n)), not derived from their covariance"),
+    "joint buffer law": ("limit-calculator assumption, not a derivation rule — the TP limit's particles sample a fixed "
+                         "buffer (RoPE / ALiBi tables) under its declared width family's joint law"),
+    "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
+                              "over a fixed statistic of at most 4 entries; a bounded input density near 0, and the "
+                              "lower orders' tails, are stated"),
+    "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
+                               "vanishes with order min(t + 1, dk, dv) at position t, and v and a per-head decay move "
+                               "it by O(|o|) there (`DeltaRule.radial_inputs`); the densities and injectivity are "
+                               "stated"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
@@ -868,12 +896,23 @@ ASSUMPTION_DISPOSITIONS = {
     "symmetric activation input": "conditional modelling assumption — the act lower claims (`claims.act_lower.ACT_SILU_LOWER`, ...) and hardsigmoid's forward lower bound (`claims.elementwise.ACT_HARDSIGMOID_FORWARD`) are proved for a symmetric input law; a biased or skewed pre-activation is outside them",
     "uniform ids": "checked at init on declared data (`validate.uniform_ids`) — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
+    "concat parts as one law": "approximation, not proved — feature parts' mean absolute values, kurtoses and use correlations are averaged over the features (exact for second moments), their correlations' random parts one draw",
+    "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
+    "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
+    "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
+    "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
+    "pooled values and logits of one input": "conditional modelling assumption, not proved — the logit map's gradient energy factor a + b (paired / energy) from Isserlis over a Gaussian-given-Sigma input and Wishart moments through Gaussian maps; uniform weights and entrywise steps only (random logits and spectral steps refused)",
+    "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
+    "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
+    "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
+    "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "joint buffer law", "normaliser input tail", "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 

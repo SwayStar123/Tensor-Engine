@@ -10,13 +10,13 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from .base import (KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier, rescaled,
-                   scaled_tail, subgaussian, weaker, same_axes)
-from .dependence import pointwise
+from .base import (CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+                   rescaled, scaled_tail, subgaussian, weaker, same_axes)
 
 
 class Mul(Primitive):
     kind = "mul"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -141,9 +141,6 @@ class Mul(Primitive):
         a, b = step.constants
         return (a * b).where((a != 0) & (b != 0), 0.0)
 
-    def demand(self, op, step, out):
-        return pointwise(step, out, product=(0, 1)), None
-
     def scalar_function(self, op):
         return ()
 
@@ -156,15 +153,29 @@ class Mul(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..along import elementwise_size, product
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
-        # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|; the gradient of one factor is g times the other
-        return StepRule(lambda g: (product_stat(sc, op.inputs[0], g, b), product_stat(sc, op.inputs[1], g, a)),
-                        abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out)
+        # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
+        size = elementwise_size(op, (a.along, b.along), sc.ctx)
+
+        def backward(g):
+            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
+            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
+            # lost direction y o b (oblique)
+            radial = {"radial": 1.0, "oblique": False} if g.radial == 1.0 else {"radial": g.radial, "oblique": True}
+            gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
+            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize), **radial)
+                         for to, other in zip(op.inputs, (b, a)))
+        # E|ab| = E|a| E|b|
+        return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
+                        along=product(a.along, b.along, size))
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

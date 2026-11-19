@@ -322,11 +322,19 @@ def test_interpolant_optimum_is_a_cubics_argmin():
     for asymmetry in (0.0, 0.8, -0.8):    # exact on a cubic, asymmetric or not
         assert verdicts.interpolant_optimum(GRID, cubic(GRID, -7.83, asymmetry)) == pytest.approx(-7.83, abs=1e-9)
     for flat in ([1 - x / 100 for x in GRID], cubic(GRID, -9.6, 0.0)):    # monotone; a minimum past the edge
-        with pytest.raises(ValueError, match="no interior minimum"):
+        with pytest.raises(verdicts.NoOptimum, match="no interior minimum"):
             verdicts.interpolant_optimum(GRID, flat)
     for short in (GRID[:1], GRID[:2]):    # a block cut down by divergences
-        with pytest.raises(ValueError, match=f"has {len(short)} finite point"):
+        with pytest.raises(verdicts.NoOptimum, match=f"has {len(short)} finite point"):
             verdicts.interpolant_optimum(short, cubic(short, -8.0, 0.0))
+
+
+def test_finite_mean_has_no_curve_where_every_run_at_a_point_diverged():
+    """The seed mean of the finite runs per point; `verdicts.NoOptimum` once every run at one point diverged."""
+    table = [[1.0, INF, 3.0], [3.0, 2.0, INF]]
+    assert verdicts.finite_mean(table).tolist() == [2.0, 2.0, 3.0]
+    with pytest.raises(verdicts.NoOptimum, match="every compared run diverged"):
+        verdicts.finite_mean([[1.0, INF, 3.0], [3.0, INF, 1.0]])
 
 
 def drifting_seeds(rng, slope, seeds, noise):
@@ -640,7 +648,7 @@ def test_optimum_drift_leaves_the_slope_undetermined_on_a_width_whose_finite_mea
     found = verdicts.optimum_drift(curves, AXIS, TAU)
     assert found["slope"] is None and not found["fixed"]
     curves[1] = grid, np.broadcast_to(1 - np.asarray(grid) / 100, table.shape)
-    with pytest.raises(ValueError, match="no interior minimum"):
+    with pytest.raises(verdicts.NoOptimum, match="no interior minimum"):
         verdicts.optimum_drift(curves, AXIS, TAU)
 
 

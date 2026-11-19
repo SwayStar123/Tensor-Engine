@@ -8,7 +8,7 @@ from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from .base import (POSITION_WISE, Dependence, PositionMap, Primitive, Sums, coupled_examples, feature_axis, own_first,
                    passes, rescaled, same_axes)
-from ..errors import DerivationError
+from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
 
@@ -39,6 +39,7 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
+    first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     def axis_links(self, op):
         return same_axes(op, [0])           # a prefix sum or product along one axis keeps every axis's coordinates
@@ -89,7 +90,7 @@ class Scan(Primitive):
         return op.attrs["fn"]
 
     def position_map(self, op):
-        return PositionMap() if op.attrs["over"] is None else POSITION_WISE
+        return PositionMap(keeps=True) if op.attrs["over"] is None else POSITION_WISE
 
     def local_along(self, op, dim, index):
         return op.attrs["over"] is not None and dim != op.attrs["over"]
@@ -130,21 +131,6 @@ class Scan(Primitive):
             return c.cumsum(axis)
         return torch.where(_after(c == 0, axis), 0.0, c.cumprod(axis))
 
-    def demand(self, op, step, out):
-        import torch
-        axis = op.attrs["axis"]
-        if op.attrs["fn"] == "sum":
-            return [_after(out.flip(axis), axis).flip(axis)], None     # entry k is read by every row from k on
-        # entry k is read by a demanded row q >= k whose other factors p <= q are not exact zeros
-        nonzero, out = step.nonzero(0).movedim(axis, -1), out.movedim(axis, -1)
-        read = torch.zeros_like(out)
-        for k in range(out.shape[-1]):
-            others = nonzero.clone()
-            others[..., k] = True
-            live = others.to(torch.int8).cummin(-1).values.bool()
-            read[..., k] = (out & live)[..., k:].any(-1)
-        return [read.movedim(-1, axis)], None
-
     def run(self, op, xs, w, ctx):
         return getattr(xs[0], "cum" + op.attrs["fn"])(op.attrs["axis"])
 
@@ -164,10 +150,7 @@ class Scan(Primitive):
         return model.tape.concat(prefixes, axis, axes, name)
 
     def predict(self, op, xs, ctx):
-        raise DerivationError(f"{op.output.name}: scan moments require covariance statistics along its axis")
-
-    def first_step(self, op, xs, y, sc):
-        raise DerivationError(f"{op.output.name}: scan requires first-step gradient statistics along its axis")
+        raise FirstStepRefused(f"{op.output.name}: scan moments require covariance statistics along its axis")
 
     def lipschitz(self, op, xs, weight, ctx):
         from ..lipschitz import no_rule

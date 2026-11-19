@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rulelang
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
 from ..physical_layout import PhysicalLayout, expanded
@@ -22,6 +22,8 @@ class Unfold(Reshape):
     limit_masked = False
     kind = "unfold"
     tp_layout_transform = True
+    first_step_excluded = "unfold requires first-step gradient statistics"
+    first_step = Primitive.first_step         # not reshape's rule: the declared exclusion
     builders = ("unfold",)
     claims = ()
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
@@ -119,10 +121,7 @@ class Unfold(Reshape):
         raise ValueError(f"{op.output.name}: unknown unfold kind {kind!r}")
 
     def predict(self, op, xs, ctx):
-        raise DerivationError(f"{op.output.name}: unfold moment statistics are not implemented")
-
-    def first_step(self, op, xs, y, sc):
-        raise DerivationError(f"{op.output.name}: unfold requires first-step gradient statistics")
+        raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")
 
     def limit(self, op, model, xs, layer, name):
         _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)

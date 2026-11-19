@@ -1,6 +1,7 @@
 """Multi-stream residual update ``X'_k = sum_j M_jk X_j + scale * c_k b``."""
 from __future__ import annotations
 
+
 from .. import provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, Coherence, Stated
 from ..capture import factor_scale, join_scaled, leading_indices
@@ -98,10 +99,6 @@ def coefficient_gradient(operand, factor):
 class HyperResidual(Primitive):
     kind = "hyper_residual"
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
-    first_step_excluded = (
-        "the n streams are copies of one input at init, perfectly correlated along the stream axis, and the "
-        "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
-        "first-step rules read does not hold across the stream axis")
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
@@ -348,20 +345,6 @@ class HyperResidual(Primitive):
         written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
         return zero_unless(mixed | written, step.out_shape)
 
-    def demand(self, op, step, out):
-        # out[..., k, :] = sum_j M[..., j, k] X[..., j, :] + scale c[..., k] b[..., :] (`torch_ops.hyper_update`): each
-        # factor is read where the other is not an exact zero
-        from .dependence import reduce_to, summed_product
-        stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
-        lead = mixing.dim() - 2
-        dm, ds = summed_product(out, mixing.reshape(*mixing.shape, *[1] * (stream.dim() - lead - 1)),
-                                stream.unsqueeze(lead + 1), (lead,))
-        laid_write = write.reshape(*write.shape, *[1] * (branch.dim() - lead))
-        laid_branch = branch.unsqueeze(lead)
-        dw = reduce_to(out & laid_branch, laid_write.shape).reshape(write.shape)
-        db = reduce_to(out & laid_write, laid_branch.shape).squeeze(lead)
-        return [ds.squeeze(lead + 1), dm.reshape(mixing.shape), dw, db], None
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         # per slot X' = M^T X + c w b^T: ||M^T X||_F <= ||M||_F ||X||_F and ||w b^T||_F = ||w|| ||b||, each product
@@ -384,6 +367,42 @@ class HyperResidual(Primitive):
         """Combine the mixed stream's moments with the independent write."""
         (rs, ps), _, (rc, pc), (rb, pb) = xs
         return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step_reads_along(self, op, xs):
+        return frozenset({(0, op.inputs[0].dims[0].name)})
+
+    def first_step(self, op, xs, y, sc):
+        """The mixed streams sum_j M_jk X_j and the write scale c_k b as two weighted sums of second moments
+        (`mix.mixed_stream`, `mix.STREAM_MOMENTS`: over the n sources into n targets, and over one source into the n
+        targets), independent (the branch reads the stream through fresh weights), added."""
+        from ..along import sum_rms, summand_cosines, summed
+        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient
+        from .base import UnsupportedFirstStepError
+        from .mix import STREAM_MOMENTS, mixed_stream
+        stream, mixing, write, branch = xs
+        if any(x.along is None or x.along.mean is None for x in xs):
+            raise UnsupportedFirstStepError(self.kind, op, "an operand's second moments along the streams are not "
+                                            "derived")
+        sc.state(STREAM_MOMENTS)
+        ctx = sc.ctx
+        n, features = ctx.size(op.inputs[0].dims[0]), ctx.numel(op.inputs[3].dims)
+        mixed, mix_back = mixed_stream(sc, op, mixing, stream, n, n, features, 1.0)
+        written, write_back = mixed_stream(sc, op, write, branch, 1, n, features, ctx.factor(op))
+        parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
+
+        along_parts = [(mixed.along, mixed.rms), (written.along, written.rms)]
+        cosines = summand_cosines(along_parts)
+
+        def backward(g):
+            # each part is one summand of the output, along which g's radial share is (as `add`'s)
+            d_mixing, d_stream = mix_back(summand_gradient(g, cosines[0]))
+            d_write, d_branch = write_back(summand_gradient(g, cosines[1]))
+            return d_stream, d_mixing, d_write, d_branch
+        # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
+        return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
+                        uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, n),
+                        **sum_flags([mixed, written]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
@@ -428,10 +447,12 @@ class HyperResidual(Primitive):
                                deviations=lambda: deviations)
 
 
-def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:
-    """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule."""
+def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
+                      streams: int | None = None) -> Graph:
+    """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
+    n's exact extent (as a trace records it)."""
     g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     X = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=Mono.of(depth=1))
     xh = g.norm(X, "xh", gain=False)

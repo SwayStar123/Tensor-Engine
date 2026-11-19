@@ -62,7 +62,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, provenance, rules
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import semantics
 from ..assumptions import (BATCH_COUPLED_STATISTICS, KEY_COUNT_SCORE_RATE, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS,
@@ -72,12 +72,12 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import DENSE
+from ..graph import AVERAGED, DENSE, Dim
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import Dim, Graph, Op, Tensor
+    from ..graph import Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -117,13 +117,15 @@ class PositionMap:
     position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
     row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
     or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
-    position. ``changes``: the output may have another number of positions than the input."""
+    position. ``changes``: the output may have another number of positions than the input. ``keeps``: it has its
+    inputs' position count (`Primitive.position_count`), also where it reads other positions."""
     rows: int | None = None
     gathers: bool = False
     changes: bool = False
+    keeps: bool = False
 
 
-POSITION_WISE = PositionMap(rows=1)
+POSITION_WISE = PositionMap(rows=1, keeps=True)
 
 
 @dataclass(frozen=True)
@@ -213,7 +215,9 @@ class Dependence:
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
-    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule."""
+    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
+    ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
+    makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, int], ...] = ()
     layers: tuple[int, ...] = ()
@@ -225,14 +229,27 @@ class Dependence:
     across: tuple[tuple[int, int], ...] = ()
     logits: Tensor | None = None
     across_moment: bool = False
+    means: tuple[int, ...] = ()
 
 
-class UnsupportedFirstStepError(DerivationError):
+CARRIES, MAPS = "carries", "maps"           # `Primitive.first_step_profile`
+
+
+class UnsupportedFirstStepError(FirstStepRefused):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
     def __init__(self, kind: str, op, reason: str | None):
         attrs = "" if op is None else f" with attributes {op.attrs!r}"
         super().__init__(f"first-step coefficients of op kind {kind!r}{attrs}: {reason}")
+
+
+class GatedStatistic(UnsupportedFirstStepError):
+    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
+    (`latent`) upstream of ``op`` instead."""
+
+    def __init__(self, kind: str, op, reason: str | None):
+        super().__init__(kind, op, reason)
+        self.op = op
 
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
@@ -423,6 +440,12 @@ class Primitive:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
+
+    def position_count(self, op: Op, counts: list):
+        """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
+        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), else not derived (None)."""
+        from ..counts import broadcast
+        return broadcast(counts) if self.position_map(op).keeps else None
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -647,6 +670,10 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
+    # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
+    # sets each input's); None: a profiled gradient is refused
+    first_step_profile: str | None = None
     joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
@@ -720,6 +747,18 @@ class Primitive:
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
+        return ()
+
+    def vanishing_order(self, op: Op, orders, n: float) -> float | None:
+        """A lower bound on k with P(|y_S| <= rho) ~ rho^k near 0 for the output y over any statistic S of ``n`` of its
+        feature entries (`norm._tail_guard`; math.inf: a growing one), given ``orders`` (`norm.Orders`: an input's
+        order, entry counts); None: not derived (the normaliser's backward is refused)."""
+        return None
+
+    def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
+        """Input slots along which a change moves the output by O(|output|) on every position where the output's
+        vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
+        and eps-free along them there (`norm._tail_guard`). Default none."""
         return ()
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
@@ -800,12 +839,14 @@ class Primitive:
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
 
-    def keeps_history(self, op: Op) -> bool:
-        """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
-        later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once
-        per layer). An op of the block reading such a stream reads every earlier block's entry, so the gradient it
-        sends to the stream sums over the later blocks (`solve._repeated_reads`)."""
-        return False
+    def earliest_gradient(self, op: Op, g, reads: list) -> object:
+        """For a stream-starting op whose stream keeps what every block writes as a separate entry that every later
+        block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
+        sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
+        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block, the gradient it
+        sends per copy with the gain terms of its sum over the blocks; `solve._backward` reports every gradient at it.
+        None: a stream each block adds into (a residual stream, read once per layer)."""
+        return None
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
@@ -832,6 +873,13 @@ class Primitive:
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         raise NotImplementedError(f"{self.kind}: dependence")
+
+    def count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
+        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
+        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        averaged = self.dependence(op).averaged
+        return () if averaged is None else (Dim(AVERAGED, averaged),)
 
     def law(self, op: Op, ins: list[str | None], sweep) -> str | None:
         """The output's law at init in the width limit given its inputs' (``sweep``: as for `lineage`): "gaussian" (a
@@ -921,13 +969,6 @@ class Primitive:
         where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative)."""
         return None
 
-    def demand(self, op: Op, step, out) -> tuple[list, Any]:
-        """Which entries of each input (bool tensors of their executed shapes) and of the parameter (of its stored
-        shape; None without one) some demanded entry of the output (``out``, a bool tensor of its executed shape)
-        depends on at a generic point (`dependence.Step`: shapes, attributes and the inputs' structural constants,
-        never values)."""
-        raise NotImplementedError(f"liveness: no demand rule for op kind {self.kind!r}")
-
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
@@ -946,7 +987,9 @@ class Primitive:
         return None
 
     def noncancelling(self, op: Op) -> bool:
-        """Whether an axis-sum of the output has the entries' two-sided scale."""
+        """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
+        positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
+        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved)."""
         return False
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
@@ -1137,8 +1180,15 @@ class Primitive:
         gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
         exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
-        states why in ``first_step_excluded``."""
+        states why in ``first_step_excluded`` (a refusal); one with neither has a missing rule."""
+        if self.first_step_excluded is None:
+            raise NotImplementedError(f"{self.kind}: no first-step rule and no stated exclusion")
         raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
+
+    def first_step_reads_along(self, op: Op, xs: list) -> frozenset:
+        """The (input, dim name) pairs along which its `first_step` on inputs ``xs`` reads the input's entries'
+        correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse."""
+        return frozenset()
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
@@ -1483,8 +1533,8 @@ def refuse_unknown_gain(op: Op) -> None:
     kept or pretrained value): they read it as one known value, but g z is a scale mixture (an independent Gaussian
     gain times a normalised Gaussian has kurtosis 9, not 3)."""
     if op.param is not None and (unknown := unknown_value(op)):
-        raise DerivationError(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
-                              f"{unknown} at init, read as a known value")
+        raise FirstStepRefused(f"first-step coefficients of {op.output.name}: its gain {op.param.name} is a "
+                               f"{unknown} at init, read as a known value")
 
 
 def constant_start(op: Op, shape, scale, ctx):
@@ -1935,7 +1985,6 @@ def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
-    from ..graph import Dim
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:

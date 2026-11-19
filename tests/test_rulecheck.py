@@ -224,7 +224,14 @@ _OVERLAP_CARRY = ("the overlap walk behind the `mean_collision` field: the proto
                   "(test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it); tests/test_sequence.py::"
                   "test_overlap_carries_refuse_outside_their_exact_cases asserts each arm")
 
+_COHERENT_ENTRY = ("`rules.coherent_entry` serves the protocol's `ic` field for every entry (a linear use's, with a "
+                   "parameter); the rules reading `coherent_size` (contract, mix, feature_reduce, position_reduce) have "
+                   "none, and a name of no dim is refused before any rule runs (`solve._check_coherent_tensors`; "
+                   "tests/test_lineage.py::test_a_supplied_init_coherent_names_distinct_summed_dims)")
+
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/rules.py", "coherent_entry", "ifexp", "op.param", "true"): _COHERENT_ENTRY,
+    ("tensor_engine/rules.py", "coherent_entry", "if", "unknown", "true"): _COHERENT_ENTRY,
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part == "built"', "true"): _GUARDED_BUILT,
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part not in ("whole", "built", "clt")', "true"):
         _VALIDATED_PART,

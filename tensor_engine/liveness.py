@@ -3,27 +3,31 @@
 A backward demand pass over the dataflow of one executed forward (`GraphModel.tape`; the run supplies only shapes and
 which op instance reads which). Every entry of a loss or returned tensor, at every instance, is demanded
 (`LOSS_READS_ALL`); each
-primitive maps its output's demanded entries to its inputs' and its parameter's (`Primitive.demand`), given which
-input entries are structural constants (a forward pass of `Primitive.constants`: an exact zero, a masked score). An
-entry is demanded iff some demanded output entry depends on it at a generic point (inputs and parameters in general
-position, no exact cancellation), so an undemanded entry has an identically zero gradient by structure. An op without
-a constants rule is taken to vary everywhere: conservative, it can only call live an entry an exact zero upstream
-makes dead. Granularity:
+op's output demand maps to its inputs' and its parameter's through its executed definition (`structural.gradients`:
+an entry is undemanded iff its gradient is proved zero), given which input entries are structural constants (a forward
+pass of `Primitive.constants`: an exact zero, a masked score). An undemanded entry has an identically zero gradient by
+structure; an entry not proved zero is demanded (conservative: a cancellation reads live). An op without a constants
+rule is taken to vary everywhere: conservative, it can only call live an entry an exact zero upstream makes dead.
+Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry.
 
 A parameter entry is also dead (up to rounding) when the loss is invariant to its changes: the same pass carries, per
-invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand at the output
-kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`). Floats: an
-index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`)."""
+invariance kind, the entries a change of that kind must leave unchanged, mapped through each op's demand (`_demand`)
+at the output kinds its invariance rule turns that change into (`_covers`; the contract in `Primitive.invariance`).
+Floats: an index-structure zero is exact (finite values); a cancellation is not (`EXACT_CANCELLATION`). A cancelled
+verdict of one op's definition (`structural`: x / x) is read live, conservatively; a declared invariance is an identity
+of the whole loss, so its entries are dead up to rounding, which `lint` reports as a cancellation (`Cut.cancels`)."""
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, replace
 from typing import Mapping
 
 import torch
 
-from . import roles
+from . import roles, structural
 from .assumptions import Stated
+from .errors import DerivationError
 from .exponents import ONE
 from .graph import Dim
 from .parameterization import Rule, Status
@@ -31,6 +35,7 @@ from .primitives import of
 from .primitives.base import ALL, ANY
 from .primitives.dependence import Step, varying
 from .torch_model import GraphModel, Shape
+from .torch_ops import selection_chooser
 
 LOSS_READS_ALL = Stated(
     "loss reads every output entry",
@@ -72,6 +77,14 @@ class Liveness:
     reasons: dict[str, tuple[Cut, ...]]             # parameter copy with a dead entry -> why
     # parameter copy with an entry dead by invariance (demanded, a cancellation) -> those entries
     invariant: dict[str, torch.Tensor]
+    # parameter copy with an entry dead by invariance -> what the invariances it ends at rest on (`Rescaling.stated`:
+    # a norm's scale invariance only while its eps is negligible); empty: exact
+    relies: dict[str, tuple[Stated, ...]]
+
+    def proved(self, key: str) -> torch.Tensor:
+        """A parameter copy's entries dead by structure or by an exact invariance: none rests on a statement."""
+        dead = ~self.params[key]
+        return dead & ~self.invariant[key] if self.relies.get(key) else dead
 
     @property
     def dead(self) -> list[str]:
@@ -113,6 +126,21 @@ def _covers(op) -> list[dict[str, frozenset | None]]:
              for k in kinds} for slot, kinds in enumerate(slots)]
 
 
+def _demand(step: Step, out: torch.Tensor) -> tuple[list, torch.Tensor | None]:
+    """Which entries of each input and of the parameter some demanded entry of the output (``out``) depends on: those
+    whose gradient the executed definition does not prove zero (`structural.gradients`; an open entry is demanded).
+    A definition the interpreter refuses (`structural.Refused`: a varying value read in Python) demands every entry."""
+    try:
+        ins, w = structural.gradients(step.run, list(zip(step.shapes, step.constants)),
+                                      None if step.w_shape is None else (step.w_shape, None), out, step.same,
+                                      seeds=1)      # only the zeros are read, and one point proves them
+        ins, w = [~v.zero for v in ins], None if w is None else ~w.zero
+    except structural.Refused:
+        ins = [torch.ones(shape, dtype=torch.bool) for shape in step.shapes]
+        w = None if step.w_shape is None else torch.ones(step.w_shape, dtype=torch.bool)
+    return ins, w
+
+
 def ranges(indices: list[int]) -> str:
     """Indices as runs, e.g. "[0, 4-9]"."""
     runs: list[list[int]] = []
@@ -139,6 +167,16 @@ def _viewed(op, w):
     return w if view is None or view.value_changing else view.apply(w)
 
 
+def _isolated(fn):
+    """An analysis: it draws from its own random state and holds none of the caller's top-k selections."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with torch.random.fork_rng(), selection_chooser(None):
+            return fn(*args, **kwargs)
+    return run
+
+
+@_isolated
 def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None = None) -> Liveness:
     """Run ``model`` (a `GraphModel`) forward once on ``tokens`` / ``inputs`` and sweep its demand backward from
     ``roots`` (tensor name -> its demanded entries at every instance, e.g. a loss inside a repeated block at each
@@ -147,7 +185,9 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     try:
         with torch.no_grad():
             model(tokens, inputs=inputs)
-    except (RuntimeError, ValueError) as error:
+    except DerivationError:
+        raise                       # the engine's refusal, not sizes the graph does not execute at
+    except (RuntimeError, ValueError) as error:     # torch's shape errors and the executor's size checks
         after = f" after {model.tape[-1][0].output.name!r}" if model.tape else ""
         raise Unexecuted(f"the graph does not execute at these sizes{after}: {error}") from error
     finally:
@@ -188,7 +228,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     uses: dict[str, list[int]] = {}
     for i in reversed(range(len(tape))):
         op, layer, xs, out = tape[i]
-        ins, w = of(op).demand(op, steps[i], demand[i])
+        ins, w = _demand(steps[i], demand[i])
         for slot, m in enumerate(ins):
             if tuple(m.shape) != steps[i].shapes[slot]:
                 raise ValueError(f"liveness: {_name(op, layer)} returned demand {tuple(m.shape)} for input {slot}")
@@ -198,7 +238,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         covers = _covers(op)
         needed = set().union(*(outs for slot in covers for outs in slot.values() if outs is not None)) - {ANY}
         read = {ANY: (ins, w), **{kind: (ins, w) if torch.equal(fixed[i][kind], demand[i])
-                                  else of(op).demand(op, steps[i], fixed[i][kind]) for kind in needed}}
+                                  else _demand(steps[i], fixed[i][kind]) for kind in needed}}
         for slot, src in enumerate(sources[i]):
             if src is None:
                 continue
@@ -233,8 +273,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     def reads_all(i: int) -> tuple:
         """The demand tape entry ``i`` sends with every entry of its output demanded: what it reads at all."""
         if i not in full:
-            op = tape[i][0]
-            full[i] = of(op).demand(op, steps[i], torch.ones(steps[i].out_shape, dtype=torch.bool))
+            full[i] = _demand(steps[i], torch.ones(steps[i].out_shape, dtype=torch.bool))
         return full[i]
 
     def narrowed(i: int, seen: set[int]) -> set[Cut]:
@@ -256,7 +295,8 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             found |= narrowed(c, seen)
         return found
 
-    reasons, dims, invariant = {}, {}, {}
+    reasons, dims, invariant, relies = {}, {}, {}, {}
+    ops = {_name(op, layer): op for op, layer, _, _ in tape}
     for key, demanded in params.items():
         param = tape[uses[key][0]][0].param
         dims[key] = (tuple(d.name for d in param.shape) if len(param.shape) == demanded.dim()
@@ -274,15 +314,19 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             if not stopped[key]:        # a change unseen through a covering kind ends at an op it leaves unchanged
                 raise RuntimeError(f"liveness: {key} is invariant with no op its changes reach unchanged")
             found |= {Cut("invariant", name) for name in stopped[key]}
+            relies[key] = tuple(dict.fromkeys(s for name in sorted(stopped[key])
+                                              for items in of(ops[name]).rescaling(ops[name]).stated.values()
+                                              for s in items))
         if not visible[key].all():
             reasons[key] = tuple(sorted(found, key=str))
     tensors = {}
     for i, (op, layer, _, _) in enumerate(tape):
         key = (op.output.name, layer)
         tensors[key] = demand[i] if key not in tensors else tensors[key] | demand[i]
-    return Liveness(tensors, visible, dims, reasons, invariant)
+    return Liveness(tensors, visible, dims, reasons, invariant, relies)
 
 
+@_isolated
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
              seq: int | None = None):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every

@@ -37,8 +37,8 @@ from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
-from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
-                   visible_counts, same_axes)
+from .base import (MASKED, Dependence, KeyRestriction, PairCounts, PositionMap, Primitive, Sums, contracted_pairs,
+                   own_first, visible_counts, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -67,6 +67,9 @@ class Keymask(Primitive):
     carries_copies = True                   # one mask per position pair for every slice of the dims
     affine = True
     first_step_excluded = None
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # masks keys of each query
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
@@ -194,10 +197,6 @@ class Keymask(Primitive):
             return c.where(~shown | (c == float("-inf")), float("nan")).where(shown, float("-inf"))
         return c.where(shown, float("-inf"))
 
-    def demand(self, op, step, out):
-        # masked scores are the constant -inf; the selector gets no gradient through the selection
-        return [out & _visible(op, step), *map(step.none, range(1, len(step.shapes)))], None
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         count = op.attrs["count"]
@@ -220,9 +219,10 @@ class Keymask(Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
+        from ..errors import FirstStepRefused
         from ..step_constants import StepRule
         if op.attrs["mode"] == "topk":
-            raise DerivationError(
+            raise FirstStepRefused(
                 f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
         return StepRule(lambda g: (g,), inherit=True)       # the visible scores keep their classes (the softmax masks)
 

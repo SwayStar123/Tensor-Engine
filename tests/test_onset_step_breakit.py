@@ -17,7 +17,7 @@ from tensor_engine.precision.range import Kind, stored_tensors
 from tensor_engine.sde import TrainingScale
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
+from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
 
 WIDTH = {"width": Fraction(1)}
 TRANSFORMER = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
@@ -44,7 +44,7 @@ def gradient_slopes(graph: Graph, optimizer, base: dict, lr: float) -> dict[str,
                 targets = torch.randint(0, _classes(d.graph, shape), (BATCH, SEQ))
                 opt.zero_grad()
                 logits, _ = model(None, inputs=_inputs(d.graph, shape, BATCH, SEQ))
-                _mean_loss(d.graph, logits, targets, BATCH).backward()
+                mean_loss(d.graph, logits, targets, BATCH).backward()
                 for key, p in model.params.items():
                     g = 0.0 if p.grad is None else p.grad.detach().double().pow(2).mean().sqrt().item()
                     rows.setdefault(key.rsplit("__", 1)[0], []).append(g)

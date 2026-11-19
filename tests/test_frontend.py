@@ -21,9 +21,8 @@ from tensor_engine import rule_memo
 from tensor_engine.exponents import mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
-from tensor_engine.assumptions import (GRADIENT_CUT_PARAMETER, UNREACHED_PARAMETER, Assumptions, ExactRank,
-                                       GradientScale, bounded_data, bounded_input_range, positive_input_floor,
-                                       subgaussian_input)
+from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
+                                       bounded_input_range, positive_input_floor, subgaussian_input)
 from tensor_engine.parameterization import Status
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -161,7 +160,8 @@ def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operati
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
-def test_feature_selection_first_step_is_rejected(operation):
+def test_feature_selection_first_step_pads_the_kept_feature(operation):
+    import math
     from types import SimpleNamespace
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
@@ -189,8 +189,11 @@ def test_feature_selection_first_step_is_rejected(operation):
     output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
     gradient, = torch.autograd.grad(output.sum(), x)
     assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
-    with pytest.raises(DerivationError, match=rf"{op.output.name}.*selection.*first-step"):
-        Reshape().first_step(op, [Stat(1.0)], (1.0, 0.0), None)
+    sizes = traced.base_sizes
+    step = SimpleNamespace(ctx=SimpleNamespace(size=lambda d: sizes[d.name],
+                                               numel=lambda dims: math.prod(sizes[d.name] for d in dims)))
+    g = Reshape().first_step(op, [Stat(1.0)], None, step).backward(Stat(1.0))[0]
+    np.testing.assert_array_equal(g.profile, [3.0, 0.0, 0.0])       # the executed gradient's zeros, as `run` selects
 
 
 @pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
@@ -3070,6 +3073,56 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
         _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
 
 
+@pytest.mark.parametrize("layout", ["BTF", "TBF"])
+def test_an_input_layout_reads_its_positions_at_their_recorded_extent(layout):
+    """A dense input's layout names its position axis by its recorded extent (`Graph.position_extents`), in the
+    executor's layout too: its position count, and a per-position loss's, grow as seq (not the graph's default seq)."""
+    from tensor_engine.counts import Positions, position_counts
+
+    class PerPosition(nn.Module):
+        def __init__(self, seq):
+            super().__init__()
+            self.seq, self.up = seq, nn.Linear(4, 3, bias=False)
+
+        def forward(self, x):
+            return self.up(x).sum(-1)
+
+    def example(m):
+        x = torch.randn(2, m.seq, 4)
+        return ((x.transpose(0, 1) if layout == "TBF" else x).contiguous(),)
+    traced = trace(PerPosition, example, None, {"x": layout}, axes={"seq": (8, 16)})
+    x = traced.graph.tensors["x"]
+    assert x.layout[layout.index("T")] == ("input", "x", layout.index("T"))
+    counts = position_counts(traced.graph)
+    assert counts["x"] == counts[traced.graph.loss_inputs[0].name] == Positions(None, Mono.of(seq=1))
+
+
+def test_embedded_inputs_read_their_positions_at_their_recorded_extent():
+    """Token, segment and arange position ids name their position axes by their recorded extent, one entry for one
+    extent: the token and segment lookups' sum keeps their layout, and every use's count is the loss's."""
+    from tensor_engine.counts import Positions, position_counts
+    from tensor_engine.solve import mean_shares
+
+    class Embedded(nn.Module):
+        def __init__(self, seq):
+            super().__init__()
+            self.seq, self.tok, self.seg, self.pos = seq, nn.Embedding(32, 4), nn.Embedding(2, 4), nn.Embedding(64, 4)
+            self.out = nn.Linear(4, 3)
+
+        def forward(self, idx, segment):
+            return self.out(self.tok(idx) + self.seg(segment) + self.pos(torch.arange(idx.shape[1]))).sum(-1)
+
+    traced = trace(Embedded, lambda m: (torch.randint(0, 32, (2, m.seq)), torch.randint(0, 2, (2, m.seq))), None,
+                   {"idx": "BT", "segment": "BT"}, axes={"seq": (8, 16)})
+    g = traced.graph
+    assert g.tensors["tok_ids"].layout[1] == g.tensors["seg_ids"].layout[1] == g.tensors["pos_ids"].layout[0]
+    assert g.tensors["add"].layout == ("batch", g.tensors["tok_ids"].layout[1], *g.tensors["add"].dims)
+    counts = position_counts(g)
+    assert {counts[name] for name in ("tok_ids", "seg_ids", "pos_ids", g.loss_inputs[0].name)} == {
+        Positions(None, Mono.of(seq=1))}
+    assert set(mean_shares(g).values()) == {Mono()}
+
+
 @pytest.mark.parametrize(("dim", "size"), [(1, Mono.of()), (2, Mono.of(position=1))])
 def test_l2_materializes_a_position_axis_among_several(dim, size):
     """An inserted size-1 axis and the real position axis are both position axes: each is reduced where it is stored."""
@@ -4635,10 +4688,15 @@ def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, 
 
 
 class ProjectedCausal(nn.Module):
+    """Causal attention over projected inputs, its values of no bias (a random value bias is a mean every position
+    shares: a coherent average, whose first-step constant refuses)."""
+    value_bias = False
+
     def __init__(self, width, length):
         super().__init__()
         self.width, self.length = width, length
-        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+        self.q, self.k = (nn.Linear(width, width) for _ in range(2))
+        self.v = nn.Linear(width, width, bias=self.value_bias)
         self.head = nn.Linear(width, 5)
 
     def forward(self, query, memory, values):
@@ -4646,12 +4704,16 @@ class ProjectedCausal(nn.Module):
         return self.head(attended)
 
 
+class BiasedValuesCausal(ProjectedCausal):
+    value_bias = True
+
+
 class SharedProjectedCausal(ProjectedCausal):
     def forward(self, query, memory):
         return super().forward(query, memory, memory)
 
 
-def _projected_causal_model(query, key, own_values=True):
+def _projected_causal_model(query, key, own_values=True, build=None):
     """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys (``own_values``: values of an
     input of their own; keys and values of one input meet across the keys, which the init moment carries through the
     values' position correlation and the first-step constant does not read)."""
@@ -4661,7 +4723,7 @@ def _projected_causal_model(query, key, own_values=True):
         inputs = (torch.randn(2, query * m.length, m.width), torch.randn(2, key * m.length, m.width))
         return inputs + ((torch.randn(2, key * m.length, m.width),) if own_values else ())
     layouts = {"query": "BTF", "memory": "BTF"} | ({"values": "BTF"} if own_values else {})
-    traced = trace(ProjectedCausal if own_values else SharedProjectedCausal, example, widths=None,
+    traced = trace(build or (ProjectedCausal if own_values else SharedProjectedCausal), example, widths=None,
                    axes={"width": (8, 16), "length": (1, 2)}, layouts=layouts)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -4696,7 +4758,7 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
     first-step constant does not read it, so it refuses; values of an input of their own proceed."""
     from tensor_engine.step_constants import step_constants
 
-    meeting = ("scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and v.bias as "
+    meeting = ("scaled_dot_product_attention: attend reads scaled_dot_product_attention_probs and v.weight as "
                "uncorrelated across positions at init, but both read 'memory': the products of their covariances "
                "across positions do not cancel, averaged over a count growing along length: read as a coherent (LLN) "
                "sum whose size, the operands' cross moment, is a statistic of the data and init laws: its first-step "
@@ -4707,6 +4769,9 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
     with pytest.raises(DerivationError, match=f"^{re.escape(meeting)}$"):
         step_constants(shared, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     assert step_constants(own, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
+    biased = _projected_causal_model(3, 5, build=BiasedValuesCausal)
+    with pytest.raises(DerivationError, match="v.bias.*share a mean.*first-step constant has no rule"):
+        step_constants(biased, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
@@ -9627,7 +9692,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
 def _rejects_random_appended_keys():
     """A random bias_k gives the appended position energy and a part shared by every sequence: the position concat lacks
     the joint law of its two parts."""
-    return pytest.raises(DerivationError, match=r"position axis needs the joint cross-part-use law")
+    return pytest.raises(DerivationError, match=r"several parts carrying signal: their uses' cross-part correlation")
 
 
 @pytest.mark.parametrize("zero_readout", [False, True], ids=["readout", "zero_readout"])    # zero: no backward signal

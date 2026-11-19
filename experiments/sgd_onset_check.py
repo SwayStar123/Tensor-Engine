@@ -27,7 +27,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
+from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
 
 RAY = {"width": Fraction(1)}
 BASE = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
@@ -67,7 +67,7 @@ def measured(d, optimizer, rules, ratios, seeds: int, steps: int, lr: float, bat
                 targets = torch.randint(0, _classes(graph, shape), (batch, seq)) if single else None
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                mean_loss(graph, logits, targets, batch).backward()
                 opt.step()
                 for key, p in model.params.items():
                     rows.setdefault(key.rsplit("__", 1)[0], []).append(

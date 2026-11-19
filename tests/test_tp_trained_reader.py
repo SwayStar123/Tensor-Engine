@@ -10,7 +10,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.validate import _mean_loss
+from tensor_engine.validate import mean_loss
 
 BASE = {"vocab": 4, "d": 1, "classes": 2}
 TOKENS, TARGETS = torch.tensor([[0], [0]]), torch.tensor([[0], [1]])
@@ -51,7 +51,7 @@ def _executed_step(model: GraphModel, opt: EngineOptimizer, g: Graph) -> tuple[f
     logits, rec = model(TOKENS, record=True)
     before = _logit(rec["head"][0].detach())
     opt.zero_grad()
-    _mean_loss(g, logits, TARGETS, 2).backward()
+    mean_loss(g, logits, TARGETS, 2).backward()
     opt.step()
     with torch.no_grad():
         _, rec = model(TOKENS, record=True)
@@ -88,7 +88,7 @@ def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuatio
         assert wide[name] == pytest.approx(terms[name], rel=1e-12)
         actual, lln, n = norms[name]
         assert abs(actual / lln - 1) < 4 * (2 / n) ** 0.5      # a chi-square mean: relative sd sqrt(2 / n)
-    curvature = torch.func.hessian(lambda f: _mean_loss(g, [(f * DIRECTION).expand(2, 1, 2)], TARGETS, 2))(
+    curvature = torch.func.hessian(lambda f: mean_loss(g, [(f * DIRECTION).expand(2, 1, 2)], TARGETS, 2))(
         torch.zeros((), dtype=torch.float64))
     expected = 1 - sum(terms.values()) * float(curvature)
 

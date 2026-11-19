@@ -26,7 +26,11 @@ normalised sphere step divides by). Gaussian constants enter only through the ex
   * `step_norm_mean`: E ||x|| over K iid Gaussian inputs is at most sigma sqrt(K) (Jensen) and exactly sqrt(2/pi) sigma at K = 1
     (the chi mean sigma sqrt(2) Gamma((K + 1)/2) / Gamma(K / 2) between them is classical, not proved here);
   * `softmax_backward_second_moment`: the exact second moment of the softmax backward map for uncorrelated weight
-    gradients, Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) sigma^2 (attention's backward constant).
+    gradients, Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) sigma^2 (attention's backward constant);
+  * `sink_softmax_backward_second_moment`: the same for a sink row's scores, and the sink logit's gradient's
+    sigma^2 p_sink^2 Sum_j p_j^2;
+  * `weighted_sum_fourth_moment`: E (Sum_k c_k v_k)^4 = 3 (Sum c^2)^2 + (kappa - 3) Sum c^4 for independent unit v of
+    fourth moment kappa (a pool's kurtoses).
 
 What is NOT stated here: the forward and backward constants of linear maps, norms, activations and attention are the exact
 identities of areas Linear, Norm, Elementwise, ActLower and Attention (`linear_init_forward`, `rms_norm_backward`,
@@ -244,18 +248,23 @@ STEP_NORM_MEAN = ConstClaim(
 """,
 )
 
-def softmax_row_backward_energy(p):
-    """Sum_k E dS_k^2 / sigma^2 = Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) along the last axis: the claim's row energy."""
+def softmax_backward_energies(p):
+    """E dS_k^2 / sigma^2 = p_k^2 (1 - 2 p_k + Sum_j p_j^2) per entry k of the last axis: the claim's identity."""
     p = np.asarray(p, dtype=float)
-    return (p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))).sum(axis=-1)
+    return p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))
+
+
+def softmax_row_backward_energy(p):
+    """Sum_k E dS_k^2 / sigma^2 along the last axis: the claim's row energy."""
+    return softmax_backward_energies(p).sum(axis=-1)
 
 
 SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
     name="softmax_backward_second_moment",
     used_by=_USED_BY_SIDE + ": the backward constant of softmax attention (the score gradient of uncorrelated weight gradients)",
     statement=("The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the "
-               "q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated, mean "
-               "zero, second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly "
+               "q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated with "
+               "second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly "
                "E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum "
                "runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: "
                "Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is "
@@ -268,13 +277,63 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
   (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
   (∀ k, MemLp (dP k) 2) →
   (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
-  (∀ k, ∫ ω, dP k ω = 0) →
   (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
   ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
     = σ ^ 2 * (Ops.causalSoftmaxRow q s k) ^ 2 *
         (1 - 2 * Ops.causalSoftmaxRow q s k + ∑ j, (Ops.causalSoftmaxRow q s j) ^ 2)
 """,
 )
+
+SINK_SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
+    name="sink_softmax_backward_second_moment",
+    used_by=_USED_BY_SIDE + ": the backward constant of sink attention (part 1: the score gradient of uncorrelated weight gradients; part 2, the sink logit's, is generalised to correlated values by `sink_moments`, checked against it in tests)",
+    statement=("The sink softmax backward map as executed (`Ops.causalSinkBackRow` / `Ops.causalSinkBackSink`, row q of "
+               "`sink_softmax`: softmax over the q + 1 unmasked keys and a sink slot of logit b, the slot's weight "
+               "dropped, so its incoming gradient is 0; P = `Ops.causalSinkRow`, P_sink = `Ops.causalSinkWeight`) "
+               "applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2. (1) The "
+               "scores' gradient dS_k = P_k (dP_k - Sum_j P_j dP_j) has E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j "
+               "P_j^2), `softmax_backward_second_moment`'s form at weights summing to 1 - P_sink. (2) The sink logit's "
+               "gradient db = -P_sink Sum_j P_j dP_j has E db^2 = sigma^2 P_sink^2 Sum_j P_j^2. The weights are fixed "
+               "(deterministic): the engine averages them over the assumed score law by quadrature. No mean-zero "
+               "hypothesis: the identities are second moments of linear maps of the gradients."),
+    terms=(),
+    formula=softmax_row_backward_energy,
+    lean_identity=PROBABILITY + """
+  (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
+  (∀ k, MemLp (dP k) 2) →
+  (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
+  (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
+  (∀ k, ∫ ω, (Ops.causalSinkBackRow q s b (fun k' => dP k' ω) k) ^ 2
+    = σ ^ 2 * (Ops.causalSinkRow q s b k) ^ 2 *
+        (1 - 2 * Ops.causalSinkRow q s b k + ∑ j, (Ops.causalSinkRow q s b j) ^ 2)) ∧
+  ∫ ω, (Ops.causalSinkBackSink q s b (fun k' => dP k' ω)) ^ 2
+    = σ ^ 2 * (Ops.causalSinkWeight q s b) ^ 2 * ∑ j, (Ops.causalSinkRow q s b j) ^ 2
+""",
+)
+
+def weighted_sum_fourth_moment(c2, c4, kappa):
+    """E (Sum_k c_k v_k)^4 from Sum c^2 and Sum c^4 for independent zero-mean unit v of fourth moment ``kappa``."""
+    return 3 * c2 ** 2 + (kappa - 3) * c4
+
+
+WEIGHTED_SUM_FOURTH_MOMENT = ConstClaim(
+    name="weighted_sum_fourth_moment",
+    used_by=_USED_BY_SIDE + ": the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`)",
+    statement=("For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's "
+               "softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = "
+               "3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum "
+               "(`SignStein.sum_fourth`). The weights' law, which the engine averages over by fixed-seed draws, is not "
+               "part of it."),
+    terms=(),
+    formula=weighted_sum_fourth_moment,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
+  iIndepFun v → (∀ k, MemLp (v k) 4) → (∀ k, ∫ ω, v k ω = 0) → (∀ k, ∫ ω, v k ω ^ 2 = 1) →
+  (∀ k, ∫ ω, v k ω ^ 4 = κ) →
+  ∫ ω, (∑ k, c k * v k ω) ^ 4 = 3 * (∑ k, c k ^ 2) ^ 2 + (κ - 3) * ∑ k, c k ^ 4
+""",
+)
+
 
 def shared_energy_factor(shared: float, share: float) -> float:
     """The coherent function-space energy of a step over its aligned energy: 1 + share^2 (R - 1), R = K tr((S M)^2) / tr(S M)^2
@@ -433,8 +492,8 @@ READOUT_COHERENCE = ConstClaim(
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,
-          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE,
-          QUINTIC_DIVIDED_DIFFERENCE)
+          SOFTMAX_BACKWARD_SECOND_MOMENT, SINK_SOFTMAX_BACKWARD_SECOND_MOMENT, WEIGHTED_SUM_FOURTH_MOMENT,
+          STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (

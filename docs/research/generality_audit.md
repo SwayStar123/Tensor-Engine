@@ -5,7 +5,7 @@ finding: `generality_audit_detail.md`. `xfail X` = a strict xfail `GA2-<id>` in 
 Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
-- **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
+None open (Q-1 fixed 2026-11-15: per-tensor position counts).
 
 ## 2. Silent overreach
 None open.

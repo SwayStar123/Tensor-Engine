@@ -1416,7 +1416,7 @@ def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, monkey
             for key in x:
                 _same_series(x[key], y[key])
     assert shared.updates == per_slice.updates and shared.fluctuations == per_slice.fluctuations
-    assert (shared.issues, shared.refusals, shared.refused) == (per_slice.issues, per_slice.refusals, per_slice.refused)
+    assert (shared.stated, shared.refusals, shared.refused) == (per_slice.stated, per_slice.refusals, per_slice.refused)
 
 
 def test_a_zero_preserving_pointwise_map_of_slice_views_stays_a_view():

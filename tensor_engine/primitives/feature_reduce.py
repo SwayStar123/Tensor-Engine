@@ -7,6 +7,7 @@ from typing import Literal, get_args
 
 from .. import provenance, rules
 from ..assumptions import TRAINED_GAIN_READING, Stated
+from ..errors import FirstStepRefused
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
@@ -16,7 +17,6 @@ from ..tp.claim_bridge import sum_power
 from .base import (NONNEGATIVE, POSITION_WISE, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive, Sums, Tail,
                    attr_axes, bounded, derived_factor, independent_along, passes, rescaled, restricted, scaled_tail,
                    feature_axis, grown_attr_axes)
-from ..errors import DerivationError
 
 
 ALIGNED_CHANGES = Stated(
@@ -205,25 +205,16 @@ class FeatureReduce(Primitive):
 
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
-        # it (`provenance.correlated`): read one source entry at several coordinates, or may share a mean; independent
-        # odd entries are a CLT sum
+        # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
+        # (`provenance.feature_mean`); independent odd entries are a CLT sum
         x = op.inputs[0]
         axes = grown_attr_axes(self, op, 0, "over")
         if axes:
-            grown = tuple(x.dims[k] for k in axes)
             repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
             parity = provenance.summed_parity(xs[0], sweep.out)
-            along = [provenance.correlated(x, parity, shared, sweep.out) for shared in repeated]
-            coherent = tuple(d for d, on in zip(grown, along) if on)
-            even = provenance.mean_sources(x, sweep.out)
-            read = sorted(set().union(*(shared for shared, on in zip(repeated, along) if on)))
-            names = "" if coherent == grown else " along " + ", ".join(dict.fromkeys(d.name for d in coherent))
-            odd = ", ".join(k for k in sweep.out.data_parity[x.name].odd_keys() if not k.endswith(provenance.OWN))
-            reason = (f"its entries read {', '.join(read)} at several coordinates{names}" if read else
-                      f"no flip of {', '.join(even)} makes its entries odd" if coherent else
-                      f"odd under {odd}" if odd else "a sum or Gaussian of mean zero at init")
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                                 reason, lineage=True, operands=(0,)))
+            along = tuple(provenance.correlated(x, parity, shared, sweep.out) for shared in repeated)
+            provenance.record_sum(op, sweep.out, tuple(x.dims[k] for k in axes), along, repeated,
+                                  provenance.feature_mean(x, sweep.out))
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
@@ -238,10 +229,6 @@ class FeatureReduce(Primitive):
         from .dependence import reduced_constants
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
-    def demand(self, op, step, out):
-        from .dependence import reduction
-        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
-
     def run(self, op, xs, w, ctx):
         over = op.attrs["over"]
         total = xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
@@ -254,7 +241,7 @@ class FeatureReduce(Primitive):
         return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
     def first_step(self, op, xs, y, sc):
-        raise DerivationError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
+        raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
         # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s

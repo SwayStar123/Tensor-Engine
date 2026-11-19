@@ -220,7 +220,7 @@ def _lean_step(cfg, U, W, v):
     return U - s * gu, W - s * gw, v - s * gv
 
 
-def _mean_loss(cfg, U, W, v):
+def mean_loss(cfg, U, W, v):
     x = torch.tensor(cfg.X[:cfg.B], dtype=D)
     f = _forward(cfg, U, W, v, x)[2]
     y = torch.tensor(cfg.y[:cfg.B], dtype=D)
@@ -381,14 +381,14 @@ def test_lean_batch_step_is_torch_batch_mean_sgd():
     W = torch.randn(n, n, generator=gen, dtype=D)
     v = torch.randn(n, generator=gen, dtype=D)
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    grads = torch.autograd.grad(_mean_loss(cfg, *params), params)
+    grads = torch.autograd.grad(mean_loss(cfg, *params), params)
     ref = [p.detach() - cfg.eta * n * g for p, g in zip(params, grads)]
     for got, want in zip(_lean_step(cfg, U, W, v), ref):
         assert torch.allclose(got, want, rtol=1e-11, atol=1e-13)
     shipped = [p.clone().requires_grad_(True) for p in (U, W, v)]
     opt = EngineOptimizer([dict(params=[p], lr=cfg.eta * n, direction="sgd", betas=(0.0, 0.0)) for p in shipped])
     opt.zero_grad()
-    _mean_loss(cfg, *shipped).backward()
+    mean_loss(cfg, *shipped).backward()
     opt.step()
     for got, want in zip(shipped, ref):
         assert torch.allclose(got.detach(), want, rtol=1e-11, atol=1e-13)

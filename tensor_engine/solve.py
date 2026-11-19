@@ -70,7 +70,7 @@ import numpy as np
 
 from . import absorption, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.base import unknown_value
+from .primitives.base import pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -83,8 +83,8 @@ from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHE
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
-                          GradientScale,
+                          USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
+                          Decision, ExactRank, GradientScale,
                           NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
                           attained_divisors, beside, entry_name, held, joint_rule, name_fields, nested_share,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
@@ -96,15 +96,14 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axe
                         sweeping, unswept, vanishes_where_grows, without_axes)
 from .fixpoint import Diverges, Jumps, Unsolved, least_fixed_point, substituted
 from .grades import rescaled
-from .counts import CountAnalysis, count_scale, scale_grows
-from .graph import Graph, Op, Param, Tensor, along_scale, total_size
+from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
+from .graph import AVERAGED, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import TOL, FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .norm_ball import ball_effects, manifold_issues
 from .overdrive import overdrive_issues
-from .lipschitz import layout_of
 from .param_geometry import ParamGeometry, param_geometry, support_premises, use_norm
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
@@ -112,9 +111,9 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
 from .calculus import ManifoldStep, RowBlocks, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
-                         across_overlaps, along_ray, averages, gradient_premises, backward_regimes, backward_regimes_at,
-                         broadcast_parameter_means, built_ceilings, capped_share, coherent_at_init,
-                         coherent_averages, coherent_copies_stated, coherent_copy_sums, contractions, copy_common,
+                         across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
+                         broadcast_parameter_means, built_ceilings, capped_share, coherent_averages,
+                         coherent_copies_stated, coherent_copy_sums, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, grows, init_coherence, nonlinear_gradients, reads_copies_coherent,
                          score_readers, share_owners, stated_for)
@@ -2435,7 +2434,7 @@ def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str
     if memo is None:
         return run()
     key = _memo_key(rows, variables, order, axis, pinned, desiderata)
-    named = (key, tuple(str(why) for _, why in rows))      # an infeasibility's conflict names its rows: kept by reason
+    named = (key, _whys(rows))      # an infeasibility's conflict names its rows: kept by reason
     certificates, requests = _solve_certificates.get(), _branch_requests.get()
     failure = None
     hit = key if key in memo else named if named in memo else None
@@ -2465,8 +2464,22 @@ def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str
 
 
 def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
-    return (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
-            axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
+    return (tuple(expr for expr, _ in rows), _shared(tuple(variables)), _shared(tuple(order)),
+            axis if isinstance(axis, str) else tuple(sorted(axis.items())), _shared(tuple(pinned.items())), desiderata)
+
+
+def _shared(value):
+    """The `derive` call's one object equal to ``value`` (`_solve_memo`): what a case split's solves repeat."""
+    memo = _solve_memo.get()
+    return value if memo is None else memo.setdefault(("shared", value), value)
+
+
+def _names(variables) -> list[str]:
+    return list(_shared(tuple(f"{v.kind}[{v.owner}]" for v in variables)))
+
+
+def _whys(rows) -> tuple[str, ...]:
+    return _shared(tuple(_shared(str(why)) for _, why in rows))
 
 
 def _require_result_coordinates(result, order, pinned, axis):
@@ -2481,31 +2494,37 @@ def _desideratum_level(alternatives, point):
     return max(bound - dot(form, point) for form, bound in alternatives)
 
 
-def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
-    """Each ``expr <= 0`` of ``rows`` as (exact form, bound, float form, float bound) along ``weights``; shared
-    read-only within a `derive` call (`_solve_memo`) per expression, ``index`` and ``weights`` (a row is a function of
-    the expression's value: an `Envelope` constant is read at ``weights``, where equal envelopes agree)."""
-    def form(expr) -> tuple:
+def _row_entries(rows, index: dict[Var, int], weights) -> list[tuple[tuple, Row]]:
+    """Each ``expr <= 0`` of ``rows`` as ((exact form, bound, float form, float bound), (exact form, bound)) along
+    ``weights``; shared read-only within a `derive` call (`_solve_memo`) per expression, ``index`` and ``weights`` (a row
+    is a function of the expression's value: an `Envelope` constant is read at ``weights``, where equal envelopes agree),
+    so the certificates of a case split's solves hold each exact row once."""
+    def entry(expr) -> tuple[tuple, Row]:
         bound = -expr.const.at(weights)
-        return ({index[v]: Fraction(c) for v, c in expr.coeffs}, bound,
-                {index[v]: float(c) for v, c in expr.coeffs}, float(bound))
+        exact = {index[v]: Fraction(c) for v, c in expr.coeffs}
+        return (exact, bound, {index[v]: float(c) for v, c in expr.coeffs}, float(bound)), (exact, bound)
 
     memo = _solve_memo.get()
     if memo is None:
-        return [form(expr) for expr in rows]
+        return [entry(expr) for expr in rows]
     known = memo.setdefault(("rows", tuple(index.items()), tuple(weights.items())), {})     # expression -> row
-    forms = []
+    entries = []
     for expr in rows:
         found = known.get(expr)
         if found is None:
-            found = known[expr] = form(expr)
-        forms.append(found)
-    return forms
+            found = known[expr] = entry(expr)
+        entries.append(found)
+    return entries
 
 
-def _exact_rows(rows, index: dict[Var, int], weights) -> list:
-    """The exact rows (index -> coefficient, bound) of ``rows`` (expr <= 0) along ``weights``, shared as `_row_forms`."""
-    return [(exact, bound) for exact, bound, _, _ in _row_forms(rows, index, weights)]
+def _row_forms(rows, index: dict[Var, int], weights) -> list[tuple]:
+    """`_row_entries`' (exact form, bound, float form, float bound) rows."""
+    return [form for form, _ in _row_entries(rows, index, weights)]
+
+
+def _exact_rows(rows, index: dict[Var, int], weights) -> list[Row]:
+    """`_row_entries`' exact (form, bound) rows."""
+    return [exact for _, exact in _row_entries(rows, index, weights)]
 
 
 def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
@@ -2523,8 +2542,7 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
         exact_rows = _exact_rows([expr for expr, _ in branch_rows], index, weights)
         witness = infeasibility_witness(exact_rows, len(variables), requested_pins)
         empty_point = [requested_pins.get(i, Fraction(0)) for i in range(len(variables))]
-        certificate = SolveCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
-                                       [str(why) for _, why in branch_rows], exact_rows,
+        certificate = SolveCertificate(str(axis), _names(variables), list(_whys(branch_rows)), exact_rows,
                                        sorted(requested_pins), empty_point, [], objectives=[],
                                        pin_values=requested_pins, weights=dict(weights), infeasible=witness)
         problems = verify_certificate(certificate, rows=exact_rows, objectives=[], pins=requested_pins)
@@ -2593,9 +2611,8 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
                     [result.get(v, best[1][v]) for v in variables])
     if result is not None and any(result[v] != value for v, value in pinned.items()):
         raise CertificateValidationError(f"[{axis}] invalid search certificate: solver result violates a requested pin")
-    search = SearchCertificate(str(axis), [f"{v.kind}[{v.owner}]" for v in variables],
-                               [str(why) for _, why in rows + plain], exact_base, objectives, requested_pins,
-                               alternatives, [item.why for item in disjunctions], tree, result_point,
+    search = SearchCertificate(str(axis), _names(variables), list(_whys(rows + plain)), exact_base, objectives,
+                               requested_pins, alternatives, [item.why for item in disjunctions], tree, result_point,
                                ([_desideratum_level(exact, result_point) for exact in alternatives]
                                 if result_point is not None else []), dict(weights))
     problems = verify_certificate(search, rows=exact_base, objectives=objectives, pins=requested_pins)
@@ -2756,7 +2773,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         return _lexicographic_solve(rows, variables, order, axis, pinned, point, constraint_set)
     certificates = _solve_certificates.get()
     key = ("lexmax", _memo_key(rows, variables, order, axis, pinned, ()), tuple(type(x) for x in pinned.values()),
-           None if certificates is None else (str(axis), tuple(str(why) for _, why in rows)))
+           None if certificates is None else (str(axis), _whys(rows)))
     if key not in memo:
         values: list = []
         emitted = None if certificates is None else []
@@ -2777,12 +2794,10 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
 
 def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
-    """A copy of a certificate that shares no container with it."""
-    copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
+    """A copy of a certificate with its own lists and dicts; the rows' forms and the steps' duals inside them are
+    read-only and shared (as `_row_entries` shares the forms)."""
+    return replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
                                    if isinstance(value := getattr(certificate, f.name), (list, dict))})
-    copy.rows = [(dict(form), bound) for form, bound in certificate.rows]
-    copy.steps = [(target, dict(dual)) for target, dual in certificate.steps]
-    return copy
 
 
 def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -2796,8 +2811,9 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    forms = _row_forms([expr for expr, _ in rows], index, weights)
-    exact_rows = [(exact, bound) for exact, bound, _, _ in forms]
+    entries = _row_entries([expr for expr, _ in rows], index, weights)
+    forms = [form for form, _ in entries]
+    exact_rows = [exact for _, exact in entries]
     requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
     memo = _solve_memo.get()
     infeasible = None if memo is None else ("infeasible", *_memo_key(rows, variables, order, axis, pinned, ()))
@@ -2879,8 +2895,8 @@ def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str
         requested_objectives = [index[v] for v in order if v not in pinned]
         certificate = SolveCertificate(
             label=str(axis),
-            names=[f"{v.kind}[{v.owner}]" for v in variables],
-            whys=[str(why) for _, why in rows],
+            names=_names(variables),
+            whys=list(_whys(rows)),
             rows=exact_rows,
             pins=sorted(index[v] for v in pinned if v in index),
             point=primal,
@@ -3582,31 +3598,13 @@ def _grows_per_example(scale) -> bool:
     return any(power > 0 for m in monos for axis, power in m.powers if axis != "batch")
 
 
-def _layout_lead(t: Tensor) -> tuple | None:
-    """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
-    producer's input's): remove one leading example axis and each feature dim
-    (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
-    None where it does not place every feature dim. Batch leaves inside position arithmetic remain counts."""
-    layout = layout_of(t)
-    if layout is None:
-        return None
-    lead = list(layout)
-    if lead and lead[0] == "batch":
-        del lead[0]
-    for dim in t.dims:
-        if dim not in lead:
-            return None
-        lead.remove(dim)
-    return ("mul", *lead)
-
-
 def _lead_scales(graph: Graph) -> dict[str, tuple[Mono, ...] | None]:
     """Count only certified physical layouts, including feature placement. Missing layouts and inferred axes keep
     the premise; neither input counts nor pair counts certify an unrecorded output's feature placement."""
     scales = {}
     analysis = CountAnalysis(graph)
     for t in graph.tensors.values():
-        entries = _layout_lead(t)
+        entries = layout_lead(t)
         scales[t.name] = None if entries is None else count_scale(graph, entries, analysis)
     return scales
 
@@ -3626,6 +3624,44 @@ def _use_sum_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]
         if any(scale_grows(scale) for scale in scales) or any(_grows_per_example(c) for c in _use_counts(op, graph)):
             result[op.param.name] = beside((USE_SUM_NONCANCELLATION,))
     return result
+
+
+def mean_shares(graph: Graph) -> dict[str, Mono | None]:
+    """Each parameter use's (by output) positions per example over its loss's (`counts.position_counts`). Each loss
+    input is its own mean over its positions (its O(1) seed, `_backward`), so the step's gradient is the mean over the
+    use's positions (`rules.param_activation`) times this, e.g. r before an r-fold pool. None (`USE_POSITIONS`) where
+    not derived: a count not derived; losses it reaches at different counts (the share then differs by path); a
+    pairwise use (N_q N_k entries, not its queries' count); a use at a count an op keeping positions broadcasts over
+    another (its per-use gradient is then per broadcast position). Once per derivation
+    (`rule_memo.once`)."""
+    return rule_memo.once(("mean shares", graph), graph, lambda: _mean_shares(graph))
+
+
+def _mean_shares(graph: Graph) -> dict[str, Mono | None]:
+    counts = position_counts(graph)
+    # counts an op keeping its inputs' positions broadcasts over another: a use there is per broadcast position
+    broadcast = {c for op in graph.ops if primitives.of(op).position_map(op).keeps
+                 and len(ins := {counts[x.name] for x in op.inputs}) > 1 for c in ins if c != counts[op.output.name]}
+    upstream = {t: {o.output for o in Graph.upstream_ops((t,))} for t in graph.loss_inputs}
+    shares = {}
+    for op in graph.ops:
+        if op.param is None:
+            continue
+        losses = {absolute(counts[t.name]) for t in graph.loss_inputs if op.output in upstream[t]}
+        use = counts[op.output.name]
+        known = (len(losses) == 1 and None not in losses and use is not None
+                 and not pairwise_contractions(op.output) and use not in broadcast)
+        loss, use = (losses.pop(), absolute(use)) if known else (None, None)
+        shares[op.output.name] = use.scale - loss.scale if known and use.source == loss.source else None
+    return shares
+
+
+def _use_positions_stated(graph: Graph, d: Derivation) -> dict[str, tuple[Stated, ...]]:
+    """`USE_POSITIONS` on each parameter with a use reached by a gradient whose `mean_shares` is not derived."""
+    shares = mean_shares(graph)
+    return {op.param.name: (USE_POSITIONS,) for op in graph.ops
+            if op.param is not None and op.param.trainable and d.grad.get(op.output.name) is not None
+            and shares[op.output.name] is None}
 
 
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
@@ -3717,8 +3753,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         derivation.param_stated = {name: regimes.get(name, ()) + solved.get(name, ())
                                    for name in dict.fromkeys([*graph.params, *regimes, *solved])
                                    if name in regimes or name in solved}
-        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items()):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', use sums'
+        for name, items in (*steps.param_stated.items(), *_use_sum_stated(graph, derivation).items(),
+                            *_use_positions_stated(graph, derivation).items()):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items   # row blocks', uses'
         _held_outcome(graph, derivation)
         held, by_param, crossed_issues = _held_stated(graph, derivation)
         derivation.issues.extend(crossed_issues)
@@ -4482,13 +4519,10 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
 
 def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
     """Refuses assumptions naming an op the graph does not have."""
-    for field, known, what in (("coherent_averages", averages(graph), "average of this graph (`Dependence.averaged`)"),
-                               ("across_overlaps", score_readers(graph),
-                                "average of this graph reading its score-value covariance (`RuleSet.reads_logits`)")):
-        unknown = sorted({entry if isinstance(entry, str) else entry[0] for entry in getattr(assumptions, field) or ()}
-                         - set(known))
-        if unknown:
-            raise DerivationError(f"{field} names no {what}: {unknown}")
+    unknown = sorted({name for name, _ in assumptions.across_overlaps or ()} - set(score_readers(graph)))
+    if unknown:
+        raise DerivationError("across_overlaps names no average of this graph reading its score-value covariance "
+                              f"(`RuleSet.reads_logits`): {unknown}")
     unknown_means = sorted(dict(assumptions.broadcast_means or ()).keys()
                            - dict(broadcast_parameter_means(graph)).keys())
     if unknown_means:
@@ -4526,10 +4560,9 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
-    ``init_coherent`` None -> the sums coherent at init and the dims they are coherent along
-    (`provenance.coherent_at_init`);
-    ``coherent_averages`` None -> the averages over a growing count whose operands meet
-    (`provenance.coherent_averages`; `_check_averages` refuses a given tuple leaving one out);
+    ``init_coherent`` None -> the sums coherent at init and the dims they are coherent along, and the averaged counts
+    of the averages over a growing count whose operands meet (`provenance.coherent_reads`; `_check_averages` refuses
+    a given tuple leaving one of those out);
     ``depth_tied`` None -> the stream updates whose L writes are the same vector (`roles.depth_tied_residuals`);
     ``copy_common`` None -> the sums over copies whose gradients have a common part
     (`provenance.copy_common`)."""
@@ -4546,15 +4579,18 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
-    if assumptions.coherent_averages is None:
-        assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
+    if assumptions.init_coherent is None:
+        assumptions = replace(assumptions, init_coherent=coherent_reads(graph))
+    else:
+        _check_coherent_tensors(graph, assumptions)
     _check_assumed_names(graph, assumptions)
+    coherent = set(rules.coherent_average_names(assumptions))
     if assumptions.across_overlaps is None:
-        coherent = set(assumptions.coherent_averages)
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
         assumptions = replace(assumptions, across_overlaps=derived)
-    elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - set(assumptions.coherent_averages)):
-        raise DerivationError(f"across_overlaps names averages not read coherent (`coherent_averages`): {ignored}")
+    elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - coherent):
+        raise DerivationError("across_overlaps names averages not read coherent along their averaged count "
+                              f"(`init_coherent`): {ignored}")
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():
@@ -4568,19 +4604,15 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     means = tuple(sorted(inferred_means.items()))     # as `Assumptions` keeps them
     if means != assumptions.broadcast_means:          # resolved assumptions come back as the same object (`rule_memo`)
         assumptions = replace(assumptions, broadcast_means=means)
-    if assumptions.init_coherent is None:
-        assumptions = replace(assumptions, init_coherent=tuple(
-            (graph.tensors[name], dims) for name, dims in coherent_at_init(graph).items()))
-    else:
-        _check_coherent_tensors(graph, assumptions)
     return assumptions
 
 
 def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer does not sum over
-    (`rules.summed_dims`, or its sum over copies, `provenance.CopySum.over`; `rules.coherent_size` trusts the names) or
-    more often than it does, or only part of the growing summed dims of a contraction whose rules read its verdict as
-    one (not `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores), or of a sum over copies."""
+    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have, dims its producer neither sums nor
+    averages over (`rules.coherence_dims`, or its sum over copies, `provenance.CopySum.over`; `rules.coherent_size`
+    trusts the names) or more often than it does, or only part of the growing summed dims of a contraction whose rules
+    read its verdict as one (not `rulelang.COHERENT_SIZE`: a linear map, a delta rule's scores), or of a sum over
+    copies."""
     from . import rulelang
     outputs = {tensor.source for tensor in graph.tensors.values()}
     copies = {c.site: Counter(d.name for d in c.over) for c in copy_sums(graph)}
@@ -4593,16 +4625,16 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         op = output.producer
         summed_dims = rules.summed_dims(op)
         own = copies.get(output.name, Counter())
-        summed = Counter(d.name for d in summed_dims) + own
-        if Counter(dims) - summed:
-            raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum over, or "
-                                  f"more often than it does ({sorted(summed.elements())})")
+        named = Counter(d.name for d in rules.coherence_dims(op)) + own
+        if Counter(dims) - named:
+            raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
+                                  f"average over, or more often than it does ({sorted(named.elements())})")
         rule_set = primitives.of(op).rule_set
         uniform = rule_set is None or not any(isinstance(n, rulelang.Var) and n.name == rulelang.COHERENT_SIZE.name
                                               for n in rulelang.walk(rule_set.forward))
         growing = sorted(d.name for d in summed_dims if grows((d,)))
-        forward = Counter(dims) - own       # the entry's dims the op's forward sums over
-        if uniform and (forward or not own) and Counter(growing) - forward:
+        forward = Counter(name for name in dims if name != AVERAGED) - own    # the dims the op's forward sums over
+        if uniform and forward and Counter(growing) - forward:
             raise DerivationError(f"init_coherent {output.name!r}: {op.kind} reads its init coherence along every "
                                   f"growing summed dim ({growing}) alike, not along {list(dims)} alone")
         if own & Counter(dims) and own - Counter(dims):
@@ -6611,6 +6643,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
     a shared parameter sums its uses), for ``names`` (default: all)."""
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
+    shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
     for op in graph.ops:
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
             continue
@@ -6618,7 +6651,9 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: 
         if g is not None:
             activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
                                                 ctx.factor(op) if op.has_factor else ONE)
-            uses.setdefault(op.param.name, {})[op.output.name] = g + activation + tied.get(op.param.name, ONE)
+            share = shares[op.output.name]
+            uses.setdefault(op.param.name, {})[op.output.name] = (g + activation + tied.get(op.param.name, ONE)
+                                                                  + (ONE if share is None else share))
     return uses
 
 
@@ -6872,14 +6907,15 @@ def _check_copy_sums(graph: Graph, assumptions: Assumptions) -> None:
 
 
 def _check_averages(graph: Graph, assumptions: Assumptions) -> None:
-    """Refuses resolved ``assumptions`` whose `coherent_averages` leave out an average over a growing count whose
-    operands meet at init: the rules would read independent terms, which have no exponent rule there. Derivations and
-    `evaluate` check it on their own graph (not on the solver's projections along a ray, `Graph.along`)."""
-    left_out = sorted(set(coherent_averages(graph)) - set(assumptions.coherent_averages))
+    """Refuses resolved ``assumptions`` whose `init_coherent` leaves out the averaged count of an average over a growing
+    count whose operands meet at init: the rules would read independent terms, which have no exponent rule there.
+    Derivations and `evaluate` check it on their own graph (not on the solver's projections along a ray,
+    `Graph.along`)."""
+    left_out = sorted(set(coherent_averages(graph)) - set(rules.coherent_average_names(assumptions)))
     if left_out:
-        raise DerivationError(f"coherent_averages leaves out {left_out}, averages over a growing count whose operands "
-                              "meet at init: their independent reading has no exponent rule (leave coherent_averages "
-                              "None to derive the coherent one)")
+        raise DerivationError(f"init_coherent leaves out the averaged count of {left_out}, averages over a growing "
+                              "count whose operands meet at init: their independent reading has no exponent rule "
+                              "(leave init_coherent None to derive the coherent one)")
 
 
 def _grown_starts_stated(a: Assumptions) -> tuple:
@@ -6949,7 +6985,8 @@ def _grown_operator_issues(grown: list[tuple[Op, tuple[Stated, ...] | None]], a:
 def _diluted_reads(graph: Graph, assumptions: Assumptions) -> tuple[Stated, ...]:
     """`DILUTED_READS` for the contractions read CLT along a dim only a diluted read leaves CLT, where their
     ``init_coherent`` entry is the derived one (a supplied entry other than it is the user's reading)."""
-    supplied = {output.source: Counter(dims) for output, dims in assumptions.init_coherent}
+    supplied = {output.source: Counter(name for name in dims if name != AVERAGED)
+                for output, dims in assumptions.init_coherent}
     labels = [f"{c.op} along {', '.join(d.name for d in c.diluted)}" for c in init_coherence(graph)
               if c.diluted and supplied.get(graph.tensors[c.op].source, Counter()) == Counter(d.name for d in c.coherent)]
     return (stated_for(DILUTED_READS, labels),) if labels else ()
@@ -6963,7 +7000,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     facts = measurable.analyse(graph)
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1],
-              *((stated_for(COHERENT_AVERAGE, assumptions.coherent_averages),) if assumptions.coherent_averages else ()),
+              *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = _growing_updates(graph)
@@ -7593,10 +7630,13 @@ def _remainder(op: Op, xs: list, p: ParamScales | None, ctx) -> list:
 
 
 def _incoherent(a: Assumptions, op: Op) -> Assumptions:
-    """``a`` without ``op`` among the outputs coherent at init, once per rule-memo scope."""
+    """``a`` without ``op``'s summed dims among those coherent at init (its averaged count kept), once per rule-memo
+    scope."""
     same = rule_memo.token(a)
+    kept = ((t, dims if t.source is not op.output.source else tuple(d for d in dims if d == AVERAGED))
+            for t, dims in a.init_coherent)
     return rule_memo.once(("incoherent", id(same), op), same, lambda: replace(
-        a, init_coherent=tuple(entry for entry in a.init_coherent if entry[0].source is not op.output.source)))
+        a, init_coherent=tuple((t, dims) for t, dims in kept if dims)))
 
 
 def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
@@ -7890,7 +7930,9 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     * every stream op's output stands for the stream at a typical layer, so it carries the stream's single gradient
       (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
-      update passing the stream's gradient on to the tensor it writes)."""
+      update passing the stream's gradient on to the tensor it writes). A stream whose start keeps every block's
+      writes (a depth stack) has no single gradient: its earliest entries' (`Primitive.earliest_gradient`) is read
+      in one more sweep, so every tensor carries the largest over the entries it writes (the first block's)."""
     from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
@@ -7898,8 +7940,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     growth = None
     ignored = loss_ignored(graph)
     for _ in range(MAX_STREAM_ITERATIONS):
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
-                                         symmetry, drop)
+        grad, centered, reads = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
+                                                symmetry, drop)
         updated: dict = {}
         for op, stream in stream_of.items():
             values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
@@ -7908,7 +7950,11 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
                 if kept:
                     updated[key] = mono_max(kept)
         if updated == streams:
-            return grad, centered
+            earliest = _earliest(streams, reads)
+            if earliest == streams:
+                return grad, centered
+            return _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, earliest, ignored, seeds, symmetry,
+                                   drop)[:2]
         # the same growth in two successive sweeps: a block whose backward gain exceeds 1 (observed, not proved)
         step = {k: v - streams[k] for k, v in updated.items() if k in streams} if updated.keys() == streams.keys() else None
         if step is not None and step == growth:
@@ -7926,8 +7972,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                     drop: frozenset = frozenset()):
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
-    index) pass none (`_attained_by_order`)."""
+    index) pass none (`_attained_by_order`). Also returns, by history stream start, what each of its reads sends it
+    per copy with its sum's gains (`_earliest`)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
+    reads: dict[Op, list] = {}                   # history stream start -> (gradient per copy, gains) of its reads
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
@@ -7969,8 +8017,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             if gx is None or (id(op), i) in drop:      # no gradient reaches this input (e.g. a stopped one)
                 continue
-            gains = repeated.get((id(op), i))
+            gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
+            if start is not None:
+                reads.setdefault(start, []).append((gx, gains))
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
@@ -7980,33 +8030,56 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             for a in axes(t):
                 found = parts.get((t, a), [])
                 centered[(t, a)] = mono_max(found) if found else None
-    return grad, centered
+    return grad, centered, reads
 
 
-def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]:
+def keeps_history(start: Op) -> bool:
+    """Whether the stream ``start`` starts keeps every block's writes as entries (`Primitive.earliest_gradient`)."""
+    return primitives.of(start).earliest_gradient(start, ONE, []) is not None
+
+
+def _earliest(streams: dict, reads: dict) -> dict:
+    """``streams`` with each history stream's gradient at its earliest entries' (`Primitive.earliest_gradient`, from its
+    reads per copy ``reads``), its centered parts at least that gradient (an upper bound: raising a part by the total's
+    raise can under-state a part the reads dominate where another term sets the typical total)."""
+    out = dict(streams)
+    for start, found in reads.items():
+        typical = streams.get(start.output.name)
+        if typical is None:
+            continue
+        earliest = primitives.of(start).earliest_gradient(start, typical, found)
+        for key, value in streams.items():
+            if isinstance(key, tuple) and key[0] == start.output.name:
+                out[key] = mono_max([value, earliest])
+        out[start.output.name] = earliest
+    return out
+
+
+def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple[list, Op | None]]:
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
-    once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
-    multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
-    (``gradient_scale`` "init": each block's own random weights), else read coherently: the grown parts carry the
-    stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`). Any other stream tensor is
-    left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
+    (`keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start (else
+    None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
+    sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
+    signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
+    the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`).
+    Any other stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per
+    layer."""
     from .roles import blocks
     how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
-    out: dict[tuple[int, int], list] = {}
+    out: dict[tuple[int, int], tuple[list, Op | None]] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
         gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
-        history = primitives.of(start).keeps_history(start)
+        history = keeps_history(start)
         inside = {op.output for op in block.ops}
         for op in block.ops:
             for i, t in enumerate(op.inputs):
                 if t.producer is not None and _in_stream(t.producer):
                     if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
                         continue
-                elif t in inside:
-                    continue
-                out[(id(op), i)] = gains
+                    out[(id(op), i)] = (gains, start)
+                elif t not in inside:
+                    out[(id(op), i)] = (gains, None)
     return out

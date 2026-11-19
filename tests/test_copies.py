@@ -476,7 +476,7 @@ def test_centered_backward_nonconvergence_is_reported(monkeypatch):
     grad = {op.output: None for op in graph.ops}
     centered = {(stream_output, "copies"): ONE}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_backward_sweep", lambda *args: (grad, centered))
+    monkeypatch.setattr(solve, "_backward_sweep", lambda *args: (grad, centered, {}))
     ctx = solve._EvalContext(graph, solve.Assumptions(), {})
     solve._backward(graph, {}, {}, ctx)
     assert any("stream gradients did not reach a fixed point" in issue and "copies" in issue for issue in ctx.issues)

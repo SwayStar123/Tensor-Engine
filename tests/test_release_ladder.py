@@ -39,11 +39,6 @@ def _climb(root, variant, planned, stops):
         assert state == "submit", reason
         assert due.key not in submitted, f"{due.key} was due twice"
         configs = advance.expected(due, variant, root)
-        if due.key == "xglobal-seeds":    # seeds 2 and 3 at the unit gauge's own global seed-1 best
-            rows = sweep._results(root / "runs")
-            assert sorted((c["arch"], c["seed"], c["gauge"], c["log2_lr"], c["role_lr"]) for c in configs) == sorted(
-                (arch, seed, "unit", sweep.proxy_lr(rows, arch, gauge="unit"), {}) for arch in ("llama", "deepseek") for seed in (2, 3)
-            )
         for config in configs:
             assert planned.setdefault(config["name"], config) == config, f"{config['name']} names two configs"
         done = {path.name for path in (root / "runs").glob("*")} if (root / "runs").exists() else set()
@@ -108,9 +103,9 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
                            if not due.key.startswith(("kappa-", "w-")) or due.key in sequential] + ["xtarget"]
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (8 + 24 + 12 + 6) + compared,
-        **w_looks["small"], **kappa, **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
-        **{f"xroles-{role}": 20 for role in TUNED_ROLES},
-        "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * ds, "xtarget": 1,
+        **w_looks["small"], **kappa, **target, "parity": 1,
+        **{f"xroles-{role}": 10 for role in TUNED_ROLES},
+        "xfinal": 3 + ds, "xtransfer": ds + 7, "xtransfer-seeds": ds, "xtarget": 1,
     }
     # MEDIUM trains its own W and L (other tokens; Llama's L at d1024), targets and DeepSeek transfer target (the planted
     # transfer qualifies), and shares P, D and X with the pilot

@@ -71,6 +71,10 @@ HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 
 class _FixedFactor:
+    def __init__(self, graph=None):
+        # the graph's derived assumptions (its init coherence) where a rule reads them
+        self.assumptions = None if graph is None else solve.resolve_assumptions(graph, Assumptions())
+
     def factor(self, op):
         return op.factor
 
@@ -116,9 +120,9 @@ def test_growing_position_reduction_forward_conformance(operation):
     from tensor_engine import rules
 
     graph, op, primitive = _reduction(operation)
-    other = _reduction("sum" if operation == "mean" else "mean")[1]
-    forward = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor()))
-    competing = _seq_exponent(rules.forward(other, [Mono()], None, _FixedFactor()))
+    other_graph, other, _ = _reduction("sum" if operation == "mean" else "mean")
+    forward = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor(graph)))
+    competing = _seq_exponent(rules.forward(other, [Mono()], None, _FixedFactor(other_graph)))
 
     def measure(count, seed):
         torch.manual_seed(seed)
@@ -140,9 +144,9 @@ def test_growing_position_reduction_coherent_change_conformance(operation):
     independent across positions follows the CLT slopes (the forward rule's) instead."""
     from tensor_engine import rules
 
-    _, op, primitive = _reduction(operation)
-    coherent = _seq_exponent(rules.delta(op, [Mono()], [Mono()], None, _FixedFactor()))
-    clt = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor()))
+    graph, op, primitive = _reduction(operation)
+    coherent = _seq_exponent(rules.delta(op, [Mono()], [Mono()], None, _FixedFactor(graph)))
+    clt = _seq_exponent(rules.forward(op, [Mono()], None, _FixedFactor(graph)))
 
     def change(count, seed, coherent_step):
         torch.manual_seed(seed)
@@ -1532,14 +1536,33 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
 
 
 def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient, a
-    deviation offset by its derived +1 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, a
+    deviation offset by its derived +1/2 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
     case = _cases()["pool"]
     checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
                     case.deviations(), "compression")
-    fired = _fired(checks, case.allowance, "param   W_z ")
-    assert fired and "(lower deviation, offset +1.00)" in fired[0], validate.fired(checks, case.allowance)
+    fired = _fired(checks, case.allowance, "param   pooled_bias ")
+    assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
+
+
+@pytest.mark.parametrize("bias, skip, expected", [(False, False, ["W_z"]), (True, False, ["W_z", "p_bias"]),
+                                                  (False, True, []), (True, True, ["p_bias"])])
+def test_the_pool_logits_deviation_covers_the_parameters_reaching_the_loss_only_through_its_logits(bias, skip,
+                                                                                                   expected):
+    """The logits' map and the bias carry it, with or without a bias; a map whose output is also read out (a skip)
+    and the shared input map (upstream of the values too) do not."""
+    from tensor_engine.graph import DENSE
+    from tensor_engine.primitives.pool import _through_logits
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
+    z = g.linear(h, d, "W_z")
+    out = g.pool(g.linear(h, d, "W_v"), z, g.dim("block", compression=1), "p", bias=bias)
+    g.loss(g.linear(out, g.dim("classes"), "W_out"))
+    if skip:
+        g.loss(g.linear(z, g.dim("skip"), "W_skip"))
+    assert _through_logits(g, out.producer) == expected
 
 
 def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
@@ -1847,7 +1870,7 @@ def _shifted_rule(patch, primitive, rule, shift):
             return [None if term is None else term + shift for term in terms]
         return terms + shift
 
-    patch.setattr(primitive, rule, shifted)
+    patch.setitem(vars(primitive), rule, shifted)       # setattr's undo leaves the bound method on the instance
 
 
 def _observed(d):
@@ -1972,10 +1995,6 @@ def _assert_mutation_seen(kind, rule, sign, runs):
 # Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
 # fails here until its entry is removed.
 UNSEEN_MUTATIONS = {
-    ("depth_stack", "backward", 1): "the declared deviation on the embedding's gradient, depth_stack's backward L^1/2 "
-                                    "too small (findings_log 2026-11-06), absorbs the shift",
-    ("depth_stack", "backward", -1): "the declared deviation on the embedding's gradient, depth_stack's backward L^1/2 "
-                                     "too small (findings_log 2026-11-06), absorbs the shift",
     ("feature_reduce", "backward", -1): "the shifted gradient exponent stays within the allowance and margin: the "
                                         "case needs of the order of 400 seeds (10 now) to tell n^1/2 on it",
     ("score_bias", "delta", -1): "the derivation changes but no checked exponent moves",

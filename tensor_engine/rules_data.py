@@ -10,7 +10,7 @@ import typing
 from .assumptions import DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Propagation, Stated, supplied
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
-from .graph import Tensor
+from .graph import AVERAGED, Tensor
 from .calculus import DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
                                parameterize)
@@ -208,16 +208,17 @@ def _ablations(derivation: Derivation):
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
     from .primitives import of
     structural_items = {
-        "init_coherent": tuple((graph.tensors[name], dims) for name, dims in coherent_at_init(graph, every=True).items()),
-        "coherent_averages": averages(graph),
         "across_overlaps": across_overlaps(graph),
         "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
         "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
     }
-    # a member's label key: init_coherent holds (tensor, dims) pairs (a member: coherent along every summed dim),
-    # across_overlaps (op, Mono) pairs, the rest names
-    member_key = {"init_coherent": lambda pair: pair[0].name, "across_overlaps": lambda pair: pair[0]}
+    # a member's label key: across_overlaps holds (op, Mono) pairs, the rest names
+    member_key = {"across_overlaps": lambda pair: pair[0]}
+    # init_coherent's members: a sum's summed dims (all of them, `coherent_at_init`), an average's averaged count
+    # (`graph.AVERAGED`)
+    coherent_parts = (list(coherent_at_init(graph, every=True).items())
+                      + [(name, (AVERAGED,)) for name in averages(graph)])
     for item in fields(assumptions):
         name = item.name
         # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary;
@@ -264,6 +265,18 @@ def _ablations(derivation: Derivation):
                 if default != value.default:
                     yield f"assumption:propagation:default:{default}", replace(
                         assumptions, propagation=Propagation(value.shares, default))
+            continue
+        elif name == "init_coherent":
+            # toggle one part of an op's entry (its summed dims, or its averaged count), keeping the other
+            entries = {t.name: dims for t, dims in value}
+            for op, part in coherent_parts:
+                current = entries.get(op, ())
+                kept = tuple(d for d in current if (d == AVERAGED) != (part == (AVERAGED,)))
+                toggled = kept if len(kept) < len(current) else kept + part
+                changed = {**entries, op: toggled}
+                label = f"{op}:{AVERAGED}" if part == (AVERAGED,) else op
+                yield f"assumption:init_coherent:{label}", replace(assumptions, init_coherent=tuple(
+                    (graph.tensors[n], dims) for n, dims in changed.items() if dims))
             continue
         elif name in structural_items:
             # These have already been structurally resolved by derive. Toggle one selected

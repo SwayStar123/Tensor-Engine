@@ -1,7 +1,7 @@
-/- Local soundness of `position_reduce` at init under `Pre.positionReduceOrthogonal`: the generated rule's exponent
-   (x + size/2 + factor: `sumGains size "independent"`, claims.EQUICORRELATED_SUM, read through `forwardNode_ok`) and
-   the executed sum's exact second moment on positions orthogonal in L², E ms(y) = kf² K E ms(x). The orthogonality
-   is a precondition only given the node's stated assumptions, which the output's certificate carries. -/
+/- Local soundness of `position_reduce` at init under `Pre.positionReduceOrthogonal`, not read coherent: the generated
+   rule's exponent (x + size/2 + factor: `sumGains size "independent"`, claims.EQUICORRELATED_SUM, `forwardNode_ok`)
+   and the executed sum's exact second moment on positions orthogonal in L², E ms(y) = kf² K E ms(x). The
+   orthogonality is a precondition only given the node's stated assumptions, which the output's certificate carries. -/
 import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Obligation
@@ -20,15 +20,16 @@ theorem prune_pair {a b : Exp} (h : ∀ x, get a x = get b x) : prune [a, b] = [
   have hba : Exp.one.le (a.sub b) = true := (pruneLe_iff b a).mpr fun x => (h x).ge
   simp [prune, show List.range 2 = [0, 1] from rfl, hab, hba]
 
-/-- The rule's output exponent for `position_reduce`: the input's, plus half the reduced count's, plus the
-    multiplier's (an independent sum, claims.EQUICORRELATED_SUM). -/
+/-- The rule's output exponent for `position_reduce` not read coherent at init: the input's, plus half the reduced
+    count's, plus the multiplier's (an independent sum, claims.EQUICORRELATED_SUM). -/
 theorem positionReduce_rule_val {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx} {x e s k : Exp}
     (hk : op.kind = "position_reduce") (hng : pretrainedShape p = false) (hs : op.size = some s)
-    (hf : ctx.factor = some k) (h : (forwardNode op inputs p ctx).rule [x] = some e) :
+    (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
+    (h : (forwardNode op inputs p ctx).rule [x] = some e) :
     val A r e = val A r x + val A r s / 2 + val A r k := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, hf, hs, nth, need, Gen.positionReduceSize, sumGains, effectiveCount, Claim.exponent,
+  simp [forwardPrim, hk, hf, hs, hcoh, nth, need, Gen.positionReduceSize, sumGains, effectiveCount, Claim.exponent,
     Claim.termValue, Claims.EQUICORRELATED_SUM, Claim.value, oneTerm] at hrun
   rw [prune_pair (fun a => by norm_num [get_add, get_smul]; ring)] at hrun
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
@@ -105,10 +106,10 @@ theorem measurable_reduceExec {m : MeasurableSpace Ω} {K od d : ℝ → ℕ}
 theorem positionReduce_kindSound (C : ReduceConsts) :
     KindSound "position_reduce" (positionReduceOrthogonal (Ω := Ω) C) := by
   intro A r _ asm S n μ ins od hkind
-    ⟨d, v, K, ix, kf, s, k, hd, hv, hng, hs, hf, hexec, hκ, hlaw, hcK, hkLo, horth, hb⟩ cs c hcs _ hc
+    ⟨d, v, K, ix, kf, s, k, hd, hv, hng, hs, hf, hcoh, hexec, hκ, hlaw, hcK, hkLo, horth, hb⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   simp only [hv, hexec, List.map_cons, List.map_nil]
-  have hval := positionReduce_rule_val (A := A) (r := r) hkind hng hs hf he
+  have hval := positionReduce_rule_val (A := A) (r := r) hkind hng hs hf hcoh he
   have hasm0 : (∀ t ∈ (Cert.of e (n.κ [c0]) (n.stated ++ c0.stated).eraseDups (n.law [c0]) (n.deps [c0])).stated,
       asm t) → ∀ t ∈ c0.stated, asm t := fun hasm t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩

@@ -759,7 +759,7 @@ def test_a_derived_overlap_is_ablated_to_the_coherent_end():
     assert derivation.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
     ablations = {label: a for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")}
     assert set(ablations) == {"assumption:across_overlaps:attn"}
-    ablated = derive(attention_block(vocab=vocab), ablations["assumption:across_overlaps:attn"])
+    ablated = derive(derivation.graph, ablations["assumption:across_overlaps:attn"])
     assert ablated.forward["attn"] == ablated.forward["W_v"]
     assert ablated.forward["attn"] != derivation.forward["attn"]
 

@@ -27,7 +27,7 @@ import torch
 
 from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
                      bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
-                     linear_floor, product_origin, smooth as series_smooth)
+                     linear_floor, product_origin, smooth as series_smooth, sum_origin)
 from .nulltest import Resolution
 from .slices import Slices, SliceView
 from .updates import REACH, UNREACHED, crossover
@@ -426,9 +426,19 @@ class Node:
         return self._noise
 
     def clear(self) -> None:
-        self.grad: Series | None = None
+        self.clear_arrays()
         self.grad_refused: frozenset[str] = frozenset()
         self.undetermined: str | None = None      # its own undetermined cotangent's refusal (`Tape.backward`)
+
+    def release(self) -> None:
+        """Drop the cotangent's arrays once pulled; its refusals stay, and a nonzero one stays marked as an empty series
+        (a reader of its refusals, `GrownMatrix.step`, keeps reading them)."""
+        pulled = self.cotangent() is not None
+        self.clear_arrays()
+        self.grad = Series() if pulled else None
+
+    def clear_arrays(self) -> None:
+        self.grad: Series | None = None
         self.cov: Series | None = None
         self.rad: list = []
         self.over: tuple | None = None
@@ -530,6 +540,7 @@ class Tape:
                  resolution: Resolution | None = None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
+        self.reached: dict = {}             # the running backward pass's unsettled nodes (`_propagate`'s ``touched``)
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
         self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
@@ -546,6 +557,11 @@ class Tape:
         if message not in self.refusals:
             self.refusals.append(message)
         return frozenset({message})
+
+    def refuse_gradient(self, node: Node, message: str) -> None:
+        """Record that the gradient pulled back through ``node`` (to what produced it) cannot be determined: every
+        cotangent it reaches reads ``message``; its value does not."""
+        node.grad_refused |= self.refusal(message)
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False, reads: bool | str = True,
                closes: frozenset = frozenset()) -> Node:
@@ -565,39 +581,99 @@ class Tape:
         self.dropped = set()
         self.pending.clear()
 
-    def backward(self, seeds: list[tuple[Node, Series]]) -> None:
+    def backward(self, seeds: list[tuple[Node, Series]], release: bool = False) -> None:
         """Seed each node with its cotangent (it reads the refusals the caller put in its ``grad_refused``) and pull
         back: an input's cotangent reads its consumer's, the data the VJP closes over, the refusals raised while pulling
         and the inputs' values the VJP reads (`_Entry.reads`); an exactly zero cotangent reading a refusal passes it on.
         An undetermined cotangent (`Series.undetermined`) is pulled back as its floor: it refuses the node's own gradient,
-        once all are pulled, not its inputs' (an unnamed node is named by its consumer)."""
+        once whole (an unnamed node is named by its consumer), not its inputs'. Each entry is dropped once pulled (with
+        its operands' arrays); ``release``: and its output's gradient arrays (`Node.release`), so only leaves
+        (parameters, inputs) keep one."""
         for node, g in seeds:
             node.accept(Pull([(g, None)]))
         touched = {id(node): (node, node.name) for node, _ in seeds}
-        for entry in reversed(self.entries):
-            g = entry.out.cotangent()
-            self.pending.clear()
-            pulls = [None] * len(entry.inputs)
-            if g is not None and g.top is not None:
-                pulls = self._pull(entry, g)
-            elif not entry.out.grad_refused:
+        self._propagate(touched, release)
+        for node, name in touched.values():        # nodes no entry produced (leaves): their cotangents are whole now
+            self._settle(node, name)
+
+    def _propagate(self, touched: dict, release: bool) -> None:
+        """Pull back every entry, newest first; ``touched`` (id -> (node, name)) collects the nodes reached and keeps
+        those not yet settled (`_settle`)."""
+        outer, self.reached = self.reached, touched
+        try:
+            while self.entries:
+                entry = self.entries.pop()
+                g = entry.out.cotangent()
+                self.pending.clear()
+                pulled = g is not None and g.top is not None
+                pulls = self._pull(entry, g) if pulled else [None] * len(entry.inputs)
+                if pulled or entry.out.grad_refused:
+                    self._pass_on(entry, pulls, touched)
+                # every consumer is pulled, so its cotangent is whole: settled after its inputs read its refusals
+                if (reached := touched.pop(id(entry.out), None)) is not None:
+                    self._settle(*reached)
+                if release:
+                    entry.out.release()
+        finally:
+            self.reached = outer
+
+    def _pass_on(self, entry: _Entry, pulls: list, touched: dict) -> None:
+        """Accumulate ``entry``'s pulls into its inputs, which read its output's refusals and those raised pulling."""
+        read = entry.out.grad_refused.union(entry.closes, self.pending)
+        self.pending.clear()
+        for i, (node, pull) in enumerate(zip(entry.inputs, pulls)):
+            if node is None:
                 continue
-            read = entry.out.grad_refused.union(entry.closes, self.pending)
-            self.pending.clear()
-            for i, (node, pull) in enumerate(zip(entry.inputs, pulls)):
-                if node is None:
-                    continue
-                if pull is not None:
-                    node.accept(pull)
-                    touched.setdefault(id(node), (node, node.name or f"an input of {entry.out.name or 'an unnamed op'}"))
-                values = [x.refused for j, x in enumerate(entry.inputs)
-                          if entry.reads is True or entry.reads == "others" and j != i]
-                node.grad_refused = node.grad_refused.union(read, *values)
-        for node, name in touched.values():        # every cotangent is whole now
-            g = node.cotangent()
-            if g is not None and g.undetermined:
-                node.undetermined = f"{name} (gradient): {UNDETERMINED}"
-                node.grad_refused |= self.refusal(node.undetermined)
+            if pull is not None:
+                node.accept(pull)
+                touched.setdefault(id(node), (node, node.name or f"an input of {entry.out.name or 'an unnamed op'}"))
+            values = [x.refused for j, x in enumerate(entry.inputs)
+                      if entry.reads is True or entry.reads == "others" and j != i]
+            node.grad_refused = node.grad_refused.union(read, *values)
+
+    def _settle(self, node: Node, name: str) -> None:
+        """Refuse ``node``'s own gradient if its whole cotangent is undetermined."""
+        g = node.cotangent()
+        if g is not None and g.undetermined:
+            node.undetermined = f"{name} (gradient): {UNDETERMINED}"
+            node.grad_refused |= self.refusal(node.undetermined)
+
+    def checkpoint(self, fn, inputs: list[Node]) -> Node:
+        """``fn(*inputs)``, a deterministic composition of this tape's operations, run without recording: its
+        intermediate arrays are not kept. Its backward re-runs it recorded on copies of the inputs (with their
+        refusals) and differentiates that, passing back each input's cotangent (its floor included) and its refusals
+        as the inner pass accumulated them; the outer pass settles the inputs and the nodes ``fn`` closes over."""
+        if not self.recording:
+            return fn(*inputs)
+        self.recording = False
+        try:
+            out = fn(*inputs)
+        finally:
+            self.recording = True
+
+        def vjp(node: Node):
+            outer, self.entries = self.entries, []
+            try:
+                copies = [Node(x.value, x.axes, x.shape, x.name, x.mask) for x in inputs]
+                for c, x in zip(copies, inputs):
+                    c.refused = x.refused
+                    c.set_noise(x.noise)
+                again = fn(*copies)
+                again.grad, again.cov, again.rad, again.over, again.split = (node.grad, node.cov, node.rad, node.over,
+                                                                             node.split)
+                again.grad_refused = node.grad_refused
+                inner = {id(again): (again, node.name)}
+                self._propagate(inner, release=True)
+                for c in copies:
+                    inner.pop(id(c), None)
+                for key, reached in inner.items():      # closed over by ``fn``: settled with its outer consumers
+                    self.reached.setdefault(key, reached)
+            finally:
+                self.entries = outer
+            for c, x in zip(copies, inputs):
+                x.grad_refused |= c.grad_refused
+            return [Pull([] if c.grad is None else [(c.grad, None)], c.cov, c.rad, c.over, c.split) for c in copies]
+        return self.record(out, inputs, vjp, exact=True, reads=False)    # the inner pass tracks what each reads
 
     def _pull(self, entry: _Entry, g: Series) -> list:
         """The `Pull` per input of ``entry``'s VJP of its cotangent ``g``."""
@@ -781,20 +857,41 @@ class Tape:
             self.layout.keeps_unmapped_axes(x.value, names(x.axes) - names(axes) - names(summed), name)
 
     def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
-        """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
-        every part, so every order is the parts' orders placed side by side)."""
-        total = sum(x.shape[dim] for x in xs)
-        out, start = None, 0
-        for x in xs:
-            def place(a, start=start, n=x.shape[dim]):
-                before, after = list(a.shape), list(a.shape)
-                before[dim], after[dim] = start, total - start - n
-                return torch.cat([a.new_zeros(before), a, a.new_zeros(after)], dim)
-            part = self.linear_map(x, place, axes)
-            out = part if out is None else self.add(out, part)
-            start += x.shape[dim]
-        out.name = name
-        return out
+        """Concatenation along array dimension ``dim``: every order and (parity, dependencies) part, and every unknown
+        part (`Floor`), is the parts' side by side (zeros where an input lacks it)."""
+        shape = list(xs[0].shape)
+        shape[dim] = sum(x.shape[dim] for x in xs)
+        starts = list(itertools.accumulate((x.shape[dim] for x in xs), initial=0))
+
+        def place(i: int, a: torch.Tensor) -> torch.Tensor:
+            before, after = list(a.shape), list(a.shape)
+            before[dim], after[dim] = starts[i], shape[dim] - starts[i + 1]
+            return torch.cat([a.new_zeros(before), a, a.new_zeros(after)], dim)
+        out = Series(floor=merged(*(x.value.floor and x.value.floor.mapped(
+            lambda a, i=i: place(i, a), [x.shape], self.dtype) for i, x in enumerate(xs))))
+        for e in sorted({e for x in xs for e in x.value.terms}, reverse=True):
+            keyed: dict = {}
+            origins = []
+            for i, x in enumerate(xs):
+                if e in x.value.terms:
+                    origins.append(x.value.terms[e].origin)
+                    for c, p, d in x.value.terms[e].parts():
+                        cs = keyed.setdefault((Parity.of(p), Families.of(d)), {})
+                        cs[i] = cs[i] + c if i in cs else c
+            parts = [(torch.cat([cs[i].expand(x.shape) if i in cs else x.zeros(self.dtype) for i, x in enumerate(xs)],
+                                dim), p, d) for (p, d), cs in keyed.items()]
+            out.add_parts(e, parts, sum_origin(*origins))
+        out.prune()
+        for parity in [p for t in out.terms.values() for _, p, _ in t.parts()] + (
+                [] if out.floor is None else [out.floor.parity]):
+            self.layout.keeps_derived_axes(parity, axes, name)
+        node = Node(out, axes, tuple(shape), name)
+        node.set_noise(lambda: noises(xs))
+
+        def vjp(g: Series):
+            return [self._summed_map(g, lambda c, i=i, x=x: c.narrow(dim, starts[i], x.shape[dim]), (), x.axes, x.name)
+                    for i, x in enumerate(xs)]
+        return self.record(node, xs, vjp, reads=False)
 
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "",
                  weighted: int | None = None) -> Node:
@@ -821,6 +918,7 @@ class Tape:
             floor = self._sum_floor(product_floor(g, other, shift=shift), _broadcast_dims(node.axes, inp.axes), inp.axes)
             out = Series(floor=floor)
             split = {}      # keyed by id(): per call, while the operands it names are held
+            squares = any(self.layout.grows(d) for d in _broadcast_dims(node.axes, inp.axes))   # else `_add_sum` ignores them
 
             def through(c):
                 """cg -> the VJP of cg through fn at the other operand's part ``c``."""
@@ -834,13 +932,17 @@ class Tape:
                     once = squared = None
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
-                            back = [sliced(co, cg, s) if isinstance(co, SliceView) else None for s in (False, True)]
+                            sides = (False, True) if squares else (False,)
+                            back = [sliced(co, cg, s) if isinstance(co, SliceView) else None for s in sides]
                             if None in back:
                                 once = once or through(co)
-                                squared = squared or through(co * co)
-                                back = [once(cg)[0], squared(cg * cg)[0]]
+                                back = [once(cg)[0]]
+                                if squares:
+                                    squared = squared or through(co * co)
+                                    back.append(squared(cg * cg)[0])
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
-                            self._add_gradient(out, node, inp, eg + eo + shift, back[0], pg, po, back[1], dg | do, origin)
+                            self._add_gradient(out, node, inp, eg + eo + shift, back[0], pg, po,
+                                               back[1] if squares else None, dg | do, origin)
             return out.prune()
 
         if weighted is None:

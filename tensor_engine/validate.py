@@ -38,14 +38,15 @@ import torch.nn.functional as F
 from scipy import stats
 
 from . import roles
-from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, NORM_EPS_DOMINANCE, SPREAD_ATTENTION,
-                          UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
+from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION, NORM_EPS_DOMINANCE,
+                          SPREAD_ATTENTION, UNIFORM_IDS, USE_SUM_NONCANCELLATION, GradientScale, Stated)
 from .bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from .calculus import Optimizer
 from .errors import UnsupportedMeasurementError
 from .exponents import ONE, Mono, is_mono
 from .init_law import InitLaw
 from .lipschitz import layout_of
+from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import gradient_tracked, onset
 from .param_geometry import LOOKUP_ENCODINGS, ParamGeometry, is_lookup_input
 from .parameterization import Gauge, MultiplierFree, parameterize
@@ -55,7 +56,7 @@ from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import Derivation, derive_for, evaluate_resolved
+from .solve import Derivation, derive_for, evaluate_resolved, keeps_history
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -487,6 +488,23 @@ def _objective(t, y, targets, batch: int):
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
+def _expected_objective(t, y, law: torch.Tensor, batch: int):
+    """`_objective` integrated exactly over its target, which the data law draws independently of the inputs: a class
+    cross-entropy against ``law`` (over the first ``len(law)`` classes), a pairwise one against a uniform visible key."""
+    if y.dim() == 3 + len(t.dims):
+        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
+        finite = torch.isfinite(rows)
+        keep = finite.any(dim=1)
+        rows, finite = rows[keep], finite[keep]
+        logp = torch.log_softmax(rows, -1).where(finite, torch.zeros_like(rows))
+        return -(logp.sum(1) / finite.sum(1)).sum() / batch
+    if len(t.dims) != 1:
+        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
+    if y.shape[-1] < len(law):
+        raise ValueError(f"a target law over {len(law)} classes for {t.name}'s {y.shape[-1]}")
+    return -(torch.log_softmax(y, -1)[..., :len(law)] * law.to(y.dtype)).sum() / batch
+
+
 def _loss_positions(t, y, batch: int) -> int:
     """The positions T of loss input ``t`` (executed value ``y``) the mean runs over: a pairwise input's queries, else
     its lead (non-feature) entries per sequence (1 without a position axis, e.g. after a `position_reduce`)."""
@@ -494,15 +512,25 @@ def _loss_positions(t, y, batch: int) -> int:
     return y.shape[1] if lead == 3 else math.prod(y.shape[:lead]) // batch
 
 
-def _mean_loss(graph, logits, targets, batch: int):
-    """The mean loss: the sum of every loss input's `_objective` over the loss inputs' common position count T
-    (`_loss_positions`), so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different
-    position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
+def _mean(graph, logits, batch: int, objective):
+    """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
+    so the step averages each parameter's uses (`rules.param_activation`). Loss inputs of different position counts
+    raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
         raise UnsupportedMeasurementError(f"a mean loss over loss inputs of different position counts {sorted(counts)}: "
                                           "the count rescaling tensor gradients to the summed loss is ambiguous")
-    return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+    return sum(objective(t, y) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
+
+
+def mean_loss(graph, logits, targets, batch: int):
+    """The mean loss (`_mean`) of every loss input's `_objective`."""
+    return _mean(graph, logits, batch, lambda t, y: _objective(t, y, targets, batch))
+
+
+def expected_loss(graph, logits, law: torch.Tensor, batch: int):
+    """`mean_loss` with each objective's target integrated exactly (`_expected_objective`; ``law`` the targets')."""
+    return _mean(graph, logits, batch, lambda t, y: _expected_objective(t, y, law, batch))
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
@@ -533,8 +561,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
 def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     """The entries per feature slot of ``x`` `GraphModel` executes at the base: the product of its physical layout's
     lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
-    (`Graph.seq`) ``seq``, a dim its base size, an exact extent itself. None where an axis has no count at the base,
-    or for pairwise scores whose keys have their own count expression."""
+    (`Graph.seq`) ``seq``, a traced input's axis its recorded base extent, a dim its base size, an exact extent itself.
+    None where an axis has no count at the base, or for pairwise scores whose keys have their own count expression."""
     from .graph import Dim, Graph, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
@@ -557,6 +585,8 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
             return axis.base_size
         if isinstance(axis, int) and not isinstance(axis, bool):
             return axis
+        if isinstance(axis, tuple) and axis[0] == "input" and axis[1:] in graph.position_extents:
+            return graph.position_extents[axis[1:]][0]      # a traced input's axis: its base extent
         return None
 
     def leaf(atom):
@@ -719,7 +749,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
     (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`), averaged
     over the batch and positions; with several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each
-    one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
+    one's (`mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
     docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
@@ -746,6 +776,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             raise ValueError(f"edit_rules changed the rule keys: dropped {sorted(map(str, rendered - rules.keys()))}, "
                              f"added {sorted(map(str, rules.keys() - rendered))}")
     out, executed = {}, {}
+    earliest = earliest_layer(graph)
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
@@ -766,7 +797,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 inputs, targets = batch_and_targets()
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                mean_loss(graph, logits, targets, batch).backward()
                 opt.step()
 
             inputs, targets = batch_and_targets()
@@ -775,7 +806,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 opt.zero_grad()
                 masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                _mean_loss(graph, logits, targets, batch).backward()
+                mean_loss(graph, logits, targets, batch).backward()
                 if uncounted := _verify_use_counts(graph, _expected_uses(counted, shape.ratios),
                                                    lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                                                    lambda dim: shape.size(graph, dim.name), first=step == 1):
@@ -788,13 +819,15 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 for name, xs in rec.items():
                     acc.setdefault(("forward", name), []).append(_rms(xs))
                     if all(x.grad is not None for x in xs):
-                        acc.setdefault(("grad", name), []).append(count * _rms([x.grad for x in xs], xs))
-                layers: dict[str, list[float]] = {}     # a block parameter's mean square per layer, averaged per seed
+                        rms = (_first_nonzero([_rms([x.grad], [x]) for x in xs]) if name in earliest
+                               else _rms([x.grad for x in xs], xs))
+                        acc.setdefault(("grad", name), []).append(count * rms)
+                layers: dict[str, list[float]] = {}     # a block parameter's mean square per layer: averaged, or the earliest
                 for key, p in model.params.items():
                     if p.grad is not None:
                         layers.setdefault(key.rsplit("__", 1)[0], []).append(p.grad.pow(2).mean().item())
                 for name, ms in layers.items():
-                    acc.setdefault(("param", name), []).append(float(np.mean(ms)))
+                    acc.setdefault(("param", name), []).append(float(_first_nonzero(ms) if name in earliest else np.mean(ms)))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
                 _set_rng_states(masks)
@@ -811,6 +844,24 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([executed[r] for r in ratios], dtype=float)) / float(positions.get(axis))
     return d, rules, out, Executed(tuple(x), first)
+
+
+def earliest_layer(graph) -> frozenset[str]:
+    """The tensors and parameters of a block whose stream keeps every block's writes (a depth stack): the engine reads
+    their gradients at the earliest entries' (`Primitive.earliest_gradient`), measured at the earliest layer where
+    they are not identically zero (`_first_nonzero`)."""
+    out: set[str] = set()
+    for block in roles.blocks(graph).values():
+        start = block.stream.producer
+        if keeps_history(start):
+            out |= {op.output.name for op in block.ops} | {op.param.name for op in block.ops if op.param is not None}
+    return frozenset(out)
+
+
+def _first_nonzero(values: list[float]) -> float:
+    """The first nonzero value (0 if none): block 1's read of one source has a fixed weight, so its query gets no
+    gradient, the earliest nondegenerate copy is block 2's."""
+    return next((v for v in values if v > 0), 0.0)
 
 
 @dataclass(frozen=True)
@@ -1043,7 +1094,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return rows.pop()
 
     def loss(self, roles_at):
-        """The mean loss (`_mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
+        """The mean loss (`mean_loss`'s convention) over the batch and positions (`rows`) of the summed returned values
         plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph puts them among its loss
         inputs); a mask's -inf scores carry no loss."""
         batch, positions = self.rows(roles_at)
@@ -1620,9 +1671,8 @@ class ShippedModel:
             return f"no base build: no base size for {', '.join(missing)}"
         return base, base_depth
 
-    def _taped(self, seed: int, run, dtype: torch.dtype | None = None) -> tuple | str:
-        """(the tape of ``run(model, inputs)`` at the base build at ``seed``, in ``dtype`` (None: float64): (op, layer,
-        inputs, output) per execution, the model), or why there is none."""
+    def _built(self, seed: int, dtype: torch.dtype | None = None) -> tuple | str:
+        """(the model at the base build at ``seed`` in ``dtype`` (None: float64), its inputs), or why there is none."""
         build = self._base_build()
         if isinstance(build, str):
             return build
@@ -1634,6 +1684,15 @@ class ShippedModel:
                                           init_independent_of=independent, init_law=self.init_law)
         if dtype is not None:
             model, inputs = model.to(dtype), {name: x.to(dtype) for name, x in inputs.items()}
+        return model, inputs
+
+    def _taped(self, seed: int, run, dtype: torch.dtype | None = None) -> tuple | str:
+        """(the tape of ``run(model, inputs)`` at the base build at ``seed``, in ``dtype`` (None: float64): (op, layer,
+        inputs, output) per execution, the model), or why there is none."""
+        built = self._built(seed, dtype)
+        if isinstance(built, str):
+            return built
+        model, inputs = built
         model.tape = []
         try:
             run(model, inputs)
@@ -1677,6 +1736,11 @@ class ShippedModel:
     def undeclared(self, op) -> str | None:
         """Why ``op``'s inputs as executed are no evidence about the user's data (`law_free`); None: they are."""
         return None if self.inputs_are_data else law_free(self.derivation.graph, op)
+
+    def live(self) -> Liveness | str:
+        """`liveness` of the base build, or why there is none."""
+        built = self._built(0)
+        return built if isinstance(built, str) else _live(*built)
 
     def surrogate(self) -> str | None:
         """Why the loss a `GradientPass` backpropagates is not the user's; None: it is (the cross-entropy on targets
@@ -1856,6 +1920,29 @@ class UserModule:
                   or "no module parameter maps to it" for name in params}
         placeholders = [n.name for n in recorder.module.graph.nodes if n.op == "placeholder"]
         return GradientPass(uses, stored, tuple(recorder.values.get(n, recorder.ids.get(n)) for n in placeholders))
+
+    def live(self) -> Liveness | str:
+        """`liveness` of the trace's graph on the executor at the trace's base sizes, its graph inputs generic (standard
+        normal) at the executed shapes the module's example gives them (a position axis the trace does not record
+        included; an input no FX node records at the executor's own), or why there is none."""
+        graph = self.derivation.graph
+        reading = {op: found for op in graph.ops
+                   if (found := [i for i, t in enumerate(op.inputs) if t.producer is None])}
+        model, inputs = executed(graph, self.traced.base_sizes)
+        shapes = {name: x.shape for name, x in inputs.items()}      # an input no FX node records (a generated one)
+        for op, runs in self.executions(list(reading), 0).items():
+            if not isinstance(runs, str):
+                shapes |= {op.inputs[i].name: runs[0][0][i].shape for i in reading[op]}
+        generator = torch.Generator().manual_seed(0)
+        return _live(model, {name: torch.randn(shape, dtype=torch.float64, generator=generator)
+                             for name, shape in shapes.items()})
+
+
+def _live(model: GraphModel, inputs: Mapping) -> Liveness | str:
+    try:
+        return liveness(model, inputs=inputs)
+    except Unexecuted as error:
+        return str(error)
 
 
 def _executed(x: torch.Tensor, layout: tuple[int, ...]) -> torch.Tensor:
@@ -2069,16 +2156,17 @@ def _deciding(required: int, missing: int, rate: float, level: float, read: int)
 
 def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, first_seed: int = 0) -> CheckReading:
     """`assumptions.DENSE_GRADIENT_SUPPORT` checked at init: per parameter stating it, the coordinates of its stored
-    copies witnessed nonzero at some seed (`_support`) must cover the required ones; its one margin is the share
-    covered. Law-free: a witness stands against a structural zero under every input law; a seed whose dense inputs
-    hold exact zeros (`_zero_inputs`) is read only where they are declared data, a zero there being possibly the
-    data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A coordinate zero at every seed it was read is refuted where
-    chance cannot explain it: under the null that every coordinate is zero at a seed independently at one common rate,
-    plugged in as known (`_zero_rate` of the witnessed ones; the model's pooled rate where a parameter has none), the
-    chance of as many such coordinates (`_chance_tail`) is below `ERROR_RATE` split over the parameters; otherwise the
-    parameter is partial, naming the seeds that decide (`_deciding`). Power: with no chance zeros (the default models)
-    one structural zero refutes at any seeds. A parameter whose gradient the graph zeroes at init (a zero-initialised
-    read on its way to the loss, `onset`) is unmeasured."""
+    copies witnessed nonzero at some seed (`_support`) must cover the required ones. Law-free: a witness stands against
+    a structural zero under every input law; a seed whose dense inputs hold exact zeros (`_zero_inputs`) is read only
+    where they are declared data, a zero there being possibly the data's (`DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE`). A
+    refutation needs a proof: liveness (`Liveness.proved`: the derived demand, or an exact invariance) shows
+    coordinates dead on the same build (`model.live`), which refutes whatever the seeds showed, its margin the share
+    not proved dead. Coordinates zero at every seed with no proof are partial: within chance under the null that every
+    coordinate is zero at a seed independently at one common rate, plugged in as known (`_zero_rate` of the witnessed
+    ones; the model's pooled rate where a parameter has none), the chance of as many (`_chance_tail`) at least
+    `ERROR_RATE` split over the parameters, naming the seeds that decide (`_deciding`); beyond chance, an init's, the
+    data's or a cancellation's zero the graph does not make. A parameter whose gradient the graph zeroes at init (a
+    zero-initialised read on its way to the loss, `onset`) is unmeasured."""
     from .torch_ops import ENCODINGS
     d = model.derivation
     stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
@@ -2117,11 +2205,26 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     pooled = _zero_rate(*(torch.cat([f[k] for f in flat.values()]) for k in (0, 1))) if flat else None
     level = ERROR_RATE / max(len(flat), 1)
     margins, partial, failures = {}, {}, {}
+    # a proof of a coordinate the seeds witnessed would contradict them: only zeros at every seed need one
+    live = model.live() if any(((r > 0) & (z == r)).any() for r, z in flat.values()) else None
     for name, (reads, zeros) in flat.items():
         required, missing = int((reads > 0).sum()), int(((reads > 0) & (zeros == reads)).sum())
         rate = _zero_rate(reads, zeros)
         rate = pooled if rate is None else rate
-        if not required:
+        seen = None
+        if missing:
+            label, at = next((label, at) for label, (r, z) in counts[name].items()
+                             if len(at := ((r > 0) & (z == r)).nonzero()))
+            seen = (f"{missing} of {required} required coordinates zero at every seed (first: {label} at "
+                    f"{tuple(at[0].tolist())}), on {model.inputs_read}"
+                    + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
+        proof = _proof(live, name)
+        if proof is not None and _contradicted(live, counts[name], proof[0], missing, name in lookups):
+            raise AssertionError(f"{name}: the seeds witness nonzero coordinates liveness proves dead ({proof[2]})")
+        if proof is not None:       # a proof refutes whatever the seeds showed
+            margins[name] = (1 - proof[0] / proof[1],)
+            failures[name] = proof[2] if seen is None else f"{seen}; {proof[2]}"
+        elif not required:
             unmeasured[name] = "no required coordinate executed"
         elif missing and rate is None:
             unmeasured[name] = "no coordinate on the model is witnessed nonzero: no rate of chance zeros to read"
@@ -2130,15 +2233,41 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
             partial[name] = (f"{missing} of {required} required coordinates zero at every seed, within chance: zeros "
                              f"at {rate:.3g} per seed give as many with chance {chance:.3g}; "
                              + _deciding(required, missing, rate, level, int(reads.max())))
+        elif missing:               # no proof from the graph: the init's zeros, the data's or a cancellation's
+            margins[name] = (1.0,)
+            partial[name] = f"{seen}; not proved dead ({live if isinstance(live, str) else 'liveness'})"
         else:
-            margins[name] = (1 - missing / required,)
-            if missing:
-                label, at = next((label, at) for label, (r, z) in counts[name].items()
-                                 if len(at := ((r > 0) & (z == r)).nonzero()))
-                failures[name] = (f"{missing} of {required} required coordinates zero at every seed (first: {label} "
-                                  f"at {tuple(at[0].tolist())}), on {model.inputs_read}"
-                                  + ("" if zero_inputs is None else f", declared data; {zero_inputs}"))
+            margins[name] = (1.0,)
     return CheckReading(margins, unmeasured, partial, failures)
+
+
+def _contradicted(live: Liveness, counts: Mapping, dead: int, missing: int, lookup: bool) -> bool:
+    """Whether a coordinate ``live`` proves dead was witnessed nonzero: per stored copy where its label is a liveness
+    key (the shipped model's), among the required coordinates; else (a module's labels) by count, a necessary check
+    only (more proved than zero at every seed), except for a lookup, which requires only the columns its seeds reach."""
+    shared = [label for label in counts if label in live.params]
+    if not shared:
+        return not lookup and dead > missing
+    return any((live.proved(label) & (reads > 0) & (zeros < reads)).any()
+               for label in shared for reads, zeros in [counts[label]])
+
+
+def _proof(live: Liveness | str | None, name: str) -> tuple[int, int, str] | None:
+    """How many of parameter ``name``'s coordinates (over its copies) ``live`` proves dead, of how many, and which and
+    why; None: none (or no liveness run: ``live`` None or why not)."""
+    if not isinstance(live, Liveness):
+        return None
+    masks = {key: live.proved(key) for key in live.params if key.rsplit("__", 1)[0] == name}
+    dead = {key: int(mask.sum()) for key, mask in masks.items()}
+    if not any(dead.values()):
+        return None
+    key = next(key for key, count in dead.items() if count)
+    total = sum(mask.numel() for mask in masks.values())
+    # an invariance's zero is a cancellation: the coordinates are dead in exact arithmetic only
+    cancelled = any((mask & live.invariant[key]).any() for key, mask in masks.items() if key in live.invariant)
+    return sum(dead.values()), total, (f"liveness proves {sum(dead.values())} of {total} coordinates dead ({key}: "
+                                       + "; ".join(str(cut) for cut in live.reasons.get(key, ())) + ")"
+                                       + (f"; assumes: {EXACT_CANCELLATION.name}" if cancelled else ""))
 
 
 dense_gradient_support.checks = CHECKS[dense_gradient_support.__name__]
@@ -2538,7 +2667,7 @@ class StepMeasure:
     loss_gradient_ms: float
 
 
-def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
+def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs
     i.i.d. from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis
     each, of its recorded extent at the shape (`Context.input_extents`), else ``T``."""
@@ -2585,19 +2714,19 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
-    return model, _draw_inputs(model, batch, seq, data)
+    return model, draw_inputs(model, batch, seq, data)
 
 
 def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
-    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `_mean_loss`):
+    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `mean_loss`):
     (logits, recording, loss input), the recording holding every activation with its gradient."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    _mean_loss(graph, [logits], _draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
+    mean_loss(graph, [logits], draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
     return logits, rec, t_out
 
 
-def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
+def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
@@ -2607,7 +2736,7 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
     return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
-def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
+def draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
     """Random (batch, seq) targets from ``data.targets`` (uniform over ``classes`` by default)."""
     if data is None or data.targets is None:
         return torch.randint(0, classes, (batch, seq))
@@ -2618,9 +2747,9 @@ def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                     base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
                     init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
-    """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
+    """The backward signals of one pass (`backward_pass`): for every tensor with a position axis, per layer, the loss
     gradient with respect to it as a (batch, positions, features) array."""
-    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+    _, _, _, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                         base_depth=base_depth, data=data, derivation=derivation,
                                         init_independent_of=init_independent_of)
     return {name: [x.grad.detach().numpy() for x in values
@@ -2640,18 +2769,18 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
-    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+    _, _, logits, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
                                              base_depth=base_depth, data=data, derivation=d,
                                              init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
-    for seed in seeds:                              # `_backward_pass`'s draws, in its order
+    for seed in seeds:                              # `backward_pass`'s draws, in its order
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
-        inputs = _draw_inputs(model, batch, seq, data)
-        drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))
+        inputs = draw_inputs(model, batch, seq, data)
+        drawn.append((params, inputs, draw_targets(data, batch, seq, logits.shape[-1])))
     model.double()
     params = {f"params.{key.replace('.', _Params.DOT)}": torch.stack([p[key] for p, _, _ in drawn]).detach().double()
               for key in drawn[0][0]}
@@ -2662,7 +2791,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     def loss(params, inputs, targets, probes):
         model.probes = probes
         (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
-        return _mean_loss(graph, [logits], targets, batch)
+        return mean_loss(graph, [logits], targets, batch)
     try:
         grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
     finally:
@@ -2681,7 +2810,7 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     second-moment matrix of its feature vectors over the batch's uses (activations, and loss gradients with respect to
     them), for the tensors with at most as many features as the batch has uses."""
     from .assumptions import SpectralProbe
-    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+    _, _, _, rec, _ = backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                         base_depth=base_depth, data=data, derivation=derivation,
                                         init_independent_of=init_independent_of)
 

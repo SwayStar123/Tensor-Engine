@@ -99,7 +99,8 @@ DEPTHMIX_CONVEX_BOUND = Claim(
     name="depthmix_convex_bound",
     bounds=Bounds.UPPER,
     used_by=("the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the "
-             "sources, or a zero one over sources that meet (`Assumptions.coherent_averages`): the read is no larger "
+             "sources, or a zero one over sources that meet (`Assumptions.init_coherent`, its averaged count): the "
+             "read is no larger "
              "than its largest source"),
     statement=("For weights alpha_s >= 0 with sum_s alpha_s <= 1 and vectors x_s in R^d (pathwise, any weights and "
                "vectors): ||sum_s alpha_s x_s||^2 <= sum_s alpha_s ||x_s||^2 (Cauchy-Schwarz with the weights), so "

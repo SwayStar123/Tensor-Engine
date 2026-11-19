@@ -7,18 +7,18 @@ from fractions import Fraction
 from .. import provenance, rulelang
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import LimitRefusal, UnsupportedMeasurementError
+from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
-from .base import (KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums, every_entry,
-                   loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
-from .dependence import pointwise
+from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
+                   every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
 
 
 class Offset(Primitive):
     kind = "offset"
+    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -32,7 +32,7 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def position_map(self, op):
-        return PositionMap(rows=1 if "value" in op.attrs else table_rows(op))
+        return PositionMap(rows=1 if "value" in op.attrs else table_rows(op), keeps=True)
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
@@ -136,9 +136,6 @@ class Offset(Primitive):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
 
-    def demand(self, op, step, out):
-        return pointwise(step, out), None
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
         return True                    # entrywise
@@ -165,7 +162,8 @@ class Offset(Primitive):
         return math.sqrt(power), (rho * rms * rms + c * c) / power
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Stat, StepRule, mix_uses
+        from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
+        from ..step_constants import Stat, StepRule, mix_uses, raised, summand_gradient
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
@@ -179,7 +177,18 @@ class Offset(Primitive):
         else:
             abs_mean = abs(c)
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
-        return StepRule(lambda g: (g,), abs_mean=abs_mean, kurt=kurt, uses=uses)
+        # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
+        parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
+        along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
+        # a derived mean of x adds its cross term 2 c E x to the mean square
+        rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
+        cosine = summand_cosines(parts)[0]
+
+        def backward(g):                    # x is one summand of the output, along which g's radial share is
+            return (summand_gradient(g, cosine),)
+        # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
+        return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
+                        **raised(x, c * c))
 
     limit_masked = True
 
@@ -300,7 +309,8 @@ def _constant(op, like=None, ctx=None, whole=False):
             shape[op.attrs["buffer_axis"]] = value.numel()
             value = value.reshape(shape)
         return -value if op.attrs.get("buffer_negate") else value
-    raise UnsupportedMeasurementError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+    error = FirstStepRefused if like is None else UnsupportedMeasurementError
+    raise error(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
 
 
 def runtime_leaf(ctx):

@@ -57,7 +57,7 @@ from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
-from tests.propagation_prereg_shared import DEEPSEEK_ISSUES, DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, Issue
+from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, MOE_ISSUES, Issue
 from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
 
 
@@ -287,14 +287,14 @@ def define_tests(namespace):
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
         assert unresolved[:len(known)] == [_issue(*row) for row in known]
-        # DeepSeek under Adam: its experts' grown maps uncertified (unresolved), its routers' crossed inits held
-        # (`NotMaximal`), on the replica's own uses
-        expected = [Issue(pattern, use) for pattern, use in DEEPSEEK_ISSUES.get(model, ())
-                    if optimizer == "adam" and use in d.graph.params]
+        # the MoE replicas: their experts' grown maps uncertified (unresolved), their routers' crossed inits held
+        # (`NotMaximal`), on the replica's own uses, after the route refusals and degenerate reads
+        expected = [Issue(pattern, use) for pattern, use in MOE_ISSUES.get(f"{model}/{optimizer}", ())
+                    if use in d.graph.params]
         grown = [issue for issue in expected if issue.pattern is GROWN_MAP_ISSUE]
         assert unresolved[len(known):len(known) + len(grown)] == grown
         if expected:
-            assert d.issues == expected
+            assert d.issues == [*refused, *(_issue(*row) for row in known), *expected]
         row_coupled = unresolved[len(known) + len(grown):]
         if (model, optimizer) in COARSENED_SHARES:
             assert d.capped_shares == {} and d.under_read == {}

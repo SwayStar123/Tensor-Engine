@@ -507,15 +507,16 @@ def copy_sum(trainable: bool = True, grow_slot: bool = False) -> Graph:
     return g
 
 
-def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -> Graph:
+def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6, iters: int = 20,
+                 streams: int | None = None) -> Graph:
     """The mHC stack of `primitives.hyper_residual.conformance_graph` from generic primitives, unrolled: the embedding
     copied into n streams (``expand``), per block per-stream read, write and Sinkhorn mixing gates (linear, bias,
     sigmoid / ``sinkhorn``), the read a weighted sum (``mix``) into a norm and an MLP, the streams mixed by a weighted
     sum with target dims (X'_k = sum_j B_jk X_j) plus the write C_k b (``mul`` of two ``expand``s); the streams collapsed
     by a weighted sum and read out. ``mixing="sigmoid"``: an unconstrained per-entry mixing gate (hyper-connections);
-    ``eps``: the Sinkhorn's."""
+    ``eps``, ``iters``: the Sinkhorn's; ``streams``: n's exact extent (as a trace records it)."""
     g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=streams), g.dim("d_ff", width=1)
     X = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
     for l in range(blocks):
         xh = g.norm(X, f"xh{l}", gain=False)
@@ -525,7 +526,7 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -
 
         A = g.act(gate((n,), "pre"), "sigmoid", name=f"A{l}")
         C = g.act(gate((n,), "post"), "sigmoid", name=f"C{l}")
-        B = (g.sinkhorn(gate((n, n), "res"), n, n, f"B{l}", eps=eps) if mixing == "sinkhorn"
+        B = (g.sinkhorn(gate((n, n), "res"), n, n, f"B{l}", iters=iters, eps=eps) if mixing == "sinkhorn"
              else g.act(gate((n, n), "res"), "sigmoid", name=f"B{l}"))
         h = g.norm(g.mix(A, X, n, f"read{l}"), f"ln{l}")
         b = g.linear(g.act(g.linear(h, d_ff, f"W_up{l}"), "relu", name=f"act{l}"), d, f"W_down{l}")

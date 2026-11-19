@@ -231,10 +231,9 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                                                f"the case split over the {what} reported infeasible"))
 
     try:
-        # a node's certificate is kept only where a completion returns (`_certify_branches` certifies the tree of a
-        # returned solve); the others only steered the search
-        certificates = solve._solve_certificates.get()
-        emitted = None if certificates is None else []
+        # a completed node's certificate is checked here, then dropped with the others: `_certify_branches` certifies
+        # the tree of a returned solve (holding every leaf's would grow with the tree: thousands of nodes)
+        emitted = None if solve._solve_certificates.get() is None else []
         token = solve._solve_certificates.set(emitted)
         try:
             solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point, what)
@@ -248,7 +247,6 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
                 problems = solve.verify_certificate(certificate)
                 if problems:
                     raise solve.CertificateValidationError(f"[{axis}] invalid completed certificate: {'; '.join(problems)}")
-                certificates.append(certificate)
             return solution
         chosen = next((group for group in split_groups(choices, index, weights)
                        if not all(_holds(alternatives, point) for _, alternatives in group)), None)

@@ -1,4 +1,6 @@
 # Done
+- **Train 1123 blockers (2026-11-18).** Limit-vs-finite tolerance reads the seeds' own scatter (`tp_checks`); a mix
+  over one stream keeps g's radial share; the unit-gauge test bounds dead parameters by `onset.invariant_layers`.
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
   others read coherent as a stated upper bound, or (broadcast parameters) with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).
@@ -64,6 +66,10 @@
   KernPL only, any orientations and reuse, no rank hypothesis), `nexort_witness` (order-1 and order-2 kernels through
   Wᵀ, frozen registers in (0, 1]). `Limits.PLn` is pseudo-Lipschitz on any seminormed group; the ℝ^k lemmas derive
   from it.
+- **Position data means; counts as dims (2026-11-16).** Position reductions and attend / pool / delta-rule averages
+  read the data's parity (`position_mean`): a mean shared by sign-symmetric data is coherent; the relu position-mean
+  xfail passes. A summed or averaged count is a dim (`Primitive.count_dims`: `#summed`, `#averaged`) in
+  `Assumptions.init_coherent`, which replaces `coherent_averages` (Lean: one per-op per-dim entry).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
@@ -123,8 +129,39 @@
   `over` from them.
 - **Crossed-fan "stable" (O8, 2026-11-15).** A held crossed init's verdict now reads the attributed failed
   requirements its rows enter (`Derivation.violations`, `rests_on`): `NotDerived` there. No known zoo graph reaches it.
+- **Depth stack gradients (O7, 2026-11-15).** Every gradient is read at the stack's earliest entries'
+  (`earliest_gradient`, `EARLY_READS`): AttnRes's embedding and block 1's parameters L^0 at init, measured flat;
+  entries below the first and random queries stated.
+- **Position-count lineage (GA2-Q-1, 2026-11-15).** `counts.position_counts` derives each tensor's positions;
+  `solve.mean_shares` scales a use's gradient by its positions over its loss's (`USE_POSITIONS` where not derived).
+  A pre-pool weight's gradient is compression^0, as executed.
+- **Arm (d) κ precision (`cl-kappa-variance`, 2026-11-16).** Each random source of `LimitModel` draws from its own keyed
+  stream, so two models share every draw they have in common; `tp.kappa.ratio` bounds κ_g / κ_h on the paired
+  replicas, a side `Unbounded` by its own particle bias included; leave-one-out control variates of exact mean 0 (the
+  data law); the held-out loss integrates its target exactly (`validate.expected_loss`); the particle bias from V/2,
+  V, 2V with a K/N readout refusal (P77b, P79). The delta rule's v and per-head decay are radial on its degenerate
+  positions (`Primitive.radial_inputs`), validated against the executed step with an ε negative control.
+- **Gated norms derived (todo O2(a), 2026-11-15).** Conditioned on the gates' latent (`latent`, RQMC with its standard
+  error): gated writes and reads derive and match execution; mHC stacks refuse (a normalised read of several streams,
+  findings 2026-11-16).
+- **attend gates its weights where p^T G p stays random (O2(b), 2026-11-15)**: shared score noise along a growing value
+  axis or a fixed-size random Gram (`Stat.random_gram`); vanishing-logit mix weights no longer gate.
+  `tests/test_attend_gate.py`.
+- **Cross-architecture transfer demos redesigned (task 131, 2026-11-13).** Dense Llama and 3:1 GDN / KDA hybrids on one
+  layer-pattern skeleton (QK-norm and MoE pairs dropped); the Engine's base lr tuned once on dense, zero-shot across width
+  and to the hybrids, against SP / μP tuned per condition (Δ = κ_lcb h²/8 non-inferiority); all three derive with
+  `unresolved == []`, every shared rule equals dense's; κ undetermined at every hybrid group (L2 norm). Gate 2.1's seeds
+  in weighted-Bonferroni looks after evaluating estimators, blinded re-estimation and two spendings; the EMA weights' loss
+  read by every verdict (`RunConfig.ema_halflife`). Predictions frozen; no GPU run yet.
+- **Cross-architecture transfer, the architecture part (task 134, 2026-11-12).** `architecture_part(source, target,
+  ...)` exports Theorem S's κ_h, e_h, the structural group match and the shares for any pair of traced models, theory
+  only. First-step rules for concat / slice (per-coordinate gradient profile), pool, feature and sink softmax,
+  hyper_residual and sinkhorn (quadrature through the executed op); `roles.shares`,
+  `roles.factor_chains`, the stated first-order split `FACTORISED_RATE_SPLIT`. The norm reads its statistic by a row
+  law (chi² for Gaussian rows): QK-norm's κ sign flip fixed. PROTOCOL: the unit-gauge arm was identical to μP's
+  (Proposition 4) and is dropped; arm (d-init) registered (cannot run as registered). Lean: sink softmax backward, weighted fourth moment.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
-  parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
+  parity read by `feature_mean`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
   of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
   size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
@@ -550,7 +587,7 @@
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
   primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
 - **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
-  included), pool, delta rule and a zero-query depth read derive the coherent exponent (`Assumptions.coherent_averages`,
+  included), pool, delta rule and a zero-query depth read derive the coherent exponent (now an averaged count of `Assumptions.init_coherent`,
   `COHERENT_AVERAGE` stated); their constants refuse (findings 2026-11-03).
 - **Depth-tied `hyper_residual` (2026-11-02).** Writes read as one vector (`Assumptions.depth_tied`) take the
   coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT, proved on the executed `Ops.hyperUpdate` recursion):
