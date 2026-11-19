@@ -135,7 +135,8 @@ theorem catExec_size {ds : List (ℝ → ℕ)} {od : ℝ → ℕ} {σ : ∀ N, F
 /-! ### `depth_push` -/
 
 /-- The engine's `depth_push` exponent: the stack's (claims.RESIDUAL_FORWARD's stream term), the pushed entry required
-    within it once summed coherently over the op's depth (`sumGains δ "aligned"`, a term of value `val δ ≥ 0`). -/
+    within it summed over the op's depth as a residual's branches: coherently where depth-tied (`sumGains δ "aligned"`,
+    a term of value `val δ ≥ 0`), else as claims.RESIDUAL_DEPTH_BOUND's CLT sum (`δ / 2`). -/
 theorem depthPush_rule (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
     (hk : op.kind = "depth_push") (hng : pretrainedShape p = false) {δ : Exp} (hδ : op.depth = some δ)
     (hδ0 : 0 ≤ val A r δ) {x y m : Exp} (h : (forwardNode op inputs p ctx).rule [x, y] = some m) :
@@ -148,39 +149,38 @@ theorem depthPush_rule (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ}
     simp [gs, t, sumGains, effectiveCount, Claim.value, EQUICORRELATED_SUM, Claim.exponent, Claim.termValue]
   obtain ⟨u, hu, hdom⟩ := prune_dominates [t, one.add (smul 2⁻¹ δ)] t (by simp)
   have hne : ¬ ∀ z, z ∉ gs := fun h => h u hu
-  have hfw : forwardPrim op [x, y] p ctx = eval { op, xs := [x, y], p, ctx } Gen.depth_push.forward := by
-    simp [forwardPrim, hk, Gen.forwardRules, RuleSet.runForward]
-  have hseq : ∀ a b : Expr, eval { op, xs := [x, y], p, ctx } (.seq a b) =
-      (eval { op, xs := [x, y], p, ctx } a >>= fun _ => eval { op, xs := [x, y], p, ctx } b) := fun a b => by
-    simp only [eval]
-  -- the entries' coherent depth sum within the stack: the first requirement, kept by the rest of the rule
-  have hfirst : ((u.add y).sub x, one) ∈ eff.requires := by
-    have h0 := hrun
-    rw [hfw, Gen.depth_push, hseq] at h0
-    obtain ⟨_, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ h0
-    have hpre := kr_eval _ _ s1 ts eff h2
-    simp [eval, hδ, nth, need, Env.attr, hgs, hne, requireAll_run] at h1
-    obtain ⟨-, rfl⟩ := h1
-    exact hpre.subset (by simp; exact ⟨u, hu, rfl⟩)
-  -- the stack's exponent: claims.RESIDUAL_FORWARD's stream term
-  have hts : ts = [one.add x] := by
-    simp [forwardPrim, hk, Gen.forwardRules, RuleSet.runForward, eval, hδ, nth, need, holds, Env.attr,
-      Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, RESIDUAL_DEPTH_BOUND, hgs, claimTerms, combinations,
-      hne, requireAll_run] at hrun
-    obtain ⟨_, hrun⟩ := except_bind_ok hrun
-    obtain ⟨_, hrun⟩ := except_bind_ok hrun
-    obtain ⟨_, -, hv⟩ := except_map_ok hrun
-    exact (Prod.mk.inj hv).1.symm
-  subst hts
-  simp only [maxList, List.foldl_nil, Option.some.injEq] at hmax
-  subst hmax
-  have hle := val_mono A r hr ((le_true_iff _ _).mp (hreq _ hfirst))
   have hu0 : val A r δ ≤ val A r u := by
     have := val_mono A r hr hdom
     norm_num [t] at this
     exact this
-  simp only [val_sub, val_add, val_one] at hle
-  exact ⟨by simp, by linarith⟩
+  have hall := hrun
+  simp [forwardPrim, hk, Gen.forwardRules, RuleSet.runForward, eval, hδ, nth, need, holds, Env.attr,
+    Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, RESIDUAL_DEPTH_BOUND, hgs, claimTerms, combinations] at hall
+  -- the residual's depth bound: coherent where the writes are depth-tied, else claims.RESIDUAL_DEPTH_BOUND (CLT)
+  by_cases ht : op.outputName ∈ ctx.assumptions.depthTied
+  · set req := List.map (fun z => z.sub x) (List.flatMap (fun z => [z.add y]) (List.map one.add gs))
+    have hq := requireAll_run one req {}
+    simp only [StateT.run] at hq
+    simp [ht, hne, StateT.run, pure, StateT.pure, Except.pure, StateT.map, bind, StateT.bind, Except.bind,
+      Functor.map, Except.map, hq, req] at hall
+    obtain ⟨rfl, rfl⟩ := hall
+    simp only [maxList, List.foldl_nil, Option.some.injEq] at hmax
+    subst hmax
+    have hle := val_mono A r hr ((le_true_iff _ _).mp
+      (hreq (((one.add u).add y).sub x, one) (by simp [req]; exact ⟨u, hu, rfl⟩)))
+    simp only [val_sub, val_add, val_one] at hle
+    exact ⟨by simp, by linarith⟩
+  · set req := [(((one.add one).add (smul 2⁻¹ δ)).add y).add (if (-1 : ℚ) = 1 then x else smul (-1) x)]
+    have hq := requireAll_run one req {}
+    simp only [StateT.run] at hq
+    simp [ht, StateT.run, pure, StateT.pure, Except.pure, StateT.map, bind, StateT.bind, Except.bind,
+      Functor.map, Except.map, hq, req] at hall
+    obtain ⟨rfl, rfl⟩ := hall
+    simp only [maxList, List.foldl_nil, Option.some.injEq] at hmax
+    subst hmax
+    have hle := val_mono A r hr ((le_true_iff _ _).mp (hreq (req.head!, one) (by simp [req])))
+    norm_num [req, val_sub, val_add, val_one, val_smul] at hle
+    exact ⟨by simp, by linarith⟩
 
 /-- **`depth_push` is sound at init** (`Pre.depthPushAppend`): the executed concatenation's mean square is the
     size-weighted mean of the stack's and the entry's (`mul_avg_catExec`), the entry's exponent within the stack's (the

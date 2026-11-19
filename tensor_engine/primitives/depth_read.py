@@ -10,8 +10,8 @@ large source cannot dominate the weights), values the raw sources. With n = the 
 
 * forward: at a zero query the weights are exactly 1/n (claims.depthmix_uniform_weights), so a read is the stack's
   state (the sum of its entries, a residual stream: `depth_push`) over n, the partial at 1/n. A random query's logits
-  must be O(1): its weights are then within a constant of 1/n (claims.depthmix_spread_weights), so the read is at most
-  a constant times its sources' sum over n, which the entries' coherent depth bound keeps within the state's.
+  must be O(1): its weights are then within a constant of 1/n (claims.depthmix_spread_weights), and over near-orthogonal
+  entries their spread re-weights them within the entries' CLT sum (`depth_push`'s depth bound).
 * change: sum_s alpha_s dv_s + sum_s dalpha_s v_s. Over the stack's entries the first is the state's change over n
   (spread weights change it by a constant, claims.depthmix_spread_weights); the partial sum adds its change times its
   weight 1/n. The second is the weights' change from the logits' change dl (the query's update on the unit keys, as a
@@ -52,8 +52,9 @@ QUERY_UPDATE = Stated(
     "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
     "structure's gain over the features, `rules.update_gains`), so the logits change by mu plus the predicted "
     "diluted action, including its independent fluctuation term; the weights' change re-weights the sources, whose "
-    "sum is read at the stack's state's trained scale: its init entries summed coherently are within the start "
-    "(`depth_push`), its changes summed by channel (`rules.depth_coherence`)")
+    "sum is read at the stack's state's trained scale: over incoherent unit keys and at most a width's worth of "
+    "sources the logit changes have O(1) l2 norm, so by Cauchy-Schwarz the init entries' re-weighting is within their "
+    "CLT sum (bounded within the start by `depth_push`), its changes summed by channel (`rules.depth_coherence`)")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -66,8 +67,8 @@ PARTIAL = Each(Item("input"), first=1)        # the in-block partial sum, if any
 CHANGED = present_(Each(Item("change")))
 # the stack's state over n, the partial at 1/n: exact at a zero query (claims.DEPTHMIX_UNIFORM_WEIGHTS); a random query's
 # logits sum over the features (CLT) and must be O(1), so every weight is within a constant of 1/n
-# (claims.DEPTHMIX_SPREAD_WEIGHTS (1)) and the read at most a constant times its sources' sum over n, which the
-# entries' coherent depth bound (`depth_push`) keeps within the state's scale
+# (claims.DEPTHMIX_SPREAD_WEIGHTS (1)); over near-orthogonal entries their spread re-weights them within the entries'
+# CLT sum, which `depth_push` keeps within the state's scale
 MEAN = Cat(Sum(X, WEIGHT), Each(Sum(Item("input"), WEIGHT), first=1))
 FORWARD = If(Absent(RANDOM), MEAN, Do(
     Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),
