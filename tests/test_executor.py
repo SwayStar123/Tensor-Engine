@@ -291,7 +291,7 @@ def test_a_random_bias_enters_the_first_step_forward_statistics():
         _assert_within_sampling(measured[name], (ms, stat.rho * ms, across * ms), name)
     assert np.array_equal(forward["b0"][0].uses.within, np.ones((_SEQ, _SEQ)))
     for name in ("b", "b0"):            # its stored init std (a sphere's radius); 64 drawn entries: 9% sampling error
-        assert model.params[f"{name}__0"].std().item() == pytest.approx(steps.params[(name, 0)].law.stored_std, rel=0.3)
+        assert model.params[f"{name}__0"].std().item() == pytest.approx(steps.params[(name, 0)].law.stored_rms, rel=0.3)
 
 
 def test_a_zero_init_bias_leaves_the_statistics_unchanged():
@@ -302,7 +302,7 @@ def test_a_zero_init_bias_leaves_the_statistics_unchanged():
     assert predicted["b"] == predicted["W"] and predicted["b0"] == predicted["zero"]
     steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
     x, y = steps.forward["W"][0], steps.forward["b"][0]
-    assert steps.params[("b", 0)].law.stored_std == 0.0
+    assert steps.params[("b", 0)].law.stored_rms == 0.0
     assert (y.rms, y.rho, y.rho_across, y.kurt, y.abs, y.uses) == (x.rms, x.rho, x.rho_across, x.kurt, x.abs, x.uses)
 
 

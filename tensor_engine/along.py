@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .errors import FirstStepRefused
+
 # the largest flattened fixed-axes size whose covariance (its square) is built; a larger one is refused
 ALONG_ENTRIES = 1 << 12
 
@@ -100,9 +102,17 @@ def rounded(variance: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
     return variance <= gamma * terms
 
 
+def nonnegative(moment, terms, n: int, what: str):
+    """Clamp negative roundoff using the absolute terms of the computation."""
+    if not np.all(np.isfinite(moment) & ((moment >= 0.0) | rounded(-moment, terms, n))):
+        raise FirstStepRefused(f"{what} is negative beyond rounding or nonfinite")
+    return np.maximum(moment, 0.0)
+
+
 def cancelled(second: np.ndarray, terms: np.ndarray, n: int) -> np.ndarray:
     """``second`` with its `rounded` coordinates set to exactly 0."""
-    kept = ~rounded(second.diagonal(), terms, n)
+    diagonal = nonnegative(second.diagonal(), terms, n, "the directed gradient variance")
+    kept = ~rounded(diagonal, terms, n)
     return second * np.outer(kept, kept)
 
 

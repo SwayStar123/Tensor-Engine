@@ -785,6 +785,8 @@ def test_a_term_identical_in_every_block_added_to_a_mean_zero_write_adds_coheren
         else:
             g.init_laws["b"] = {"const bias": "const", "zero bias": "const", "kept bias": "rescaled"}.get(kind)
             w = g.bias(rest, "w", zero_init=kind == "zero bias", param_name="b")
+            if g.params["b"].init_law == "const":
+                g.params["b"].init_constant = 0.0 if kind == "zero bias" else 1.0
             if kind.startswith("tied bias"):
                 g.tie_depth("b")
             if kind.endswith("gain"):

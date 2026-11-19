@@ -12,7 +12,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import lineage, rulelang
-from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, structured
+from ..along import ALONG_ENTRIES, INDEPENDENT, Along, fixed_size, nonnegative, structured
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
@@ -192,7 +192,7 @@ class Expand(Gather, Primitive):
                 return (replace(g, shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale)),)
             if sc.reads(op.inputs[0], g) and (not coherent or op.output.name in sc.bounded):
                 sc.state(sc.bounded[op.output.name] if coherent else UNCORRELATED_COPY_GRADIENTS)
-            if projects and lost.unmapped(g.lost) is None:
+            if projects and lost.only_if_empty(g.lost) is None:
                 if coherent:
                     raise UnsupportedFirstStepError(self.kind, op, "a coherent sum over growing copies whose lost "
                                                     "directions are not derived")
@@ -214,7 +214,7 @@ class Expand(Gather, Primitive):
                 growing = copies * size / entries.size      # the copies along growing axes, independent
                 out = replace(g, rms=g.rms * math.sqrt(growing * per),
                               along=Along(0.0, summed / per) if per > 0 else INDEPENDENT)
-            moments = lost.unmapped(g.lost)
+            moments = lost.only_if_empty(g.lost)
             if projects or out.rms == 0.0:
                 moments = lost.Lost()
             elif fixed_copies and g.lost is not None and not g.lost.empty and not coherent:
@@ -222,8 +222,11 @@ class Expand(Gather, Primitive):
                 moments = lost.mapped(g.lost, gather, gather)
                 if moments is not None:
                     base = g.base_ms * (out.rms / g.rms) ** 2
-                    out = scaled(replace(out, lost=None), math.sqrt(max(0.0, base - moments.removed_ms)) / out.rms)
-            out = replace(out, lost=moments)
+                    removed = moments.removed_ms
+                    energy = nonnegative(base - removed, abs(base) + abs(removed), size + 6,
+                                         "the copy sum's gradient mean square")
+                    out = scaled(replace(out, lost=lost.Lost()), math.sqrt(energy) / out.rms)
+            out = out.with_lost(moments, "the copy sum does not transport these lost directions")
             if copies == 1:
                 return (replace(out, shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale)),)
             return (summed_gradient(sc, op.inputs[0], out, axes, axis_map),)
@@ -295,7 +298,8 @@ def _projected(op, g, values, entries, size: int, copies: float):
         moments = stored(g.lost, lambda a: left @ a @ right, growing * sigma, growing * cov)
         if moments is not None and not moments.empty:
             _, along = of_second(sigma, 0.0)
-    return replace(g, rms=math.sqrt(growing * per), along=along, lost=moments)
+    return replace(g, rms=math.sqrt(growing * per), along=along).with_lost(
+        moments, "too many stored copy-sum entries for lost directions")
 
 
 def _fixed_map(op, ctx) -> np.ndarray | None:

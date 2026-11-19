@@ -59,7 +59,7 @@ def chain_sigma(model, name):
     included)."""
     chain = [op for op in model.graph.ops if op.param is not None and op.kind == "linear"]
     last = chain.index(next(op for op in chain if op.param.name == name))
-    return [model.weight_std(op) * model.ctx.factor(op) * math.sqrt(model.ctx.numel(op.param.in_dims))
+    return [model.weight_rms(op) * model.ctx.factor(op) * math.sqrt(model.ctx.numel(op.param.in_dims))
             for op in chain][:last + 1]
 
 
@@ -390,15 +390,15 @@ def test_scale_is_the_engine_prediction(act, rel):
     result = min_width.min_widths(one_hot, 2.0, 0.25)
     rms = one_hot.predicted_rms(1)
     op = {op.param.name: op for op in one_hot.graph.ops if op.param is not None}
-    sigma = one_hot.weight_std(op["W_h1"]) * math.sqrt(one_hot.ctx.numel(op["W_h1"].param.in_dims))
-    q = kernel(sigma, act, one_hot.weight_std(op["W_in"]) ** 2, 3)
+    sigma = one_hot.weight_rms(op["W_h1"]) * math.sqrt(one_hot.ctx.numel(op["W_h1"].param.in_dims))
+    q = kernel(sigma, act, one_hot.weight_rms(op["W_in"]) ** 2, 3)
     for k, name in enumerate(("W_in", "W_h1", "W_h2")):
         scale = result[name]["init"].scale
         assert math.isclose(scale, rms[name][0], rel_tol=1e-12)
         assert math.isclose(scale, math.sqrt(q[k]), rel_tol=rel), (name, scale, math.sqrt(q[k]))
 
     dense = model_of(dense_mlp(3, act))
-    sig = {p.param.name: dense.weight_std(p) * math.sqrt(dense.ctx.numel(p.param.in_dims))
+    sig = {p.param.name: dense.weight_rms(p) * math.sqrt(dense.ctx.numel(p.param.in_dims))
            for p in dense.graph.ops if p.param is not None}
     for stated in ([0.5], [0.5, 0.5], [0.5, 2.0]):
         result = min_width.min_widths(dense, 2.0, 0.25, inputs={"x": stated})
@@ -535,8 +535,8 @@ def residual_oracle(model, depth, act, factor, delta):
     """An independent float reading of the residual claim (the recursion of `Rates.uoE` with Gauss-Hermite / closed-form
     moments, not the claim's evaluator): per block l, (the limit RMS sqrt(v_(l+1)), the least width)."""
     ops = {op.param.name: op for op in model.graph.ops if op.param is not None}
-    s0 = model.weight_std(ops["embed"]) * model.ctx.factor(ops["embed"])
-    sigma = model.weight_std(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
+    s0 = model.weight_rms(ops["embed"]) * model.ctx.factor(ops["embed"])
+    sigma = model.weight_rms(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
     scale = next(op for op in model.graph.ops if op.kind == "scale")
     c = model.ctx.factor(scale)
     lip = float(ACT_LIPSCHITZ.value(f"lipschitz_{act}"))
@@ -590,8 +590,8 @@ def test_residual_stream_is_the_engines_prediction():
     model = residual_model(depth, act)
     rms = model.predicted_rms(1)
     ops = {op.param.name: op for op in model.graph.ops if op.param is not None}
-    v = [(model.weight_std(ops["embed"]) * model.ctx.factor(ops["embed"])) ** 2]
-    sigma = model.weight_std(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
+    v = [(model.weight_rms(ops["embed"]) * model.ctx.factor(ops["embed"])) ** 2]
+    sigma = model.weight_rms(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
     c = model.ctx.factor(next(op for op in model.graph.ops if op.kind == "scale"))
     for l in range(depth):
         q = v[0] + c ** 2 * sum(v[1:])
@@ -768,7 +768,7 @@ def test_inputs_are_a_distribution_over_positions():
     """`inputs[name]` lists the mean square at each position: equal weights, so [a, a, b] weighs a twice, the order is
     irrelevant, and the certified scale is the RMS over all of them."""
     model = model_of(dense_mlp(2, "relu"))
-    sig = model.weight_std(next(op for op in model.graph.ops if op.param.name == "W0")) * math.sqrt(8)
+    sig = model.weight_rms(next(op for op in model.graph.ops if op.param.name == "W0")) * math.sqrt(8)
     scales = {}
     for stated in ([0.5, 0.5, 2.0], [2.0, 0.5, 0.5], [0.5, 2.0], [0.5]):
         scales[tuple(stated)] = min_width.min_widths(model, 2.0, 0.25, {"x": stated})["W0"]["init"].scale

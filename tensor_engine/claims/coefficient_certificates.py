@@ -16,7 +16,7 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 
 * one-hot input over d entries: ms = 1/d, E|x| = 1/d (exact);
 * linear, random init (not a coherent output, `Assumptions.init_coherent`: no reading there): ms(Wx) = s^2 N^(2 sigma) fan_in ms(x) (`linear_init_forward`), with the executed init std s =
-  std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `torch_ops.weight_std`); coordinates
+  std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `primitives.base.weight_rms`); coordinates
   Gaussian (exact for a fixed input, in the width limit otherwise: assumption `gp_limit`), E|y| = sqrt(2 ms / pi);
 * zero-init bias: the identity at init; relu of a Gaussian: ms / 2, E|y| = sqrt(ms / pi) (`act_relu_forward`);
   tanh / silu / sigmoid / gelu of an exact Theta(1) Gaussian of variance v: ms = E phi(sqrt(v) Z)^2, a Gaussian-moment
@@ -910,7 +910,7 @@ class Config:
         return out
 
     def std(self, op: Op) -> Q:
-        """Stored init std of an op's parameter at the executed default (`torch_ops.weight_std`): a relative
+        """Stored init std of an op's parameter at the executed default: a relative
         constant std[p] (`base_std` / its executed default 1) times the op's base gain (a linear's 1/sqrt(base
         fan-in) for dense inputs, 1 for a one-hot input; a norm gain starts at its scale: gain[p])."""
         p = op.param.name

@@ -12,7 +12,7 @@ from __future__ import annotations
 from ..errors import DerivationError, LimitRefusal
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std,
+from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_rms,
                    param_axes, same_axes, suffix_axes)
 from .bias import Bias
 
@@ -81,7 +81,7 @@ class ScoreBias(Bias):
     def predict(self, op, xs, ctx):
         """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
         row (`shared_row`)."""
-        std = weight_std(op, ctx)
+        std = weight_rms(op, ctx)
         return xs[0] if std == 0.0 else mix(xs[0], (std, shared_row(op.attrs["index_table"])))
 
     def invariance(self, op, out, copies):

@@ -14,7 +14,7 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
-                   random_weight_std, weight_std, param_axes, same_axes, suffix_axes, per_entry_support)
+                   random_weight_std, weight_rms, param_axes, same_axes, suffix_axes, per_entry_support)
 from .dependence import param_copies, pointwise
 
 
@@ -154,7 +154,7 @@ class Lerp(Primitive):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
         (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
         (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
+        s2 = weight_rms(op, ctx) ** 2
         power = (1 + s2) * ra * ra + s2 * rb * rb
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
 
@@ -194,7 +194,7 @@ class Lerp(Primitive):
             spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
             return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
                                corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
-                               mean_sd=spread)
+                               mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
 
         def through(g, factor):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with

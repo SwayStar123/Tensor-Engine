@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
+from scipy.special import hyp2f1
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
@@ -36,7 +37,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, GradientLaw, PointMass, SharedScale, Stat,
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOSS_HIT_UNIFORM, SCALED_ROWS, GradientLaw, PointMass, SharedScale, Stat,
                                            StepContext, _total, dense_columns, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine.torch_ops import Context, act, sinkhorn
@@ -477,13 +478,11 @@ def test_mhc_stacks_match_with_a_directed_read_of_a_normalised_stream_mix(monkey
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_the_two_token_stack_executes_but_misses_its_residual_gate(name):
-    """Token collisions remain outside the gain closure's budget."""
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="the latent closure averages over uses without tracking which uses share a token row")
+def test_the_residual_gate_gain_with_colliding_token_rows(name):
     case = "multi_stream_vocab2"
-    predicted = _predict(case, name)
-    assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
-    assert _misses(case, name, predicted, {"W_res1"})
+    assert _misses(case, name, _predict(case, name), {"W_res1"}) == []
 
 
 @pytest.mark.parametrize(("case", "missing", "refusal"), [
@@ -506,9 +505,19 @@ def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
     if name == "adam":
         params += ("head",)
         law = dataclasses.replace(predicted.params[("head", 0)].law, corr=0.0, coherence=None)
-        # For eight independent product-Gaussian inputs the weighted chi-square roots sum to 0.134030738.
+        assert law.loss_hits == (BASE["vocab"], None)
+        assert LOSS_HIT_UNIFORM in predicted.stated
+        n = BATCH * SEQ
+        p = 1 / BASE["vocab"]
+        hit, miss = (1 - p) ** 2, p ** 2
+        chi = math.sqrt(2) * math.exp(math.lgamma((n + 1) / 2) - math.lgamma(n / 2))
+        # Given h hits the variance is hit*chi²_h + miss*chi²_(n-h); the miss fraction is Beta((n-h)/2, h/2).
+        root = chi * math.sqrt(hit) * sum(
+            math.comb(n, h) * p ** h * (1 - p) ** (n - h)
+            * hyp2f1(-0.5, (n - h) / 2, n / 2, 1 - miss / hit) for h in range(n + 1))
+        expected = math.sqrt(2 / math.pi) * root / math.sqrt(n * p * (1 - p))
         ratio = law.grad_l1() / math.sqrt(law.numel * law.grad_f2())
-        assert ratio == pytest.approx(0.30486613, abs=1e-8)
+        assert ratio == pytest.approx(expected, abs=1e-8)
     assert _misses("gated_mix", name, predicted, params) == []
 
 
@@ -534,6 +543,25 @@ def test_a_weighted_sum_multiplies_the_independent_scale_moments():
     _, delta = backward(g)
     assert delta.abs / delta.rms == pytest.approx((2 / math.pi) * 3 * math.sqrt(2 * math.pi) / 8, rel=1e-12)
     assert delta.kurt == pytest.approx(9 * 1.5, rel=1e-12)
+
+
+def test_a_negative_mix_scale_preserves_the_sign_of_stored_lost_directions():
+    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
+    ctx = SimpleNamespace(size=lambda dim: 1, numel=lambda dims: 1)
+    sc = StepContext(ctx, 1, 1, frozenset())
+    one = np.ones((1, 1))
+    values = Stat(1.0, along=Along(0.0))
+    weights = Stat(1.0, along=Along(1.0), value=np.ones(1))
+    attenuation, width, scale = 0.5, 16, -2.0
+    moments = Projection(Lost(), one, one, one).normalised(attenuation, width, ("norm", 0))
+    g = Stat(math.sqrt(1 - moments.removed_ms), along=Along(0.0), lost=moments)
+    _, backward = mix_module.mixed_stream(sc, op, op.inputs[2:], weights, values, (), op.inputs[2].dims, width, scale)
+    dw, _ = backward(g)
+    assert dw.lost.stored
+    assert dw.lost.psi.item() == pytest.approx(scale * math.sqrt(width))
+    assert dw.lost.chi.item() == pytest.approx(scale * math.sqrt(width) * attenuation)
+    assert dw.lost.s.item() == pytest.approx(attenuation ** 2)
+    assert dw.rms == pytest.approx(abs(scale) * math.sqrt(width) * (1 - attenuation))
 
 
 @pytest.mark.parametrize("case", ["gated_mix_reshaped", "gated_mix_normalised"])
@@ -693,7 +721,15 @@ def test_a_keyed_merge_matches_a_shared_projection_in_numpy():
         carried = mapped(moments, left, None)
         ms, along = of_second(left @ sigma @ left.T, 0.0)
         parts.append(Stat(math.sqrt(ms - carried.removed_ms), along=along, lost=carried))
-    merged = _total(parts, Stat(1.0, along=Along(0.0, gram)), rows.size)
+    value = Stat(1.0, along=Along(0.0, gram))
+    merged = _total(parts, value, rows.size)
+    unknown = _total(parts, Stat(1.0, along=None), rows.size)
+    assert unknown.lost is None and "probe Gram" in unknown.lost_reason
+    rounded = dataclasses.replace(parts[1], lost=dataclasses.replace(parts[1].lost, s=np.nextafter(moments.s, np.inf)))
+    np.testing.assert_array_equal(_total([parts[0], rounded], value, rows.size).lost.s, moments.s)
+    disagrees = dataclasses.replace(rounded, lost=dataclasses.replace(rounded.lost, s=2 * moments.s))
+    with pytest.raises(FirstStepRefused, match="disagree on the second moments"):
+        _total([parts[0], disagrees], value, rows.size)
     expected = directed(merged.lost, merged.base_ms * merged.along.second(2), gram)
 
     bases = rng.standard_normal((draws, *rows.shape)) * np.sqrt(sigma.diagonal())[:, None]
@@ -717,7 +753,7 @@ def test_a_fixed_jacobian_carries_the_coefficients_of_a_projected_cotangent():
     g = Stat(math.sqrt(1 - moments.removed_ms), along=Along(0.0), lost=moments)
     jacobian = np.array([[1.0, 0.5], [-0.5, 2.0]])
     op = SimpleNamespace(kind="test")
-    g = latent_module._fixed_lost(op, g, unit)
+    g = latent_module.fixed_lost(op, g, unit)
     cotangent = latent_module._cotangent(op, g, len(unit))
     projected = latent_module._project_cotangent(op, cotangent, jacobian, None)
     out = latent_module._through(g, cotangent, jacobian, *projected)
@@ -1570,17 +1606,20 @@ def test_a_zero_summand_cannot_supply_the_copy_probe():
 
 
 @pytest.mark.parametrize("conditioned", [False, True])
-def test_a_constant_lerp_refuses_the_random_weight_law(conditioned):
-    """The effective weight is one in both rule entry points."""
+@pytest.mark.parametrize(("value", "reason"), [
+    (None, "constant init without a base value"),
+    (1.0, "a nonzero constant init where the rule reads a zero-mean draw"),
+])
+def test_a_constant_lerp_refuses_the_random_weight_law(conditioned, value, reason):
     g = Graph()
     d = g.dim("d", base_size=4) if conditioned else g.dim("d", width=1)
     a, b = (g.input(name, d, encoding="dense") for name in ("a", "b"))
     g.init_laws["w"] = "const"
     y = g.lerp(a, b, "interpolate", "w", dims=() if conditioned else (d,))
-    g.params["w"].init_constant = 1.0
+    g.params["w"].init_constant = value
     sc = _local({d: 4} if conditioned else {d: 8}, init=0.5, multiplier=2.0)
     normal = Stat(1.0, along=Along(0.0))
-    with pytest.raises(UnsupportedFirstStepError, match="a nonzero constant init where the rule reads a zero-mean draw"):
+    with pytest.raises(FirstStepRefused, match=reason):
         if conditioned:
             _latent_rule(y, [[1, -1, 1, -1], [1, 1, -1, -1]], sc)
         else:
@@ -1647,6 +1686,21 @@ def test_a_binary_readout_with_repeated_inputs_uses_the_previous_closure():
     assert law.corr == 1.0
     assert law.loss_hits == (2, None)
     assert law.grad_l1() == dataclasses.replace(law, loss_hits=None).grad_l1()
+
+
+@pytest.mark.parametrize("along", [None, Along()])
+def test_a_loss_hit_law_with_an_underived_input_mean_uses_the_previous_closure(along):
+    x = Stat(1.0, along=along)
+    law = GradientLaw(3, dense_columns(1, 3, x), 1.0, Stat(1.0, kurt=1.5), 3, x=x, loss_hits=(3, None))
+    assert law.grad_l1() == dataclasses.replace(law, loss_hits=None).grad_l1()
+
+
+def test_loss_hits_for_nearly_unit_mean_mix_neighbouring_integer_counts():
+    x = Stat(1.0, kurt=1.0, along=Along(math.nextafter(1.0, 0.0)))
+    n = 2.5
+    law = GradientLaw(2, dense_columns(1, n, x), 1.0, Stat(1.0, kurt=1.0), n, x=x, loss_hits=(2, None))
+    # Two fair target hits give E|H - 1| = 1/2; three give E|H - 3/2| = 3/4 before normalising by the signal RMS.
+    assert law.grad_l1() / law.numel == pytest.approx((1 / 2 + 3 / 4) / 2 / 0.5)
 
 
 @pytest.mark.parametrize("rename", [False, True])

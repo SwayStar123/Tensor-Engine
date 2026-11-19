@@ -62,7 +62,7 @@ from ..param_geometry import param_geometry
 from ..parameterization import rule_for
 from ..physical_layout import expanded
 from ..primitives import of
-from ..primitives.base import weight_std
+from ..primitives.base import weight_rms
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
@@ -476,9 +476,9 @@ class LimitModel:
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
         if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
             scale = None
-            if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r^growing)
+            if init is not None:     # relative to entries 1/sqrt(fan-in): weight_rms r^e x sqrt(base_in r^growing)
                 _, base_in, growing = self.layout.space(p.in_dims)
-                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power(growing))
+                scale = Scalar(weight_rms(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power(growing))
             # the growing dims its applications' vectors vary along besides its sides (`Layout.along`)
             columns = {d for o in self.graph.ops if o.param is not None and o.param.name == p.name
                        for t in (*o.inputs, o.output) for d in t.dims if self.layout.grows(d)}

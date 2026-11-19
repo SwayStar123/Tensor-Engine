@@ -13,7 +13,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps
 from tensor_engine.overlap import mean_collision
-from tensor_engine.primitives.base import stored_std
+from tensor_engine.primitives.base import stored_rms
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import Check
 
@@ -179,7 +179,7 @@ def _designed_score_value_read(ratio: int, g: Graph, d, base: dict, table, eps: 
     T, embed = 64 * ratio ** 2, table(n)
     ops = {name: g.tensors[name].producer for name in ("W_q", "W_k", "W_v")}
     gain = {name: model.use_multiplier(op) for name, op in ops.items()}
-    sigma = {name: gain[name] * stored_std(op, model.ctx) for name, op in ops.items()}     # effective entry std
+    sigma = {name: gain[name] * stored_rms(op, model.ctx) for name, op in ops.items()}     # effective entry std
     stored = lambda name: model.params[model.key(name, 0)]  # noqa: E731
     tokens = torch.arange(T).remainder(embed.shape[1]).unsqueeze(0)
     blocks = torch.eye(n, dtype=torch.float64).reshape(heads, hd, n)

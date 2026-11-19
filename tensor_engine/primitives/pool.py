@@ -42,7 +42,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..netsor import MatMul
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   backward_coherence, random_weight_std, rescaled, stored_std, weight_gradient, weight_std)
+                   backward_coherence, random_weight_std, rescaled, stored_rms, weight_gradient, weight_rms)
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -363,7 +363,7 @@ class Pool(Primitive):
             uses = sc.batch * keys.rows
             ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(keys.rows), positions=keys.rows)
             return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op),
-                               delta, uses, False, ones, stored_std(op, sc.ctx),
+                               delta, uses, False, ones, stored_rms(op, sc.ctx),
                                coherence=None if delta.rms == 0 else sc.coherence(op, ones, delta))
         return StepRule(backward, kurt=out_kurt, gradient=None if op.param is None else gradient,
                         uses=Uses(correlation, attend_across(law, across, power)), positions=keys.rows,
@@ -377,7 +377,7 @@ class Pool(Primitive):
         from .softmax import mean_sum_p2
         (x, rho), (z_rms, _) = xs
         n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        bias = 0.0 if op.param is None else weight_std(op, ctx)
+        bias = 0.0 if op.param is None else weight_rms(op, ctx)
         # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
         # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
         share = (1 - rho) * mean_sum_p2(n, round(math.hypot(z_rms, bias), 3)) + rho

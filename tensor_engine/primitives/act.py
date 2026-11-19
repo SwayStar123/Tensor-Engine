@@ -424,7 +424,7 @@ class Act(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import fixed_size
-        from ..lost import scaled, unmapped
+        from ..lost import only_if_empty, scaled
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis, act_moment)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
@@ -435,7 +435,7 @@ class Act(Primitive):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
-            moments = unmapped(g.lost)
+            moments = only_if_empty(g.lost)
             derivative_rms = act_derivative_rms(fn, r)
             if activation.preserves_values:
                 moments = scaled(g.lost, derivative_rms)
@@ -443,10 +443,11 @@ class Act(Primitive):
                   and fixed_size(op.output.dims, sc.ctx) == 1):
                 # Euler's identity carries only the own-row overlap.
                 moments = replace(scaled(g.lost, derivative_rms), own_only=True)
-            return (replace(mapped_signal(sc, g, z, hd, derivative_rms, g.abs * act_derivative_abs(fn, r),
-                                          g.kurt * act_derivative_kurtosis(fn, r)),
-                            shared_scale=g.shared_scale if activation.preserves_values else (),
-                            along=_derivative_along(hd, correlation, g.along), lost=moments),)
+            out = mapped_signal(sc, g, z, hd, derivative_rms, g.abs * act_derivative_abs(fn, r),
+                                g.kurt * act_derivative_kurtosis(fn, r))
+            out = replace(out, shared_scale=g.shared_scale if activation.preserves_values else (),
+                          along=_derivative_along(hd, correlation, g.along))
+            return (out.with_lost(moments, "the activation does not transport these lost directions"),)
         # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
         # entries along fixed axes, about the activation's mean
         activation = ACTIVATIONS[op.attrs["fn"]]

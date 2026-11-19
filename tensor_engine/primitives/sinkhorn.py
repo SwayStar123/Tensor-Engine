@@ -296,7 +296,7 @@ class Sinkhorn(Primitive):
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
         from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
-        from ..lost import Lost, unmapped
+        from ..lost import Lost, only_if_empty
         from ..step_constants import StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
@@ -342,11 +342,12 @@ class Sinkhorn(Primitive):
             ug = sc.uses_of(g)
             gw, ga = (u * transmission(v) / unit for u, v in zip((ug.within, ug.across_matrix), vz))
             np.fill_diagonal(gw, np.diag(ug.within))
-            return (replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.rms * sign_mean() * root, shared_scale=(),
-                            kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
-                            rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
-                            score_rows=None, along=Along(0.0, covariance / ms),
-                            lost=unmapped(g.lost) if growing else Lost()),)
+            out = replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.rms * sign_mean() * root, shared_scale=(),
+                          kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
+                          rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
+                          score_rows=None, along=Along(0.0, covariance / ms))
+            return (out.with_lost(only_if_empty(g.lost) if growing else Lost(),
+                                  "the averaged Sinkhorn Jacobian does not transport lost directions"),)
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),

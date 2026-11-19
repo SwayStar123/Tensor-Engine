@@ -28,7 +28,7 @@ def test_linear_is_a_matrix_with_the_effective_std_and_fan_in():
     model = model_of(graph)
     op = op_of(graph, "W_h1")
     instruction = of(op).netsor(op, model.ctx)
-    assert instruction == MatMul("W_h1", model.weight_std(op) * model.ctx.factor(op), 64, op.param.in_dims,
+    assert instruction == MatMul("W_h1", model.weight_rms(op) * model.ctx.factor(op), 64, op.param.in_dims,
                                  op.param.out_dims)
     assert math.isclose(instruction.std * math.sqrt(instruction.fan_in), 1.0)         # the muP hidden sigma
     first = of(op_of(graph, "W_in")).netsor(op_of(graph, "W_in"), model.ctx)

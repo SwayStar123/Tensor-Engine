@@ -116,7 +116,7 @@ def test_rectangular_graph_fanin_and_dimension_ratios(case):
         assert matrix.c_out / matrix.c_in == pytest.approx(expected_ratio)
         op = graph.tensors[name].producer
         fanin = math.prod(finite.shape.size(graph, d.name) for d in op.param.in_dims)
-        assert finite.weight_std(op) == pytest.approx(1 / math.sqrt(fanin))
+        assert finite.weight_rms(op) == pytest.approx(1 / math.sqrt(fanin))
     if "heads" in base:
         up = limit.params["up__0"]
         assert up.members == base["heads"] * virtual

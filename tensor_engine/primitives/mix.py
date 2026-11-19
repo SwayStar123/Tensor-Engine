@@ -21,9 +21,10 @@ import math
 from dataclasses import replace
 
 import numpy as np
+from scipy.integrate import quad
 
 from .. import lineage, lost, provenance, rulelang, rules
-from ..along import Along, cancelled, fluctuation, identical_axes, of_second
+from ..along import Along, cancelled, fluctuation, identical_axes, nonnegative, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -146,6 +147,8 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         # Read dw against the values' rows, first expressing the output probes in those rows.
         right = None if moments.empty else weights / math.sqrt(ms)
         in_rows = lost.mapped(moments, None, right)
+        if in_rows is None:
+            raise UnsupportedFirstStepError(op.kind, op, "the weighted sum cannot map its lost directions into source rows")
         sigma = cg * g.base_ms
         dw2 = lost.directed(in_rows, sigma, x2)
         size = over * targets
@@ -154,6 +157,7 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w) / g.rms if g.rms else 0.0), rest)
         dw_lost = lost.Lost()
+        dw_reason = None
         if ms_w > 0.0 and not in_rows.empty:
             gain = x.rms * math.sqrt(rest)
             base = np.kron(x2, sigma)
@@ -161,19 +165,33 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
                                   gain ** 2 * base, gain ** 2 * dw2)
             if dw_lost is not None:
                 _, dw_along = of_second(base, 0.0)
+            else:
+                dw_reason = "too many stored weight entries for lost directions"
         if ms_x == 0.0:
             dx_lost = lost.Lost()
         elif right is None:
             dx_lost = moments
         else:
-            dx_lost = lost.mapped(in_rows, weights * w.rms, None)
-            energy = g.base_ms * ms_x * w.rms ** 2 - dx_lost.removed_ms
-            dx = scaled(dx, math.sqrt(max(0.0, energy)) / dx.rms if dx.rms else 0.0)
+            left = weights * w.rms
+            dx_lost = lost.mapped(in_rows, left, None)
+            if dx_lost is None:
+                reason = "the weighted sum cannot map its lost directions onto the values"
+            else:
+                base = g.base_ms * ms_x * w.rms ** 2
+                removed = dx_lost.removed_ms
+                magnitude = abs(base)
+                if in_rows.deficit is not None:
+                    w_abs = np.abs(left)
+                    magnitude += float(np.einsum("ij,jk,ik->i", w_abs, np.abs(in_rows.deficit), w_abs).mean())
+                energy = nonnegative(base - removed, magnitude, 2 * targets + over + 5,
+                                     "the weighted sum's value-gradient mean square")
+                dx = scaled(dx, math.sqrt(energy) / dx.rms if dx.rms else 0.0)
             if has_zero_rows(x):
                 dx_lost = None
-                dx = replace(dx, lost_reason="a zero-valued source row has no direction")
-        return (scaled(replace(dw, along=dw_along, lost=dw_lost), abs(scale)),
-                scaled(replace(dx, along=dx_along, lost=dx_lost), abs(scale)))
+                reason = "a zero-valued source row has no direction"
+        dw = replace(dw, along=dw_along, lost=dw_lost, lost_reason=dw_reason)
+        dx = replace(dx, along=dx_along, lost=dx_lost, lost_reason=reason)
+        return tuple(scaled(d, scale if d.lost is not None and d.lost.stored else abs(scale)) for d in (dw, dx))
     return out, backward
 
 
@@ -192,7 +210,9 @@ def _weighted_scale(sc, w, scale, core, over):
     weights = samples if samples is not None else fixed_values(w, over * targets)
     if weights is not None:
         rows = weights.reshape(-1, targets) / w.rms
-        q = np.maximum(np.einsum("ij,jk,ik->i", rows, core, rows), 0.0)
+        q = np.einsum("ij,jk,ik->i", rows, core, rows)
+        terms = np.einsum("ij,jk,ik->i", np.abs(rows), np.abs(core), np.abs(rows))
+        q = nonnegative(q, terms, targets ** 2 + 2, "the weighted gradient's draw variance")
         mean = float(q.mean())
         if mean == 0.0:
             raise FirstStepRefused("the weighted gradient's draws have zero variance despite its positive second moment")
@@ -201,15 +221,23 @@ def _weighted_scale(sc, w, scale, core, over):
     if w.row == GAUSSIAN_ROWS and w.along.mean == 0.0 and w.along.cov is None:
         if np.array_equal(core, np.eye(targets)):
             return replace(scale, abs_mean=scale.rms * chi_mean(targets) / math.sqrt(targets), kurt=1 + 2 / targets)
-        from scipy.integrate import quad
-
-        spectrum = np.maximum(np.linalg.eigvalsh(core), 0.0)
-        spectrum /= spectrum.sum()
+        spectrum = nonnegative(np.linalg.eigvalsh(core), np.linalg.norm(core, ord=np.inf), targets ** 2 + 2,
+                               "the weighted gradient covariance's eigenvalue")
+        trace = spectrum.sum()
+        if trace == 0.0:
+            raise FirstStepRefused("the weighted gradient covariance has zero trace")
+        spectrum /= trace
 
         def integrand(t):
-            return -np.expm1(-0.5 * np.log1p(2 * spectrum * t * t).sum()) / (t * t)
+            energy = 2 * spectrum * t * t
+            return 2 * math.exp(-0.5 * np.log1p(energy).sum()) * float(np.sum(spectrum / (1 + energy)))
 
-        root = quad(integrand, 0, np.inf)[0] / math.sqrt(math.pi)  # Laplace transform of Q / E Q
+        # Integrate the Laplace transform's derivative by parts to avoid the subtraction at t = 0.
+        rtol = 1e-9
+        root, error, _, *failure = quad(integrand, 0, np.inf, epsabs=0.0, epsrel=rtol, full_output=True)
+        if failure or not (0.0 < root < math.inf and error <= rtol * root):
+            raise FirstStepRefused("the weighted gradient scale quadrature did not meet its relative error tolerance")
+        root /= math.sqrt(math.pi)
         return replace(scale, abs_mean=scale.rms * root, kurt=1.0 + 2.0 * float(spectrum @ spectrum))
     sc.state(WEIGHTED_SCALE_AT_MEAN)
     return replace(scale, abs_mean=scale.rms, kurt=1.0)
@@ -597,7 +625,7 @@ class Mix(Primitive):
         weight_scale = shared_factor_of(w, rest_axes | identical_axes(w.along, op.inputs[0].dims, sc.ctx)) if mapped else ()
 
         def backward(g):
-            if directed_weights and lost.unmapped(g.lost) is None:
+            if directed_weights and lost.only_if_empty(g.lost) is None:
                 raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions for the weighted "
                                                 f"sum are not derived ({g.lost_reason or 'missing row moments'})")
             shared = tuple(s.remap(rest_map, source_axes) for s in g.shared_scale) if mapped else ()

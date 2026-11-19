@@ -1481,7 +1481,8 @@ def init_value(op: Op, ctx) -> float:
 def init_value_and_derivative(op: Op, ctx) -> tuple[float, float]:
     """The effective entry value and the parameter map's derivative at init."""
     scale = ctx.init_scale(op)
-    value = 0.0 if scale is None or op.param.zero_init else _base_constant(op) * scale * ctx.multiplier(op)
+    base = base_constant(op)
+    value = 0.0 if scale is None or op.param.zero_init else base * scale * ctx.multiplier(op)
     parameter_map = op.attrs.get("parameter_map")
     return (value, 1.0) if parameter_map is None else mapped_parameter(parameter_map, value)
 
@@ -1516,6 +1517,8 @@ def unknown_value(op: Op) -> str | None:
     p = op.param
     if p.pretrained is not None:
         return "pretrained value"
+    if p.init_law == "const" and p.init_constant is None:
+        return "constant init without a base value"
     if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
         return None
     return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
@@ -1533,11 +1536,16 @@ def refuse_unknown_gain(op: Op) -> None:
 def constant_start(op: Op, shape, scale, ctx):
     """A scaled constant (ones by default), or a draw under a traced "normal" law."""
     import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.full(shape, _base_constant(op) * scale)
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.full(shape, base_constant(op) * scale)
 
 
-def _base_constant(op: Op) -> float:
-    return op.param.init_constant if op.param.init_law == "const" else 1.0
+def base_constant(op: Op) -> float:
+    p = op.param
+    if p.init_law != "const":
+        return 1.0
+    if p.init_constant is None:
+        raise FirstStepRefused(f"{p.name}: constant init without a base value")
+    return p.init_constant
 
 
 def base_std(op: Op, ctx) -> float:
@@ -1548,23 +1556,23 @@ def base_std(op: Op, ctx) -> float:
     return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
 
-def stored_std(op: Op, ctx) -> float:
-    """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
+def stored_rms(op: Op, ctx) -> float:
+    """Entry RMS of an op's stored parameter at init."""
+    base = abs(base_constant(op)) if op.param.init_law == "const" else None
     scale = ctx.init_scale(op)
     if scale is None or op.param.zero_init:
         return 0.0
-    base = abs(op.param.init_constant) if op.param.init_law == "const" else base_std(op, ctx)
-    return base * scale
+    return (base_std(op, ctx) if base is None else base) * scale
 
 
-def weight_std(op: Op, ctx) -> float:
-    """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
-    return stored_std(op, ctx) * ctx.multiplier(op)
+def weight_rms(op: Op, ctx) -> float:
+    """Entry RMS of an op's effective weight at init."""
+    return stored_rms(op, ctx) * abs(ctx.multiplier(op))
 
 
 def random_weight_std(op: Op, ctx) -> float:
     """First-step rules that read a centred draw cannot use a nonzero traced constant."""
-    std = weight_std(op, ctx)
+    std = weight_rms(op, ctx)
     if std and op.param.init_law == "const":
         raise UnsupportedFirstStepError(op.kind, op, "a nonzero constant init where the rule reads a zero-mean draw")
     return std

@@ -29,7 +29,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   random_weight_std, weight_gradient, weight_std, same_axes)
+                   random_weight_std, weight_gradient, weight_rms, same_axes)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -199,7 +199,7 @@ class ShortConv(Primitive):
         x, rho = xs[0]
         K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len
         taps = sum(min(t + 1, K) for t in range(T)) / T
-        return weight_std(op, ctx) * x * math.sqrt(taps), rho
+        return weight_rms(op, ctx) * x * math.sqrt(taps), rho
 
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
@@ -224,7 +224,7 @@ class ShortConv(Primitive):
             # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
             columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
-                               corr=sc.pair_correlation(x))
+                               corr=sc.pair_correlation(x), output_signal=True)
         return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):

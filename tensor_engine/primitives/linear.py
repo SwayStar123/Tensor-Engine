@@ -25,8 +25,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
-                   per_entry_support, random_weight_std, rescaled, sign_symmetric_draw, stored_std, unknown_value,
-                   weight_gradient, weight_std)
+                   per_entry_support, random_weight_std, rescaled, sign_symmetric_draw, stored_rms, unknown_value,
+                   weight_gradient, weight_rms)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -602,7 +602,7 @@ class Linear(Primitive):
     def predict(self, op, xs, ctx):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+        return weight_rms(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
     def channel_law(self, op, inner):
         """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
@@ -625,7 +625,7 @@ class Linear(Primitive):
             if present:
                 return Outside(f"linear {op.output.name!r} is {why}, not a fresh Gaussian matrix")
         side = summed_side(op)
-        return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
+        return MatMul(op.param.name, weight_rms(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
@@ -648,7 +648,7 @@ class Linear(Primitive):
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), random_weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
-        stored = stored_std(op, ctx)
+        stored = stored_rms(op, ctx)
         copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
         prefix = len(op.output.dims) - len(p.out_dims)
         summed = range(prefix, len(op.output.dims))
@@ -681,7 +681,11 @@ class Linear(Primitive):
                     moments = g.lost
                     if moments is not None and not moments.empty:
                         moments = replace(lost.scaled(moments, math.sqrt(alpha2)), own_only=False)
-                    mixed = replace(mixed, along=g.along, lost=moments if lost.supported(fixed_rows) else None)
+                    mixed = replace(mixed, along=g.along)
+                    if lost.supported(fixed_rows):
+                        mixed = mixed.with_lost(moments, g.lost_reason or "the outgoing lost directions are underived")
+                    else:
+                        mixed = replace(mixed, lost=None, lost_reason="too many fixed rows for the linear adjoint")
                 elif p.tied and g.lost is not None and not g.lost.empty:
                     mixed = replace(mixed, lost_reason="a tied linear weight can enter later probes")
             if sc.reads(op.inputs[0], mixed):
@@ -696,6 +700,7 @@ class Linear(Primitive):
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
             if g.profile is not None:
                 g = with_profile(g, self._row_profile(op, g.profile, copies, rows))
+            output_signal = copies == 1 and g.coupled is None
             if g.coupled is not None:       # its energy against this input, F times the independent reading's
                 if g.coupled.input is not op.inputs[0]:
                     raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {g.coupled.input.name}, not "
@@ -703,7 +708,7 @@ class Linear(Primitive):
                 g = scaled(g, math.sqrt(g.coupled.energy))
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
-                               sc.coherence(op, x, g, None if selects else fan_in))
+                               sc.coherence(op, x, g, None if selects else fan_in), output_signal=output_signal)
         # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
         # carries (not summed) keep their correlation, not derived here
         carried = len(op.inputs[0].dims) > len(summed_side(op))

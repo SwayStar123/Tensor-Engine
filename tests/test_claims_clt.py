@@ -20,7 +20,7 @@ from tensor_engine.claims import (INIT_MLP_READOUT_CLT, LAYERED_ENERGY_CLT, LAYE
                                   READOUT_INIT_SECOND_MOMENT)
 from tensor_engine.exponents import Mono
 from tensor_engine.init_law import InitLaw
-from tensor_engine.primitives.base import weight_std
+from tensor_engine.primitives.base import weight_rms
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series
@@ -269,7 +269,7 @@ def test_shifted_tanh_particle_gram_matches_claim_covariance():
         values = _forward(model, torch.ones(1, 1, 1, dtype=DTYPE))
         output = values[("readout", 0)].value.coef(HALF_ORDER)
         response, = torch.autograd.grad(output.sum(), head)
-        gram = response.square().sum() * weight_std(op, model.ctx) ** 2
+        gram = response.square().sum() * weight_rms(op, model.ctx) ** 2
         feature_gram = values[("activation2", 0)].value.coef(0).square().mean()
         torch.testing.assert_close(gram, feature_gram, rtol=2e-14, atol=2e-14)
         grams.append(float(gram))
@@ -278,7 +278,7 @@ def test_shifted_tanh_particle_gram_matches_claim_covariance():
         op.attrs["base_factor"] = 1.1
         scaled = _coefficient(model, torch.ones(1, 1, 1, dtype=DTYPE))
         scaled_response, = torch.autograd.grad(scaled.sum(), head)
-        scaled_grams.append(float(scaled_response.square().sum()) * weight_std(op, model.ctx) ** 2)
+        scaled_grams.append(float(scaled_response.square().sum()) * weight_rms(op, model.ctx) ** 2)
     mean_gram = math.fsum(grams) / seeds
     scaled_mean = math.fsum(scaled_grams) / seeds
     assert abs(mean_gram - target) <= tolerance, (mean_gram, target, tolerance)
@@ -338,7 +338,7 @@ def _executed_statistics(width, seeds, shifted_tanh, statistics, x=None):
                 assert model.init_law is InitLaw.GAUSSIAN
                 for k in (1, 2, 3):
                     op = graph.tensors[f"pre{k}"].producer
-                    assert model.weight_std(op) == pytest.approx(1 / math.sqrt(post[k - 1].shape[-1]), rel=1e-15)
+                    assert model.weight_rms(op) == pytest.approx(1 / math.sqrt(post[k - 1].shape[-1]), rel=1e-15)
                     torch.testing.assert_close(pre[k], post[k - 1] @ model.used_parameter(op, 0).T,
                                                rtol=1e-14, atol=1e-14)
                     torch.testing.assert_close(post[k], 2 + pre[k].tanh() if shifted_tanh else pre[k],
@@ -557,11 +557,11 @@ def _executed_residual_statistics(width, seeds, statistics):
                 assert model.init_law is InitLaw.GAUSSIAN
                 for l in (1, 2):
                     op = graph.tensors[f"g{l}"].producer
-                    assert model.weight_std(op) == pytest.approx(1 / math.sqrt(width), rel=1e-15)
+                    assert model.weight_rms(op) == pytest.approx(1 / math.sqrt(width), rel=1e-15)
                     assert float(model.used_parameter(op, 0).std()) * math.sqrt(width) == pytest.approx(1, abs=0.01)
                     torch.testing.assert_close(g[:, l], model.used_parameter(op, 0) @ g[:, :l].sum(-1).tanh(),
                                                rtol=1e-14, atol=1e-14)
-                assert model.weight_std(graph.tensors["g0"].producer) == pytest.approx(1.0, rel=1e-15)
+                assert model.weight_rms(graph.tensors["g0"].producer) == pytest.approx(1.0, rel=1e-15)
             samples.append(statistics(g))
     return samples
 

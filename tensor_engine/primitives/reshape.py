@@ -550,17 +550,19 @@ class Reshape(Gather, Primitive):
                 if moved and g.profile is not None:
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
-                moments = g.lost if same_layout or order is not None else lost.unmapped(g.lost)
+                moments = g.lost if same_layout or order is not None else lost.only_if_empty(g.lost)
                 if (order is not None and not identity and moments is not None and not moments.empty
                         and (moments.stored or moments.psi.shape[1] == len(order))):
                     moments = lost.permuted(moments, order)
-                return replace(g, along=along(g.along, order), lost=moments,
-                               shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale) if same_layout else ())
+                out = replace(g, along=along(g.along, order),
+                              shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale) if same_layout else ())
+                return out.with_lost(moments, "the reshape does not map the fixed rows of lost directions")
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
             ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
             ms[kept] = 1.0 if g.profile is None else g.profile
-            return with_profile(replace(g, along=along(g.along, None), lost=lost.unmapped(g.lost), shared_scale=()), ms)
+            out = replace(g, along=along(g.along, None), shared_scale=())
+            return with_profile(out.with_lost(lost.only_if_empty(g.lost), "feature selection changes the row probes"), ms)
         if "position_index" not in op.attrs:
             # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
             return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
@@ -588,7 +590,10 @@ class Reshape(Gather, Primitive):
         def backward(g):
             # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
             out = restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions)
-            return (replace(out, lost=lost.unmapped(out.lost), shared_scale=()) if repeated else out,)
+            if repeated:
+                out = replace(out, shared_scale=()).with_lost(
+                    lost.only_if_empty(out.lost), "repeated positions accumulate gradients into the same use")
+            return (out,)
         return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
                         positions=len(selected), rms=source.rms * math.sqrt(scale), structured=True,
                         along=along(source.along, forward_order))

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Callable, Sequence
 
 import numpy as np
+from scipy import stats
 from scipy.special import gammaln
 
 from . import lost
@@ -40,13 +41,19 @@ LATENT_QUADRATURE = Stated(
     "conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
     "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
     "use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u, exact for "
-    "exchangeable entries, not bounded otherwise; broadcast parameter gradients contract the feature covariance "
-    "within a use and retain the primitive's across-use coherence; given the common draw the uses' energies are "
-    "Gamma-matched and their population means average independently, with the mixed population read by its first "
-    "two moments in the folded-Gaussian closure; one-hot columns are read at the draws' mean and the function-space "
+    "exchangeable entries, not bounded otherwise; one-hot columns are read at the draws' mean and the function-space "
     "factors of the uses' coherence are averaged over the draws "
     "weighted by their gradient energy at the mixed step (`ParamStep.drawn`: their covariance with the energies' "
     "mixing not carried), none of these errors bounded")
+BROADCAST_COHERENCE = Stated(
+    "latent broadcast coherence",
+    "Broadcast parameter gradients contract feature covariance within a use and retain the primitive's across-use coherence.")
+CONDITIONAL_ENERGY = Stated(
+    "latent gradient energy",
+    "Uses' gradient energies are Gamma-matched conditional on the common draw.")
+MIXED_POPULATION = Stated(
+    "latent population gradient",
+    "Conditional on the common draw, population means average independently and their mixed law is read as Gaussian.")
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
 # the largest relative standard error (one SE) of a gain over the latent: a policy, not derived. Its 95% interval
@@ -104,7 +111,6 @@ class Latent:
         if stat.row == SCALED_ROWS and self.scales is None:
             self.wanted.add(origin)
         elif stat.row == SCALED_ROWS:   # its input row's mean square m ~ ms chi^2_k / k scales it
-            from scipy import stats
             k = sc.ctx.numel(t.dims)
             scale = math.sqrt(stats.chi2.ppf(stats.norm.cdf(self.normals[self.scales[origin]]), k) / k)
         # the across-sequence correlation is the part every use shares; the within-sequence excess is read per use
@@ -178,7 +184,7 @@ class Latent:
                 gradient = _broadcast_gradient(op, gradient, jacobian, value, sc)
 
         def backward(g: Stat) -> tuple[Stat, ...]:
-            g = _fixed_lost(op, g, value)
+            g = fixed_lost(op, g, value)
             cotangent = _cotangent(op, g, len(value))
             return tuple(_through(g, cotangent, j, *_project_cotangent(op, cotangent, j, j0),
                                   shared_scale=g.shared_scale if g.shared_scale and t.dims == op.output.dims
@@ -188,7 +194,7 @@ class Latent:
                         structured=True, fixed_directions=True), stat
 
 
-def _fixed_lost(op, g: Stat, value: np.ndarray) -> Stat:
+def fixed_lost(op, g: Stat, value: np.ndarray) -> Stat:
     """Use the realised row to express a whole-row coefficient in stored coordinates."""
     moments = g.lost
     if moments is None or moments.empty or moments.stored:
@@ -224,15 +230,16 @@ def _cotangent(op, g: Stat, size: int) -> np.ndarray:
 def _broadcast_gradient(op, gradient, jacobian: np.ndarray, value: np.ndarray, sc: StepContext):
     """One cotangent per stored entry per use, summing the copies with their conditioned covariance."""
     def law(g: Stat) -> GradientLaw:
+        sc.state(BROADCAST_COHERENCE)
         base = gradient(replace(g, profile=None))
         x = replace(base.x, abs_mean=base.x.rms, kurt=1.0)
         uses = sc.uses(op, x)
         # The executor's parameter Jacobian already includes the forward multiplier and the input.
         j = jacobian / (abs(base.multiplier) * x.rms or 1.0)
-        g = _fixed_lost(op, g, value)
+        g = fixed_lost(op, g, value)
         cotangent = _cotangent(op, g, len(j))
         delta = _through(g, cotangent, j, *_project_cotangent(op, cotangent, j, None))
-        return replace(base, delta=delta, x=x, uses=uses, columns=dense_columns(1, uses, x))
+        return replace(base, delta=delta, x=x, uses=uses, columns=dense_columns(1, uses, x), output_signal=False)
     return law
 
 
@@ -328,9 +335,9 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, covariance: n
         moments = lost.mapped(moments, left, None)
         if moments is not None:
             _, along = of_second(left @ g.along.second(len(u)) @ left.T, 0.0)
-    return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
-                   kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()),
-                   along=along, lost=moments, **common)
+    out = replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
+                  kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()), along=along, **common)
+    return out.with_lost(moments, "the latent Jacobian does not transport these lost directions")
 
 
 def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
@@ -501,7 +508,7 @@ def _quadrature(draws, replicas) -> tuple[dict, dict]:
     """Each parameter use's law mixed over every draw, and its gain's relative standard error over the scramblings
     (against the total gain for a gain below `NEGLIGIBLE` of it)."""
     entries = {key: held[0] for key, held in _entries(draws).items()}
-    laws = {key: mixed_law([c.entries[key].law for c in draws]) for key in entries}
+    laws = {key: mixed_law([c.entries[key].law for c in draws], sc=draws[0].sc) for key in entries}
 
     def gain(key, mixed):
         return entries[key].response(mixed, draws[0].sc)[0].gain
@@ -517,7 +524,7 @@ def _quadrature(draws, replicas) -> tuple[dict, dict]:
     return laws, errors
 
 
-def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
+def mixed_law(laws: Sequence[GradientLaw], *, sc: StepContext | None = None) -> GradientLaw:
     """One gradient law of K uses from its law at each draw, in groups of `GROUP` draws sharing the latent's common
     part c. A dense input's uses given c: i.i.d. energies of mean m, their coherent excess (K_eff - K at each draw) at
     the amplitude product E[s|c]^2 (`_amplitude_square`), so E ||G||_F^2 carries K m + excess and E|G_ij| is
@@ -528,7 +535,7 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
 
     def structure(law):
         c = law.coherence
-        return (law.rows, law.multiplier, law.uses, law.matrix, law.dense, law.stored_std, c is None,
+        return (law.rows, law.multiplier, law.uses, law.matrix, law.dense, law.stored_rms, c is None,
                 None if c is None else c.batch, tuple(col.count for col in law.columns))
     if len(laws) % GROUP or any(structure(law) != structure(first) or not _same(law.delta.profile, first.delta.profile)
                                 for law in laws):
@@ -558,6 +565,8 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
         e1 = float(energy.mean())
         rms = math.sqrt(e1 / x.rms ** 2) if x.rms else 0.0
         if e1:          # in units of the mean energy (a vanishing one would underflow its square)
+            if sc is not None:
+                sc.state(CONDITIONAL_ENERGY)
             energy, fourth = energy / e1, fourth / e1 / e1
             groups = list(zip(energy.reshape(-1, GROUP, energy.shape[1]), fourth.reshape(-1, GROUP, energy.shape[1]),
                               (uses - k).reshape(-1, GROUP)))
@@ -589,6 +598,8 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
     population = float(populations.mean())
     spread = float(populations.mean(axis=1).var() + populations.var(axis=1).mean() / k)
     spread += mean(lambda law: law.mean_sd ** 2)
+    if sc is not None and (population or spread):
+        sc.state(MIXED_POPULATION)
     weights = _weights(laws)
     coherence = None if first.coherence is None else Coherence(**{
         f.name: _blend([getattr(law.coherence, f.name) for law in laws], weights) for f in fields(Coherence)

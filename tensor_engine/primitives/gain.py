@@ -9,7 +9,7 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
-                   Sums, Tail, UnsupportedFirstStepError, bounded, constant_start, derived_scale_tail, init_value,
+                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
                    init_value_and_derivative, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
                    same_axes, sign_symmetric_draw, weight_gradient)
 from .dependence import param_copies, pointwise
@@ -164,22 +164,20 @@ class Gain(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..lost import unmapped
-        from ..step_constants import GradientLaw, StepRule, dense_columns, gain_population, scaled
+        from ..step_constants import GradientLaw, StepRule, broadcast_gain_probe, dense_columns, gain_population, scaled
         refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
         w, derivative = init_value_and_derivative(op, ctx)
 
         def gradient(g):
-            if unmapped(g.lost) is None and any(d.size.powers and d not in op.param.shape for d in op.output.dims):
-                raise UnsupportedFirstStepError(self.kind, op, "lost directions for the broadcast gain's probe are "
-                                                f"not derived ({g.lost_reason or 'missing row moments'})")
+            broadcast_gain_probe(op, g)
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             multiplier = ctx.multiplier(op) * derivative
             mean = gain_population(sc, op, g, x.along, uses * w * x.rms ** 2, multiplier, value=x.value)
             return GradientLaw(rows, dense_columns(1, uses, x), multiplier, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g), mean=mean)
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g), mean=mean,
+                               output_signal=rows == ctx.numel(op.output.dims))
         along = replace(x.along, mean=-x.along.mean) if w < 0 and x.along is not None and x.along.mean else x.along
         def backward(g):
             return (scaled(g, w if g.lost is not None and g.lost.stored else abs(w)),)

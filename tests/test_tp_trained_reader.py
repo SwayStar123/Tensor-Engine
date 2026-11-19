@@ -67,7 +67,7 @@ def _transcript_terms(g: Graph, derivation, base_lr: float, width: float) -> tup
     lrs = {group["name"]: group["lr"] for group in param_groups(model, base_lr, optimizer=SGD, base_betas=(0.9, 0.99))}
     n = model.shape.size(g, "d")
     ops = {op.param.name: op for op in g.ops if op.param is not None}
-    lln = {name: n * model.weight_std(ops[other]) ** 2 for name, other in (("E", "head"), ("head", "E"))}
+    lln = {name: n * model.weight_rms(ops[other]) ** 2 for name, other in (("E", "head"), ("head", "E"))}
     terms = {name: lrs[f"{name}__0"] * model.multiplier(name) ** 2 * lln[name] for name in ops}
     effective = {name: model.params[f"{name}__0"].detach().double() * model.multiplier(name) for name in ops}
     actual = {"E": float((DIRECTION @ effective["head"]).pow(2).sum()),

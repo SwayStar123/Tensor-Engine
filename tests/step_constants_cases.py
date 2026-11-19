@@ -1971,10 +1971,10 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     rms = float(weight.pow(2).mean().sqrt())
     assert float((g * u).sum()) == pytest.approx(rms * float(g.abs().sum()), rel=1e-9)
     x = Stat(1.0)
-    law = GradientLaw(16, dense_columns(24, 1, x), 1.0, Stat(0.1), 1.0, True, x, stored_std=0.3)
+    law = GradientLaw(16, dense_columns(24, 1, x), 1.0, Stat(0.1), 1.0, True, x, stored_rms=0.3)
     step, sign = LAMB.transform.first_step(law, DEFAULT_BETAS), LAMB.transform.inner.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(0.3 * sign.gain), pytest.approx(0.3 * math.sqrt(law.numel)))
-    for unscaled in (dataclasses.replace(law, stored_std=0.0), dataclasses.replace(law, matrix=False, stored_std=0.0)):
+    for unscaled in (dataclasses.replace(law, stored_rms=0.0), dataclasses.replace(law, matrix=False, stored_rms=0.0)):
         with pytest.raises(DerivationError, match="no init scale"):
             LAMB.transform.first_step(unscaled, DEFAULT_BETAS)
 

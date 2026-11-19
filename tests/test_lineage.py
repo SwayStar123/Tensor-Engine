@@ -1127,7 +1127,7 @@ def test_a_random_score_bias_adds_its_table_and_shares_rows_only_where_queries_r
                            Shape({"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8},
                                  {"width": 16.0}, {})).double()
         predicted = model.predicted_rms(5, batch=256)
-        table = model.weight_std(g.tensors["biased"].producer)
+        table = model.weight_rms(g.tensors["biased"].producer)
         assert predicted["biased"][0] == pytest.approx(math.hypot(predicted["scores"][0], table), rel=1e-12)
         model.tape = []
         with torch.no_grad():

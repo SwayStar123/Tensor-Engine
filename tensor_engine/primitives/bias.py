@@ -17,8 +17,8 @@ from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcas
 from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, SUBGAUSSIAN,
                    Dependence, Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions,
                    param_along, param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes,
-                   random_weight_std, scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, weight_gradient,
-                   weight_std)
+                   random_weight_std, scaled_tail, sign_symmetric_draw, stored_rms, suffix_axes, weight_gradient,
+                   weight_rms)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -271,7 +271,7 @@ class Bias(Primitive):
 
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
-        std = weight_std(op, ctx)
+        std = weight_rms(op, ctx)
         return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
     def init(self, op, shape, scale, ctx):
@@ -285,14 +285,15 @@ class Bias(Primitive):
                                       summand_gradients)
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
-        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
+        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions, along=Along(1.0))
         rows = ctx.numel(p.shape)
         uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
-        std, stored = random_weight_std(op, ctx), stored_std(op, ctx)
+        std, stored = random_weight_std(op, ctx), stored_rms(op, ctx)
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
-                               stored, coherence=sc.coherence(op, ones, g))
+                               stored, coherence=sc.coherence(op, ones, g),
+                               output_signal=rows == ctx.numel(op.output.dims))
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
                             structured=True, fixed_directions=True, along=xs[0].along, atom=xs[0].atom,

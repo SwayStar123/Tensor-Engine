@@ -163,7 +163,7 @@ class Mul(Primitive):
         import numpy as np
 
         from .. import lost
-        from ..along import Along, elementwise_size, fixed_size, identical_axes, product
+        from ..along import Along, elementwise_size, fixed_size, identical_axes, nonnegative, product
         from ..step_constants import StepRule, product_stat, scaled, shared_factor_of
         from ..use_kernels import Uses
         a, b = xs
@@ -182,8 +182,8 @@ class Mul(Primitive):
             rows = fixed_size(op.output.dims, sc.ctx) if g.lost is not None and not g.lost.empty else 0
             out = []
             for to, other, scale in zip(op.inputs, (b, a), scales):
-                moments = lost.unmapped(g.lost)
-                reason = g.lost_reason
+                moments = lost.only_if_empty(g.lost)
+                reason = g.lost_reason or "the product does not transport these lost directions"
                 grad = product_stat(sc, to, g, other, shared=g.shared_scale + scale)
                 if rows and other.gated and other.value is None:
                     reason = "per-use product factors are unconditioned"
@@ -200,9 +200,14 @@ class Mul(Primitive):
                         moments = lost.transformed(g.lost, lambda m: m * pair)
                         if g.lost.deficit is not None:
                             moments = replace(moments, deficit=g.lost.deficit * second * other.rms ** 2)
-                        energy = g.base_ms * base_ms * other.rms ** 2 - moments.removed_ms
-                        grad = scaled(grad, math.sqrt(max(0.0, energy)) / grad.rms if grad.rms else 0.0)
-                out.append(replace(grad, along=product(g.along, other.along, gsize), lost=moments, lost_reason=reason))
+                        base = g.base_ms * base_ms * other.rms ** 2
+                        removed = moments.removed_ms
+                        magnitude = abs(base) + (float(np.abs(moments.deficit.diagonal()).mean())
+                                                 if moments.deficit is not None else 0.0)
+                        energy = nonnegative(base - removed, magnitude, rows + 7, "the product's gradient mean square")
+                        grad = scaled(grad, math.sqrt(energy) / grad.rms if grad.rms else 0.0)
+                out.append(replace(grad, along=product(g.along, other.along, gsize),
+                                   lost=moments, lost_reason=reason if moments is None else None))
             return tuple(out)
         # E|ab| = E|a| E|b|
         rms = a.rms * b.rms * math.sqrt(mean_square)

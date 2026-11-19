@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .along import ALONG_ENTRIES
+from .along import ALONG_ENTRIES, nonnegative, rounded
 from .errors import FirstStepRefused
 
 Key = tuple[str, int, int]
@@ -40,8 +40,8 @@ def supported(rows: int) -> bool:
     return rows * rows <= ALONG_ENTRIES
 
 
-def unmapped(lost: Lost | None) -> Lost | None:
-    """An underived map can carry an empty loss when it creates no directions of its own."""
+def only_if_empty(lost: Lost | None) -> Lost | None:
+    """Keep a derived empty loss through a map with no coefficient rule."""
     return lost if lost is not None and lost.empty else None
 
 
@@ -186,11 +186,9 @@ class Projection:
         moment = base - cross + square
         p, h = self._probe_bounds()
         magnitude = np.abs(base) + np.einsum("gk,gk->g", 2 * h + p @ np.abs(lost.s), p)
-        rounding = (2 * self.gram.size + 2 * len(lost.keys) + 3) * np.finfo(float).eps
-        tolerance = rounding / (1 - rounding) * magnitude
-        if np.any(moment < -tolerance):
-            raise FirstStepRefused("lost directions give a negative variance along a normalised group")
-        return np.where(moment <= tolerance, 0.0, moment)
+        depth = 2 * self.gram.size + 2 * len(lost.keys) + 3
+        moment = nonnegative(moment, magnitude, depth, "the gradient variance along a normalised group")
+        return np.where(rounded(moment, magnitude, depth), 0.0, moment)
 
     def normalised(self, t, width: float, norm: tuple[str, int], *, variance: float = 0.0, centre: float = 0.0) -> Lost:
         lost, gram = self.lost, self.gram
@@ -236,7 +234,7 @@ def _check_keys(keys):
         raise FirstStepRefused(f"lost directions carry more than {MAX_KEYS} normalisation coefficients")
 
 
-def merged(parts, gram: np.ndarray | None = None, width: float = 1.0) -> Lost:
+def merged(parts, gram: np.ndarray | None, width: float) -> Lost | None:
     keys = tuple(dict.fromkeys(key for part in parts for key in part.keys))
     if not keys:
         return Lost()
@@ -246,18 +244,28 @@ def merged(parts, gram: np.ndarray | None = None, width: float = 1.0) -> Lost:
     psi = np.zeros((len(keys), *nonempty[0].psi.shape[1:]))
     chi = np.zeros_like(psi)
     s = np.zeros((len(keys), len(keys)))
+    seen = np.zeros_like(s, dtype=bool)
     for part in nonempty:
         if part.psi.shape[1:] != psi.shape[1:] or part.stored != nonempty[0].stored:
             raise FirstStepRefused("merged lost directions use different fixed-row coordinates")
         i = [index[key] for key in part.keys]
         psi[i] += part.psi
         chi[i] += part.chi
-        s[np.ix_(i, i)] = part.s
+        block = np.ix_(i, i)
+        previous, known = s[block], seen[block]
+        close = rounded(np.abs(previous - part.s), np.abs(previous) + np.abs(part.s), 1)
+        if np.any(known & ~close):
+            raise FirstStepRefused("merged paths disagree on the second moments of shared lost coefficients")
+        # Shared keys refer to the same random coefficients, so keep one copy of their moments.
+        s[block] = np.where(known, previous, part.s)
+        seen[block] = True
     deficits = [part.deficit for part in nonempty if part.deficit is not None]
     out = Lost(keys, psi, chi, s, sum(deficits) if deficits else None, any(p.own_only for p in nonempty),
                nonempty[0].stored)
-    if gram is None or len(keys) == sum(len(p.keys) for p in nonempty):
+    if len(keys) == sum(len(p.keys) for p in nonempty):
         return out
+    if gram is None:
+        return None
 
     def removed(part):
         cross, square = row_terms(part, gram)

@@ -525,7 +525,7 @@ class Norm(Primitive):
     def first_step(self, op, xs, y, sc):
         from .. import lost
         from ..along import Along, fixed_dims, of_second
-        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns,
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, broadcast_gain_probe, chi2_mean, dense_columns,
                                       gain_population, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
@@ -628,7 +628,7 @@ class Norm(Primitive):
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
                 out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
-                return (replace(out, lost=None, shared_scale=()),)
+                return (replace(out, shared_scale=()).with_lost(None, "the profiled normalisation reads only a variance floor"),)
             if g.lost is not None and not g.lost.empty and not reduces_growing:
                 raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions across growing "
                                                 "normalisation groups are not derived")
@@ -654,7 +654,7 @@ class Norm(Primitive):
                 inv = expected(lambda _: 1.0) if projection is not None and not random_groups else None
                 if gaussian and eps and inv is not None:
                     t = expected(lambda a: a) / inv
-                    variance = max(0.0, expected(lambda a: a * a) / inv - t * t)
+                    variance = expected(lambda a: (a - t) ** 2) / inv
             else:
                 if sigma is None:
                     raise UnsupportedFirstStepError(self.kind, op, "a gradient whose row covariance for different "
@@ -678,11 +678,14 @@ class Norm(Primitive):
                 reason = "LayerNorm centres rows with nonzero or underived means"
             elif random_groups:
                 reason = "the joint law of the random group gains is underived"
+            elif moments is None:
+                reason = reason or "the normalisation's row or probe covariance is underived"
             # A zero row contributes nothing to a nonzero group's radial direction.
             if moments is not None and not moments.empty and x.rms == 0.0:
                 moments, reason = None, "a zero-valued normalisation row has no direction"
-            return (replace(scaled(replace(g, lost=None), abs(gain) * math.sqrt(kept)),
-                            lost=moments, lost_reason=reason, along=out_along,
+            base = replace(g, lost=lost.Lost(), lost_reason=None)
+            return (replace(scaled(base, abs(gain) * math.sqrt(kept)),
+                            lost=moments, lost_reason=reason if moments is None else None, along=out_along,
                             shared_scale=(), removed=(op.inputs[0].name, dims, directions) if settled else None),)
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
@@ -690,9 +693,7 @@ class Norm(Primitive):
         kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
 
         def gradient(g):
-            if lost.unmapped(g.lost) is None and any(d.size.powers and d not in op.param.shape for d in op.output.dims):
-                raise UnsupportedFirstStepError(self.kind, op, "lost directions for the broadcast gain's probe are "
-                                                f"not derived ({g.lost_reason or 'missing row moments'})")
+            broadcast_gain_probe(op, g)
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(hat_rms, x.rho, kurt=kurt, rho_across=x.rho_across,
@@ -704,7 +705,8 @@ class Norm(Primitive):
                 value = value - value.mean()
             mean = gain_population(sc, op, g, along, energy, multiplier, value=value)
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier * fixed_gain, g, uses, False, xhat,
-                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean)
+                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean,
+                               output_signal=rows == ctx.numel(op.output.dims))
         output_along = replace(along, mean=-along.mean) if gain < 0 and along is not None and along.mean else along
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
                         row=dims if settled else None, structured=True, fixed_directions=True,
