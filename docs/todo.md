@@ -46,8 +46,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
-  - Read at the mean, stated: a stream sum's row law (the final norm gain's κ 0.41 of measured)
-    (`NORM_STATISTIC_AT_MEAN`); `grouped_block` rms over-read.
+  - `grouped_block` rms over-read.
   - Closed form only: sigmoid -> LayerNorm (eps 3 or .3) -> readout predicts the readout 2.7x (Adam) / 7x (SGD)
     measured. `tp.kappa` gets it right (eps .3, width 256: a 0.573 vs 0.566 ± 0.047 Adam, 0.0238 vs 0.0223 ± 0.0018
     SGD), so κ ratios no longer read it; the step constants still over-state.
@@ -59,19 +58,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - mHC's latent quadrature converges at about the Monte Carlo rate (52 coordinates; 1024 draws per 3% SE): variance
     reduction, a bound on the conditioned statistic for cancelling factors (an ungated summand), the Gamma match given
     a common draw, the within-sequence excess read per use, the energy-coherence covariance of the per-draw
-    function-space readings, and an executed control for `Stat.oblique` are open. A normalised read of several
-    streams hands dx a lost direction W ŷ that no share carries, so a directed read after it refuses: `multi_stream`,
-    `hyper`, scaled and near copies. Re-admitting them needs each gradient path's lost direction (a fixed-axes map of
-    its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
+    function-space readings are open. Lost directions are keyed moments over fixed-axes rows (`Stat.lost`,
+    2026-11-19); refused there: a linear whose fan-in contracts fixed axes, acts on several fixed entries, LayerNorm's
+    constant probe; distinct origins on dependent paths are read as uncorrelated (stated). A gradient carried by an
     op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
     final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
-  - `_gated_mix` (copied streams times copies of a second embedding) misses the executed Adam step: E_gate 1.23,
-    embed 1.22, head 0.85 (findings 2026-11-18); SGD within budget. Diagnose.
   - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
     the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
-  - Engine-wide, not mHC's: ln_f misses 0.41–0.55 (Adam) / 0.20 (SGD) at 8x16 and 2x32 in every mHC model and in a
-    plain embed→norm→MLP→norm→head (0.44): the stream sum's row law (`NORM_STATISTIC_AT_MEAN`); vocab 4 misses
-    engine-wide (token collisions), vocab 2's mHC stack too (W_res1 2.0x).
+  - Vocab 4 misses engine-wide (token collisions), vocab 2's mHC stack under Adam too (strict xfail): uses sharing a
+    token row are read as independent draws by the latent and the readout closure.
+  - mHC transient orders (2026-11-19): onset reads the init copy deviation as trained (residual gate r^-1/2 vs
+    r^-3/2, F11): per-step copy deviations, centred init and update parts apart (`copies.deviation_pass`).
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
   - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
     verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the

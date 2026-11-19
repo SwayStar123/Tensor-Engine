@@ -3,6 +3,42 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — mHC's normalised stream reads derive: lost directions as keyed moments over fixed-axes rows
+
+Row 11 (todo O2(a)). `Stat.radial` / `oblique` are replaced by `Stat.lost` (`tensor_engine/lost.py`): a gradient is
+b − Σ_k c_k ψ_k, b its base, ψ_k fixed coordinate vectors over its tensor's fixed-axes rows, c_k one coefficient per
+normalisation group, keyed by that group, with E[b c_k] and E[c_k c_l] carried. Every backward map acts on ψ_k and
+E[b c_k]; a norm adds its groups' keys; a merge adds the same key's factors across paths (skip and branch carry one
+downstream projection). A summand's part is dropped only where the other summand is fresh: linear in a private
+Gaussian draw (`provenance.fresh_sum`). Per-use values in a transform must be conditioned (latent) or deterministic,
+else refused (a projector's E[w²/|w|²] is not a ratio of expectations). Two independent break-it reviews (sol,
+astra) found 15 errors in the drafts, all fixed or refused: shared coefficients across paths, fixed-size norms
+removing a direction twice, zero rows, constant-init draws read as random, the latent mixture dropping the
+population-mean variance, rounding bounds. `multi_stream` (2 and 3 blocks), `hyper`, the one-stream stacks and the
+near / exact copies now match the executed step within budget at 48 seeds (Adam and SGD); vocab 2 stays a strict Adam
+xfail (token collisions).
+
+## 2026-11-19 — `_gated_mix`, ln_f and the readout: three first-step misses diagnosed and fixed at their rules
+
+Row 12, on the shipped path (48 seeds; E|g|/rms and kurtosis, measured | engine before): the copy sum into E_gate
+0.626 / 9.6 | 0.798 / 3, the Sinkhorn mix's values gradient the same, while the product before them matched (0.63 /
+9). g ∘ b with b copied along n is x_i h_k,i; a sum over k keeps the scale mixture (`Stat.shared_scale`; 1/0.798 is
+the 1.23 / 1.22 miss). The head's 0.85: its signal's two-point law (a target hit or not) was Gamma-matched over 8 uses
+(shape ~0.04); the hit-count closure gives 0.305 against 0.327 measured (`expected_l1`, independent uses only).
+ln_f's 0.41–0.55 / 0.20 was not `NORM_STATISTIC_AT_MEAN` (a ~7% Jensen gap at d = 32): norm and gain parameters had
+no population gradient (E dL/dγ ∝ σ_J² K ms(x̂) γ / R, coherent over K uses; `population_gradient`), now read and
+scaled by the signal's retained own-direction amplitude (0 under a later eps-free norm).
+
+## 2026-11-19 — mHC's residual-gate transients: onset's orders are a loose upper bound at init
+
+Row 13. TP and finite width agree at θ0: the residual gate's gradient is r^-3/2 (r^-1.43 at r = 8..128), onset reads
+r^-1/2. Block 2's copies differ at init only by the write gates' centred fluctuation (a readout of a sign-symmetric
+draw, r^-1/2), and at uniform logits the Sinkhorn Jacobian double-centres the head overlap. Onset reads the copy
+deviation at its trained order from step 1; reading the copy symmetry in `solve.state`, or the θ0 forward in place of
+the steady one, changes no order. F11 (Muon, W_res r^-3/2 vs r^-1) is the same mechanism. The engine side is the loose
+one, inside `TRANSIENT_PROPAGATION`'s upper-bound reading. Closing it needs per-step copy deviations (centred init and
+accumulated update parts carried apart through `copies.deviation_pass` and `onset._recurrence`). Open.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step
