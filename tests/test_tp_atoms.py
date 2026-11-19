@@ -233,13 +233,15 @@ def test_the_known_example_takes_the_readout_correction_and_refuses_the_hidden_t
 @pytest.mark.parametrize("shift", [-1, 0])
 def test_the_particle_estimator_refuses_the_known_example(shift):
     """`kappa.first_steps` carries no correction: its W_out on the known example is refused for the atom (PR #250
-    returned kappa 50.7, b 103 against the executed 162), under a pure sign step and under the derived Adam rule
-    (eps at the gradient's order, its coefficient far below the gradient's: the atom reads the remainder's sign at
-    every stated width; break-it #284)."""
+    returned kappa 50.7, b 103 against the executed 162), under a pure sign step (a drawn batch's atom refuses the
+    step, `LimitModel._sign_check`, before the data law's) and under the derived Adam rule (eps at the gradient's
+    order, its coefficient far below the gradient's: the atom reads the remainder's sign at every stated width,
+    break-it #284; the limit's own refusal of a damping regime starting beyond the reached widths comes first)."""
     _, probe, _ = _known(2)
     model = _sign_model(_mlp(), KNOWN, shift=shift)
     (found,) = first_steps(model, ADAM, **probe, replicas=4, seed=1, groups={"W_out"}).values()
-    assert isinstance(found, Undetermined) and "sign atom" in found.reason, found
+    why = "an undamped sign step" if shift else "a damping regime starts only beyond width ratio"
+    assert isinstance(found, Undetermined) and why in found.reason, found
 
 
 def test_no_atom_no_correction():
