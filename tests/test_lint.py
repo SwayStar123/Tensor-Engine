@@ -66,7 +66,7 @@ EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMP
 DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transformer_directions_hold_on_the_executed_model`
     (("W_down", "W_o", "W_v", "embed", "ln_attn"),
      "the loss is invariant to 3 independent rescalings: (1) W_o by c^-1, W_v by c [in each layer]; (2) W_v by c^-1, "
-     "ln_attn by c [in each layer]; (3) W_down by c, W_o by c, embed by c [moves the stream]" + EPS),
+     "ln_attn by c [in each layer]; (3) W_down by c, W_o by c, embed by c [moves the stream: the stream's start and its writes have one base constant between them]" + EPS),
     (("W_k",), "the loss is invariant to rescaling W_k by c [in each layer]" + EPS),
     (("W_q",), "the loss is invariant to rescaling W_q by c [in each layer]" + EPS),
     (("W_up", "ln_mlp"), "the loss is invariant to rescaling W_up by c^-1, ln_mlp by c [in each layer]"),

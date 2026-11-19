@@ -45,7 +45,7 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
    only for its variance at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1), and each of L residual blocks by Θ(1/L).** The blocks' own updates add
-   coherently over depth (`trained depth coherence`): the L ≫ L* limit. At a run's stated cross-block correlation ρ
+   coherently over depth (`trained depth coherence`): the L ≫ L* limit. At a run's stated horizon write coherence ρ
    the exact factor is S(L)^-½, S(L) = L(1 + (L − 1)ρ), split by the derivation (`depth_factors`; it replaces the
    depth part of a transfer).
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free

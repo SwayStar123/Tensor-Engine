@@ -1,10 +1,10 @@
 """The finite-depth law: a closed-form depth factor on top of the exponent solution (as `sde` sits on top for batch
 and duration).
 
-At a constant cross-block coherence rho the blocks' one-step updates, transported to the logits, have the Gram sum
-S(L) = L (1 + (L - 1) rho) over the L depth units of the stream (a unit's update is its block's summed writes), and the
-maximal-update condition puts the per-block change at S(L)^-1/2: L^-1/2 at rho = 0, L^-1 / rho^1/2 past
-L* = (1 - rho) / rho. The exponent solution has the two ends: the blocks' changes summed independently
+At the horizon write coherence rho (`RUN_DEPTH_COHERENCE`: the Gram ratio of the blocks' accumulated writes) the
+writes' Gram sum is S(L) = L (1 + (L - 1) rho) over the L depth units of the stream (a unit's write is its block's
+summed writes), and the maximal-update condition puts the per-block change at S(L)^-1/2: L^-1/2 at rho = 0,
+L^-1 / rho^1/2 past L* = (1 - rho) / rho. The exponent solution has the two ends: the blocks' changes summed independently
 (`Coherence.INDEPENDENT`, a sum L^1/2) and coherently (the default, a sum L). Each coefficient's depth exponent is
 affine in the sum's exponent b (checked at b = 3/4, a beta of 1/2), so its factor at depth L is
 L^e_ind (S(L) / L)^(e_coh - e_ind) = L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind): the split between multiplier, init,
@@ -25,23 +25,40 @@ FIELDS = ("init_std", "lr", "eps", "weight_decay")
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
-    "On the target run the blocks' per-step parameter updates (each depth unit's one-step update), transported to the "
-    "logits, keep a mean pairwise correlation rho, constant along depth (not their cumulative changes, not their "
-    "untransported writes); it is assumed equal on the base run. rho is a property of the run, not of the graph: "
-    "supplied, never derived.")
+    "On the target run, at its tuning horizon T, the blocks' accumulated writes U_l (each depth unit's, in the stream "
+    "metric before the final norm) have the Gram ratio rho_T: Q_T = sum_l ||U_l||^2 (1 + (L - 1) rho_T). It is not a "
+    "mean cosine and not a per-step coherence; it depends on T and is never reused along the duration axis. Along "
+    "depth rho_T(L) = rho_0 (L / L0)^-g, with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); the "
+    "asymptotic exponent is 1 - g/2. A property of the run, not of the graph: supplied, never derived.")
+
+DEPTH_FREE_MAKEUP = Stated(
+    "depth-free stream makeup",
+    "The trained stream's embedding : branch makeup does not change with depth (a heuristic premise): the factor sizes "
+    "the branches' sum against an embedding share that the transfer keeps.")
 
 
 @dataclass(frozen=True)
 class RunCoherence:
-    """The user-asserted rho of `RUN_DEPTH_COHERENCE`, an exact rational in [0, 1]."""
+    """The asserted (rho_0, g) of `RUN_DEPTH_COHERENCE`, exact rationals: rho_0 in [0, 1] at the base depth, the drift
+    g in [0, 1] (g = 0 an assertion, not a default)."""
     rho: Fraction
+    drift: Fraction
 
     def __post_init__(self):
-        if isinstance(self.rho, (bool, float)) or not isinstance(self.rho, (int, Fraction)):
-            raise ValueError(f"rho must be an exact rational, not {self.rho!r}")
-        object.__setattr__(self, "rho", Fraction(self.rho))
-        if not 0 <= self.rho <= 1:
-            raise ValueError(f"rho = {self.rho} is outside [0, 1]")
+        for name in ("rho", "drift"):
+            value = getattr(self, name)
+            if isinstance(value, (bool, float)) or not isinstance(value, (int, Fraction)):
+                raise ValueError(f"{name} must be an exact rational, not {value!r}")
+            object.__setattr__(self, name, Fraction(value))
+            if not 0 <= getattr(self, name) <= 1:
+                raise ValueError(f"{name} = {getattr(self, name)} is outside [0, 1]")
+
+    def at(self, depth: float, base_depth: int) -> float:
+        """rho_T at ``depth``; ValueError past 1 (a drift asserted below the base depth can exceed it)."""
+        rho = float(self.rho) * (depth / base_depth) ** -float(self.drift)
+        if rho > 1:
+            raise ValueError(f"rho_T({depth}) = {rho} > 1 under rho_0 = {self.rho}, g = {self.drift}")
+        return rho
 
 
 @dataclass(frozen=True)
@@ -54,16 +71,16 @@ class DepthFactor:
     ratio: float | None
     bounds: tuple[float, float]
 
-    def at(self, depth: float, rho: Fraction) -> float:
-        """The factor at ``depth`` (up to the base constant)."""
+    def at(self, depth: float, rho: float) -> float:
+        """The factor at ``depth`` and coherence ``rho`` there (up to the base constant)."""
         return depth ** float(self.independent) * (1 + (depth - 1) * rho) ** float(self.coherent - self.independent)
 
 
 @dataclass(frozen=True)
 class DepthLaw:
     """Per (parameter, field), and per derived multiplier (its op, "multiplier"), the depth factor; the coefficients
-    some solution leaves undetermined (no law); and what the law rests on: the run premise (when rho is asserted) and
-    the premises the independent end states beyond the coherent one."""
+    some solution leaves undetermined (no law); and what the law rests on: the depth-free makeup, the run premise (when
+    rho is asserted) and the premises the independent end states beyond the coherent one."""
     factors: dict[tuple[str, str], DepthFactor]
     undetermined: tuple[tuple[str, str], ...]
     rests_on: tuple[Stated, ...]
@@ -117,8 +134,9 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
         ends = tuple(float(Fraction(target_depth, base_depth)) ** float(e) for e in (e_ind, e_coh))
         factor = DepthFactor(e_ind, e_coh, None, (min(ends), max(ends)))
         if coherence is not None:
-            rho = coherence.rho
-            factor = replace(factor, ratio=factor.at(target_depth, rho) / factor.at(base_depth, rho))
+            factor = replace(factor, ratio=factor.at(target_depth, coherence.at(target_depth, base_depth))
+                             / factor.at(base_depth, coherence.rho))
         out[key] = factor
     extra = tuple(s for s in d_ind.stated if s not in d_coh.stated)
-    return DepthLaw(out, undetermined, (() if coherence is None else (RUN_DEPTH_COHERENCE,)) + extra)
+    return DepthLaw(out, undetermined, (DEPTH_FREE_MAKEUP,) + (() if coherence is None else (RUN_DEPTH_COHERENCE,))
+                    + extra)

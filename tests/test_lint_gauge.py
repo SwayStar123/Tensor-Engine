@@ -126,7 +126,7 @@ def test_prenorm_stream_gauge():
     """Every read of a pre-norm stream is through a norm: the embedding and the branch's output map scale together."""
     (gauge,) = gauges(prenorm())
     assert gauge.params == ("W_down", "W_emb")
-    assert gauge.reason == "the loss is invariant to rescaling W_down by c, W_emb by c [moves the stream]" + EPS
+    assert gauge.reason == "the loss is invariant to rescaling W_down by c, W_emb by c [moves the stream: the stream's start and its writes have one base constant between them]" + EPS
 
 
 def test_stream_gauge_needs_every_read_scale_free():
@@ -136,7 +136,7 @@ def test_stream_gauge_needs_every_read_scale_free():
     assert gauges(prenorm(normalized=True)) == []
     (gauge,) = gauges(prenorm(read="identity"))
     assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c, W_head by c^-1 [moves the "
-                            "stream]" + EPS)
+                            "stream: the stream's start and its writes have one base constant between them]" + EPS)
 
 
 def test_directions_are_elementary_and_scoped():
@@ -144,7 +144,7 @@ def test_directions_are_elementary_and_scoped():
     writers); each is an elementary direction (two parameters), listed one per entry, those moving no stream first."""
     (gauge,) = gauges(prenorm(act="relu"))
     assert gauge.reason == ("the loss is invariant to 2 independent rescalings: (1) W_down by c^-1, W_up by c [in each "
-                            "layer]; (2) W_down by c, W_emb by c [moves the stream]" + EPS)
+                            "layer]; (2) W_down by c, W_emb by c [moves the stream: the stream's start and its writes have one base constant between them]" + EPS)
 
 
 def test_names_do_not_break_ties():

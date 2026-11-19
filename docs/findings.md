@@ -8,9 +8,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
 factor is the finite-depth law S(L)^-1/2, S(L) = L(1 + (L − 1)ρ), split by the derivation (`depth_factors`), at a ρ
-stated on the target run (the per-step updates' transported coherence; pre-norm Adam 0.28–0.43, PR #349): α = 1 is its
-L ≫ L* limit, ρ = 0 gives L^-1/2. ρ is a property of the run, never a base constant; the tuned optima sit below what
-it predicts (open, P134c) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-sl-12-at-a-run-stated-rho-rho-rises-with-width)).
+stated on the target run: the horizon write coherence (the accumulated writes' Gram ratio at the tuning horizon),
+drifting as ρ_0 (L/L_0)^-g, both asserted (asymptotic exponent 1 − g/2), on a depth-free stream makeup. α = 1 is its
+L ≫ L* limit at g = 0; ρ = 0 gives L^-1/2. ρ is a property of the run, never a base constant ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-sl-12-at-a-run-stated-rho-rho-rises-with-width)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax

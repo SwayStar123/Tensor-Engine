@@ -25,12 +25,18 @@ Refereed (P134 / P134b on `pro-answers`) and an owner decision, superseding the 
     instead of 1.
   - The AttnRes overshoot it targeted is gone at its source: the read now counts its change and its forward at one
     scale.
-- **The law's ρ is the per-step coherence of the transported updates.** PR #349 (`research/rho_width_batch`) measures
-  it at 0.28–0.43 on pre-norm Adam, nearly independent of width, batch and depth (L* ≈ 1.3–2.6). Its r_g(width, batch)
-  model failed, so ρ stays a plain assertion.
-- **This study's ρ is a different estimand:** cumulative, untransported block-output changes (`research/depth_coherence`,
-  width addendum, pre-registered). It is 0.045 / 0.08 / 0.12 at n = 32 / 64 / 128, and D = −0.032 ± 0.006.
-- The tuned branch optima (−0.57 … −0.74) sit below what the per-step ρ predicts (0.82–0.92). Open (P134c).
+- **The law's ρ is the horizon write coherence (refereed P134c).** It is the Gram ratio of the blocks' accumulated writes
+  at the tuning horizon, in the stream metric before the final norm: Q_T = Σ‖U_l‖²(1 + (L − 1)ρ_T).
+  - It is not a mean cosine and not a per-step coherence. It depends on the horizon and is never reused along the
+    duration axis.
+  - It drifts as ρ_T(L) = ρ_0 (L/L_0)^-g, with (ρ_0, g) asserted, so the asymptotic exponent is 1 − g/2.
+  - The factor also rests on a heuristic premise: the trained stream's embedding : branch makeup is depth-free.
+- **Per-step ρ is a different quantity.** PR #349 measures it at 0.28–0.43 on pre-norm Adam. It belongs only to a
+  per-step movement / base-lr bound, valid while the embedding dominates the stream. That bound is not built (open).
+- **This study's ρ** comes from cumulative, untransported block-output changes. It is 0.045 / 0.08 / 0.12 at n = 32 /
+  64 / 128, with D = −0.032 ± 0.006.
+- **One degree of freedom.** A branch-output scale λ equals an embedding scale 1/λ under normed reads. The lint's
+  stream gauge now says the stream's start and its writes have one base constant between them.
 - **Open:**
   - A fixed per-block channel (scalar gate × init branch) is incoherent by structure. The `hyper_residual` /
     `residual` fix belongs to the mHC-gated lead. Until then, a learned scalar branch gate makes the factor soft.

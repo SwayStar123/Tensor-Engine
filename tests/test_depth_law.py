@@ -7,7 +7,7 @@ import pytest
 
 from tensor_engine import ADAM, SGD, Beta, Coherence, RunCoherence, depth_factors, derive_for
 from tensor_engine import depth_law
-from tensor_engine.depth_law import RUN_DEPTH_COHERENCE, _solution
+from tensor_engine.depth_law import DEPTH_FREE_MAKEUP, RUN_DEPTH_COHERENCE, _solution
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.parameterization import MultiplierFree
@@ -31,8 +31,8 @@ def case(request):
 def test_rho_zero_and_one_are_the_independent_and_coherent_solutions(case):
     derivation, optimizer, solved = case
     for rho, how in ((Fraction(0), Coherence.INDEPENDENT), (Fraction(1), Coherence.ALIGNED)):
-        law = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho))
-        assert RUN_DEPTH_COHERENCE in law.rests_on and not law.undetermined
+        law = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, 0))
+        assert {RUN_DEPTH_COHERENCE, DEPTH_FREE_MAKEUP} <= set(law.rests_on) and not law.undetermined
         for key, factor in law.factors.items():
             assert factor.ratio == pytest.approx((L / L0) ** float(solved[how][key]), rel=1e-12), key
 
@@ -44,7 +44,7 @@ def test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent(case, b
     derivation, optimizer, solved = case
     b = 1 - Fraction(beta) / 2              # S^1/2's local exponent 1/2 + (1/2) L rho / (1 + (L - 1) rho) = b
     rho = (2 * b - 1) / (L - (2 * b - 1) * (L - 1))
-    law = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho))
+    law = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, 0))
     h = 1e-6
     for key, factor in law.factors.items():
         local = (math.log(factor.at(L * (1 + h), rho)) - math.log(factor.at(L * (1 - h), rho))) / (2 * math.log1p(h))
@@ -55,15 +55,26 @@ def test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent(case, b
 def test_a_positive_rho_recovers_the_coherent_exponent_asymptotically(case):
     derivation, optimizer, solved = case
     rho, far = Fraction(1, 10), 10 ** 8
-    for key, factor in depth_factors(derivation, optimizer, L0, L, RunCoherence(rho)).factors.items():
+    for key, factor in depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, 0)).factors.items():
         slope = math.log2(factor.at(2 * far, rho) / factor.at(far, rho))
         assert slope == pytest.approx(float(solved[Coherence.ALIGNED][key]), abs=1e-6), key
+
+
+def test_a_drifting_rho_recovers_the_solution_at_its_asymptotic_sum(case):
+    """rho_T(L) = rho_0 (L / L0)^-g: the sum grows as L^(1 - g/2) far out, the solution with the blocks' changes summed
+    so (a coherence beta of g)."""
+    derivation, optimizer, solved = case
+    coherence, far = RunCoherence(Fraction(1, 2), Fraction(1, 4)), 10 ** 12
+    for key, factor in depth_factors(derivation, optimizer, L0, L, coherence).factors.items():
+        slope = math.log2(factor.at(2 * far, coherence.at(2 * far, L0)) / factor.at(far, coherence.at(far, L0)))
+        assert slope == pytest.approx(float(solved[Beta("1/4")][key]), abs=1e-3), key
+        assert factor.bounds[0] - 1e-12 <= factor.ratio <= factor.bounds[1] + 1e-12, key
 
 
 def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case):
     derivation, optimizer, solved = case
     law = depth_factors(derivation, optimizer, L0, L)
-    assert RUN_DEPTH_COHERENCE not in law.rests_on
+    assert RUN_DEPTH_COHERENCE not in law.rests_on and DEPTH_FREE_MAKEUP in law.rests_on
     for key, factor in law.factors.items():
         ends = sorted((L / L0) ** float(solved[how][key]) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED))
         assert factor.ratio is None and factor.bounds == pytest.approx(tuple(ends), rel=1e-12), key
@@ -93,4 +104,4 @@ def test_a_split_not_affine_in_the_sum_is_refused(case, monkeypatch):
 @pytest.mark.parametrize("rho", (Fraction(-1, 2), Fraction(3, 2), 0.1, True))
 def test_rho_is_an_exact_rational_in_the_unit_interval(rho):
     with pytest.raises(ValueError):
-        RunCoherence(rho)
+        RunCoherence(rho, 0)

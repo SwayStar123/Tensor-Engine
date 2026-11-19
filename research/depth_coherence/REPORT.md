@@ -120,9 +120,9 @@ The runs used the engine at `e60c4e1`, whose pre-norm coefficients are unchanged
 - The study's ρ² is the referee's ρ, the mean pairwise correlation of the blocks' changes. It is not a squared share.
   So the crossover is L* = (1 − ρ²) / ρ² in this report's symbols. The numbers are unchanged.
 - The engine now ships the finite-depth law, not an exponent selector (`depth_law`; see the findings entry).
-- This study's ρ² is measured on cumulative, untransported block-output changes. The law's ρ is the per-step
-  coherence of the updates transported to the logits: 0.28–0.43 on pre-norm Adam (PR #349). The two are not
-  interchangeable.
+- This study's ρ² is measured on cumulative, untransported block-output changes. The law's ρ is the Gram-ratio
+  write coherence at the tuning horizon (refereed P134c; per-step ρ, 0.28–0.43 on pre-norm Adam in PR #349, is a third
+  quantity). They are not interchangeable.
 
 ## Raw: `analyze.py OUT --raw`
 
