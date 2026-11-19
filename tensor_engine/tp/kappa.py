@@ -663,6 +663,14 @@ def _odd_step(model, group: str, optimizer) -> bool:
     return transform_of(optimizer, param, param_geometry(model.graph)[group]).limit_rule().odd
 
 
+def _unrun(model) -> list[str]:
+    """Why the limit does not run ``model``, if it does not."""
+    unrun = ["the model carries no derivation"] if model.derivation is None else []
+    return unrun + [f"the model's {name} is not what the limit runs" for name, differs in (
+        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
+        ("base std", bool(model.base_std))) if differs]
+
+
 def _alone(model, h: str) -> dict:
     """The model's rules with only group h stepped."""
     return {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
@@ -671,7 +679,9 @@ def _alone(model, h: str) -> dict:
 def _tail_refusal(model, h: str, optimizer, betas, batch, seq_len, data, seed: int) -> str | None:
     """Why `first_steps` refuses group h at a normaliser's sampled tail (`norm._tail_guard`: kappa eps-dominated, or
     E[b]'s particle estimate), read off one run's first forward along its step (the refusal is structural: any V), or
-    None."""
+    None (also where the limit does not run the model)."""
+    if _unrun(model):
+        return None
     gen = torch.Generator().manual_seed(seed)
     batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
     try:
@@ -814,10 +824,7 @@ def first_steps(model, optimizer, *, betas: tuple[float, float], batch: int, seq
     probe(model.graph, model.shape.base, batch, seq_len, data, torch.Generator())   # its laws fit
     groups = [name for name, rule in model.rules.items()
               if rule.status is Status.STEPPED and (groups is None or name in groups)]
-    unrun = ["the model carries no derivation"] if model.derivation is None else []
-    unrun += [f"the model's {name} is not what the limit runs" for name, differs in (
-        ("unit scaling", model.unit), ("init law", model.init_law is not InitLaw.GAUSSIAN),
-        ("base std", bool(model.base_std))) if differs]
+    unrun = _unrun(model)
     if unrun:
         return {h: Undetermined(f"the limit does not run this model: {'; '.join(unrun)}") for h in groups}
     found = {}
