@@ -540,10 +540,10 @@ def test_depth_read_key_change_is_relative_to_a_small_source():
     small = Mono.of(width="-1/2")
 
     # sources of scale n^-1/2 changing by n^-1/2: their keys change by O(1), not by n^-1/2; the logit change re-weights
-    # the state's init, its change and the partial sum
+    # the state's init and change and the partial sum's init and change
     terms = rules.delta(op, [small, small], [small, small], scales, ctx)
     assert [expr for expr, _, _ in ctx.requirements] == [Mono.of(width=1)]       # the init query's logit change
-    assert terms[2:] == [Mono.of(width=1) + small] * 3
+    assert terms[2:] == [Mono.of(width=1) + small] * 4
     ctx = _DeltaContext(rules.Channel.PROP)
     ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
     assert rules.delta(op, [small, small], [None, None], scales, ctx) == [] and ctx.requirements == []
