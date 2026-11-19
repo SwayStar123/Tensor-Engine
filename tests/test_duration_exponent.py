@@ -9,8 +9,9 @@ import tensor_engine as te
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.exponents import is_mono
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (BETA_CLOCK_KEPT, NO_ISO_HORIZON_FAMILY, UNREAD_DURATION_EXPONENT, Exposure,
-                               Undetermined, asserted_duration_exponent, schedule)
+from tensor_engine.sde import (BETA_CLOCK_KEPT, COUPLED_L2_BALANCE, FILTERED_RMS, NO_ISO_HORIZON_FAMILY,
+                               STEP_DIFFUSION_RESPONSE, UNREAD_DURATION_EXPONENT, Exposure, Undetermined,
+                               asserted_duration_exponent, schedule)
 
 MATCHED, OTHER = Fraction(-1, 2), Fraction(-1, 5)
 B, D = te.Mono.of(batch=1), te.Mono.of(tokens=1)
@@ -28,6 +29,11 @@ TRANSFORMS = {"heavy_ball": Identity(), "sgd_fixed": Identity(memory_class="fixe
               "adam_slow": Elementwise(memory_class="slow"), "adam_hybrid": Elementwise(memory_class="hybrid"),
               "adam_fixed": Elementwise(memory_class="fixed"), "lion": Elementwise(damped=False, memory_class="slow"),
               "muon": Orthogonal()}
+JOINT = {"heavy_ball", "sgd_fixed", "adam_slow", "adam_hybrid", "adam_fixed", "lion"}
+
+
+def _joint(scale):       # muon's fixed-memory response is derived only when stated centred
+    return JOINT | {"muon"} if scale == "centred" else JOINT
 WITH_LR = ("lr", "update", "step_diffusion")
 AGAINST_LR = ("weight_decay", "weight_decay_gradient_coupled")
 B_ONLY = ("steps", "gain", "eps", "weight_decay_decoupled", "one_minus_beta1", "one_minus_beta2")
@@ -67,7 +73,7 @@ def test_gamma_moves_exactly_the_factors_that_read_it(scale):
     make, exposure = NOISE[scale]
     base, moved = (_schedules(make(g), exposure) for g in (MATCHED, OTHER))
     shift = (D + exposure.scale) * (OTHER - MATCHED)
-    moving = 0
+    moving = set()
     for label, r in base.items():
         m = moved[label]
         for field, sign in [(f, 1) for f in WITH_LR] + [(f, -1) for f in AGAINST_LR]:
@@ -75,8 +81,9 @@ def test_gamma_moves_exactly_the_factors_that_read_it(scale):
             expected = value + shift * sign if is_mono(value) else value
             assert getattr(m, field) == expected, (label, field)
         assert [getattr(m, f) for f in B_ONLY] == [getattr(r, f) for f in B_ONLY], label
-        moving += is_mono(r.lr)
-    assert moving >= 5
+        if is_mono(r.lr):
+            moving.add(label)
+    assert moving == _joint(scale)
 
 
 @pytest.mark.parametrize("scale", NOISE, ids=NOISE)
@@ -85,7 +92,7 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
     D^[-1, 0]; the batch-only factors stay determined."""
     make, exposure = NOISE[scale]
     asserted, unasserted = (_schedules(make(g), exposure) for g in (MATCHED, None))
-    undetermined = 0
+    undetermined = set()
     for label, r in asserted.items():
         u = unasserted[label]
         assert [getattr(u, f) for f in B_ONLY] == [getattr(r, f) for f in B_ONLY], label
@@ -102,8 +109,9 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
         for field in WITH_LR + AGAINST_LR:
             assert getattr(u, field) in (reason, None) or not is_mono(getattr(r, field)), (label, field)
         assert not any(s.name == "asserted duration exponent" for s in u.assumes)
-        undetermined += 1
-    assert undetermined >= 5
+        assert not {FILTERED_RMS, STEP_DIFFUSION_RESPONSE, COUPLED_L2_BALANCE} & set(u.assumes), label
+        undetermined.add(label)
+    assert undetermined == _joint(scale)
 
 
 def test_drift_only_and_declared_rules_refuse_an_assertion():

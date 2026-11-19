@@ -124,23 +124,19 @@ ISO_HORIZON = Stated(
 )
 UNREAD_DURATION_EXPONENT = (
     "an asserted duration exponent sets a joint drift-diffusion match's tokens power; a declared response or a "
-    "mean-dominated drift-only rule takes its D power from its own statement instead"
+    "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused)"
 )
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
-    """The premise that sets a joint drift-diffusion match's tokens power: ``gamma`` asserted, ``matched`` the
-    family's own (its matched horizon)."""
+    """The premise setting a joint drift-diffusion match's tokens power: ``gamma`` asserted, ``matched`` its own."""
     return Stated(
         "asserted duration exponent",
-        f"The tuned lr scales as D^{gamma} (gamma_D, at the parameter's own tokens) at fixed batch, schedule shape, "
-        "clocks, gain and Delta, over the whole transfer range: asserted, not derived. gamma_D is not graph-determined "
-        "and loss or noise-growth power laws do not identify it (P135, refereed). The batch power at fixed D is the "
-        "family's, which the (T, tau) reduction proves under noise dominance at both ends with these clocks (P135), "
-        "so a fixed-step batch transfer adds gamma_D to it. Decay lr * wd, the step RMS and the step diffusion move "
-        "with lr (the step RMS keeps `FILTERED_RMS`'s family comparison), gradient-coupled L2 opposite to it (its "
-        "retention kept); eps, the betas and the per-step decay do not read gamma_D. The matched horizon (D / B_simple "
-        f"fixed, findings 2026-11-18) is gamma_D = {matched}.",
+        f"The tuned lr * gain / Delta (the effective step) scales as D^{gamma} at the parameter's own tokens, fixed "
+        "batch and schedule shape, over the transfer range: asserted; gamma_D is not graph-determined (P135, refereed). "
+        "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends, P135); lr, step RMS "
+        "and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do not. "
+        f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
     )
 
 
@@ -1259,11 +1255,15 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     # a joint drift-diffusion match sets the batch power; its tokens power is the asserted duration exponent
     joint_match = not (moment_error or declared_response or drift_only)
     shift = Mono()
-    if joint_match and scale.duration_exponent is not None:
-        matched = (lr + gain - scale.displacement).get("tokens")
-        shift = tokens * (scale.duration_exponent - matched)
-        lr = lr + shift
-        assumptions.append(asserted_duration_exponent(scale.duration_exponent, matched))
+    unasserted = None       # why the factors reading gamma_D are undetermined; eps, decoupled decay and betas do not
+    if joint_match:
+        effective = lr + gain - scale.displacement
+        if scale.duration_exponent is None:
+            unasserted = Undetermined(_unasserted_duration(effective, tokens))
+            lr = unasserted
+        else:
+            shift = tokens * (scale.duration_exponent - effective.get("tokens"))
+            lr = lr + shift
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -1274,10 +1274,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         trained = _trained_scale(scale.displacement, zero_init)
         decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
             horizon=horizon, displacement=scale.displacement, trained=trained)[0]
-        decay = decoupled if isinstance(decoupled, Undetermined) else decoupled - lr
+        decay = decoupled if isinstance(decoupled, Undetermined) else unasserted or decoupled - lr
         coupled_l2 = None
         if parameter_scale is not None:
-            if joint:
+            if unasserted:
+                coupled_l2 = unasserted
+            elif joint:
                 coupled_l2 = Undetermined("gradient-coupled L2: the force balance is stated for slow and hybrid "
                                           "memory, not for a fixed, fast-clock or declared response")
             else:
@@ -1312,15 +1314,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             assumptions.append(cap)
     if shared and not isinstance(eps, Undetermined):
         assumptions.append(SHARED_DAMPING)
-    gain = lr if isinstance(lr, Undetermined) else gain
-    if joint_match and scale.duration_exponent is None and is_mono(lr):
-        lr = decay = update = step_diffusion = Undetermined(
-            _unasserted_duration(lr + gain - scale.displacement, tokens))
-        coupled_l2 = lr if coupled_l2 is not None else None
+    if joint_match and scale.duration_exponent is not None and is_mono(lr):
+        assumptions.append(asserted_duration_exponent(scale.duration_exponent, effective.get("tokens")))
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
-    return ScheduleExponents(steps=steps, lr=lr, update=update, gain=gain,
+    return ScheduleExponents(steps=steps, lr=lr, update=update,
+                             gain=lr if isinstance(lr, Undetermined) and not unasserted else gain,
                              eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,

@@ -10,8 +10,7 @@ both ends, Adam sees (η, B, K) only through T = η√B·K and τ = η/√B, so 
 d ln g / d ln D is not graph-determined, and loss or noise-growth power laws do not identify it.
 - Engine: `TrainingScale.duration_exponent` (exact rational) replaces `MATCHED_HORIZON` and `iso_horizon`. A joint
   drift-diffusion match keeps its batch power and takes D^γ_D (`asserted_duration_exponent`).
-- Read γ_D: lr, step RMS and step diffusion (with lr); lr-coupled decay and gradient-coupled L2 (against it). Batch
-  only: ε ∝ B^-½, 1 − β ∝ B/D, per-step decay ∝ B/D, the filter gain.
+- γ_D moves lr, step RMS, step diffusion, decay and coupled L2; ε ∝ B^-½, 1 − β ∝ B/D and per-step decay ∝ B/D do not.
 - Unasserted, the first group is undetermined, naming the derived batch power and D^[−1, 0] (constant or floored
   schedule).
 - The matched horizon is each transform's own exponent: −½ for Adam (all memory classes) and SGD (heavy ball as lr ×

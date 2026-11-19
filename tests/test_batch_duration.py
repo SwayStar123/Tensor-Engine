@@ -44,9 +44,9 @@ MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
 WEAK = TrainingScale.noise_dominated(duration_exponent=MATCHED)    # A ~ D^-1/2, noise dominant: a = -D/2, b = -B/2
 
 
-def ranged(A=Mono(), sigma=Mono(), **kwargs):
+def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
     return TrainingScale(A, sigma, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                         mean_noise_ratio=1, **{"duration_exponent": MATCHED, **kwargs})
+                         mean_noise_ratio=1, duration_exponent=duration_exponent, **kwargs)
 
 
 def test_schedule_uses_parameter_exposure_scaling():
@@ -1164,7 +1164,7 @@ def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False)
 
 
 @pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192), (16, 32768)])
-def test_heavy_ball_displacement_is_noise_dominated(batch, tokens, one_thread, duration_exponent=MATCHED):
+def test_heavy_ball_displacement_is_iso_horizon(batch, tokens, one_thread):
     # shipped SGD at the engine's rendered lr and beta1 (`_heavy_ball_run`) moves the weights by O(1) over the run, as
     # at the base: its lr absorbs the gain 1/(1 - beta1). Tolerance 10%: beta1^k = (1 - 0.1 B/D)^(D/B) is e^-0.1 up to
     # O(B/D), and 20000 coordinates give about 0.7% per run
@@ -1186,7 +1186,7 @@ def _relaxed_mean(weight, group, batch, tokens):
 
 
 @pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192)])
-def test_heavy_ball_decay_equilibrium_is_noise_dominated(batch, tokens, one_thread, duration_exponent=MATCHED):
+def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
     """With decoupled decay at base 0.8 (lr wd k = 1.024 at the base), weights started at 1 relax as
     (1 - lr wd)^k toward the equilibrium -m / wd of the drift's first moment m = g / (1 - beta1) (`_relaxed_mean`).
     Under the rendered wd (heavy ball's gain carried) lr wd k and m / wd are the base's, so the final mean weight is the
@@ -1290,8 +1290,7 @@ def test_decay_under_a_displacement_needs_the_init_and_comparable_scales():
     no_init = schedule(Identity(), replace(WEAK, displacement=DISPLACEMENT))
     assert isinstance(no_init.lr, Mono) and isinstance(no_init.weight_decay, Undetermined)
     assert "whether the parameter starts at zero" in no_init.weight_decay_decoupled.reason
-    crossing = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch="1/4",
-                                                                                            tokens="-1/2")),
+    crossing = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch="1/4", tokens="-1/2")),
                         zero_init=False)
     assert "cross" in crossing.weight_decay.reason
     unit = WEAK       # at Delta = 1 the init is not read

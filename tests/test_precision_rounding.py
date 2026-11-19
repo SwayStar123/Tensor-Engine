@@ -152,7 +152,7 @@ def test_step_diffusion_hand_derived(transform, scale, diffusion):
 
 
 @pytest.mark.parametrize("transform", [Identity(), Elementwise(), Elementwise(memory_class="hybrid")], ids=str)
-def test_accumulated_batch_diffusion_is_noise_dominated(transform, duration_exponent=Fraction(-1, 2)):
+def test_accumulated_batch_diffusion_is_iso_horizon(transform):
     """With lr absorbing the filter's gain (heavy ball 1/(1 - beta1)) and the step's noise carried by the same gain,
     the accumulated batch diffusion T diffusion^2 is O(1) in batch and duration."""
     s = schedule(transform, WEAK)
