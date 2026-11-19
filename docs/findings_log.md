@@ -3,17 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — Top-k swaps at init: beta = 1 uniformly in N and k for Gaussian scores
+
+For i.i.d. Gaussian scores and a step independent of them with RMS r, E(entrants) / k ~ min(1, (N - k) / k,
+(r / sigma) phi(tau_q) / q), q = k / N, with absolute constants (upper by counting cutoff crossings along a Gaussian
+rotation, lower by disjoint boundary pairs and uniform spacings): beta = 1 up to sqrt(log(N / k)); near-full selection
+(N - k fixed) adds (N - k) / k, so the rule over-reads there. A score-dependent step bounded in sup norm by r keeps the
+linear upper side; under an RMS budget alone the worst case is a^(2/3), a = N phi(tau_q) sqrt(N) r / sigma (beta = 2/3).
+After training nothing structural certifies a modulus (p22 Counterexample A, p25 Counterexample 11). gpt-6.2-astra,
+unformalised; Lean target: `gaussian_expected_entrantFraction` on `Ops.routeSel` (two-sided, c = Phi-bar(2^-1/2)/204800),
+via planar Gaussian rotation, the Beta(k, N - k) cutoff law and disjoint-pair reversals.
+
 ## 2026-11-19 — A polar router step concentrates on its selected rows: the unsplit-router refusal was a missing (N/k)^1/2
 
 Selected RMS is at most sqrt(N / k) times the all-row RMS, with equality iff the change vanishes off the selection
-(`SELECTED_RMS`). At init with R positions per step at most about min(fan_in, N), Monte Carlo gives 0.93–0.98 of the
-bound. The step follows each position's own descent at low rank and can attain the bound when routed inputs align
-with its row space. With many positions at isotropic init the deterministic equivalent has per-member exponent
-max(fan_in − m/2, fan_in/2), m = R k / N in counts, with Monte Carlo prefactors 0.76–0.96.
-At fixed k with 16 positions and 32 seeds, Muon's router-only routed slope was −0.065 ± 0.02 (SE) against the
-selected-row reading of 0. The all-row reading was 0.5 lower. With only the projection upstream of the frozen router
-trained at the same counts, routed and score slopes were +0.030 (band 0.063) and +0.007 for Muon and +0.038 and +0.007
-for Adam, against readings of 0 for both changes.
+(`SELECTED_RMS`); the flat gain is an all-row energy identity. For G = sum_p delta_p x_p^T (k-sparse delta_p, Gaussian
+x_p) two independent derivations (gpt-6.2-sol, -astra; unformalised) give the coherent coefficient exactly,
+c s = eta E||G||_* / (P k s) > 0, of order u D / sqrt(m), m = P k / N, with no floor at m = 1, and the selected mean
+square ~ eta^2 (min(N, D) / N)(1 + D / m): the bound is attained at init iff P <~ min(N, D) (Monte Carlo 0.93-0.98),
+below it otherwise; under `rank = "full"` alone the exponent is undetermined (it needs P k / N against D). At fixed k
+with 16 positions and 32 seeds, Muon's router-only routed slope was -0.065 +- 0.02 against the selected-row reading 0
+(the all-row reading 0.5 lower); with only a projection upstream of the frozen router trained, routed and score slopes
+were +0.030 (band 0.063) and +0.007 for Muon, +0.038 and +0.007 for Adam, against 0. Open: the router logits' delta row
+now carries the selected reading while validation measures all entries; the grown backward keeps the spread reading.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

@@ -1401,8 +1401,11 @@ ROUTE_MARGIN = Stated(
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
     "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
-    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at "
-    "init only: after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
+    "`Assumptions.route_margin_exponent` (default 1 at init: for Gaussian scores and a step independent of them, "
+    "uniformly in N and k, E swaps / k ~ min(1, (N - k) / k, (r / sigma) phi(tau_q) / q), q = k / N, so beta = 1 up to "
+    "sqrt(log(N / k)); as an upper side also for a score-dependent step whose oscillation over the members is O(r); "
+    "with only an RMS budget the worst case is beta = 2/3: an unformalised gpt-6.2-astra answer, findings 2026-11-19; "
+    "after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
     "contrast can have no power modulus at all, p25, an unverified gpt-pro answer); a part common to the members "
     "makes sigma over-read",
     consequence=("route_flip",))

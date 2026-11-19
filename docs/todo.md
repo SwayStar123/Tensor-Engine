@@ -602,8 +602,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     split per block; it needs a per-primitive "same copy axis" declaration (task 99), and until then a tensor with a
     dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
     delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
-    axis claims none (both under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
-    open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
+    axis claims none (both under-claim: a missed refusal or null); the growing-k swap count: beta = 1 at init for Gaussian scores, uniformly in N and k (findings
+    2026-11-19, unformalised; its Lean statement is there), beta = 2/3 under an RMS budget alone; keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
     would span keymask -> softmax -> attend); a top-1 router (unstepped) still reads its input's change aligned with
     its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
