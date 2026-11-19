@@ -15,9 +15,8 @@ single shared K = V head, compression ratios, window, top-k counts, n = 4 stream
   - V4.1 CSA2: ratio 2 (encoder) / 1 (decoder), no overlap, no positional bias, the indexer's keys a projection of the
     main compressed KV; the decoder's global KV projected ONCE from the final encoder state and reused by every
     decoder layer (cross-layer reuse), each decoder layer with its own indexer query over it ("Reindex");
-    `headwise_muon` exposes the main query's head blocks. The replica treats the shared K = V projections
-    (`wkv`, `wkv_c`, `wkv_global`) as single heads, so their split is the whole matrix.
-    The replica leaves the indexer's fixed-count query heads unsplit. The report does not specify their split.
+    `headwise_muon`: the queries (the indexer's too, reading the paper's "Query" literally) as per-head stacks; every
+    key projection has one head, so its split is the whole matrix;
 * MoE in every layer: router -> sqrt(softplus) scores -> top-k (normalised, x route_scale 1.5) over SwiGLU experts
   (`grouped_linear` stacks, `route`) plus one shared expert of the same width; a non-gradient balancing bias buffer;
 * mHC: the embedding copied into 4 streams; every sublayer reads A X (`mix`), writes C (x) F and mixes the streams by
@@ -157,10 +156,12 @@ class Indexer(nn.Module):
     projection (V4) or a projection of the main compressed KV (V4.1); input detached, scores restricted to complete
     earlier blocks and fed to an objective of their own."""
 
-    def __init__(self, latent: int, d: int, own_keys: bool, ratio: int, dims: Dims):
+    def __init__(self, latent: int, d: int, own_keys: bool, ratio: int, dims: Dims, headwise_muon: bool):
         super().__init__()
         self.dims = dims
-        self.wq = nn.Linear(latent, dims.index_heads * dims.index_dim, bias=False)
+        self.headwise_muon = headwise_muon
+        self.wq = (nn.Parameter(torch.randn(dims.index_heads, dims.index_dim, latent) / latent ** 0.5) if headwise_muon
+                   else nn.Linear(latent, dims.index_heads * dims.index_dim, bias=False))
         self.weights = nn.Linear(d, dims.index_heads, bias=False)
         self.ratio, self.own_keys = ratio, own_keys
         if own_keys:
@@ -172,7 +173,10 @@ class Indexer(nn.Module):
     def forward(self, qr, x, kv_c):
         B, T = x.shape[0], x.shape[1]
         di = self.dims
-        q = F.rms_norm(self.wq(qr.detach()).view(B, T, di.index_heads, di.index_dim), (di.index_dim,)).transpose(1, 2)
+        qr = qr.detach()
+        q = (grouped_linear(qr, self.wq) if self.headwise_muon
+             else self.wq(qr).view(B, T, di.index_heads, di.index_dim))
+        q = F.rms_norm(q, (di.index_dim,)).transpose(1, 2)
         if self.own_keys:
             xd = x.detach()
             k = F.rms_norm(pool(self.wk(xd), self.wgate(xd), self.ratio), (di.index_dim,))
@@ -214,7 +218,7 @@ class CompressedAttention(nn.Module):
             self.wgate_c = nn.Linear(d, coff * dims.head_dim, bias=False)
             self.ape = nn.Parameter(torch.zeros(ratio, coff * dims.head_dim)) if bias else None
             self.c_norm = nn.RMSNorm(dims.head_dim)
-        self.indexer = Indexer(latent, d, index_own_keys, ratio, dims) if topk is not None else None
+        self.indexer = Indexer(latent, d, index_own_keys, ratio, dims, headwise_muon) if topk is not None else None
         self.sink = nn.Parameter(torch.zeros(self.heads))
         self.out = GroupedOutput(self.heads, d, dims)
 

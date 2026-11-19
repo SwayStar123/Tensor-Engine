@@ -8,7 +8,8 @@ from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameter
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT, SYNTHESIS
-from tensor_engine.param_geometry import ParamGeometry, both_fans_grow, is_class_readout, is_matrix, param_geometry
+from tensor_engine.param_geometry import (ParamGeometry, both_fans_grow, is_class_readout, is_matrix, param_geometry,
+                                         reads_ids)
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from tensor_engine.model_zoo import models as M
@@ -62,11 +63,40 @@ def test_deepseek_balances_class_rows_and_lookup_columns_at_growing_vocab(tied):
     graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None))
     geometry = param_geometry(graph)
     assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == (
-        set() if tied else {"logits"})
+        {"table"} if tied else {"logits"})
     expected = {"table": Balanced(side="out"), "intermediate": UnitRMS(gamma=0.18), "hidden": UnitRMS(gamma=0.18)}
     if not tied:
         expected["logits"] = Balanced(side="in")
     assert {name: DEEPSEEK_V41.transform_for(p, geometry[name]) for name, p in graph.params.items()} == expected
+
+
+def test_a_bias_preserves_the_matrix_readout_to_the_loss():
+    graph = Graph()
+    width, classes = graph.dim("width", width=1), graph.dim("classes")
+    x = graph.input("x", width, encoding="dense")
+    hidden = graph.linear(x, classes, "hidden")
+    logits = graph.linear(hidden, classes, "head")
+    graph.loss(graph.bias(logits, "bias"))
+    geometry = param_geometry(graph)
+    assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == {"head"}
+
+
+@pytest.mark.parametrize("head_first", [False, True], ids=["table-first", "head-first"])
+def test_tied_lookup_and_readout_roles_are_independent_of_orientation(head_first):
+    graph = Graph()
+    classes, width = graph.dim("classes"), graph.dim("width", width=1)
+    ids = graph.input("ids", classes)
+    x = graph.input("x", width, encoding="dense")
+    if head_first:
+        logits = graph.linear(x, classes, "tied")
+        graph.linear(ids, width, "lookup", shared="tied")
+    else:
+        graph.linear(ids, width, "tied")
+        logits = graph.linear(x, classes, "head", shared="tied")
+    graph.loss(logits)
+    p, g = graph.params["tied"], param_geometry(graph)["tied"]
+    assert reads_ids(p, g) and is_class_readout(p, g)
+    assert DEEPSEEK_V41.transform_for(p, g) == Balanced(side="in" if head_first else "out")
 
 
 @pytest.mark.parametrize("detach_lookup", [False, True], ids=["detached-readout", "detached-lookup"])

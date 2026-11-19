@@ -26,14 +26,14 @@ def test_headwise_query_projection_preserves_replica_logits():
     idx = torch.randint(0, 256, (1, 16))
     with torch.no_grad():
         for name, p in headwise.named_parameters():
-            if name.endswith(".wq_b"):
+            if name.endswith((".wq_b", ".indexer.wq")):
                 p.copy_(weights[f"{name}.weight"].view_as(p))
             else:
                 p.copy_(weights[name])
         torch.testing.assert_close(headwise(idx), dense(idx), rtol=1e-12, atol=1e-12)
 
 
-def test_headwise_replica_traces_the_published_matrix_assignment():
+def test_headwise_replica_traces_both_query_stacks_and_the_matrix_assignment():
     traced = shared.traced("deepseek_v41_headwise", "reduced")
     graph = traced.graph
     geometry = param_geometry(graph)
@@ -50,7 +50,13 @@ def test_headwise_replica_traces_the_published_matrix_assignment():
         assert heads.base_size == attn.heads and heads.size == p.fan_in == Mono.of(width=1)
         assert not g.fan_out_grows
         assert (g.base_fan_out, g.base_fan_in) == (attn.dims.head_dim, attn.wq_a.out_features)
-        for leaf in ("wkv", "indexer.wq", "indexer.wk", "indexer.weights"):
+        name = traced.engine_name(prefix + "indexer.wq")
+        p, g = graph.params[name], geometry[name]
+        (index_heads,) = p.group_dims
+        assert index_heads.base_size == attn.dims.index_heads and index_heads.size == Mono()
+        assert p.fan_in == Mono.of(width=1) and not g.fan_out_grows
+        assert (g.base_fan_out, g.base_fan_in) == (attn.dims.index_dim, attn.wq_a.out_features)
+        for leaf in ("wkv", "indexer.wk", "indexer.weights"):
             assert graph.params[traced.engine_name(prefix + leaf + ".weight")].group_dims == ()
     for name, p in graph.params.items():
         g = geometry[name]
@@ -70,7 +76,7 @@ def test_block_unit_rms_executes_and_conforms_per_head():
     x = graph.input("x", width, encoding="dense")
     q = graph.grouped(x, heads, head_dim, "query")
     graph.loss(graph.linear(q, classes, "readout"))
-    base = {"width": 32, "heads": 4, "head_dim": 4, "classes": 16}
+    base = {"width": 32, "heads": 16, "head_dim": 4, "classes": 16}
     batch, seq = 2, 16
     for optimizer, gamma in ((DEEPSEEK_V41, 0.18), (BLOCK_UNIT_RMS, 0.2)):
         model, inputs = validate._model_and_inputs(graph, optimizer, base, {}, batch=batch, seq=seq, seed=0,

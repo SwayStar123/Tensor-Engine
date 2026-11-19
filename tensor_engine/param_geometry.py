@@ -286,9 +286,10 @@ def _block_norm(param: Param, roles: tuple[str, ...], input_norm: str, names: st
 @dataclass(frozen=True)
 class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
-    ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
+    ``input_norm``: "ℓ1" (a stored-orientation use reads ids) or "RMS"; ``vector``: no fan-in;
     ``lookup_only``: every gradient-contributing use is a column lookup in the stored orientation;
-    ``class_readout``: a matrix use writes a loss's class logits on its stored output axis;
+    ``lookup_side`` / ``class_readout_side``: the stored axis opposite the ids read / classes written, preferring
+    a use in the stored orientation when both orientations occur (None: no such use);
     ``gradient_support``: full where every gradient application declares it, columns for one column lookup (None:
     unproved);
     ``uses``: the hard number of per-step
@@ -315,7 +316,13 @@ class ParamGeometry:
     routed: tuple[Share | None, ...] = ()
     input_drifts: bool = False
     gradient_support: str | None = None
-    class_readout: bool = False
+    lookup_side: str | None = None
+    class_readout_side: str | None = None
+
+    @property
+    def class_readout(self) -> bool:
+        """Whether a matrix use supplies the loss's class logits."""
+        return self.class_readout_side is not None
 
     @property
     def read_fan_in(self) -> Mono:
@@ -460,9 +467,12 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     from .roles import containing, layer_varying
     distinct, moving = distinct_inputs(graph), drifting(graph)
     held = containing(graph)
-    # `validate._objective` uses the lone feature dim for class logits and the key axis for pairwise losses.
+    # class logits: a loss input's lone feature dim, not a pairwise (batch, queries, keys, *dims) score (`validate._objective`)
     class_logits = {t for t in graph.loss_inputs if len(t.dims) == 1
                     and (t.physical_layout is None or len(t.physical_layout) != 3 + len(t.dims))}
+    for op in reversed(graph.ops):
+        if op.output in class_logits and (primitive := of(op)).elementwise and not primitive.applies_matrix:
+            class_logits.update(t for t in op.inputs if t.dims == op.output.dims)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
     inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
@@ -470,35 +480,43 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     routed: dict[str, list] = {}          # per parameter: each use's routed share (None: not routed)
     supports: dict[str, list] = {}        # only gradient-contributing applications' primitive declarations
+    lookup_sides: dict[str, str] = {}
+    readout_sides: dict[str, str] = {}
     for op in graph.ops:
-        if op.param is None:
+        p = op.param
+        if p is None:
             continue
+        name, primitive = p.name, of(op)
         lookup = any(is_lookup_input(t) for t in op.inputs)
-        applied.setdefault(op.param.name, []).append((op, lookup))
+        applied.setdefault(name, []).append((op, lookup))
+        matrix = primitive.applies_matrix
+        stored = matrix and not primitive.param_transposed(op)
+        if matrix:
+            if lookup and (stored or name not in lookup_sides):
+                lookup_sides[name] = "out" if stored else "in"
+            out_dims = p.out_dims if stored else p.in_dims
+            if op.output in class_logits and op.output.dims == out_dims and (stored or name not in readout_sides):
+                readout_sides[name] = "in" if stored else "out"
         if op.attrs.get("parameter_detached"):
             continue
-        support = of(op).gradient_support(op)
-        supports.setdefault(op.param.name, []).append(support)
+        support = primitive.gradient_support(op)
+        supports.setdefault(name, []).append(support)
         count = op.attrs.get("uses", ONE)
         if not ONE.le(count):
             raise ValueError(
-                f"parameter {op.param.name!r}, {op.kind} {op.output.name}: hard use count {count} "
+                f"parameter {name!r}, {op.kind} {op.output.name}: hard use count {count} "
                 "must not shrink along any axis"
             )
         base = graph.base_uses.get(op.output.name)
-        matrix_use = of(op).applies_matrix and len(op.inputs) == 1
-        bound = use_bound(op, distinct) if matrix_use else None
-        if op.param.name in graph.depth_tied and (streams := held.get(id(op), ())):
+        bound = use_bound(op, distinct) if matrix and len(op.inputs) == 1 else None
+        if name in graph.depth_tied and (streams := held.get(id(op), ())):
             varies = len(streams) == 1 and id(op) in layer_varying(graph, streams[0])
             count, base, bound = _tied_layers(graph, streams, varies, (count, base), bound)
-        counts.setdefault(op.param.name, []).append((count, base))
-        routed.setdefault(op.param.name, []).append(member_share(op))
-        inputs.setdefault(op.param.name, []).append(bound)
-        drifts[op.param.name] = drifts.get(op.param.name, False) or (bound is not None
-                                                                     and op.inputs[0].name in moving)
-        # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
-        stored = of(op).applies_matrix and not of(op).param_transposed(op)
-        uses.setdefault(op.param.name, []).append(stored and lookup)
+        counts.setdefault(name, []).append((count, base))
+        routed.setdefault(name, []).append(member_share(op))
+        inputs.setdefault(name, []).append(bound)
+        drifts[name] = drifts.get(name, False) or (bound is not None and op.inputs[0].name in moving)
+        uses.setdefault(name, []).append(stored and lookup)
     out = {}
     for name, p in graph.params.items():
         try:
@@ -507,16 +525,13 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             raise DerivationError(f"parameter {name!r}: {error}") from None
         bounds = inputs.get(name, [None])
         applications = applied.get(name, [])
-        lookup_input = any(of(op).applies_matrix and not of(op).param_transposed(op) and lookup
-                           for op, lookup in applications)
-        class_readout = any(op.output in class_logits and op.output.dims == p.out_dims
-                            and of(op).applies_matrix and not of(op).param_transposed(op) for op, _ in applications)
-        out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if lookup_input else "RMS", not p.is_matrix,
+        lookup_side = lookup_sides.get(name)
+        out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if lookup_side == "out" else "RMS", not p.is_matrix,
                                   p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
                                   _param_norm(p, applications), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  _support(supports.get(name, ())), class_readout=class_readout)
+                                  _support(supports.get(name, ())), lookup_side, readout_sides.get(name))
     return out
 
 
@@ -535,7 +550,7 @@ def is_class_readout(param, g: ParamGeometry) -> bool:
 
 
 def reads_ids(param, g: ParamGeometry) -> bool:
-    return g.input_norm == "ℓ1"
+    return g.lookup_side is not None
 
 
 def both_fans_grow(param, g: ParamGeometry) -> bool:

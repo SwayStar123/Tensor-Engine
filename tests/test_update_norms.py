@@ -22,7 +22,7 @@ from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_O
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
-from tensor_engine.param_geometry import both_fans_grow, is_class_readout, is_vector, param_geometry
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -431,20 +431,16 @@ def test_frontier_assignments_derive_and_run():
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
-        graph, model = _tiny_model(assignment)
+        _, model = _tiny_model(assignment)
         groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
-        geometry = param_geometry(graph)
         transforms = {group["name"].rsplit("__", 1)[0]: group["transform"] for group in groups}
-        assert transforms.keys() == graph.params.keys()
         deepseek = assignment is DEEPSEEK_V41
-        for name, transform in transforms.items():
-            p, g = graph.params[name], geometry[name]
-            if deepseek and (g.input_norm == "ℓ1" or is_class_readout(p, g)):
-                assert transform == Balanced(side="out" if g.input_norm == "ℓ1" else "in"), name
-            elif not is_vector(p, g) and (deepseek or both_fans_grow(p, g)):
-                assert isinstance(transform, UnitRMS) and transform.gamma == (0.18 if deepseek else 0.2), name
-            else:
-                assert transform == ADAM.transform_for(p, g), name
+        muon = UnitRMS(gamma=0.18 if deepseek else 0.2)
+        expected = dict.fromkeys(("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up", "W_down"), muon)
+        expected.update(dict.fromkeys(("ln_attn", "q_norm", "k_norm", "ln_mlp", "ln_f"), Elementwise()))
+        expected["embed"] = Balanced(side="out") if deepseek else Elementwise()
+        expected["unembed"] = Balanced(side="in") if deepseek else Elementwise()
+        assert transforms == expected
         before = {k: p.detach().clone() for k, p in model.params.items()}
         _train(model, EngineOptimizer(groups), steps=3)
         assert all(torch.isfinite(p).all() for p in model.params.values())

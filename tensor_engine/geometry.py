@@ -20,10 +20,10 @@ from the graph; nothing here is tuned per preset.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 
 from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
-from .param_geometry import (both_fans_grow, fixed_fan_in, has_group_dims, is_class_readout, is_matrix, is_vector,
-                             reads_ids)
+from .param_geometry import both_fans_grow, fixed_fan_in, has_group_dims, is_matrix, is_vector
 from .update_norms import Balanced, UnitRMS
 from .parameterization import Gauge, MultiplierFree, UnitInit
 
@@ -53,11 +53,18 @@ BLOCK_UNIT_RMS = Assignment([(has_group_dims, Chain(UnitRMS(gamma=0.2)), None),
                              (is_vector, ADAM, None),
                              (both_fans_grow, Chain(UnitRMS(gamma=0.2)), None),
                              (is_matrix, ADAM, None)], "block_unit_rms")
-# V4.1-Flash (§4): AdamW on vectors, Balanced on lookup columns (including tied tables) and class rows, Muon elsewhere.
-DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None),
-                           (reads_ids, Chain(Balanced(side="out")), None),
-                           (is_class_readout, Chain(Balanced(side="in")), None),
-                           (is_matrix, Chain(UnitRMS(gamma=0.18)), None)], "deepseek_v41")
+
+
+def _balanced_on(side, _param, geometry) -> bool:
+    return (geometry.lookup_side or geometry.class_readout_side) == side
+
+
+# V4.1-Flash (§4) runs Balanced without decay. Pass zero base decay for those groups (rules are emitted for all).
+# Tune the Balanced update's LR correction gamma as a base constant.
+DEEPSEEK_V41 = Assignment(
+    [(is_vector, ADAM, None)]
+    + [(partial(_balanced_on, side), Chain(Balanced(side=side)), None) for side in ("out", "in")]
+    + [(is_matrix, Chain(UnitRMS(gamma=0.18)), None)], "deepseek_v41")
 
 
 @dataclass(frozen=True)
