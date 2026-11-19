@@ -1,0 +1,243 @@
+**Proved.** At \(Q\ge d\), ordinary gradient descent can produce a backward gain of order \(d^{-2}\) for a square matrix, and a gain of exactly zero for \(k>d\). There is no positive dimension-free lower bound for the training rules in the question. There is, however, an exact per-use conditional law that an engine can check. It remains valid after arbitrarily many queries.
+
+**Proved.** At fixed \(Q=q\), the sharp universal infinite-width interval for the squared backward gain in the square case is
+\[
+\boxed{\quad
+4\sin^2\!\frac{\pi}{4q+2}
+\ \le\ R_{\rm back}\ \le\
+2+2\cos\!\frac{\pi}{q+1}
+\quad}
+\]
+up to errors tending to zero in probability. Both endpoints are attainable by causal product queries, including as the gain of an **executed input**. Thus the Golub–Kahan value in the question is the sharp worst-case fixed-horizon limit. The random-subspace value is false for adaptive queries. There is also a distinction between confidence levels: even for square matrices, a polynomial lower bound for growing \(q\) is false at the supplied theorem’s \(e^{-d/32}\) failure scale.
+
+### 1. An exact per-use test at any query count
+
+**Proved.** Write \(A=W_0/\sigma\), assume \(\sigma>0\), and use Euclidean norms below. The two gains in normalized-norm notation reduce to
+\[
+R_{\rm back}(g)=\frac{\|A^\top g\|^2}{\|g\|^2},
+\qquad
+R_{\rm fwd}(x)=\frac{\|Ax\|^2}{\rho\|x\|^2}.
+\]
+Ratios are for nonzero inputs. Zero inputs satisfy the corresponding unnormalized inequalities automatically.
+
+**Proved.** Immediately before a backward query, let \(X\) and \(G\) have orthonormal columns spanning all earlier forward and transpose inputs, respectively. Write \(P_X=XX^\top\), \(P_G=GG^\top\). The transcript determines \(AX\) and \(A^\top G\). Conditional on that transcript, for the unit query \(h=g/\|g\|\),
+\[
+ A^\top h\ \stackrel{\rm law}{=}\ \mu+b(I-P_X)z,\qquad z\sim N(0,I_d),
+\]
+where
+\[
+ h_\perp=(I-P_G)h,\qquad
+ \mu=A^\top P_Gh+X(AX)^\top h_\perp,\qquad
+ b=\frac{\|h_\perp\|}{\sqrt d}.
+ \tag{1}
+\]
+One may use the transcript of the underlying \(W_0\) products if the training interface returns their known affine transformations.
+
+**Proved.** To prove (1), the unrevealed part of \(A\) after any transcript has conditional law
+\[
+ (I-P_G)Z(I-P_X),
+\]
+where \(Z\) is a fresh matrix of independent \(N(0,1/d)\) entries. Initially this is the defining law. Given the past, a new forward input is fixed. Its component in \(\operatorname{col}(X)\) has known image. If its orthogonal component is nonzero, rotate the right basis of the fresh Gaussian block so that this component is its first coordinate direction. The answer reveals one Gaussian column, independently of the remaining columns. Append that direction to \(X\). A transpose query reveals one row by the same argument. A dependent query reveals nothing. This proves the conditional law by induction, including for adaptive inputs. Splitting \(h=P_Gh+h_\perp\) now gives (1).
+
+**Proved.** Formula (1) gives an exact check for any proposed band \([\ell,u]\). Set \(m=d-\operatorname{rank}X\). When \(b>0\) and \(m>0\), the conditional distribution of the gain is
+\[
+ \|P_X\mu\|^2+
+ b^2\chi^2_m\!\left(\frac{\|(I-P_X)\mu\|^2}{b^2}\right).
+ \tag{2}
+\]
+Here the chi-square is noncentral. When \(b=0\) or \(m=0\), the answer is deterministic. The probability assigned to \([\ell,u]\) by (2) is the **exact** conditional coverage, so a conditional certificate based on the full product transcript can use both the predictable signal and the remaining Gaussian variation.
+
+**Proved.** An explicit version that needs no quantile inversion is
+\[
+ \begin{split}
+ M&=\|\mu\|^2+mb^2,\qquad
+ V=mb^4+2b^2\|(I-P_X)\mu\|^2,\\
+ M-2\sqrt{Vs}&\ \le R_{\rm back}\le\
+ M+2\sqrt{Vs}+2b^2s
+ \end{split}
+ \tag{3}
+\]
+with conditional probability at least \(1-2e^{-s}\). Indeed, diagonalize \(I-P_X\) and integrate the one-dimensional Gaussian squares. For \(0<t<1/(2b^2)\) the centered log moment generating function is at most \(Vt^2/(1-2b^2t)\), using \(-\log(1-y)-y\le y^2/[2(1-y)]\). At \(-t\) it is at most \(Vt^2\), using \(y-\log(1+y)\le y^2/2\). Chernoff’s inequality with \(t=\sqrt{s}/(\sqrt V+2b^2\sqrt s)\) for the upper tail and \(t=\sqrt{s/V}\) for the lower tail gives (3). The case \(V=0\) is deterministic. Conditional failure probabilities can be summed across uses by the tower property.
+
+**Numerical.** For a unit gradient independent of \(A\), the gain is \(\chi_d^2/d\). At 99.9% per-use coverage, (3) gives \([0.825,1.190]\) at \(d=1000\) and \([0.944,1.057]\) at \(d=10000\), rounded outward. For a trained gradient the engine can substitute its actual \(M,V,b\) into the same formula.
+
+**Proved.** Two graph premises also work without a raw query budget. First, if the graph guarantees \(g=Hc\) for an orthonormal \(H\in\mathbb R^{k\times r}\) independent of \(A\), the coefficient vector \(c\) may depend arbitrarily on training. Conditional on \(H\), \(A^\top H\) is an ordinary \(d\times r\) Gaussian matrix. Its extreme singular values bound every use, even infinitely many. Explicit bounds are given in (6) below with \(k\) replaced by \(r\). Second, if only \(f\) forward inputs and \(b'\) transpose inputs ever enlarge their respective spans, the entire transcript can be simulated with \(f,b'\) queries. Reconstruct each dependent answer by linearity and query only the orthogonal residual of each independent input. Thus the supplied span theorem applies with \(Q=\max(f,b')\) when its dimension condition holds. Neither premise follows from the optimizer name.
+
+### 2. What gradient descent can do at \(Q\simeq d\)
+
+**Proved.** The aspect-ratio assertion in the question is reversed. The map \(W_0^\top:\mathbb R^k\to\mathbb R^d\) has a kernel of dimension \(k-d\) almost surely when \(k>d\). It is injective almost surely when \(k\le d\), with a dimension-free lower edge for a fixed ratio \(k/d<1\). Full possible rank follows because a square minor has a determinant that is a nonzero polynomial of Gaussian entries.
+
+**Proved.** Query \(W e_i\) for \(i=1,\ldots,d\), obtaining \(Y=[We_1,\ldots,We_d]\). For a square matrix, use the full-batch loss
+\[
+ \mathcal L(Y)=\tfrac12 s_{\min}(Y)^2.
+\]
+If \(u\) is its bottom left singular vector, then the backward gradient at column \(i\) is
+\[
+ g_i=(u^\top Y e_i)u .
+ \tag{4}
+\]
+Indeed, the loss is the minimum of \(\|v^\top Y\|^2/2\) over unit \(v\). The bottom singular value is simple almost surely, since repeated eigenvalues satisfy a nontrivial polynomial equation. The derivative equals that of the minimizing quadratic: upper-bound the difference quotient using the old minimizer and lower-bound it using a new minimizer, whose accumulation points are the old minimizer up to sign. This gives \(\nabla_Y\mathcal L=uu^\top Y\). At least one gradient in (4) is nonzero.
+
+**Proved.** Plain gradient descent with \(0<\eta<1\) gives \(W_1=(I-\eta uu^\top)W_0\). This multiplies the bottom singular value by \(1-\eta\) and preserves its singular vectors and all other singular values. At every subsequent snapshot each nonzero \(g_i\) still has gain \(s_{\min}(A)^2\) against the **initial** matrix. The construction uses \(d\) forward products per snapshot and at most \(d\) transpose products. It can sit between an input block supplying the basis batch and the downstream loss. It therefore also gives an internal-block example with an actual parameter update.
+
+**Proved.** For \(k>d\) one can get exact zero, including after an update. Use a separate probe output \(z=We_1\) and the smooth full-column-rank loss
+\[
+ \mathcal L(Y,z)=\tfrac12\|Y\|_F^2+
+ \langle P(Y)e_1,z\rangle,\qquad
+ P(Y)=I-Y(Y^\top Y)^{-1}Y^\top .
+\]
+The \(e_1\) inside \(P(Y)e_1\) is in \(\mathbb R^k\). The probe’s gradient is \(P(Y)e_1\), nonzero almost surely by rotational invariance. Since \(z\in\operatorname{col}(Y)\), the composite parameter loss is \(\|W\|_F^2/2\). A gradient step scales \(W\) by \(1-\eta\), preserving its column space. Hence the executed probe gradient is exactly in \(\ker W_0^\top\) both before and after training.
+
+**Proved.** For square matrices the rate achieved by (4) is \(d^{-2}\) in squared gain at fixed quantiles. Explicitly, for \(x,y>0\),
+\[
+ \Pr\{s_{\min}(A)\le x/d\}\le Cx,\qquad
+ \Pr\{s_{\min}(A)\ge y/d\}\le e^{-y^2/2},
+ \qquad C=\frac{\sqrt{2/\pi}}{\Pr\{|N(0,1)|\ge1\}}<2.52.
+ \tag{5}
+\]
+For the first bound take \(B=\sqrt d A\) and an independent standard Gaussian \(z\in\mathbb R^d\). On \(s_{\min}(B)\le x/\sqrt d\), conditionally on \(B\), the norm \(\|B^{-1}z\|\) exceeds \(\sqrt d/x\) with probability at least \(\Pr\{|N(0,1)|\ge1\}\), by projecting onto a bottom left singular vector. Conversely, given \(z\), this norm has law \(\|z\|/|N(0,1)|\). To see this, rotate \(z\) to the first coordinate. The solution must be on the null line of the other \(d-1\) rows, and the first row’s coefficient along that line is an independent standard normal. The normal small-ball bound and \(\mathbb E\|z\|\le\sqrt d\) prove the first inequality.
+
+**Proved.** For the second inequality in (5), the density of \(S=BB^\top\) on positive definite matrices is proportional to \(e^{-\operatorname{tr}S/2}(\det S)^{-1/2}\). Here is a derivation. Gram–Schmidt on the rows gives the Cholesky factor \(L\) with independent standard normals below its diagonal and independent \(\chi_{d-i+1}\) diagonal entries, by successive orthogonal Gaussian projections. The Jacobian of \(L\mapsto LL^\top\) is \(2^d\prod_i L_{ii}^{d-i+1}\): in row \(i\), the first \(i-1\) coordinates contribute \(\prod_{j<i}L_{jj}\) and the last contributes \(2L_{ii}\). Dividing the density of \(L\) by this Jacobian gives the claimed density. To integrate over \(S\succeq(y^2/d)I\), translate the positive definite cone by \((y^2/d)I\). The exponential factor acquires \(e^{-y^2/2}\) and the inverse determinant factor decreases. This proves (5).
+
+### 3. A finite-width adversary below the query budget
+
+**Proved.** The following elementary Gaussian bidiagonalization will be used several times. Start with a fixed unit transpose input \(u_1\). Alternately query \(A^\top u_j\) and \(Av_j\), subtracting the known component and normalizing the residual to obtain \(v_j\) and \(u_{j+1}\), respectively. Then
+\[
+ A^\top u_j=b_{j-1}v_{j-1}+a_jv_j,\qquad
+ Av_j=a_ju_j+b_ju_{j+1},
+\]
+with initial term \(b_0v_0=0\). The coefficients exposed before exhaustion are independent with laws
+\[
+ a_j=\chi_{d-j+1}/\sqrt d,\qquad b_j=\chi_{k-j}/\sqrt d.
+\]
+Indeed, at the first half-step the components along the old \(v_i\) are fixed by the earlier \(Av_i\), and only the component along \(v_{j-1}\) is nonzero. By (1) the orthogonal residual is a fresh isotropic Gaussian in dimension \(d-j+1\). At the second half-step the old \(u_i\) coefficients are fixed by the transpose answers and the fresh dimension is \(k-j\). This also proves orthonormality of the two families and independence of the successive lengths.
+
+**Proved.** As a consequence, for \(k\le d\), at every query count the global singular values obey
+\[
+ \left(1-\sqrt{k/d}-2w/\sqrt d\right)_+
+ \ \le\ s_{\min}(A^\top)\le s_{\max}(A^\top)
+ \ \le\ 1+\sqrt{k/d}+2w/\sqrt d,\qquad
+ w=\sqrt{2\log(4k/\delta)}
+ \tag{6}
+\]
+with probability at least \(1-\delta\). Run the recurrence through \(k\) transpose inputs. Its square upper bidiagonal matrix \(B\), with diagonal \(a_i\) and superdiagonal \(b_i\), has all the singular values of \(A^\top\). With the stated probability every unscaled chi length differs from the square root of its degrees of freedom by at most \(w\). For completeness, Chernoff optimization for \(\chi_n^2\) bounds the tail at \(nr^2\) by \(\exp[-n(r^2-1-2\log r)/2]\) on the appropriate side of \(1\). Since \(r^2-1-2\log r\ge(r-1)^2\), each one-sided length tail at distance \(w\) is at most \(e^{-w^2/2}\). A union bound suffices. The upper bound follows by adding the norms of the diagonal and superdiagonal. For the lower bound, \(v^\top Bv\ge\sum_i[a_i-(b_{i-1}+b_i)/2]v_i^2\), taking missing entries as zero. Before the length errors, each bracket is at least \((\sqrt{d-i+1}-\sqrt{k-i+1})/\sqrt d\ge1-\sqrt{k/d}\). Cauchy–Schwarz finishes the proof.
+
+**Proved.** For an adversarial last query, take \(q-1\) full pairs in the recurrence. Set
+\[
+ h_1=1,\qquad h_{j+1}=-h_j a_j/b_j,\qquad
+ g=\sum_{j=1}^{q}h_j u_j .
+\]
+Every coefficient and direction needed for \(g\) is already known. Cancellation gives
+\[
+ R_{\rm back}(g)
+ =\frac{a_q^2h_q^2}{\sum_{j=1}^q h_j^2}
+ \le a_q^2\prod_{j<q}(a_j/b_j)^2 .
+ \tag{7}
+\]
+The \(q\)-th transpose call is the call on \(g\). Its fresh residual defines \(a_q\) in the displayed identity. Thus exponential decay when \(k>d\) does not require a full scan.
+
+**Numerical.** For \(k=4d,\ d\ge1000,\ q=20\), the one-sided chi bounds above give \(a_j\le1.15\) and \(b_j\ge1.84\) with probability at least \(1-39e^{-0.15^2d/2}>0.99949\). Equation (7) then gives \(R_{\rm back}<2.4\times10^{-8}\). More generally, at this aspect ratio and \(q<d/4\), the same deviations give \(b_j\ge\sqrt{3.75}-0.15\). This yields exponential decay in \(q\) with probability tending to one as \(d\) grows.
+
+**Proved.** Even at \(k=d\), no bound \(R_{\rm back}\ge c q^{-p}\), with fixed \(c>0,p<\infty\), can retain the supplied theorem’s failure probability throughout \(q<d/4\). Take \(q=\lfloor d^{1/3}\rfloor\), \(s=1/(32\sqrt q)\), and use (7). Consider the event
+\[
+ E=\{a_j\le1-s/2\ (j\le q),\quad b_j\ge1+s/2\ (j<q)\}.
+\]
+On \(E\), (7) gives \(R_{\rm back}\le e^{-2(q-1)s}\), since \((1-s/2)/(1+s/2)\le e^{-s}\).
+
+**Proved.** To lower-bound the probability of \(E\), represent the independent chi lengths by independent Gaussian vectors. Under a tilted law multiply the standard deviations for the \(a\)'s by \(1-s\) and those for the \(b\)'s by \(1+s\). The tilted probability of \(E\) tends to one: the deterministic length corrections from the degrees of freedom are \(O(q/d)=o(s)\), and the chi bound just proved makes the probability of any unscaled normalized length error greater than \(s/4\) at most \(4q e^{-ds^2/32}\). The relative entropy of the tilted law from the original law is at most \(4qds^2=d/256\). Indeed, a single Gaussian coordinate scaled by \(r=1\pm s\) contributes \((r^2-1-2\log r)/2\le2s^2\), by Taylor’s formula for \(s\le1/4\), and there are at most \(2qd\) coordinates. Grouping the entropy integral over \(E,E^c\) by Jensen’s inequality gives
+\[
+ D\ge \widetilde{\Pr}(E)\log(1/\Pr(E))-\log 2.
+\]
+For all sufficiently large \(d\), this implies \(\Pr(E)\ge \tfrac14e^{-d/128}\). It exceeds \(2L(q+2)e^{-d/32}\) for fixed \(L\), while the gain on \(E\) is smaller than any fixed inverse polynomial. The confidence qualification therefore matters even after correcting the aspect ratio.
+
+### 4. Sharp fixed-horizon constants for every adaptive rule
+
+**Proved.** Suppose there are at most \(q\) independent queries per orientation, \(2q\le\min(k,d)\), and put \(a=\sqrt{k/d}\). Let \(S_q\) have ones on its first superdiagonal and zeros elsewhere. Define
+\[
+ m_q(a)=s_{\min}(I+aS_q),\qquad
+ M_q(a)=\sqrt{1+a^2+2a\cos(\pi/(q+1))}.
+\]
+For \(0<\delta<1\), let
+\[
+ t=\log((4q+4)/\delta),\qquad
+ D=2\left[2\sqrt{2(3q\log9+t)}+\sqrt{2q}+\sqrt{2t}\right].
+\]
+With probability at least \(1-\delta\), **simultaneously over the entire accumulated transpose-input span**,
+\[
+ \boxed{\qquad
+ \bigl(m_q(a)-D/\sqrt d\bigr)_+^2
+ \le R_{\rm back}\le
+ \bigl(M_q(a)+D/\sqrt d\bigr)^2 .
+ \qquad}
+ \tag{8}
+\]
+The finite-width error here is conservative. The leading constants are sharp as \(d,k\to\infty\) at fixed \(q\) and fixed limiting aspect ratio in \((0,\infty)\).
+
+**Proved — decomposition.** Orthogonalize each new query within its own orientation. Let \(G,X\) now denote the final matrices of these query directions, in chronological order within each orientation. For a new transpose direction \(g_j\), call its innovation \(z_j\). By (1) this is a fresh \(N(0,I_d/d)\) vector projected off the **then-current** \(X\). Define the forward innovations \(w_i\) symmetrically. Collect the two sets of innovations as \(Z_g,Z_x\). There is an exact identity
+\[
+ A^\top G=Z_g+X Z_x^\top G .
+ \tag{9}
+\]
+For a forward query \(x_i\) earlier than \(g_j\), the coefficient \(\langle Ax_i,g_j\rangle\) equals \(\langle w_i,g_j\rangle\), since the known part of \(Ax_i\) lies in the then-current \(G\). For a later \(x_i\), its innovation \(w_i\) is orthogonal to \(g_j\). These are precisely the coefficients in (9).
+
+**Proved — finite-width error.** When \(z_j\) arrives, project it off the whole previously explored right space, spanned by earlier right inputs and right innovations, and normalize the residual to \(v_j\). Form the left vectors \(u_i\) in the same way from \(w_i\). Each family is orthonormal. With \(V=[v_j]\), \(U=[u_i]\), we claim
+\[
+ \|Z_g-V\|_{\rm op}+\|Z_x-aU\|_{\rm op}\le D/\sqrt d .
+ \tag{10}
+\]
+For either side let \(n\) be its ambient dimension. Each innovation splits into its projection on the previously explored space and a fresh orthogonal direction of length \(\chi_{n-h}/\sqrt d\), where \(h\le2q-1\) is the previously explored dimension. The latter lengths differ from \(\sqrt{n/d}\) by at most \((\sqrt{2q}+\sqrt{2t})/\sqrt d\), except with probability \(2e^{-t}\) per length, by the chi tail and \(\sqrt n-\sqrt{n-h}\le\sqrt h\). Their errors lie in orthonormal directions, so the maximum error bounds their operator norm.
+
+**Proved.** For the projections on the previously explored space, maintain an orthonormal basis that only appends vectors. Express those projections in its chronological coordinates, padded to \(2q\) rows, as a matrix \(F\) with at most \(q\) columns. For fixed unit vectors \(p,y\), the scalar \(p^\top Fy\) has moment generating function bounded by \(e^{\lambda^2/(2d)}\) at \(\lambda\). Indeed, before column \(j\) is drawn its contribution is conditionally centered Gaussian of variance at most \(y_j^2/d\), as it is an orthogonal projection of a fresh Gaussian in the existing coordinates. Iterating the conditional exponential bound proves the assertion, also for a stopped transcript by padding unused columns with zero. A \(1/4\)-net of the unit sphere in dimension \(l\) has size at most \(9^l\), by packing disjoint radius-\(1/8\) balls into the radius-\(9/8\) ball. Approximating both unit vectors in an operator-norm maximizing pair costs at most \(\|F\|_{\rm op}/2\). A union bound on the two nets therefore gives
+\[
+ \|F\|_{\rm op}\le 2\sqrt{2(3q\log9+t)/d}
+\]
+except with probability \(2e^{-t}\). Summing over two sides and at most \(2q\) lengths proves (10).
+
+**Proved — sharp constants.** By (9)–(10), \(A^\top G\) is within \(D/\sqrt d\) in operator norm of
+\[
+ Y=V+aXU^\top G .
+\]
+The contraction \(H=V^\top XU^\top G\) is strictly upper triangular. A term in \(H_{ij}\) can be nonzero only if a forward query occurred strictly between transpose queries \(i\) and \(j\), by the way \(v_i,u_l\) were made orthogonal to their pasts. Thus \(H^q=0\). For any unit coefficient vector \(y\),
+\[
+ \|Yy\|\ge\|(I+aH)y\|,\qquad
+ \|Yy\|^2\le1+a^2+2a\langle y,Hy\rangle .
+ \tag{11}
+\]
+
+**Proved.** The needed extremal inequalities for \(H\) have a short proof. Set \(C=(I-H^\top H)^{1/2}\) and
+\[
+ Jy=(Cy,CHy,\ldots,CH^{q-1}y).
+\]
+The squared norm telescopes to \(\|y\|^2\), and \(JH=(S_q\otimes I)J\). Consequently \(\|p(H)\|\le\|p(S_q)\|\) for every polynomial \(p\). Use \(p(z)=\sum_{j=0}^{q-1}(-az)^j\) to obtain \(\|(I+aH)^{-1}\|\le1/m_q(a)\). Likewise \(\langle y,Hy\rangle\le\cos(\pi/(q+1))\): the largest eigenvalue of \((S_q+S_q^\top)/2\) is this cosine, by substituting the eigenvectors with coordinates \(\sin(ij\pi/(q+1))\), \(j=1,\ldots,q\). Equation (11) and the additive error prove (8).
+
+**Proved — attainability.** For the lower endpoint start bidiagonalization on the transpose side. At fixed \(q\) the diagonal lengths converge in probability to \(1\), and the superdiagonal lengths to \(a\), by the chi tail. The restricted matrix thus converges in norm to \(I+aS_q\). Choose a deterministic minimizing right singular vector of this limiting matrix as the coefficients of the last executed input in \(u_1,\ldots,u_q\). All \(q\) directions are available before the last transpose call. For the upper endpoint start on the forward side. Each \(A^\top u_j\) then has a coefficient tending to \(a\) on the current right input and a coefficient tending to \(1\) on the next orthogonal right direction. Its \(q\)-column Gram matrix converges to the tridiagonal matrix with diagonal \(1+a^2\) and off-diagonal \(a\). Its largest eigenvalue is \(M_q(a)^2\) by the same sine eigenvectors. Use a maximizing eigenvector as the final input coefficients. This uses \(q\) queries per orientation. The constructions prove sharpness for the product oracle.
+
+**Proved.** In the square case \(m_q(1)^2=4\sin^2(\pi/(4q+2))\). Indeed, after alternating coordinate signs, \((I+S_q)^\top(I+S_q)\) has off-diagonals \(-1\) and diagonal \(1,2,\ldots,2\). Its difference equation has boundary conditions \(v_0=v_1,\ v_{q+1}=0\). Substitution of \(v_i=\cos((i-\tfrac12)\theta)\) gives eigenvalues \(2-2\cos\theta\) for \(\theta=(2j-1)\pi/(2q+1)\), \(1\le j\le q\). The smallest gives the formula. In particular, already at \(q=2\) the sharp limiting lower gain is \((3-\sqrt5)/2\), whereas \((1-\sqrt{2/d})^2\) tends to \(1\).
+
+**Proved.** An ordinary-confidence polynomial replacement also holds **throughout** \(q<d/4\) on the injective side \(k\le d\), provided \(2q\le k\). With \(D\) from (8), with probability at least \(1-2\delta\),
+\[
+ \sqrt{R_{\rm back}}\ \ge\
+ \max\left\{\frac{\delta}{2.52d},\
+                 m_q(a)-\frac D{\sqrt d}\right\}
+ \ \ge\
+ \min\left\{\frac1{2q},\frac{\delta}{4(2.52)q^2D^2}\right\}.
+ \tag{12}
+\]
+For the first term, retain just \(k\) of the \(d\) output coordinates of \(A^\top\) and apply (5) to that square minor with its actual normalization. This gives \(\delta/(2.52\sqrt{kd})\ge\delta/(2.52d)\). For the second term use (8). Since \(a\le1\), the finite inverse series gives \(m_q(a)\ge1/q\). Split at \(d=4q^2D^2\) to obtain the last inequality. For fixed \(\delta\), this yields a uniform squared-gain lower bound of order at least \(q^{-6}\); the sharper fixed-\(q\) result is (8). The power six is a sufficient finite-width bound. The sharpness assertion concerns the fixed-horizon constants.
+
+### 5. Forward products and the SGD coefficient
+
+**Proved.** Every backward statement above has a forward version by using \(W'_0=W_0^\top\), with input width \(k\), output width \(d\), aspect ratio \(1/\rho\), and variance parameter \(\sigma'=\sigma\sqrt\rho\). Indeed, \((\sigma')^2/k=\sigma^2/d\), and the backward gain for \(W'_0\) is exactly \(R_{\rm fwd}\). This proves the causal conditional law, the finite-width span bound, and sharpness in the forward orientation. In particular, (8) uses \(a=1/\sqrt\rho\) and error \(D/\sqrt k\) for forward products. For the supplied bounded-access theorem the corresponding normalized scale is
+\[
+ c_Q'\sigma^2\|x\|_d^2\ \le\ \|W_0x\|_k^2\
+ \le (K^{*\,\prime})^2\sigma^2\|x\|_d^2,
+\]
+with its constants evaluated after swapping the aspect ratios. The global injective case for forward products is \(k\ge d\), with a positive limiting lower edge when \(k/d>1\) is fixed.
+
+**Proved.** Even ordinary SGD at a fixed horizon has no architecture-independent limiting coefficient. For a deterministic unit \(g\) from a linear output loss, the gain is \(\chi_d^2/d\to1\) in probability. For the single-example quadratic loss \(\tfrac12\|We_1\|^2\), the backward input is \(g=We_1\). Plain SGD scales this column by \(1-\eta\) at every step, so for \(0<\eta<1\) its direction remains that of \(Ae_1\). Conditional on the first column, the other columns are independent Gaussians. Consequently at **every** snapshot
+\[
+ R_{\rm back}(g)\ \stackrel{\rm law}{=}\
+ \frac{\chi_k^2+\chi_{d-1}^2}{d}
+ \ \longrightarrow\ 1+\rho
+\]
+for a fixed limiting aspect ratio, with independent chi-squares on the right. The first summand is the squared length of the first column, and the second comes from its unit direction dotted with the remaining columns. An independent data bit selecting the linear or quadratic loss even produces a random limiting coefficient. Thus a particular SGD graph can have an exact coefficient, while the information common to all the graphs in the question gives the sharp universal fixed-horizon interval (8) and the transcript-specific law (2).

@@ -1,0 +1,218 @@
+**Proved.** There is no uniform two-sided bound for trained transpose inputs once the transcript can recover the matrix. Ordinary gradient descent can recover it in \(d\) forward queries and produce a gradient in its kernel when \(k>d\), or a gradient with squared gain of order \(d^{-2}\) when \(k=d\). Even well below that budget, the worst-case gain can decay exponentially in the query count when \(k>d\).
+
+**Proved.** With \(Q\) fixed and \(k/d\to\rho\in(0,\infty)\), the sharp universal limiting interval for the squared transpose gain is
+\[
+\boxed{\quad
+s_{\min}^2(I_Q+\sqrt\rho\,S_Q)
+\ \le R\le\
+1+\rho+2\sqrt\rho\cos\frac{\pi}{Q+1}
+\quad}                                                     \tag{1}
+\]
+Here \(S_Q(z_1,\ldots,z_Q)=(z_2,\ldots,z_Q,0)\). The interval holds up to a term tending to zero in probability, simultaneously over the queried span. Causal strategies attain both endpoints. At \(\rho=1\), the lower endpoint is \(4\sin^2(\pi/(4Q+2))\).
+
+## 1. A per-use certificate at any query count
+
+**Proved.** Put \(m=d,\ n=k\), and \(A=W_0^\top/\sigma\). Its entries are \(N(0,1/m)\), and the ratio to the stated CLT scale is
+\[
+R(g)=\frac{\|Ag\|^2}{\|g\|^2}
+\]
+for \(g\ne0\), with Euclidean norms on the right. The transpose map has a kernel when \(k>d\). When \(k<d\) and \(k/d\) stays bounded away from one, it has a uniform positive lower gain with high probability. Specifically, with probability at least \(1-2e^{-s^2/2}\), every \(g\) satisfies
+\[
+\left(\frac{(\sqrt{m-1}-\sqrt n-s)_+}{\sqrt m}\right)^2
+\le R(g)\le
+\left(1+\sqrt{n/m}+\frac{s}{\sqrt m}\right)^2.                \tag{2}
+\]
+The Gaussian estimates used here are proved at the end.
+
+**Proved.** Let \(\mathcal F\) be the transcript just before a use. Let \(U\subseteq\mathbb R^n\) be the span of prior inputs to \(A\), and \(V\subseteq\mathbb R^m\) the span of prior inputs to \(A^\top\). The transcript knows \(AP_U\) and \(P_VA\). For an \(\mathcal F\)-measurable input \(g\), set
+\[
+\begin{split}
+a&=AP_Ug+P_VA(I-P_U)g,\qquad
+h=\frac{\|(I-P_U)g\|}{\sqrt m\,\|g\|},\\
+b&=m-\dim V,\qquad
+\mu=\frac{\|a\|^2}{\|g\|^2}+bh^2 .
+\end{split}                                                 \tag{3}
+\]
+The exact conditional law is
+\[
+R(g)\mid\mathcal F\ \overset{\rm law}=
+\frac{\|P_Va\|^2}{\|g\|^2}
++\left\|\frac{(I-P_V)a}{\|g\|}+hZ\right\|^2,\qquad
+Z\sim N(0,I_b),                                             \tag{4}
+\]
+where the last norm uses coordinates in \(V^\perp\).
+
+To prove this, condition on any independent external randomness. Initially the unknown block is all of \(A\). Inductively the unknown block is \((I-P_V)A(I-P_U)\), with independent \(N(0,1/m)\) coordinates in orthonormal bases of the two complements, conditional on the transcript. A new input to \(A\) has a known part in \(U\). If its residual is nonzero, rotate the current source complement so its first vector is the normalized residual. The response reveals the first column of the unknown block. The remaining columns are conditionally independent Gaussians. A query to \(A^\top\) reveals a row by the same argument. The rotations are chosen before the new response. Inputs already in the corresponding span reveal no new coordinates. This proves the induction and (4). An informative use of \(W_t\) can be handled by subtracting the transcript-known update term and dividing by \(c_t\). A use with \(c_t=0\) adds no information about \(W_0\).
+
+**Proved.** An engine can use the exact quantiles of (4), or the following closed-form certificate. For at most \(N\) marked uses, put \(s=\sqrt{2\log(2N/\delta)}\). With probability at least \(1-\delta\), all marked uses satisfy
+\[
+\boxed{\quad
+\left(\sqrt{(\mu-h^2)_+}-sh\right)_+^2
+\le R(g)\le
+\left(\sqrt\mu+sh\right)^2 .
+\quad}                                                      \tag{5}
+\]
+Indeed the square root of (4), as a function of \(Z\), is \(h\)-Lipschitz, has second moment \(\mu\), and has variance at most \(h^2\). Gaussian concentration gives the conditional interval, and a union bound gives the simultaneous assertion. The calculation also applies to a readout that the training algorithm never receives.
+
+One sufficient premise using only the input and transcript spans is
+\[
+\frac{\|(I-P_U)g\|^2}{\|g\|^2}\ge\eta,\qquad
+m-\dim V\ge\beta m.
+\]
+It gives \(\mu\ge\eta\beta\) and a lower bound from (5) that stays positive as \(\log(N/\delta)/m\to0\). For reuse inside \(U\), (4) gives a deterministic gain from the stored responses. A graph with no causal dependency from this matrix to the marked input, conditional on independent side information, has the simpler unconditional law \(R=\chi_m^2/m\). These are sufficient premises an engine can check. The exact law (4) allows a certificate even when neither simple premise applies.
+
+**Numerical.** For \(N=10^6\), \(\delta=0.01\), and an observed \(\mu=1\), (5) gives conservative intervals \([0.64,1.43]\) at width \(1000\) and \([0.88,1.13]\) at width \(10000\), using only \(h\le m^{-1/2}\).
+
+**Proved.** A spectral premise equivalent to a positive lower gain, up to explicit constants, is that \(g\) has a positive fraction of its energy above a positive spectral threshold. Write \(H=A^\top A\) and suppose \(H\preceq BI\). If the fraction of energy on eigenvalues at least \(\lambda\) is \(p\), then \(R(g)\ge\lambda p\). Conversely, \(R(g)\ge c>0\) implies that the fraction on eigenvalues at least \(c/2\) is at least \(c/(2B-c)\), since \(R(g)\le (c/2)(1-p)+Bp\). The training counterexamples below violate this premise. The examples also preclude deducing it from the marginal Gaussian law of \(W_0\) and measurability alone.
+
+## 2. What training can find
+
+**Proved.** The \(m=d\) queries \(W_0e_j\) recover every column of \(W_0\). For \(n>m\), a measurable unit kernel vector of \(A\) is the normalization of the projection of \(e_1\) onto \(\ker A\). That projection is nonzero almost surely by rotational invariance. For \(n=m\), choose a unit eigenvector for the least eigenvalue of \(A^\top A\), fixing its sign by projecting \(e_1\) onto its eigenline. The eigenvalue is simple almost surely, since the discriminant is a nonzero polynomial in the matrix entries. Rotational invariance again gives a nonzero projection almost surely. The final gain is zero for \(n>m\), and is \(s_{\min}(A)^2\) for \(n=m\).
+
+**Proved.** For the square case and \(m\ge3\), the following bounds quantify the rate at that query budget:
+\[
+\begin{split}
+\Pr\{s_{\min}(A)^2\ge u/m^2\}&\le e^{-u/2},\\
+\Pr\{s_{\min}(A)^2\le v^2/m^2\}&\le 8v/\pi .
+\end{split}                                                 \tag{6}
+\]
+For the first bound, let \(G=\sqrt m A\) and \(M=G^\top G\). The density of \(M\) on positive definite matrices is proportional to \(e^{-\operatorname{tr}(M)/2}\det(M)^{-1/2}\). To see this, Gram–Schmidt the columns of \(G\) to obtain an upper triangular factor \(D\) with positive diagonal. Conditional on the earlier columns, the off-diagonal coordinates of the new column are independent standard normals and its residual length has the \(\chi_{m-j+1}\) law at column \(j\). The resulting density is proportional to \(e^{-\operatorname{tr}(D^\top D)/2}\prod_j D_{jj}^{m-j}\). The Jacobian of \(D\mapsto D^\top D\) is \(2^m\prod_j D_{jj}^{m+1-j}\). Ordered by columns, its \(j\)-th diagonal block has determinant \(2D_{jj}\prod_{i<j}D_{ii}\), which gives the stated formula. In the integral over \(M\succeq xI\), substitute \(M=M'+xI\). The determinant factor can only decrease, giving probability at most \(e^{-mx/2}\).
+
+For the second bound, \(\|G^{-1}e_1\|\) has the law \(1/|Z|\) for a standard normal \(Z\). Indeed the solution is in the one-dimensional nullspace of rows \(2,\ldots,m\), and the projection of row one on its unit direction is standard normal. The same law holds for an independent uniform unit vector \(e\) in place of \(e_1\). If \(l\) is a unit left singular vector for the least singular value, then \(\|G^{-1}e\|\ge|\langle l,e\rangle|/s_{\min}(G)\). Conditional on \(G\), the coordinate \(\langle l,e\rangle\) has density proportional to \((1-x^2)^{(m-3)/2}\) on \((-1,1)\), obtained by normalizing a standard Gaussian vector. Its maximum is \(\Gamma(m/2)/[\sqrt\pi\,\Gamma((m-1)/2)]\le\sqrt{m/(2\pi)}\), by Cauchy–Schwarz in the gamma integral. With \(a=\sqrt{\pi/8}\), the probability that \(|\langle l,e\rangle|\ge a/\sqrt m\) is at least \(1/2\). Consequently
+\[
+\tfrac12\Pr\{s_{\min}(G)\le v/\sqrt m\}
+\le \Pr\{|Z|\le v/a\}\le \sqrt{2/\pi}\,v/a .
+\]
+This proves (6).
+
+**Proved.** There is an SGD implementation in which \(W\) itself is updated. Add a trainable matrix \(C\) initialized at zero. On example \(j\), use loss \(\frac12\|Ce_j-We_j\|^2\) and learning rate \(1/2\) for both matrices. Each column is visited once. Before its visit \(C_j=0\) and \(W_j=(W_0)_j\). After its visit both columns equal \((W_0)_j/2\). Throughout, \(W_t=W_0-C_t\), so the required decomposition is causal. At the end \(C=W=W_0/2\). In a readout example use \(u(C)^\top Wz\), where \(z\) is a trainable upstream vector and \(u(C)\) is the selected bottom left singular direction of \(C\). The gradient entering the output of the internal \(W\) block is \(g=u(C)\). For \(n>m\), one may compute it by normalizing
+\[
+\big[I-C(C^\top C)^{-1}C^\top\big]e_1 .
+\]
+For \(n=m\), use the normalized projection onto the least eigenline of \(CC^\top\). Both readouts are smooth where the respective projection is nonzero and, for the square case, the least eigenvalue is simple. All the access to the initial matrix used to construct \(g\) came from the column examples.
+
+**Proved.** Ordinary gradient descent can also give exponential decay with a single trainable vector and a tied, frozen Gaussian block. Take a deterministic unit seed \(a_0\) and minimize \(\frac12\|Aa\|^2\). Suppose the positive spectrum of \(H\) lies in \([\ell,b]\) with \(\ell>0\), and let \(p_0=\|P_{\ker A}a_0\|^2>0\). At step size \(2/(\ell+b)\), with \(\gamma=(b-\ell)/(b+\ell)\),
+\[
+R(a_t)\le b\,\frac{1-p_0}{p_0}\gamma^{2t}.                  \tag{7}
+\]
+The update leaves the kernel component unchanged and multiplies every other eigencomponent by a scalar of magnitude at most \(\gamma\). Each step uses one query of each orientation. A final readout \(a_t^\top W_0z\) gives the desired internal transpose input.
+
+For explicit constants, take \(n=4m,\ m\ge1000\). The Gaussian estimates below with \(s=4\) give \(\ell=0.75,\ b=9.8\). The kernel fraction of a fixed seed has the law \(X/(X+Y)\) with independent \(X\sim\chi^2_{n-m}\) and \(Y\sim\chi^2_m\), by rotational invariance and the Gaussian representation of a uniform unit vector. The same norm estimates give
+\[
+p_0\ \ge\ \frac{(\sqrt{n-m-1}-4)^2}{(\sqrt n+4)^2}\ \ge\ 0.56 .
+\]
+The four tail events together have failure probability at most \(4e^{-8}\). On their complement \(R(a_t)\le 7.7(0.86)^{2t}\).
+
+**Numerical.** At \(t=40\) the last bound is below \(5\times 10^{-5}\), already at width \(1000\).
+
+## 3. Finite-width constants and the sharp fixed-budget bound
+
+**Proved.** Suppose the ranks of the input spans for \(A\) and \(A^\top\) are at most \(q\ge1\) and \(r\ge0\), respectively, and \(q+r\le\min(m,n)\). These may be deterministic rank bounds on a transcript with a much larger number of uses. Define
+\[
+\begin{split}
+\kappa&=\sqrt{n/m},\qquad p=\min(q,r+1),\qquad
+s=\sqrt{2\log\frac{2(q+r)+2}{\delta}},\\
+\varepsilon&=
+\frac{
+ \sqrt m-\sqrt{m-q-r}+\sqrt n-\sqrt{n-q-r}
+ +\sqrt{q(q-1)/2}+\sqrt{r(r-1)/2}+4s}{\sqrt m}.
+\end{split}
+\]
+With probability at least \(1-\delta\), simultaneously for every nonzero \(g\) in the accumulated \(A\)-input span,
+\[
+\left(s_{\min}(I_p+\kappa S_p)-\varepsilon\right)_+
+\le \sqrt{R(g)}
+\le
+\sqrt{1+\kappa^2+2\kappa\cos(\pi/(p+1))}+\varepsilon .        \tag{8}
+\]
+
+To prove this, orthonormalize the input sequences as they arrive, retaining only rank increases. Call the resulting bases \(u_i\) and \(v_j\); each new response to a basis vector can be recovered from the corresponding raw response. At the query of \(u_i\), put \(J_i=V_{\rm past}+\operatorname{span}(e_1,\ldots,e_{i-1})\), and decompose
+\[
+Au_i=P_{V_{\rm past}}Au_i+\xi_i+\alpha_i e_i.
+\]
+Here \(\xi_i\in J_i\cap V_{\rm past}^\perp\), and \(\alpha_i e_i\) is the residual in \(J_i^\perp\), with \(e_i\) unit. At the query of \(v_j\), use the corresponding decomposition
+\[
+A^\top v_j=P_{U_{\rm past}}A^\top v_j+\zeta_j+\beta_j f_j,
+\]
+using the earlier \(f\)'s on the source side. The posterior calculation proves that the residual lengths are conditionally chi lengths divided by \(\sqrt m\), with degrees of freedom at least \(m-q-r+1\) and \(n-q-r+1\), respectively. It also gives \(\sqrt m\|\xi_i\|\) and \(\sqrt m\|\zeta_j\|\) conditional chi laws with degrees of freedom at most \(i-1\) and \(j-1\). The \(e\)'s are orthonormal, as are the \(f\)'s.
+
+Use \(U,V,E,F\) for the matrices with the indicated basis vectors as columns. For \(D=F^\top U\), the entry \(D_{ji}\) is zero if \(u_i\) arrived before \(v_j\). If \(v_j\) arrived before \(u_i\), the known component of \(Au_i\) along \(v_j\) equals \(\beta_j D_{ji}+\langle\zeta_j,u_i\rangle\). Thus
+\[
+AU=E\operatorname{diag}(\alpha)+V\operatorname{diag}(\beta)D+X+VM,
+\]
+where the columns of \(X\) are the \(\xi_i\)'s, and \(M_{ji}=\langle\zeta_j,u_i\rangle\) for the earlier \(v_j\)'s and zero otherwise. The operator norms of \(X\) and \(M\) are bounded by \((\sum_i\|\xi_i\|^2)^{1/2}\) and \((\sum_j\|\zeta_j\|^2)^{1/2}\), respectively. Iterating the conditional chi-square moment generating function bounds the moment generating function of \(m\sum_i\|\xi_i\|^2\) by that of \(\chi^2_{q(q-1)/2}\). The same argument applies to the \(\zeta\)'s with \(r\). Missing probes may be filled with zero increments. A chi-square moment generating function bound gives \(\Pr\{\chi_a^2>(\sqrt a+s)^2\}\le e^{-s^2/2}\). Indeed for \(a>0\) the optimized Chernoff exponent at \(a(1+x)^2\) is \(a[(1+x)^2-1-2\log(1+x)]/2\ge ax^2/2\); \(a=0\) is deterministic. Apply the Gaussian norm estimates to \(\alpha_i,\beta_j\) and union bound. This gives
+\[
+\|AU-(E+\kappa VD)\|\le\varepsilon .
+\]
+
+Now \(N=E^\top VD\) is a contraction. A nonzero summand of \(N_{ih}\) requires \(u_i\) before \(v_j\) before \(u_h\). Hence \(N\) is strictly upper triangular, and its rank is at most \(r\). It follows that \(N^p=0\), since the ranks of the nonzero powers in a nilpotent chain strictly decrease. To see the relevant bounds, put \(K=(I-N^\top N)^{1/2}\). The map \(z\mapsto(Kz,KNz,\ldots,KN^{p-1}z)\) is an isometry by telescoping squared norms. It intertwines \(N\) with the left shift on \(p\) blocks. Therefore
+\[
+\|(I+\kappa N)z\|\ge s_{\min}(I_p+\kappa S_p)\|z\|,\qquad
+\langle z,Nz\rangle\le \cos(\pi/(p+1))\|z\|^2.
+\]
+For the second inequality, the symmetric part of the shift has eigenvalues \(\cos(j\pi/(p+1))\), as verified by the sine eigenvectors. Projecting \(E+\kappa VD\) onto \(E\) proves the lower bound. For the upper bound, expand its squared norm on \(z\) as \(\|z\|^2+\kappa^2\|Dz\|^2+2\kappa\langle z,Nz\rangle\), and use \(\|D\|\le1\). This proves (8).
+
+**Proved.** A second explicit finite-width lower bound, useful when the lower endpoint of (8) clips to zero, is
+\[
+ R(g)\ge \frac{h_0^{2q}}{B_0^{\,2(q-1)}},\qquad
+ h_0=\frac{(\sqrt{m-q-r}-s)_+}{\sqrt m},\qquad
+ B_0=1+\kappa+\frac{s}{\sqrt m}.                              \tag{9}
+\]
+It holds on the event of (8) with additional failure probability at most \(e^{-s^2/2}\). Each Gram–Schmidt distance of \(Au_i\) from previous response columns is at least \(\alpha_i\), because the earlier response columns lie in \(J_i\). The product of singular values of \(AU\) is the product of these distances. Bound all but the least singular value by \(\|A\|\le B_0\). If fewer than \(q\) rank increases occurred, using \(q\) weakens the bound since \(h_0\le B_0\).
+
+**Proved.** To see sharpness of (1), first start with a deterministic \(u_1\). Query \(Au_1\), set \(v_1=e_1\), query \(A^\top v_1\), and set \(u_2=f_1\). Continue in this order, always using the most recent fresh residual. With \(q\) source directions and \(q-1\) reverse queries, \(V=[e_1,\ldots,e_{q-1}]\) and \(F=[u_2,\ldots,u_q]\). Thus \(E+\kappa VD=E(I_q+\kappa S_q)\). For the upper endpoint, start instead with a deterministic reverse direction \(v_0\); use its fresh source residual as \(u_1\), and continue with \(v_1=e_1\) and so on. There are now \(q\) reverse queries, \(D=I_q\) in chronological coordinates, and \(E^\top V=S_q\). The ideal squared singular values are the eigenvalues of \((1+\kappa^2)I_q+\kappa(S_q+S_q^\top)\). In both constructions the final source probe can be the predetermined extremizing combination of \(u_1,\ldots,u_q\), since \(u_q\) is already available before that probe. Thus the endpoints apply to an executed input within the budget. The error in (8) tends to zero for fixed \(q,r\), for example by taking \(s\) slowly to infinity. This proves (1) and its sharpness.
+
+**Proved.** At \(\rho=1\), the lower endpoint in (1) is \(2-2\cos(\pi/(2Q+1))\). After alternating coordinate signs, \((I+S_Q)^\top(I+S_Q)\) has diagonal \(1,2,\ldots,2\) and off-diagonal entries \(-1\). The recurrence has boundary conditions \(z_0=z_1,\ z_{Q+1}=0\). Substituting \(z_j=\cos((j-\tfrac12)\theta)\) gives the \(Q\) eigenvalues \(2-2\cos\theta\) for \(\theta=(2l-1)\pi/(2Q+1)\), \(1\le l\le Q\). At \(\rho>1\),
+\[
+\frac{1}{\big(\sum_{j=0}^{Q-1}\rho^{j/2}\big)^2}
+\le s_{\min}^2(I+\sqrt\rho\,S_Q)
+\le \frac{1}{\sum_{j=0}^{Q-1}\rho^j}.
+\]
+Both follow from the finite geometric series for the inverse, using the triangle inequality for the left bound and applying the inverse to the last coordinate vector for the right. Thus a universal polynomial lower bound is false even with \(Q<\min(k,d)/4\). For each arbitrarily large \(Q\), the dimensions can be taken large enough that the causal construction approaches the exponentially small endpoint. In the square case the sharp fixed-\(Q\) endpoint itself tends to zero like \(Q^{-2}\), ruling out a random-subspace lower edge as a universal replacement even there.
+
+**Proved.** There is a polynomial guarantee for square matrices at a specified confidence, including growing \(Q\). One explicit version for \(m\ge4Q,\ m\ge3,\ 0<\delta<1\) uses
+\[
+s=\sqrt{2\log(2(4Q+2)/\delta)},\qquad M=4Q^2(5Q+4s)^2 .
+\]
+With probability at least \(1-\delta\), the squared gain for every queried-span vector is at least \(1/(4Q^2)\) when \(m\ge M\), and at least \((\pi\delta/(16m))^2\) when \(m<M\). In particular \((\pi\delta/(16M))^2\) is a width-uniform polynomial guarantee at fixed confidence. Indeed (8) gives \(\varepsilon\le (5Q+4s)/\sqrt m\) and the shift inverse has norm at most \(Q\). For the second branch apply (6) to the entire square matrix. The fixed-\(Q\) result gives the sharp asymptotic constant. The growing-\(Q\) polynomial guarantee here has no claim of a sharp exponent or exponentially small failure probability.
+
+**Proved.** A random-subspace bound does hold under an oracle premise. If there are no informative reverse queries, the responses to successive orthonormalized source inputs are independent \(N(0,I_m/m)\), by the posterior induction. The sequence may be padded to \(q\) directions if stopped early. The Gaussian least singular value estimate therefore gives a lower squared gain
+\[
+\left(\frac{(\sqrt{m-1}-\sqrt q-s)_+}{\sqrt m}\right)^2
+\]
+with failure probability at most \(e^{-s^2/2}\). The same bound holds for a \(q\)-dimensional span independent of \(A\).
+
+**Numerical.** For \(m=n,\ q=r=2,\ \delta=0.01\), (8) alone gives lower squared gains exceeding \(0.0064\) at width \(1000\) and \(0.20\) at width \(10000\). The sharp fixed-budget limit is approximately \(0.382\).
+
+## 4. Forward products and the SGD coefficient
+
+**Proved.** For a forward input \(x\) the baseline in normalized norms is \(\sigma^2\|x\|_d^2\). The forward gain equals the Euclidean squared gain of \(A^\top/\sqrt\rho=W_0/(\sigma\sqrt\rho)\), whose entries have variance \(1/k\). Apply the posterior proof with the roles of rows and columns and of the two query orientations exchanged. This proves (4)–(5) for forward products with output dimension \(k\). The same exchange in the rank-increase proof gives (8)–(9) with \(m=k,\ n=d\) and \(\kappa=1/\sqrt\rho\). In particular (1) holds for the forward gain with \(\rho\) replaced by \(1/\rho\). For \(k<d\) the forward map has a kernel, and recovering the matrix by coordinate probes gives a zero-gain forward input. For \(k>d\) bounded away from the square aspect ratio, the exchanged version of (2) holds on the whole input space.
+
+**Proved.** At fixed query budget, the exact coefficient for any particular sequence of instances is the limit of the transcript quantity \(\mu\) in (3), whenever that limit exists. More precisely,
+\[
+R(g)-\mu\ \longrightarrow\ 0
+\quad\text{in probability}.
+\]
+By (2)'s upper bound, which holds for all shapes, \(R(g)\) is bounded in probability at fixed aspect ratio. Apply (5) with \(s\to\infty\) and \(s/\sqrt m\to0\). Since \(h\le1/\sqrt m\), the lower inequality first gives boundedness in probability of \(\mu\), and then both inequalities give the claimed convergence. This yields a graph-specific coefficient when the graph supplies limits of its transcript terms. The sharp bounds (1) apply without such graph-specific limits.
+
+**Proved.** Even one gradient step can give different limiting coefficients for the same square Gaussian block. In the construction for the lower endpoint, start at the deterministic \(u_1\) and take one gradient step on \(\frac12\|Aa\|^2\) with step size \(\eta\). With \(u_2\) the first reverse residual, the coordinates of \(Hu_1\) in \((u_1,u_2)\) tend to \((1,1)\), by the two chi-length estimates. The two columns \(Au_1,Au_2\) tend in the response basis to \((1,0)\) and \((1,1)\). Consequently the gain of \(g=(I-\eta H)u_1\) tends to
+\[
+\frac{(1-2\eta)^2+\eta^2}{(1-\eta)^2+\eta^2}.
+\]
+The values are \(1/2\) at \(\eta=1/2\) and \(2\) at \(\eta=1\). Both use the same fixed horizon and give internal transpose inputs through the readout \(g^\top W_0z\). Hence SGD and a fixed horizon alone do not determine a coefficient.
+
+## Gaussian estimates used in the proofs
+
+**Proved.** For a standard Gaussian vector \(Z\) and an \(L\)-Lipschitz \(f\), each one-sided tail of \(f(Z)-\mathbb Ef(Z)\) at \(Ls\) is bounded by \(e^{-s^2/2}\), and \(\operatorname{Var}(f(Z))\le L^2\). Here is a proof. For positive smooth \(u\), the Gaussian semigroup \(P_tu(x)=\mathbb E[u(e^{-t}x+\sqrt{1-e^{-2t}}Z)]\) satisfies
+\[
+-\frac{d}{dt}\operatorname{Ent}(P_tu)
+=\mathbb E\frac{\|\nabla P_tu\|^2}{P_tu}
+\le e^{-2t}\mathbb E\frac{\|\nabla u\|^2}{u}.
+\]
+The equality follows from Gaussian integration by parts and the generator \(\Delta-x\cdot\nabla\). The inequality follows from \(\nabla P_tu=e^{-t}P_t\nabla u\), Cauchy–Schwarz, and invariance of Gaussian measure. Integration gives \(\operatorname{Ent}(u)\le\frac12\mathbb E[\|\nabla u\|^2/u]\). Substitution of \(u=e^{\lambda f}\) and integration of the resulting inequality for \(\lambda^{-1}\log\mathbb E e^{\lambda f}\) give \(\mathbb E e^{\lambda(f-\mathbb Ef)}\le e^{\lambda^2L^2/2}\). Smoothing and truncation extend the argument to Lipschitz \(f\), with Gaussian integrability of exponentials of Lipschitz functions giving convergence. Chernoff's inequality gives the tails and expansion at zero gives the variance bound. For \(f=\|Z\|\), this also gives \(\sqrt{a-1}\le\mathbb E\chi_a\le\sqrt a\) for \(a\ge1\).
+
+**Proved.** For a standard Gaussian \(a\times b\) matrix \(G\), \(\|G\|\le\sqrt a+\sqrt b+s\) with failure probability at most \(e^{-s^2/2}\). When \(a\ge b\), \(s_{\min}(G)\ge\sqrt{a-1}-\sqrt b-s\) with the same failure bound. To prove the expectation inequalities, index by unit source vectors \(u_i\) and target vectors \(v_j\) on finite nets. Compare \(X_{ij}=v_j^\top Gu_i+z\) with \(Y_{ij}=v_j^\top g+u_i^\top h\), where \(z,g,h\) are independent standard Gaussians of the indicated dimensions and are independent of \(G\). Their covariance difference at \((ij,i'j')\) is
+\[
+(1-\langle u_i,u_{i'}\rangle)(1-\langle v_j,v_{j'}\rangle).
+\]
+It is nonnegative and vanishes for equal \(i\) or equal \(j\). In Gaussian interpolation from \(Y\) to \(X\), differentiating the expectation of a smooth function gives half the contraction of this covariance difference with the expected Hessian. This follows by differentiating \(\sqrt t X+\sqrt{1-t}Y\) and integrating by parts. For the soft maximum over all pairs, off-diagonal Hessian entries are nonpositive. For the soft minimum over \(i\) of the soft maxima over \(j\), Hessian entries for distinct \(i\)'s are nonnegative. Indeed, with common inverse temperature \(\lambda\), such an entry is \(\lambda p_i p_{i'}p_{j\mid i}p_{j'\mid i'}\) in terms of the outer and inner soft weights. This proves the upper maximum and lower minimum-of-maxima comparisons. Let the temperatures and then the net resolutions tend to infinity, using continuity on the spheres and integrability of the Gaussian norms. The centered \(z\) vanishes in expectation. The comparisons give \(\mathbb E\|G\|\le\mathbb E\chi_a+\mathbb E\chi_b\) and \(\mathbb Es_{\min}(G)\ge\mathbb E\chi_a-\mathbb E\chi_b\). Both matrix functions are 1-Lipschitz in Frobenius norm by their variational definitions. The preceding tail and chi-mean bounds complete the proof.
