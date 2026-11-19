@@ -56,10 +56,10 @@ def latent_stack(blocks: int = 2) -> Graph:
     g = Graph()
     vocab, d, latent = g.dim("vocab"), g.dim("d_model", width=1), g.dim("latent", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
-    experts = g.dim("experts", base_size=4, experts=1, granularity=1)
-    topk = g.dim("topk", base_size=2, granularity=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     for b in range(blocks):
+        experts = g.dim(f"experts{b}", base_size=4, experts=1, granularity=1)
+        topk = g.dim(f"topk{b}", base_size=2, granularity=1)
         u = g.linear(g.act(g.linear(g.norm(h, f"ln_a{b}"), d, f"W_a{b}"), "relu", f"r{b}"), d, f"W_o{b}")
         h = g.add(h, u, f"resa{b}")
         x = g.norm(h, f"ln{b}")
@@ -77,8 +77,8 @@ VOCAB, WIDTH = 64, 32
 CASES = {
     "A latent experts": (latent_experts, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
                                           "topk": 2}, "W_gate", ("granularity", "width")),
-    "A2 latent stack": (latent_stack, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
-                                       "topk": 2}, "W_gate", ("granularity", "width")),
+    "A2 latent stack": (latent_stack, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4,
+                                       "topk0": 2, "experts1": 4, "topk1": 2}, "W_gate", ("granularity", "width")),
     "B stacked heads": (M.projected_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                               "head_dim": 8}, "W_q", ("width",)),
     "B fused": (lambda: M.projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
@@ -122,8 +122,7 @@ def run(graph, base: dict, name: str, axis: str, optimizer, ratios, steps, seeds
     graph = d.graph
     rules = parameterize(d, optimizer)
     (op,) = [op for op in graph.ops if op.param is not None and op.param.name == name]
-    routes = [o for o in graph.ops if o.kind == "route" and o.inputs[1].dims[0] in (op.param.group_dims or ())
-              and any(u is op for u in Graph.upstream_ops((o.inputs[1],)))]       # the route this weight's values feed
+    routes = [o for o in graph.ops if o.kind == "route" and o.inputs[1].dims[0] in (op.param.group_dims or ())]
     out = {T: tuple(np.zeros((len(seeds), len(ratios))) for _ in range(3)) for T in steps}
     for i, seed in enumerate(seeds):
         for k, ratio in enumerate(ratios):
