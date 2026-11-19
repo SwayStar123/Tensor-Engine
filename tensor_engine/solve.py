@@ -6080,13 +6080,17 @@ WHOLE = object()        # `_implied_at_most`: an unlisted use read whole
 
 
 def _implied_at_most(implied: Propagation, sizes: Propagation) -> bool:
-    """Whether the built sizes a derivation at ``sizes`` implies are at most ``sizes``, use by use and on every ray
-    (nothing built below every size, the whole change above). Then every size that derivation reads is at least the size
-    reached from no change (the sizes read are nondecreasing in a built size, and a pre-fixed point of them:
-    `docs/findings_log.md`, 2026-11-12), a fixed point or not."""
+    """Whether the shares a derivation at ``sizes`` implies are at most the ones it read, use by use and on every ray
+    (nothing built below every share, the whole change above): each listed size at the change it was derived at
+    (`Propagation.at`), else itself. Then every size that derivation reads is at least the size reached from no change
+    (the sizes read are nondecreasing in a share, and a pre-fixed point of them: `docs/findings_log.md`, 2026-11-12), a
+    fixed point or not."""
     def read(p: Propagation, use: str):
-        listed = dict(p.sizes)
-        return listed[use] if use in listed else WHOLE if p.whole else None
+        listed, at = dict(p.sizes), dict(p.at)
+        if use not in listed:
+            return WHOLE if p.whole else None
+        h = listed[use]
+        return h if h is None or use not in at else (h - at[use]).min(ONE)
 
     def at_most(a, b) -> bool:
         return a is None or b is WHOLE or b is not None and a is not WHOLE and a.le(b)

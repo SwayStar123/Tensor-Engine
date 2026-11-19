@@ -1604,17 +1604,26 @@ def built_parts(d) -> list[BuiltPart]:
         return parts
 
     # the built evaluations' reading of the other contractions: the least fixed point of the sizes at these scales,
-    # ascending from nothing built (monotone: gpt-6-pro P65 sections 4.2, 5.1); not reached within the passes, every
-    # contraction read whole there
+    # ascending from nothing built (monotone: gpt-6-pro P65 sections 4.2, 5.1; an unsettled part read whole, as
+    # `derive_propagation` reads it); a step down, or no fixed point within the passes: every contraction read whole
     sizes = Propagation(whole=False)
     for _ in range(BUILT_PASSES):
         parts = parts_at(replace(a, propagation=sizes))
-        implied = Propagation(tuple((p.use, p.change if p.whole else p.built) for p in parts if p.change is not None),
-                              whole=False)
+        implied = Propagation(tuple((p.use, p.change if p.whole or not p.settled else p.built) for p in parts
+                                    if p.change is not None), whole=False)
         if implied == sizes:
             return parts
+        if not _ascends(sizes, implied):
+            break
         sizes = implied
     return parts_at(replace(a, propagation=Propagation()))
+
+
+def _ascends(before: Propagation, after: Propagation) -> bool:
+    """Whether every size of ``after`` is at least ``before``'s, on every ray (none built is the least)."""
+    old = dict(before.sizes)
+    return all(old.get(use) is None or size is not None and old[use].le(size) for use, size in after.sizes) \
+        and all(use in dict(after.sizes) for use in old)
 
 
 def _coarsened(read, run, whole, start: int = exponents.MAX_MONOMIALS, refused: Exception | None = None):

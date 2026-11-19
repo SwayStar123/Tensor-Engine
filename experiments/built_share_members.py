@@ -94,7 +94,7 @@ def predicted_slope(d, name: str, axis: str):
     """On ``axis``, for the use of weight ``name``: the predicted slope of r2 (2 (gain at the derived share - CLT
     gain)), of its built term alone ("pred b", the slope of r2 - 1; None: nothing built), and the share read."""
     (op,) = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
-    share = built_share(d.assumptions, op)
+    share = built_share(d.assumptions, op, d.delta[op.inputs[0].name])
     fi, fo = read_fans(op)
     clt = propagation_gain(fi, fo, None).get(axis)
     built = None if share is None else 2 * float(propagation_gain(fi, fo, share, "built").get(axis) - clt)
