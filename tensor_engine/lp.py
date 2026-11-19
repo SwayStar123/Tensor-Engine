@@ -45,7 +45,7 @@ class Certificate:
         return [target for target, _ in self.steps]
 
     def own_lp(self) -> None:
-        """Detach the rows and dual steps from the solver's shared LP data."""
+        """Detach the row and step lists and their coefficient and dual dictionaries."""
         self.rows = [(dict(form), bound) for form, bound in self.rows]
         self.steps = [(target, dict(dual)) for target, dual in self.steps]
 

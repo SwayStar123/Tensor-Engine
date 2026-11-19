@@ -4,6 +4,7 @@ import pickle
 import random
 import threading
 import traceback
+from contextlib import contextmanager
 from copy import deepcopy
 from fractions import Fraction
 from types import SimpleNamespace
@@ -18,13 +19,13 @@ from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, s
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
-from tensor_engine.exponents import Affine, Envelope, Var
+from tensor_engine.exponents import Affine, Envelope, Var, _steps
 from tensor_engine.graph import Param
 from tensor_engine import lp as lp_module
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, hdit_graph, hourglass, mlp,
-                                           mlp_with_positions, readout_into_stack, transformer)
+                                           mlp_with_positions, prenorm_tanh_stack, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
 from tests.test_stream_fixed_point import CAPPED, capped_stream
@@ -153,31 +154,81 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     assert solve._solve_memo.get() is None
 
 
-def test_derive_with_shared_lp_and_compact_share_steps_matches_full_copies(monkeypatch):
-    """Borrowed LP data and compact uncoupled steps preserve the returned rules and exact certificates."""
-    graph = mlp_with_positions()
-    fresh, certifying = solve._fresh_certificate, solve._certifying
-    templates = []
+@pytest.mark.parametrize("make_graph, optimizer", [
+    pytest.param(mlp_with_positions, ADAM, id="positions-adam"),
+    pytest.param(lambda: prenorm_tanh_stack(F(1, 2)), SGD, id="prenorm-search"),
+])
+def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeypatch, make_graph, optimizer):
+    """All five memory optimizations preserve the derivation, exact certificates and charged search steps."""
+    graph = make_graph()
+    fresh, certifying, built = solve._fresh_certificate, solve._certifying, solve._built
+    templates = {}
 
     def observe(template):
         emitted = fresh(template)
         assert emitted.rows is template.rows and emitted.steps is template.steps
-        templates.append((template, deepcopy(template.rows), deepcopy(template.steps)))
+        if id(template) not in templates:
+            templates[id(template)] = (template, deepcopy(template.rows), deepcopy(template.steps))
         return emitted
+
+    @contextmanager
+    def keep_round_solves():
+        yield solve._Since()
+
+    def build_without_row_keys(*args, **kwargs):
+        result = built(*args, **kwargs)
+        memo = solve._solve_memo.get()
+        if memo is not None:
+            memo.pop(solve._BUILD_ROW_KEYS, None)
+        return result
+
+    def derive_with_search_charge():
+        start = _steps()
+        derivation = derive_for(graph, optimizer)
+        return derivation, _steps() - start
 
     with monkeypatch.context() as patch:
         patch.setattr(solve, "_fresh_certificate", observe)
-        shared = derive_for(graph, ADAM)
+        optimized, optimized_steps = derive_with_search_charge()
     assert templates
-    for certificate, rows, steps in templates:
+    for certificate, rows, steps in templates.values():
         assert certificate.rows == rows and certificate.steps == steps
+    templates.clear()
 
     monkeypatch.setattr(solve, "_certifying", lambda **kwargs: certifying())
+    monkeypatch.setattr(solve, "_own_returned_lp", lambda certificates: None)
     monkeypatch.setattr(solve._ShareStep, "from_derivation", staticmethod(lambda d: d))
-    independent = derive_for(graph, ADAM)
+    monkeypatch.setattr(solve, "_recording_solves", keep_round_solves)
+    monkeypatch.setattr(solve, "ChainMap", lambda local, parent: parent)
+    monkeypatch.setattr(solve, "_built", build_without_row_keys)
+    reference, reference_steps = derive_with_search_charge()
 
-    assert shared == independent
-    assert shared.certificates and shared.certificates == independent.certificates
+    assert optimized == reference
+    assert optimized.certificates and optimized.certificates == reference.certificates
+    assert optimized_steps == reference_steps
+    if optimizer is ADAM:
+        assert "mu[W_h]" in optimized.coupled
+    else:
+        assert any(isinstance(c, lp_module.SearchCertificate) and c.point and c.samples
+                   for c in optimized.certificates)
+
+
+def test_own_lp_detaches_rows_and_duals():
+    """Repeated detachment preserves the certificate's values and makes both lists and their dictionaries independent."""
+    certificate = lp_module.Certificate("width", ["x"], ["x <= 1"], [({0: F(1)}, F(1))], [], [F(1)],
+                                        [(0, {0: F(1)})], objectives=[0])
+    for _ in range(2):
+        rows, steps = certificate.rows, certificate.steps
+        certificate.own_lp()
+        assert certificate.rows == rows and certificate.rows is not rows
+        assert certificate.steps == steps and certificate.steps is not steps
+        assert certificate.rows[0][0] is not rows[0][0]
+        assert certificate.steps[0][1] is not steps[0][1]
+
+    certificate.rows[0][0][0] += 1
+    certificate.steps[0][1].clear()
+    assert rows == [({0: F(1)}, F(1))]
+    assert steps == [(0, {0: F(1)})]
 
 
 def test_memo_returns_copies():

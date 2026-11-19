@@ -1762,6 +1762,9 @@ def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], p
     return tuple(d for d in kept if not d.frozen) + tuple(d for d in kept if d.frozen), frozenset(seen - held)
 
 
+_BUILD_ROW_KEYS = "build row keys"
+
+
 def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False, structure: InitStructure | None = None) -> Build:
     """`build`, once per equal inputs within a `derive` call (`_solve_memo`), a hit replaying the logs the build
@@ -1778,7 +1781,8 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     if key not in memo:
         made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
         memo[key] = (same, made, logs)
-        memo.setdefault("build row keys", {})[id(made.rows)] = made.rows, tuple(expr for expr, _ in made.rows)
+        # Hold the read-only row list while its identity indexes the expression tuple.
+        memo.setdefault(_BUILD_ROW_KEYS, {})[id(made.rows)] = (made.rows, tuple(expr for expr, _ in made.rows))
         return made
     memo[key][2].replay()       # the claim reads and branches the skipped build logged
     return memo[key][1]
@@ -2469,13 +2473,9 @@ def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str
 
 def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
     memo = _solve_memo.get()
-    built = None if memo is None else memo.get("build row keys", {}).get(id(rows))
-    if built is None:
-        expressions = tuple(expr for expr, _ in rows)
-    else:
-        # A memoised Build's rows are read-only, so repeated keys use the very same Affine objects.
-        assert built[0] is rows
-        expressions = built[1]
+    row_keys = None if memo is None else memo.get(_BUILD_ROW_KEYS)
+    built = None if row_keys is None else row_keys.get(id(rows))
+    expressions = tuple(expr for expr, _ in rows) if built is None else built[1]
     return (expressions, tuple(variables), tuple(order),
             axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
 
@@ -3777,12 +3777,10 @@ def _own_returned_lp(certificates: tuple) -> None:
         for child in node.children:
             yield from leaves(child)
 
-    copied = set()
     for certificate in certificates:
         for leaf in (leaves(certificate.tree) if isinstance(certificate, SearchCertificate) else (certificate,)):
-            if not leaf.infeasible and id(leaf) not in copied:
+            if not leaf.infeasible:
                 leaf.own_lp()
-                copied.add(id(leaf))
 
 
 @contextmanager
@@ -3879,7 +3877,7 @@ def _rule(derivation: Derivation, v: Var):
 
 @dataclass
 class _ShareStep:
-    """The uncoupled solve's inputs to propagation, with room for the share iteration's diagnostics."""
+    """Keep the uncoupled solve's scales, inputs and diagnostics read or updated by the share iteration."""
 
     graph: Graph
     assumptions: Assumptions
@@ -3897,8 +3895,7 @@ class _ShareStep:
 
     @classmethod
     def from_derivation(cls, d: Derivation) -> _ShareStep:
-        return cls(d.graph, d.assumptions, d.scales, d.evaluated_factors, d.violations, d.held_inits, d.floated_inits,
-                   d.settled, d.issues, d.joint_optimality_unchecked, d.capped_shares, d.built_changes, d.under_read)
+        return cls(**{f.name: getattr(d, f.name) for f in fields(cls)})
 
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
