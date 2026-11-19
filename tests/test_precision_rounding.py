@@ -131,7 +131,7 @@ def test_expected_variance_against_monte_carlo(law, step):
     assert expected <= min(2 * u * 0.05 * step, (u * 0.05) ** 2)
 
 
-WEAK = TrainingScale.iso_horizon()
+WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 CENTRED = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
                         mean_noise_ratio=0.5, stationary_response=StationaryResponse.CENTRED)
 B, D = Mono.of(batch=1), Mono.of(tokens=1)
@@ -152,7 +152,7 @@ def test_step_diffusion_hand_derived(transform, scale, diffusion):
 
 
 @pytest.mark.parametrize("transform", [Identity(), Elementwise(), Elementwise(memory_class="hybrid")], ids=str)
-def test_accumulated_batch_diffusion_is_iso_horizon(transform):
+def test_accumulated_batch_diffusion_is_noise_dominated(transform, duration_exponent=Fraction(-1, 2)):
     """With lr absorbing the filter's gain (heavy ball 1/(1 - beta1)) and the step's noise carried by the same gain,
     the accumulated batch diffusion T diffusion^2 is O(1) in batch and duration."""
     s = schedule(transform, WEAK)

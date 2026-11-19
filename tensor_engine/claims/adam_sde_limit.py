@@ -70,7 +70,7 @@ ADAM_SDE_LIMIT_CLASSES = Claim(
     used_by=("Elementwise.response_claims, read by sde.schedule: cited as proved, under the default Gaussian "
              "innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint "
              "limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three "
-             "under TrainingScale.iso_horizon()"),
+             "under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))"),
     statement=("For K executed Adam steps (β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1), bmin > 0, any K-dependence, so every "
                "memory class), gradients f + s ξ_j with iid N(0, 1) ξ, f/s = φ/√K (φ ≥ 0) and eps = e s (e > 0), "
                "S_K = Σ_t u_t satisfies for every K ≥ φ²: φ√K/(√3 + e) − Lφ² − 6(1 + √Λ) ≤ E S_K ≤ "
@@ -108,7 +108,7 @@ ADAM_SDE_LIMIT_DECAY = Claim(
     bounds=Bounds.EXACT,
     used_by=("Elementwise.response_claims, read by sde.schedule (cited like adam_sde_limit_classes); "
              "tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's decoupled weight decay for "
-             "fixed, hybrid and slow memory under TrainingScale.iso_horizon()"),
+             "fixed, hybrid and slow memory under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))"),
     statement=("A decoupled per-step decay ℓ/K over the horizon of K steps retains e^(−2ℓ) ≤ (1 − ℓ/K)^K ≤ e^(−ℓ) "
                "when 2ℓ ≤ K. Exponent reading: for λ_K = c K^(−γ), c > 0, the retention (1 − λ_K)^K is eventually in "
                "some [m, M] ⊂ (0, 1) iff γ = 1, i.e. per-step decay ∝ h = B/D (the lr-coupled λ ∝ h/η = (B/D)^½ "

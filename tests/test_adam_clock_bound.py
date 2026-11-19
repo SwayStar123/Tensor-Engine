@@ -18,6 +18,8 @@ from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.sde import Exposure, TrainingScale, schedule
 
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
+
 
 
 def _clock(scheduled) -> str:
@@ -363,6 +365,6 @@ def test_the_rendered_bfloat16_clock_keeps_representability_stated():
     assert state["v"].item() == 0.0
     assert step.item() == 2048.0 > math.sqrt(2)
 
-    scheduled = schedule(Elementwise(), TrainingScale.iso_horizon(), betas=betas, eps=eps)
+    scheduled = schedule(Elementwise(), MATCHED_SCALE, betas=betas, eps=eps)
     assert _clock(scheduled) == "decided"
     assert REPRESENTABLE_SECOND_MOMENT in scheduled.assumes and REPRESENTABLE_SECOND_MOMENT.rung is Rung.STATED

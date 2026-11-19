@@ -1,5 +1,6 @@
 """The primitive registry (`tensor_engine.primitives`): one class per op kind holds all of that kind's knowledge."""
 import math
+from fractions import Fraction
 
 import pytest
 
@@ -15,6 +16,8 @@ from tensor_engine.rulelang import DIRECTIONS
 
 from tensor_engine.model_zoo import models as M
 from tests.models_pretrained import pretrained_mlp
+
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity")
 
@@ -1298,9 +1301,9 @@ def test_scheduling_runs_with_torch_unavailable():
             "from tensor_engine.calculus import Elementwise, Identity; "
             "from tensor_engine.sde import TrainingScale, schedule; "
             "from tensor_engine.assumptions import REPRESENTABLE_SECOND_MOMENT; "
-            "schedule(Identity(), TrainingScale.iso_horizon()); "
-            "schedule(Elementwise(), TrainingScale.iso_horizon()); "
-            "s = schedule(Elementwise(), TrainingScale.iso_horizon(), betas=(0.5, 0.75), eps=2**-60); "
+            "schedule(Identity(), MATCHED_SCALE); "
+            "schedule(Elementwise(), MATCHED_SCALE); "
+            "s = schedule(Elementwise(), MATCHED_SCALE, betas=(0.5, 0.75), eps=2**-60); "
             "assert REPRESENTABLE_SECOND_MOMENT in s.assumes; "
             "assert sys.modules['torch'] is None; print('ok')")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,

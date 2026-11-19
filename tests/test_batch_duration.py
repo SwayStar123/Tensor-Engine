@@ -40,9 +40,13 @@ from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import references as ref
 
 
+MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
+WEAK = TrainingScale.noise_dominated(duration_exponent=MATCHED)    # A ~ D^-1/2, noise dominant: a = -D/2, b = -B/2
+
+
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
     return TrainingScale(A, sigma, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                         mean_noise_ratio=1, **kwargs)
+                         mean_noise_ratio=1, **{"duration_exponent": MATCHED, **kwargs})
 
 
 def test_schedule_uses_parameter_exposure_scaling():
@@ -556,8 +560,8 @@ EXPONENTS = ("steps", "lr", "eps", "weight_decay", "weight_decay_decoupled", "we
 FIXED_ADAM = Elementwise(memory_class="fixed")
 EXPERT_EXPOSURE = Exposure(Mono.of(experts=-1), Fraction(1, 4))
 DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedule
-    (TrainingScale.iso_horizon(), Exposure()), (ranged(Mono.of(tokens="-1/2")), Exposure()),
-    (TrainingScale.iso_horizon("experts"), EXPERT_EXPOSURE)]     # A read at the expert's own tokens
+    (WEAK, Exposure()), (ranged(Mono.of(tokens="-1/2")), Exposure()),
+    (TrainingScale.noise_dominated("experts", duration_exponent=MATCHED), EXPERT_EXPOSURE)]   # A at the expert's tokens
 
 
 NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
@@ -582,7 +586,7 @@ def assumption(result, name):
 
 def test_gaussian_innovations_are_the_default_law():
     assert TrainingScale().innovations is Innovations.GAUSSIAN
-    assert TrainingScale.iso_horizon().innovations is Innovations.GAUSSIAN
+    assert WEAK.innovations is Innovations.GAUSSIAN
     assert with_innovations(TrainingScale(), None).innovations is None
 
 
@@ -909,11 +913,11 @@ def test_parameterize_passes_transform_data():
     assert rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
 
-@pytest.mark.parametrize("training", [ranged, TrainingScale.iso_horizon])
+@pytest.mark.parametrize("training", [ranged, lambda: TrainingScale.noise_dominated(duration_exponent=None)])
 @pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
 def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
     """The engine derives fixed memory for a normalised sphere step: no beta clock moves, also under the execution
-    convention (`TrainingScale.iso_horizon`)."""
+    convention (`TrainingScale.noise_dominated`)."""
     optimizer = Sphere(inner)
     rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer, training=training())["W_h1"]
     assert rule.memory_class == "fixed"
@@ -935,7 +939,7 @@ def test_innovations_do_not_reach_a_sphere_normalised_step():
 def test_memory_classes_set_the_beta_clocks_at_the_execution_scale():
     h = Mono.of(batch=1, tokens=-1)
     clocks = [(rule.one_minus_beta1, rule.one_minus_beta2)
-              for rule in (schedule(Elementwise(memory_class=memory), TrainingScale.iso_horizon(), betas=(0.9, 0.99))
+              for rule in (schedule(Elementwise(memory_class=memory), WEAK, betas=(0.9, 0.99))
                            for memory in ("slow", "hybrid", "fixed"))]
     assert clocks == [(h, h), (Mono(), h), (Mono(), Mono())]
 
@@ -953,7 +957,6 @@ def test_fixed_memory_ignores_unused_first_moment_crossing():
     assert result.lr == Mono.of(batch="1/2", tokens="-1/2")
 
 
-WEAK = TrainingScale.iso_horizon()      # A ~ D^-1/2, noise dominant at the base: a = -D/2, b = -B/2
 MEAN = TrainingScale(Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=4)    # a = b = A = 0
 HALF = Mono.of(batch="1/2", tokens="-1/2")
 DRIFT = Mono.of(batch=1, tokens=-1)
@@ -1161,7 +1164,7 @@ def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False)
 
 
 @pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192), (16, 32768)])
-def test_heavy_ball_displacement_is_iso_horizon(batch, tokens, one_thread):
+def test_heavy_ball_displacement_is_noise_dominated(batch, tokens, one_thread, duration_exponent=MATCHED):
     # shipped SGD at the engine's rendered lr and beta1 (`_heavy_ball_run`) moves the weights by O(1) over the run, as
     # at the base: its lr absorbs the gain 1/(1 - beta1). Tolerance 10%: beta1^k = (1 - 0.1 B/D)^(D/B) is e^-0.1 up to
     # O(B/D), and 20000 coordinates give about 0.7% per run
@@ -1183,7 +1186,7 @@ def _relaxed_mean(weight, group, batch, tokens):
 
 
 @pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192)])
-def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
+def test_heavy_ball_decay_equilibrium_is_noise_dominated(batch, tokens, one_thread, duration_exponent=MATCHED):
     """With decoupled decay at base 0.8 (lr wd k = 1.024 at the base), weights started at 1 relax as
     (1 - lr wd)^k toward the equilibrium -m / wd of the drift's first moment m = g / (1 - beta1) (`_relaxed_mean`).
     Under the rendered wd (heavy ball's gain carried) lr wd k and m / wd are the base's, so the final mean weight is the
@@ -1235,7 +1238,7 @@ def _at_expert_data(mono: Mono, point: dict) -> float:
 
 def _displaced(transform, displacement=DISPLACEMENT, zero_init=False):
     """(Delta = 1 schedule, displaced schedule) for an expert's parameter under the weak force."""
-    unit_scale = TrainingScale.iso_horizon("experts")
+    unit_scale = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
     return tuple(schedule(transform, replace(unit_scale, displacement=delta), exposure=EXPERT_EXPOSURE,
                           zero_init=zero_init) for delta in (Mono(), displacement))
 
@@ -1266,7 +1269,7 @@ def test_decay_moves_the_weight_by_the_displacement(transform, zero_init):
     """Decay the size of the update: lr wd moves a weight of trained scale s by s K lr wd = Delta over the run, s the
     larger of the init's (Theta(1) along batch and tokens) and Delta, so s = 1 for a nonzero init and Delta for a zero
     one; wd = (lr wd) / lr. (At an expert's data Delta grows with experts at fixed tokens: it crosses the init.)"""
-    unit, moved = (schedule(transform, replace(TrainingScale.iso_horizon(), displacement=delta), zero_init=zero_init)
+    unit, moved = (schedule(transform, replace(WEAK, displacement=delta), zero_init=zero_init)
                    for delta in (Mono(), DISPLACEMENT))
     for point in ({"batch": 16, "tokens": 4096}, {"batch": 64, "tokens": 2048}):
         delta = DISPLACEMENT.value(point)
@@ -1284,14 +1287,14 @@ def test_decay_at_an_expert_refuses_where_the_displacement_crosses_the_init():
 
 
 def test_decay_under_a_displacement_needs_the_init_and_comparable_scales():
-    no_init = schedule(Identity(), replace(TrainingScale.iso_horizon(), displacement=DISPLACEMENT))
+    no_init = schedule(Identity(), replace(WEAK, displacement=DISPLACEMENT))
     assert isinstance(no_init.lr, Mono) and isinstance(no_init.weight_decay, Undetermined)
     assert "whether the parameter starts at zero" in no_init.weight_decay_decoupled.reason
-    crossing = schedule(Identity(), replace(TrainingScale.iso_horizon(), displacement=Mono.of(batch="1/4",
+    crossing = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch="1/4",
                                                                                             tokens="-1/2")),
                         zero_init=False)
     assert "cross" in crossing.weight_decay.reason
-    unit = TrainingScale.iso_horizon()       # at Delta = 1 the init is not read
+    unit = WEAK       # at Delta = 1 the init is not read
     assert schedule(Identity(), unit).weight_decay == schedule(Identity(), unit, zero_init=False).weight_decay
 
 
@@ -1299,8 +1302,8 @@ def test_parameterize_reads_each_parameters_init_for_its_decay():
     """A nonzero-init weight and a zero-init bias under one displacement: s = 1 and s = Delta."""
     d = derive_for(mlp(depth=0, zero_bias=True), ADAM)
     assert d.params["W_out"].sigma is not None and d.params["b_out"].sigma is None
-    scale = replace(TrainingScale.iso_horizon(), displacement=DISPLACEMENT)
-    unit, moved = (parameterize(d, ADAM, MultiplierFree(), ts) for ts in (TrainingScale.iso_horizon(), scale))
+    scale = replace(WEAK, displacement=DISPLACEMENT)
+    unit, moved = (parameterize(d, ADAM, MultiplierFree(), ts) for ts in (WEAK, scale))
     point = {"batch": 16, "tokens": 4096}
     for name, trained in (("W_out", 1.0), ("b_out", DISPLACEMENT.value(point))):
         lr_wd = (moved[name].lr.value(point) * moved[name].weight_decay.value(point)
@@ -1312,7 +1315,7 @@ def test_parameterize_reads_each_parameters_init_for_its_decay():
 def test_a_weight_relative_step_needs_the_displacement_below_its_init(displacement, determined):
     """`RELATIVE_WEIGHT_SCALE` reads RMS(W) at the init's scale: a displacement above it would move RMS(W)."""
     relative = Relative(Elementwise(memory_class="fixed"), normalised=False)
-    unit, moved = (schedule(relative, replace(TrainingScale.iso_horizon(), displacement=delta), zero_init=False)
+    unit, moved = (schedule(relative, replace(WEAK, displacement=delta), zero_init=False)
                    for delta in (Mono(), displacement))
     point = {"batch": 16, "tokens": 4096}
     if determined:
@@ -1342,11 +1345,11 @@ def test_a_slow_declaration_over_a_fixed_executed_filter_is_refused(transform):
     """M9: a rule-data override declaring slow memory while the step executes its fixed momentum (a tail at a constant
     0.95) has a first-moment memory that does not move with the slow clock B/D."""
     declared = transform_rule_data(transform, memory_class="slow")
-    result = schedule(declared, TrainingScale.iso_horizon())
+    result = schedule(declared, WEAK)
     assert isinstance(result.lr, Undetermined)
     assert "has memory clock 1, but the declared slow first-moment clock is B D^-1" in result.lr.reason
     executed = replace(transform, memory_class="slow")      # the slow constructor executes beta1
-    assert not isinstance(schedule(executed, TrainingScale.iso_horizon()).lr, Undetermined)
+    assert not isinstance(schedule(executed, WEAK).lr, Undetermined)
 
 
 @pytest.mark.parametrize("shrink, derives", [(1.0, True), (1 - 1e-8, False)], ids=["beta1", "shrunk"])
@@ -1357,12 +1360,12 @@ def test_a_slow_tail_is_read_from_its_exact_gap(shrink, derives):
         class Shrunk(Elementwise):
             def momentum_filter(self, betas):
                 return Filter.geometric(1 - betas[0], 1 - betas[0], shrink * betas[0])
-    result = schedule(Shrunk(memory_class="slow"), TrainingScale.iso_horizon())
+    result = schedule(Shrunk(memory_class="slow"), WEAK)
     assert isinstance(result.lr, Undetermined) != derives
     if not derives:
         assert "has memory clock 1, but the declared slow first-moment clock is B D^-1" in result.lr.reason
     else:
-        assert result.lr == schedule(Elementwise(memory_class="slow"), TrainingScale.iso_horizon()).lr
+        assert result.lr == schedule(Elementwise(memory_class="slow"), WEAK).lr
 
 
 def _tailed(ratio):
@@ -1493,8 +1496,8 @@ def test_a_fixed_or_hybrid_declaration_over_a_beta_filter_is_the_declared_classs
     under fixed clocks is a constant-beta filter, O(1) memory, and derives the native class's rule (the forward
     refusal needs a constant-tail filter whose memory does not move, which a clock check can see only where one moves)."""
     adam = Elementwise(memory_class="slow")
-    declared = schedule(transform_rule_data(adam, memory_class=memory), TrainingScale.iso_horizon())
-    native = schedule(Elementwise(memory_class=memory), TrainingScale.iso_horizon())
+    declared = schedule(transform_rule_data(adam, memory_class=memory), WEAK)
+    native = schedule(Elementwise(memory_class=memory), WEAK)
     assert not isinstance(declared.lr, Undetermined)
     assert (declared.lr, declared.update) == (native.lr, native.update)
 
@@ -1505,16 +1508,16 @@ def test_slow_lion_memory_follows_its_beta2_clock():
     lion = Elementwise(damped=False, memory_class="slow")
     assert [r for _, r in lion.momentum_filter((0.99, 0.999)).tails] == [0.999]
     H = Mono.of(batch=1, tokens=-1)
-    assert schedule(lion, TrainingScale.iso_horizon()).lr == H      # lr = horizon - response, response degree 0
+    assert schedule(lion, WEAK).lr == H      # lr = horizon - response, response degree 0
     split = transform_rule_data(lion, memory_clocks=MemoryClocks(H, H / 2))
-    assert schedule(split, TrainingScale.iso_horizon()).lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=H / 2, unit=H)[0]
+    assert schedule(split, WEAK).lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=H / 2, unit=H)[0]
 
 
 def test_iso_horizon_is_each_parameter_family_at_its_exposure():
     """`schedule` reads the stated A at the parameter's own tokens D E: one weak force puts an expert on its family
     A ~ (D E)^-1/2 = its step noise (B E)^-1/2 times (B/D)^1/2, where slow Adam's lr is h - (a - b) = h / 2."""
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    weak = TrainingScale.iso_horizon("experts")
+    weak = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
     routed = schedule(Elementwise(), weak, exposure=exposure)
     assert routed.lr == Mono.of(batch=1, tokens=-1) * Fraction(1, 2)
     stated = TrainingScale(Mono.of(tokens="-1/2", experts="1/2"), axis_ranges=weak.axis_ranges, mean_noise_ratio=0.5)

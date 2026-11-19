@@ -17,7 +17,7 @@ def adam_sde_limit_column_sums_identity : Prop :=
       (K : ℝ) ≤ ∑ k, (∑ t, a t k) ^ 2 ∧ ∑ k, (∑ t, a t k) ^ 2 ≤ 6 * K
 
 /-- For K executed Adam steps (β1(K) ∈ [0, 1), β2(K) ∈ [bmin, 1), bmin > 0, any K-dependence, so every memory class), gradients f + s ξ_j with iid N(0, 1) ξ, f/s = φ/√K (φ ≥ 0) and eps = e s (e > 0), S_K = Σ_t u_t satisfies for every K ≥ φ²: φ√K/(√3 + e) − Lφ² − 6(1 + √Λ) ≤ E S_K ≤ √(3K₁) φ√K + Lφ² + 6√Λ, √Var S_K ≥ √K/(√3 + e) − √6 Bφ − 12√Λ, Var S_K ≤ (24√(3K₂) + 4φ²(2K₁ + 10 + 4K₃/3)) K + 256/bmin³ + 3456/bmin⁵, and at φ = 0 Var S_K ≥ K/(√3 + e)² for every K; K_p from adam_sde_ema_neg_moment, L = K₁ + 2√(2K₃), B = K₁ + 320 + 9K₃/8, Λ = 6/bmin⁵, none growing as e → 0. The lower bounds turn positive at K ≈ 2.4·10⁴ (drift) and 1.4·10⁷ (diffusion) for bmin = 0.999, φ = 1, e → 0; the diffusion threshold grows like (φK₃)² (table: docs/research/adam_sde_theorem.md D4). Exponent reading: for η_K = η0 K^(−γ), η0 > 0, η_K E S_K (φ > 0) and η_K² Var S_K (every φ ≥ 0) are eventually in some [m, M] ⊂ (0, ∞) iff γ = 1/2: lr ∝ h^½, h = B/D = 1/K.
-    Used by: Elementwise.response_claims, read by sde.schedule: cited as proved, under the default Gaussian innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three under TrainingScale.iso_horizon().
+    Used by: Elementwise.response_claims, read by sde.schedule: cited as proved, under the default Gaussian innovations, for fixed (the derived response) and for hybrid and slow memory (next to their stated joint limit); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's Adam lr for all three under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_classes_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -59,7 +59,7 @@ def adam_sde_limit_classes_scaling : Prop :=
           m ≤ η K ^ 2 * variance (S K) volume ∧ η K ^ 2 * variance (S K) volume ≤ M) ↔ γ = ((1 : ℝ) / 2))
 
 /-- A decoupled per-step decay ℓ/K over the horizon of K steps retains e^(−2ℓ) ≤ (1 − ℓ/K)^K ≤ e^(−ℓ) when 2ℓ ≤ K. Exponent reading: for λ_K = c K^(−γ), c > 0, the retention (1 − λ_K)^K is eventually in some [m, M] ⊂ (0, 1) iff γ = 1, i.e. per-step decay ∝ h = B/D (the lr-coupled λ ∝ h/η = (B/D)^½ follows with adam_sde_limit_classes).
-    Used by: Elementwise.response_claims, read by sde.schedule (cited like adam_sde_limit_classes); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's decoupled weight decay for fixed, hybrid and slow memory under TrainingScale.iso_horizon().
+    Used by: Elementwise.response_claims, read by sde.schedule (cited like adam_sde_limit_classes); tests/test_adam_sde_limit.py checks that its exponent is sde.schedule's decoupled weight decay for fixed, hybrid and slow memory under TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_limit_decay_identity : Prop :=
   ∀ (l : ℝ) (K : ℕ), 0 ≤ l → 2 * l ≤ K →

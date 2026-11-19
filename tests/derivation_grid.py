@@ -1,11 +1,14 @@
 """Shared derivation cases used by the behaviour dump and rule differential."""
 from dataclasses import replace
+from fractions import Fraction
 
 from tensor_engine import Assumptions, Graph, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Kronecker, Orthogonal, Sphere
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
+
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 
 GRAPHS = {
@@ -91,7 +94,7 @@ ASSUMPTIONS = {
 FULL_ASSUMPTIONS = {"deep", "transformer", "attn_plain", "mlp2_relu", "moe"}
 
 TRAINING_SCALES = (       # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
-    None, TrainingScale.iso_horizon(), replace(TrainingScale.iso_horizon(), stationary_response="centred"),
+    None, MATCHED_SCALE, replace(MATCHED_SCALE, stationary_response="centred"),
     # on the iso-horizon family: A / sigma_step = 100 (B/D)^1/2 >= 3.1 over the range
     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                   mean_noise_ratio=100))

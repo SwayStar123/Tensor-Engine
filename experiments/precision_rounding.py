@@ -26,6 +26,7 @@ import copy
 import json
 import math
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -160,7 +161,7 @@ def main(quick: bool, sweep: str, label_noise: float) -> int:
     steps_at_max, draws, roundings = (16, 4, 16) if quick else (64, 8, 64)
     graph = mlp(act="tanh")
     d = derive_for(graph, ADAM)
-    scale = TrainingScale.iso_horizon()
+    scale = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     rules = parameterize(d, ADAM, training=scale)
     names = [n for n, r in d.params.items() if r.mu is not None]
     max_batch = max(batches)

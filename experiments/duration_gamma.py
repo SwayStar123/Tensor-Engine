@@ -20,10 +20,13 @@ import os
 import sys
 import time
 from collections import defaultdict
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 import torch
+
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 from experiments.duration_stats import (
@@ -92,7 +95,7 @@ def engine_gamma(preset):
     """The engine's duration exponent of the peak lr of ``preset``'s sweep (lr ~ tokens^-gamma at fixed horizon) under the
     weak-force training scale; ValueError if a parameter's lr is undetermined or the exponents differ."""
     geometry, _, d, _ = _derived(preset)
-    schedules = parameter_schedules(d, geometry.optimizer, TrainingScale.iso_horizon())
+    schedules = parameter_schedules(d, geometry.optimizer, MATCHED_SCALE)
     undetermined = [n for n, sch in schedules.items() if isinstance(sch.lr, Undetermined)]
     if undetermined:
         raise ValueError(f"{preset}: lr undetermined for {undetermined}: no engine gamma")

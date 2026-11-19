@@ -26,6 +26,8 @@ from experiments.compounding_bias import f32
 from experiments.precision_emulation import FORMAT_OF
 from tensor_engine.formats import FP32
 
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
+
 
 LOW = (torch.bfloat16, torch.float16)
 
@@ -312,7 +314,7 @@ def test_noisy_grad_accumulation_follows_the_mean_field(sd):
 def test_exponents_on_gpt():
     d = derive_for(gpt(), ADAM)
     plain = exponents(d, ADAM)
-    trained = exponents(d, ADAM, training=TrainingScale.iso_horizon())
+    trained = exponents(d, ADAM, training=MATCHED_SCALE)
     n = Mono.of(width=1)
     assert plain["W_q0"].freeze == Mono() and plain["W_q0"].flush == -n
     assert plain["W_q0"].update == Mono.of(width="-1/2")      # lr n^-1 times a unit Adam step over an n^-1/2 init
@@ -326,7 +328,7 @@ def test_exponents_on_gpt():
     lookups = {name for name, r in d.params.items() if r.geometry.lookup_only}
     assert lookups == {"wte", "wpe"} and all(isinstance(trained[name].flush, Undetermined) for name in lookups)
     assert all(e.eps == e.flush for name, e in trained.items() if name not in lookups)
-    sgd = exponents(derive_for(gpt(), SGD), SGD, training=TrainingScale.iso_horizon())["W_q0"]
+    sgd = exponents(derive_for(gpt(), SGD), SGD, training=MATCHED_SCALE)["W_q0"]
     assert sgd.freeze is sgd.flush is sgd.eps is None
     assert sgd.update == q.update
 
@@ -344,7 +346,7 @@ def test_a_moment_of_other_than_the_gradient_has_no_derived_conditions(optimizer
 def test_a_factored_moment_s_sums_have_no_one_square_flush_law():
     """Adafactor's executed R and C sum g^2 over a fan (n g^2 on a hidden matrix, as its executor stores them): freezing
     reads 1 - beta2 alone, as Adam's; the flush and eps onsets read one statistic's law, so they are undetermined."""
-    optimizer, training = Sphere(Chain(Elementwise(power=2, moment="factored"))), TrainingScale.iso_horizon()
+    optimizer, training = Sphere(Chain(Elementwise(power=2, moment="factored"))), MATCHED_SCALE
     d = derive_for(mlp(biases=False), optimizer)
     e = exponents(d, optimizer, training=training)["W_h1"]
     adam = exponents(derive_for(mlp(biases=False), ADAM), ADAM, training=training)["W_h1"]
@@ -469,7 +471,7 @@ def test_a_fixed_block_mean_rounds_to_the_zero_gain_tie():
 
 
 def test_onsets_solve_their_conditions():
-    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.iso_horizon())["W_q0"]
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=MATCHED_SCALE)["W_q0"]
     store = FORMAT_OF[torch.float16]
     base = Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6)
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
@@ -534,7 +536,7 @@ def test_zero_inputs_take_their_limit_or_are_refused_not_divided_by():
 
 def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size():
     """Every condition but ``accumulate`` (1 / micro-batches, not zero) reads a zero base value."""
-    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.iso_horizon())["W_q0"]
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=MATCHED_SCALE)["W_q0"]
     store = FORMAT_OF[torch.float16]
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
     out = onsets(e, Base(update=0.0, micro_batches=4, one_minus_beta2=0.0, gradient_rms=0.0, eps=0.0), sizes, store,
@@ -548,7 +550,7 @@ def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size():
     (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 1.0, "flush level 1.0"),
 ], ids=["no-micro-batches", "level-0", "level-1"])
 def test_onsets_refuse_the_inputs_that_have_no_value(base, level, message):
-    e = exponents(derive_for(gpt(), ADAM), ADAM, training=TrainingScale.iso_horizon())["W_q0"]
+    e = exponents(derive_for(gpt(), ADAM), ADAM, training=MATCHED_SCALE)["W_q0"]
     with pytest.raises(DerivationError, match=message):
         onsets(e, base, {"width": 64.0}, FORMAT_OF[torch.float16], level=level)
 

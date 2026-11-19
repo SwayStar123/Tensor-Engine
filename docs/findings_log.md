@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — The duration lr's token power is an asserted exponent γ_D; the batch power needs only noise dominance
+
+Refereed theory P135 (`pro_answers/verify/p135.md` on `pro-answers`): with the engine's clocks and noise dominance at
+both ends, Adam sees (η, B, K) only through T = η√B·K and τ = η/√B, so η* = B^(1−a) g(D) (a = ½ Adam, 0 SGD). γ_D =
+d ln g / d ln D is not graph-determined, and loss or noise-growth power laws do not identify it.
+- Engine: `TrainingScale.duration_exponent` (exact rational) replaces `MATCHED_HORIZON` and `iso_horizon`. A joint
+  drift-diffusion match keeps its batch power and takes D^γ_D (`asserted_duration_exponent`).
+- Read γ_D: lr, step RMS and step diffusion (with lr); lr-coupled decay and gradient-coupled L2 (against it). Batch
+  only: ε ∝ B^-½, 1 − β ∝ B/D, per-step decay ∝ B/D, the filter gain.
+- Unasserted, the first group is undetermined, naming the derived batch power and D^[−1, 0] (constant or floored
+  schedule).
+- The matched horizon is each transform's own exponent: −½ for Adam (all memory classes) and SGD (heavy ball as lr ×
+  gain), so −½ reproduces the old coefficients; a sign step on a slow clock (B^1) matches at −1.
+- A mean-dominated drift-only rule and a declared response read their own D power: no premise, and an asserted γ_D is
+  refused (`UNREAD_DURATION_EXPONENT`). Open: O19.
+
 ## 2026-11-18 — The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime
 
 Refines the entry below. Pre-registered regime test, `cl-batch-duration-regime`, `research/batch_duration_regime/REPORT.md`

@@ -181,10 +181,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
-  - **O19 Duration law off the matched horizon.** √B holds inside its regime; the duration lr's D^-½ rests on matched
-    D / B_simple, which CPU runs violate (findings 2026-11-18). The engine states the premise and refuses without it.
-    Next: a duration law for runs whose D / B_simple drifts (theory first), and a run on the family (larger scale) to
-    test D^-½ inside it.
+  - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
+    (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
+    holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
+    γ_D branches, and a duration law for decay-to-zero schedules (outside D^[−1, 0]).
   - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
