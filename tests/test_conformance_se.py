@@ -8,7 +8,7 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.validate import Check, conformance, fit, module_conformance
+from tensor_engine.validate import BASE_EPS, Check, conformance, fit, module_conformance
 from tests.test_conformance import MLP
 from tests.test_module_conformance import EXAMPLE, BiaslessMLP
 
@@ -61,7 +61,7 @@ def _assert_se(checks, seeds, deterministic=()):
 
 @pytest.mark.parametrize("seeds", [1, 4])
 def test_graph_conformance_reports_the_slope_se(seeds):
-    _assert_se(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": seeds}), seeds)
+    _assert_se(conformance(mlp(), ADAM.with_base(eps=BASE_EPS), "width", **{**MLP, "seeds": seeds}), seeds)
 
 
 @pytest.mark.parametrize("seeds", [1, 4])
@@ -69,7 +69,7 @@ def test_module_conformance_reports_the_slope_se(seeds):
     torch.manual_seed(0)
     traced = trace(BiaslessMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
-    result = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                seeds=seeds)
+    result = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
+                                ADAM.with_base(eps=BASE_EPS), seeds=seeds)
     for checks in result.values():
         _assert_se(checks, seeds, deterministic={("grad", "down.weight")})

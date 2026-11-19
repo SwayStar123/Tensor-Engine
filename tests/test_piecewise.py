@@ -847,8 +847,8 @@ def _gate(graph, optimizer, axis, base, base_depth=None, deviations=()):
     """The forward and change checks of an executed conformance run (widths base x 1..8) conform at STACK_SIZES, but
     for ``deviations`` (open on their side); returns them, for the caller to check each deviation is seen in some run
     (`validate.stale`)."""
-    checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth,
-                                  seeds=STACK_SEEDS)
+    checks = validate.conformance(graph, optimizer.with_base(eps=validate.BASE_EPS), axis, ratios=(1, 2, 4, 8),
+                                  base=base, base_depth=base_depth, seeds=STACK_SEEDS)
     checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
     assert validate.off(checks, STACK_SIZES) == []
     return checks

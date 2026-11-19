@@ -32,15 +32,14 @@ def _logit(x: torch.Tensor) -> float:
     return float(x.reshape(2, -1)[0].double() @ DIRECTION)
 
 
-def _limit_logits(optimizer, base_lr: float, base_eps, seeds: int, grown: bool = False) -> list[tuple[dict, dict]]:
-    """(step-0, step-1) logit series per seed, as {order: coefficient}."""
+def _limit_logits(optimizer, base_lr: float, seeds: int, grown: bool = False) -> list[tuple[dict, dict]]:
+    """(step-0, step-1) logit series per seed, as {order: coefficient}, at ``optimizer``'s base eps."""
     g = _graph(grown)
     derivation = derive_for(g, optimizer)
     rules = parameterize(derivation, optimizer)
     out = []
     for seed in range(seeds):
-        model = LimitModel(g, derivation, rules, optimizer, BASE, base_lr=base_lr, base_eps=base_eps, virtual=256,
-                           sample=256, seed=seed)
+        model = LimitModel(g, derivation, rules, optimizer, BASE, base_lr=base_lr, virtual=256, sample=256, seed=seed)
         trace = model.train(TOKENS, TARGETS, 1)
         out.append(tuple({e: _logit(t.coef) for e, t in trace.values[step][("head", 0)].terms.items()}
                          for step in (0, 1)))
@@ -94,7 +93,7 @@ def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuatio
 
     # Each seed's ratio is 1 - c2 (lr_E |a|^2 + lr_head |h|^2) with the particles' empirical norms (relative sd
     # sqrt(2 / V) each at V = 256): the regression's standard error is that noise's.
-    pairs = _limit_logits(SGD, base_lr, 1e-2, 40)
+    pairs = _limit_logits(SGD, base_lr, 40)
     x = torch.tensor([before[FLUCTUATION] for before, _ in pairs])
     y = torch.tensor([after.get(FLUCTUATION, 0.0) for _, after in pairs])
     xc = x - x.mean()
@@ -118,7 +117,7 @@ def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_execut
     derivation = derive_for(g, optimizer)
     rules = parameterize(derivation, optimizer)
     base_lr = 0.05
-    pairs = _limit_logits(optimizer, base_lr, None, seeds, grown)
+    pairs = _limit_logits(optimizer.with_base(eps=0.0), base_lr, seeds, grown)
     assert all(Fraction(0) in after for _, after in pairs)
     limit = torch.tensor([abs(sum(c * width ** float(e) for e, c in after.items())) for _, after in pairs])
 
@@ -137,7 +136,7 @@ def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_execut
 def test_a_grown_matrix_balanced_muon_step_is_finite_and_moves_the_logits_at_order_one():
     """The fast check of the slow comparison above: through the grown W the Muon step reads the gradient's first order
     that does not cancel, so every stepped logit coefficient is finite and the step moves them at r^0."""
-    for before, after in _limit_logits(MUON, 0.05, None, 2, grown=True):
+    for before, after in _limit_logits(MUON.with_base(eps=0.0), 0.05, 2, grown=True):
         assert Fraction(0) in after and all(torch.isfinite(torch.tensor(c)) for c in after.values()), after
 
 
@@ -234,8 +233,7 @@ def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_e
     base_lr, width, seeds = 0.05, 2 ** 18, 150
     x, y = [], []
     for seed in range(seeds):
-        model = LimitModel(g, derivation, rules, adam, BASE, base_lr=base_lr, base_eps=1.0, virtual=256, sample=256,
-                           seed=seed)
+        model = LimitModel(g, derivation, rules, adam, BASE, base_lr=base_lr, virtual=256, sample=256, seed=seed)
         for name, h in model.hyper.items():
             model.hyper[name] = dataclasses.replace(h, eps=dataclasses.replace(h.eps, exp=h.eps.exp + FLUCTUATION))
         trace = model.train(TOKENS, TARGETS, 1)

@@ -2189,8 +2189,8 @@ READ_SIZES, READ_SEEDS = 0.15, 24
 def _conformance(graph, axis: str, base: dict, out: str, **kwargs):
     """The engine's and the executed exponent of ``out``'s RMS along ``axis`` at init (`validate.conformance`)."""
     from tensor_engine.validate import conformance
-    checks = conformance(graph, ADAM, axis, ratios=(1, 4, 16), base=base, batch=4, seeds=READ_SEEDS,
-                         gradient_scale="init", **kwargs)
+    checks = conformance(graph, ADAM.with_base(eps=validate.BASE_EPS), axis, ratios=(1, 4, 16), base=base, batch=4,
+                         seeds=READ_SEEDS, gradient_scale="init", **kwargs)
     return next(c for c in checks if (c.quantity, c.name) == ("forward", out))
 
 

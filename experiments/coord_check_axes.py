@@ -558,7 +558,8 @@ def conformance_text():
     traced, derivation, rules = hdit_engine()
     ratios = {axis: validate.STACK_RATIOS if axis in traced.stacks.values() else validate.DEFAULT_RATIOS
               for axis in traced.build_axes}
-    result = validate.module_conformance(build_hdit, example, traced, derivation, rules, ADAM,
+    result = validate.module_conformance(build_hdit, example, traced, derivation, rules,
+                                         ADAM.with_base(eps=validate.BASE_EPS),
                                          ratios=ratios, seeds=3, allow_unobservable=True, device="cpu")
     tensors = module_tensors(traced, build_hdit(**BASES))
     focus = {tensors[name] for name in FOCUS}

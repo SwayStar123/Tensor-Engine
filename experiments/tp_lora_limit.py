@@ -72,7 +72,7 @@ def limit_model(d, opt, seed: int, tokens, targets, pre_targets, base, base_dept
     rules = parameterize(d, opt)
     pretrained, pre, d_pre, rules_pre = pretraining_rules(d, opt)
     merged = {name: rules_pre[name] if name in pretrained else rules[name] for name in d.graph.params}
-    model = LimitModel(pre, d_pre, merged, opt, base, base_depth, base_lr=lr, base_eps=None, seed=seed,
+    model = LimitModel(pre, d_pre, merged, opt.with_base(eps=0.0), base, base_depth, base_lr=lr, seed=seed,
                        virtual=virtual, sample=sample)
     held = {name: model.hyper[name] for name in d.graph.params if name not in pretrained}
     for name in held:

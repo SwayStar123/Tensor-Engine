@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, derive_for
+from tensor_engine import validate
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
 from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
@@ -112,13 +113,13 @@ def test_a_tangent_step_is_refused_only_where_it_needs_an_underived_lift(branch,
     graph = dense_tanh_mlp()
     d = derive_for(_one_use(dense_tanh_mlp()), optimizer) if full_rank_rules else None
     base = {"in": 64, "hidden": 64, "out": 64}
-    run = lambda: measure(graph, optimizer, "width", (1, 2), base, {}, batch=batch, seq=1, seeds=1,  # noqa: E731
-                          derivation=d)
+    run = lambda: measure(graph, optimizer.with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {},  # noqa: E731
+                          batch=batch, seq=1, seeds=1, derivation=d)
     if refused:
         with pytest.raises(UnsupportedMeasurementError, match="tangent constrained step has no transform-derived first-step"):
             run()
     else:
-        assert run()[3].first_step is optimizer
+        assert run()[3].first_step == optimizer.with_base(eps=validate.BASE_EPS)
 
 
 def test_an_undeclared_constraint_refuses_transform_rank_one_certificates():
@@ -163,13 +164,14 @@ def test_full_rank_post_moment_needs_no_rank_one_control(path):
     assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
     options = dict(batch=1024, seq=1, seeds=2)
     if path == "measure":
-        _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
-        assert executed.first_step is optimizer
+        _, _, data, executed = measure(graph, optimizer.with_base(eps=validate.BASE_EPS), "width", (1, 2, 4), base, {},
+                                       **options)
+        assert executed.first_step == optimizer.with_base(eps=validate.BASE_EPS)
         for values in data.values():
             assert set(values) == expected_quantities(graph)
             assert all(np.isfinite(samples).all() for samples in values.values())
     else:
-        checks = conformance(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
+        checks = conformance(graph, optimizer.with_base(eps=validate.BASE_EPS), "width", (1, 2, 4), base, {}, **options)
         assert measured(checks) == expected_quantities(graph)
         assert all(np.isfinite(c.measured) for c in checks)
 
@@ -443,12 +445,13 @@ def test_measure_validates_executed_uses_of_a_supplied_derivation(batch, seq):
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
     assert rank_one_lifts(d, "width", LIFTED)["W"] > 0
     if batch * seq == 1:
-        _, _, _, executed = measure(d.graph, LIFTED, "width", (1, 2), base, {}, batch=batch, seq=seq,
-                                     seeds=1, derivation=d)
-        assert executed.first_step is LIFTED
+        _, _, _, executed = measure(d.graph, LIFTED.with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {},
+                                    batch=batch, seq=seq, seeds=1, derivation=d)
+        assert executed.first_step == LIFTED.with_base(eps=validate.BASE_EPS)
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch * seq} outer-product terms"):
-            measure(d.graph, LIFTED, "width", (1, 2), base, {}, batch=batch, seq=seq, seeds=1, derivation=d)
+            measure(d.graph, LIFTED.with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {}, batch=batch, seq=seq,
+                    seeds=1, derivation=d)
     assert d.params["W"].geometry.base_uses == 1
 
 
@@ -462,8 +465,8 @@ def test_measure_validates_the_counts_a_polar_rank_is_read_from(batch):
     assert rank_one_lifts(d, "width", AUTO_MUON) == {}
     assert "W" in counted_uses(d, AUTO_MUON, {})
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
-    run = lambda: measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=batch, seq=1,  # noqa: E731
-                          seeds=1, derivation=d)
+    run = lambda: measure(d.graph, AUTO_MUON.with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {},  # noqa: E731
+                          batch=batch, seq=1, seeds=1, derivation=d)
     if batch == 1:
         run()
     else:
@@ -491,17 +494,17 @@ def test_module_measure_validates_each_parameters_executed_uses(batch):
     traced = trace(Net, lambda m: (torch.randn(1, 1, m.a.in_features),), (16, 32), {"x": "BTF"})
     d = derive_for(traced.graph, LIFTED)
     assert rank_one_lifts(d, "width", LIFTED)
-    optimizer = LIFTED.with_base(betas=(0.9, 0.95))
+    optimizer = LIFTED.with_base(betas=(0.9, 0.95), eps=1e-8)
     rules = parameterize(d, optimizer)
 
     def run():
         return _module_measure(Net, lambda m: (torch.randn(batch, 1, m.a.in_features),), traced, d, rules,
-                               optimizer, "width", (1, 2), base_lr=1e-3, base_eps=1e-8, seeds=1, steps=1,
-                               device="cpu", stack_sizes={})
+                               optimizer, "width", (1, 2), base_lr=1e-3, seeds=1, steps=1, device="cpu",
+                               stack_sizes={})
 
     if batch == 1:
         _, executed = run()
-        assert executed.first_step is LIFTED
+        assert executed.first_step is optimizer
     else:
         with pytest.raises(ValueError, match=f"use-count: executed {batch} outer-product terms"):
             run()
@@ -592,9 +595,9 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                            lambda dim: dim.base_size, first=True)
         base = {name: dim.base_size for name, dim in g.dims.items()}
-        _, _, _, executed = measure(g, ADAMUON, "width", (1, 2), base, {}, batch=1, seq=1,
-                                     seeds=1, derivation=d)
-        assert executed.first_step is ADAMUON
+        _, _, _, executed = measure(g, ADAMUON.with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {}, batch=1,
+                                    seq=1, seeds=1, derivation=d)
+        assert executed.first_step == ADAMUON.with_base(eps=validate.BASE_EPS)
     else:
         assert lifted == {}
         assert ("delta", "h") not in bounds(d, d, "width", ADAMUON)
@@ -651,12 +654,12 @@ def test_measure_validates_executed_tied_layers_of_a_supplied_derivation(layers)
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
     assert rank_one_lifts(d, "width", LIFTED)["W"] > 0
     if layers == 1:
-        _, _, _, executed = measure(d.graph, LIFTED, "width", (1, 2), base, {"stream": layers},
-                                     batch=1, seq=1, seeds=1, derivation=d)
-        assert executed.first_step is LIFTED
+        _, _, _, executed = measure(d.graph, LIFTED.with_base(eps=validate.BASE_EPS), "width", (1, 2), base,
+                                    {"stream": layers}, batch=1, seq=1, seeds=1, derivation=d)
+        assert executed.first_step == LIFTED.with_base(eps=validate.BASE_EPS)
     else:
         with pytest.raises(ValueError, match=f"W: use-count: executed {layers} outer-product terms"):
-            measure(d.graph, LIFTED, "width", (1, 2), base, {"stream": layers},
+            measure(d.graph, LIFTED.with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {"stream": layers},
                     batch=1, seq=1, seeds=1, derivation=d)
 
 
@@ -737,7 +740,8 @@ def test_a_tied_parameters_measured_change_matches_its_layer_counted_rank(layers
     ratios, base = (1, 2, 4), {name: dim.base_size for name, dim in d.graph.dims.items()}
 
     def delta_error(edit=None) -> float:
-        _, rules, data, executed = measure(d.graph, AUTO_MUON, "width", ratios, base, {"stream": layers}, batch=1,
+        _, rules, data, executed = measure(d.graph, AUTO_MUON.with_base(eps=validate.BASE_EPS), "width", ratios, base,
+                                           {"stream": layers}, batch=1,
                                            seq=tokens, seeds=2, derivation=d, edit_rules=edit)
         rows = {ratio: {("delta", "W"): row[("delta", "W")]} for ratio, row in data.items()}
         (check,) = compare(d.graph, d, "width", ratios, rows, rules, step=1, first_step=executed.first_step)
@@ -785,8 +789,8 @@ def test_a_tied_use_counts_layers_only_where_its_input_changes_between_them():
     assert geometry["K"].base_read_fan_in == min(32, tokens)
     d = derive_for(_conditioned(layers, tokens), AUTO_MUON)
     base = {name: dim.base_size for name, dim in d.graph.dims.items()}
-    measure(d.graph, AUTO_MUON, "width", (1, 2), base, {"stream": layers}, batch=1, seq=tokens, seeds=1,
-            derivation=d)
+    measure(d.graph, AUTO_MUON.with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {"stream": layers}, batch=1,
+            seq=tokens, seeds=1, derivation=d)
     single = derive_for(_conditioned(layers, 1), LIFTED)
     assert "P" in rank_one_lifts(single, "width", LIFTED) and "W" not in rank_one_lifts(single, "width", LIFTED)
 
@@ -826,7 +830,8 @@ def _measured(g, layers: int, tokens: int, step: int = 1):
     from tensor_engine.validate import measure
 
     d = derive_for(g, AUTO_MUON)
-    return measure(d.graph, AUTO_MUON, "width", (1, 2), {name: dim.base_size for name, dim in d.graph.dims.items()},
+    return measure(d.graph, AUTO_MUON.with_base(eps=validate.BASE_EPS), "width", (1, 2),
+                   {name: dim.base_size for name, dim in d.graph.dims.items()},
                    {"stream": layers}, batch=1, seq=tokens, seeds=1, derivation=d, step=step)
 
 
@@ -1037,9 +1042,9 @@ def test_overlapping_stream_blocks_refuse_only_a_lift(optimizer):
     base = {name: dim.base_size for name, dim in g.dims.items()}
     assert rank_one_lifts(d, "t", optimizer) == {}
     assert bounds(d, d, "t", optimizer) == bounds(d, d, "t", None)
-    _, _, data, executed = measure(g, optimizer, "t", (1, 2), base, {"outer": 1, "inner": 1}, batch=1, seq=1,
-                                   seeds=1, derivation=d)
-    assert executed.first_step is optimizer and set(data) == {1, 2}
+    _, _, data, executed = measure(g, optimizer.with_base(eps=validate.BASE_EPS), "t", (1, 2), base,
+                                   {"outer": 1, "inner": 1}, batch=1, seq=1, seeds=1, derivation=d)
+    assert executed.first_step == optimizer.with_base(eps=validate.BASE_EPS) and set(data) == {1, 2}
 
 
 def test_overlapping_stream_blocks_refuse_a_lift_on_a_joint_width_depth_ray():

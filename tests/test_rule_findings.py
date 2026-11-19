@@ -1061,7 +1061,8 @@ def _concat_graph(c_axes: dict, frozen: str | None) -> Graph:
 def _concat_checks(monkeypatch, c_axes: dict, c_base: int, frozen=None, **kwargs) -> dict:
     """`validate.conformance` (Adam) along width, by (quantity, name); ``kwargs`` go to it."""
     monkeypatch.setattr(validate, "Shape", _SumShape)
-    checks = conformance(_concat_graph(c_axes, frozen), ADAM, "width", ratios=CONCAT_RATIOS,
+    checks = conformance(_concat_graph(c_axes, frozen), ADAM.with_base(eps=validate.BASE_EPS), "width",
+                         ratios=CONCAT_RATIOS,
                          base={**CONCAT_BASE, "c": c_base, "cat": CONCAT_BASE["h"] + c_base}, batch=4, seq=1,
                          seeds=CONCAT_SEEDS, **kwargs)
     return {(c.quantity, c.name): c for c in checks}

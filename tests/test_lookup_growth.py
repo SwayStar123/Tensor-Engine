@@ -13,7 +13,8 @@ from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, fired, off, stale
+from tensor_engine.validate import (BASE_EPS, Deviation, conformance, expect, expected_quantities, measured, fired, off,
+                                    stale)
 
 from tensor_engine.model_zoo.models import lookup_mlp
 
@@ -112,8 +113,8 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
 def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     """Executed lookup slopes match the derivation; stored-matrix gradient RMS includes vocabulary sparsity."""
-    checks = conformance(lookup_mlp(positions=True), opt, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
-                         seeds=LOOKUP_SEEDS)
+    checks = conformance(lookup_mlp(positions=True), opt.with_base(eps=BASE_EPS), "width", ratios=(1, 2, 4, 8, 16),
+                         base=BASE, batch=2, seq=4, seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
     by = {(c.quantity, c.name): c for c in checks}
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
@@ -132,8 +133,8 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     from tensor_engine.primitives import linear
     monkeypatch.setattr(linear, "_selects", lambda op: False)              # the executor's init
     monkeypatch.setitem(vocabulary.FLAGS, "selects", lambda env: False)      # the rules' fan-in
-    checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
-                         seeds=LOOKUP_SEEDS)
+    checks = conformance(lookup_mlp(), ADAM.with_base(eps=BASE_EPS), "width", ratios=(1, 2, 4, 8, 16), base=BASE,
+                         batch=2, seq=4, seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp())
     gap = float((lookup - _rules(lookup_mlp(), ADAM)[1]["embed"].init_std).get("width"))
     assert gap == 0.5

@@ -22,6 +22,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine import rescaling
 from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
+from tensor_engine.validate import BASE_EPS
 from tests.slope_null import Mean, lowered, predicted, slopes
 from tests.test_lint_gauge import attention
 
@@ -340,8 +341,8 @@ def float64():
 
 def measured(model, rules=None):
     d = derive_for(model.graph, ADAM)
-    found, hidden = slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM), ADAM,
-                           ratios=(1, 2, 4, 8), allow_unobservable=True)
+    found, hidden = slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM),
+                           ADAM.with_base(eps=BASE_EPS), ratios=(1, 2, 4, 8), allow_unobservable=True)
     assert hidden == lowered("fc1.weight", "fc2.weight", "n1.weight", "norm.weight")
     return found
 

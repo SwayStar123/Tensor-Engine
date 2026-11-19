@@ -12,7 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, LION, MUON, SGD, Mono, derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError
-from tensor_engine.validate import STACK_RATIOS
+from tensor_engine.validate import BASE_EPS, STACK_RATIOS
 from tests.slope_null import SETS, Mean, lowered, predicted, shifted, slopes
 
 V, T, B = 32, 4, 64
@@ -111,8 +111,8 @@ def test_log_temperature_conforms_under_adam():
     build, traced = clip(False)
     d = derive_for(traced.graph, ADAM)
     logits = traced.graph.loss_inputs[0].name
-    measured, hidden = slopes(build, clip_example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
-                              gradient_scale="init", allow_unobservable=True)
+    measured, hidden = slopes(build, clip_example, traced, d, parameterize(d, ADAM), ADAM.with_base(eps=BASE_EPS),
+                              ratios=RATIOS, gradient_scale="init", allow_unobservable=True)
     assert hidden == lowered(*TOWERS)
     for key in (("forward", logits), ("delta", logits), ("param", "logit_scale")):
         engine, values = measured[key]
@@ -143,8 +143,8 @@ def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer, 
 def logits_change(build, traced, d, rules, optimizer, logits, sets=SETS):
     """The logits' measured change with the towers frozen: of the towers' Linears only the forward is observed, and
     their matmul parts are internal to the lowering."""
-    measured, hidden = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS, sets=sets,
-                              allow_unobservable=True)
+    measured, hidden = slopes(build, clip_example, traced, d, rules, optimizer.with_base(eps=BASE_EPS), ratios=RATIOS,
+                              sets=sets, allow_unobservable=True)
     assert hidden == lowered(*TOWERS, quantities=("forward",))
     return measured["delta", logits]
 
@@ -183,8 +183,8 @@ def test_mapped_gain_init_is_held_fixed():
     at = predicted(pinned, {name: replace(s, mu=None, grown=None) for name, s in executed.items()}, "depth")[
         "forward", gate]
     for d, conforms in ((pinned, True), (free, False)):
-        measured, hidden = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM, ratios=STACK_RATIOS,
-                                  allow_unobservable=True)
+        measured, hidden = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM.with_base(eps=BASE_EPS),
+                                  ratios=STACK_RATIOS, allow_unobservable=True)
         assert hidden == lowered("inp.weight", "blocks.0.f.weight", "out.weight")      # biased Linears
         engine, values = measured["forward", gate]
         mean = Mean.of(values)

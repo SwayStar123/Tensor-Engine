@@ -128,7 +128,7 @@ def train(graph, derivation, depth: int, seed: int, steps: int, base_weight_deca
     last; returns the final logits."""
     torch.manual_seed(seed)
     shape = Shape(BASE, {"width": 1.0, "depth": float(depth)}, {"stream": 1})
-    optimizer = ADAM.with_base(eps=BASE_EPS / T)        # base_eps / seq
+    optimizer = ADAM.with_base(eps=BASE_EPS / T)        # the measurement's eps per position
     model = GraphModel(graph, derivation, parameterize(derivation, optimizer), shape).double()
     inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(graph, shape, 1, T).items()}
     targets = torch.randint(0, BASE["vocab"], (1, T))

@@ -78,8 +78,8 @@ def run(graph: str, opt: str, ratios, steps: int, lim_seeds: int, fin_seeds: int
     o = OPTS[opt].with_base(eps=BASE_EPS)       # both paths' eps
     d = derive_for(g, o, init_independent_of=("depth",))
     rules = parameterize(d, o)
-    lims = [LimitModel(g, d, rules, o, base, base_depth, base_lr=LR[opt], virtual=virtual, sample=sample,
-                       base_eps=o.base.eps, seed=s).train(tokens, targets, steps) for s in range(lim_seeds)]
+    lims = [LimitModel(g, d, rules, o, base, base_depth, base_lr=LR[opt], virtual=virtual, sample=sample, seed=s)
+            .train(tokens, targets, steps) for s in range(lim_seeds)]
     rows = {}
     for r in ratios:
         lim = mean_rms([stats_limit(t, steps, r) for t in lims])

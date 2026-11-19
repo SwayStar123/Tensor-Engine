@@ -461,8 +461,8 @@ def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
     graph = M.copy_sum(trainable, grow_slot)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
-    trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
-                       base_eps=None).train(tokens, targets, 2)
+    trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer.with_base(eps=0.0), BASE, base_lr=lr,
+                       virtual=virtual, seed=seed).train(tokens, targets, 2)
     result = trace.grads[1][("V", 0)], trace.resolution
     del graph, d, trace
     gc.collect()                                  # the run's graphs are cyclic: ~1.1 GB per series otherwise
@@ -533,7 +533,7 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     rules = parameterize(d, SGD)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
-    traces = [LimitModel(graph, d, rules, SGD, BASE, base_lr=0.5, virtual=16, seed=s, base_eps=None)
+    traces = [LimitModel(graph, d, rules, SGD, BASE, base_lr=0.5, virtual=16, seed=s)
               .train(tokens, targets, 2) for s in range(2)]
     for r in (16, 64):
         assert not any(converged(t.values[1][("W_c", 0)], r) for t in traces)

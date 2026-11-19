@@ -49,6 +49,7 @@ from tests.cached import cache, copied
 from tests.conftest import is_slow
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
+MEASURED_ADAM = ADAM.with_base(eps=validate.BASE_EPS)       # Adam at the conformance runs' base eps
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
 MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
@@ -215,7 +216,7 @@ def test_mlp_width(opt, init_law):
     (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
     checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
-    checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
+    checks = conformance(graph, opt.with_base(eps=validate.BASE_EPS), "width", **MLP_KWARGS, init_law=init_law)
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
@@ -243,7 +244,7 @@ def _gain_slope(tied: bool) -> float:
     """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip`: 0 where W is independent of
     its input (the CLT reading at W's fan-in scale), positive where the input is built from W's own entries."""
     from tensor_engine.model_zoo.models import tied_roundtrip
-    checks = {c.name: c for c in conformance(tied_roundtrip(tied), ADAM, "width", ratios=(2, 8, 32),
+    checks = {c.name: c for c in conformance(tied_roundtrip(tied), MEASURED_ADAM, "width", ratios=(2, 8, 32),
                                              base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=4)
               if c.quantity == "forward"}
     return checks["Wf"].measured - checks["a_detached"].measured
@@ -291,7 +292,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
         graph = _stream_read(read, crossed)
         d = derive_for(graph, ADAM)
         b = next(op for op in d.graph.ops if op.output.name == "B")
-        (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
+        (check,) = (c for c in conformance(graph, MEASURED_ADAM, "width", ratios=(1, 2, 4, 8),
                                            base={"vocab": 16, "d_model": 64, "code": 8},
                                            base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=3)
                     if (c.quantity, c.name) == ("forward", "B"))
@@ -332,7 +333,7 @@ def test_a_constant_init_weight_has_no_derived_clt_reading():
     traced = trace(_ConstantMiddle, example, (32, 64), {"x": "BF"})
     assert traced.graph.params["b.weight"].init_law == "const"
     d = derive_for(traced.graph, ADAM)
-    checks = validate.module_conformance(_ConstantMiddle, example, traced, d, parameterize(d, ADAM), ADAM,
+    checks = validate.module_conformance(_ConstantMiddle, example, traced, d, parameterize(d, ADAM), MEASURED_ADAM,
                                          ratios=(1, 4, 16), seeds=3, device="cpu")
     (check,) = (c for c in checks["width"] if (c.quantity, c.name) == ("forward", "b.weight"))
     assert check.engine == 0 and check.measured > 0.5 - MLP_SIZES, check
@@ -354,7 +355,8 @@ def test_a_row_measured_past_its_rank_crossover_is_undetermined():
     measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
     crossed = derive_for(measured_graph, muon).crossed_along("width", ratios, step=1)     # conformance measures step 1
     assert crossed
-    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=64, seq=1, seeds=1),
+    _assert_crossed_undetermined(conformance(g, muon.with_base(eps=validate.BASE_EPS), "width", ratios=ratios,
+                                             base=base, batch=64, seq=1, seeds=1),
                                  crossed, g)
 
 
@@ -371,7 +373,8 @@ def test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined():
     crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
                                                                                                      step=1)
     assert any(c.holds == "below" and c.crossover < max(ratios) for found in crossed.values() for c in found)
-    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1),
+    _assert_crossed_undetermined(conformance(g, muon.with_base(eps=validate.BASE_EPS), "width", ratios=ratios,
+                                             base=base, batch=256, seq=1, seeds=1),
                                  crossed, g)
 
 
@@ -389,8 +392,8 @@ def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
     later = d.crossed_along("width", ratios, step=2)
     assert later and all(c.regime == "past step one" for found in later.values() for c in found)
     assert not set(later) & set(d.crossed_along("width", ratios, step=1))
-    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=16, seq=1, seeds=1,
-                                             step=2), later, g)
+    _assert_crossed_undetermined(conformance(g, muon.with_base(eps=validate.BASE_EPS), "width", ratios=ratios,
+                                             base=base, batch=16, seq=1, seeds=1, step=2), later, g)
 
 
 def _assert_crossed_undetermined(checks, crossed, graph):
@@ -525,10 +528,11 @@ def test_an_uncounted_use_refuses_only_a_read_rank():
     """A use whose terms per step `validate.at_measurement` cannot count records none: an optimizer that reads no rank
     still measures, and a rank "auto" refuses, naming the unknown count (`calculus.read_rank`)."""
     g, base = _pairwise_mix(_SEQ)
-    _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+    _, _, out, _ = validate.measure(g, MEASURED_ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
     assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
     with pytest.raises(DerivationError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
-        validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+        validate.measure(g, _reading(MUON).with_base(eps=validate.BASE_EPS), "width", (1, 2), base, {}, batch=_BATCH,
+                         seq=_SEQ, seeds=1)
 
 
 def test_a_dim_lead_axis_counts_its_base_size():
@@ -598,7 +602,8 @@ def test_mlp_width_tangent_step(opt):
     Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
     transform's step size)."""
-    checks = conformance(mlp(), opt, "width", **{**MLP_KWARGS, "seeds": powered_seeds(9)})   # 9 needed
+    checks = conformance(mlp(), opt.with_base(eps=validate.BASE_EPS), "width",   # 9 needed
+                         **{**MLP_KWARGS, "seeds": powered_seeds(9)})
     assert measured(checks) == expected_quantities(mlp())
     assert off(checks, MLP_SIZES) == []
 
@@ -606,7 +611,7 @@ def test_mlp_width_tangent_step(opt):
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs", "leaky_relu"])
 def test_mlp_width_activation(activation):
     """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
-    checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
+    checks = conformance(mlp(act=activation), MEASURED_ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation))
     assert off(checks, MLP_SIZES) == []
 
@@ -621,7 +626,7 @@ def test_mlp_width_leaky_relu(slope):
     for i in range(2):
         h = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "leaky_relu", f"h{i}", negative_slope=slope)
     g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
-    checks = conformance(g, ADAM, "width", **MLP_KWARGS)
+    checks = conformance(g, MEASURED_ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(g)
     assert off(checks, MLP_SIZES) == []
 
@@ -646,7 +651,7 @@ def test_mlp_width_sqrt_on_a_floored_input(opt):
     claims = range_claims("sqrt")
     assert {s for s in derive(_floored_sqrt()).stated if s.name.startswith("positive input floor")} == {
         positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
-    checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
+    checks = conformance(_floored_sqrt(), opt.with_base(eps=validate.BASE_EPS), "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt())
     assert off(checks, MLP_SIZES) == []
     with pytest.raises(DerivationError, match="no positive floor for its input"):
@@ -676,7 +681,7 @@ def test_mlp_width_exp_on_a_bounded_range(opt):
     change dx, gradient g)."""
     claims = range_claims("exp")
     assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
-    checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
+    checks = conformance(_ranged_exp(), opt.with_base(eps=validate.BASE_EPS), "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_ranged_exp())
     assert off(checks, MLP_SIZES) == []
 
@@ -688,7 +693,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     graph = mlp(depth=1, act="exp")
     assert _exp_premises(graph) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
-    checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
+    checks = conformance(graph, MEASURED_ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(16)})    # 16 needed
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []
 
@@ -706,7 +711,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
     h = g.act(g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "scaled", base_factor=factor), "exp", name="h0")
     g.loss(g.linear(g.scale(h, Mono(), "shrunk", base_factor=math.exp(-9.0)), d_out, "W_out"))
     assert _exp_premises(g) == {subgaussian_input("h0", "exp", range_claims("exp"))}
-    checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
+    checks = conformance(g, MEASURED_ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
     if factor == 1.0:
         assert off(checks, MLP_SIZES) == []
     else:
@@ -730,7 +735,8 @@ WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUO
 @cache
 def _transformer_width(opt, init_law):
     """One width run of the transformer (the head's deviation attached), shared by the gate and the seen tests."""
-    checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
+    checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt].with_base(eps=validate.BASE_EPS), "width",
+                         ratios=(1, 2, 4, 8),
                          base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
                          gradient_scale="init", init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
@@ -756,7 +762,7 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
     -1.26 / -1.50 for -1.25 / -1.49 at held-out seeds); the exponent alone is outside the margin."""
     from tensor_engine.primitives.depth_read import final_gain_bend
     graph, base, seq, ratios = deep_transformer(modern=True), {**TRANSFORMER, "vocab": 64}, 16, (1, 2, 4, 8)
-    checks = conformance(graph, ADAM, "width", ratios=ratios, base=base, base_depth={"stream": 2}, batch=batch,
+    checks = conformance(graph, MEASURED_ADAM, "width", ratios=ratios, base=base, base_depth={"stream": 2}, batch=batch,
                          seq=seq, seeds=8, gradient_scale="init")
     (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "ln_f"))
     expected = float(check.engine) + final_gain_bend(graph, ADAM, "ln_f", base, {"stream": 2}, batch, seq, ratios)
@@ -767,7 +773,7 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
 def test_transformer_depth(init_law):
-    checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
+    checks = conformance(deep_transformer(modern=True), MEASURED_ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph)
@@ -801,7 +807,7 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
-        Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        Convolution, example, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
@@ -818,7 +824,7 @@ def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **o
     traced = trace(build, EXAMPLES["TF"], (32, 64), {"x": "TF"})
     derivation = derive(traced.graph)
     checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation,
-                                         edit(parameterize(derivation, ADAM)), ADAM, ratios=(1, 2, 4),
+                                         edit(parameterize(derivation, ADAM)), MEASURED_ADAM, ratios=(1, 2, 4),
                                          seeds=seeds, device="cpu", allow_unobservable=options.get("bias", False))
     return traced, checks["width"]
 
@@ -891,7 +897,7 @@ def _measured_module(build, example, layout, sizes, seeds, ratios, edit=lambda r
     traced = trace(build, example, sizes, layout)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)),
-                                         ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
+                                         MEASURED_ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
                                          allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
@@ -985,7 +991,7 @@ def test_frontend_strided_convolution_conformance(rank):
     traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
-        Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        Strided, example, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
         ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
@@ -1010,8 +1016,8 @@ def test_frontend_integer_power_conformance(power):
 
     traced = trace(Power, example, (32, 64), {"x": "BF"}, check=True)
     derivation = derive(traced.graph)
-    checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                         ratios=(1, 4, 16), seeds=24, allow_unobservable=True)
+    checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM),
+                                         MEASURED_ADAM, ratios=(1, 4, 16), seeds=24, allow_unobservable=True)
     assert {u.name for u in checks.unobservable} == {f"pow_1_power{i}" for i in range(2, power)}
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
@@ -1041,7 +1047,7 @@ def _physical_l2(dim):
 def _l2_checks(module, example, traced, axis):
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
-        module, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        module, example, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
         ratios=(1, 2, 4), seeds=L2_SEEDS, device="cpu")
     return {key: next(check for check in checks[axis] if (check.quantity, check.name) == key)
             for key in (("forward", _l2_norm(traced).output.name), ("grad", _l2_norm(traced).output.name))}
@@ -1086,9 +1092,9 @@ def test_attention_sequence_gradients():
     over T = 16..256 at d_model 64 the slope sits in between."""
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
-    training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
+    training = {(c.quantity, c.name): c for c in conformance(attention_block(), MEASURED_ADAM, "seq", **kwargs)}
     init = {(c.quantity, c.name): c
-            for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
+            for c in conformance(attention_block(), MEASURED_ADAM, "seq", gradient_scale="init", **kwargs)}
     assert set(training) == set(init) == expected_quantities(attention_block())
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
     bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
@@ -1202,7 +1208,8 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     reading = evaluate_resolved(graph, shipped.scales, init, shipped.evaluated_factors)
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
     ratios = (1, 2, 4)
-    checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
+    checks = conformance(graph, MEASURED_ADAM, "width", ratios=ratios,
+                         base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
                          batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
     from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
     assert RANDOM_BACKWARD_INDEPENDENCE not in shipped.stated
@@ -1241,7 +1248,7 @@ def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value, error
     tests' ``>= 25`` count let it pass."""
     poisoned(monkeypatch, value)
     with pytest.raises(error, match="forward h0"):
-        conformance(mlp(), ADAM, "width", **MLP)
+        conformance(mlp(), MEASURED_ADAM, "width", **MLP)
 
 
 @pytest.mark.parametrize("ratio", [2, 8, 32])
@@ -1254,7 +1261,7 @@ def test_a_quantity_missing_at_a_ratio_raises(monkeypatch, ratio):
         return d, rules, data, executed
     monkeypatch.setattr(validate, "measure", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
-        conformance(mlp(), ADAM, "width", **MLP)
+        conformance(mlp(), MEASURED_ADAM, "width", **MLP)
 
 
 def test_a_structural_zero_the_engine_predicts_is_left_out():
@@ -1264,7 +1271,7 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
     d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), width, "W_in"), "relu", name="h")
     g.loss(g.linear(h, d_out, "W_out", zero_init=True))
-    got = measured(conformance(g, ADAM, "width", **MLP))
+    got = measured(conformance(g, MEASURED_ADAM, "width", **MLP))
     zero_gradients = {("grad", "W_in"), ("grad", "h"), ("param", "W_in")}    # through the zero readout
     zero_changes = {("delta", "W_in"), ("delta", "h")}                        # W_in does not move on step one
     assert not got & (zero_gradients | zero_changes)
@@ -1451,7 +1458,7 @@ def test_an_underpowered_check_beyond_its_margin_still_fails():
 def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
     assert "NaN slope" in off([_check(float("nan"))], 0.15)[0]
     with pytest.raises(ValueError, match="fewer than two seeds"):
-        off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
+        off(conformance(mlp(), MEASURED_ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
 
 
 def test_the_slope_is_the_seeds_mean_log_slope():
@@ -1504,7 +1511,8 @@ def _fired(checks, allowance, prefix) -> list[str]:
 @pytest.mark.parametrize("shift", [Fraction(1, 2), Fraction(-1, 2)])
 def test_a_two_sided_check_fires_on_a_mutated_init(shift):
     """A hidden weight's init off by n^+-1/2: its forward scale leaves the engine's exponent on that side."""
-    checks = conformance(mlp(), ADAM, "width", **MLP_KWARGS, edit_rules=_shifted({("W_h1", "init_std"): shift}))
+    checks = conformance(mlp(), MEASURED_ADAM, "width", **MLP_KWARGS,
+                         edit_rules=_shifted({("W_h1", "init_std"): shift}))
     assert _fired(checks, MLP_SIZES, "forward W_h1 ")
 
 
@@ -1513,7 +1521,7 @@ def test_a_lower_bound_fires_on_its_closed_side():
     the hidden weight and the input weight before it push the hidden change below the bound, which fails."""
     opt = next(Chain(t) for t in executed_transforms() if _lifts(mlp(), Chain(t)))
     shift = {("W_in", "lr"): Fraction(-1), ("W_h1", "lr"): Fraction(-1)}
-    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
+    checks = conformance(mlp(), opt.with_base(eps=validate.BASE_EPS), "width", **MLP_KWARGS, edit_rules=_shifted(shift))
     fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
     assert fired and "(lower bound)" in fired[0]
 
@@ -1524,7 +1532,7 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     from tensor_engine.roles import blocks
     graph = deep_transformer(modern=True)
     block = {op.param.name for op in blocks(graph)["stream"].ops if op.param is not None}
-    checks = conformance(graph, ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER, base_depth={"stream": 2},
+    checks = conformance(graph, MEASURED_ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER, base_depth={"stream": 2},
                          batch=2, seq=8, seeds=DEPTH_SEEDS,
                          edit_rules=_shifted({(name, "lr"): Fraction(1) for name in block}, "depth"))
     fired = _fired(checks, DEPTH_SIZES, "delta   res_mlp ")
@@ -1535,7 +1543,7 @@ def test_a_bounded_deviation_fires_beyond_its_offset():
     """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient, a
     deviation offset by its derived +1 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
     case = _cases()["pool"]
-    checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
+    checks = expect(conformance(case.graph(), MEASURED_ADAM, "compression", **dict(case.kwargs),
                                 edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
                     case.deviations(), "compression")
     fired = _fired(checks, case.allowance, "param   W_z ")
@@ -1570,7 +1578,7 @@ def test_a_multi_stream_mixing_s_own_gradient_is_attained_off_copies(monkeypatch
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
 def test_measure_rejects_invalid_selected_steps(step):
     with pytest.raises(ValueError, match="positive integer selected step"):
-        validate.measure(mlp(), ADAM, "width", **MLP, base_depth={}, step=step)
+        validate.measure(mlp(), MEASURED_ADAM, "width", **MLP, base_depth={}, step=step)
 
 
 def test_measure_runs_updates_through_the_selected_step(monkeypatch):
@@ -1592,20 +1600,21 @@ def test_measure_runs_updates_through_the_selected_step(monkeypatch):
     monkeypatch.setattr(validate, "EngineOptimizer", RecordingOptimizer)
     kwargs = dict(ratios=(2,), base=MLP["base"], batch=1, seq=1, seeds=1, base_depth={})
 
-    validate.measure(mlp(), ADAM, "width", **kwargs, step=1)
+    validate.measure(mlp(), MEASURED_ADAM, "width", **kwargs, step=1)
     assert events == ["zero_grad", "step"]
 
     events.clear()
-    validate.measure(mlp(), ADAM, "width", **kwargs, step=2)
+    validate.measure(mlp(), MEASURED_ADAM, "width", **kwargs, step=2)
     assert events == ["zero_grad", "step", "zero_grad", "step"]
 
 
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
 
 def _optimizer(name):
+    """A case's optimizer at the conformance runs' base eps."""
     from tensor_engine.calculus import SGD
     from tensor_engine.geometry import HYPERP
-    return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name]
+    return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name].with_base(eps=validate.BASE_EPS)
 
 
 def _runs(case):
@@ -1686,7 +1695,7 @@ def _deriving(derive, module=validate):
 def _shared_derivation(case, opt):
     """A `derive_for` for a case's graph under ``opt``, answered from `_case_derivation`."""
     def shared(graph, optimizer, *arguments, **options):
-        assert optimizer is _optimizer(opt)
+        assert optimizer == _optimizer(opt)
         assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
             "the cache key does not stand for the graph run built"
         return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
@@ -1730,7 +1739,7 @@ def test_routed_experts_run_in_the_fast_tier():
     deviations resting on an assumption this run states (`Deviation.rests_on`: Muon's) are seen in it."""
     case = _cases()["route"]
     case = replace(case, kwargs=tuple((k, ROUTED_FAST_SEEDS if k == "seeds" else v) for k, v in case.kwargs))
-    checks = case.measure("experts", MUON)
+    checks = case.measure("experts", MUON.with_base(eps=validate.BASE_EPS))
     own = [d for d in case.deviations() if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
     assert own and gate(checks, case.allowance) == ([], [])
     assert stale([checks], own, case.allowance) == []
@@ -1765,7 +1774,8 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
 
     monkeypatch.setattr(validate.HeldSelection, "mask", spy)
     with _deriving(_shared_derivation(case, "adam")):
-        conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
+        conformance(case.graph(), MEASURED_ADAM, "experts",
+                    **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
     assert len(draws) == 3 * 2 * 2                                  # before and after the step, per seed and ratio
     moved = False
     for before, after in (draws[i:i + 2] for i in range(0, len(draws), 2)):
@@ -2074,7 +2084,7 @@ MLP_KINDS = sorted(WITHOUT_OWN_CASE & {op.kind for op in mlp().ops})
 
 @cache
 def _mlp_run():
-    return _recorded(lambda: conformance(mlp(), ADAM, "width", **MLP_KWARGS))
+    return _recorded(lambda: conformance(mlp(), MEASURED_ADAM, "width", **MLP_KWARGS))
 
 
 @pytest.mark.parametrize("kind,rule,sign", [pytest.param(kind, rule, sign, id=_mutation_id(kind, rule, sign))
@@ -2083,7 +2093,7 @@ def _mlp_run():
 def test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp(kind, rule, sign):
     """The same negative control for the primitives without a case that the MLP's width run (`test_mlp_width`)
     covers."""
-    runs = [("width", MLP_SIZES, _mlp_run, lambda: conformance(mlp(), ADAM, "width", **MLP_KWARGS))]
+    runs = [("width", MLP_SIZES, _mlp_run, lambda: conformance(mlp(), MEASURED_ADAM, "width", **MLP_KWARGS))]
     _assert_mutation_seen(kind, rule, sign, runs)
 
 
@@ -2100,7 +2110,7 @@ def test_expected_quantities_follow_gradient_paths(detached):
     if detached:
         g.loss(g.linear(g.tensors["h"], d_out, "W_main"))
     g.loss(g.linear(h, d_out, "W_out"))
-    checks = conformance(g, ADAM, "width", **MLP)
+    checks = conformance(g, MEASURED_ADAM, "width", **MLP)
     assert measured(checks) == expected_quantities(g)
     if detached:
         assert ("grad", "h_detached") not in measured(checks)
@@ -2124,7 +2134,7 @@ def test_frozen_stream_input_pins_typical_layer_limitation(tied):
     assert onset(g).change["stream"] == 1
     assert ("delta", "stream") in expected_quantities(g)
     with pytest.raises(ValueError, match="delta stream: unexpected zero RMS"):
-        conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER,
+        conformance(g, MEASURED_ADAM, "width", ratios=(1, 2), base=TRANSFORMER,
                     base_depth={"stream": 2}, batch=1, seq=2, seeds=1)
 
 
@@ -2137,7 +2147,7 @@ def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
     monkeypatch.setattr(validate, "conformance", incomplete)
     case = validate.ConformanceCase(mlp, MLP_SIZES, kwargs=tuple(MLP.items()))
     with pytest.raises(ValueError, match="missing"):
-        case.measure("width", ADAM)
+        case.measure("width", MEASURED_ADAM)
 
 
 def test_parameter_and_output_gradient_onsets_are_distinct():
@@ -2161,11 +2171,11 @@ def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
 
     monkeypatch.setattr(validate, "measure", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
-        conformance(mlp(), ADAM, "width", **MLP)
+        conformance(mlp(), MEASURED_ADAM, "width", **MLP)
 
 
 def _measure_with_edit(edit):
-    return validate.measure(mlp(1), ADAM, "width", (1,), {"in": 4, "hidden": 8, "out": 4}, {}, batch=2, seq=2,
+    return validate.measure(mlp(1), MEASURED_ADAM, "width", (1,), {"in": 4, "hidden": 8, "out": 4}, {}, batch=2, seq=2,
                             seeds=1, init_independent_of=("depth",), edit_rules=edit)
 
 

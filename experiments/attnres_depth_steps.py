@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine.calculus import ADAM, MUON
 from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, _deviations, attnres_graph
-from tensor_engine.validate import conformance
+from tensor_engine.validate import BASE_EPS, conformance
 
 
 def selected():
@@ -19,7 +19,8 @@ def selected():
 
 def _errors(graph, optimizer, step, seed):
     kwargs = {**dict(ATTNRES_KWARGS), "seeds": 1}
-    checks = conformance(graph, optimizer, "depth", ratios=(1, 2, 4), seed_offset=seed, step=step, **kwargs)
+    checks = conformance(graph, optimizer.with_base(eps=BASE_EPS), "depth", ratios=(1, 2, 4), seed_offset=seed,
+                         step=step, **kwargs)
     names = selected()
     return {check.name: check.error for check in checks if check.quantity == "delta" and check.name in names}
 

@@ -135,8 +135,7 @@ def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
     graph, derivation, rules = _derive_limit()
     model = LimitModel(graph, derivation, rules, ADAM,
                        {"in": 1, "d_model": 1, "d_ff": 1, "out": 1}, {"stream": 1},
-                       {"depth": float(depth)}, base_lr=base_lr, base_eps=ADAM.base.eps,
-                       virtual=virtual, sample=sample, seed=seed)
+                       {"depth": float(depth)}, base_lr=base_lr, virtual=virtual, sample=sample, seed=seed)
     x = torch.ones(1, 1, 1, dtype=D)
     trace = model.train(torch.zeros(1, 1, dtype=torch.long), torch.zeros(1, 1, dtype=torch.long), 1,
                         inputs={"x": x}, loss_grads={"W_out": -torch.ones(1, 1, 1, dtype=D)})

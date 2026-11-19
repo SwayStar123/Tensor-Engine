@@ -25,6 +25,7 @@ from tensor_engine.model_zoo.models import (attention_block, deep_transformer, d
                                             readout_into_stack, transformer)
 from tests.tp_models import attention_graph, unit
 from tensor_engine.primitives.route import moe_block
+from tensor_engine.validate import BASE_EPS
 from tests.derivation_grid import derivation_cases
 from tests.patching import patch_depth_coherence
 from tests.test_op_order import equal_depth
@@ -169,7 +170,8 @@ def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, ass
 def _width_checks(graph, derivation=None, **options):
     """GraphModel's measured width slopes {(quantity, name): Check} (`validate.conformance`)."""
     from tensor_engine.validate import conformance
-    return {(c.quantity, c.name): c for c in conformance(graph, ADAM, "width", derivation=derivation, seeds=4,
+    return {(c.quantity, c.name): c for c in conformance(graph, ADAM.with_base(eps=BASE_EPS), "width",
+                                                         derivation=derivation, seeds=4,
                                                          gradient_scale="init", **options)}
 
 
@@ -228,7 +230,7 @@ def _relative_changes(optimizer, query: bool, ratios) -> dict[str, list[float]]:
     """Per width ratio, each tensor's measured change over its forward RMS through one GraphModel step, and the scores'
     forward RMS ("forward scores")."""
     from tensor_engine.validate import measure
-    _, _, data, _ = measure(_key_bias_attention(query), optimizer, "width", ratios,
+    _, _, data, _ = measure(_key_bias_attention(query), optimizer.with_base(eps=BASE_EPS), "width", ratios,
                             {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16}, {}, batch=2, seq=8, seeds=3)
     rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}
     out = {name: [rms[r]["delta", name] / rms[r]["forward", name] for r in ratios] for name in ("probs", "scores")}
@@ -368,7 +370,8 @@ def _moves(build, optimizer) -> dict[str, list[float]]:
     from tensor_engine.validate import measure
     ratios = (1, 4)
     base = {"in": 32, "hidden": 32, "out": 16, "one": 1, "experts": 8, "heads": 4}
-    _, _, data, _ = measure(build(), optimizer, "width", ratios, base, {}, batch=2, seq=4, seeds=2, base_lr=1e-2)
+    _, _, data, _ = measure(build(), optimizer.with_base(eps=BASE_EPS), "width", ratios, base, {}, batch=2, seq=4,
+                            seeds=2, base_lr=1e-2)
     # z is normalised (unit scale; a centred one entry is 0): its change relative to at least 1
     return {name: [float(np.mean(data[r]["delta", name]) / max(np.mean(data[r]["forward", name]), floor))
                    for r in ratios] for name, floor in (("a", 0.0), ("z", 1.0))}
@@ -482,7 +485,8 @@ def test_an_undeclared_absorption_keeps_non_laziness_stated(case):
     from tensor_engine.validate import measure
     build, mover, base = UNDECLARED[case]
     ratios = (1, 4)
-    _, _, data, _ = measure(build(), ADAM, "width", ratios, base, {}, batch=2, seq=8, seeds=2, base_lr=1e-2)
+    _, _, data, _ = measure(build(), ADAM.with_base(eps=BASE_EPS), "width", ratios, base, {}, batch=2, seq=8, seeds=2,
+                            base_lr=1e-2)
     change = {name: [float(np.mean(data[r]["delta", name]) / np.mean(data[r]["forward", name])) for r in ratios]
               for name in (mover, "z")}
     assert max(change["z"]) < FLOAT32_ROUNDING < 100 * FLOAT32_ROUNDING < min(change[mover]), change
@@ -562,7 +566,7 @@ def test_a_rescale_a_qk_norm_absorbs_is_not_derived_nondegenerate(build, optimiz
     derivation must not record nondegenerate reads DERIVED."""
     from tensor_engine.validate import measure
     ratios = (1, 2, 4, 8)
-    _, _, data, _ = measure(build(), optimizer, "width", ratios,
+    _, _, data, _ = measure(build(), optimizer.with_base(eps=BASE_EPS), "width", ratios,
                             {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "one": 1}, {}, batch=2, seq=8,
                             seeds=2, base_lr=1e-2)
     rms = {r: {key: float(np.mean(v)) for key, v in data[r].items()} for r in ratios}

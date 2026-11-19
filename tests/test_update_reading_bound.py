@@ -10,7 +10,7 @@ from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, conformance, expect, fired, off, stale
+from tensor_engine.validate import BASE_EPS, Deviation, conformance, expect, fired, off, stale
 
 
 n = Mono.of(width=1)
@@ -47,7 +47,8 @@ UNALIGNED = Deviation("delta", "a2", UPPER, "executed positions growing with wid
 
 def _run(declared, executed):
     """A run's checks over width (`validate.conformance`) for the declared P_eff, with ``executed`` the positions run."""
-    return conformance(_mlp(declared), ADAM, "width", (1, 4, 16), {"in": 16, "hidden": 64, "out": 16}, batch=1,
+    return conformance(_mlp(declared), ADAM.with_base(eps=BASE_EPS), "width", (1, 4, 16),
+                       {"in": 16, "hidden": 64, "out": 16}, batch=1,
                        seq=1 if executed == ONE else 4, positions=executed, seeds=READING_SEEDS)
 
 

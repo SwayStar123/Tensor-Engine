@@ -20,7 +20,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, Assumptions, Mono, Propagation
-from tensor_engine.validate import measure, seed_mean
+from tensor_engine.validate import BASE_EPS, measure, seed_mean
 from tensor_engine.model_zoo import models as M
 
 BASE = {"in": 32, "hidden": 32, "out": 32}
@@ -32,7 +32,8 @@ READINGS = {"derived": None,
 
 def slopes(graph, optimizer, assumptions, seeds: int):
     """The derivation and the measured log-log slope along width of every quantity."""
-    d, _, data, _ = measure(graph, optimizer, "width", RATIOS, BASE, {}, batch=1, seq=1, seeds=seeds,
+    d, _, data, _ = measure(graph, optimizer.with_base(eps=BASE_EPS), "width", RATIOS, BASE, {}, batch=1, seq=1,
+                            seeds=seeds,
                          assumptions=assumptions)
     x = np.log(np.array(RATIOS, dtype=float))
     out = {}

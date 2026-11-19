@@ -51,7 +51,7 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict
     weight's input tensor over one step). ``widen``: powers of n^1/2 added to a weight's derived init."""
     spec = CASES[case]
     graph = spec["graph"]()
-    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # base_eps / seq
+    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # the measurement's eps per position
     d = derive_for(graph, optimizer, init_independent_of=("depth",) if spec["depth"] else ())
     rules = parameterize(d, optimizer)
     if widen:

@@ -45,6 +45,7 @@ from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.errors import LimitRefusal
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import conventions, engine_orders, tp_orders, verdicts
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.model_zoo.models import mlp
@@ -121,10 +122,10 @@ def limit_model(d, rules, opt, base, base_depth, seed, lr, tokens, targets, pre_
     """A LimitModel of ``d``'s graph; pretrained parameters are first trained (their pretraining rules, the others
     held) for ``pre_steps`` steps on (tokens, targets), then frozen."""
     if not d.pretraining:
-        return LimitModel(d.graph, d, rules, opt, base, base_depth, base_lr=lr, seed=seed)
+        return LimitModel(d.graph, d, rules, opt.with_base(eps=BASE_EPS), base, base_depth, base_lr=lr, seed=seed)
     pretrained, pre, d_pre, rules_pre = pretraining_rules(d, opt)
     merged = {name: rules_pre[name] if name in pretrained else rules[name] for name in d.graph.params}
-    model = LimitModel(pre, d_pre, merged, opt, base, base_depth, base_lr=lr, seed=seed)
+    model = LimitModel(pre, d_pre, merged, opt.with_base(eps=BASE_EPS), base, base_depth, base_lr=lr, seed=seed)
     held = {name: model.hyper[name] for name in d.graph.params if name not in pretrained}
     for name in held:
         model.hyper[name] = replace(model.hyper[name], transform=None)          # held: no update

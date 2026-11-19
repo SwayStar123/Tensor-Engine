@@ -44,7 +44,7 @@ from tensor_engine.graph import Count, Graph, total_size
 from tensor_engine.primitives.base import (BOUNDED, NONNEGATIVE, POSITIVE, SUBGAUSSIAN, Tail,
                                           data_premises, entry_floor, entry_tail)
 from tensor_engine.torch_ops import Context
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import BASE_EPS, module_conformance
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
 from tests.cached import copied
@@ -2004,7 +2004,7 @@ def test_module_conformance_compares_the_live_graph_of_a_module_with_an_unused_h
     traced = _trace_head(True)
     derivation = derive_for(traced.graph, ADAM)
     result = module_conformance(lambda width: _Head(width, True), lambda m: (torch.randn(2, 8),), traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, ratios=(2, 4, 8), seeds=2,
+                                parameterize(derivation, ADAM), ADAM.with_base(eps=BASE_EPS), ratios=(2, 4, 8), seeds=2,
                                 gradient_scale="init")
     dead = {"aux.weight", "norm.weight", "norm.bias"}
     assert dead == set(result.unstepped) and result["width"]

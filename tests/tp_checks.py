@@ -25,7 +25,7 @@ from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAI
 from tensor_engine import newton_schulz
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.tp import finite, limits, updates
+from tensor_engine.tp import BASE_EPS, finite, limits, updates
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.program import LimitModel
 
@@ -73,8 +73,8 @@ def dropout_case(seed: int):
     d = derive_for(g, ADAM)
     gen = torch.Generator().manual_seed(seed)
     x = torch.randn(4, 1, 8, generator=gen)
-    return (g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
-            torch.randint(0, 4, (4, 1), generator=gen), 2), {"x": x}
+    return (g, d, parameterize(d, ADAM), ADAM.with_base(eps=BASE_EPS), {"in": 8, "hidden": 16, "out": 4},
+            torch.zeros(4, 1, dtype=torch.long), torch.randint(0, 4, (4, 1), generator=gen), 2), {"x": x}
 
 
 CONVERGED = 0.25          # each lower order's share of the leading one at the compared width
@@ -166,15 +166,17 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                     gradients: bool = False, **limit_kwargs) -> Comparison:
     """Train ``graph`` under the engine's rules for ``optimizer`` in the limit (``limit_seeds`` samples of
     ``virtual`` particles per base unit) and at the widths ``ratios`` (``finite_seeds`` each); ``other``: ratios of the
-    other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
-    exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
+    other axes (depth, ...) in both. ``eps``: the base eps of both (default: the limit undamped, base eps 0, and the
+    finite runs at ``optimizer``'s; with the engine's eps an exponent where eps dominates the gradient makes the limit
+    asymptotic only beyond any width a finite run reaches).
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
     limit seed refuses (`Trace.refused`) is not compared; every seed's issues and refusals are kept."""
     optimizer = optimizer if eps is None else optimizer.with_base(eps=eps)
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
-    traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
-                         sample=sample, seed=s, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
+    limit_optimizer = optimizer.with_base(eps=0.0) if eps is None else optimizer
+    traces = [LimitModel(graph, d, rules, limit_optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
+                         sample=sample, seed=s, **limit_kwargs).train(tokens, targets, steps, inputs)
               for s in range(limit_seeds)]
     out = Comparison(issues=list(dict.fromkeys(i for tr in traces for i in tr.issues)),
                      refusals=list(dict.fromkeys(i for tr in traces for i in tr.refusals)), ratios=tuple(ratios),

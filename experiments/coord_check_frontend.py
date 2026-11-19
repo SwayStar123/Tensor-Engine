@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments.frontend_probes import PROBES
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.validate import module_conformance, off
+from tensor_engine.validate import BASE_EPS, module_conformance, off
 
 
 # Finite-size allowance (`validate.off`) of a probe's small widths: subleading 1/sqrt(n) terms bend the fitted slopes.
@@ -35,7 +35,7 @@ def main():
     traced = trace(task.build, task.example, (widths[0], widths[1]), task.layouts)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    checks = module_conformance(task.build, task.example, traced, derivation, rules, ADAM,
+    checks = module_conformance(task.build, task.example, traced, derivation, rules, ADAM.with_base(eps=BASE_EPS),
                                 ratios=tuple(width / widths[0] for width in widths), seeds=args.seeds,
                                 steps=args.steps, base_lr=args.lr, device=args.device)
     failures = []

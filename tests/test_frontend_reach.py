@@ -14,6 +14,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Mono, derive
+from tensor_engine import validate
 from tensor_engine.assumptions import LOADED_COMPARISON_SDS, bounded_data, subgaussian_input
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
@@ -834,7 +835,8 @@ def _group_norm_checks(affine, seeds, edit=lambda rules: rules):
     example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
     traced = trace(build, example, (8, 16), {"image": "BCHW"})
     derivation = derive(traced.graph)
-    return validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)), ADAM,
+    return validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)),
+                                       ADAM.with_base(eps=validate.BASE_EPS),
                                        ratios=(4, 8, 16), seeds=seeds, device="cpu")
 
 

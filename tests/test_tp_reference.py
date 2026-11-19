@@ -42,8 +42,8 @@ def reference_rows(d, base, base_depth=None, rules=None, **kwargs):
     optimizer = d.row_steps[0]
     tokens, targets, inputs = limit_data(d.graph, base)
     rules = parameterize(d, optimizer) if rules is None else rules
-    return compare(d.graph, d, rules, optimizer, base, tokens, targets, base_depth=base_depth, inputs=inputs,
-                   base_lr=base_lr(d.graph, optimizer), base_eps=BASE_EPS, **kwargs)
+    return compare(d.graph, d, rules, optimizer.with_base(eps=BASE_EPS), base, tokens, targets, base_depth=base_depth,
+                   inputs=inputs, base_lr=base_lr(d.graph, optimizer), **kwargs)
 
 
 def run(d, base, **kwargs):

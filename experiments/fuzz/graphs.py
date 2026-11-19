@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 
 from tensor_engine import Graph, Mono
+from tensor_engine import validate
 from tensor_engine.activations import ACTIVATIONS as ACTIVATION_TABLE
 from tensor_engine.calculus import ADAM, LION, MUON, SGD
 from tensor_engine.errors import REFUSALS as TYPED_REFUSALS
@@ -283,7 +284,8 @@ def smoke(recipe: Recipe, optimizer=ADAM) -> Outcome:
     except Exception as e:     # recorded with its reason, like `check`
         return Outcome(optimizer.name, "crashed", f"build: {type(e).__name__}: {e}")
     try:
-        validate.measure(graph, optimizer, "width", (1, 2), seeds=1, **measure_kwargs(recipe))
+        validate.measure(graph, optimizer.with_base(eps=validate.BASE_EPS), "width", (1, 2), seeds=1,
+                         **measure_kwargs(recipe))
         return Outcome(optimizer.name, "measured")
     except Exception as e:
         return Outcome(optimizer.name, *failure(e))

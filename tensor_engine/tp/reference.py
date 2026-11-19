@@ -138,10 +138,10 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
                     steps: int = 3, robust: int = 2, virtual: int = 128, sample: int = 512,
                     buffers: dict | None = None, **compare_kwargs) -> Reference:
     """``derivation`` against the limit at ``base`` (``base_depth`` blocks per stream), at base learning rate ``lr``
-    under the optimizer it was derived for. ``rules`` replace its parameterisation (a planted fault). Refusals while
-    running: a `LimitRefusal`, or an unsettled derivation (no rules), are out of reach; any other error is a bug and
-    propagates. Growing logits are a real row. ``buffers`` supplies fixed arrays or declared joint width families
-    (`LimitModel`) by graph buffer name."""
+    under the optimizer it was derived for, at base eps `BASE_EPS`. ``rules`` replace its parameterisation (a planted
+    fault). Refusals while running: a `LimitRefusal`, or an unsettled derivation (no rules), are out of reach; any other
+    error is a bug and propagates. Growing logits are a real row. ``buffers`` supplies fixed arrays or declared joint
+    width families (`LimitModel`) by graph buffer name."""
     if derivation.row_steps is None:
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
@@ -159,8 +159,8 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
         return Reference(out_of_reach=gaps)
     try:
         tokens, targets, inputs = limit_data(graph, base)
-        rows = compare(graph, derivation, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
-                       robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
+        rows = compare(graph, derivation, rules, optimizer.with_base(eps=BASE_EPS), base, tokens, targets, steps,
+                       base_depth=base_depth, robust=robust, inputs=inputs, base_lr=lr, virtual=virtual, sample=sample,
                        buffers=buffers, **compare_kwargs)
     except LimitRefusal as e:
         return Reference(out_of_reach=[_refusal(e)])

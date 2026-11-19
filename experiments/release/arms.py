@@ -33,7 +33,7 @@ from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import BASE_EPS, module_conformance
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
 TUNED_ROLES = tuple(role for role in ROLES if role != "other")      # "other" is the null role: no lr fit
@@ -351,7 +351,8 @@ def engine_conformance(cfg, **options):
     """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
     builder, example = _builders(_engine_key(cfg))
     traced, derivation, rules = _engine(cfg)
-    return module_conformance(builder, example, traced, derivation, rules, _optimizer(cfg), **options)
+    return module_conformance(builder, example, traced, derivation, rules, _optimizer(cfg).with_base(eps=BASE_EPS),
+                              **options)
 
 
 def _optimizer(cfg):

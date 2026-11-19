@@ -26,6 +26,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
+MEASURED_ADAM = ADAM.with_base(eps=BASE_EPS)       # Adam at the conformance runs' base eps
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
 MODULE_SEEDS = 8
 
@@ -94,8 +95,8 @@ def test_module_conformance_steps_at_the_optimizers_base_betas(monkeypatch):
     seen = _recording_betas(monkeypatch)
     traced, derivation, _ = _case()
     adam = ADAM.with_base(betas=(0.5, 0.75))
-    module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, parameterize(derivation, adam), adam, seeds=1,
-                       steps=2)
+    module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, parameterize(derivation, adam),
+                       adam.with_base(eps=BASE_EPS), seeds=1, steps=2)
     assert seen and set(seen) == {(0.5, 0.75)}
 
 
@@ -104,15 +105,15 @@ def test_graph_measurement_steps_at_the_optimizers_base_betas(monkeypatch):
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.validate import measure
     seen = _recording_betas(monkeypatch)
-    measure(mlp(depth=1), ADAM.with_base(betas=(0.5, 0.75)), "width", (1, 2), {"in": 8, "hidden": 16, "out": 4}, {},
-            seq=2, batch=2, seeds=1, step=2)
+    measure(mlp(depth=1), ADAM.with_base(betas=(0.5, 0.75), eps=BASE_EPS), "width", (1, 2),
+            {"in": 8, "hidden": 16, "out": 4}, {}, seq=2, batch=2, seeds=1, step=2)
     assert seen and set(seen) == {(0.5, 0.75)}
 
 
 @pytest.mark.slow
 def test_user_module_conformance_small_frontend_model():
     traced, derivation, rules = _case()
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=MODULE_SEEDS)
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, MEASURED_ADAM, seeds=MODULE_SEEDS)
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
     assert off(checks["width"], MODULE_SIZES) == []
@@ -134,8 +135,9 @@ def test_module_lowering_internals_are_listed_unobservable():
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     with pytest.raises(UnsupportedMeasurementError, match="up.weight"):
-        module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
-    result = module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
+        module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, MEASURED_ADAM, seeds=1)
+    result = module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, MEASURED_ADAM, seeds=1,
+                                allow_unobservable=True)
     hidden = {(u.quantity, u.name) for u in result.unobservable}
     assert hidden == {(q, name) for q in ("forward", "grad", "delta") for name in ("up.weight", "norm.weight",
                                                                                   "down.weight")}
@@ -146,7 +148,8 @@ def test_module_lowering_internals_are_listed_unobservable():
 @pytest.mark.slow
 def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa():
     build, traced, derivation, rules = _gpt_case()
-    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
+    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, MEASURED_ADAM, ratios=(4, 8, 16),
+                                seeds=1)
     prefix = "scaled_dot_product_attention_"
     assert {(q, prefix + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs")
             } <= measured(result["width"])
@@ -171,8 +174,8 @@ class AuxiliaryObjective(nn.Module):
 def test_module_conformance_trains_objective_marked_outputs():
     traced = trace(AuxiliaryObjective, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
-    checks = module_conformance(AuxiliaryObjective, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                seeds=1)["width"]
+    checks = module_conformance(AuxiliaryObjective, EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
+                                MEASURED_ADAM, seeds=1)["width"]
     assert expected_quantities(traced.graph) <= measured(checks)
     assert {c.name for c in checks if c.quantity == "param"} >= {"aux.weight"}
 
@@ -301,7 +304,8 @@ def test_the_matmul_reference_equals_the_fused_op_and_broadcasts_its_second_oper
 def _conformance(cls, example, axes, **options):
     traced = trace(cls, example, (16, 32), axes)
     derivation = derive(traced.graph)
-    return traced, module_conformance(cls, example, traced, derivation, parameterize(derivation, ADAM), ADAM, **options)
+    return traced, module_conformance(cls, example, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
+                                      **options)
 
 
 def _assert_internals_measured_and_conform(traced, result, names):
@@ -390,8 +394,8 @@ def test_a_fused_sdpa_with_dropout_keeps_its_internals_unobservable():
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
-        module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
-    result = module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, ADAM, seeds=1,
+        module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, MEASURED_ADAM, seeds=1)
+    result = module_conformance(DroppedAttention, SDPA_EXAMPLE, traced, derivation, rules, MEASURED_ADAM, seeds=1,
                                 allow_unobservable=True)
     listed = {(u.quantity, u.name) for u in result.unobservable}
     assert listed == {(q, SDPA + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs", "probs_drop")
@@ -423,7 +427,7 @@ def _sdpa_conformance(**options):
     traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
-                              ADAM, **options)
+                              ADAM.with_base(eps=BASE_EPS), **options)
 
 
 @pytest.mark.parametrize("index", [0, 1, 2], ids=["probe", "step", "after-step"])
@@ -530,8 +534,8 @@ def test_a_module_attribute_named_like_a_reference_op_has_no_reference_path():
         "internal to the fused attention matmul"}
     derivation = derive_for(traced.graph, ADAM)     # its sliced projection's row-block step is the optimizer's
     with pytest.raises(UnsupportedMeasurementError, match="module measurement missing"):    # not a TypeError
-        module_conformance(MatmulNamedAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                           seeds=1)
+        module_conformance(MatmulNamedAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
+                           MEASURED_ADAM, seeds=1)
 
 
 class SharedKeyTwice(SharedHeadsAttention):
@@ -573,8 +577,8 @@ def _projection_values(cls, name):
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1,
+    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
+                                "width", (1, 2, 4), base_lr=1e-3, seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
@@ -611,8 +615,8 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
-    values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1,
+    values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
+                                MEASURED_ADAM, "width", (1, 2, 4), base_lr=1e-3, seeds=1,
                                 steps=1, device="cpu", stack_sizes={})
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():
@@ -679,7 +683,8 @@ def test_an_unmapped_measurable_quantity_still_raises_when_unobservable_is_allow
     unmapped = replace(traced, tensor_nodes={k: v for k, v in traced.tensor_nodes.items() if k != hidden})
     assert hidden not in unmapped.unobservable
     with pytest.raises(UnsupportedMeasurementError, match=hidden):
-        module_conformance(BiaslessMLP, EXAMPLE, unmapped, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
+        module_conformance(BiaslessMLP, EXAMPLE, unmapped, derivation, rules, MEASURED_ADAM, seeds=1,
+                           allow_unobservable=True)
 
 
 def test_module_conformance_result_starts_without_unobservable_quantities():
@@ -718,7 +723,8 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
         return used
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
-    module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
+    module_conformance(TopKAttention, example, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
+                       seeds=1)
     assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
     moved = False
     for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
@@ -820,7 +826,7 @@ def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules()
              if name.endswith("proj.weight") else rule for name, rule in wrong.items()}
     unmapped = replace(traced, internal_nodes={})           # the attention internals have no FX node nor a hidden reason
     with pytest.raises(UnsupportedMeasurementError, match="module measurement missing"):
-        module_conformance(build, GPT_EXAMPLE, unmapped, derivation, wrong, ADAM,
+        module_conformance(build, GPT_EXAMPLE, unmapped, derivation, wrong, MEASURED_ADAM,
                            ratios=(4, 8, 16), seeds=1)
 
 
@@ -828,13 +834,13 @@ def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules()
 def test_user_module_conformance_requires_positive_integer_seeds(seeds):
     traced, derivation, rules = _case()
     with pytest.raises(ValueError, match="positive integer seed"):
-        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=seeds)
+        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, MEASURED_ADAM, seeds=seeds)
 
 
 def test_user_module_conformance_rejects_fractional_dimensions():
     traced, derivation, rules = _case()
     with pytest.raises(ValueError, match="fractional dimensions"):
-        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
+        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, MEASURED_ADAM,
                            ratios=(1, 1.1, 2))
 
 
@@ -861,7 +867,7 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     changed = replace(derivation, factors={"branch": Mono.of(width=1)})
     _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
-                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
+                                parameterize(derivation, ADAM), MEASURED_ADAM, seeds=MODULE_SEEDS)
     assert fired(checks["width"], MODULE_SIZES)
     assert _MULTIPLIERS["branch"] == 17
     _MULTIPLIERS.clear()
@@ -883,7 +889,7 @@ def test_user_module_conformance_detects_wrong_initialization():
     traced, derivation, rules = _case()
     wrong = dict(rules)
     wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=MODULE_SEEDS)
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, MEASURED_ADAM, seeds=MODULE_SEEDS)
     assert fired(checks["width"], MODULE_SIZES)
 
 
@@ -892,7 +898,7 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
     traced, derivation, wrong = _case()
     wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
              if name == "up.weight" else rule for name, rule in wrong.items()}
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, MEASURED_ADAM,
                                 ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert any(f.startswith("delta ") for f in fired(checks["width"], MODULE_SIZES))
 
@@ -900,7 +906,7 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
 @pytest.mark.slow
 def test_user_module_conformance_multiple_steps_and_explicit_cpu():
     traced, derivation, rules = _case()
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, MEASURED_ADAM,
                                 seeds=MODULE_SEEDS, steps=2, device="cpu")
     assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
@@ -911,7 +917,7 @@ def test_keyword_width_build_convention_is_preserved():
 
     traced = trace(build, EXAMPLE, None, {"x": "BF"}, axes={"width": (16, 32)})
     derivation = derive(traced.graph)
-    checks = module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    checks = module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
                                 seeds=1, device="cpu")
     assert checks["width"]
 
@@ -935,7 +941,7 @@ def test_keyword_module_conformance_keeps_non_build_scale_axes_fixed():
     traced.ratios = MethodType(record_ratios, traced)
     derivation = derive(traced.graph)
     checks = module_conformance(build, EXAMPLE, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=1)
+                                parameterize(derivation, ADAM), MEASURED_ADAM, seeds=1)
 
     assert checks["width"]
     assert set(built) == {16, 32, 64}
@@ -948,7 +954,7 @@ def test_user_module_conformance_handles_dropout_with_eval_probes():
     traced = trace(DropoutMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
     checks = module_conformance(DropoutMLP, EXAMPLE, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS, steps=2)
+                                parameterize(derivation, ADAM), MEASURED_ADAM, seeds=MODULE_SEEDS, steps=2)
     assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
@@ -967,7 +973,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"})
     derivation = derive(traced.graph)
     checks = module_conformance(GroupedConv, example, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
+                                parameterize(derivation, ADAM), MEASURED_ADAM, seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["width"])
     assert off(checks["width"], MODULE_SIZES) == []
 
@@ -1026,14 +1032,14 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
+    checks = module_conformance(ReluStack, example, traced, derivation, rules, MEASURED_ADAM,
                                 ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
     # an extra L^-1 per branch moves the stream's delta exponent by 1, clear of the 0.4 allowance
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-1))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
-    wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
+    wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, MEASURED_ADAM,
                                       ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
 
@@ -1055,12 +1061,13 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
                                                           plain["blocks.0.proj.weight"].lr)
     with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
         traced.set_multipliers(derivation.factors, {"width": 8})
-    checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
+    checks = module_conformance(marked, example, traced, derivation, rules, MEASURED_ADAM, ratios=(4, 8, 16),
                                 seeds=MODULE_SEEDS)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
     unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
-    wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
+    wrong = module_conformance(marked, example, traced, unscaled, rules, MEASURED_ADAM, ratios=(4, 8, 16),
+                               seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
@@ -1090,7 +1097,7 @@ def test_user_module_conformance_executes_rounded_integer_widths():
         built.append(width)
         return BiaslessMLP(width)
 
-    module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), MEASURED_ADAM,
                        ratios=(1, 61 / 7, 16), seeds=1)
     assert sorted(set(built)) == [7, 61, 112]
 
@@ -1129,7 +1136,7 @@ def _prenorm_case():
 @pytest.mark.slow
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
-    checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+    checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, MEASURED_ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=8)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
@@ -1159,7 +1166,8 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive(traced.graph)
-    checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM),
+                                MEASURED_ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=12)     # 8 leave input-layer checks underpowered
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
@@ -1168,7 +1176,7 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
 def test_module_conformance_refuses_a_one_block_stack_base():
     traced, derivation, rules = _prenorm_case()
     with pytest.raises(ValueError, match="one-block stack has no in-stack update upstream"):
-        module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+        module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, MEASURED_ADAM, seeds=1)
 
 
 def _counting_prenorm_build(built):
@@ -1182,7 +1190,7 @@ def _counting_prenorm_build(built):
 def test_module_conformance_measures_every_axis_with_each_stack_at_its_smallest_measured_size():
     traced, derivation, rules = _prenorm_case()
     built = []
-    module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+    module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, MEASURED_ADAM,
                        ratios={"depth": (4, 2, 8)}, seeds=1)
     # (8, 1) is the trace base each measurement builds for its node positions; width runs at two blocks
     assert set(built) == {(8, 1), (8, 2), (16, 2), (32, 2), (8, 4), (8, 8)}
@@ -1192,7 +1200,7 @@ def test_module_conformance_validates_every_stack_axis_before_measuring_any_axis
     traced, derivation, rules = _prenorm_case()
     built = []
     with pytest.raises(ValueError, match="one-block stack has no in-stack update upstream"):
-        module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
+        module_conformance(_counting_prenorm_build(built), PRENORM_EXAMPLE, traced, derivation, rules, MEASURED_ADAM,
                            ratios={"depth": (1, 2, 4)}, seeds=1)
     assert built == []
 
@@ -1200,7 +1208,7 @@ def test_module_conformance_validates_every_stack_axis_before_measuring_any_axis
 def test_module_conformance_refuses_ratios_for_an_unknown_axis():
     traced, derivation, rules = _case()
     with pytest.raises(ValueError, match="unknown axes"):
-        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, ratios={"depth": (2, 4, 8)})
+        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, MEASURED_ADAM, ratios={"depth": (2, 4, 8)})
 
 
 class WindowAndTopKAttention(nn.Module):
@@ -1229,7 +1237,7 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     traced = trace(WindowAndTopKAttention, example, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     checks = module_conformance(WindowAndTopKAttention, example, traced, derivation, parameterize(derivation, ADAM),
-                                ADAM, seeds=MODULE_SEEDS)
+                                ADAM.with_base(eps=BASE_EPS), seeds=MODULE_SEEDS)
     masked = {op.output.name for op in traced.graph.ops if op.kind == "keymask"}
     assert len(masked) == 2
     deltas = [check for check in checks["width"] if check.quantity == "delta" and check.name in masked]

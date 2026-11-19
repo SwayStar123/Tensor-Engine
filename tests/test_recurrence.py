@@ -20,6 +20,7 @@ from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import validate
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
@@ -506,7 +507,8 @@ HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk"
 def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
     per-step-change slope within the allowance of the engine (measured with no exceptions)."""
-    checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
+    checks = conformance(_kda_graph(head_dim_grows=False), opt.with_base(eps=validate.BASE_EPS), "width",
+                         **HEADS_KWARGS)
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
     assert off(checks, HEADS_SIZES) == []
 
@@ -517,7 +519,8 @@ def test_the_heads_gate_fires_on_a_mutated_init():
         rules["W_v"] = replace(rules["W_v"], init_std=rules["W_v"].init_std + Mono.of(width=Fraction(1, 2)))
         return rules
 
-    checks = conformance(_kda_graph(head_dim_grows=False), ADAM, "width", **HEADS_KWARGS, edit_rules=edit)
+    checks = conformance(_kda_graph(head_dim_grows=False), ADAM.with_base(eps=validate.BASE_EPS), "width",
+                         **HEADS_KWARGS, edit_rules=edit)
     assert any(f.startswith(f"forward {'W_v':16s} ") for f in fired(checks, HEADS_SIZES))
 
 
@@ -565,7 +568,8 @@ INCONSISTENT_MISS = 0.8
 
 def _sequence_checks(memory, erase, decay=True, own_inputs=False):
     g = _sequence_graph(memory, erase, decay, own_inputs)
-    checks = conformance(g, ADAM, "seq", **{**SEQUENCE_KWARGS, "seeds": SEQUENCE_SEEDS})
+    checks = conformance(g, ADAM.with_base(eps=validate.BASE_EPS), "seq",
+                         **{**SEQUENCE_KWARGS, "seeds": SEQUENCE_SEEDS})
     assert measured(checks) == expected_quantities(g)
     return {(c.quantity, c.name): c for c in checks}
 
@@ -611,7 +615,8 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     first = derive_for(graph, ADAM, Assumptions(desiderata=()), init={"W_v": Mono.of(seq=-1)})
     assert set(first.lazy()) == {"decay"} and first.params["W_decay"].sigma.get("seq") == -1
     assert any(issue.startswith("degenerate: act decay reads its input W_decay") for issue in first.issues)
-    checks = conformance(graph, ADAM, "seq", **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
+    checks = conformance(graph, ADAM.with_base(eps=validate.BASE_EPS), "seq",
+                         **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
     by = {(c.quantity, c.name): c for c in checks}
     failing = {(c.quantity, c.name) for c in checks if c.failure(INCONSISTENT_SIZES, ERROR_RATE / len(checks))}
     # the read does not grow by the declared memory's factor (the engine's o over its values): the read and what reads
@@ -665,8 +670,8 @@ def _width_memory(seq, erase, decay):
     shipped scales, `Assumptions.activation_alignment` independent)."""
     graph = _sequence_graph(None, erase, decay, own_inputs=True, seq=seq, width=True)
     d = derive_for(graph, ADAM)
-    checks = conformance(graph, ADAM, "width", positions=seq, seeds=WIDTH_MEMORY_SEEDS, derivation=d,
-                         **WIDTH_MEMORY_KWARGS)
+    checks = conformance(graph, ADAM.with_base(eps=validate.BASE_EPS), "width", positions=seq, seeds=WIDTH_MEMORY_SEEDS,
+                         derivation=d, **WIDTH_MEMORY_KWARGS)
     assert measured(checks) == expected_quantities(graph)
     clt = evaluate_resolved(graph, d.scales, replace(d.assumptions, activation_alignment=Coherence.INDEPENDENT),
                             d.evaluated_factors)
@@ -752,7 +757,8 @@ def _memory_read_checks(graph):
     upper bound: the triangle inequality)."""
     kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
     ratios = SEQUENCE_KWARGS["ratios"]
-    d, _, data, _ = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS, **kwargs)
+    d, _, data, _ = measure(graph, ADAM.with_base(eps=validate.BASE_EPS), "seq", ratios, SEQUENCE_KWARGS["base"], {},
+                            seeds=SEQUENCE_SEEDS, **kwargs)
     aligned = derive_for(graph, ADAM, Assumptions(coherent_averages=("o",)))
     read = [[o / v for o, v in zip(data[r][("forward", "o")], data[r][("forward", "W_v")])] for r in ratios]
 
@@ -1509,7 +1515,8 @@ def test_a_coherent_growing_memory_conforms():
     = a T + b T^2: the CLT part fades as T grows; -0.18 over T = 8..128)."""
     graph = _sequence_graph(Mono.of(seq=1), False, decay=False)
     kwargs = {**SEQUENCE_KWARGS, "base": {**SEQUENCE_KWARGS["base"], "in": 4}, "ratios": (4, 16, 64)}
-    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **{**kwargs, "seeds": SEQUENCE_SEEDS})}
+    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM.with_base(eps=validate.BASE_EPS), "seq",
+                                                           **{**kwargs, "seeds": SEQUENCE_SEEDS})}
     c, v = checks[("forward", "o")], checks[("forward", "W_v")]
     assert c.engine - v.engine == pytest.approx(1) and off([c], SEQUENCE_SIZES) == []
 

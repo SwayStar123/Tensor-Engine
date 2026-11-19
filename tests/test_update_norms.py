@@ -35,6 +35,7 @@ from tests.rank_counts import with_base_counts
 
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.calculus import BaseHyperparameters
+from tensor_engine.validate import BASE_EPS
 
 BETAS = (0.9, 0.99)    # a param group's (no first step these tests take reads them)
 
@@ -768,8 +769,8 @@ def _momentum_checks(chain, act, **kwargs):
     exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
-    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
-                         seeds=MOMENTUM_SEEDS, step=4, **kwargs)
+    checks = conformance(zoo_mlp(act=act), chain.with_base(eps=BASE_EPS), "width", ratios=MOMENTUM_RATIOS,
+                         base=MOMENTUM_BASE, batch=1, seq=1, seeds=MOMENTUM_SEEDS, step=4, **kwargs)
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
     crossed = derive_for(at_measurement(zoo_mlp(act=act), MOMENTUM_BASE, {}, batch=1, seq=1), chain).crossed_along(
         "width", MOMENTUM_RATIOS, step=4)
@@ -1230,7 +1231,8 @@ DEEPSEEK_SIZES, DEEPSEEK_SEEDS = 0.3, 24
 def _deepseek_checks(optimizer):
     from tensor_engine.validate import conformance, expected_quantities, measured
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
+    checks = conformance(deep_transformer(modern=True), optimizer.with_base(eps=BASE_EPS), "width", ratios=(1, 2, 4, 8),
+                         base=base,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     return checks

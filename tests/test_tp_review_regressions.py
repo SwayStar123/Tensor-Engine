@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.gaussian import Parts
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.claim_bridge import sum_power
@@ -357,7 +358,7 @@ def test_limit_detached_parameter_use_has_no_tape_gradient():
     output = graph.add(detached, twice, "out")
     graph.loss(output)
     derivation = derive_for(graph, ADAM)
-    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=BASE_EPS),
                        {"d": 3}, virtual=8, sample=16)
     values = model.forward(torch.zeros(2, 1, dtype=torch.long),
                            inputs={"x": torch.ones(2, 1, 3, dtype=torch.float64)})
@@ -406,7 +407,7 @@ def test_depth_tied_parameters_share_one_update_state():
     graph = prenorm_mlp_stack(gain=True)
     graph.tie_depth("W_a", "W_b", "ln")
     derivation = derive_for(graph, ADAM)
-    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=BASE_EPS),
                        {"in": 4, "d_model": 4, "d_ff": 8, "out": 3},
                        {"stream": 3}, virtual=16, sample=32)
     for name in graph.depth_tied:
@@ -428,7 +429,7 @@ def test_depth_tied_parameters_share_one_update_state():
 def test_unsupported_width_varying_dropout_names_the_case(per, exponent):
     graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per=per)
     derivation = derive_for(graph, ADAM)
-    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=BASE_EPS),
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
     case = "coordinate rare events" if exponent < 0 else "growing noise ratio"
     with pytest.raises(LimitRefusal, match=case):
@@ -439,7 +440,7 @@ def test_unsupported_width_varying_dropout_names_the_case(per, exponent):
 def test_fading_dropout_in_eval_mode_is_identity():
     graph = dropout_mlp(p=0.2, ratio=Mono.of(width=-Fraction(1, 4)))
     derivation = derive_for(graph, ADAM)
-    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=BASE_EPS),
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32, training=False)
     values = model.forward(torch.zeros(2, 1, dtype=torch.long),
                            inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
@@ -484,7 +485,7 @@ def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order()
         assert abs(dropped / samples - probability) <= 4 * error
         assert kept_values == pytest.approx([1 + rho2] * len(kept_values), rel=2e-6)
 
-    limit = LimitModel(graph, derivation, rules, ADAM, base, virtual=16, sample=32)
+    limit = LimitModel(graph, derivation, rules, ADAM.with_base(eps=BASE_EPS), base, virtual=16, sample=32)
     values = limit.forward(torch.zeros(batch, 1, dtype=torch.long), inputs={"x": inputs["x"].double()})
     before, after = values[(op.inputs[0].name, 0)].value, values[(op.output.name, 0)].value
     assert set(after.terms) == set(before.terms) | {max(before.terms) + 2 * exponent}
@@ -498,7 +499,7 @@ def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order()
 def test_fading_per_example_correction_is_retained_within_the_series_window(exponent):
     graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per="example")
     derivation = derive_for(graph, ADAM)
-    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=BASE_EPS),
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
     op = next(op for op in graph.ops if op.kind == "dropout")
     values = model.forward(torch.zeros(2, 1, dtype=torch.long),
@@ -514,7 +515,7 @@ def test_fading_per_example_correction_is_retained_within_the_series_window(expo
 def test_fading_per_example_correction_outside_the_series_window_is_rejected(exponent):
     graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per="example")
     derivation = derive_for(graph, ADAM)
-    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=BASE_EPS),
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
     with pytest.raises(LimitRefusal, match=rf"dropout drop0: fading per-example correction r\^{2 * exponent} "):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
@@ -644,8 +645,8 @@ def test_a_grown_adam_reader_refuses_a_fixed_near_balanced_loss():
     h = graph.linear(graph.input("tok", vocab), d, "E")
     graph.loss(graph.linear(graph.linear(h, d, "W"), classes, "head"))
     derivation = derive_for(graph, ADAM)
-    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
-                       {"vocab": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=0.0),
+                       {"vocab": 2, "d": 1, "classes": 2}, virtual=16, sample=32)
     model.forward(torch.zeros(2, 1, dtype=torch.long))
     model.backward(torch.tensor([[0], [1]]),
                    weights=torch.tensor([[0.5 + 1e-12], [0.5 - 1e-12]], dtype=torch.float64))
@@ -673,8 +674,8 @@ def test_disjoint_example_support_has_a_finite_fluctuation_driven_step(optimizer
     h = graph.linear(graph.input("x", fixed, encoding="dense"), d, "first")
     graph.loss(graph.linear(graph.linear(h, d, "middle"), classes, "head"))
     derivation = derive_for(graph, optimizer)
-    model = LimitModel(graph, derivation, parameterize(derivation, optimizer), optimizer,
-                       {"in": 2, "d": 1, "classes": 2}, virtual=16, sample=32, base_eps=None)
+    model = LimitModel(graph, derivation, parameterize(derivation, optimizer), optimizer.with_base(eps=0.0),
+                       {"in": 2, "d": 1, "classes": 2}, virtual=16, sample=32)
     trace = model.train(torch.zeros(2, 1, dtype=torch.long),
                         torch.tensor([[[1.0, 0.0]], [[0.5, 0.5]]], dtype=torch.float64), 1,
                         inputs={"x": torch.tensor([[[0.0, 0.0]], [[1.0, -1.0]]], dtype=torch.float64)})

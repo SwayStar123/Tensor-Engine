@@ -27,7 +27,7 @@ from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import KINDS, conformance_cases, of
 from tensor_engine.primitives.base import ALL
 from tensor_engine.primitives.offset import Offset
-from tensor_engine.validate import conformance
+from tensor_engine.validate import BASE_EPS, conformance
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -612,8 +612,8 @@ def _chain_with_dead_linear(dead: bool):
 def test_conformance_compares_only_the_derived_graph_past_a_dead_op(optimizer):
     """The executed model is the derivation's pruned graph: a dead linear has no row and is not a KeyError."""
     graph, _ = _chain_with_dead_linear(True)
-    checks = conformance(graph, optimizer, "d", ratios=(2, 4, 8), base={"d": 16, "in": 8, "out": 8}, batch=2, seq=1,
-                         seeds=2)
+    checks = conformance(graph, optimizer.with_base(eps=BASE_EPS), "d", ratios=(2, 4, 8),
+                         base={"d": 16, "in": 8, "out": 8}, batch=2, seq=1, seeds=2)
     names = {c.name for c in checks}
     assert checks and not any("dead" in name for name in names)
 
@@ -623,7 +623,8 @@ def test_conformance_runs_past_a_loss_invariant_gain():
     graph = scalar_gain_graph()
     derivation = derive(graph)
     assert "scalar" in derivation.unstepped
-    checks = conformance(graph, ADAM, "d", ratios=(2, 4, 8), base={"d": 16, "in": 8, "out": 8}, batch=2, seq=1, seeds=2)
+    checks = conformance(graph, ADAM.with_base(eps=BASE_EPS), "d", ratios=(2, 4, 8), base={"d": 16, "in": 8, "out": 8},
+                         batch=2, seq=1, seeds=2)
     assert checks and ("param", "scalar") not in {(c.quantity, c.name) for c in checks}
 
 

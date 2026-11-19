@@ -259,7 +259,7 @@ def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seed
                      first_seed=0) -> float:
     """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
     g = normalised_projection()
-    optimizer = optimizer.with_base(eps=BASE_EPS)     # `finite_trace`'s former default (`tp.BASE_EPS`)
+    optimizer = optimizer.with_base(eps=BASE_EPS)     # `limit_reference`'s eps (`tp.BASE_EPS`)
     d = derive_for(g, optimizer)
     if not peak:
         for r in d.params.values():

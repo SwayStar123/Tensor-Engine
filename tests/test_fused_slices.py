@@ -311,8 +311,8 @@ def test_a_sliced_parameter_that_cannot_be_split_is_stated(packed, param, reason
 def measured(build):
     traced, d = derived(build)
     # the attention scores and probabilities inside F.scaled_dot_product_attention are measured on its reference path
-    found, hidden = slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
-                           allow_unobservable=True)
+    found, hidden = slopes(build, example, traced, d, parameterize(d, ADAM), ADAM.with_base(eps=BASE_EPS),
+                           ratios=RATIOS, allow_unobservable=True)
     assert hidden == lowered("norm1.weight", "norm2.weight")
     return d, found
 
@@ -745,8 +745,8 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
     with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
     tokens: the bracket's fill end); the other end lies outside the band."""
     traced, d, (a, z) = pooled(optimizer, tokens)
-    found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
-                      seeds=seeds, base_eps=base_eps)
+    found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer),
+                      optimizer.with_base(eps=base_eps), ratios=RATIOS, seeds=seeds)
     engine, slope = found["delta", a]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
     expected, other = ends[end], ends["fill" if end == "ratio" else "ratio"]

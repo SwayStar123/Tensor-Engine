@@ -10,7 +10,8 @@ BASE = {"in": 16, "hidden": 16, "out": 16}
 
 
 def _measure(graph, base_lr, **kwargs):
-    return validate.measure(graph, ADAM, "width", (1, 2, 4), BASE, {}, base_lr=base_lr, seeds=2, **kwargs)[2]
+    return validate.measure(graph, ADAM.with_base(eps=validate.BASE_EPS), "width", (1, 2, 4), BASE, {}, base_lr=base_lr,
+                            seeds=2, **kwargs)[2]
 
 
 @pytest.mark.parametrize("step", [1, 3])

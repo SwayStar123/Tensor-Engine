@@ -310,8 +310,8 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
     graph = _mhc(0.0)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = _tokens()
-    trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, MHC_BASE, {"stream": 2}, {"depth": 1.0},
-                       base_lr=lr, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 2)
+    trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer.with_base(eps=0.0), MHC_BASE, {"stream": 2},
+                       {"depth": 1.0}, base_lr=lr, virtual=32, sample=256, seed=0).train(tokens, targets, 2)
     read = trace.values[0][("read", 0)]
     assert sorted(read.terms) == [-1, Fraction(-1, 2), 0]
     top, lower = (read.terms[e].coef.flatten() for e in (0, Fraction(-1, 2)))
@@ -371,8 +371,9 @@ def test_a_gate_before_a_norm_is_unstepped(optimizer):
         d = derive_for(_gated(eps), optimizer)
         assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER,)
                                + ((NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE) if eps else ())}
-        trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
-                           base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)
+        trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer.with_base(eps=0.0),
+                           {"vocab": 16, "d": 16, "d_ff": 32}, base_lr=0.05, virtual=32, sample=256, seed=0) \
+            .train(tokens, targets, 3)
         assert [u["gate__0"] for u in trace.updates] == [None] * 3
         assert ("gate", 0) in trace.grads[0]
 

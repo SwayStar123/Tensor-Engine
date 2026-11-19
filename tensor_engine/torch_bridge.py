@@ -74,7 +74,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if clock and not (on_one_clock or on_run_clock):
             raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
                              f"({clock[0].reason}) than its base {base}")
-        if (on_one_clock and base.betas[0] > base.betas[1]) or (clock and not base.eps > 0):     # a loaded rule's
+        if ((on_one_clock and base.betas[0] > base.betas[1]) or (on_run_clock and min(base.betas) < 0.5)
+                or (clock and not base.eps > 0)):     # a loaded rule's
             raise ValueError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) is outside its proof at "
                              f"base {base}")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}

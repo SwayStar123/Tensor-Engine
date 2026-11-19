@@ -139,7 +139,7 @@ class _Block:
 
 
 def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs) -> _Block:
-    _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
+    _, rules, data, executed = validate.measure(graph, optimizer.with_base(eps=validate.BASE_EPS), axis, ratios, **{
         **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d})
     data, rejected = _clean(graph, data)
     checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
@@ -228,7 +228,8 @@ def rounded(stats: list[SlopeStat], graph_factory: Callable, optimizer, axis: st
     exact = {}
     try:
         for step in steps:
-            _, _, exact[step], _ = validate.measure(graph, optimizer, axis, tuple(ratios), **{
+            _, _, exact[step], _ = validate.measure(graph, optimizer.with_base(eps=validate.BASE_EPS), axis,
+                                                    tuple(ratios), **{
                 **measure_kwargs, "base": base, "base_depth": base_depth, "seeds": ROUNDOFF_SEEDS,
                 "seed_offset": seed_offset, "step": step, "derivation": d})
     finally:

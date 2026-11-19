@@ -160,6 +160,7 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *,
     seeds of the particle-noise test (`compare`)."""
     from experiments.tp_engine_check import LR, data
     from tensor_engine import parameterize
+    from tensor_engine.tp import BASE_EPS
     from tensor_engine.tp.compare import compare
     graph = case.build()
     opt = OPTIMIZERS[optimizer_name]
@@ -168,9 +169,9 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *,
     rules = parameterize(d, opt)
     tokens, targets = data(graph, case.base)
     try:
-        rows = compare(graph, d, rules, opt, case.base, tokens, targets, steps, base_depth=case.base_depth,
-                       robust=robust, base_lr=LR[optimizer_name], virtual=virtual, sample=sample,
-                       init_derivation=at_init)
+        rows = compare(graph, d, rules, opt.with_base(eps=BASE_EPS), case.base, tokens, targets, steps,
+                       base_depth=case.base_depth, robust=robust, base_lr=LR[optimizer_name], virtual=virtual,
+                       sample=sample, init_derivation=at_init)
     except LimitRefusal:      # a declared gap of the limit (e.g. `rank_regime_mismatches`), not a row
         raise
     except RuntimeError as e:        # the limit refuses a parameterization whose logits grow with width

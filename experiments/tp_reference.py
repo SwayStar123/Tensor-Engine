@@ -137,7 +137,7 @@ def _entry(graph, base: dict, base_depth: dict, optimizer, settings: dict, limit
         return {**failure_record(e), "stage": "limit" if "derive" in times else "derive", "seconds": times}
     fixed, fixed_error = None, None
     if result.rows:
-        try:    # damping on, as `compare` reads it at the limit's BASE_EPS
+        try:    # damping on: `limit_reference` runs the limit at BASE_EPS
             fixed = orders(derivation, optimizer).fixed_point()
         except Exception as e:      # the rows stay: only the fixed-point reading failed
             fixed_error = failure_record(e)["message"]

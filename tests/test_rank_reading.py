@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize, primitives, rules
+from tensor_engine import validate
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
@@ -799,7 +800,7 @@ def test_hyperp_conforms_on_the_one_example_case():
     width^+0.49 under the full rank; read off the declared uses (rank one) every row conforms."""
     from tensor_engine import validate
     from tensor_engine.geometry import HYPERP
-    checks = validate.conformance(_two_layer(None), HYPERP, "width", ratios=(1, 2, 4),
+    checks = validate.conformance(_two_layer(None), HYPERP.with_base(eps=validate.BASE_EPS), "width", ratios=(1, 2, 4),
                                   base={"in": 8, "d": 32, "out": 8}, batch=1, seq=1, seeds=64)
     assert all(c.undetermined is None for c in checks)
     assert validate.off(checks, validate.SMALL_SIZES) == []
@@ -877,7 +878,8 @@ def test_a_normalised_sphere_steps_change_leaves_its_full_rank_rule_past_the_voc
     from tensor_engine.geometry import HYPERP
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["grouped"]
-    checks = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(2, 4, 8)))
+    checks = validate.conformance(case.graph(), HYPERP.with_base(eps=validate.BASE_EPS), "width",
+                                  **dict(case.kwargs, ratios=(2, 4, 8)))
     crossed = {c.name: c for c in checks if c.undetermined is not None}
     assert set(HIDDEN) <= set(crossed)
     assert all(RANK_READING.name in c.undetermined for c in crossed.values())
@@ -892,7 +894,8 @@ def test_hyperp_on_the_grouped_case_conforms_along_groups():
     from tensor_engine.geometry import HYPERP
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["grouped"]
-    checks = validate.expect(validate.conformance(case.graph(), HYPERP, "groups", **dict(case.kwargs)),
+    checks = validate.expect(validate.conformance(case.graph(), HYPERP.with_base(eps=validate.BASE_EPS), "groups",
+                                                  **dict(case.kwargs)),
                              case.deviations(), "groups")
     assert all(c.undetermined is None for c in checks)
     assert validate.off(checks, case.allowance) == []

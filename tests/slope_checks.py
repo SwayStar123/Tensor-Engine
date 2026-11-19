@@ -20,7 +20,8 @@ def ratio_seeds(graph, derivation, optimizer, axis: str, ratios, base: dict, qua
                 **measure_kwargs) -> tuple[float, list]:
     """The derivation's slope of ``num`` over ``den`` (one RMS each of ``quantity``) along ``axis`` and the measured
     ratio per seed at each ratio (paired per seed)."""
-    _, _, data, _ = validate.measure(graph, optimizer, axis, ratios, base, {}, derivation=derivation, **measure_kwargs)
+    _, _, data, _ = validate.measure(graph, optimizer.with_base(eps=validate.BASE_EPS), axis, ratios, base, {},
+                                     derivation=derivation, **measure_kwargs)
     values = getattr(derivation, quantity)
     engine = validate.engine_slope(values[num] - values[den], axis, ratios)
     return engine, [[a / b for a, b in zip(data[r][(quantity, num)], data[r][(quantity, den)])] for r in ratios]

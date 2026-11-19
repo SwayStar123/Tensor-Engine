@@ -24,8 +24,8 @@ def _derive(graph, optimizer):
 
 
 def _compare(graph, d, optimizer):
-    return C.compare(graph, d, parameterize(d, optimizer), optimizer, BASE, TOKENS, TARGETS, 2, base_lr=0.02,
-                     base_eps=BASE_EPS, virtual=32, sample=128)
+    return C.compare(graph, d, parameterize(d, optimizer), optimizer.with_base(eps=BASE_EPS), BASE, TOKENS, TARGETS, 2,
+                     base_lr=0.02, virtual=32, sample=128)
 
 
 def _assert_refused(graph, d, optimizer):

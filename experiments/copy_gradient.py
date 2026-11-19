@@ -55,7 +55,7 @@ def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int,
     build, sizes, depth, classes, copy, shared = CASES[case]
     graph = build()
     d = derive_for(graph, optimizer, init_independent_of=("depth",) if depth else ())
-    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # base_eps / seq
+    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # the measurement's eps per position
     rules = parameterize(d, optimizer)
     grads, fractions = [], []
     for ratio in ratios:
@@ -88,7 +88,7 @@ def shared_gradients(optimizer, steps: int, lr: float, base_width: int, ratios, 
     """Mean over seeds of the RMS gradient at each tensor after ``steps`` optimizer steps on one fixed batch."""
     graph = M.deep_transformer(kv_groups=True)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
-    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # base_eps / seq
+    optimizer = optimizer.with_base(eps=BASE_EPS / 8)       # the measurement's eps per position
     rules = parameterize(d, optimizer)
     out = {n: [] for n in names}
     for ratio in ratios:

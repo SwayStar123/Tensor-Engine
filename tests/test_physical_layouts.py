@@ -189,8 +189,8 @@ def test_in_batch_scores_state_the_coupling_and_refuse_batch_rules():
 def _contrastive_checks(edit=lambda rules: rules):
     traced = trace(Contrastive, PAIRS, (8, 16), {"image": "BF", "tokens": "BT"})
     d = derive_for(traced.graph, ADAM)
-    return validate.module_conformance(Contrastive, PAIRS, traced, d, edit(parameterize(d, ADAM)), ADAM,
-                                       ratios=(1, 2, 4), seeds=60)["width"]
+    return validate.module_conformance(Contrastive, PAIRS, traced, d, edit(parameterize(d, ADAM)),
+                                       ADAM.with_base(eps=validate.BASE_EPS), ratios=(1, 2, 4), seeds=60)["width"]
 
 
 @pytest.mark.slow

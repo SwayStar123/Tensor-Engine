@@ -22,7 +22,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import engine_slope, fired, measure, off
+from tensor_engine.validate import BASE_EPS, engine_slope, fired, measure, off
 from tests.slope_checks import slope_check
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
@@ -581,7 +581,8 @@ MHC_BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 def _mhc_checks(optimizer, step, edit_rules=None):
     """The trained reads of S_pre and S_res (the larger forward / change RMS per seed) against the derivation's."""
     d = _mhc_derivation(optimizer)
-    _, _, data, _ = measure(d.graph, optimizer, "depth", MHC_RATIOS, MHC_BASE, {"stream": 2}, batch=2, seq=4,
+    _, _, data, _ = measure(d.graph, optimizer.with_base(eps=BASE_EPS), "depth", MHC_RATIOS, MHC_BASE, {"stream": 2},
+                            batch=2, seq=4,
                             seeds=MHC_SEEDS, step=step, init_independent_of=(), derivation=d, edit_rules=edit_rules)
     return d, [slope_check("trained", tensor, engine_slope(d.trained(tensor), "depth", MHC_RATIOS), MHC_RATIOS,
                            [[max(f, c) for f, c in zip(data[r][("forward", tensor)], data[r][("delta", tensor)])]

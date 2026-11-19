@@ -23,6 +23,7 @@ from tensor_engine.primitives.rope import rotary
 from .cached import cache
 from .tp_checks import assert_converges, assert_decided, assert_matches, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import UNDETERMINED
 from .tp_models import lerp_offset, shared_kv_attention
@@ -351,7 +352,7 @@ def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per
     tokens, targets = torch.zeros(2, 3, dtype=torch.long), torch.tensor([[0, 1, 2], [3, 0, 1]])
     finite = finite_trace(g, d, rules, optimizer, base, {"width": 8.0}, tokens, targets, 2,
                           inputs=inputs)
-    model = LimitModel(g, d, rules, optimizer, base, virtual=2, sample=8, base_eps=1e-6)
+    model = LimitModel(g, d, rules, optimizer, base, virtual=2, sample=8)
     for step in range(3):
         values = model.forward(tokens, step=step, inputs=inputs)
         table = model.params["table__0"]
@@ -405,8 +406,8 @@ def test_depth_tied_score_table_is_one_parameter_read_by_every_block(optimizer):
     g.tie_depth("rel")
     derivation = derive_for(g, optimizer)
     base = {"feats": 4, "d_model": 4, "heads": 2, "head_dim": 2, "rows": 3, "classes": 3}
-    model = LimitModel(g, derivation, parameterize(derivation, optimizer), optimizer, base, {"stream": 3}, virtual=4,
-                       sample=8)
+    model = LimitModel(g, derivation, parameterize(derivation, optimizer), optimizer.with_base(eps=BASE_EPS), base,
+                       {"stream": 3}, virtual=4, sample=8)
     op = next(op for op in g.ops if op.kind == "score_bias")
     assert model.param(op, 0) is model.param(op, 1) is model.param(op, 2)
     trace = model.train(torch.zeros(2, 3, dtype=torch.long), torch.zeros(2, 3, dtype=torch.long), 1,
@@ -997,8 +998,8 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     graph = conformance_graph(random_biases=True, eps=0.0)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
-    trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
-                       seed=0, base_eps=None).train(tokens, targets, 2)
+    trace = LimitModel(graph, d, rules, ADAM.with_base(eps=0.0), base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02,
+                       virtual=32, sample=256, seed=0).train(tokens, targets, 2)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, seed=0)
     from tensor_engine.onset import block_null
@@ -1029,10 +1030,10 @@ def _mhc_compare(virtual: int = MHC_VIRTUAL):
     graph = conformance_graph(eps=0.0)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rows = compare(
-        graph, derivation, parameterize(derivation, ADAM), ADAM,
+        graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=0.0),
         {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
         base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=virtual, sample=64, seed=0, base_eps=None,
+        virtual=virtual, sample=64, seed=0,
     )
     return derivation, rows
 
@@ -1113,10 +1114,10 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
     graph.freeze("W_pre")
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rows = compare(
-        graph, derivation, parameterize(derivation, ADAM), ADAM,
+        graph, derivation, parameterize(derivation, ADAM), ADAM.with_base(eps=0.0),
         {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
         base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=MHC_VIRTUAL, sample=64, seed=0, base_eps=None,
+        virtual=MHC_VIRTUAL, sample=64, seed=0,
     )
 
     assert derivation.params["W_pre"].mu is None
@@ -1851,8 +1852,7 @@ def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
     optimizer = optimizer.with_base(eps=0.03)
     derivation = derive_for(graph, optimizer)
     rules = parameterize(derivation, optimizer)
-    model = LimitModel(graph, derivation, rules, optimizer, base, buffers=buffers,
-                       base_lr=0.02, base_eps=0.03, virtual=4, sample=16)
+    model = LimitModel(graph, derivation, rules, optimizer, base, buffers=buffers, base_lr=0.02, virtual=4, sample=16)
     finite = GraphModel(graph, derivation, rules, Shape(base, AxisRatios({"width": 1}), {})).double()
     with torch.no_grad():
         for key, value in model.params.items():
@@ -1904,7 +1904,7 @@ def test_traced_position_table_offset_limit(optimizer):
     assert torch.tensor(offset.attrs["table_value"]).shape == (1, 8, 16)
     tokens, targets, _ = data(positions=8)
     derivation = derive_for(traced.graph, optimizer)
-    model = LimitModel(traced.graph, derivation, parameterize(derivation, optimizer), optimizer,
+    model = LimitModel(traced.graph, derivation, parameterize(derivation, optimizer), optimizer.with_base(eps=BASE_EPS),
                        dict(traced.base_sizes), virtual=4, sample=16, seed=0)
     logits = model.forward(tokens)[("add", 0)]
     expected = torch.tensor(offset.attrs["table_value"], dtype=logits.value.terms[0].coef.dtype).expand(2, 8, 16)
@@ -1977,8 +1977,8 @@ def test_dropout_limit(per):
     assert_matches(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8, slack=0.15 if per == "example" else 0.05)
     if per == "example":
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
-        saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
-            tokens, targets, 2, {"x": x})
+        saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM.with_base(eps=BASE_EPS), base, base_lr=0.02,
+                               virtual=32, sample=256).train(tokens, targets, 2, {"x": x})
         assert [i.split(": ", 1)[1] for i in saturated.refusals] == [SATURATED]
 
 

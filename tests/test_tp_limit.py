@@ -2,7 +2,6 @@
 computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
 import copy
 import functools
-import inspect
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -40,6 +39,7 @@ from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
 TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+LIMIT_ADAM = ADAM.with_base(eps=BASE_EPS)       # Adam at `limit_reference`'s eps
 
 
 def test_fast_zero_tangents_keeps_values_shapes_and_the_reference_kernel():
@@ -361,7 +361,7 @@ def test_unit_scores_retained_gradient_changes_adam_damping_regime():
     targets = torch.randint(0, 16, (2, 4), generator=gen)
 
     def rows(eps, with_rules):
-        result = compare(g, d, with_rules, ADAM, TF_BASE, tokens, targets, 2, base_lr=0.02, base_eps=eps,
+        result = compare(g, d, with_rules, ADAM.with_base(eps=eps), TF_BASE, tokens, targets, 2, base_lr=0.02,
                          virtual=16, sample=64)
         return {(r.quantity, r.name, r.step): r for r in result}
 
@@ -378,12 +378,11 @@ def test_unit_scores_retained_gradient_changes_adam_damping_regime():
 def test_tp_paths_share_engine_scale_epsilon(monkeypatch):
     from experiments import tp_convergence
 
-    assert inspect.signature(LimitModel).parameters["base_eps"].default == BASE_EPS == 1.0
     seen = []
 
     class Limit:
         def __init__(self, *args, **kwargs):
-            seen.append(("limit", kwargs["base_eps"]))
+            seen.append(("limit", args[3].base.eps))        # the optimizer's base, which `LimitModel` runs
 
         def train(self, *args):
             return None
@@ -452,7 +451,7 @@ def test_four_adam_steps_of_a_deep_transformer_match_the_executed_network():
     side). The q / k norm gains' steps are undamped (eps at their r^-1/2 init gradient): that gradient's unknown part,
     read through an LLN sum, climbs r^1/2 a step, so step 4 is decided only with orders kept 3/2 below each lead."""
     g = deep_transformer()
-    adam = ADAM.with_base(eps=BASE_EPS)          # the limit's default eps, run by both paths
+    adam = LIMIT_ADAM                               # run by both paths
     d = derive_for(g, adam, init_independent_of=("depth",))
     rules = parameterize(d, adam)
     tokens, targets = _tf_data()
@@ -494,8 +493,7 @@ def test_finite_width_converges_to_the_limit(opt, lr):
     g = mlp(depth=2)
     d = derive_for(g, opt)
     rules = parameterize(d, opt)
-    eps = 1e-12
-    traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
+    traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, virtual=256, sample=1024, seed=s)
               .train(TOKENS, TARGETS, 2) for s in range(2)]
     fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr, seed=s)
             for s in range(3)]
@@ -599,8 +597,8 @@ def test_logits_at_init_are_a_fluctuation():
 def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02, virtual=64,
               seed=0):
     d = derive_for(graph, opt, init_independent_of=("depth",))
-    return compare(graph, d, parameterize(d, opt), opt, base, tokens, targets, steps, base_depth=base_depth,
-                   base_lr=lr, virtual=virtual, sample=256, seed=seed)
+    return compare(graph, d, parameterize(d, opt), opt.with_base(eps=BASE_EPS), base, tokens, targets, steps,
+                   base_depth=base_depth, base_lr=lr, virtual=virtual, sample=256, seed=seed)
 
 
 def _bad(rows):
@@ -657,8 +655,8 @@ def test_step_one_changes_are_never_below_the_limit(opt, layers):
     g = transformer(n_layers=layers)
     d = derive_for(g, opt, init_independent_of=("depth",))
     tokens, targets = _tf_data()
-    rows = compare(g, d, parameterize(d, opt), opt, {**TF_BASE, "ctx": 4}, tokens, targets, 1,
-                   base_lr=0.5 if opt is SGD else 0.02, base_eps=BASE_EPS, virtual=32, sample=128)
+    rows = compare(g, d, parameterize(d, opt), opt.with_base(eps=BASE_EPS), {**TF_BASE, "ctx": 4}, tokens, targets, 1,
+                   base_lr=0.5 if opt is SGD else 0.02, virtual=32, sample=128)
     ahead = orders(d, opt)
     step_one = [r for r in rows if r.quantity == "delta" and r.step == 1 and r.tp is not None]
     assert step_one
@@ -785,8 +783,8 @@ def test_momentum_history_breaks_the_per_direction_polar_premise_from_step_two(m
     record = record_muon(monkeypatch)
     graph = mlp(depth=2)
     d = derive_for(graph, MUON, init_independent_of=("depth",))
-    LimitModel(graph, d, parameterize(d, MUON), MUON, MLP_BASE, base_lr=0.02, virtual=64, sample=256).train(
-        TOKENS, TARGETS, 2)
+    LimitModel(graph, d, parameterize(d, MUON), MUON.with_base(eps=BASE_EPS), MLP_BASE, base_lr=0.02, virtual=64,
+               sample=256).train(TOKENS, TARGETS, 2)
     assert assert_muon_spectra(record, 2) == {1: set(), 2: {"grown", "explicit"}}
 
 
@@ -803,11 +801,11 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
     tokens, rules = torch.zeros(4, 1, dtype=torch.long), parameterize(d, linear)
     with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
-        compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
-                inputs={"x": x})
+        compare(graph, d, rules, linear.with_base(eps=BASE_EPS), MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64,
+                sample=256, inputs={"x": x})
     growing = growing_rank(graph, linear)
     assert growing and all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
-    trace = LimitModel(graph, d, rules, linear, MLP_BASE, base_lr=0.02, virtual=64, sample=256,
+    trace = LimitModel(graph, d, rules, linear.with_base(eps=BASE_EPS), MLP_BASE, base_lr=0.02, virtual=64, sample=256,
                        training=False).train(tokens, TARGETS, 2, {"x": x})
     assert trace.saturation == "step 1: act h1 (layer 0): input grows like r^1/2"
 
@@ -836,7 +834,7 @@ def test_standard_parameterization_blows_up():
     g = mlp(depth=2)
     d = derive_for(g, ADAM)
     rules = {k: replace(r, lr=Mono()) for k, r in parameterize(d, ADAM).items()}
-    model = LimitModel(g, d, rules, ADAM, MLP_BASE, virtual=64, sample=256)
+    model = LimitModel(g, d, rules, LIMIT_ADAM, MLP_BASE, virtual=64, sample=256)
     model.forward(TOKENS)
     model.backward(TARGETS)
     model.step(1)
@@ -858,12 +856,12 @@ def test_tied_head_through_a_projection_is_clt_at_init():
     g = tied_through_projection()
     d = derive_for(g, ADAM, init_independent_of=("depth",))
     assert d.assumptions.init_coherent == () and d.forward["unembed"] == Mono.of(width=Fraction(-1, 2))
-    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
+    rows = compare(g, d, parameterize(d, ADAM), LIMIT_ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
                    base_lr=0.02, virtual=64, sample=256)
     assert [str(r) for r in rows if r.verdict != "agree" and r.kind != "convention"] == []
     (logits,) = [r for r in rows if r.name == "unembed" and r.quantity.startswith("forward")]
     assert logits.tp == Fraction(-1, 2)
-    lln = compare(g, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
+    lln = compare(g, d, parameterize(d, ADAM), LIMIT_ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
                   base_lr=0.02, virtual=64, sample=256, fluctuations=False)
     assert [str(r) for r in lln if r.verdict != "agree" and r.kind != "convention"] == []
     (logits,) = [r for r in lln if r.name == "unembed" and r.quantity.startswith("forward")]
@@ -879,7 +877,7 @@ def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():
     g = mlp(depth=2, act="tanh")
     d = derive_for(g, ADAM)
     rules = {k: replace(r, lr=Mono()) for k, r in parameterize(d, ADAM).items()}
-    rows = compare(g, d, rules, ADAM, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256)
+    rows = compare(g, d, rules, LIMIT_ADAM, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256)
     (saturated,) = [r for r in rows if r.quantity == "limit" and r.name == "saturation"]
     assert saturated.step == 1 and saturated.verdict.startswith("LIMIT SATURATES: step 1: act")
     assert all(r.step <= 1 for r in rows if r.quantity != "update")
@@ -892,9 +890,10 @@ def test_compare_reports_the_runs_fill():
     rules = parameterize(d, ADAM)
     fills = []
     for steps in (1, 2):
-        rows = compare(g, d, rules, ADAM, MLP_BASE, TOKENS, TARGETS, steps, base_lr=0.02, virtual=16, sample=64)
+        rows = compare(g, d, rules, LIMIT_ADAM, MLP_BASE, TOKENS, TARGETS, steps, base_lr=0.02, virtual=16, sample=64)
         (row,) = [r for r in rows if r.quantity == "limit" and r.name == "fill"]
-        trace = LimitModel(g, d, rules, ADAM, MLP_BASE, base_lr=0.02, virtual=16, sample=64).train(TOKENS, TARGETS, steps)
+        trace = LimitModel(g, d, rules, LIMIT_ADAM, MLP_BASE, base_lr=0.02, virtual=16, sample=64) \
+            .train(TOKENS, TARGETS, steps)
         assert row.coef == trace.fill
         fills.append(row.coef)
     assert 0 < fills[0] < fills[1]
@@ -906,7 +905,7 @@ def test_compare_reports_a_measured_zero_fill():
     d_in, d_out = g.dim("in"), g.dim("out")
     g.loss(g.linear(g.input("x", d_in), d_out, "W"))
     d = derive_for(g, ADAM)
-    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 4, "out": 4}, TOKENS[:2], TARGETS[:2], 0,
+    rows = compare(g, d, parameterize(d, ADAM), LIMIT_ADAM, {"in": 4, "out": 4}, TOKENS[:2], TARGETS[:2], 0,
                    virtual=8, sample=16, inputs={"x": torch.ones(2, 1, 4)})
     (row,) = [r for r in rows if r.quantity == "limit" and r.name == "fill"]
     assert (row.step, row.coef, row.verdict) == (0, 0.0, "agree")
@@ -922,12 +921,13 @@ def test_update_null_tests_run_on_the_update_sums(opt):
     rules = parameterize(d, opt)
     tested = {}
     for flag in (False, True):
-        model = LimitModel(g, d, rules, opt, MLP_BASE, base_lr=0.02, virtual=64, sample=256, test_updates=flag)
+        model = LimitModel(g, d, rules, opt.with_base(eps=BASE_EPS), MLP_BASE, base_lr=0.02, virtual=64, sample=256,
+                           test_updates=flag)
         model.train(TOKENS, TARGETS, 2)
         tested[flag] = model.resolution.tested
     assert tested[True] > tested[False]
-    rows = compare(g, d, rules, opt, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
-                   test_updates=True)
+    rows = compare(g, d, rules, opt.with_base(eps=BASE_EPS), MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64,
+                   sample=256, test_updates=True)
     assert [str(r) for r in _bad(rows)] == []
 
 

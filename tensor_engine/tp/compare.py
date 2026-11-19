@@ -33,7 +33,6 @@ from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, ini
                      zero_init_params)
 from ..primitives import of
 from ..solve import DerivationError
-from . import BASE_EPS
 from .nulltest import PARTICLE_UNCALIBRATED, particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
 from .series import UNDETERMINED, Series
@@ -643,7 +642,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     model, trace, rows, reads = limit_rows(*limit, **data, **limit_kwargs)
     at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
     later = [row for row in rows if row not in at_init]
-    ahead = orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None)
+    ahead = orders(derivation, optimizer, damping=optimizer.base.eps > 0)
     engine = engine_orders(derivation, ratios)
     try:        # step-0 forward rows against the init-time forward (`onset.init_forward`), not the trained bound
         engine.update({("forward", name): scalar_exp(v, ratios) for name, v in init_forward(derivation).items()})
@@ -690,8 +689,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         floors = trace.resolution.floors
         for r in out:       # the floor of the sums that built a tensor's gradient at that step
             r.floor = _floor(floors, r.step, tensors=(r.name,)) if r.quantity == "grad" else None
-        out = _nondegeneracy(out, derivation, optimizer, limit_kwargs.get("base_eps", BASE_EPS) is not None, floors,
-                             trace.resolution.told, ratios)
+        out = _nondegeneracy(out, derivation, optimizer, optimizer.base.eps > 0, floors, trace.resolution.told, ratios)
     if robust:
         out.append(flagged.summary())
     if trace.crossover is not None:

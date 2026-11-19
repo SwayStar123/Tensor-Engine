@@ -213,7 +213,8 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
 
     traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
     d = derive(traced.graph)
-    checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
+    checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)),
+                                         ADAM.with_base(eps=validate.BASE_EPS), ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
     assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")}   # plus the input
     return checks["width"]

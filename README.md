@@ -173,14 +173,15 @@ groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_weight_deca
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
-    MLP, example, traced, derivation, rules, adam,
+    MLP, example, traced, derivation, rules, adam.with_base(eps=validate.BASE_EPS),
     ratios=(4, 8, 16), seeds=60, device="cpu",
 )
 failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
 assert not failures, "\n".join(failures)
 ```
 
-`ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
+The measurement steps at the optimizer's base betas and its base eps per position (`validate.BASE_EPS` keeps the
+damping above float32 roundoff). `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
 reference path checked equal to the op, and top-k selections are held over the step.
 `validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived; `off` fails any check whose

@@ -10,6 +10,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
 
 from tensor_engine.model_zoo.models import mlp
@@ -66,7 +67,7 @@ def test_engine_agrees_with_the_tp_limit(frozen):
     g = mlp(depth=3, act="tanh")
     g.freeze(frozen)
     d = derive_for(g, ADAM)
-    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8},
+    rows = compare(g, d, parameterize(d, ADAM), ADAM.with_base(eps=BASE_EPS), {"in": 8, "hidden": 16, "out": 8},
                    torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]]), virtual=64, sample=256)
     assert [str(r) for r in rows if r.verdict != "agree" and r.name != "x"] == []
 

@@ -27,6 +27,7 @@ sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 from tensor_engine import Assumptions  # noqa: E402
 from tests import propagation_cases as P  # noqa: E402
 from tensor_engine.provenance import contractions  # noqa: E402
+from tensor_engine.validate import BASE_EPS  # noqa: E402
 
 PATH = REPO / "tests" / "golden" / "propagation_preregistered.json"
 PARTIAL = Path(tempfile.gettempdir()) / "propagation_prereg_partial.json"  # a long run's progress
@@ -44,7 +45,8 @@ def measured(case: P.Case, optimizer_name: str) -> list:
     names = set()
     for op in contractions(case.build()):
         names |= {op.inputs[0].name, op.output.name, op.param.name}
-    checks = conformance(case.build(), P.OPTIMIZERS[optimizer_name], "width", ratios=(1, 2, 4, 8), base=base,
+    checks = conformance(case.build(), P.OPTIMIZERS[optimizer_name].with_base(eps=BASE_EPS), "width",
+                         ratios=(1, 2, 4, 8), base=base,
                          base_depth=depth, batch=batch, seq=seq, seeds=3, gradient_scale="init")
     return [[c.quantity, c.name, round(c.measured, 3), round(c.engine, 3)] for c in checks if c.name in names]
 

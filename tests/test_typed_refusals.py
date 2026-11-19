@@ -77,7 +77,8 @@ def executor_refusals(graph, optimizer) -> set:
     for axis in sorted(graph.scaling_axes):
         while True:
             try:
-                validate.measure(graph, optimizer, axis, (1.0, 2.0), base, depth, derivation=d, **MEASURE)
+                validate.measure(graph, optimizer.with_base(eps=validate.BASE_EPS), axis, (1.0, 2.0), base, depth,
+                                 derivation=d, **MEASURE)
             except MissingBaseDepth as missing:     # a stack the caller names its base blocks of
                 assert missing.stream not in depth, missing
                 depth[missing.stream] = DEPTH
@@ -363,8 +364,8 @@ def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):
 
     monkeypatch.setattr(validate, "measure", with_a_zero_seed)
     with pytest.raises(UnsupportedMeasurementError, match="forward h0: a seed's RMS is zero, so it has no log-slope"):
-        validate.conformance(mlp(), ADAM, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                             batch=1, seq=1, seeds=2)
+        validate.conformance(mlp(), ADAM.with_base(eps=validate.BASE_EPS), "width", ratios=(2, 8, 32),
+                             base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=2)
 
 
 def test_a_module_returning_a_non_float_tensor_is_an_unsupported_measurement():

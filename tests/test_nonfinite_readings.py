@@ -111,8 +111,8 @@ def test_a_non_finite_rms_along_an_axis_is_a_typed_refusal(monkeypatch):
     from tensor_engine.model_zoo.models import mlp
     monkeypatch.setattr(validate, "_rms", lambda *args, **kwargs: math.nan)
     with pytest.raises(UnsupportedMeasurementError, match="non-finite or negative RMS"):
-        validate.conformance(mlp(), ADAM, "width", ratios=(1, 2), base={"in": 8, "hidden": 8, "out": 8}, seeds=1,
-                             batch=2, seq=2)
+        validate.conformance(mlp(), ADAM.with_base(eps=validate.BASE_EPS), "width", ratios=(1, 2),
+                             base={"in": 8, "hidden": 8, "out": 8}, seeds=1, batch=2, seq=2)
 
 
 def test_a_non_finite_effective_positions_argument_is_a_typed_refusal():

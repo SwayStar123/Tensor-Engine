@@ -28,6 +28,7 @@ from tensor_engine import ADAM, MUON, SGD, derive_for, roles
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
 
 from experiments.models.frontier import REPLICAS
@@ -96,9 +97,10 @@ def limit_rows(config: RunConfig):
     tokens = torch.randint(0, 256, (config.batch, config.positions), generator=gen)
     targets = torch.randint(0, 256, (config.batch, config.positions), generator=gen)
     ratios = {axis: config.depth for axis in set(t.stacks.values())}
-    rows = compare(graph, d, rules, opt, base, tokens, targets, config.steps, base_depth={s: 1 for s in streams},
-                   ratios=ratios, init_derivation=at_init, base_lr=config.base_lr, virtual=config.virtual,
-                   sample=config.sample, seed=config.seed, robust=config.robust, **dict(config.limit_kwargs))
+    rows = compare(graph, d, rules, opt.with_base(eps=BASE_EPS), base, tokens, targets, config.steps,
+                   base_depth={s: 1 for s in streams}, ratios=ratios, init_derivation=at_init, base_lr=config.base_lr,
+                   virtual=config.virtual, sample=config.sample, seed=config.seed, robust=config.robust,
+                   **dict(config.limit_kwargs))
     return rows, d
 
 

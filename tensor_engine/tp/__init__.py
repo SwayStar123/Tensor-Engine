@@ -14,4 +14,4 @@ reference the limit as a derivation's per-tensor reference, with what is outside
 subleading RMS truncations from represented CLT-order terms
 """
 
-BASE_EPS = 1.0
+BASE_EPS = 1.0      # `limit_reference`'s base eps (the limit runs its optimizer's, `Optimizer.base`)

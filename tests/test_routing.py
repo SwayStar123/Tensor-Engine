@@ -32,6 +32,7 @@ from scipy.stats import binom, poisson
 
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
+from tensor_engine import validate
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, ROUTED_SELECTION,
@@ -1660,6 +1661,7 @@ class _AuxReadMoE(route_flips.MoE):
 def _never_selected_rows(model_class, opt):
     """Over five steps of ``opt``'s engine rules (float64, one position, k = 2 of 8): the router rows of the members
     never selected divided entrywise by their init rows, and the router's rule."""
+    opt = opt.with_base(eps=1e-8)       # `route_flips.OPTIMIZER`'s eps
     traced, d = _traced_derivation(model_class, opt)
     rendered = parameterize(d, opt)
     scale = {"width": 64}
@@ -1667,8 +1669,7 @@ def _never_selected_rows(model_class, opt):
         torch.manual_seed(0)
         model = model_class(64)
         traced.init_(model, rendered, scale)
-        groups = traced.param_groups(model, rendered, scale, base_lr=1e-2,
-                                     optimizer=opt)
+        groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, optimizer=opt)
         traced.apply_multipliers(model, rendered, scale, factors=d.factors)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
@@ -1885,7 +1886,8 @@ def test_a_routed_members_change_leaves_its_rule_past_one_selecting_position():
     case = conformance_cases()["route"]
     selected = dict(case.kwargs)["batch"] * dict(case.kwargs)["seq"] * MOE_BASE["topk"] / MOE_BASE["experts"]
     ratios = tuple(int(selected * f) for f in (0.5, 1, 2, 4))
-    checks = validate.conformance(case.graph(), ADAM, "experts", **dict(case.kwargs, ratios=ratios, seeds=8))
+    checks = validate.conformance(case.graph(), ADAM.with_base(eps=validate.BASE_EPS), "experts",
+                                  **dict(case.kwargs, ratios=ratios, seeds=8))
     crossed = {c.name: c for c in checks if c.undetermined is not None}
     assert {"W_router", "W_gate", "W_up", "W_down"} <= set(crossed)
     assert all(ROUTED_SELECTION.name in c.undetermined for c in crossed.values())
@@ -2378,7 +2380,8 @@ def test_module_conformance_holds_each_route_selection_fixed_through_the_measure
         return used
 
     monkeypatch.setattr(HeldSelection, "mask", spy)
-    module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
+    module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM),
+                       ADAM.with_base(eps=validate.BASE_EPS), seeds=1)
     assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
     moved = False
     for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
@@ -2409,8 +2412,8 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
               assumptions=INIT):
     """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
     [seeds]}})."""
-    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                       assumptions=assumptions)
+    d, rules, data, executed = measure(graph, optimizer.with_base(eps=validate.BASE_EPS), axis, ratios, base, {},
+                                       batch=batch, seq=seq, seeds=seeds, assumptions=assumptions)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
@@ -2587,8 +2590,8 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
     with monkeypatch.context() as patch:
         calls = _route_calls(patch)
-        d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
-                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
+        d, _, _, _ = measure(graph, ADAM.with_base(eps=validate.BASE_EPS), "granularity", ratios, base, {}, seeds=seeds,
+                             base_lr=base_lr, assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
     halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
     generator = torch.Generator().manual_seed(0)
@@ -2703,7 +2706,8 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
     with monkeypatch.context() as patch:
         patch.setattr(validate, "param_groups", scaled)
         calls = _route_calls(patch)
-        d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
+        d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM.with_base(eps=validate.BASE_EPS),
+                             "granularity", ratios, MOE_BASE, {},
                              seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
                              assumptions=Assumptions(gradient_scale="training"))
     assert len(calls) == (step + 1) * len(ratios) * seeds      # per seed: the preceding steps, then before and after

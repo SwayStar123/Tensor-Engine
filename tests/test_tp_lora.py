@@ -29,6 +29,7 @@ from .tp_models import lora_block, lora_stack
 BASE = {"in": 8, "hidden": 16, "rank": 8, "out": 8}
 TOKENS = torch.arange(8)[:, None]
 TARGETS = torch.tensor([[1], [2], [4], [7], [0], [3], [5], [6]])
+UNDAMPED = ADAM.with_base(eps=0.0)      # the damping-free limit
 
 
 def _block():
@@ -39,7 +40,7 @@ def _block():
 
 def test_the_lln_only_limit_never_moves_the_adapters():
     g, d, rules = _block()
-    trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=64, fluctuations=False) \
+    trace = LimitModel(g, d, rules, UNDAMPED, BASE, base_lr=0.02, virtual=64, fluctuations=False) \
         .train(TOKENS, TARGETS, 3)
     assert all(v is None for step in trace.updates for v in step.values())
     assert trace.values[3][("B", 0)].is_zero
@@ -49,7 +50,7 @@ def test_the_adapters_move_in_the_limit():
     """A's CLT init n^-1/2 times the n-term sum is O(1); B's first step is Theta(1) (sign-like), A's first step is
     exactly zero (B = 0) and from the second step A moves by the engine's n^-1."""
     g, d, rules = _block()
-    trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=64, sample=256) \
+    trace = LimitModel(g, d, rules, UNDAMPED, BASE, base_lr=0.02, virtual=64, sample=256) \
         .train(TOKENS, TARGETS, 3)
     assert trace.values[0][("A", 0)].lead == 0 and trace.values[1][("B", 0)].lead == 0
     assert trace.updates[0]["A__0"] is None and trace.updates[0]["B__0"][0] == 0
@@ -232,7 +233,7 @@ def test_clt_provenance_crosses_explicit_optimizer_transforms():
 
 def test_clt_provenance_survives_the_lora_program():
     g, d, rules = _block()
-    trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=32, sample=64) \
+    trace = LimitModel(g, d, rules, UNDAMPED, BASE, base_lr=0.02, virtual=32, sample=64) \
         .train(TOKENS[:4], TARGETS[:4], 1)
     fluctuation = trace.values[0][("A", 0)]
     assert fluctuation.terms[fluctuation.lead].origin is Origin.CLT
@@ -245,9 +246,9 @@ def test_clt_provenance_survives_the_lora_program():
 
     stack = lora_stack()
     stack_derivation = derive_for(stack, ADAM)
-    stack_trace = LimitModel(stack, stack_derivation, parameterize(stack_derivation, ADAM), ADAM,
-                             {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}, base_lr=0.02,
-                             base_eps=None, virtual=16, sample=32).train(TOKENS[:4], TARGETS[:4], 3)
+    stack_trace = LimitModel(stack, stack_derivation, parameterize(stack_derivation, ADAM), UNDAMPED,
+                             {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}, base_lr=0.02, virtual=16,
+                             sample=32).train(TOKENS[:4], TARGETS[:4], 3)
     delta = stack_trace.values[3][("W_up_B", 1)] - stack_trace.values[2][("W_up_B", 1)]
     assert delta.terms[delta.lead - Fraction(1, 2)].origin is Origin.CLT
     assert rms_truncation(delta, (4,)).retained_orders == (delta.lead, delta.lead - Fraction(1, 2))
@@ -259,8 +260,8 @@ def test_scale_epsilon_exposes_zero_init_adapter_stack_eps_dominated_steps():
     g = lora_stack()
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
-    trace = LimitModel(g, d, rules, ADAM, {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2},
-                       base_lr=0.02, base_eps=1.0, virtual=64, sample=64).train(TOKENS[:4], TARGETS[:4], 2)
+    trace = LimitModel(g, d, rules, ADAM.with_base(eps=1.0), {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2},
+                       base_lr=0.02, virtual=64, sample=64).train(TOKENS[:4], TARGETS[:4], 2)
     for name in ("W_up", "W_down"):
         assert trace.updates[0][f"{name}_A__0"] is None
         assert trace.updates[0][f"{name}_B__0"][0] == Fraction(-1, 2)
@@ -274,7 +275,7 @@ def second_moments():
     g, d, rules = _block()
     steps, out = 3, {}
     for seed in range(20):
-        trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=64, sample=256, seed=seed) \
+        trace = LimitModel(g, d, rules, UNDAMPED, BASE, base_lr=0.02, virtual=64, sample=256, seed=seed) \
             .train(TOKENS, TARGETS, steps)
         finite = finite_trace(g, d, rules, ADAM, BASE, {"width": 32.0}, TOKENS, TARGETS, steps, base_lr=0.02, seed=seed)
         for name in ("A", "B", "y"):
@@ -301,8 +302,8 @@ def _stack_rows(opt, steps, lr):
     d = derive_for(g, opt)
     assert d.unresolved == [] and d.params["W_up_A"].sigma.get("width") == -1
     ahead = orders(d, opt, damping=False)
-    rows = compare(g, d, parameterize(d, opt), opt, {"vocab": 8, "d_model": 16, "rank": 2}, TOKENS[:4], TARGETS[:4],
-                   steps, base_depth={"stream": 2}, base_lr=lr, base_eps=None, virtual=64, sample=256)
+    rows = compare(g, d, parameterize(d, opt), opt.with_base(eps=0.0), {"vocab": 8, "d_model": 16, "rank": 2},
+                   TOKENS[:4], TARGETS[:4], steps, base_depth={"stream": 2}, base_lr=lr, virtual=64, sample=256)
     checked, excluded = [], []
     for r in rows:
         if r.quantity in STEP_QUANTITIES:

@@ -16,7 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
-from tensor_engine.validate import off
+from tensor_engine.validate import BASE_EPS, off
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.exponents import ONE
@@ -530,7 +530,7 @@ def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
     sum of L contributions of 1/L), as the engine now says; one block's contribution would be L^-1."""
     from tensor_engine.validate import conformance, expected_quantities
     checks = {(c.quantity, c.name): c for c in conformance(
-        cross_kv_graph(), opt, "depth", ratios=(1, 2, 4, 8),
+        cross_kv_graph(), opt.with_base(eps=BASE_EPS), "depth", ratios=(1, 2, 4, 8),
         base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}, base_depth={"dec": 2}, batch=2,
         seq=8, seeds=OUTSIDE_SEEDS, gradient_scale="init")}
     assert set(checks) == expected_quantities(cross_kv_graph())

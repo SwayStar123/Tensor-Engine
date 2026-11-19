@@ -152,7 +152,8 @@ F_DOWN = "block.mixer.f_down.weight"
 
 def conformance(case_, rules=None, seeds=SEEDS):
     build, traced, derivation, derived_rules = case_
-    return module_conformance(build, example, traced, derivation, rules or derived_rules, ADAM, seeds=seeds)["width"]
+    return module_conformance(build, example, traced, derivation, rules or derived_rules, ADAM.with_base(eps=BASE_EPS),
+                              seeds=seeds)["width"]
 
 
 @pytest.fixture(scope="module")

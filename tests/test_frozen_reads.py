@@ -13,7 +13,7 @@ from tensor_engine.desiderata import Desideratum
 from tensor_engine.exponents import Affine, NotUniform, Var, mono_min, swept
 from tensor_engine.model_zoo.models import attention_block, readout_into_stack, transformer
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.validate import measure
+from tensor_engine.validate import BASE_EPS, measure
 
 FIXED_POINT = "previous-solve fixed point"
 
@@ -177,8 +177,8 @@ def test_negative_control_a_refused_desideratum_is_met_from_a_lower_read(monkeyp
     assert {**_rules(other), "W_v": None} == {**_rules(d), "W_v": None}
 
     def merge(derivation) -> dict:
-        _, _, data, _ = measure(_frozen_attention(), ADAM, "seq", (1, 4, 16), BASE, {}, seq=16, batch=2, seeds=1,
-                                derivation=derivation, positions=Mono.of(seq=1))
+        _, _, data, _ = measure(_frozen_attention(), ADAM.with_base(eps=BASE_EPS), "seq", (1, 4, 16), BASE, {}, seq=16,
+                                batch=2, seeds=1, derivation=derivation, positions=Mono.of(seq=1))
         return {r: data[r]["forward", "merge"][0] for r in data}
     top, lowered = merge(d), merge(other)
     assert all(lowered[r] / top[r] == pytest.approx(r ** -0.25, rel=1e-6) for r in top)

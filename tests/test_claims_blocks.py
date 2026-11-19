@@ -605,8 +605,7 @@ def test_tp_limit_with_expansion_matches_finite_width(opt, lr):
     g = _expansion_mlp()
     d = derive_for(g, optimizer)
     rules = parameterize(d, optimizer)
-    eps = 1e-12
-    traces = [LimitModel(g, d, rules, optimizer, base, base_lr=lr, base_eps=eps, virtual=256, sample=1024, seed=s)
+    traces = [LimitModel(g, d, rules, optimizer, base, base_lr=lr, virtual=256, sample=1024, seed=s)
               .train(tokens, targets, 2) for s in range(2)]
     fins = [finite_trace(g, d, rules, optimizer, base, {"width": 64.0}, tokens, targets, 2, base_lr=lr, seed=s)
             for s in range(3)]
@@ -698,6 +697,7 @@ def test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim(opt_name, lr):
     disagreement; a graph input's gradient is a convention row), including the softmax weights (spread over the keys,
     O(1) score range: SPREAD_ATTENTION)."""
     from tensor_engine import ADAM, SGD, derive_for, parameterize
+    from tensor_engine.tp import BASE_EPS
     from tensor_engine.tp.compare import compare
     from tests.tp_models import attention_graph
     opt = {"sgd": SGD, "adam": ADAM}[opt_name]
@@ -706,8 +706,8 @@ def test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim(opt_name, lr):
     tokens, targets = torch.randint(0, 16, (2, 4), generator=g), torch.randint(0, 16, (2, 4), generator=g)
     graph = attention_graph(scale_heads=True)
     d = derive_for(graph, opt)
-    rows = compare(graph, d, parameterize(d, opt), opt, base, tokens, targets, 1, base_depth=None, base_lr=lr,
-                   virtual=64, sample=256)
+    rows = compare(graph, d, parameterize(d, opt), opt.with_base(eps=BASE_EPS), base, tokens, targets, 1,
+                   base_depth=None, base_lr=lr, virtual=64, sample=256)
     assert len(rows) >= 60
     assert {r.kind for r in rows} <= {"agree", "convention"}
     assert all(graph.tensors[r.name].producer is None for r in rows if r.kind == "convention")   # graph inputs only

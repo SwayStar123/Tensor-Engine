@@ -22,6 +22,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, derive_for, parameterize
+from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
 from experiments._context import default_dtype
@@ -98,8 +99,8 @@ def main():
         ch = np.array([table[r].mean(0)[steps + 1 + t] for r in rs])
         print(f"  step {t + 1}: {np.log(ch[-1] / ch[0]) / np.log(rs[-1] / rs[0]):+.3f}   (values {np.round(ch, 4).tolist()})")
     if args.limit:
-        lim = LimitModel(g, d, rules, o, BASE, {}, base_lr=LR[args.opt], virtual=128, sample=512, seed=0).train(
-            tokens, targets, steps)
+        lim = LimitModel(g, d, rules, o.with_base(eps=BASE_EPS), BASE, {}, base_lr=LR[args.opt], virtual=128,
+                         sample=512, seed=0).train(tokens, targets, steps)
         r = rs[-1]
         s0 = lim.values[0][("scores", 0)]
         print(f"\nlimit (r = {r:g}): RMS of the change " + " ".join(

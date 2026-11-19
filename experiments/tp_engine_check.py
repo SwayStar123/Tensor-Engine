@@ -80,8 +80,8 @@ def check(name: str, opt: str, steps: int, virtual: int, sample: int, robust: in
     d = derive_for(g, o, init_independent_of=("depth",))
     rules = parameterize(d, o)
     tokens, targets = data(g, base)
-    rows = compare(g, d, rules, o, base, tokens, targets, steps, base_depth=base_depth, robust=robust,
-                   base_lr=LR[opt], base_eps=BASE_EPS, virtual=virtual, sample=sample)
+    rows = compare(g, d, rules, o.with_base(eps=BASE_EPS), base, tokens, targets, steps, base_depth=base_depth,
+                   robust=robust, base_lr=LR[opt], virtual=virtual, sample=sample)
     return d, rows
 
 

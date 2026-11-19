@@ -20,6 +20,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
+from tensor_engine.validate import BASE_EPS
 from tests.slope_null import Mean, lowered, predicted, shifted, slopes
 
 
@@ -185,7 +186,8 @@ def _slopes(case, base, *, wrong=None):
         rules = parameterize(d, ADAM)
         if wrong is not None:
             rules[wrong] = replace(rules[wrong], lr=rules[wrong].lr + WRONG)
-        found, hidden = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6, allow_unobservable=True)
+        found, hidden = slopes(build, example, traced, d, rules, ADAM.with_base(eps=BASE_EPS), seeds=1, sets=6,
+                               allow_unobservable=True)
         assert hidden == lowered("bn.weight", "bn2.weight")
         return traced, d, found
     finally:

@@ -662,8 +662,8 @@ def test_tied_transformer_conformance_across_widths():
     engine's width exponent within TIED_SIZES, the lookup's change included, but the tied head's two: the crossover's
     deviation below the engine's (seen), at its CLT classes' exponent within the same allowance."""
     graph = M.deep_transformer(tied=True)
-    checks = conformance(graph, DUAL, "width", ratios=(1, 2, 4), base=_TIED_BASE, base_depth={"stream": 2}, batch=1,
-                         seq=4, seeds=TIED_SEEDS, gradient_scale="init")
+    checks = conformance(graph, DUAL.with_base(eps=validate.BASE_EPS), "width", ratios=(1, 2, 4), base=_TIED_BASE,
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=TIED_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(graph)
     checks = expect(checks, HEAD_CROSSOVER, "width")
     clt = [dataclasses.replace(c, engine=CLT_CLASSES, expected=None) for c in checks if c.expected]

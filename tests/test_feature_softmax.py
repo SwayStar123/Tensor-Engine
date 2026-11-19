@@ -16,7 +16,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import Deviation, _checks, fired, measure, off, seed_mean
+from tensor_engine.validate import BASE_EPS, Deviation, _checks, fired, measure, off, seed_mean
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.bounds import LOWER
 
@@ -112,7 +112,8 @@ def raw_router():
     positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here): {(quantity,
     name): its `Check`}, the measured logit RMS, and the router's parameter gradient over its logit gradient per seed."""
     graph = moe_block("softmax", shared_act="softplus", normalize=False)
-    d, rules_, data, executed = measure(graph, ADAM, "experts", RATIOS, MOE_BASE, {}, seq=64, batch=4, seeds=RAW_SEEDS)
+    d, rules_, data, executed = measure(graph, ADAM.with_base(eps=BASE_EPS), "experts", RATIOS, MOE_BASE, {}, seq=64,
+                                        batch=4, seeds=RAW_SEEDS)
     checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules_, "experts", RATIOS, data,
                                                        GradientScale.TRAINING, executed, step=1)}
     sigma = seed_mean("forward", data[1][("forward", "W_router")])

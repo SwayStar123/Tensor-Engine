@@ -64,7 +64,6 @@ from ..primitives.base import weight_std
 from ..provenance import source
 from ..sde import Undetermined
 from ..torch_model import AxisRatios, Shape
-from . import BASE_EPS
 from .claim_bridge import gaussian_weight_power, sum_power
 from .gaussian import GaussianMatrix
 from .nulltest import Resolution
@@ -337,16 +336,16 @@ class LimitModel:
     ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the mean-field network,
     every mask replaced by its mean). ``window``: the orders kept below each leading one (`series.WINDOW`); a run
     whose unknown parts climb with each step (a CLT-sized gradient's unknown part read through an LLN sum) needs a
-    wider one to decide its later steps. The betas are ``optimizer``'s base (`Optimizer.base`). ``self.graph`` is
-    ``graph`` with one dim per index space (`spaces.split`): its ops, not the caller's, key the model's maps (tensor
-    and parameter names are the caller's).
+    wider one to decide its later steps. The betas and eps are ``optimizer``'s base (`Optimizer.base`; eps 0: the
+    undamped limit). ``self.graph`` is ``graph`` with one dim per index space (`spaces.split`): its ops, not the
+    caller's, key the model's maps (tensor and parameter names are the caller's).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
     fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
-                 ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
+                 ratios: dict | None = None, *, base_lr: float = 1e-2,
                  momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
@@ -364,7 +363,7 @@ class LimitModel:
         self.buffers = dict(buffers or {})
         self._buffer_values: dict = {}
         self.gen = torch.Generator().manual_seed(seed)
-        betas = optimizer.base.betas
+        betas, base_eps = optimizer.base.betas, optimizer.base.eps
         self.betas, self.window = betas, window
         self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)
@@ -384,7 +383,7 @@ class LimitModel:
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
-                eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
+                eps = None if (r.eps is None or not base_eps) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
                                          to_scalar(r.multiplier, self.ratios), betas)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult

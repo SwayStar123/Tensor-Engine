@@ -14,12 +14,12 @@ import torch
 from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, parameterize
 from tensor_engine.assumptions import (MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, RUN_WITHIN_STEPS,
                                        Decision, Rung)
-from tensor_engine.calculus import Chain, Elementwise, MemoryClocks, transform_rule_data
+from tensor_engine.calculus import BaseHyperparameters, Chain, Elementwise, MemoryClocks, transform_rule_data
 from tensor_engine.claims import ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND
 from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import Exposure, TrainingScale, clock_bound_record, schedule
+from tensor_engine.sde import Exposure, TrainingScale, clock_bound_record, horizon_bound_record, schedule
 from tensor_engine.torch_bridge import param_groups
 
 
@@ -409,6 +409,24 @@ def test_a_record_renders_only_inside_its_proof():
     rule, _, weight = _rendered(ADAM.with_base(eps=1e-8), {"width": 2, "batch": 1, "tokens": 4})
     with pytest.raises(DerivationError, match="needs a rendered eps > 0"):
         param_groups({"W_h1": weight}, {"W_h1": replace(rule, eps=None)}, {"width": 2, "batch": 1, "tokens": 4}, 1.0)
+
+
+def test_a_loaded_horizon_record_renders_only_at_base_betas_of_its_proof():
+    """`adam_horizon_bound` needs base betas in [1/2, 1): a loaded rule recording it at base betas below 1/2 is refused
+    even where a long run renders its betas above 1/2; the same record at (0.9, 0.85) renders there."""
+    from tests.test_batch_duration import ranged
+    optimizer, graph = Chain(Elementwise()), mlp(biases=False)
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
+    scale = {"width": 2, "batch": 1, "tokens": 16}        # h = 1/16: base betas 0.4, 0.45 render above 0.96
+
+    def groups(betas):
+        base = BaseHyperparameters(betas, 1e-8)
+        loaded = replace(rule, base=base, decided=(horizon_bound_record(betas, base.eps),))
+        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": loaded}, scale, 0.1,
+                            optimizer=optimizer.with_base(betas=betas, eps=base.eps), graph=graph)
+    assert min(groups((0.9, 0.85))[0]["betas"]) >= 0.5
+    with pytest.raises(ValueError, match="outside its proof"):
+        groups((0.4, 0.45))
 
 
 def test_an_eps_floor_does_not_make_the_fp16_second_moment_representable():

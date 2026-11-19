@@ -16,7 +16,7 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, conformance, expect, off, stale
+from tensor_engine.validate import BASE_EPS, Deviation, conformance, expect, off, stale
 from tests import references as ref
 
 n = Mono.of(width=1)
@@ -300,7 +300,8 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     case = conformance_cases()[kind]
     own, runs = DUAL_DEVIATIONS.get(kind, ()), []
     for axis in case.axes:
-        runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis))
+        runs.append(expect(conformance(case.graph(), DUAL.with_base(eps=BASE_EPS), axis, **dict(case.kwargs)),
+                           case.deviations() + own, axis))
         assert off(runs[-1], case.allowance) == []
     assert stale(runs, own, case.allowance) == []
 
@@ -311,7 +312,8 @@ def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     (0) within SETTLED_SIZES."""
     case = conformance_cases()["grouped"]
     kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
-    (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
+    (check,) = [c for c in conformance(case.graph(), DUAL.with_base(eps=BASE_EPS), "groups", **kwargs)
+                if (c.quantity, c.name) == ("delta", "W_o")]
     assert off([check], SETTLED_SIZES) == [], check
 
 

@@ -72,9 +72,10 @@ RECIPES = {      # (optimizer, the recipe as `Recipe.to_json` pieces)
 
 def slopes(graph, optimizer, kwargs: dict, lr: float, step: int) -> dict:
     """Each measured quantity's mean width slope over `SEEDS` at update ``step`` (None: exactly zero at some width)."""
-    _, _, data, executed = measure(graph, optimizer, "width", RATIOS, kwargs["base"], kwargs["base_depth"],
+    _, _, data, executed = measure(graph, optimizer.with_base(eps=WIDTH_EPS), "width", RATIOS, kwargs["base"],
+                                   kwargs["base_depth"],
                                    seq=kwargs["seq"], batch=kwargs["batch"], positions=kwargs["positions"],
-                                   base_lr=lr, base_eps=WIDTH_EPS, seeds=SEEDS, step=step)
+                                   base_lr=lr, seeds=SEEDS, step=step)
     x = np.array(executed.x)
     return {key: fit(x, [data[r][key] for r in RATIOS], POWER.get(key[0], 1)).slope
             if all(v > 0 for r in RATIOS for v in data[r][key]) else None for key in data[RATIOS[0]]}
