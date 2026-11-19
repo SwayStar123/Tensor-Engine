@@ -4,6 +4,7 @@ Each expectation is stated from the architecture alone, and the same traced grap
 harness of tests/test_liveness.py (`check`), so what liveness says is confirmed numerically. The graph executes at its
 traced base sizes (a trace names each dim by its base size) with 5 positions per input."""
 import os
+from functools import partial
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -17,6 +18,7 @@ from tensor_engine.primitives.route import route
 from tensor_engine.primitives.grouped import grouped_linear
 
 from tensor_engine.liveness import liveness
+from tests.cached import cache
 from tests.test_liveness import SEQ, autograd_support, check, generic_model, random_roots
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -45,12 +47,18 @@ class Block(nn.Module):
         return x + self.f2(F.gelu(self.f1(self.n2(x))))
 
 
-def analyse(build, example, layouts, seed, exact=True, points=96):
-    """Trace ``build(width)`` at widths (8, 16) and return the liveness of the loss reading every entry, and
-    ``confirm()``: the harness checks the rules under random roots, and this liveness against the autograd support of
-    that loss (a union over ``points`` generic points unless ``exact``: a selection by value)."""
-    traced = trace(build, example, (8, 16), layouts)
-    graph, sizes = traced.graph, traced.base_sizes
+@cache
+def _trace_case(build, example, layouts=(("x", "BTF"),), options=()):
+    traced = trace(partial(build, **dict(options)), example, (8, 16), dict(layouts))
+    return traced.graph, traced.base_sizes
+
+
+def analyse(case, seed, exact=True, points=96):
+    """Liveness of the loss reading every entry, and ``confirm()`` against autograd under both root selections.
+
+    For value-selecting ops, confirmation unions the support over ``points`` generic points.
+    """
+    graph, sizes = case
     model, inputs = generic_model(graph, seed, sizes=sizes)
     live = liveness(model, inputs=inputs)
     roots = {name: torch.ones_like(mask) for name, mask in random_roots(model, inputs, seed).items()}
@@ -130,12 +138,15 @@ class MMDiT(nn.Module):
         return self.head(image)
 
 
+def mmdit_example(m):
+    return tuple(torch.randn(2, SEQ, m.head.in_features) for _ in range(2))
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_mmdit_last_block_text_queries_dead(seed):
     """Only image tokens are read out of the last block: the text queries, out projection and MLP there are dead;
     the text keys and values (read by the image queries) are live, and so is everything in the first block."""
-    ex = lambda m: (torch.randn(2, SEQ, m.head.in_features), torch.randn(2, SEQ, m.head.in_features))  # noqa: E731
-    live, confirm = analyse(MMDiT, ex, {"text": "BTF", "image": "BTF"}, seed)
+    live, confirm = analyse(_trace_case(MMDiT, mmdit_example, (("text", "BTF"), ("image", "BTF"))), seed)
     last = {k for k in live.params if ".1." in k}
     dead_text = {k for k in last if "text" in k and any(f".{p}." in k for p in ("q", "o", "f1", "f2", "n2"))}
     assert set(live.dead) == dead_text
@@ -174,7 +185,7 @@ def vit_example(m):
 def test_vit_cls_readout_demands_only_the_cls_position_after_attention(seed):
     """The final block's attention keys and values are read at every position, everything after it (and the final
     queries) only at the CLS position; the CLS token and every weight are live."""
-    live, confirm = analyse(ViT, vit_example, {"x": "BTF"}, seed)
+    live, confirm = analyse(_trace_case(ViT, vit_example), seed)
     assert live.dead == []
     # the generated CLS ids input executes at its own extent (1 position), not the default SEQ: SEQ + 1 positions
     for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.q.weight", "blocks.0.f2.weight"):
@@ -186,7 +197,7 @@ def test_vit_cls_readout_demands_only_the_cls_position_after_attention(seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_vit_mean_pool_readout_demands_every_position(seed):
-    live, confirm = analyse(lambda w: ViT(w, "mean"), vit_example, {"x": "BTF"}, seed)
+    live, confirm = analyse(_trace_case(ViT, vit_example, options=(("pool", "mean"),)), seed)
     assert live.dead == []
     # one CLS position joins the SEQ input positions
     for name in ("blocks.1.q.weight", "blocks.1.k.weight", "blocks.1.f1.weight", "add_3"):
@@ -210,11 +221,15 @@ class CausalLM(nn.Module):
         return self.head(x[:, -1])
 
 
+def lm_example(m):
+    return (torch.randint(0, 16, (2, SEQ)),)
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_causal_lm_last_position_readout(seed):
     """Reading the last position of a causal LM: the final block's queries and everything after attention are needed
     at the last position only, its keys and values (and the first block's) at every position."""
-    live, confirm = analyse(CausalLM, lambda m: (torch.randint(0, 16, (2, SEQ)),), {"idx": "BT"}, seed)
+    live, confirm = analyse(_trace_case(CausalLM, lm_example, (("idx", "BT"),)), seed)
     assert live.dead == []
     for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.f2.weight"):
         assert every(live, name, SEQ), name
@@ -243,11 +258,15 @@ class RegisterViT(nn.Module):
         return self.head(x[:, :SEQ])
 
 
+def head_example(m):
+    return (torch.randn(2, SEQ, m.head.in_features),)
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_registers_are_read_as_keys_but_not_read_out(seed):
     """The registers' parameter is live (they are keys and values); in the final block their own post-attention
     tensors are undemanded, while keys and values cover every position."""
-    live, confirm = analyse(RegisterViT, lambda m: (torch.randn(2, SEQ, m.registers.shape[-1]),), {"x": "BTF"}, seed)
+    live, confirm = analyse(_trace_case(RegisterViT, head_example), seed)
     assert live.dead == [] and live.params["registers__0"].all()
     # the 4 registers join the SEQ input positions
     for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.f2.weight", "blocks.0.q.weight"):
@@ -285,7 +304,7 @@ def test_unrouted_expert_slice_dead(seed):
     """The expert whose score is a constant zero never receives weight: its members of both grouped weights are dead
     and so is its router row, the others live (a selection by value: the autograd confirmation is a union over
     generic points)."""
-    live, confirm = analyse(MoE, lambda m: (torch.randn(2, SEQ, m.head.in_features),), {"x": "BTF"}, seed, exact=False)
+    live, confirm = analyse(_trace_case(MoE, head_example), seed, exact=False)
     assert live.dead == []
     for name in ("w_up__0", "w_down__0"):
         experts = live.dims[name][0]                    # the group dim (a trace names dims by their size)
@@ -311,13 +330,17 @@ class ChannelNorm(nn.Module):
         return self.head(h.transpose(1, 2)[:, 0])
 
 
+def channel_example(m):
+    return (torch.randn(2, SEQ, 3),)
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 @pytest.mark.parametrize("batch_norm", [True, False], ids=["batch_norm", "l2"])
 def test_a_norm_over_executed_axes_demands_what_its_statistic_reads(batch_norm, seed):
     """Batch statistics read every position, so the projection is needed at all of them; a per-position l2 norm over the
     channels keeps the read-out position alone."""
-    live, confirm = analyse(lambda w: ChannelNorm(w, batch_norm), lambda m: (torch.randn(2, SEQ, 3),), {"x": "BTF"},
-                            seed)
+    case = _trace_case(ChannelNorm, channel_example, options=(("batch_norm", batch_norm),))
+    live, confirm = analyse(case, seed)
     assert live.dead == []
     assert positions(live, "p.weight") == (list(range(SEQ)) if batch_norm else [0])
     confirm()

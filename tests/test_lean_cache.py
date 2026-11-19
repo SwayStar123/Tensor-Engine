@@ -22,6 +22,7 @@ import types
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import redirect_stderr
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1285,21 +1286,52 @@ TOY = {"lean-toolchain": "leanprover/lean4:v4.34.1\n",
        "Main.lean": "import Toy.A\ndef main : IO Unit := IO.println a\n"}
 
 
+def write_toy(root):
+    for name, text in TOY.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
+def select_toy(tmp_path, copy, monkeypatch):
+    root = tmp_path / copy
+    monkeypatch.setattr(lean_cache, "fetch_mathlib", lambda: None)
+    monkeypatch.setattr(lean_cache, "FORMAL", root)
+    monkeypatch.setattr(lean_cache, "BUILD", root / ".lake" / "build")
+    monkeypatch.setenv("LAKE_CACHE_DIR", str(tmp_path / f"cache-{copy}"))
+
+
 @pytest.fixture
 def toy(tmp_path, monkeypatch, store):
     """Copies A and B of the toy project with separate Lake caches: ``switch('A')`` points the tool at a copy."""
     for copy in "AB":
-        for name, text in TOY.items():
-            (tmp_path / copy / name).parent.mkdir(parents=True, exist_ok=True)
-            (tmp_path / copy / name).write_text(text)
-    monkeypatch.setattr(lean_cache, "fetch_mathlib", lambda: None)
+        write_toy(tmp_path / copy)
 
     def switch(copy: str) -> None:
-        monkeypatch.setattr(lean_cache, "FORMAL", tmp_path / copy)
-        monkeypatch.setattr(lean_cache, "BUILD", tmp_path / copy / ".lake" / "build")
-        monkeypatch.setenv("LAKE_CACHE_DIR", str(tmp_path / f"cache-{copy}"))
+        select_toy(tmp_path, copy, monkeypatch)
 
     return switch
+
+
+@pytest.fixture(scope="module")
+def built_toy(tmp_path_factory):
+    root = tmp_path_factory.mktemp("built-toy")
+    store = FakeStore(root / "bucket")
+    write_toy(root / "A")
+    stderr = io.StringIO()
+    with pytest.MonkeyPatch.context() as patch:
+        select_toy(root, "A", patch)
+        patch.setattr(lean_cache, "Store", lambda: store)
+        with redirect_stderr(stderr):
+            assert lean_cache.build([], False) == 0, stderr.getvalue()
+        assert store.read(module_key("Toy.A")) is not None and store.read(module_key("Main")) is not None
+        assert "match no module trace" not in stderr.getvalue()        # every mapping was attributed to a module
+    return store.root
+
+
+@pytest.fixture
+def toy_artifacts(built_toy, store):
+    shutil.copytree(built_toy, store.root)
+    return store
 
 
 def build_log() -> str:
@@ -1313,11 +1345,7 @@ def built(log: str) -> list[str]:
 
 
 @requires_lean
-def test_a_second_checkout_fetches_every_module_and_rebuilds_nothing(toy, store, capsys):
-    toy("A")
-    assert lean_cache.build([], False) == 0
-    assert store.read(module_key("Toy.A")) is not None and store.read(module_key("Main")) is not None
-    assert "match no module trace" not in capsys.readouterr().err        # every mapping was attributed to a module
+def test_a_second_checkout_fetches_every_module_and_rebuilds_nothing(toy, toy_artifacts):
     toy("B")
     assert lean_cache.try_fetch(lean_cache.scope()) == []
     assert built(build_log()) == []
@@ -1333,9 +1361,9 @@ def test_a_build_without_the_cache_leaves_a_working_build_of_real_files(toy, sto
 
 
 @requires_lean
-def test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_module(toy, store, capsys):
+def test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_module(toy, toy_artifacts, capsys):
+    store = toy_artifacts
     toy("A")
-    assert lean_cache.build([], False) == 0
     [ltar] = [json.loads(line)[1] for line in store.read(module_key("Toy.B")).decode().splitlines()[1:]
               if json.loads(line)[1].endswith(".ltar")]
     artifact = f"{lean_cache.scope()}/{Path(ltar).stem}.art"
@@ -1349,9 +1377,9 @@ def test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_m
 
 @requires_lean
 def test_a_real_archive_passes_the_content_check_and_one_with_its_olean_changed_behind_its_trace_does_not(
-        toy, store, tmp_path):
+        toy, toy_artifacts, tmp_path):
+    store = toy_artifacts
     toy("A")
-    assert lean_cache.build([], False) == 0
     tool, prefix = lean_cache.leantar(), lean_cache.scope()
     archives = [json.loads(line)[1] for module in ("Toy.A", "Toy.B")
                 for line in lean_cache.read_object(store.read(module_key(module)))[1].values()

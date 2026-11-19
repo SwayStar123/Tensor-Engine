@@ -10,6 +10,7 @@ import pytest
 import torch
 from scipy import integrate
 
+from experiments import normalized_stream_constants as constants
 from experiments.normalized_stream_common import block_values, forward, stream_states
 from experiments.normalized_stream_constants import (
     SKIPPED,
@@ -89,6 +90,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tests.normalized_stream_shared import shared_derivation  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("shared_derivation")
+SUFFIX_TEST_DEPTH = 2_000
 
 
 @pytest.fixture(scope="module")
@@ -1183,24 +1185,35 @@ def test_embedding_probability_is_the_chi2_law_of_the_renormalised_radius():
     assert embedding_probability(16, 1e-12) < 1e-40 < embedding_probability(16, 1e-6)
 
 
-def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit(shipped_moments):
+def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit(monkeypatch, shipped_moments):
     width = 32
     moments = shipped_moments(width)
+
+    def growth_and_shrink(cp):
+        bounds = per_block_bounds(width, cp, moments)
+        return (cp ** 2 * (bounds["M2"] + cp * bounds["M3"] + cp ** 2 * bounds["M4"]),
+                cp ** 2 * (bounds["Lambda2"] + cp ** 2 * bounds["Lambda4"]))
+
     depth = 64
     cp = 1 / 7
-    bounds = per_block_bounds(width, cp, moments)
-    growth = cp ** 2 * (bounds["M2"] + cp * bounds["M3"] + cp ** 2 * bounds["M4"])
-    shrink = cp ** 2 * (bounds["Lambda2"] + cp ** 2 * bounds["Lambda4"])
+    growth, shrink = growth_and_shrink(cp)
     factor = width_factor(width, depth * operator_variance(width, cp, moments) / (1 + growth))
     doob = 16 * factor * math.exp(depth * growth + 2 * depth * shrink / (1 - shrink))
+    monkeypatch.setattr(constants, "DENSE_SUFFIX", SUFFIX_TEST_DEPTH)
     scan = suffix_scan(width, moments)
 
     assert factor == width - 1
     assert init_suffix_bound(width, depth, moments) == pytest.approx(
         min(doob, (width - 1) * depth * (depth + 1) / 2 * math.exp(depth * growth)))
     assert 1 < init_suffix_bound(width, 10 ** 12, moments) / scan["K_inf"] < 1.01
+    assert scan["L0"] == 40
     assert init_suffix_bound(width, scan["L0"], moments) <= 2 * scan["K_inf"] < init_suffix_bound(
         width, scan["L0"] - 1, moments)
+
+    c = SUFFIX_TEST_DEPTH ** -0.5
+    growth, shrink = growth_and_shrink(c / (1 - c))
+    tail = 16 * (width - 1) * math.exp(SUFFIX_TEST_DEPTH * (max(0.0, growth) + 2 * shrink / (1 - shrink)))
+    assert init_suffix_bound(width, SUFFIX_TEST_DEPTH + 1, moments) <= tail <= scan["sup"]
 
 
 def test_per_block_bounds_need_width_four():
@@ -1298,12 +1311,15 @@ def test_main_rejects_options_without_their_mode(monkeypatch, capsys, mode, mess
     assert message in capsys.readouterr().err
 
 
-def test_constants_main_prints_the_full_and_truncated_rows(monkeypatch, capsys):
+def test_constants_main_prints_the_full_and_truncated_rows(monkeypatch, capsys, shipped_moments):
     """n = 32 with the dense scans cut to L <= 2000 (suffix) and L <= 300 (stream; the 256 floor needs it): L0 = 40 and
     L_* = 16 lie inside both, so those two columns are the full scans' values."""
-    import experiments.normalized_stream_constants as constants
+    def moments_at_default_eps(width, eps):
+        assert (width, eps) == (32, 1e-12)
+        return shipped_moments(width)
 
-    monkeypatch.setattr(constants, "DENSE_SUFFIX", 2000)
+    monkeypatch.setattr(constants, "branch_derivative_moments", moments_at_default_eps)
+    monkeypatch.setattr(constants, "DENSE_SUFFIX", SUFFIX_TEST_DEPTH)
     monkeypatch.setattr(constants, "DENSE_STREAM", 300)
     monkeypatch.setattr(sys, "argv", ["normalized_stream_constants", "--widths", "32", "--operator-depths", "16", "64"])
     constants.main()

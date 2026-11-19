@@ -61,20 +61,6 @@ def test_linear_backward_is_autograd_of_linear(lean):
     _check(lean(cases), refs, "linear backward (linearT vs autograd of torch_ops.linear)")
 
 
-def test_linear_weight_backward(lean):
-    """The weight VJP sums over positions and includes the forward factor."""
-    gen = torch.Generator().manual_seed(12)
-    cases, refs = [], []
-    for p, m, n, factor in [(1, 1, 1, 1.0), (3, 2, 5, -0.5), (6, 4, 3, 0.25)]:
-        w = _randn(gen, m, n).requires_grad_(True)
-        x, dy = _randn(gen, 1, p, n), _randn(gen, 1, p, m)
-        y = torch_ops.linear(x, w, 1, 1, factor)
-        (dw,) = torch.autograd.grad(y, w, grad_outputs=dy)
-        cases.append(["linearWeightVjp", str(p), str(m), str(n), *floats(factor), *floats(dy), *floats(x)])
-        refs.append(dw)
-    _check(lean(cases), refs, "linear weight backward")
-
-
 def test_linear_backward_distinguishes_the_transpose(lean):
     """The comparison can see a transposition: for a square W, (W^T g) differs from (W g) at O(1)."""
     gen = torch.Generator().manual_seed(11)
@@ -92,9 +78,17 @@ def _weight_vjp(w, x, g, n_out, n_in, factor):
     return grad
 
 
-def test_linear_weight_vjp_is_autograd_of_linear(lean):
+@pytest.fixture(scope="module")
+def weight_vjp_cases(lean):
     gen = torch.Generator().manual_seed(12)
     cases, refs = [], []
+    for p, m, n, factor in [(1, 1, 1, 1.0), (3, 2, 5, -0.5), (6, 4, 3, 0.25)]:
+        w, x, g = _randn(gen, m, n), _randn(gen, 1, p, n), _randn(gen, 1, p, m)
+        cases.append(["linearWeightVjp", str(p), str(m), str(n), *floats(factor), *floats(g), *floats(x)])
+        refs.append(_weight_vjp(w, x, g, 1, 1, factor))
+    split = len(cases)
+
+    gen.manual_seed(12)
     for p, m, n in [(1, 1, 1), (1, 3, 5), (4, 8, 3), (7, 2, 9), (5, 6, 6)]:
         w, x, g, k = _randn(gen, m, n), _randn(gen, 1, p, n), _randn(gen, 1, p, m), _randn(gen, 1).item()
         cases.append(["linearWeightVjp", str(p), str(m), str(n), *floats(k), *floats(g[0]), *floats(x[0])])
@@ -107,7 +101,19 @@ def test_linear_weight_vjp_is_autograd_of_linear(lean):
     w, x, g = _randn(gen, 3, 2, 2), _randn(gen, 1, 2, 2, 2), _randn(gen, 1, 2, 3)
     cases.append(["linearWeightVjp", "2", "3", "4", *floats(-1.5), *floats(g[0]), *floats(x[0])])
     refs.append(_weight_vjp(w, x, g, 1, 2, -1.5))
-    _check(lean(cases), refs, "linear weight VJP (linearWeightVjp vs autograd of torch_ops.linear)")
+    outs = lean(cases)
+    return (outs[:split], refs[:split]), (outs[split:], refs[split:])
+
+
+def test_linear_weight_backward(weight_vjp_cases):
+    """The weight VJP sums over positions and includes the forward factor."""
+    basic, _ = weight_vjp_cases
+    _check(*basic, "linear weight backward")
+
+
+def test_linear_weight_vjp_is_autograd_of_linear(weight_vjp_cases):
+    _, varied = weight_vjp_cases
+    _check(*varied, "linear weight VJP (linearWeightVjp vs autograd of torch_ops.linear)")
 
 
 def test_linear_weight_vjp_distinguishes_transpose_factor_and_position_sum(lean):

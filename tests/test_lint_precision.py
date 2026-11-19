@@ -1,5 +1,6 @@
 """`lint`'s precision checks (`precision.lint`): the four analyses' exponents against a run's formats, as findings."""
 from fractions import Fraction
+from inspect import signature
 
 import pytest
 
@@ -21,7 +22,7 @@ from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.precision.stagnation import DOMINANT_PART
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.sde import Undetermined, parameter_schedules
-from tests.cached import copied
+from tests.cached import cache, copied
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -34,13 +35,25 @@ def of_kind(found, kind):
     return [f for f in found if f.kind == kind]
 
 
+@cache
+def _mlp_adam():
+    graph = mlp()
+    return graph, derive_for(graph, ADAM)
+
+
+@cache
+def _mlp_findings(precision, training=None):
+    graph, d = _mlp_adam()
+    return lint(graph, ADAM, derivation=d, training=training, precision=precision)
+
+
 def test_without_precision_nothing_changes():
     """``precision=None`` is today's lint; with formats the other findings are unchanged and only appended, and the
     precision notes rank below every other kind."""
-    graph = mlp()
+    graph, _ = _mlp_adam()
     plain = lint(graph, ADAM)
-    assert lint(graph, ADAM, precision=None) == plain
-    found = lint(graph, ADAM, precision=Precision(BF16, FP16, BF16))
+    assert signature(lint).parameters["precision"].default is None
+    found = _mlp_findings(Precision(BF16, FP16, BF16))
     assert [f.kind for f in found] == sorted((f.kind for f in found), key=KINDS.index)
     assert [f for f in found if f.kind not in PRECISION_KINDS] == plain
     assert {f.kind for f in found if f.kind in PRECISION_KINDS} == {"stagnation", "range", "accumulation",
@@ -53,7 +66,7 @@ def test_stagnation_of_the_hidden_weight_only():
     step / weight ~ n^-1/2 shrinks; the input weight (fan-in fixed: both Theta(1)) and the readout (init and lr both
     n^-1) keep a Theta(1) ratio and get no finding. Without a training scale the exponent rests on the dominant weight
     part only."""
-    found = lint(mlp(), ADAM, precision=Precision(BF16, FP32))
+    found = _mlp_findings(Precision(BF16, FP32))
     (stall,) = of_kind(found, "stagnation")
     assert stall.params == ("W_h1",)
     assert stall.scaling == "step / weight RMS like n^(-1/2), shrinking along width"
@@ -63,7 +76,7 @@ def test_stagnation_of_the_hidden_weight_only():
 
 
 def test_stagnation_needs_round_to_nearest():
-    found = lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP32, rounding=Rounding.STOCHASTIC))
+    found = _mlp_findings(training=WEAK, precision=Precision(BF16, FP32, rounding=Rounding.STOCHASTIC))
     assert not of_kind(found, "stagnation")
 
 
@@ -72,8 +85,8 @@ def test_range_follows_the_gauge():
     x delta^T ~ n^-1; unit storage divides the weight by the multiplier n^-1/2 (Theta(1), no drift) and multiplies the
     gradient by it (n^-3/2), while the materialised effective weight keeps n^-1/2. A fixed scale leaves a format of W
     binades within a size ratio 2^(W/|p|): fp16 spans 30 binades, so n^-1/2 leaves it within 2^60."""
-    mup = lint(mlp(), ADAM, precision=Precision(FP16, FP16))
-    unit = lint(mlp(), ADAM, precision=Precision(FP16, FP16, gauge=UnitInit()))
+    mup = _mlp_findings(Precision(FP16, FP16))
+    unit = _mlp_findings(Precision(FP16, FP16, gauge=UnitInit()))
     weight = [f for f in of_kind(mup, "range") if f.reason.startswith("stored weight entries (init, trained) drift")
               and "W_h1" in f.params]
     assert [f.params for f in weight] == [("W_h1",)]
@@ -97,10 +110,10 @@ def test_range_toward_overflow():
     """muP Adam under the weak-force schedule: a bias's step has RMS lr (Theta(1) in width) times the schedule's
     B D^-1, so its stored update grows along batch (toward overflow) and shrinks along tokens; the exponent rests on the
     schedule's assumptions and its members' premises (`Derivation.param_stated`), not on the entry law."""
-    d = derive_for(mlp(), ADAM)
+    _, d = _mlp_adam()
     schedule = parameter_schedules(d, ADAM, WEAK)["b_in"]
     assert schedule.update == Mono.of(batch=1, tokens=-1) and d.params["b_in"].mu == Mono()
-    found = lint(mlp(), ADAM, training=WEAK, precision=Precision(FP16, FP16))
+    found = _mlp_findings(training=WEAK, precision=Precision(FP16, FP16))
     (update,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored update entries (trained) drift")
                  and "b_in" in f.params]
     assert update.params == ("W_in", "b_h1", "b_in", "b_out")       # every group of lr Theta(1) in width: one finding
@@ -113,9 +126,10 @@ def test_range_toward_overflow():
 def test_zero_init_rows_are_skipped():
     """A zero-init bias's init weight is exact zeros, inside every format: the analysis marks it `ZERO_INIT` and lint
     reports no unchecked row for it. The lookup gradient and v report both their open batch axes and entry law."""
-    tensors, _ = stored_tensors(derive_for(mlp(), ADAM), ADAM)
+    _, d = _mlp_adam()
+    tensors, _ = stored_tensors(d, ADAM)
     assert {t.key: t for t in tensors}[Kind.WEIGHT, "b_in", Regime.INIT].rms is ZERO_INIT
-    found = lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP16))
+    found = _mlp_findings(training=WEAK, precision=Precision(BF16, FP16))
     unchecked = [f for f in of_kind(found, "precision unchecked") if f.params and "batch, tokens:" in f.reason]
     assert [(f.params, f.reason.split(":")[0]) for f in unchecked] == [
         (("W_in",), "range (gradient entries, trained)"), (("W_in",), "range (second moment entries, trained)")]
@@ -137,7 +151,7 @@ def test_binades_are_the_format_spec_range(fmt, overflow, normal, binades):
     boundaries max + ulp(max)/2 and min_normal - min_subnormal/2, from spec literals (fp16 max 65504, min normal 2^-14,
     min subnormal 2^-24; e4m3 max 448, 2^-6, 2^-9)."""
     assert (fmt.overflow, fmt.normal) == (overflow, normal)
-    found = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(fmt, fmt)), "range")
+    found = [f for f in of_kind(_mlp_findings(Precision(fmt, fmt)), "range")
              if f.reason.startswith("stored")]
     assert found and all(f"in {fmt.name} over at most {binades} binades (between the normal boundary and overflow)"
                          in f.reason for f in found)
@@ -150,8 +164,8 @@ def test_unreachable_ratios_are_dropped():
     assert (BF16.overflow, BF16.normal) == ((2 - Fraction(2) ** -7) * Fraction(2) ** 127 + Fraction(2) ** 119,
                                             Fraction(2) ** -126 - Fraction(2) ** -134)
     for fmt in (BF16, FP32):
-        assert not of_kind(lint(mlp(), ADAM, training=WEAK, precision=Precision(fmt, fmt)), "range")
-    assert of_kind(lint(mlp(), ADAM, training=WEAK, precision=Precision(FP32, FP16)), "range")
+        assert not of_kind(_mlp_findings(training=WEAK, precision=Precision(fmt, fmt)), "range")
+    assert of_kind(_mlp_findings(training=WEAK, precision=Precision(FP32, FP16)), "range")
 
 
 def test_unreachable_axes_leave_the_bound(monkeypatch):
@@ -268,14 +282,14 @@ def test_shared_loss_scale():
     group spreads along batch (within 2^(30 / (1/2))). The activations' backward tensors are all 1/B, but tensors of
     no parameter have no per-group scale (`loss_scale(group=None)` is every group), so no group's window stays open.
     The lookup W_in has no whole-tensor entry law, so its group has no checked window on any axis."""
-    (width,) = [f for f in of_kind(lint(mlp(), ADAM, precision=Precision(BF16, FP16)), "range")
+    (width,) = [f for f in of_kind(_mlp_findings(Precision(BF16, FP16)), "range")
                 if f.reason.startswith("one loss scale")]
     assert width.params == ("W_out", "b_out")
     assert width.reason.endswith("; tensors of no parameter: h0, h1") and "fp16 is at most 30.0 binades" in width.reason
     assert width.scaling == "their powers along width span -1 to 0: closed within a size ratio of 2^30.0"
     assert width.fix == ("per-group loss scales (`precision.range.loss_scale(group=...)`) keep W_h1, W_out, "
                          "b_h1, b_in, b_out open; W_in unchecked (entry law not derived)")
-    trained = [f for f in lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP16))
+    trained = [f for f in _mlp_findings(training=WEAK, precision=Precision(BF16, FP16))
                if f.reason.startswith("one loss scale")]
     (batch,) = [f for f in trained if "along batch" in f.scaling]
     assert batch.params == ("W_h1", "W_out", "b_h1", "b_in", "b_out")
@@ -287,7 +301,7 @@ def test_shared_loss_scale():
 
 def test_lint_refuses_sparse_group_windows_without_training():
     """A fixed vocabulary still has exact-zero columns; its constant support exponent cannot certify a window."""
-    found = lint(mlp(), ADAM, precision=Precision(BF16, FP16))
+    found = _mlp_findings(Precision(BF16, FP16))
     unchecked = [f for f in of_kind(found, "precision unchecked") if "sparse-support-range" in f.reason]
     assert {(f.params, f.reason.split(":")[0]) for f in unchecked} == {
         (("W_in",), "range (gradient entries, trained)"),
@@ -388,11 +402,11 @@ def test_rounding_grows_where_both_pieces_grow():
     w du / s^2 = n^-1/2 n^-1 B D^-1 / (n^-2 B D^-1) = n^(1/2); large piece w^2 / s^2 = n^-1 / (n^-2 B D^-1) = B^-1 D n:
     both grow along width only. Checked against `RoundingNoise.ratio` at sizes 2^40 and 2^60 times the base (base
     values: weight 1, step and diffusion 1e-3)."""
-    d = derive_for(mlp(), ADAM)
+    _, d = _mlp_adam()
     schedule = parameter_schedules(d, ADAM, WEAK)["W_h1"]
     assert (schedule.update, schedule.step_diffusion) == (Mono.of(batch=1, tokens=-1),
                                                           Mono.of(batch=Fraction(1, 2), tokens=Fraction(-1, 2)))
-    found = lint(mlp(), ADAM, training=WEAK, precision=Precision(BF16, FP32, rounding=Rounding.STOCHASTIC))
+    found = _mlp_findings(training=WEAK, precision=Precision(BF16, FP32, rounding=Rounding.STOCHASTIC))
     flagged = {(param, axis) for f in of_kind(found, "rounding") for param in f.params
                for axis in f.scaling.split("growing along ")[1].split(", ")}
     noise = rounding_noise(d, ADAM, WEAK, BF16, {name: (1.0, 1e-3, 1e-3) for name in d.params})
@@ -469,9 +483,9 @@ def test_fp32_fixes_do_not_suggest_fp32():
     assert all("fp32 master" not in f.fix and "fp32 accumulator" not in f.fix for f in found)
     assert {f.fix.split(";")[0] for f in of_kind(found, "accumulation")} == {
         "pairwise (tree) summation: a term meets about log2 K roundings, not up to K (`docs/papers/higham_mary.md`)"}
-    (stall,) = of_kind(lint(mlp(), ADAM, precision=Precision(FP32, FP32)), "stagnation")
+    (stall,) = of_kind(_mlp_findings(Precision(FP32, FP32)), "stagnation")
     assert stall.fix.startswith("Kahan-compensated update; stochastic rounding;")
-    found = lint(mlp(), ADAM, training=WEAK, precision=Precision(FP32, FP32, rounding=Rounding.STOCHASTIC))
+    found = _mlp_findings(training=WEAK, precision=Precision(FP32, FP32, rounding=Rounding.STOCHASTIC))
     (rounding,) = of_kind(found, "rounding")
     assert rounding.fix.startswith("a format with more significand bits (the bound scales with u);")
 
@@ -483,12 +497,12 @@ def test_fp8_precision():
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, surely from 2^5" in forward.reason
     for moment_format in (E4M3, BF16):
-        checked = lint(mlp(), ADAM, precision=Precision(E4M3, E4M3, moments=moment_format))
+        checked = _mlp_findings(Precision(E4M3, E4M3, moments=moment_format))
         assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
         (moment,) = [f for f in of_kind(checked, "precision unchecked")
                      if f.reason.startswith("range (second moment") and f.params == ("W_h1",)]
         assert "temporal-second-moment-law" in moment.reason and moment.scaling == "not checked"
-    (stall,) = of_kind(lint(mlp(), ADAM, precision=Precision(E4M3, E4M3)), "stagnation")
+    (stall,) = of_kind(_mlp_findings(Precision(E4M3, E4M3)), "stagnation")
     assert "e4m3 (u = 2^-4)" in stall.reason
 
 

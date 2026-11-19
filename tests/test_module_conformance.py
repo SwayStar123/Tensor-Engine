@@ -52,7 +52,8 @@ class DropoutMLP(BiaslessMLP):
 EXAMPLE = lambda model: (torch.randn(8, 16),)  # noqa: E731
 
 
-def _case():
+@pytest.fixture(scope="module")
+def mlp_case():
     traced = trace(BiaslessMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
     return traced, derivation, parameterize(derivation, ADAM)
@@ -61,7 +62,8 @@ def _case():
 GPT_EXAMPLE = lambda model: (torch.randint(0, 64, (2, 8)),)  # noqa: E731
 
 
-def _gpt_case():
+@pytest.fixture(scope="module")
+def gpt_case():
     def build(width, depth):
         model = GPT(width, n_layer=depth, block_size=8)
         for module in model.modules():
@@ -88,10 +90,10 @@ def _recording_betas(monkeypatch) -> list:
     return seen
 
 
-def test_module_conformance_steps_at_the_given_betas(monkeypatch):
+def test_module_conformance_steps_at_the_given_betas(monkeypatch, mlp_case):
     """The executed steps take the caller's betas (two steps: an Adam step after the first reads them)."""
     seen = _recording_betas(monkeypatch)
-    traced, derivation, rules = _case()
+    traced, derivation, rules = mlp_case
     module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, steps=2, base_betas=(0.5, 0.75))
     assert seen and set(seen) == {(0.5, 0.75)}
 
@@ -107,8 +109,8 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
 
 
 @pytest.mark.slow
-def test_user_module_conformance_small_frontend_model():
-    traced, derivation, rules = _case()
+def test_user_module_conformance_small_frontend_model(mlp_case):
+    traced, derivation, rules = mlp_case
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=MODULE_SEEDS)
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
@@ -141,8 +143,8 @@ def test_module_lowering_internals_are_listed_unobservable():
 
 
 @pytest.mark.slow
-def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa():
-    build, traced, derivation, rules = _gpt_case()
+def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa(gpt_case):
+    build, traced, derivation, rules = gpt_case
     result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
     prefix = "scaled_dot_product_attention_"
     assert {(q, prefix + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs")
@@ -416,37 +418,41 @@ def _wrong_reference_on_check(monkeypatch, wrong, index):
     return checks
 
 
-def _sdpa_conformance(**options):
+@pytest.fixture(scope="module")
+def sdpa_case():
     traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM),
-                              ADAM, **options)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+def _sdpa_conformance(case, *, seeds):
+    return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, *case, ADAM, seeds=seeds)
 
 
 @pytest.mark.parametrize("index", [0, 1, 2], ids=["probe", "step", "after-step"])
-def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pass(monkeypatch, index):
+def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pass(monkeypatch, sdpa_case, index):
     def perturbed(*args, **kwargs):
         out, internals = sdpa(*args, **kwargs)
         return out * (1 + 1e-5), internals              # far below training noise, far above float64 rounding
 
     checks = _wrong_reference_on_check(monkeypatch, perturbed, index)
     with pytest.raises(AssertionError, match="reference path's value differs from the fused op's"):
-        _sdpa_conformance(seeds=1)
+        _sdpa_conformance(sdpa_case, seeds=1)
     assert len(checks) == index + 1                     # the earlier passes' checks ran and passed
 
 
-def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(monkeypatch):
+def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(monkeypatch, sdpa_case):
     def key_without_gradient(query, key, *args, **kwargs):
         return sdpa(query, key.detach(), *args, **kwargs)
 
     _wrong_reference_on_check(monkeypatch, key_without_gradient, 0)
     with pytest.raises(AssertionError, match="vector-Jacobian product differs"):
-        _sdpa_conformance(seeds=1)
+        _sdpa_conformance(sdpa_case, seeds=1)
 
 
-def test_every_measured_pass_runs_one_reference_check_per_attention_node(monkeypatch):
+def test_every_measured_pass_runs_one_reference_check_per_attention_node(monkeypatch, sdpa_case):
     checks = _wrong_reference_on_check(monkeypatch, sdpa, 0)
-    _sdpa_conformance(seeds=2)
+    _sdpa_conformance(sdpa_case, seeds=2)
     assert len(checks) == 3 * 3 * 2                     # passes x ratios x seeds
 
 
@@ -670,8 +676,8 @@ def test_a_layout_step_aliases_its_node_only_for_the_quantities_it_keeps_exactly
     assert cut.name not in builder.traced.layout_nodes and scaled.name not in builder.traced.layout_nodes
 
 
-def test_an_unmapped_measurable_quantity_still_raises_when_unobservable_is_allowed():
-    traced, derivation, rules = _case()
+def test_an_unmapped_measurable_quantity_still_raises_when_unobservable_is_allowed(mlp_case):
+    traced, derivation, rules = mlp_case
     hidden = next(op.output.name for op in traced.graph.ops if op.kind == "linear" and op.param.name == "up.weight")
     unmapped = replace(traced, tensor_nodes={k: v for k, v in traced.tensor_nodes.items() if k != hidden})
     assert hidden not in unmapped.unobservable
@@ -811,8 +817,8 @@ def test_masked_scores_do_not_move_and_do_not_make_the_change_nan():
 
 
 @pytest.mark.slow
-def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules():
-    build, traced, derivation, wrong = _gpt_case()
+def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules(gpt_case):
+    build, traced, derivation, wrong = gpt_case
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
              if name.endswith("proj.weight") else rule for name, rule in wrong.items()}
     unmapped = replace(traced, internal_nodes={})           # the attention internals have no FX node nor a hidden reason
@@ -822,14 +828,14 @@ def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules()
 
 
 @pytest.mark.parametrize("seeds", [0, -1, 1.5, True])
-def test_user_module_conformance_requires_positive_integer_seeds(seeds):
-    traced, derivation, rules = _case()
+def test_user_module_conformance_requires_positive_integer_seeds(mlp_case, seeds):
+    traced, derivation, rules = mlp_case
     with pytest.raises(ValueError, match="positive integer seed"):
         module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=seeds)
 
 
-def test_user_module_conformance_rejects_fractional_dimensions():
-    traced, derivation, rules = _case()
+def test_user_module_conformance_rejects_fractional_dimensions(mlp_case):
+    traced, derivation, rules = mlp_case
     with pytest.raises(ValueError, match="fractional dimensions"):
         module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
                            ratios=(1, 1.1, 2))
@@ -876,8 +882,8 @@ def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
 
 
 @pytest.mark.slow
-def test_user_module_conformance_detects_wrong_initialization():
-    traced, derivation, rules = _case()
+def test_user_module_conformance_detects_wrong_initialization(mlp_case):
+    traced, derivation, rules = mlp_case
     wrong = dict(rules)
     wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=MODULE_SEEDS)
@@ -885,8 +891,8 @@ def test_user_module_conformance_detects_wrong_initialization():
 
 
 @pytest.mark.slow
-def test_user_module_conformance_detects_wrong_width_update_exponent():
-    traced, derivation, wrong = _case()
+def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
+    traced, derivation, wrong = mlp_case
     wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
              if name == "up.weight" else rule for name, rule in wrong.items()}
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
@@ -895,8 +901,8 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
 
 
 @pytest.mark.slow
-def test_user_module_conformance_multiple_steps_and_explicit_cpu():
-    traced, derivation, rules = _case()
+def test_user_module_conformance_multiple_steps_and_explicit_cpu(mlp_case):
+    traced, derivation, rules = mlp_case
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
                                 seeds=MODULE_SEEDS, steps=2, device="cpu")
     assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
@@ -1060,8 +1066,8 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
 
-def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
-    traced, derivation, rules = _case()
+def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):
+    traced, derivation, rules = mlp_case
     models = [BiaslessMLP(32), BiaslessMLP(32)]
     torch.manual_seed(0)
     traced.init_(models[0], rules, {"width": 32})
@@ -1195,8 +1201,8 @@ def test_module_conformance_validates_every_stack_axis_before_measuring_any_axis
     assert built == []
 
 
-def test_module_conformance_refuses_ratios_for_an_unknown_axis():
-    traced, derivation, rules = _case()
+def test_module_conformance_refuses_ratios_for_an_unknown_axis(mlp_case):
+    traced, derivation, rules = mlp_case
     with pytest.raises(ValueError, match="unknown axes"):
         module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, ratios={"depth": (2, 4, 8)})
 

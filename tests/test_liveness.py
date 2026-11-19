@@ -60,12 +60,14 @@ def generic_model(graph, seed: int, **kwargs):
     return model, at_point(model, init, inputs, seed)
 
 
-def random_roots(model, inputs, seed: int):
+def random_roots(model, inputs, seed: int, seen=None):
     """Each loss / returned tensor demanded at a random nonempty subset of its finite entries."""
     model.tape = []
     with torch.no_grad():
         model(None, inputs=inputs)
     tape, model.tape = model.tape, None
+    if seen is not None:
+        seen.update(op.kind for op, *_ in tape)
     gen = torch.Generator().manual_seed(seed)
     roots = {}
     for t in {t for t in (*model.graph.loss_inputs, *model.graph.return_inputs) if t.producer is not None}:
@@ -117,29 +119,32 @@ def cancelled(error32: float) -> float:
     return MARGIN * torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps * error32
 
 
-def rounding(model, inputs, roots, seed: int, grads) -> float:
-    """`cancelled` for the parameter gradients ``grads`` at this point: E32 their largest float32 error."""
-    single = copy.deepcopy(model).float()
+def rounding(model, single, inputs, roots, seed: int, grads) -> float:
+    """`cancelled` at this point, using the largest gradient error on the reusable float32 copy."""
+    with torch.no_grad():
+        for key, p in single.params.items():
+            p.copy_(model.params[key])
     _, rounded = autograd_support(single, {name: x.float() for name, x in inputs.items()}, roots, seed)
     return cancelled(max((rounded[k].double() - g).abs().max().item() for k, g in grads.items()))
 
 
-def check(graph, seed: int = 0, exact: bool = True, points: int = 96, **kwargs):
+def check(graph, seed: int = 0, exact: bool = True, points: int = 96, *, seen=None, **kwargs):
     """Predicted-dead entries have zero gradient; predicted-live ones a nonzero one (``exact``: at one generic point;
     otherwise at some of ``points`` generic points)."""
     model, init, template = built(graph, seed, **kwargs)
     inputs = at_point(model, init, template, seed)
-    roots = random_roots(model, inputs, seed)
+    roots = random_roots(model, inputs, seed, seen)
     live = liveness(model, inputs=inputs, roots=roots)
     support, grads = autograd_support(model, inputs, roots, seed)
+    single = copy.deepcopy(model).float() if live.invariant else None
     nonzero = {k: torch.zeros_like(g, dtype=torch.bool) for k, g in grads.items()}
     for other in range(1 if exact else points):
         if other:
             inputs = at_point(model, init, template, seed + 100 * other)
             more, grads = autograd_support(model, inputs, roots, seed + 100 * other)
             support = {k: m | more[k] for k, m in support.items()}
-        if live.invariant:
-            bound = rounding(model, inputs, roots, seed + 100 * other, grads)
+        if single is not None:
+            bound = rounding(model, single, inputs, roots, seed + 100 * other, grads)
             for key, cancelled in live.invariant.items():
                 assert grads[key][cancelled].abs().max() <= bound, (key, grads[key][cancelled], bound)
         nonzero = {k: m | ((grads[k] != 0) & ~live.invariant.get(k, torch.zeros_like(m))) for k, m in nonzero.items()}
@@ -452,11 +457,19 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
 }
 
 
+@pytest.fixture(scope="module")
+def checked_kinds():
+    return {}
+
+
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 @pytest.mark.parametrize("seed", [0, 1, 2])
-def test_demand_matches_autograd(name, seed):
+def test_demand_matches_autograd(name, seed, checked_kinds):
     build, kwargs = GRAPHS[name]
-    check(build(), seed, name.removeprefix("case_") not in INEXACT, **kwargs)
+    seen = set() if seed == 0 else None
+    check(build(), seed, name.removeprefix("case_") not in INEXACT, seen=seen, **kwargs)
+    if seen is not None:
+        checked_kinds[name] = seen
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
@@ -547,9 +560,10 @@ def test_invariance_rules_are_unions_of_single_kinds(name):
                 assert of(op).derived_invariance(op, frozenset(out), blank) == union, (op.output.name, out)
 
 
-def test_every_kind_checked():
+def test_every_kind_checked(checked_kinds):
     """Every primitive's rule runs in some checked graph."""
-    seen = set().union(*(kinds(build(), **kwargs) for build, kwargs in GRAPHS.values()))
+    seen = set().union(*(checked_kinds[name] if name in checked_kinds else kinds(build(), **kwargs)
+                         for name, (build, kwargs) in GRAPHS.items()))
     assert seen == KINDS, sorted(KINDS - seen)
 
 

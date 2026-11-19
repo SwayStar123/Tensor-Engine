@@ -60,31 +60,33 @@ def reaches(tree: ast.Module) -> dict:
     return {name: reach(function) for name, function in functions.items() if name.startswith("test_")}
 
 
-def unmarked_corpus_tests(source: str, corpus: set[str]) -> list[str]:
-    """The tests of a module without a module-level corpus mark that use a corpus package without a corpus mark: they
-    import one, call a local function that does, or request a local fixture that does; a mark on any of those counts."""
+def _scan(source: str, corpus: set[str]):
+    """Whether the file imports the corpus, and its unmarked imports and opaque corpus marks by test name."""
     tree = ast.parse(source)
+    imports_corpus = bool(imported_modules(tree) & corpus)
     if module_marked(tree):
-        return []
-    return [name for name, reached in reaches(tree).items()
-            if any(imported_modules(function) & corpus for function in reached)
-            and not any(is_marked(function) for function in reached)]
+        return imports_corpus, (), ()
+
+    reachable = reaches(tree)
+    functions = {function for reached in reachable.values() for function in reached}
+    importers = {function for function in functions if imported_modules(function) & corpus}
+    marked = {function for function in functions if is_marked(function)}
+    unmarked = tuple(name for name, reached in reachable.items()
+                     if importers.intersection(reached) and not marked.intersection(reached))
+    opaque = tuple(name for name, reached in reachable.items()
+                   if marked.intersection(reached) and not importers.intersection(reached))
+    return imports_corpus, unmarked, opaque
 
 
-def opaque_corpus_tests(source: str, corpus: set[str]) -> list[str]:
-    """The corpus-marked tests of a module without a module-level mark whose corpus use `unmarked_corpus_tests` cannot
-    see (through another module): their file is checked by running it (`test_unmarked_tests_import_no_corpus_package`)."""
-    tree = ast.parse(source)
-    if module_marked(tree):
-        return []
-    return [name for name, reached in reaches(tree).items() if any(is_marked(function) for function in reached)
-            and not any(imported_modules(function) & corpus for function in reached)]
-
-
-def test_every_test_that_uses_a_corpus_package_is_marked():
+@pytest.fixture(scope="module")
+def corpus_scan():
     corpus = corpus_modules()
-    unmarked = {path.name: names for path in sorted(TESTS.glob("test_*.py"))
-                if (names := unmarked_corpus_tests(path.read_text(), corpus))}
+    return corpus, {path.name: _scan(path.read_text(), corpus) for path in sorted(TESTS.glob("test_*.py"))}
+
+
+def test_every_test_that_uses_a_corpus_package_is_marked(corpus_scan):
+    _, scanned = corpus_scan
+    unmarked = {file: names for file, (_, names, _) in scanned.items() if names}
     assert unmarked == {}
 
 
@@ -120,19 +122,20 @@ def test_clean():
 def test_through_another_module():
     experiments.build()
 """
-    assert unmarked_corpus_tests(source, {"timm", "transformers"}) == ["test_direct", "test_through_helper",
-                                                                     "test_through_fixture"]
-    assert opaque_corpus_tests(source, {"timm", "transformers"}) == ["test_through_another_module"]
+    _, unmarked, opaque = _scan(source, {"timm", "transformers"})
+    assert unmarked == ("test_direct", "test_through_helper", "test_through_fixture")
+    assert opaque == ("test_through_another_module",)
     module = "import pytest\npytestmark = pytest.mark.corpus\n" + source
-    assert unmarked_corpus_tests(module, {"timm"}) == opaque_corpus_tests(module, {"timm"}) == []
+    _, unmarked, opaque = _scan(module, {"timm"})
+    assert unmarked == opaque == ()
 
 
 @pytest.mark.slow
-def test_unmarked_tests_import_no_corpus_package():
+def test_unmarked_tests_import_no_corpus_package(corpus_scan):
     """A file whose corpus marks the scan cannot see the reason for runs under `-m "not corpus"` with every corpus
     package's import refused (`tests.corpus_blocker`): every test it leaves passes."""
-    corpus = corpus_modules()
-    files = [path.name for path in sorted(TESTS.glob("test_*.py")) if opaque_corpus_tests(path.read_text(), corpus)]
+    corpus, scanned = corpus_scan
+    files = [file for file, (_, _, opaque) in scanned.items() if opaque]
     assert {"test_hf_transfer.py", "test_hf_pergroup.py"} <= set(files)
     result = subprocess.run([sys.executable, "-m", "pytest", "-p", "tests.corpus_blocker", "-p", "no:cacheprovider",
                              "-m", "not corpus", "-q", *(f"tests/{name}" for name in files)],
@@ -141,9 +144,9 @@ def test_unmarked_tests_import_no_corpus_package():
     assert result.returncode == 0, result.stdout[-4000:]
 
 
-def test_the_scan_finds_the_files_that_import_corpus_packages():
-    corpus = corpus_modules()
-    found = {path.name for path in TESTS.glob("test_*.py") if imported_modules(ast.parse(path.read_text())) & corpus}
+def test_the_scan_finds_the_files_that_import_corpus_packages(corpus_scan):
+    _, scanned = corpus_scan
+    found = {file for file, (imports_corpus, _, _) in scanned.items() if imports_corpus}
     assert {"test_dropout.py", "test_frontend.py", "test_frontend_moe.py", "test_community_model_corpus.py"} <= found
 
 

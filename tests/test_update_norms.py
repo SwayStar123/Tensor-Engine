@@ -1323,9 +1323,9 @@ def test_unit_rms_actual_hits_its_rms_and_stays_degree_zero_at_any_magnitude(dty
 
 
 def test_unit_rms_actual_preserves_mixed_fp16_energy_before_squaring():
-    """The small entries carry one fifth of the energy even though their individual fp16 squares vanish."""
+    """The small entries shift the rounded leading output from 512 to 511 even though their fp16 squares vanish."""
     transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=1)
-    g = torch.full((4096, 4096), 2 ** -13, dtype=torch.float16)
+    g = torch.full((512, 512), 2 ** -13, dtype=torch.float16)
     g[0, 0] = 1
     assert g[0, 1].square() == 0
     step = transform.execute(g, {}, 1, (0, 0), 0)

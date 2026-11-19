@@ -213,16 +213,20 @@ def test_grafting_mixed_component_dampings_shares_the_smaller():
     assert SHARED_DAMPING not in Grafted(Elementwise(), Elementwise()).assumes
 
 
-def _tiny_model(optimizer):
+def _tiny_setup(optimizer):
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return graph, d, parameterize(d, optimizer)
+
+
+def _tiny_model(graph, d, rules):
     import torch
 
     from tensor_engine.torch_model import GraphModel, Shape
 
-    graph = deep_transformer(modern=True)
-    d = derive_for(graph, optimizer, init_independent_of=("depth",))
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
-    return graph, GraphModel(graph, d, parameterize(d, optimizer), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+    return GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
 
 
 def _train(model, opt, steps=5):
@@ -251,8 +255,9 @@ def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
 
-    graph, a = _tiny_model(chain)
-    _, b = _tiny_model(chain)
+    graph, d, rules = _tiny_setup(chain)
+    a = _tiny_model(graph, d, rules)
+    b = _tiny_model(graph, d, rules)
     ga = param_groups(a, 1e-3, 1e-8, optimizer=chain, base_betas=(0.9, 0.99))
     gb = param_groups(b, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     transform = transform_named(chain.transform.name)
@@ -328,7 +333,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
     from tensor_engine.torch_optim import EngineOptimizer
 
     opt = Sphere(SOAP, edge=ADAM)
-    _, model = _tiny_model(opt)
+    model = _tiny_model(*_tiny_setup(opt))
     groups = param_groups(model, 1e-2, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
     radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
     _train(model, EngineOptimizer(groups))
@@ -488,12 +493,12 @@ def test_optimizer_state_dicts_load_with_weights_only():
     from tensor_engine.calculus import transform_named
     from tensor_engine.torch_optim import EngineOptimizer
 
-    _, a = _tiny_model(HYPERP)
+    a = _tiny_model(*_tiny_setup(HYPERP))
     opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP, base_betas=(0.9, 0.99)))
     _train(a, opt_a, 2)
     saved = torch.load(io.BytesIO(_saved({"model": {k: p.detach().clone() for k, p in a.params.items()},
                                           "opt": opt_a.state_dict()})), weights_only=True)
-    _, b = _tiny_model(HYPERP)
+    b = _tiny_model(*_tiny_setup(HYPERP))
     with torch.no_grad():
         for k, p in b.params.items():
             p.copy_(saved["model"][k])

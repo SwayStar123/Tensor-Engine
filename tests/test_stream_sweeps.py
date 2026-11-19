@@ -50,10 +50,17 @@ def slow_stream() -> tuple[Graph, dict]:
                "head": scales(-1, -1)}
 
 
-def test_the_slow_stream_converges_within_the_cap():
-    """It needs ~40 sweeps, which the default cap allows."""
-    g, scales = slow_stream()
-    d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
+@pytest.fixture(scope="module")
+def slow_stream_evaluation():
+    with pytest.MonkeyPatch.context() as patch:
+        states = _sweeps(patch)
+        d = solve.evaluate(*slow_stream(), WHOLE_CHANGE_BUILT)
+    return d, len(states)
+
+
+def test_the_slow_stream_converges_within_the_cap(slow_stream_evaluation):
+    """The exact fixed point within the default cap leaves the norm in its linear regime."""
+    d, _ = slow_stream_evaluation
     assert d.issues == ["degenerate: norm ln reads its input stream below its own O(1) scale on the ray width=1: the read "
                         "(trained: init scale or change) n^(-1/8) vanishes there"]
     # its fixed eps outgrows the input
@@ -61,11 +68,10 @@ def test_the_slow_stream_converges_within_the_cap():
     assert d.delta["stream"] == n(width="-1/8")
 
 
-def test_the_slow_stream_needs_no_sweep_count(monkeypatch):
+def test_the_slow_stream_needs_no_sweep_count(slow_stream_evaluation):
     """Solved exactly after `solve.SOLVE_AFTER` sweeps, not swept its ~40."""
-    states = _sweeps(monkeypatch)
-    d = solve.evaluate(*slow_stream(), WHOLE_CHANGE_BUILT)
-    assert d.settled and d.delta["stream"] == n(width="-1/8") and len(states) == solve.SOLVE_AFTER + 1
+    d, sweeps = slow_stream_evaluation
+    assert d.settled and d.delta["stream"] == n(width="-1/8") and sweeps == solve.SOLVE_AFTER + 1
 
 
 def diverging_stream() -> tuple[Graph, dict]:

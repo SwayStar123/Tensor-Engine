@@ -92,8 +92,8 @@ class OpCheck:
         constants = (*b.inputs, b.size, *b.also.values(), *(() if b.weight is None else (b.weight,)))
         return frozenset().union(*(c.reasons for c in constants))
 
-    def ratio(self, xs, xs2, w, w2, differentiable: bool = False):
-        """(change / its bound, magnitude / its bound) at two points."""
+    def _measure(self, xs, xs2, w, w2):
+        """The change, its bound and the magnitude ratio at two points."""
         b, values = self.bound([x.detach() for x in xs], [x.detach() for x in xs2], w, w2)
         y, y2 = self.run(xs, w), self.run(xs2, w2)
         out = self.op.output
@@ -108,9 +108,7 @@ class OpCheck:
                 raise ValueError(f"{self.op.output.name}: a bound in keys_l1 on a tensor that is not pairwise")
             size = max(norm_of(L.features_last(v.detach(), out), norm, len(out.dims)).item() for v in (y, y2))
             magnitude = max(magnitude, _quotient(size, bound.evaluate(values)) if bound.bounded else 0.0)
-        if differentiable and _item(change) > 0 and _item(allowed) > 0:
-            return change / allowed, magnitude
-        return _quotient(_item(change), _item(allowed)), magnitude
+        return change, allowed, magnitude
 
     def worst(self, trials: int = 20, steps: int = 60, seed: int = 0) -> tuple[float, float]:
         """The largest ratios over random perturbations at several scales and a gradient ascent on the change ratio."""
@@ -122,20 +120,26 @@ class OpCheck:
                   * torch.randn(x.shape, generator=gen, dtype=x.dtype) for x in self.x0]
             w = None if self.w0 is None else self.w0 + scale * self.w0.abs().mean().clamp_min(1e-3) * torch.randn(
                 self.w0.shape, generator=gen, dtype=self.w0.dtype)
-            worst = tuple(map(max, worst, self.ratio(self.x0, xs, self.w0, w)))
             worst = tuple(map(max, worst, self.ascend(xs, w, steps)))
         return worst
 
     def ascend(self, xs2, w2, steps: int) -> tuple[float, float]:
+        if steps <= 0:
+            change, allowed, magnitude = self._measure(self.x0, xs2, self.w0, w2)
+            return _quotient(_item(change), _item(allowed)), magnitude
         free = [x.clone().requires_grad_() for x in self.x0] + [x.clone().requires_grad_() for x in xs2]
         n = len(self.x0)
         ws = [] if self.w0 is None else [self.w0.clone().requires_grad_(), w2.clone().requires_grad_()]
         opt = torch.optim.Adam(free + ws, lr=1e-2)
         worst = (0.0, 0.0)
-        for _ in range(steps):
+        for step in range(steps):
             w, w_2 = (None, None) if not ws else ws
-            r, m = self.ratio(free[:n], free[n:], w, w_2, differentiable=True)
-            worst = tuple(map(max, worst, (_item(r), m)))
+            change, allowed, magnitude = self._measure(free[:n], free[n:], w, w_2)
+            a, b = _item(change), _item(allowed)
+            if step == 0:
+                worst = (_quotient(a, b), magnitude)
+            r = change / allowed if a > 0 and b > 0 else _quotient(a, b)
+            worst = tuple(map(max, worst, (_item(r), magnitude)))
             if not isinstance(r, torch.Tensor) or not r.requires_grad:
                 break
             opt.zero_grad()

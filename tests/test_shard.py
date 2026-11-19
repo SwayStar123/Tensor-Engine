@@ -72,10 +72,9 @@ def files_of(nodeids):
 SELECTIONS = [[], ["-m", "not slow"], ["-k", "limit"]]
 
 
-@pytest.mark.parametrize("selection", SELECTIONS)
-def test_the_shard_option_collects_what_select_shard_selects(collect, selection):
-    real = real_collection(*selection, "--shard", "2/3")
-    assert [item.nodeid for item in real.items] == collect(*selection, shard=(2, 3))
+def test_the_shard_option_collects_what_select_shard_selects(collect):
+    real = real_collection("--shard", "2/3")
+    assert [item.nodeid for item in real.items] == collect(shard=(2, 3))
 
 
 @pytest.mark.parametrize("count, selection", [(1, SELECTIONS[0]), *((3, selection) for selection in SELECTIONS)])
@@ -260,13 +259,13 @@ sys.exit(pytest.main(sys.argv[1:]))
 """
 
 
-@pytest.fixture
-def xdist_run(tmp_path):
+@pytest.fixture(scope="module")
+def xdist_run(tmp_path_factory):
     """Runs a suite of `files` (name -> source) under `-n 2 --dist loadfile` (a later `-n` wins) with two heavy files
     and the file_times table ``times``; (exit code, junit outcomes by test name, file_times table, output)."""
-    table = tmp_path / "file_times.json"
-
     def run(files, *args, times=None):
+        tmp_path = tmp_path_factory.mktemp("xdist")
+        table = tmp_path / "file_times.json"
         table.write_text(json.dumps(times or {"tests/other.py": {"fast": 7.0}}))
         suite = tmp_path / "t"
         suite.mkdir(exist_ok=True)
@@ -287,13 +286,6 @@ def xdist_run(tmp_path):
     return run
 
 
-def test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs(xdist_run):
-    code, outcomes, _, out = xdist_run(CRASHING_SUITE)
-    assert code == pytest.ExitCode.TESTS_FAILED, out
-    assert outcomes == {"test_first": ["passed"], "test_crash": ["failed"], "test_after_in_same_file": ["passed"],
-                        "test_in_other_heavy_file": ["passed"], "test_light": ["passed"]}
-
-
 def test_the_table_is_written_from_an_xdist_run_when_every_collected_test_reported(xdist_run):
     passing = {name: source for name, source in CRASHING_SUITE.items() if name != "test_h1.py"}
     code, _, table, out = xdist_run(passing, "--write-file-times")
@@ -309,10 +301,22 @@ DROPS_A_TEST = (
     "        return True\n")
 
 
-def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run):
+@pytest.fixture(scope="module")
+def crash_and_missing_report(xdist_run):
     suite = {**CRASHING_SUITE, "conftest.py": DROPS_A_TEST,
              "test_l.py": CRASHING_SUITE["test_l.py"] + "\ndef test_dropped():\n    pass\n"}
-    code, _, table, out = xdist_run(suite, "--write-file-times")
+    return xdist_run(suite, "--write-file-times")
+
+
+def test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs(crash_and_missing_report):
+    code, outcomes, _, out = crash_and_missing_report
+    assert code == pytest.ExitCode.TESTS_FAILED, out
+    assert outcomes == {"test_first": ["passed"], "test_crash": ["failed"], "test_after_in_same_file": ["passed"],
+                        "test_in_other_heavy_file": ["passed"], "test_light": ["passed"]}
+
+
+def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(crash_and_missing_report):
+    code, _, table, out = crash_and_missing_report
     assert code == pytest.ExitCode.TESTS_FAILED, out
     assert table == {"tests/other.py": {"fast": 7.0}}
     assert "unexpected failures ['t/test_h1.py::test_crash (???)']" in out
@@ -495,7 +499,7 @@ sys.exit(pytest.main(sys.argv[1:]))
 """
 
 
-def shard_run(tmp_path, files, index):
+def shard_run(tmp_path, files, index, *args):
     """`--collect-only --shard index/2` of the suite ``files`` (name -> (seconds, source)); (exit code, output)."""
     suite = tmp_path / "t"
     suite.mkdir(exist_ok=True)
@@ -506,12 +510,25 @@ def shard_run(tmp_path, files, index):
     env = {**os.environ, "FILE_TIMES": str(table), "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""}
     done = subprocess.run([sys.executable, "-c", SHARD_DRIVER, str(suite), "--rootdir", str(tmp_path), "-p",
                            "tests.conftest", "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib",
-                           "--collect-only", "-q", "--shard", f"{index}/2"],
+                           "--collect-only", "-q", "--shard", f"{index}/2", *args],
                           cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     return done.returncode, done.stdout + done.stderr
 
 
 PLAIN = "def test_a():\n    pass\n"
+
+
+@pytest.mark.parametrize("selection", SELECTIONS[1:])
+def test_the_shard_option_assigns_readers_before_deselection(tmp_path, selection):
+    """Removing a reader before sharding would put the 75-second file on shard 1 instead of shard 2."""
+    slow_reader = "import pytest\n\n@pytest.mark.slow\ndef test_read(probe_entry):\n    pass\n"
+    fast_reader = "def test_limit(helper):\n    pass\n"
+    non_reader = "import pytest\n\ndef test_limit():\n    pass\n\n@pytest.mark.slow\ndef test_other():\n    pass\n"
+    files = {"test_r1.py": (50.0, slow_reader), "test_r2.py": (50.0, fast_reader),
+             "test_n.py": (75.0, non_reader)}
+    code, out = shard_run(tmp_path, files, 2, *selection)
+    assert code == pytest.ExitCode.OK, out
+    assert [line for line in out.splitlines() if line.startswith("t/")] == ["t/test_n.py::test_limit"]
 
 
 def test_the_readers_in_any_files_share_the_shard_their_unit_lands_in(tmp_path):

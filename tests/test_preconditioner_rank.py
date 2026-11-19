@@ -26,6 +26,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
+from tests.cached import cache
 
 from .rank_counts import with_base_counts
 
@@ -52,6 +53,11 @@ def _counted(base_uses, uses=None):
             if op.param is not None:
                 op.attrs["uses"] = uses
     return with_base_counts(graph, BASE, base_uses)
+
+
+@cache
+def _rank_one_rules(name):
+    return _derived(_counted(None), _ranked(PRESETS[name], "one"))[1]
 
 
 def _crossovers_follow_the_reading(d, graph, transform):
@@ -95,7 +101,7 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     preset, graph = PRESETS[name], lambda: _counted(512)
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, full = _derived(graph(), _ranked(preset, "full"))
-    _, one = _derived(_counted(None), _ranked(preset, "one"))      # declared, the counts refuse "one"
+    one = _rank_one_rules(name)      # declared, the counts refuse "one"
     # the unembedding and the embedding (a step reads 512 of its 1024 rows): the width side (32) below R and the
     # fixed vocab side: their rank grows with the width up to 16x
     assert _same_where_expressible(graph(), rules, full, _ranked(preset, "auto").transform) == {"unembed", "embed"}
@@ -141,7 +147,7 @@ def test_fixed_uses_below_the_fans_read_rank_one(name):
     given on undeclared counts (declared, they refuse it: `check_rank_one`)."""
     preset = PRESETS[name]
     _, rules = _derived(_counted(4), _ranked(preset, "auto"))
-    _, one = _derived(_counted(None), _ranked(preset, "one"))
+    one = _rank_one_rules(name)
     assert format_table(rules) == format_table(one)
 
 
@@ -196,10 +202,8 @@ def _executed_scale(name, transform, G):
     return SCALES[name](state).sort(descending=True).values[:rank].median().item()
 
 
-def _slopes(name, optimizer, batch, seq, param="W_up1"):
+def _slopes(name, optimizer, graph, d, rules, batch, seq, param="W_up1"):
     """Per seed, the width slope of the executed scale under ``optimizer``'s derived parameterisation."""
-    graph = _counted(batch * seq)
-    d, rules = _derived(graph, optimizer)
     transform = optimizer.transform_for(graph.params[param], param_geometry(graph)[param])
     scales = [[_executed_scale(name, transform, _gradient(graph, d, rules, width, seed, batch, seq, param))
                for width in WIDTHS] for seed in SEEDS]
@@ -214,14 +218,15 @@ def test_executed_statistics_follow_the_derived_eps(name, batch, seq, other):
     The inputs come from a vocabulary larger than every width, so no input set caps R below the use count. The rejected
     rank is its premise stated (no uses declared): declared, "full" is read off them, so at 1 x 1 it is "auto"'s."""
     optimizer, rejected = (_ranked(PRESETS[name], r) for r in ("auto", other))
-    samples = _slopes(name, optimizer, batch, seq)
     counted = _counted(batch * seq)
-    predicted = float(_derived(counted, optimizer)[1]["W_up1"].eps.get("width"))
+    d, rules = _derived(counted, optimizer)
+    samples = _slopes(name, optimizer, counted, d, rules, batch, seq)
+    predicted = float(rules["W_up1"].eps.get("width"))
     stated = copy.deepcopy(counted)
     stated.base_uses.clear()
     wrong = float(_derived(stated, rejected)[1]["W_up1"].eps.get("width"))
     if other == "full":
-        assert format_table(_derived(counted, rejected)[1]) == format_table(_derived(counted, optimizer)[1])
+        assert format_table(_derived(counted, rejected)[1]) == format_table(rules)
     standard_error = samples.std(ddof=1) / np.sqrt(len(samples))
     assert abs(samples.mean() - predicted) + 2.2 * standard_error < TOLERANCE, (samples.mean(), predicted)
     assert abs(samples.mean() - wrong) - 2.2 * standard_error > TOLERANCE, (samples.mean(), wrong)

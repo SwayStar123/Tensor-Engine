@@ -27,7 +27,7 @@ from tensor_engine.rules import _present, aligned_gain
 from tensor_engine import solve
 from tensor_engine.errors import CaseSplitLimitError, DerivationError
 from tensor_engine.solve import evaluate
-from tests.cached import copied
+from tests.cached import cache, copied
 from tests.patching import patch_depth_coherence
 from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
                                  window_blocks_graph)
@@ -75,13 +75,19 @@ DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transform
     (("ln_f", "unembed"), "the loss is invariant to rescaling ln_f by c, unembed by c^-1")]
 
 
+@cache
+def _deep_fading_derivation(tied):
+    return derive_for(deep_transformer(branch_scale=L32, tied_depth=tied), ADAM)
+
+
 def test_blocks_fading_with_depth():
     """A fixed residual factor L^-3/2 with O(1) branches: the L blocks are L^-1 of the stream at init (CLT) and at most
     L^-1/2 per step (coherent), so they vanish from the trained stream. One finding per residual, naming its branch's
     own parameters; the complete output also holds the graph's gauge directions (`DEEP_TRANSFORMER_GAUGES`). Depth-tied
     blocks add coherently at init too (L^-1/2). Not fitted: the check reads only each stream update's derived scales
     and its primitive's depth sums, no name or axis."""
-    found = lint(deep_transformer(branch_scale=L32), sizes={"d_model": 16})
+    derivation = _deep_fading_derivation(False)
+    found = lint(derivation.source, sizes={"d_model": 16}, derivation=derivation)
     assert [(f.kind, f.params) for f in found] == [
         ("fading", ("W_down", "W_up", "ln_mlp")),
         ("fading", ("W_k", "W_o", "W_q", "W_v", "k_norm", "ln_attn", "q_norm")),
@@ -95,7 +101,8 @@ def test_blocks_fading_with_depth():
                             "vanishing on the ray depth=1")
     assert attn.fix == ("let the engine derive the factor of 'res_attn' (scale=None), or fix one at which each block's "
                         "change is Theta(1/L) of the stream's (the depth budget)")
-    tied = _fading(deep_transformer(branch_scale=L32, tied_depth=True), sizes={"d_model": 16})
+    derivation = _deep_fading_derivation(True)
+    tied = _fading(derivation.source, sizes={"d_model": 16}, derivation=derivation)
     assert [f.params for f in tied] == [f.params for f in found[:2]]
     assert [f.scaling for f in tied] == [
         "per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks L^(-1/2) at init "
@@ -248,8 +255,8 @@ def test_residual_depth_share_is_the_rules_depth_sums(tied):
     """At L^-3/2 imposed, where the init sum sits strictly below the stream: an untied residual's init sum is the gap of
     claims.RESIDUAL_DEPTH_BOUND (L^-1 below the stream), a depth-tied one's the forward rule's coherent sum, and the
     change sum the coherent depth sum of the branch's change."""
-    graph = deep_transformer(branch_scale=L32, tied_depth=tied)
-    derivation = derive_for(graph, ADAM)
+    derivation = _deep_fading_derivation(tied)
+    graph = derivation.source
     forward, delta, depth = derivation.forward, derivation.delta, Mono.of(depth=1)
     for name in ("res_attn", "res_mlp"):
         op = graph.tensors[name].producer
@@ -416,16 +423,16 @@ def test_dead_slices_are_reported_per_dim():
     assert dead.fix == "make reshape 'back'@0 read the entries it drops, or remove the part that only feeds them"
 
 
-def dead_whole(model) -> set[str]:
-    """The parameters `lint` finds dead whole in every layer of ``model`` (under ADAM)."""
+def dead_whole(model, derivation) -> set[str]:
+    """The parameters `lint` finds dead whole in every layer under the model's Adam derivation."""
     from tensor_engine.parameterization import parameterize
-    return linting.dead(model, ADAM, parameterize(derive_for(model.graph, ADAM), ADAM))[1]
+    return linting.dead(model, ADAM, parameterize(derivation, ADAM))[1]
 
 
 def assert_directions_hold(traced, module, inputs):
     """Every gauge direction lint reports for ``traced``, applied with c = 2 to ``module`` in float64, leaves its output
     exactly unchanged (powers of two rescale exactly); any one parameter of a multi-parameter direction alone does not."""
-    whole = dead_whole(traced)
+    whole = dead_whole(traced, derive_for(traced.graph, ADAM))
     found = gauges(traced.graph, ADAM, ignored=whole)
     module = module.double().eval()
     parameters = {traced.engine_name(name): p for name, p in module.named_parameters()}

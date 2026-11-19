@@ -9,7 +9,6 @@ the readout's rule (muP's n^-1), f_up the input layer's. The cut's reading of f_
 transpose: the CLT init n^-1/2) takes the limit out of its bounded domain."""
 from dataclasses import replace
 from fractions import Fraction as F
-from functools import cache
 
 import pytest
 
@@ -22,6 +21,7 @@ from tensor_engine.onset import orders
 from tensor_engine.provenance import built_parts
 from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tensor_engine.tp.select import UNTRACKED
+from tests.cached import cache
 from tests.delta_mixer_helpers import coefficients
 
 BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 4, "hv": 16, "out": 8, "rank": 4}
@@ -162,7 +162,7 @@ def test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading(opt):
     lowers below their training gradient are those whose training-sized eps leaves the Adam limit short (KDA's
     bottleneck; none on GDN's gate)."""
     for channel in (True, False):
-        d = derive_for(mixer(channel), opt)
+        d = derived(channel, opt) if opt is ADAM else derive_for(mixer(channel), opt)
         smallest = smallest_readings(d, opt)
         assert smallest and stated(d) == set()
         assert {n: d.params[n].eps_gradient for n in smallest} == smallest

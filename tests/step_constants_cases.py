@@ -8,7 +8,6 @@ locally.
 """
 import collections
 import dataclasses
-import functools
 import inspect
 import itertools
 import math
@@ -770,31 +769,43 @@ def _predict_case(case, data=None, batch=4, keywords=None):
     return compute(case, data, batch, tuple(sorted((keywords or {}).items())))
 
 
-@functools.cache
-def _executed_passes(data, case, seeds):
-    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals_batched`) at
-    ``data`` (None: the i.i.d. target law), as arrays (seed, batch, positions, feature)."""
+SIGNAL_BATCH = 4
+SEEDS_PER_PASS = 128
+
+
+def _position_covariance_sums(signal, same):
+    gram = np.einsum("sbth,scuh->sbctu", signal, signal) / signal.shape[-1]
+    return np.stack([gram[:, same].sum(axis=1), gram[:, ~same].sum(axis=1)])
+
+
+@cached.cache
+def _executed_covariance_sums(data, case, seeds):
+    """Per-seed position covariance sums within and across sequences at the three attention projections."""
     from tensor_engine.validate import measure_signals_batched
 
     keywords, base, seq = SIGNAL_CASES[case]
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    signals = measure_signals_batched(graph, ADAM, base, {}, batch=4, seq=seq, seeds=seeds, data=data,
-                                      derivation=derivation)
-    return {name: values[0] for name, values in signals.items() if values}
+    parts = {name: [] for name in ("W_q", "W_k", "W_v")}
+    same = np.eye(SIGNAL_BATCH, dtype=bool)
+    for start in range(0, len(seeds), SEEDS_PER_PASS):
+        signals = measure_signals_batched(graph, ADAM, base, {}, batch=SIGNAL_BATCH, seq=seq,
+                                          seeds=seeds[start:start + SEEDS_PER_PASS], data=data, derivation=derivation)
+        for name, chunks in parts.items():
+            chunks.append(_position_covariance_sums(signals[name][0], same))
+        del signals
+    return {name: np.concatenate(chunks, axis=1) for name, chunks in parts.items()}
 
 
-@functools.cache
+@cached.cache
 def _executed_covariances(name, data, case, seeds):
     """The executed backward signal's within- and between-sequence position covariances per entry at ``name``'s output,
     per seed: arrays (seed, seq, seq)."""
-    signals = _executed_passes(data, case, seeds)[name]
-    gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
-    same = np.eye(signals.shape[1], dtype=bool)
-    return gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)
+    within, across = _executed_covariance_sums(data, case, seeds)[name]
+    return within / SIGNAL_BATCH, across / (SIGNAL_BATCH * (SIGNAL_BATCH - 1))
 
 
-@functools.cache
+@cached.cache
 def _pooled_leave_groups_out(name, laws, case, seeds):
     """The executed covariances at ``name``'s output pooled (unit mean variance, a pair per law in ``laws``) over all
     seeds and with each of 50 consecutive seed groups left out: ``(all, [leave-out ...])``."""
@@ -973,7 +984,8 @@ def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
     ``iid_mixing`` (W_v, W_q: their Jacobians read the attention output's), else the loss kernel (W_k)."""
     from tensor_engine.use_kernels import Uses, coherence
 
-    positions = _executed_passes(data, case, SIGNAL_SEED_POOL)[name].shape[2]
+    within, _ = _executed_covariances(name, data, case, SIGNAL_SEED_POOL)
+    positions = within.shape[-1]
 
     def formula(within, across, *iid):
         kernel = Uses(within, across)

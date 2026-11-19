@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -254,10 +255,16 @@ def test_a_corpus_hit_equals_a_fresh_build(root, monkeypatch):
 
 
 def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
-    monkeypatch.setattr(shared, "CALLS_PER_CHUNK", 10 ** 9)
-    whole = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
-    monkeypatch.setattr(shared, "CALLS_PER_CHUNK", 50)
-    chunked = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
+    # Both encodings use the same recording in this process.
+    record = cache(shared._build_attribute_corpus)
+    monkeypatch.setattr(shared, "_build_attribute_corpus", lambda units: record(tuple(units)))
+
+    def payloads(chunk_size):
+        monkeypatch.setattr(shared, "CALLS_PER_CHUNK", chunk_size)
+        return shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False, workers=1))
+
+    whole, chunked = payloads(10 ** 9), payloads(50)
+    record.cache_clear()
     assert len(whole[1]) == 1 and len(chunked[1]) > 5
     assert canonical(chunked) == canonical(whole)
 

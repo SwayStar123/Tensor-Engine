@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 if __package__:
@@ -24,26 +26,47 @@ def modules(root: Path) -> dict[str, Path]:
     return out
 
 
-def reverse_dependents(graph: dict[str, set[str]], module: str) -> set[str]:
-    """Return all transitive importers of ``module``, excluding itself."""
+def _reverse_imports(graph: dict[str, set[str]]) -> dict[str, set[str]]:
     reverse: dict[str, set[str]] = defaultdict(set)
     for importer, imports in graph.items():
         for imported in imports:
             reverse[imported].add(importer)
+    return reverse
+
+
+def _dependents(reverse: dict[str, set[str]], module: str) -> set[str]:
     found: set[str] = set()
-    pending = list(reverse[module])
+    pending = list(reverse.get(module, ()))
     while pending:
         dependent = pending.pop()
         if dependent not in found:
             found.add(dependent)
-            pending.extend(reverse[dependent])
+            pending.extend(reverse.get(dependent, ()))
     return found
+
+
+def reverse_dependents(graph: dict[str, set[str]], module: str) -> set[str]:
+    """Return all transitive importers of ``module``, excluding itself."""
+    return _dependents(_reverse_imports(graph), module)
+
+
+def rebuild_line_counter(paths: dict[str, Path], graph: dict[str, set[str]]) -> Callable[[str], int]:
+    """Count rebuild lines for multiple changes in one source tree, reading each affected source once."""
+    reverse = _reverse_imports(graph)
+
+    @cache
+    def lines(module: str) -> int:
+        return len(paths[module].read_text(encoding="utf-8").splitlines())
+
+    def count(module: str) -> int:
+        return sum(lines(m) for m in _dependents(reverse, module) | {module})
+
+    return count
 
 
 def rebuild_lines(paths: dict[str, Path], graph: dict[str, set[str]], module: str) -> int:
     """Source lines Lake re-elaborates after ``module`` changes: its own and its transitive importers'."""
-    rebuilt = reverse_dependents(graph, module) | {module}
-    return sum(len(paths[m].read_text(encoding="utf-8").splitlines()) for m in rebuilt)
+    return rebuild_line_counter(paths, graph)(module)
 
 
 def import_graph(root: Path) -> tuple[dict[str, Path], dict[str, set[str]]]:

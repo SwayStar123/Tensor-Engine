@@ -618,25 +618,29 @@ def test_finite_width_offsets_match_the_tangent_rms_replacements():
         assert abs(drop.mean() - predicted[name]) < 3 * drop.std(ddof=1) / seeds ** 0.5, name
 
 
-def test_branch_factor_moments_match_the_network_and_split_additively():
+@pytest.fixture(scope="module")
+def branch_rms_samples():
+    return sign_step.branch_rms_samples(128, 2, range(400), [])
+
+
+def test_branch_factor_moments_match_the_network_and_split_additively(branch_rms_samples):
     """The exact factor moments at n = 128 against the per-layer X, Y of networks (400 seeds, L = 2; 800 samples per
     factor, SE about 0.4 in these n units); at leading order the X and Y replacements add up to the full one."""
     n = 128
-    samples = sign_step.branch_rms_samples(n, 2, range(400), [])
     for name, (first, second) in theory.branch_factor_inverse_moments(n).items():
         for power, exact in ((0.5, first), (1.0, second)):
-            values = n * (samples[name].ravel() ** -power - 1)
+            values = n * (branch_rms_samples[name].ravel() ** -power - 1)
             assert abs(values.mean() - exact) < 3 * values.std(ddof=1) / values.size ** 0.5, (name, power)
     parts = np.add(theory._branch_factor_moments(None, "X"), theory._branch_factor_moments(None, "Y"))
     assert parts == pytest.approx(theory._branch_factor_moments(None, "XY"), rel=1e-12)
     assert theory._branch_factor_moments(None, "XY") == pytest.approx((21 / 8, 7 / 4, 7 / 4), rel=1e-12)
 
 
-def test_control_variate_drop_removes_the_branch_factor_noise():
+def test_control_variate_drop_removes_the_branch_factor_noise(branch_rms_samples):
     """Synthetic drops linear in each layer's X^-1/2 plus small noise: the control-variate mean recovers the constant
     with an SE far below the raw one."""
     n, depth, seeds = 128, 2, 400
-    samples = sign_step.branch_rms_samples(n, depth, range(seeds), [])
+    samples = branch_rms_samples.copy()
     exact = 1 + theory.branch_factor_inverse_moments(n)["X"][0] / n
     rng = np.random.default_rng(0)
     drop = 2.0 + 50 * (samples["X"] ** -0.5 - exact).sum(axis=1) + 0.01 * rng.standard_normal(seeds)
