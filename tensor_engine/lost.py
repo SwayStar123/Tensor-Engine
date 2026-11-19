@@ -56,6 +56,12 @@ def directed_terms(lost: Lost, sigma: np.ndarray, gram: np.ndarray):
     return base, cross, cross.transpose(2, 3, 0, 1), probe(lost.self_)
 
 
+def directed_bound(lost: Lost, sigma: np.ndarray, gram: np.ndarray) -> np.ndarray:
+    """`directed` over the factors' absolute values: the sum of its products' magnitudes, which bounds its rounding."""
+    absolute = lost if lost.empty else replace(lost, cross=-np.abs(lost.cross), self_=np.abs(lost.self_))
+    return sum(directed_terms(absolute, np.abs(sigma), np.abs(gram)))
+
+
 def directed(lost: Lost, sigma: np.ndarray, gram: np.ndarray) -> np.ndarray:
     """Second moments of the gradient against all fixed-row probes."""
     return sum(directed_terms(lost, sigma, gram))

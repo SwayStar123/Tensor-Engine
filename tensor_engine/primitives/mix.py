@@ -151,8 +151,9 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         in_rows = lost.mapped(moments, None, right)
         terms = lost.directed_terms(in_rows, cg, x2)
         size = over * targets
-        magnitudes = sum(np.abs(np.einsum("fqfq->qf", a)) for a in terms).ravel()
-        dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size), magnitudes, size * size + 3)
+        magnitudes = np.einsum("fqfq->qf", lost.directed_bound(in_rows, cg, x2)).ravel()
+        # rounding of the chained four-index contractions: at most size^4 products per entry
+        dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size), magnitudes, size ** 4 + 3)
         ms_w, dw_along = of_second(dw2, 0.0)
         kept = moments.kept
         dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w / kept)), rest)
