@@ -205,7 +205,13 @@ def test_a_norm_of_a_norm_removes_the_radial_share_once(monkeypatch):
     (7/8) lower, 14% in the gain."""
     g = per_head(True, twice=True)
     measured = measured_gains(g, SGD)
-    assert not beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
+    w = predict(g, SGD, BASE, {"width": 1.0}, BATCH, SEQ).params[("W", 0)]
+    assert not beyond(w.gain, measured, GAIN_BUDGET, 2)
+    delta = w.law.delta
+    heads = BASE["heads"]
+    assert delta.lost is not None
+    projection = Projection(delta.lost, delta.base_ms * delta.along.second(heads), np.eye(heads), np.eye(heads))
+    np.testing.assert_array_equal(projection.shares(), np.zeros(heads))
     projected_twice(monkeypatch)
     assert beyond(predicted_gain(g, SGD), measured, GAIN_BUDGET, 2)
 
@@ -610,14 +616,17 @@ COPY_BASE = {**BASE, "d": 16, "h": 16, "classes": 8}
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
 def test_copies_along_a_growing_axis_are_refused_at_a_norm_over_them(optimizer, monkeypatch):
-    """Refused (`Stat.gated`); read at its mean, W's gain misses the executed step."""
-    with pytest.raises(UnsupportedFirstStepError, match=r"\}: copy_norm: its rows' mean square carries per-use"):
-        predicted_gain(copied_rows(), optimizer, COPY_BASE)
+    """The statistic varies per use, and bypassing that guard still leaves the copy adjoint underived."""
+    g = copied_rows()
+    with pytest.raises(UnsupportedFirstStepError,
+                       match=r"op kind 'norm'.*\}: copy_norm: its rows' mean square carries per-use factors"):
+        predicted_gain(g, optimizer, COPY_BASE)
     rule = Norm.first_step
     monkeypatch.setattr(Norm, "first_step", lambda self, op, xs, y, sc: rule(
         self, op, [replace(x, gated=False) for x in xs], y, sc))
-    g = copied_rows()
-    assert beyond(predicted_gain(g, optimizer, COPY_BASE), measured_gains(g, optimizer, COPY_BASE), GAIN_BUDGET, 2)
+    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'expand'.*lost directions are not derived "
+                       r"\(the copy sum does not transport these lost directions\)$"):
+        predicted_gain(g, optimizer, COPY_BASE)
 
 
 def test_sums_and_scalings_carry_the_flags():

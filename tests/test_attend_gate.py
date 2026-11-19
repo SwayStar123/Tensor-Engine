@@ -180,13 +180,24 @@ def executed_cv(case: str, width: float) -> np.ndarray:
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_weights_gate_exactly_where_the_executed_statistic_does_not_concentrate(case):
-    assert verdict(case) is not CONCENTRATES[case]
+    if case == "zero_sum":
+        with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'add'.*lost directions are not derived "
+                           r"\(a zero-valued summand row has no direction\)$"):
+            verdict(case)
+    else:
+        assert verdict(case) is not CONCENTRATES[case]
 
 
 @pytest.mark.parametrize("case", CASES)
 def test_a_norm_after_gated_weights_refuses_and_after_ungated_ones_does_not(case):
     run = lambda: step_constants(model(case, 1.0, final_norm=True), ADAM, betas=DEFAULT_BETAS, seq_len=SEQ)
-    if verdict(case):
+    if case == "zero_sum":
+        # The final norm triggers latent conditioning before the backward pass reaches the add.
+        with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'linear'.*ln_m: a per-use factor not shown to "
+                           r"stay away from 0 \(`Primitive\.noncancelling`\): a normalisation's statistic conditioned "
+                           r"on it may reach 0$"):
+            run()
+    elif verdict(case):
         with pytest.raises(UnsupportedFirstStepError, match=GATED):
             run()
     else:

@@ -663,6 +663,9 @@ class Norm(Primitive):
                 sigma = sigma * g.base_ms
             projection = (lost.Projection(g.lost, sigma, gram, groups)
                           if g.lost is not None and sigma is not None and gram is not None else None)
+            # The Gaussian radius average applies to each group's angular moments separately.
+            transport = projection is not None and (
+                not random_groups or self._separate_lost_groups(projection, groups))
             radial = (projection.shares() if projection is not None else
                       g.base_ms * self._lost_shares(op, g, sigma, gram, group_sizes))
             centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
@@ -672,7 +675,7 @@ class Norm(Primitive):
                 mean_radial = float(np.mean(radial))
                 kept = expected(lambda t: 1 - centre - mean_radial * t * (2 - t) / (n * ms_in))
                 t, variance = r, 0.0
-                inv = expected(lambda _: 1.0) if projection is not None and not random_groups else None
+                inv = expected(lambda _: 1.0) if transport else None
                 if gaussian and eps and inv is not None:
                     t = expected(lambda a: a) / inv
                     variance = expected(lambda a: (a - t) ** 2) / inv
@@ -686,7 +689,7 @@ class Norm(Primitive):
                 kept = float(np.mean((actual * (1 - centre) - radial * t * (2 - t) / n) / (group_ms + eps)))
                 kept /= ms_in
             out_along = g.along
-            if projection is not None and not random_groups:
+            if transport:
                 moments = projection.normalised(t, n / group_sizes[0], norm, variance=variance, centre=centre)
                 if row_scale is None:
                     moments = lost.scaled(moments, abs(gain) * math.sqrt(inv))
@@ -707,7 +710,7 @@ class Norm(Primitive):
             reason = g.lost_reason
             if growing and kind == "layer" and not zero_mean:
                 reason = "LayerNorm centres rows with nonzero or underived means"
-            elif random_groups:
+            elif random_groups and not transport:
                 reason = "the joint law of the random group gains is underived"
             elif moments is None:
                 reason = reason or "the normalisation's row or probe covariance is underived"
@@ -779,6 +782,22 @@ class Norm(Primitive):
         groups = np.arange(math.prod(group_shape))
         ids = np.broadcast_to(groups.reshape(group_shape), shape).ravel()
         return ids[:, None] == groups
+
+    @staticmethod
+    def _separate_lost_groups(projection, groups):
+        """Independent Gaussian radii can be averaged one group at a time when all moments stay within groups."""
+        ids = groups.argmax(axis=1)
+        between = ids[:, None] != ids
+        if np.any(projection.sigma[between]) or np.any(projection.gram[between]):
+            return False
+        moments = projection.lost
+        if moments.empty:
+            return True
+        if (np.any(moments.psi[:, between]) or np.any(moments.chi[:, between])
+                or moments.deficit is not None and np.any(moments.deficit[between])):
+            return False
+        support = (np.any(moments.psi, axis=2) | np.any(moments.chi, axis=2)) @ groups
+        return not (np.any(support.sum(axis=1) > 1) or np.any(moments.s[~(support @ support.T)]))
 
     def _lost_shares(self, op, g, sigma, gram, group_sizes):
         """The output gradient's second moment along each normalised direction."""
