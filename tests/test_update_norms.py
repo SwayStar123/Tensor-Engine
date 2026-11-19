@@ -22,7 +22,7 @@ from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_O
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import both_fans_grow, is_class_readout, is_vector, param_geometry
 from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -416,7 +416,6 @@ def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
     """nn.Embedding stores (vocab, d): the engine's (d, vocab) side "out" becomes "in" on the stored rows, so every
     token row has unit RMS, as DeepSeek-V4.1-Flash normalises it."""
     from tensor_engine.torch_bridge import _stored_update_config
-    from tensor_engine.param_geometry import param_geometry
     graph = deep_transformer(modern=True)
     geometry = param_geometry(graph)
     config = _stored_update_config(DEEPSEEK_V41, graph.params["embed"], geometry["embed"], "out", transposed=True)
@@ -427,18 +426,25 @@ def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
 
 
 def test_frontier_assignments_derive_and_run():
-    """Moonlight (RMS-matched Muon hidden, AdamW elsewhere) and DeepSeek-V4.1-Flash (RMS-matched Muon 0.18 hidden,
-    balanced embedding and head) derive on the test transformer and train a few steps."""
+    """Moonlight and DeepSeek-V4.1-Flash derive by geometry on the test transformer and train a few steps."""
     from tests.test_calculus import _tiny_model, _train
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
         graph, model = _tiny_model(assignment)
         groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
-        names = {g["name"].rsplit("__", 1)[0]: g["transform"] for g in groups}
-        assert names["W_q__0".rsplit("__", 1)[0]].name == "muon_rms"
-        if assignment is DEEPSEEK_V41:
-            assert names["embed"] == Balanced(side="out") and names["unembed"] == Balanced(side="in")
+        geometry = param_geometry(graph)
+        transforms = {group["name"].rsplit("__", 1)[0]: group["transform"] for group in groups}
+        assert transforms.keys() == graph.params.keys()
+        deepseek = assignment is DEEPSEEK_V41
+        for name, transform in transforms.items():
+            p, g = graph.params[name], geometry[name]
+            if deepseek and (g.input_norm == "ℓ1" or is_class_readout(p, g)):
+                assert transform == Balanced(side="out" if g.input_norm == "ℓ1" else "in"), name
+            elif not is_vector(p, g) and (deepseek or both_fans_grow(p, g)):
+                assert isinstance(transform, UnitRMS) and transform.gamma == (0.18 if deepseek else 0.2), name
+            else:
+                assert transform == ADAM.transform_for(p, g), name
         before = {k: p.detach().clone() for k, p in model.params.items()}
         _train(model, EngineOptimizer(groups), steps=3)
         assert all(torch.isfinite(p).all() for p in model.params.values())
@@ -1238,8 +1244,7 @@ def _deepseek_checks(optimizer):
 
 @pytest.mark.slow
 def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Measured vs engine slopes along width for RMS-matched Muon (hidden) + balanced embedding / head: within the
-    allowance on every tensor."""
+    """Width slopes under RMS-matched Muon with balanced lookup columns and class rows conform on every tensor."""
     from tensor_engine.validate import off
     assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
 

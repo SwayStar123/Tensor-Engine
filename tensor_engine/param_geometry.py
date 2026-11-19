@@ -288,6 +288,7 @@ class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
     ``lookup_only``: every gradient-contributing use is a column lookup in the stored orientation;
+    ``class_readout``: a matrix use writes a loss's class logits on its stored output axis;
     ``gradient_support``: full where every gradient application declares it, columns for one column lookup (None:
     unproved);
     ``uses``: the hard number of per-step
@@ -314,6 +315,7 @@ class ParamGeometry:
     routed: tuple[Share | None, ...] = ()
     input_drifts: bool = False
     gradient_support: str | None = None
+    class_readout: bool = False
 
     @property
     def read_fan_in(self) -> Mono:
@@ -458,6 +460,9 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     from .roles import containing, layer_varying
     distinct, moving = distinct_inputs(graph), drifting(graph)
     held = containing(graph)
+    # `validate._objective` uses the lone feature dim for class logits and the key axis for pairwise losses.
+    class_logits = {t for t in graph.loss_inputs if len(t.dims) == 1
+                    and (t.physical_layout is None or len(t.physical_layout) != 3 + len(t.dims))}
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
     inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
@@ -501,14 +506,17 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         except DerivationError as error:
             raise DerivationError(f"parameter {name!r}: {error}") from None
         bounds = inputs.get(name, [None])
+        applications = applied.get(name, [])
         lookup_input = any(of(op).applies_matrix and not of(op).param_transposed(op) and lookup
-                           for op, lookup in applied.get(name, ()))
+                           for op, lookup in applications)
+        class_readout = any(op.output in class_logits and op.output.dims == p.out_dims
+                            and of(op).applies_matrix and not of(op).param_transposed(op) for op, _ in applications)
         out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if lookup_input else "RMS", not p.is_matrix,
                                   p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
-                                  _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
+                                  _param_norm(p, applications), None if None in bounds else tuple(bounds),
                                   _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
                                   drifts.get(name, False),
-                                  _support(supports.get(name, ())))
+                                  _support(supports.get(name, ())), class_readout=class_readout)
     return out
 
 
@@ -520,6 +528,10 @@ def is_vector(param, g: ParamGeometry) -> bool:
 
 def is_matrix(param, g: ParamGeometry) -> bool:
     return not g.vector
+
+
+def is_class_readout(param, g: ParamGeometry) -> bool:
+    return g.class_readout
 
 
 def both_fans_grow(param, g: ParamGeometry) -> bool:

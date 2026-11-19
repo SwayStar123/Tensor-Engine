@@ -18,6 +18,9 @@ REPLICAS = {
                            DeepSeekV4(width, depth, experts, granularity), 64, MOE_AXES, MOE_DEFAULTS),
     "deepseek_v41": Replica(lambda width, depth, experts, granularity:
                             DeepSeekV41(width, depth, experts, granularity), 64, MOE_AXES, MOE_DEFAULTS),
+    "deepseek_v41_headwise": Replica(lambda width, depth, experts, granularity:
+                                     DeepSeekV41(width, depth, experts, granularity, headwise_muon=True),
+                                     64, MOE_AXES, MOE_DEFAULTS),
     "kimi_k3": Replica(lambda width, depth, experts, granularity:
                        KimiK3(width, depth, experts, granularity=granularity), 64, MOE_AXES, MOE_DEFAULTS),
     # one block's delta-rule layers alone: the smallest graph with the per-head projections and the head-wise RMSNorm
@@ -32,6 +35,7 @@ REDUCED = {
     "deepseek_v4": Replica(lambda width, depth, experts, granularity:
                            DeepSeekV4(width, depth, experts, granularity, hca_moe=False), 64, MOE_AXES, MOE_DEFAULTS),
     "deepseek_v41": REPLICAS["deepseek_v41"],
+    "deepseek_v41_headwise": REPLICAS["deepseek_v41_headwise"],
     "kimi_k3": Replica(lambda width, depth, experts, granularity:
                        KimiK3(width, depth, experts, granularity=granularity, kda_layers=1), 64, MOE_AXES,
                        MOE_DEFAULTS),

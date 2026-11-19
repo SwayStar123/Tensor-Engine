@@ -7,8 +7,9 @@ import torch
 from tensor_engine import ADAM, MUON, Graph, Mono, Sphere, derive_for, parameterize
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
-from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS
-from tensor_engine.param_geometry import ParamGeometry, both_fans_grow, is_matrix, param_geometry
+from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT, SYNTHESIS
+from tensor_engine.param_geometry import ParamGeometry, both_fans_grow, is_class_readout, is_matrix, param_geometry
+from tensor_engine.update_norms import Balanced, UnitRMS
 
 from tensor_engine.model_zoo import models as M
 
@@ -50,6 +51,22 @@ def test_tied_embedding_has_its_stored_geometry():
     """The tied (d, vocab) matrix: its stored fans (vocab -> d) and the lookup its stored-orientation use does."""
     geo = param_geometry(M.deep_transformer(tied=True))["embed"]
     assert (geo.fan_in, geo.fan_out, geo.input_norm) == (ONE, n, "ℓ1")
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_deepseek_balances_class_rows_and_lookup_columns_at_growing_vocab(tied):
+    graph = Graph()
+    classes, width = graph.dim("classes", vocab=1), graph.dim("width", width=1)
+    x = graph.linear(graph.input("ids", classes), width, "table")
+    x = graph.linear(graph.linear(x, classes, "intermediate"), width, "hidden")
+    graph.loss(graph.linear(x, classes, "logits", shared="table" if tied else None))
+    geometry = param_geometry(graph)
+    assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == (
+        set() if tied else {"logits"})
+    expected = {"table": Balanced(side="out"), "intermediate": UnitRMS(gamma=0.18), "hidden": UnitRMS(gamma=0.18)}
+    if not tied:
+        expected["logits"] = Balanced(side="in")
+    assert {name: DEEPSEEK_V41.transform_for(p, geometry[name]) for name, p in graph.params.items()} == expected
 
 
 @pytest.mark.parametrize("detach_lookup", [False, True], ids=["detached-readout", "detached-lookup"])

@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
-from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, has_group_dims, is_matrix, is_vector
+from .param_geometry import both_fans_grow, fixed_fan_in, has_group_dims, is_class_readout, is_matrix, is_vector
 from .update_norms import Balanced, UnitRMS
 from .parameterization import Gauge, MultiplierFree, UnitInit
 
@@ -52,13 +52,13 @@ BLOCK_UNIT_RMS = Assignment([(has_group_dims, Chain(UnitRMS(gamma=0.2)), None),
                              (is_vector, ADAM, None),
                              (both_fans_grow, Chain(UnitRMS(gamma=0.2)), None),
                              (is_matrix, ADAM, None)], "block_unit_rms")
-# V4.1-Flash engine preset (see docs/research/frontier_deepseek_v41_flash.md):
-# RMS-matched Muon (gamma 0.18) for the matrices whose fans both grow, the Sinkhorn-balanced
-# update (`update_norms.Balanced`) for the tables with a fixed fan (token embedding: unit-RMS per-token columns; head:
-# unit-RMS per-vocabulary rows), AdamW for vectors. (DeepSeek-V4 runs AdamW on the embedding and head instead.)
-DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.18)), None),
-                           (fixed_fan_in, Chain(Balanced(side="out")), None),
-                           (fixed_fan_out, Chain(Balanced(side="in")), None)], "deepseek_v41")
+# V4.1-Flash (§4): AdamW on vectors, Balanced on lookup columns (including tied tables) and class rows, Muon elsewhere.
+DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None),
+                           (lambda _, g: g.input_norm == "ℓ1", Chain(Balanced(side="out")), None),
+                           (is_class_readout, Chain(Balanced(side="in")), None),
+                           (is_matrix, Chain(UnitRMS(gamma=0.18)), None)], "deepseek_v41")
+
+
 @dataclass(frozen=True)
 class Geometry:
     """Named optimizer/manifold assignment and rendering gauge.
