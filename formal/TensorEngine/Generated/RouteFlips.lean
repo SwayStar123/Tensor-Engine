@@ -9,7 +9,7 @@ open MeasureTheory
 namespace TensorEngine
 
 /-- The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N), its output a Euclidean vector of features, is scale times routed(A, s, v) for its selection A, a top-k set of s, and its step splits into held and flip parts with the flip part at most |scale| times the expert diameter (0 without a flip); the remaining parts are about routed, the executed op's form only when it is normalised and unbiased. For the softmax gate restricted to A, a step splits the output change exactly into a held-selection part and a flip part routed(B, s', F') - routed(A, s', F'). Held part: at most delta + D/4 (hi - lo), for expert change at most delta, diameter at most D, update in [lo, hi] on A. Flip part: at most the post-step diameter D' times the gate mass of the entering experts (so at most D', and 0 if A = B), for A of size k > 0 and B a top-k set of s'. At a tie s a = s b = z over common set C the branches differ by w (F b - F a), with 0 < w, w <= 1/k when all common scores are at least z, and e^-B0 / k <= w when they exceed z by at most B0 >= 0. The single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. How often flips occur is `route_flip_probability`.
-    Used by: route.FLIP (the flip part over the change at the selection held, and its size; unbiased selection only), keymask.report_selection (first conjunct only for the split, with the diameter bound from the Gate lemma RouteFlips.norm_sum_sub_le). -/
+    Used by: route.FLIP (the flip part over the change at the selection held, and its size; unbiased selection only). -/
 def route_change_split_identity : Prop :=
   (∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] (A B : Finset (Fin E))
       (s s' : Fin E → ℝ) (F F' : Fin E → V),
@@ -64,6 +64,16 @@ def route_change_split_identity : Prop :=
         scale • (RouteFlips.routed A s' F' - RouteFlips.routed A s F) +
           scale • (RouteFlips.routed B s' F' - RouteFlips.routed A s' F') ∧
         ‖scale • (RouteFlips.routed B s' F' - RouteFlips.routed A s' F')‖ ≤ |scale| * (if A = B then 0 else diam))
+
+/-- For probability vectors p and q on one finite index set and values F with all pairwise distances at most D, the norm of sum_i p_i F_i minus sum_i q_i F_i is at most D. For re-selection, p and q are supported on the old and new visible sets, respectively, with post-step values in both sums. A sink is an index of value zero.
+    Used by: Keymask.post_solve_premises (bounds the output change due to re-selection by the value diameter).
+    Mentioned, not read, by (generated): primitives.keymask.Keymask.post_solve_premises. -/
+def convex_combination_diameter_identity : Prop :=
+  ∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
+      (p q : Fin E → ℝ) (F : Fin E → V) (D : ℝ),
+      (∀ i, 0 ≤ p i) → (∀ i, 0 ≤ q i) → (∑ i, p i) = 1 → (∑ i, q i) = 1 →
+      (∀ i j, ‖F i - F j‖ ≤ D) →
+      ‖(∑ i, p i • F i) - (∑ i, q i • F i)‖ ≤ D
 
 /-- The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within [jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the post-step expert Gram form is within [lam, Lam] on zero-sum weights and the post-step scores of the old and new selections span at most B0, a flip's jump satisfies c = 2 lam e^(-2 B0) / k^2 <= |J|^2 <= 2 Lam. Over a family with these conditions on an event G (Lam >= 0), c (p - P(Phi \ G)) <= E|J|^2 <= 2 Lam p + E[|J|^2; Phi \ G]: with Phi in G, E|J|^2 is within [c, 2 Lam] p, so the RMS is proportional to sqrt p. The same bracket, scaled by scale^2, holds on the executed route (exp scores, normalised, no bias, k <= N) for J = its post-step vector output minus the same output with the old selection held. lam > 0 on a flip needs D >= |A u B| - 1 (D >= 2k - 1 suffices); one-hot expert outputs (D = N) attain lam = Lam = 1. Over T tokens with jump sizes in [jLower, jUpper] on the flip tokens and 0 elsewhere, the batch RMS is within [jLower, jUpper] sqrt(flip fraction). The composed moment bound also assumes measurability of the flip event and integrability of the squared flip part. Assumed: the stated bounds. NOT proved: that they hold for a trained network.
     Used by: route.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only). -/

@@ -98,7 +98,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axe
 from .fixpoint import Diverges, Jumps, Unsolved, least_fixed_point, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, count_scale, scale_grows
-from .graph import Graph, Op, Param, Tensor, along_scale, total_size
+from .graph import Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point

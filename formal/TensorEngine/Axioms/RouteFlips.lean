@@ -7,6 +7,7 @@ import TensorEngine.Proofs.RouteFlips
 namespace TensorEngine
 
 #print axioms route_change_split_identity_holds
+#print axioms convex_combination_diameter_identity_holds
 #print axioms route_flip_rms_identity_holds
 #print axioms route_flip_probability_identity_holds
 #print axioms route_flip_identity_holds
