@@ -263,15 +263,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is derived at P = 1, P > 1 open (O9); on unnormalised routes the coefficients reading it (W_down's
   lr) are conservative, not maximal, where ρ k << 1.
-- **Built shares in deep MoE streams (after the trained-state reading).** Done: route flips held where dominated, ops
-  at trained scales, the whole at a single use's W0 backward of the same gradient (findings 2026-11-20); a latent
-  stack's first experts get Complete-μE's init. Open: (1) the second block's experts read whole on the joint ray
-  n ∝ g (P65's majorant min(h, d) lets block 0's experts act coherently on block 1's part; the held init then pins
-  it on every ray): derive the part a contraction builds of another use's part; (2) `depth_read` reads a changed
-  source's key change at the unit bound whatever its size (Kimi K3's AttnRes: every built part whole): read it at
-  min(1, change / source); (3) the hybrid's shares oscillate between envelopes (20 min, read whole); (4) the flip's
-  RMS undercounts its coherent mean where k f > D (astra; whole-change reading); (5) copy deviations and a grouped
-  norm's divisors in built sweeps (break-it).
+- **Built shares in deep MoE streams.** Done: route flips held where their mean is dominated, the whole at a single
+  use's W0 backward of the same gradient (findings 2026-11-20): a latent stack's first experts get Complete-μE's init.
+  Open: (1) a saturated norm keeps a part's ratio to the whole (executed, `test_built_reading`), but reading ops at
+  their trained scales made jumping_stream's built evaluation intractable; (2) the second block's experts read whole
+  on the joint ray n ∝ g (P65's majorant min(h, d) lets block 0's experts act coherently on block 1's part; the held
+  init pins it on every ray); (3) `depth_read` reads a changed source's key change at the unit bound whatever its size
+  (Kimi K3's AttnRes: every built part whole): read min(1, change / source); (4) the flip's RMS undercounts its
+  coherent mean where k f > D (astra; the whole change's reading); (5) copy deviations and a norm gain's grown scale in
+  built sweeps, a share over disjoint slices of one parameter (break-it).
 - **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
   parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is
   not in the repo). The Lean linear-rule theorems take `∀ d, shareOf … d` hypotheses: they cover unlisted and

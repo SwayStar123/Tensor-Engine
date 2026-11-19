@@ -1,6 +1,6 @@
-"""A built evaluation propagates a part of a change as a perturbation of the trained state (`provenance.built_reading`):
-the executed ops' responses its readings rest on (shipped `torch_ops.route` / `torch_ops.norm`, CPU, seconds), and the
-reading's choice on the derivation."""
+"""How a part of a change passes a route's re-selection and a saturated norm (`provenance.built_reading`): the executed
+ops' responses (shipped `torch_ops.route` / `torch_ops.norm`, CPU, seconds), and the reading's choice of held
+selections."""
 from dataclasses import replace
 from fractions import Fraction
 
@@ -68,7 +68,8 @@ def test_a_flips_mean_is_bounded_by_the_held_score_term_below_the_margin_and_alo
 
 def test_a_saturated_norm_passes_a_part_at_its_ratio_to_the_whole():
     """Where the whole step outgrows the input (the norm's change saturates), the response to a part is the part's
-    ratio to the whole times the whole's (linear in the part), not the saturated bound a re-run on the part reads."""
+    ratio to the whole times the whole's (linear in the part), not the saturated bound a re-run on the part reads: the
+    reading a built evaluation still lacks (docs/todo.md, built shares in deep MoE streams)."""
     gen = torch.Generator().manual_seed(0)
     x = torch.randn(400, 256, generator=gen, dtype=torch.float64)
     noise = torch.randn(400, 256, generator=gen, dtype=torch.float64)

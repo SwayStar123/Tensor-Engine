@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-20 — A part of a change perturbs the trained state: flips, saturated norms and the share's whole
+## 2026-11-20 — A part of a change through routing flips and saturated norms; the share's whole read alike
 
 The built evaluation re-ran each op's change rule on a part, which is wrong where the rule is not linear in the change.
 - **Theory** (gpt-6.2 astra xhigh, sol second attempt, agreeing). A route's flip has RMS jump sqrt(f), but its mean
@@ -11,11 +11,12 @@ The built evaluation re-ran each op's change rule on a part, which is wrong wher
   term's (weight per unit score) k r rho / sqrt(D); their ratio is (s - r) + beta min(0, r - sigma) in exponents,
   at most 1 for beta >= 1 below the margin and sigma / r above it. A saturated norm passes a part at its ratio to the
   whole, (|b| / |dx|) |dy|. "Part keeps its ratio" is no general rule: rho RMS(J) under-reads the flip where k f > D.
-- **Engine.** `provenance.built_reading`: a built evaluation reads every op at its operands' trained scales and the
-  selections held where every route's flips are dominated (`route.flips_dominated`; not where a contraction reads its
-  input coherently at init: the swapped values may lie in its row space). A share's whole is at least a single use's
-  W0 backward of the same trained gradient (it cancels from part and whole; #338's seed-versus-whole mismatch).
-  Premises in `built part of a part`.
+- **Engine.** `provenance.built_reading`: a built evaluation reads the selections held where every route's flips are
+  dominated (`route.flips_dominated`; not where a contraction reads its input coherently at init: the swapped values
+  may lie in its row space). A share's whole is at least a single use's W0 backward of the same trained gradient (it
+  cancels from part and whole; #338's seed-versus-whole mismatch). Premises in `built part of a part`. Not shipped:
+  reading every op at its operands' trained scales (the norm's ratio-keeping) made jumping_stream's built evaluation
+  intractable (no result in 45 min; 7 s without it).
 - **Executed premises** (`tests/test_built_reading.py`, shipped `torch_ops.route` / `norm`): the flip's mean has slope
   1 in rho (a re-run on the part: 1/2), null within 3 SE; its ratio to the held term is flat in the step below the
   margin and falls along granularity (6.4, 5.5, 4.9 at g = 4, 8, 16); a saturated norm's response is 0.71 rho times

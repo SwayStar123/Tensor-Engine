@@ -1492,8 +1492,8 @@ def built_parts(d) -> list[BuiltPart]:
     backward of the same gradient at u's output passed back alike, where u is the weight's one such use (that gradient, grown part and all, is common to the
     part and the whole). u's backward is one member's own init rows on its own gradient, W0_j^T g_j
     (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
-    are independent of W_j. Every primitive propagates the part by its own delta rule, as a perturbation of the
-    trained state (`built_reading`). Same-orientation uses of W all build; an opposite-orientation use builds by its
+    are independent of W_j. Every primitive propagates the part by its own delta rule (a route's flips by their mean:
+    `built_reading`). Same-orientation uses of W all build; an opposite-orientation use builds by its
     forward pass (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
     through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
     part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no
@@ -1512,10 +1512,7 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
-    # a part perturbs the trained state: every op reads its operands there, and the selections held where flips are
-    # dominated (`built_reading`)
-    trained = {op.output.name: solve._trained_scale(fwd[op.output], change[op.output]) for op in graph.ops}
-    reading = built_reading(graph, a, fwd, change)
+    reading = built_reading(graph, a, fwd, change)      # the selections held where the flips are dominated
     # a share's whole: at most the trained gradient, at most its W0-only backward where that reaches the tensor
     init = {name: replace(s, grown=None) for name, s in scales.items()}
     at_init, _ = solve._backward(graph, acts, init, ctx)
@@ -1589,8 +1586,8 @@ def built_parts(d) -> list[BuiltPart]:
                         try:
                             with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
                                 (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                                    lambda: solve._sweep(graph, scaled[0], nested, factors, forward=trained,
-                                                         like=ctx, ceiling=streams))
+                                    lambda: solve._sweep(graph, scaled[0], nested, factors, like=ctx,
+                                                         ceiling=streams))
                         except (ScaleTooComplex, SearchExhausted) as error:
                             swept[key] = error
                             raise
@@ -1611,7 +1608,7 @@ def built_parts(d) -> list[BuiltPart]:
                     truncated.append(_coarsened_note(refused, budget))
                 built = _size(built_change[x])
                 forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, nested, use, ctx, fwd,
-                                                                                        change, trained)
+                                                                                        change)
             except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
                 parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
                 continue
@@ -1642,14 +1639,10 @@ def built_parts(d) -> list[BuiltPart]:
 
 def built_reading(graph: Graph, a, fwd: dict, change: dict):
     """The assumptions a built evaluation reads at ``a``'s forward scales and changes: the selections held where every
-    re-selecting route's flips are dominated (`route.flips_dominated`), else ``a``.
-
-    A part of a change perturbs the trained state, so its response is the ops' linear response there: `built_parts`
-    reads every op at its operands' trained scales (a norm then divides a part by its input's trained scale: it keeps
-    its ratio to the whole, not its size, where the whole saturates). A flip has no linear response in RMS, but its
-    mean along a built direction is linear in the step's built part; its random part is independent of a contraction
-    whose input does not read its weight coherently at init (`init_coherence`: else the swapped values may lie in its
-    row space, and no route is held)."""
+    re-selecting route's flips are dominated (`route.flips_dominated`), else ``a``. A flip has no linear response in
+    RMS, but its mean along a built direction is linear in the step's built part; its random part is independent of a
+    contraction whose input does not read its weight coherently at init (`init_coherence`: else the swapped values may
+    lie in its row space, and no route is held)."""
     from .primitives import route
     if a.held_selection:
         return a
@@ -1734,7 +1727,7 @@ def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | Non
     return bound
 
 
-def _built_through_opposite_uses(d, a, use, ctx, fwd, change, trained) -> tuple[Mono | None, bool, tuple[str, ...]]:
+def _built_through_opposite_uses(d, a, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
     """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation,
     whether that evaluation settled, and where it is an upper bound (`BuiltPart.bounded`).
 
@@ -1742,8 +1735,7 @@ def _built_through_opposite_uses(d, a, use, ctx, fwd, change, trained) -> tuple[
     input by the transposed matrix, and what it outputs then meets W in ``use``: W W^T z is the coherent sum, however the
     change z was made. So the random part of v acting on the whole change of its input is a built source (injected at v's
     output, with every update off), and the size it reaches ``use``'s input with is the forward built part. (The
-    backward pass through such a v applies W, the same family as ``use``'s: it is no built source.) Every op reads
-    its operands at their ``trained`` scales, as in the built evaluation (`built_reading`)."""
+    backward pass through such a v applies W, the same family as ``use``'s: it is no built source.)"""
     from . import solve
     from .primitives import of
     graph, scales, factors = d.graph, d.scales, d.evaluated_factors
@@ -1755,8 +1747,7 @@ def _built_through_opposite_uses(d, a, use, ctx, fwd, change, trained) -> tuple[
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
         local = solve._EvalContext(graph, a, factors, like=ctx)
-        terms = rule_memo.delta_terms(solve._delta_terms, v, [trained.get(t.name, fwd[t]) for t in v.inputs], change,
-                                      random, random, local)
+        terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:
             injected[v.output] = size
@@ -1764,7 +1755,7 @@ def _built_through_opposite_uses(d, a, use, ctx, fwd, change, trained) -> tuple[
         return None, True, ()
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
     with fixpoint.bounded() as raised:
-        swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, forward=trained, like=ctx)
+        swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
     return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised)
 
 
