@@ -47,7 +47,7 @@ def coherence(changes) -> dict:
             "rho2": ((summed.pow(2) - squares) / (total.pow(2) - squares)).item(), "blocks": len(changes)}
 
 
-def model_parts(model: str, depth: int, k: float, seed: int):
+def model_parts(model: str, depth: int, k: float, seed: int, width: int):
     """The net, its optimizer, and a function returning the per-block outputs of a probe forward."""
     if model == "mhc":
         h = harness(HERE.parent / "mhc_transfer" / "train.py")
@@ -63,6 +63,7 @@ def model_parts(model: str, depth: int, k: float, seed: int):
             return [r["F"] for r in probe.rows]
         return net, opt, outputs
     h = harness(HERE.parent / "branch_depth_exponent" / "train.py")
+    sys.modules["run"].WIDTH = width         # `run.build`'s width (its engine is traced at width 64)
     attnres = model == "attnres"
     traced, rules = h.engine(attnres)
     net, opt, _ = h.build(traced, rules, attnres, "engine", depth, BASE[model][0], seed, k)
@@ -85,10 +86,12 @@ def main():
     p.add_argument("depth", type=int)
     p.add_argument("k", type=float)
     p.add_argument("seed", type=int)
+    p.add_argument("--width", type=int, default=64, help="pre-norm / AttnRes only")
     a = p.parse_args()
+    assert a.width == 64 or a.model != "mhc", "mhc runs at width 64"
     torch.set_num_threads(1)
     steps = BASE[a.model][1]
-    net, opt, outputs = model_parts(a.model, a.depth, a.k, a.seed)
+    net, opt, outputs = model_parts(a.model, a.depth, a.k, a.seed, a.width)
     data = python_source()
     data.seq, data.eval_windows = SEQ, 256
     (probe_x,), _ = data.batch(torch.Generator().manual_seed(999), PROBE)
@@ -122,7 +125,7 @@ def main():
         opt.step()
         train.append(loss.item())
     done = status == "complete"
-    row = {"model": a.model, "depth": a.depth, "k": a.k, "seed": a.seed, "steps": steps, "log2_lr": BASE[a.model][0],
+    row = {"model": a.model, "width": a.width, "depth": a.depth, "k": a.k, "seed": a.seed, "steps": steps, "log2_lr": BASE[a.model][0],
            "status": status, "secs": round(time.time() - start, 1),
            "val": evaluate(net, data, "val") if done else None,
            "test": evaluate(net, data, "test") if done else None, "probes": probes}

@@ -19,13 +19,14 @@ PROBE_K = {"prenorm": {4: -1, 8: -1, 16: -1, 32: 0, 64: 0},
            "attnres": {4: 4, 8: 5, 16: 4, 32: 5},
            "mhc": {4: -1, 8: -1, 16: 0, 32: 1, 64: 1}}
 OPTIMUM = {32: [-2, -1, 0, 1, 2], 64: [-2, -1, 0, 1, 2]}       # pre-norm's grids
+WIDTHS = (32, 128)          # PREREGISTRATION_WIDTH.md: pre-norm probes at L = 4...32, width 64's probe factors
 K_BOUND, WORKERS = 9, 3
 HEAVY = ("mhc", 64)     # ~4.3 GB a run: run two at a time, after the rest (more ran out of memory)
 
 
 def execute(out, jobs):
-    have = {(r["model"], r["depth"], r["k"], r["seed"]) for r in load(out)}
-    jobs = sorted({j for j in jobs if (j[0], j[1], float(j[2]), j[3]) not in have},
+    have = {(r["model"], r["depth"], r["k"], r["seed"], r.get("width", 64)) for r in load(out)}
+    jobs = sorted({j for j in jobs if (j[0], j[1], float(j[2]), j[3], j[4] if len(j) > 4 else 64) not in have},
                   key=lambda j: -j[1] * (4 if j[0] == "attnres" else 2 if j[0] == "mhc" else 1))   # long jobs first
     for batch, workers in (([j for j in jobs if j[:2] != HEAVY], WORKERS), ([j for j in jobs if j[:2] == HEAVY], 2)):
         run(out, batch, workers)
@@ -33,7 +34,8 @@ def execute(out, jobs):
 
 def run(out, jobs, workers):
     with ThreadPoolExecutor(workers) as pool:
-        list(pool.map(lambda j: subprocess.run([sys.executable, str(HERE / "train.py"), out, *map(str, j)], check=True,
+        list(pool.map(lambda j: subprocess.run([sys.executable, str(HERE / "train.py"), out, *map(str, j[:4]),
+                                                *(["--width", str(j[4])] if len(j) > 4 else [])], check=True,
                                                stdout=subprocess.DEVNULL), jobs))
 
 
@@ -51,6 +53,7 @@ if __name__ == "__main__":
     out = sys.argv[1]
     grids = dict(OPTIMUM)
     jobs = [(m, d, k, s) for m, ks in PROBE_K.items() for d, k in ks.items() for s in SEEDS]
+    jobs += [("prenorm", d, k, s, w) for w in WIDTHS for d, k in PROBE_K["prenorm"].items() if d <= 32 for s in SEEDS]
     while True:
         execute(out, jobs + [("prenorm", d, k, s) for d, ks in grids.items() for k in ks for s in SEEDS])
         grown = {d: grow(load(out), d, ks) for d, ks in grids.items()}

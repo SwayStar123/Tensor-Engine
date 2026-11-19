@@ -24,8 +24,8 @@ def load(out):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-def complete(rows):
-    return [r for r in rows if r["status"] == "complete"]
+def complete(rows, width=64):
+    return [r for r in rows if r["status"] == "complete" and r.get("width", 64) == width]
 
 
 def curve(rows, model, depth, seed=None, key="val"):
@@ -109,20 +109,54 @@ def optimum_shift(rows):
     print()
 
 
+def crossover_exponent(depths, rho2) -> float:
+    """The slope in log2 L of c = (rho^2 L^2 + (1 - rho^2) L)^-1/2 at the measured rho^2 (no loss value enters)."""
+    L, r = np.asarray(depths, float), np.asarray(rho2)
+    return float(np.polyfit(np.log2(L), -0.5 * np.log2(r * L ** 2 + (1 - r) * L), 1)[0])
+
+
+def report_width(rows):
+    """W1: rho^2 rises with width (per seed and depth, log2 rho^2(wide) / rho^2(narrow)); W2: the crossover exponent
+    over L = 4...32 is nearer -1 at the wider width (D = e(128) - e(32) < 0)."""
+    from scan import PROBE_K
+    print("### W: width contrast (pre-norm, end of training, L = 4...32)\n")
+    depths = [d for d in PROBE_K["prenorm"] if d <= 32]
+    rho = {}
+    for w in (32, 64, 128):
+        cells = {d: [r for r in complete(rows, w) if r["model"] == "prenorm" and r["depth"] == d
+                     and r["k"] == PROBE_K["prenorm"][d]] for d in depths}
+        if any({r["seed"] for r in cells[d]} < set(SEEDS) for d in depths):
+            print(f"width {w}: incomplete")
+            return
+        rho[w] = {(d, r["seed"]): probe(r, 1.0)["rho2"] for d in depths for r in cells[d]}
+        means = [np.mean([rho[w][d, s] for s in SEEDS]) for d in depths]
+        print(f"width {w}: rho2 " + "  ".join(f"L={d}: {m:.3f}" for d, m in zip(depths, means))
+              + f"; crossover exponent {crossover_exponent(depths, means):+.2f}")
+    for narrow, wide in ((32, 64), (64, 128), (32, 128)):
+        ratio, se = mean_se([np.mean([math.log2(rho[wide][d, s] / rho[narrow][d, s]) for d in depths]) for s in SEEDS])
+        print(f"W1 log2 rho2({wide}) / rho2({narrow}): {ratio:+.3f} +- {se:.3f} -> "
+              f"{'rises' if ratio > 2 * se else 'does not rise'}")
+    e = {w: [crossover_exponent(depths, [rho[w][d, s] for d in depths]) for s in SEEDS] for w in (32, 128)}
+    d, se = mean_se([a - b for a, b in zip(e[128], e[32])])
+    print(f"W2 D = e(128) - e(32): {d:+.3f} +- {se:.3f} -> {'D < 0' if d < -2 * se else 'not D < 0'}\n")
+
+
 def raw(rows):
     print("### raw\n")
-    for r in sorted(complete(rows), key=lambda r: (r["model"], r["depth"], r["k"], r["seed"])):
+    for r in sorted((r for r in rows if r["status"] == "complete"),
+                    key=lambda r: (r["model"], r.get("width", 64), r["depth"], r["k"], r["seed"])):
         end = probe(r, 1.0)
-        print(f"{r['model']} L={r['depth']} k={r['k']:+g} seed={r['seed']} val={r['val']:.4f} test={r['test']:.4f} "
+        print(f"{r['model']} w={r.get('width', 64)} L={r['depth']} k={r['k']:+g} seed={r['seed']} val={r['val']:.4f} test={r['test']:.4f} "
               f"R={end['sum_ratio']:.3f} rho2={end['rho2']:.3f} {r['secs']}s")
     for r in rows:
         if r["status"] != "complete":
-            print(f"{r['model']} L={r['depth']} k={r['k']:+g} seed={r['seed']} {r['status']}")
+            print(f"{r['model']} w={r.get('width', 64)} L={r['depth']} k={r['k']:+g} seed={r['seed']} {r['status']}")
 
 
 if __name__ == "__main__":
     rows = load(sys.argv[1])
     report_selector(rows)
     optimum_shift(rows)
+    report_width(rows)
     if "--raw" in sys.argv:
         raw(rows)
