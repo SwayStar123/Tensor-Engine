@@ -1,0 +1,118 @@
+"""A built evaluation propagates a part of a change as a perturbation of the trained state (`provenance.built_reading`):
+the executed ops' responses its readings rest on (shipped `torch_ops.route` / `torch_ops.norm`, CPU, seconds), and the
+reading's choice on the derivation."""
+from dataclasses import replace
+from fractions import Fraction
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import Assumptions, Mono
+from tensor_engine import torch_ops
+from tensor_engine.exponents import ONE
+from tensor_engine.primitives.route import moe_block
+from tensor_engine.provenance import built_reading
+from tensor_engine.rules import operands
+from tensor_engine.solve import NO_CHANGE
+
+SHARES = (1 / 16, 1 / 8, 1 / 4, 1 / 2)
+
+
+def _slope(xs, ys) -> float:
+    return float(np.polyfit(np.log(xs), np.log(ys), 1)[0])
+
+
+def _routed_parts(experts: int, k: int, step: float, share: float, trials: int = 4000, seed: int = 0, per=False):
+    """(held score term, flip) means along a built direction q (coordinate 0 of the values), the router's logit step
+    of RMS ``step`` with a part of relative size ``share`` correlated with the values' q-projections, sigmoid scores
+    renormalised over the top k (Kimi K3's route); ``per``: the flip's projection per trial instead."""
+    gen = torch.Generator().manual_seed(seed)
+    logits = torch.randn(trials, experts, generator=gen, dtype=torch.float64)
+    q = torch.randn(trials, experts, generator=gen, dtype=torch.float64)            # <v_e, q>
+    values = torch.cat([q[..., None], torch.randn(trials, experts, 3, generator=gen, dtype=torch.float64)], -1)
+    noise = torch.randn(trials, experts, generator=gen, dtype=torch.float64)
+    moved = logits + step * (share * q + (1 - share ** 2) ** 0.5 * noise)
+    before, after = torch.sigmoid(logits), torch.sigmoid(moved)
+    held = logits.topk(k, dim=-1).indices
+    stay = torch_ops.route(after, values, k, index=held)
+    h = stay - torch_ops.route(before, values, k, index=held)
+    j = torch_ops.route(after, values, k) - stay
+    return j[..., 0] if per else (h[..., 0].mean().item(), j[..., 0].mean().item())
+
+
+def test_a_flips_mean_along_a_built_direction_is_linear_in_the_built_share_of_its_step():
+    """Its RMS is the root of the swapped fraction, but its mean along a built direction is linear in the built share:
+    the swapped members are biased toward the direction in proportion to it (gpt-6.2 astra / sol, Gaussian regression);
+    a re-run of the flip rule on the part alone reads a slope 1/2."""
+    for step in (0.05, 0.4):
+        held, flip = zip(*(_routed_parts(64, 16, step, share) for share in SHARES))
+        assert abs(_slope(SHARES, flip) - 1) < 0.15
+        assert abs(_slope(SHARES, held) - 1) < 0.1
+    null = _routed_parts(64, 16, 0.4, 0.0, per=True)       # no built part: no signal, though as many members swap
+    signal = _routed_parts(64, 16, 0.4, SHARES[0], per=True)
+    se = null.std().item() / len(null) ** 0.5
+    assert abs(null.mean().item()) < 3 * se < signal.mean().item() / 2
+
+
+def test_a_flips_mean_ties_the_held_score_term_below_the_margin_and_along_granularity():
+    """At the Gaussian margin law (beta 1) the flip's mean over the held score term's is flat in the step below the
+    margin, (r / sigma)^(beta - 1), and in the members' count at a fixed selected fraction: the built evaluation's held
+    reading drops no order of it."""
+    steps = (0.025, 0.05, 0.1, 0.2)
+    ratios = [flip / held for held, flip in (_routed_parts(64, 16, r, 0.25) for r in steps)]
+    assert abs(_slope(steps, ratios)) < 0.1
+    counts = (4, 8, 16)
+    along = [flip / held for held, flip in (_routed_parts(4 * g, g, 0.2, 0.25, trials=3000) for g in counts)]
+    assert abs(_slope(counts, along)) < 0.15
+
+
+def test_a_saturated_norm_passes_a_part_at_its_ratio_to_the_whole():
+    """Where the whole step outgrows the input (the norm's change saturates), the response to a part is the part's
+    ratio to the whole times the whole's (linear in the part), not the saturated bound a re-run on the part reads."""
+    gen = torch.Generator().manual_seed(0)
+    x = torch.randn(400, 256, generator=gen, dtype=torch.float64)
+    noise = torch.randn(400, 256, generator=gen, dtype=torch.float64)
+    rms = lambda t: t.pow(2).mean(-1).sqrt().mean().item()     # noqa: E731
+    for size, rerun_slope in ((0.01, 1), (64.0, 0)):
+        built, rerun = [], []
+        for share in SHARES:
+            part = torch.zeros_like(x)
+            part[:, 0] = size * share * 256 ** 0.5
+            moved = x + size * (1 - share ** 2) ** 0.5 * noise + part
+            built.append(rms(torch_ops.norm(moved, (-1,)) - torch_ops.norm(moved - part, (-1,))))
+            rerun.append(rms(torch_ops.norm(x + part, (-1,)) - torch_ops.norm(x, (-1,))))    # the part alone
+        whole = rms(torch_ops.norm(x + size * noise, (-1,)) - torch_ops.norm(x, (-1,)))
+        assert abs(_slope(SHARES, built) - 1) < 0.05
+        assert all(0.5 < b / (share * whole) < 1.5 for b, share in zip(built, SHARES))
+        assert abs(_slope(SHARES, rerun) - rerun_slope) < 0.05
+
+
+def _sweep_of(graph, step: Mono, margin: Mono):
+    """Forward scales and changes for ``graph`` with every route's scores and ranking at ``margin``, stepping by
+    ``step``; everything else at O(1), unchanged."""
+    fwd = {t: ONE for t in graph.tensors.values()}
+    change = {t: NO_CHANGE for t in graph.tensors.values()}
+    for op in graph.ops:
+        if op.kind == "route":
+            for t in (op.inputs[0], operands(op)[2]):
+                fwd[t], change[t] = margin, {**NO_CHANGE, next(iter(NO_CHANGE)): step}
+    return fwd, change
+
+
+@pytest.mark.parametrize("beta, held", [(Fraction(1), True), (Fraction(3, 2), True), (Fraction(1, 2), False)])
+def test_the_built_reading_holds_the_selections_only_where_the_flips_are_dominated(beta, held):
+    """A step below the margin, r / sigma = n^-1/2: the flip's mean over the held term's is (r / sigma)^(beta - 1),
+    at most 1 for beta >= 1 only."""
+    graph = moe_block()
+    a = replace(Assumptions(), route_margin_exponent=beta)
+    fwd, change = _sweep_of(graph, Mono.of(width=Fraction(-1, 2)), ONE)
+    assert built_reading(graph, a, fwd, change).held_selection is held
+
+
+def test_the_built_reading_holds_the_selections_at_a_step_past_the_margin():
+    """r > sigma: the flip's mean over the held term's is sigma / r, below 1 whatever beta."""
+    graph = moe_block()
+    a = replace(Assumptions(), route_margin_exponent=Fraction(1, 2))
+    fwd, change = _sweep_of(graph, Mono.of(width=Fraction(1, 2)), ONE)
+    assert built_reading(graph, a, fwd, change).held_selection
