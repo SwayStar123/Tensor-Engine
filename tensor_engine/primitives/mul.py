@@ -194,7 +194,7 @@ class Mul(Primitive):
                     if other.value is not None and other.rms:
                         second = np.outer(other.value, other.value) / other.rms ** 2
                     sigma = np.ones((1, 1)) if rows == 1 else Along(0.0, g.along.cov).second(rows)
-                    base_ms = float(np.diag(sigma * second).mean())
+                    base_ms = float((sigma.diagonal() * second.diagonal()).mean())
                     if base_ms > 0:
                         pair = second / math.sqrt(base_ms * mean_square)
                         moments = lost.transformed(g.lost, lambda m: m * pair[:, :, None, None] * pair)

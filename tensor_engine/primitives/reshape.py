@@ -529,13 +529,16 @@ class Reshape(Gather, Primitive):
         kept = None if moved else self._kept_features(op, sc)
         same_axes = not moved and kept is None and op.inputs[0].dims == op.output.dims
         order = self._lost_order(op, sc.ctx) if kept is None else None
+        identity = order is not None and np.array_equal(order, np.arange(len(order)))
 
         def along(a, permutation):
             if permutation is None:
                 return None if structured(a) else a
-            return replace(a, cov=a.cov[np.ix_(permutation, permutation)]) if a is not None and a.cov is not None else a
+            if identity or a is None or a.cov is None:
+                return a
+            return replace(a, cov=a.cov[np.ix_(permutation, permutation)])
 
-        forward_order = None if order is None else np.argsort(order)
+        forward_order = order if identity or order is None else np.argsort(order)
         value = None if source.value is None or forward_order is None else source.value[forward_order]
 
         def features(g):
@@ -543,10 +546,9 @@ class Reshape(Gather, Primitive):
                 if moved and g.profile is not None:
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
-                moments = lost.unmapped(g.lost)
-                if g.lost is not None and not g.lost.empty and order is not None:
-                    permutation = (np.arange(len(order)) == order[:, None]).astype(float)
-                    moments = lost.mapped(g.lost, permutation, permutation, own=True)
+                moments = lost.unmapped(g.lost) if order is None else g.lost
+                if order is not None and not identity and moments is not None and not moments.empty:
+                    moments = lost.permuted(moments, order)
                 return replace(g, along=along(g.along, order), lost=moments,
                                shared_scale=g.shared_scale if same_axes else ())
             if g.score_rows is not None:

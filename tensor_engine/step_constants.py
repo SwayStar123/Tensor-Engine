@@ -241,9 +241,13 @@ def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepCon
 
     if g.lost is None or g.lost.empty:
         return (g,) * len(projections)
-    active = [part for part, scale2 in zip(summands, projections) if part and scale2 != 0.0]
-    if len(active) > 1 and not fresh_sum(active, sc.provenance, sc.ctx.init_law):
-        return (replace(g, lost=None, lost_reason="summand freshness is not established"),) * len(projections)
+    active = tuple(part for part, scale2 in zip(summands, projections) if part and scale2 != 0.0)
+    if len(active) > 1:
+        fresh = sc.fresh_sums.get(active)
+        if fresh is None:
+            fresh = sc.fresh_sums[active] = fresh_sum(active, sc.provenance, sc.ctx.init_law)
+        if not fresh:
+            return (replace(g, lost=None, lost_reason="summand freshness is not established"),) * len(projections)
 
     def project(scale2):
         if scale2 == 1.0:
@@ -949,6 +953,7 @@ class StepContext:
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
     provenance: object = None
+    fresh_sums: dict[tuple[tuple[Tensor | Op, ...], ...], bool] = field(default_factory=dict, repr=False, compare=False)
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1659,10 +1664,11 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                                  base_betas=betas)}
 
     source_provenance = init_provenance(graph, model.derivation_init)
+    fresh_sums = {}     # structural verdicts shared by the latent draws
 
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
-                         token_probs=data.tokens, facts=facts, provenance=source_provenance)
+                         token_probs=data.tokens, facts=facts, provenance=source_provenance, fresh_sums=fresh_sums)
         return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
         composed = compose()

@@ -150,18 +150,18 @@ class Latent:
             return primitive.run(op, inputs, weight, at).reshape(len(inputs[0]), -1)
         raw = run(values)[0].numpy()
         value = factor * raw
+        cotangents = factor * torch.eye(len(value), dtype=torch.float64)
 
         def jacobians(at):
             found = []
             for k in range(len(xs)):        # one batch row per output entry, a unit cotangent on each
                 batched = [v.expand(len(value), *v.shape[1:]).clone().requires_grad_(i == k)
                            for i, v in enumerate(values)]
-                eye = torch.eye(len(value), dtype=torch.float64)
-                (grad,) = torch.autograd.grad(run(batched, at), batched[k], factor * eye)
+                (grad,) = torch.autograd.grad(run(batched, at), batched[k], cotangents)
                 found.append(grad.reshape(len(value), -1).numpy())
             return found
         regularised = "eps" in op.attrs and ctx.numeric(op, "eps") != 0
-        free = replace(ctx, constant=lambda o, attribute: 0.0 if attribute == "eps" else ctx.numeric(o, attribute))
+        free = replace(ctx, constant=lambda o, a: 0.0 if a == "eps" else ctx.numeric(o, a)) if regularised else None
         pairs = list(zip(jacobians(ctx), jacobians(free) if regularised else [None] * len(xs)))
         stat = valued(value, _fluctuating(op, xs), sc, op.output.dims)
         gradient = None
@@ -177,9 +177,9 @@ class Latent:
 
         def backward(g: Stat) -> tuple[Stat, ...]:
             cotangent = _cotangent(op, g, len(value))
-            return tuple(_through(g, cotangent, j, _vanishing(op, cotangent, j, j0),
-                                  g.shared_scale if g.shared_scale and t.dims == op.output.dims
-                                  and np.count_nonzero(j) == np.count_nonzero(np.diag(j)) else ())
+            return tuple(_through(g, cotangent, *_project_cotangent(op, cotangent, j, j0),
+                                  shared_scale=g.shared_scale if g.shared_scale and t.dims == op.output.dims
+                                  and np.count_nonzero(j) == np.count_nonzero(j.diagonal()) else ())
                          for t, (j, j0) in zip(op.inputs, pairs))
         return StepRule(backward, gradient=None if gradient is None else lambda g: gradient(scaled(g, factor)),
                         structured=True), stat
@@ -206,7 +206,7 @@ def _broadcast_gradient(op, gradient, jacobian: np.ndarray, sc: StepContext):
         # The executor's parameter Jacobian already includes the forward multiplier and the input.
         j = jacobian / (abs(base.multiplier) * x.rms or 1.0)
         cotangent = _cotangent(op, g, len(j))
-        delta = _through(g, cotangent, j, _vanishing(op, cotangent, j, None))
+        delta = _through(g, cotangent, *_project_cotangent(op, cotangent, j, None))
         return replace(base, delta=delta, x=x, uses=uses, columns=dense_columns(1, uses, x))
     return law
 
@@ -253,35 +253,42 @@ def _close(a, b, atol: float) -> bool:
                for u, v in (zip(a, b) if isinstance(a, tuple) else [(a, b)]))
 
 
-def _vanishing(op, cotangent: np.ndarray, jacobian: np.ndarray, unregularised: np.ndarray | None) -> np.ndarray:
-    """The input entries a cotangent's covariance S reaches only to rounding through ``jacobian`` (`along.rounded` of
-    J^T S J against |J|^T |S| |J|: Sinkhorn's on copies), exactly 0. With an eps-free Jacobian J0 (the op's regulariser
-    at 0): only entries J0 annihilates are read so; one it annihilates that J reaches beyond rounding carries a gradient
-    of eps alone (Sinkhorn's last column normalisation, O(eps)), whose law is not derived, and one J alone annihilates
-    is cancelled by eps: both refused, as is a Jacobian not finite at eps = 0."""
+def _project_cotangent(op, cotangent: np.ndarray, jacobian: np.ndarray,
+                       unregularised: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    """J^T S J and its zero coordinates from `along.rounded` against |J|^T |S| |J|.
+
+    If the eps-free Jacobian is given, it must be finite and annihilate the same coordinates to rounding.
+    """
     from .primitives.base import UnsupportedFirstStepError
 
-    def zero(j):
-        return rounded(j.T @ cotangent @ j, np.abs(j).T @ np.abs(cotangent) @ np.abs(j), 2 * len(cotangent))
+    magnitude = np.abs(cotangent)
+
+    def project(j):
+        cov = j.T @ cotangent @ j
+        absolute = np.abs(j)
+        terms = np.einsum("ba,ab->b", absolute.T @ magnitude, absolute)
+        return cov, rounded(cov.diagonal(), terms, 2 * len(cotangent))
+
     if unregularised is None:
-        return zero(jacobian)
+        return project(jacobian)
     if not np.all(np.isfinite(unregularised)):
         raise UnsupportedFirstStepError(op.kind, op, "an op whose Jacobian at eps = 0 is not finite: whether its "
                                         "gradient is carried by eps is not decided")
-    free, real = zero(unregularised), zero(jacobian)
+    _, free = project(unregularised)
+    cov, real = project(jacobian)
     if np.any(free != real):
         raise UnsupportedFirstStepError(op.kind, op, "a gradient carried by its eps alone (annihilated at eps = 0 "
                                         "and not at its eps, or the reverse): its law is not derived")
-    return free
+    return cov, free
 
 
-def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndarray, shared_scale=()) -> Stat:
+def _through(g: Stat, cotangent: np.ndarray, covariance: np.ndarray, zero: np.ndarray, shared_scale=()) -> Stat:
     """``g`` (second moments ``cotangent`` over its entries, unit mean square) through a fixed Jacobian: J^T S J, its
-    ``zero`` entries (`_vanishing`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
+    ``zero`` entries (`_project_cotangent`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
     carry in place of the cotangent's own entries' spread u_a (as `Stat.abs` and `Stat.kurt` read a covariance's
     diagonal): E|.| by E sqrt(v) / E sqrt(u), the kurtosis by (E v^2 / (E v)^2) / E u^2."""
     from .lost import Lost
-    cov = jacobian.T @ cotangent @ jacobian * np.outer(~zero, ~zero)
+    cov = covariance * np.outer(~zero, ~zero)
     u, v = np.clip(np.diag(cotangent), 0.0, None), np.clip(np.diag(cov), 0.0, None)
     ms = float(v.mean())
     common = dict(profile=None, score_rows=None, key_uses=None, shared_scale=shared_scale, lost=Lost())

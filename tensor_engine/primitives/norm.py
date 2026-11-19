@@ -564,17 +564,18 @@ class Norm(Primitive):
         zero_mean = gaussian if x.along is None or x.along.mean is None else x.along.mean == 0.0
         zero_mean = zero_mean and (x.value is None or not np.any(x.value))
         reduces_growing = all(d in dims for d in op.inputs[0].dims if d.size.powers)
-        groups = gram = row_scale = group_ms = probe_scale = rms = None
+        groups = group_sizes = gram = row_scale = row_scale2 = group_ms = probe_scale = rms = None
         hat_rms = math.sqrt(r)
         if growing and lost.supported(rows) and any(d.size.powers for d in dims) and (kind == "rms" or zero_mean):
             # Growing slices share the same limiting row Gram.
             groups = self._lost_groups(ctx, axes, dims)
+            group_sizes = groups.sum(axis=0)
             if rows == 1:
                 gram = np.ones((1, 1))
             elif x.along is not None and x.along.mean is not None:
                 gram = x.along.second(rows)
             if gram is not None:
-                group_ms = ms * (groups.T @ np.diag(gram)) / groups.sum(axis=0)
+                group_ms = ms * (groups.T @ np.diag(gram)) / group_sizes
                 if np.any(group_ms + eps == 0.0):
                     raise UnsupportedFirstStepError(self.kind, op, "a normalisation group has zero statistic and epsilon")
                 if not np.all(group_ms == group_ms[0]):
@@ -582,7 +583,8 @@ class Norm(Primitive):
                         raise UnsupportedFirstStepError(self.kind, op, "unequal random normalisation statistics whose "
                                                         "joint law is not derived")
                     row_scale = groups @ np.sqrt((ms + eps) / (group_ms + eps))
-                    gram = gram * np.outer(row_scale, row_scale)
+                    row_scale2 = np.outer(row_scale, row_scale)
+                    gram = gram * row_scale2
                     mean_square = float(np.trace(gram) / rows)
                     gram /= mean_square
                     probe_scale = row_scale / math.sqrt(mean_square)
@@ -617,25 +619,27 @@ class Norm(Primitive):
         random_groups = gaussian and groups is not None and groups.shape[1] > 1
 
         def backward(g):
-            g = replace(g, shared_scale=())
             if not (gaussian or fixed):
                 sc.state(NORM_STATISTIC_AT_MEAN)
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
                 out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
-                return (replace(out, lost=None if growing else lost.Lost()),)
+                return (replace(out, lost=None if growing else lost.Lost(), shared_scale=()),)
             if g.lost is not None and not g.lost.empty and not reduces_growing:
                 raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions across growing "
                                                 "normalisation groups are not derived")
             done = already_removed(g, op.output.name, dims)
             sigma = (np.ones((1, 1)) if rows == 1 else Along(0.0, g.along.cov).second(rows)
                      if lost.supported(rows) and g.along is not None else None)
-            radial = self._lost_shares(op, g, sigma, gram, groups)
+            projection = (lost.Projection(g.lost, sigma, gram, groups)
+                          if g.lost is not None and sigma is not None and gram is not None else None)
+            radial = projection.shares() if projection is not None else self._lost_shares(op, g, sigma, gram, group_sizes)
             centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
             moments = lost.Lost() if not growing else None
             base_fraction = g.lost.kept if g.lost is not None else 1.0
             if row_scale is None:
-                kept = expected(lambda t: 1 - centre - float(np.mean(radial)) * t * (2 - t) / (n * base_fraction))
+                mean_radial = float(np.mean(radial))
+                kept = expected(lambda t: 1 - centre - mean_radial * t * (2 - t) / (n * base_fraction))
                 t, variance = r, 0.0
                 if gaussian and eps and gram is not None and not random_groups:
                     inv = expected(lambda _: 1.0)
@@ -647,17 +651,15 @@ class Norm(Primitive):
                                                     "normalisation gains is not derived")
                 t = group_ms / (group_ms + eps)
                 variance = 0.0
-                actual = (groups.T @ np.diag(g.lost.covariance(sigma))) / groups.sum(axis=0)
+                actual = (groups.T @ np.diag(g.lost.covariance(sigma))) / group_sizes
                 kept = float(np.mean((actual * (1 - centre) - radial * t * (2 - t) / n) / (group_ms + eps)))
                 kept /= base_fraction
             out_along = g.along
-            if gram is not None and sigma is not None and g.lost is not None and not random_groups:
-                moments = lost.normalised(g.lost, sigma, gram, groups, t, n / groups[:, 0].sum(),
-                                          variance=variance, centre=centre)
+            if projection is not None and not random_groups:
+                moments = projection.normalised(t, n / group_sizes[0], variance=variance, centre=centre)
                 if row_scale is not None:
-                    base_ms, out_along = of_second(sigma * np.outer(row_scale, row_scale), 0.0)
-                    moments = lost.mapped(moments, np.diag(row_scale / math.sqrt(base_ms)),
-                                          np.diag(probe_scale), own=True)
+                    base_ms, out_along = of_second(sigma * row_scale2, 0.0)
+                    moments = lost.rescaled(moments, row_scale / math.sqrt(base_ms), probe_scale)
             directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
             reason = g.lost_reason
             if growing and kind == "layer" and not zero_mean:
@@ -665,7 +667,7 @@ class Norm(Primitive):
             elif random_groups:
                 reason = "the joint law of the random group gains is underived"
             return (replace(scaled(g, abs(gain) * math.sqrt(kept)), lost=moments, lost_reason=reason, along=out_along,
-                            removed=(op.inputs[0].name, dims, directions) if settled else None),)
+                            shared_scale=(), removed=(op.inputs[0].name, dims, directions) if settled else None),)
 
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
@@ -718,24 +720,18 @@ class Norm(Primitive):
     def _lost_groups(ctx, axes, reduced):
         """Fixed entries sharing one statistic, in dims order."""
         shape = tuple(ctx.size(d) for d in axes)
-        keys = np.indices(shape).reshape(len(shape), -1).T if shape else np.empty((1, 0), dtype=int)
-        for j, d in enumerate(axes):
-            if d in reduced:
-                keys[:, j] = 0
-        _, ids = np.unique(keys, axis=0, return_inverse=True) if shape else (None, np.zeros(1, dtype=int))
-        return ids[:, None] == np.arange(ids.max() + 1)
+        group_shape = tuple(1 if d in reduced else s for d, s in zip(axes, shape))
+        groups = np.arange(math.prod(group_shape))
+        ids = np.broadcast_to(groups.reshape(group_shape), shape).ravel()
+        return ids[:, None] == groups
 
-    def _lost_shares(self, op, g, sigma, gram, groups):
+    def _lost_shares(self, op, g, sigma, gram, group_sizes):
         """The output gradient's second moment along each normalised direction."""
-        from .. import lost
-        if g.lost is not None:
-            if gram is not None and sigma is not None:
-                return lost.shares(g.lost, sigma, gram, lost.directions(gram, groups))
-            if g.lost.empty and ((sigma is not None and len(sigma) == 1)
-                                 or g.along is not None and g.along.cov is None
-                                 or groups is not None and np.all(groups.sum(axis=0) == 1)
-                                 or gram is not None and np.array_equal(gram, np.diag(np.diag(gram)))):
-                return 1.0
+        if g.lost is not None and g.lost.empty and ((sigma is not None and len(sigma) == 1)
+                or g.along is not None and g.along.cov is None
+                or group_sizes is not None and np.all(group_sizes == 1)
+                or gram is not None and np.array_equal(gram, np.diag(np.diag(gram)))):
+            return 1.0
         raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions or row moments for the "
                                         f"normalisation are not derived ({g.lost_reason or 'missing row moments'})")
 

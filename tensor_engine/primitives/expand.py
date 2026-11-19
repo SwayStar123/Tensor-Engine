@@ -207,10 +207,9 @@ class Expand(Gather, Primitive):
                 out = replace(g, rms=g.rms * copies ** 0.5, along=None if structured(g.along) else INDEPENDENT)
             else:
                 summed = np.zeros((size, size))
+                second = g.along.second(len(entries))
                 for k in entries.T:                 # each index of the axes copied into growing ones: its own entries
-                    gathered = np.zeros((len(entries), size))
-                    gathered[np.arange(len(entries)), k] = 1.0
-                    summed += gathered.T @ g.along.second(len(entries)) @ gathered
+                    np.add.at(summed, (k[:, None], k), second)
                 per = float(np.mean(np.diag(summed)))
                 growing = copies * size / entries.size      # the copies along growing axes, independent
                 out = replace(g, rms=g.rms * math.sqrt(growing * per),
@@ -281,7 +280,8 @@ def _projected(op, g, values, entries, size: int, copies: float):
                    for a in (g.lost.cross, g.lost.self_))
     cov = base - cross - np.transpose(cross) + self_
     terms = np.abs(base) + np.abs(cross) + np.abs(np.transpose(cross)) + np.abs(self_)
-    cov = cancelled(gather @ cov @ gather.T, gather @ terms @ gather.T, rows * rows + 3)
+    magnitudes = np.einsum("ij,ij->i", gather @ terms, gather)
+    cov = cancelled(gather @ cov @ gather.T, magnitudes, rows * rows + 3)
     per, along = of_second(cov, 0.0)
     growing = copies * size / rows
     return replace(g, rms=g.rms * math.sqrt(growing * per / g.lost.kept), along=along, lost=Lost())

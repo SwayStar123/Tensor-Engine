@@ -77,6 +77,7 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
     x2 = x.along.second(over)
     cw, cx = w2 - mw ** 2, x2 - mx ** 2
+    row_cov = np.moveaxis(cw.diagonal(axis1=0, axis2=2), -1, 0)
     uw, ux = sc.uses_of(w), sc.uses_of(x)
     vw = [fluctuation(m, mw) for m in (uw.within, uw.across_matrix)]
     vx = [fluctuation(m, mx) for m in (ux.within, ux.across_matrix)]
@@ -124,7 +125,7 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         # Values' VJP carries the weights' use correlations and shared scales.
         second = np.einsum("otps,ts->op", w2, cg)
         ms_x, dx_along = of_second(second, 0.0)
-        d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
+        d0, d1 = mw ** 2 * cg.sum(), np.einsum("ots,ts->", row_cov, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw)) if ms_x > 0 else None
         weight = replace(scaled(w, math.sqrt(ms_x)), uses=factor)
         dx = product_stat(sc, values_tensor, g, weight)
@@ -135,8 +136,7 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
                 dx = summed_gradient(sc, values_tensor, replace(dx, shared_scale=common_scales), targets_to_sum,
                                      new_axes=sources)
                 if not weights_shared_on_targets and ms_x > 0.0:
-                    indices = np.arange(over)
-                    weight = _weighted_scale(sc, w, weight, cg, cw[indices, :, indices, :], np.diag(second))
+                    weight = _weighted_scale(sc, w, weight, cg, row_cov, np.diag(second))
                 dx = replace(dx, abs_mean=dx.abs * weight.abs / weight.rms if weight.rms else 0.0,
                              kurt=dx.kurt * weight.kurt)
             else:
@@ -148,20 +148,21 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
             dx = replace(dx, shared_scale=dx.shared_scale + shared_factor_of(weight, identical & sources))
         # Read dw against the values' rows, first expressing the output probes in those rows.
         right = None if moments.empty else weights / math.sqrt(ms)
-        in_rows = moments if right is None else lost.mapped(moments, np.eye(targets), right)
+        in_rows = lost.mapped(moments, None, right)
         terms = lost.directed_terms(in_rows, cg, x2)
         size = over * targets
-        dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size),
-                        sum(np.abs(a) for a in terms).transpose(1, 0, 3, 2).reshape(size, size), size * size + 3)
+        magnitudes = sum(np.abs(np.einsum("fqfq->qf", a)) for a in terms).ravel()
+        dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size), magnitudes, size * size + 3)
         ms_w, dw_along = of_second(dw2, 0.0)
-        dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w / moments.kept)), rest)
+        kept = moments.kept
+        dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w / kept)), rest)
         if ms_x == 0.0:
             dx_lost = lost.Lost()
         elif right is None:
             dx_lost = moments
         else:
-            dx_lost = lost.mapped(moments, weights / math.sqrt(ms_x), right)
-            dx = scaled(dx, math.sqrt(max(0.0, dx_lost.kept) / moments.kept))
+            dx_lost = lost.mapped(in_rows, weights / math.sqrt(ms_x), None)
+            dx = scaled(dx, math.sqrt(max(0.0, dx_lost.kept) / kept))
         return (replace(scaled(dw, abs(scale)), along=dw_along, lost=lost.Lost()),
                 replace(scaled(dx, abs(scale)), along=dx_along, lost=dx_lost))
     return out, backward
@@ -177,14 +178,16 @@ def _weighted_scale(sc, w, scale, core, covariance, energy):
     """Moments of sqrt(w^T C w), in squared units of the weights' RMS."""
     from ..step_constants import gamma_root_var
     mean = float(energy.mean())
-    variance = np.zeros_like(energy)
     if w.value is None and np.any(covariance):
         sc.state(WEIGHTED_SCALE)
         cross = covariance @ core
         sums = core.sum(axis=0)
         variance = np.maximum(2 * np.einsum("oij,oji->o", cross, cross)
-                              + 4 * w.along.mean ** 2 * np.einsum("i,oij,j->o", sums, covariance, sums), 0.0)
-    root = sum(math.sqrt(m) * gamma_root_var(1, v / m ** 2) for m, v in zip(energy, variance) if m > 0)
+                              + 4 * w.along.mean ** 2 * np.einsum("i,oi->o", sums, covariance @ sums), 0.0)
+        root = sum(math.sqrt(m) * gamma_root_var(1, v / m ** 2) for m, v in zip(energy, variance) if m > 0)
+    else:
+        variance = 0.0
+        root = float(np.sqrt(energy[energy > 0]).sum())
     return replace(scale, abs_mean=scale.rms * root / (len(energy) * math.sqrt(mean)),
                    kurt=float(np.mean(energy ** 2 + variance)) / mean ** 2)
 

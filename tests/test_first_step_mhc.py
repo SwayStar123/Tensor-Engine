@@ -29,7 +29,7 @@ from tensor_engine.init_law import InitLaw
 from tensor_engine import latent as latent_module, provenance
 from tensor_engine.primitives import mix as mix_module
 from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, Latent, mixed_law
-from tensor_engine.lost import Lost, directed, mapped, normalised
+from tensor_engine.lost import Lost, Projection, directed, mapped
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -596,7 +596,7 @@ def test_a_one_source_mix_hands_its_values_the_executed_share(a, targets):
     w = latent_module.valued(weights, Stat(1.0), sc, ())
     values = Stat(1.0, along=Along(0.0))
     _, backward = mix_module.mixed_stream(sc, op, op.inputs[2:], w, values, (), op.inputs[2].dims, rest, 1.0)
-    removed = normalised(Lost(), cov, w.along.second(targets), np.ones((targets, 1)), a, rest)
+    removed = Projection(Lost(), cov, w.along.second(targets), np.ones((targets, 1))).normalised(a, rest)
     g = Stat(math.sqrt(removed.kept), along=Along(0.0, cov), lost=removed)
     dw, dx = backward(g)
     predicted = directed(dx.lost, np.ones((1, 1)), np.ones((1, 1))).item() / dx.lost.kept
@@ -632,7 +632,7 @@ def test_directed_moments_match_two_explicit_projections():
     mix = weights.T @ y_probes
     read_fraction = 0.75
     one = np.ones((1, 1))
-    read = normalised(Lost(), one, one, one, read_fraction, r)
+    read = Projection(Lost(), one, one, one).normalised(read_fraction, r)
     streams = mapped(read, weights / np.sqrt(variance), weights / np.linalg.norm(mix))
 
     graph = Graph()
@@ -673,7 +673,7 @@ def test_a_sum_without_freshness_refuses_uncorrelated_summands_that_share_source
     sc = StepContext(SimpleNamespace(numel=lambda dims: 8 if dims else 1, init_law=InitLaw.GAUSSIAN),
                      1, 1, frozenset(), provenance=prov)
     one = np.ones((1, 1))
-    moments = normalised(Lost(), one, one, one, 1.0, 8)
+    moments = Projection(Lost(), one, one, one).normalised(1.0, 8)
     base = Stat(1.0, along=Along(0.0))
     g = dataclasses.replace(base, rms=math.sqrt(moments.kept), lost=moments)
 
@@ -698,7 +698,7 @@ def test_relu_preserves_the_own_row_read_and_refuses_reexpression():
     copies = graph.expand(fixed, (d,), "copies", new=(0,))
     sc = StepContext(SimpleNamespace(size=lambda d: 8, numel=lambda dims: 8 if dims else 1), 1, 1, frozenset())
     one = np.ones((1, 1))
-    moments = normalised(Lost(), one, one, one, 0.6, 8)
+    moments = Projection(Lost(), one, one, one).normalised(0.6, 8)
     stat = Stat(1.0, along=Along(0.0))
     (through_relu,) = PRIMITIVES["act"].first_step(relu.producer, [stat], None, sc).backward(
         dataclasses.replace(stat, rms=math.sqrt(moments.kept), lost=moments))
@@ -721,7 +721,7 @@ def test_the_copy_sum_reads_a_per_use_projector_with_a_zero_row():
     sigma = np.full((3, 3), 0.25) + 0.75 * np.eye(3)
     stat = Stat(1.0, along=Along(0.0))
     valued = latent_module.valued(c, stat, sc, (n,))
-    moments = normalised(Lost(), sigma, valued.along.second(3), np.ones((3, 1)), t, size(d))
+    moments = Projection(Lost(), sigma, valued.along.second(3), np.ones((3, 1))).normalised(t, size(d))
     g = Stat(math.sqrt(moments.kept), along=Along(0.0, sigma), lost=moments)
     (read,) = PRIMITIVES["expand"].first_step(op, [valued], None, sc).backward(g)
     projector = np.eye(3) - t * np.outer(c, c) / (c @ c)
@@ -1129,16 +1129,14 @@ def test_function_space_readings_average_each_draws_own_over_the_latent():
 
 
 def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
-    """A cotangent constant along a Sinkhorn's sources (copies' readout) through its executed Jacobian leaves a
-    rounding of order eps^2 of its terms' energy: exactly 0 (`latent._vanishing`), as a cotangent off that null space is
-    kept down to energies far below its terms'."""
+    """The executed Jacobian zeros a cotangent constant along Sinkhorn's sources and retains energy off its null space."""
     jacobian = _sinkhorn_jacobian(20, 1e-6)
     constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
     g = Stat(1.0, along=Along(0.0, constant))
 
     def through(cotangent):
-        zero = latent_module._vanishing(SINKHORN_OP, cotangent, jacobian, _sinkhorn_jacobian(20, 0.0))
-        return latent_module._through(g, cotangent, jacobian, zero)
+        projected = latent_module._project_cotangent(SINKHORN_OP, cotangent, jacobian, _sinkhorn_jacobian(20, 0.0))
+        return latent_module._through(g, cotangent, *projected)
     assert through(constant).rms == 0.0
     noise = np.random.default_rng(1).standard_normal((16, 16))
     perturbed = constant * (1.0 + 3.0 * np.finfo(float).eps * (noise + noise.T) / 2)     # its own rounding
@@ -1166,8 +1164,8 @@ def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding
     straddles it; below, a rounding (exactly 0); so is the reverse. Twenty iterations annihilate it to rounding at any
     of these eps."""
     constant = np.kron(np.ones((4, 4)), np.eye(4))
-    run = lambda: latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps),
-                                           _sinkhorn_jacobian(iters, 0.0))
+    run = lambda: latent_module._project_cotangent(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps),
+                                                   _sinkhorn_jacobian(iters, 0.0))[1]
     if carried:
         with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
             run()
@@ -1175,13 +1173,14 @@ def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding
         assert run().all()
     if carried:     # the reverse: annihilated with eps only
         with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
-            latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, 0.0),
-                                     _sinkhorn_jacobian(iters, eps))
+            latent_module._project_cotangent(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, 0.0),
+                                             _sinkhorn_jacobian(iters, eps))
     with pytest.raises(UnsupportedFirstStepError, match="not finite"):       # eps = 0 undefined: undecided
-        latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps), np.full((16, 16), np.nan))
+        latent_module._project_cotangent(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps), np.full((16, 16), np.nan))
     off = constant + np.eye(16)         # a cotangent off the null space: read whatever its size, no rounding test
-    assert not latent_module._vanishing(SINKHORN_OP, off, _sinkhorn_jacobian(iters, eps),
-                                        _sinkhorn_jacobian(iters, 0.0)).any()
+    _, zero = latent_module._project_cotangent(SINKHORN_OP, off, _sinkhorn_jacobian(iters, eps),
+                                               _sinkhorn_jacobian(iters, 0.0))
+    assert not zero.any()
 
 
 def test_a_near_constant_value_is_checked_to_its_own_rounding():
