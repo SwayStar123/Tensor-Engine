@@ -15,6 +15,7 @@ from tensor_engine.claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from tensor_engine.grades import Grade, State
 from tensor_engine.sde import TrainingScale, schedule
+from tests import references as ref
 from tests.patching import patch_claim
 
 F = Fraction
@@ -42,13 +43,11 @@ def _with_terms(claim, terms):
 ])
 def test_slow_schedule_arithmetic_comes_from_claims(monkeypatch, name, claim, field):
     from tensor_engine.calculus import Identity
-    scale = TrainingScale(Mono.of(tokens="-1/2"),
-                          axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
-                          mean_noise_ratio=0.5)
-    before = getattr(schedule(Identity(), scale), field)
+    scale = TrainingScale.noise_dominated(duration_exponent=None)
+    before = getattr(ref.at_matched_horizon(Identity(), scale), field)
     terms = tuple(tuple((axis, coefficient * 2) for axis, coefficient in term) for term in claim.terms)
     patch_claim(monkeypatch, sde, name, _with_terms(claim, terms))
-    assert getattr(schedule(Identity(), scale), field) != before
+    assert getattr(ref.at_matched_horizon(Identity(), scale), field) != before
 
 
 FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
@@ -142,7 +141,8 @@ def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch
     patch_claim(monkeypatch, sde, name, mutated)
     claims = {claim_name: getattr(sde, claim_name)
               for claim_name, _, _ in FIXED_CLAIM_COORDINATES}
-    _assert_fixed_outputs(schedule(_fixed_data(), scale, zero_init=True), _expected_fixed(claims, source))
+    _assert_fixed_outputs(ref.at_matched_horizon(_fixed_data(), scale, zero_init=True),
+                          _expected_fixed(claims, source))
 
 
 @pytest.mark.parametrize("p_b", [0, 1])

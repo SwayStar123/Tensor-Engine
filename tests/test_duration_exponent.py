@@ -29,14 +29,14 @@ TRANSFORMS = {"heavy_ball": Identity(), "sgd_fixed": Identity(memory_class="fixe
               "adam_slow": Elementwise(memory_class="slow"), "adam_hybrid": Elementwise(memory_class="hybrid"),
               "adam_fixed": Elementwise(memory_class="fixed"), "lion": Elementwise(damped=False, memory_class="slow"),
               "muon": Orthogonal()}
+WITH_LR = ("lr", "update", "step_diffusion")
+AGAINST_LR = ("weight_decay", "weight_decay_gradient_coupled")
+B_ONLY = ("steps", "gain", "eps", "weight_decay_decoupled", "one_minus_beta1", "one_minus_beta2")
 JOINT = {"heavy_ball", "sgd_fixed", "adam_slow", "adam_hybrid", "adam_fixed", "lion"}
 
 
 def _joint(scale):       # muon's fixed-memory response is derived only when stated centred
     return JOINT | {"muon"} if scale == "centred" else JOINT
-WITH_LR = ("lr", "update", "step_diffusion")
-AGAINST_LR = ("weight_decay", "weight_decay_gradient_coupled")
-B_ONLY = ("steps", "gain", "eps", "weight_decay_decoupled", "one_minus_beta1", "one_minus_beta2")
 
 
 def _schedules(scale, exposure=Exposure()):

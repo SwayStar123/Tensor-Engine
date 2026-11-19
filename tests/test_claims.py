@@ -26,8 +26,6 @@ from tests.patching import patch_claim
 from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
 
-MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
-
 GENERATED = claims.generated_files()
 REPO = Path(__file__).parents[1]
 
@@ -600,7 +598,8 @@ def test_sde_computes_from_exactly_the_claims_it_reads_statically():
     horizon = Mono.of(batch=1, tokens=-1)
     iso = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                         mean_noise_ratio=1)
-    scales = (MATCHED_SCALE, replace(MATCHED_SCALE, stationary_response="centred"), iso,
+    matched = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+    scales = (matched, replace(matched, stationary_response="centred"), iso,
               replace(iso, stationary_mean_response=Mono(), integrated_covariance=-horizon),
               replace(iso, displacement=Mono.of(tokens="-1/4")), replace(iso, regime_change=True))
     transforms = (Identity(), Elementwise(), Grafted(Identity(), Elementwise()), Orthogonal(),

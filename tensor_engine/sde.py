@@ -1277,11 +1277,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         decay = decoupled if isinstance(decoupled, Undetermined) else unasserted or decoupled - lr
         coupled_l2 = None
         if parameter_scale is not None:
-            if unasserted:
-                coupled_l2 = unasserted
-            elif joint:
+            if joint:
                 coupled_l2 = Undetermined("gradient-coupled L2: the force balance is stated for slow and hybrid "
                                           "memory, not for a fixed, fast-clock or declared response")
+            elif unasserted:
+                coupled_l2 = unasserted
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
                 coupled_l2 = (trained if isinstance(trained, Undetermined)

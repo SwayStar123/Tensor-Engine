@@ -65,7 +65,7 @@ def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
     # beta clocks stay put
     scale = TrainingScale(Mono.of(tokens="-1/2"),
                           axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
-                          mean_noise_ratio=1)
+                          mean_noise_ratio=1, duration_exponent=MATCHED)
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
     unit = schedule(Identity(), scale, exposure=Exposure())
     result = schedule(Identity(), scale, exposure=exposure)
@@ -253,7 +253,7 @@ def test_declared_clocks_pass_through_and_lr_matches_declared_response():
     delta = h * Fraction(1, 2)
     m = h * Fraction(1, 4)
     result = schedule(_clock_data(Elementwise(), MemoryClass.SLOW, MemoryClocks(delta, delta)),
-                      ranged(Mono.of(tokens="-1/2"), stationary_mean_response=m,
+                      ranged(Mono.of(tokens="-1/2"), duration_exponent=None, stationary_mean_response=m,
                              integrated_covariance=m * 2 - h))
     assert result.lr == h - m
     assert result.weight_decay == m
@@ -268,7 +268,7 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
     covariance = -delta
     base = Identity()
     data = TransformRuleData(base, MemoryClass.SLOW, CONSTANT, None, False, False, True, False, MemoryClocks(delta, delta))
-    result = schedule(data, ranged(stationary_mean_response=mean_response,
+    result = schedule(data, ranged(duration_exponent=None, stationary_mean_response=mean_response,
                                    integrated_covariance=covariance))
     assert result.lr == (h + delta) * Fraction(1, 2)
     assert result.weight_decay == (h - delta) * Fraction(1, 2)
@@ -289,7 +289,7 @@ def test_nonstandard_clocks_derive_where_noise_dominates_and_need_a_declared_res
     assert isinstance(missing.lr, Undetermined)
     assert base.name in missing.lr.reason and "off the weak force" in missing.lr.reason
     m = h * Fraction(1, 4)
-    declared = schedule(data, ranged(stationary_mean_response=m, integrated_covariance=m * 2 - h))
+    declared = schedule(data, ranged(duration_exponent=None, stationary_mean_response=m, integrated_covariance=m * 2 - h))
     assert declared.lr == h - m
     assert declared.one_minus_beta2 == delta
 
@@ -313,7 +313,7 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
     width = Mono.of(width=1)
     with pytest.raises(ValueError, match="only with batch and tokens"):
         schedule(_clock_data(Elementwise(), MemoryClass.SLOW, MemoryClocks(width, width)),
-                 ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
+                 ranged(duration_exponent=None, stationary_mean_response=Mono(), integrated_covariance=Mono()))
 
 
 @pytest.mark.parametrize("memory, clocks", [
@@ -328,7 +328,7 @@ def test_declared_clocks_must_match_memory_class(memory, clocks):
     data = TransformRuleData(base, memory, base.output, base.damping, True, True, base.centred_response, True,
                            clocks(h))
     with pytest.raises(ValueError, match="contradicts"):
-        schedule(data, ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
+        schedule(data, ranged(duration_exponent=None, stationary_mean_response=Mono(), integrated_covariance=Mono()))
 
 
 def test_gradient_coupled_l2_tracks_force_over_parameter_scale():
@@ -367,7 +367,7 @@ def test_gradient_coupled_l2_is_undetermined_for_fixed_or_declared_response():
     h = Mono.of(batch=1, tokens=-1)
     a = Mono.of(tokens="-1/2")
     m = h * Fraction(1, 4)
-    scale = ranged(a, stationary_mean_response=m, integrated_covariance=m * 2 - h)
+    scale = ranged(a, duration_exponent=None, stationary_mean_response=m, integrated_covariance=m * 2 - h)
     for transform in (Elementwise(), Identity(memory_class="fixed")):
         result = schedule(transform, scale, parameter_scale=Mono())
         assert isinstance(result.weight_decay_gradient_coupled, Undetermined)
@@ -380,7 +380,7 @@ def test_declared_clocks_reach_parameterized_rule():
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
     optimizer = Chain(Elementwise(), memory_clocks=clocks)
     derivation = derive_for(mlp(biases=False), optimizer)
-    training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
+    training = ranged(Mono.of(tokens=-1), duration_exponent=None, stationary_mean_response=Mono(), integrated_covariance=-h)
     rule = parameterize(derivation, optimizer, training=training)["W_h1"]
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
     assert not rule.gradient_coupled_l2
@@ -456,7 +456,7 @@ def test_declared_clocks_reach_the_rendered_betas():
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
     optimizer = Chain(Elementwise(), memory_clocks=clocks)
     graph = mlp(biases=False)
-    training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
+    training = ranged(Mono.of(tokens=-1), duration_exponent=None, stationary_mean_response=Mono(), integrated_covariance=-h)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
@@ -980,7 +980,8 @@ SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), (
     (Elementwise(), SIGNAL, DRIFT, DRIFT),
     # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
     (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
-                                                      mean_noise_ratio=0.5, stationary_response="centred"),
+                                                      mean_noise_ratio=0.5, stationary_response="centred",
+                                                      duration_exponent=MATCHED),
      HALF, HALF),
 ])
 def test_step_rms_hand_derived(transform, scale, lr, update):
@@ -1104,7 +1105,8 @@ def test_a_gain_whose_sign_the_base_betas_set_is_read_at_the_given_betas():
 POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
 
 
-FIXED_CENTRED = {"stationary_response": "centred"}
+FIXED_CENTRED = {"stationary_response": "centred", "duration_exponent": MATCHED}
+ASSERTED = {"duration_exponent": MATCHED}
 DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
 
 
@@ -1112,9 +1114,9 @@ DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
     (Elementwise(memory_class="fixed"), FIXED_CENTRED, 0, 0.01),
     (Elementwise(memory_class="hybrid"), {}, 0, 100.0),       # the mean branch (fixed first clock): output 0
     (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT)), DECLARED, Fraction(1, 2), 0.01),
-    (Elementwise(), {}, 1, 0.01),
+    (Elementwise(), ASSERTED, 1, 0.01),
     (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT)), DECLARED, 2, 0.01),
-    (Identity(), {}, 1, 0.01),          # heavy ball: the filter's partial sum, output B^-1 D^1/2
+    (Identity(), ASSERTED, 1, 0.01),    # heavy ball: the filter's partial sum, output B^-1 D^1/2
 ], ids=["adam_fixed", "adam_hybrid_mean", "adam_faster", "adam_slow", "adam_slower", "heavy_ball_slow"])
 def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
     # the shipped `execute` of the transform, run for the k = D/B steps of each (B, D) on gradients of mean `mean` D^-1/2 plus
@@ -1140,16 +1142,13 @@ def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
         assert measured / rms[0] == pytest.approx(predicted, rel=0.1), (batch, tokens)
 
 
-HEAVY_BALL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5)
-
-
 def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False):
     """The final weights of a W_h1 (20000 entries, all ``init``) after the k = D/B steps of shipped SGD
     (`EngineOptimizer` on `param_groups` of the rendered rule, base lr 0.01 and betas (0.9, 0.99) at B, D = 16, 2048),
     on gradients of mean 0.5 D^-1/2 plus noise of variance 1/B, and its param group. ``ungained``: decay without heavy
     ball's gain (master's wd D^-1/2), the rendered wd times the rendered 1 - beta1 ratio."""
     graph = mlp(biases=False)
-    rule = parameterize(derive_for(graph, SGD), SGD, training=HEAVY_BALL)["W_h1"]
+    rule = parameterize(derive_for(graph, SGD), SGD, training=WEAK)["W_h1"]
     ratios = {"width": 1, "batch": batch / 16, "tokens": tokens / 2048}
     weight = torch.nn.Parameter(torch.full((100, 200), init, dtype=torch.float64))
     groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=SGD, graph=graph,
@@ -1222,7 +1221,8 @@ def test_a_fixed_force_has_no_iso_horizon_family_on_every_memory_class(transform
     assert fixed.mean_gradient != _family_mean(fixed)
     result = schedule(transform, fixed)
     assert result.lr == Undetermined(NO_ISO_HORIZON_FAMILY)
-    family = TrainingScale(_family_mean(fixed), axis_ranges=fixed.axis_ranges, mean_noise_ratio=0.5)
+    family = TrainingScale(_family_mean(fixed), axis_ranges=fixed.axis_ranges, mean_noise_ratio=0.5,
+                           duration_exponent=MATCHED)
     assert not isinstance(schedule(transform, family).lr, Undetermined)
 
 
@@ -1507,9 +1507,9 @@ def test_slow_lion_memory_follows_its_beta2_clock():
     lion = Elementwise(damped=False, memory_class="slow")
     assert [r for _, r in lion.momentum_filter((0.99, 0.999)).tails] == [0.999]
     H = Mono.of(batch=1, tokens=-1)
-    assert schedule(lion, WEAK).lr == H      # lr = horizon - response, response degree 0
+    assert ref.at_matched_horizon(lion, WEAK).lr == H      # lr = horizon - response, response degree 0
     split = transform_rule_data(lion, memory_clocks=MemoryClocks(H, H / 2))
-    assert schedule(split, WEAK).lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=H / 2, unit=H)[0]
+    assert ref.at_matched_horizon(split, WEAK).lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=H / 2, unit=H)[0]
 
 
 def test_iso_horizon_is_each_parameter_family_at_its_exposure():
@@ -1570,7 +1570,7 @@ def test_a_fixed_clock_has_no_accumulated_covariance_and_reads_its_taps_at_the_e
 def test_the_reading_is_exact_off_the_probes_asymptotics(a):
     """A slow gap read off two probes by a slope misreads small clocks; the leading monomials do not: Lion's argument
     on (B/D)^a has alpha = min(2 a, a) = a (p15 (7.20)), lr = (B/D)^((1 + a)/2)."""
-    rule = schedule(_clocked(Elementwise(damped=False), a), WEAK, betas=(0.9, 0.999))
+    rule = ref.at_matched_horizon(_clocked(Elementwise(damped=False), a), WEAK, betas=(0.9, 0.999))
     assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=DRIFT * a, unit=DRIFT)[0]
 
 
@@ -1590,7 +1590,7 @@ DEGREE_ZERO = [Elementwise(damped=False), Dual(kind="sign"), Dual(kind="rows"), 
 def test_a_degree_zero_readout_follows_the_joint_clock_algebra(transform, a):
     """lr = (1 + alpha)/2 in B/D (claim post_filter_joint_clock_algebra at kappa = alpha), alpha = min(a, 1) for the
     EMA-type filters of sign, Lion and Muon's Nesterov momentum; p16 section 10 for sign (unverified)."""
-    rule = schedule(_clocked(transform, a), WEAK)
+    rule = ref.at_matched_horizon(_clocked(transform, a), WEAK)
     kappa = DRIFT * min(a, 1)
     assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=kappa, unit=DRIFT)[0]
     assert rule.weight_decay == DRIFT - rule.lr
@@ -1663,7 +1663,7 @@ def test_mars_lions_second_weight_is_read_per_clock(a1, a2, betas, outcome):
     weights are nonnegative at leading order, refused where one is negative or its sign needs base betas."""
     slow = replace(Corrected(Elementwise(damped=False)), inner=Elementwise(damped=False, memory_class="slow"))
     clocks = MemoryClocks(DRIFT * a1, DRIFT * a2)
-    rule = schedule(transform_rule_data(slow, memory_clocks=clocks), WEAK, betas=betas)
+    rule = ref.at_matched_horizon(transform_rule_data(slow, memory_clocks=clocks), WEAK, betas=betas)
     if isinstance(outcome, Mono):
         assert rule.lr == outcome
     else:

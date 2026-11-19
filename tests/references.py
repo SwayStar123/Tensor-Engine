@@ -6,11 +6,13 @@ A mismatch is a finding, not a failing engine: known ones are listed in
 
 Exponents are in width n (as Mono). Keys: (param_role, quantity).
 """
+from dataclasses import replace
 from fractions import Fraction
 from typing import NamedTuple
 
 from tensor_engine import Mono, Undetermined
 from tensor_engine.exponents import mono_min
+from tensor_engine.sde import schedule
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
@@ -314,6 +316,21 @@ POWER_LINES_ADAMW = {
     "timescale_tpp": Mono.of(tokens="-0.527", parameters="0.527"),
     "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
 }
+
+
+MATCHED_REASON = "matched horizon is gamma_D = "
+
+
+def at_matched_horizon(transform, scale, **kwargs):
+    """``transform``'s schedule on ``scale``'s family at its own matched horizon (the gamma_D its unasserted reason
+    names), as the papers' trajectory-matching rules read it; a schedule refused for another reason, or not reading
+    gamma_D, as it is."""
+    unasserted = schedule(transform, replace(scale, duration_exponent=None), **kwargs)
+    reason = getattr(unasserted.lr, "reason", "")
+    if MATCHED_REASON not in reason:
+        return unasserted
+    return schedule(transform, replace(scale, duration_exponent=Fraction(reason.rsplit(MATCHED_REASON, 1)[1])),
+                    **kwargs)
 
 
 def engine_iso_horizon_adamw(schedule):
