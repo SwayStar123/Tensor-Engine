@@ -185,6 +185,19 @@ class Mul(Primitive):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
         return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)
 
+    def value_number(self, op, numbering, xs, layer):
+        from ..tp.atoms import each
+        return each(lambda a, b: numbering.product(a, b, ("mul",)), *xs)
+
+    def kernel(self, op, model, xs, layer, name):
+        axes = model.axes(op.output)
+        return model.onto(xs[0], axes) * model.onto(xs[1], axes)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        a, b = xs
+        return model.slots(lambda: model.reduce(g * model.onto(b, g.axes), a.axes),
+                           lambda: model.reduce(g * model.onto(a, g.axes), b.axes))
+
 
 def _powers(t, seen=None) -> Counter:
     """The factors of a chain of `mul` ops ending at ``t`` (each a tensor no `mul` produced) with their powers."""

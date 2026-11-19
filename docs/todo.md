@@ -27,20 +27,51 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **R2 Cross-architecture transfer, open after task 134.** → `research/cross_arch_conversion.md`
   - κ comes from the TP limit (`tp.kappa`, held-out, bounded) with the readout in its width limit (P115: reduced
     class space, SGD's targets integrated, particle halves for b; no K / V bias, no K-sized array); ratios are paired
-    across the models. Open: the hidden kernel exactly where `cl-kappa-exact-a`'s recursion has it (`tp.kernel.
-    row_kernels`, zero particle bias) once it lands; degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
+    across the models. SGD groups the kernel recursion covers read exact A, B (`tp.kernel.row_kernels` through
+    `kappa.kernel_step`, no particle bias); the particle path stays where it refuses. Open: degree-4 U-statistics for two-mean kernels (P115 §6.2, open gap 4);
     attention / delta-rule layer statistics at finite T stay width-extrapolated (nested Richardson, O(V⁻³) left,
     `KAPPA_PARTICLE_BIAS`); unbiased only with the covariance-state engine's multilevel estimator (P126).
+  - Sign atoms (`tp.atoms`; P80, P87–P90, round 2 `pro_answers/verify/sign_atoms_r2.md`): derived only for a
+    readout's one-class exact ties under Gaussian features; everything else refuses. Open, each with its source:
+    - multi-class readout environments (E[W^T H0 W] over rank d ≥ 2, a 2d-angle integral; P80 (7.2));
+    - hidden whole-group ties (W = -eta E_loc[b sgn(q^T F)], local averaging at depth; r2 table §2, goldens tanh2
+      0.07785 / 0.06602, deep 0.08550);
+    - hidden partial atoms: B_lead + E[W^T H0 W] is false; the mixed acceleration 2E[r0^T Q(L, A)] (+ 2E[T0^T H0 W]
+      at even order) is zero only under the W-5 local-readout certificate (goldens pooled 1.1284, embed 0.03840);
+    - limit-only ties in one attention layer (W_V / W_O, ± residual: P113 Thm 7.1, goldens 0.05066 / 0.05935 /
+      0.05935); deeper ones refuse until O-2 (golden attn_deep 0.0218); "E a unchanged" there a conjecture (P115);
+    - the limit-only witness at the check width (P95 Thm 1); now any limit-level relation the finite level lacks
+      refuses;
+    - reporting: ΔB split (tangent square, cross, mixed), the exact atom probability over count vectors ((56) under
+      independent signatures), the environment covariance and rank, a1 only on fully tied events or with alpha_bd
+      (P90 W-3, golden 0.0551 / 0.3308), an m^-1/2 rate only under a certified small-ball condition;
+    - W_Q / W_K at uniform attention: A0 = B0 = 0 (refused as "a -> 0"), say kappa undefined in the reason;
+    - eps at the fluctuation's size (P80 T11.1, r2 (75)); damped Adam's O(m^-1/2) error is not reported;
+    - a fully cancelled gradient under damped Adam in `LimitModel.train` (its order unknown);
+    - `ATOM_READING_BOUND`: the sampled law's P E[sup] estimates P E[sup | atom]; the particle estimator (no bound) refuses
+      every atom; a sharper sup (the step's actual sign patterns) would shrink the added error;
+    - primitives without `value_number` (rope, delta rule, keymask, pools refuse); token-dependent label laws
+      (`DataLaw` lacks them).
+  - Exact a_h and Gauss–Newton b_h at init (`tp.kernel`, no particles; PR #250) cover growing contraction axes only.
+    Both demos put heads on the growing axis at d_head = 8: QK-norm, the scores, ℓ2 over d_k and shortconv refuse every
+    group (per-head integral of dimension d_head(2P+2) = 528 at P = 32, no bounded cubature). Next: sample the head
+    particle only, exact elsewhere (the control variate), then let `tp.kappa` read its kernels for non-linear steps too. Also open: a fold whose slices
+    differ in law (real RoPE frequencies) is refused though a periodic mixture is exact. A bias on a split's fixed
+    axis is refused (its gradient a CLT sum over the particle), though SGD's E[a] is the Gram n·E[g_H g_S].
   - Arm (d)'s export is not regenerated: at the proxy's vocabulary `LimitModel._slices` holds one masked init copy
     per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
     replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
     copies) and logits chunked by row, or a smaller stated proxy vocabulary.
-  - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
-    per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
-    1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
-    κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
-    W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
-    `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
+  - GDN / KDA behind a delta mixer's output norm: v and a per-head decay are read (radial; P85's table per slot,
+    `DeltaRule.degenerate_rows`); q, k and upstream stay refused. In the demos the read groups' first step does not move
+    the logits (a → 0), so no new κ there. Open: (1) wire `tp.row0`'s certified quadrature over s into the particle
+    program (per head at its U and gradient coefficients: Rao-Blackwellise position 0's s), which un-refuses the
+    transverse groups at one position (sign, Adam, SGD off coincidence; SGD on coincidence diverges); it needs the law
+    of s (spherical only for isotropic q, k: silu-then-normalise is not); (2) positions 1..3 (order 2..4) have no row
+    theory, so with more than one position q, k and an erasing beta stay refused. (3) Recheck the gate's coincident
+    guard (d_v <= 3 refused, P85 (9.2)): findings 2026-11-18 'The position-0 gate's coincident guard at d_v ≤ 3 may be
+    conservative'. The kernel (`tp.kernel`) refuses the fixed-axis norm itself, so its exact a_h reaches none of these
+    groups.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
@@ -188,8 +219,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Normaliser tail over batch / position statistics.** `norm._tail_guard` derives vanishing orders over feature
   entries only, so a statistic over batch or position slots refuses its gradient. Derive the order as the rank of
   the slots' input law (a linear map of d data features: at most d, less what centring removes).
-- **SGD's normaliser-tail threshold is too broad.** `norm._tail_guard` refuses at order ≤ 8 whenever any group's step
-  is linear, also for gradients read once (order > 4 suffices) or feeding only Adam groups (findings 2026-11-18).
 - **TP: an unrecorded layout's `axis_links` raises out of `tp/spaces.py:index_spaces`** as a bug, not a refusal
   (pre-existing; TP-gaps review).
 - **Use-sum premise: derive where it is stated (#160 review).** Its executed oracle covers one scan graph and divides by

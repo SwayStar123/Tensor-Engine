@@ -1,10 +1,12 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
+from fractions import Fraction
+
 import math
 
 from .. import rulelang
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import FirstStepRefused, KernelRefused, LimitRefusal
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
@@ -211,6 +213,27 @@ class Scale(Primitive):
             if mask is not None:
                 x.mask = mask.expand(x.shape)
         return model.tape.scale(x, model.factor(op), name)
+
+    def value_number(self, op, numbering, xs, layer):
+        """c x: c the fused factor, exact where it does not move with the width; one that does, a linear map tagged by
+        the op (the same at every row)."""
+        from ..tp.atoms import Undecided, combine, each
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            raise Undecided(f"scale {op.output.name}: a fixed table")
+        f = numbering.limit.factor(op)
+        if f.exp == 0:
+            return each(lambda s: combine((Fraction(f.coef), s)), xs[0])
+        return each(lambda s: numbering.linear(s, ("scale", op.output.name, layer), False), xs[0])
+
+    def kernel(self, op, model, xs, layer, name):
+        if "table_value" in op.attrs or "buffer" in op.attrs:
+            raise KernelRefused(f"scale {op.output.name}: a fixed table: no kernel map")
+        f = model.factor(op)
+        return xs[0].scale(f.coef, f.exp)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        f = model.factor(op)
+        return [g.scale(f.coef, f.exp)]
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         if "table_value" in op.attrs or "buffer" in op.attrs:

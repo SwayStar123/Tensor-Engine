@@ -57,6 +57,10 @@ class FirstStepRefused(DerivationError):
     """A graph, op, parameter use or transform the first-step constants (`step_constants`) do not compose."""
 
 
+class KernelRefused(LimitRefusal):
+    """An op or transform whose exact first-order gain at init (`tp.kernel`) is not derived, with the reason."""
+
+
 # What the library raises where the theory or engine does not reach, one per layer: a refusal carries its reason; any
 # other error escaping a public call is a bug.
 REFUSALS = (DerivationError, LimitRefusal, FrontendError, UnsupportedMeasurementError)

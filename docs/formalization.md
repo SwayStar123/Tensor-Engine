@@ -2028,6 +2028,45 @@ Cited, read by none (research areas):
 - [x] `reflection_odd_cross_zero`: a law-preserving map that flips one member's term and keeps another's zeroes their
   cross moment (the frozen-stream rho -> 0 of `ALIGNED_ROUTED_PRODUCT`; P78 (19), P85 (9.1)).
 
+## Exact first-step gain and curvature (`claims/kappa_kernel.py`, `Proofs/KappaKernel/`; P77b, P79, P80)
+Cited by `tp.kernel` / `tp.kappa` / `tp.program`, read by none (research area); `tests/test_claims_kappa_kernel.py`
+checks each against the shipped path:
+- [x] `kernel_batch_contractions`: over a finite example law, E of `tp.kernel`'s per-replica a and b (iid step and
+  held-out batches, matrix kernel, any residual and curvature, 1/T per sequence) splits into one-draw and mean-tangent
+  terms; P77b (22), (23) (one held-out example) and (25) are corollaries. Bilinear kernel gains only (SGD, Adam with
+  eps above the gradient); Adam's ψ(G) gains are not batch means of one-draw tangents.
+- [x] `gram_gjg_moment`: for G = (1/m) Σ v vᵀ, v ~ N(0, I_K) (Isserlis proved, `StepConstants.isserlis_four`):
+  E G J G = (1 + 1/m) J + tr(J) I / m, and E r'ᵀ G H0 G r = (1 + K/m) r'ᵀ H0 r for r ⊥ 1 (exact at the uniform logits
+  only): the K-linear part of `KAPPA_PARTICLE_BIAS`'s 1/V coefficient (the series is in 1/V, coefficients affine in
+  K).
+- [x] `softmax_hessian_lipschitz`: ‖H‖ ≤ ½, softmax ½-Lipschitz (mean value theorem), ‖H(f) − H(g)‖ ≤ 3‖p − q‖ ≤
+  (3/2)‖f − g‖, ‖H0‖ = 1/K for K ≥ 2: the error of b's H0 forms.
+- [x] `psd_null_iff`, `balanced_signature_gradient_zero`: rᵀV = 0 a.s. iff E V Vᵀ r = 0; a signature-balanced batch's
+  readout gradient is zero, and with a positive definite moment on the active signatures only then (P80 (3.7),
+  probability-one side; the analytic no-atom dichotomy (3.5) is not formalised).
+- [x] `parity_t_even_w_odd` (P114 §7.1): W = R (dᵀ Q_i d)_i is R-odd for any step d odd in R (the batch gradient
+  η ψ(Σ_b (R L_b)ᵀ r_b), odd ψ, is one; T = -R L' d is R-even), so a flip-invariant law of (R, jets, step residuals,
+  held-out residual r') gives E[r'ᵀ W] = 0 (`BP_LIKE_READOUT`); also E[R A Rᵀ H R h] = 0.
+- [x] `transfer_explicit` (P114 (6.1)-(6.3)), cited by `EXACT_B_NO_RATE`: the quotient bound (the engine checks only its
+  hypothesis), and the width-n transfer of A and B with explicit constants (E|f|² <= K/n, and E[r0ᵀ W⁰] = 0 which
+  `parity_t_even_w_odd` discharges, as hypotheses). `FirstStep.error` has no such term.
+- [ ] `readout_fourth_moment` (P114 (5.1)): not formalised (needs the χ²_K fourth moment and the rotation of a Gaussian
+  readout onto the tape's singular directions).
+
+## The kappa estimator's exact steps (`claims/kappa_estimator.py`, `Proofs/KappaEstimator/`; P115, P112, P87)
+Cited by `tp.kernel` / `tp.kappa`, read by none (research area):
+- [x] `limit_readout_class_identities`: r_c^T r_d = [c = d] - 1/K, H0 r_d = r_d / K, C_D = I - 1 1^T / K, and
+  `tp.kernel.row_kernels`' a and b as the row kernel contracted with label equalities (P115 (1)-(2)).
+- [x] `iid_label_integration`: E over i.i.d. labels of those a and b (|pi|^2 - 1/K off the diagonal, 1 - 1/K on it),
+  also on a probability space for pairwise independent labels, and E (sum x_i e_i)^2 = sum x_i^2 for centred ones.
+- [x] `class_perm_cancellation`: permutation-fixed vectors are class-constant and orthogonal to every residual; uniform
+  targets average r0 to 0 (`tp.kappa._NO_GRADIENT`; P87 Theorem 2).
+- [x] `ustat_unbiased`: the distinct-particle U-statistic's streaming form and unbiasedness for pairwise independent
+  copies with equal means (P115 (25)-(26)); not yet consumed.
+- [x] `ustat_variance`: its degree-2 Hoeffding variance (P115 (27)); not yet consumed.
+- [x] `richardson_step_bound`, `particle_bias_weights`: `tp.kappa._step_bound`'s 4 q T / (3 - 4 q) and
+  `_particle`'s weights (lambda_j = (2^j - 6 + 2^(3-j)) / 3, lambda_1 = lambda_2 = 0).
+
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors

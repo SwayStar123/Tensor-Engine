@@ -4,7 +4,9 @@ from __future__ import annotations
 import itertools
 import math
 import string
+from collections import Counter
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from functools import cached_property, lru_cache
 from typing import Literal, get_args
 
@@ -206,6 +208,64 @@ class Softmax(Primitive):
             masked, plain = x.mask, fn
             fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
         return model.smooth(fn, op, x, x.axes, name)
+
+    def value_number(self, op, numbering, xs, layer):
+        """Each query's weights over its visible keys (its mask): at the finite level a function of the key multiset
+        reduced by its counts' gcd (1 / gcd times the reduced row's weight, exact); at the limit level, where the
+        scores vanish at r^0 (`Numbering.uniform`), the uniform mean."""
+        from ..tp.atoms import Undecided, combine
+        s = xs[0]
+        if s.ndim != 3:
+            raise Undecided(f"softmax {op.output.name}: not over the key positions of per-pair scores")
+        uniform = numbering.level == "limit"
+        if uniform and (op.output.name, layer) not in numbering.uniform:
+            raise Undecided(f"softmax {op.output.name}@{layer}: scores not vanishing at r^0, its limit weights not "
+                            "uniform: limit-level ties not classified")
+        out = np.empty(s.shape, dtype=object)
+        for i, t in np.ndindex(s.shape[:2]):
+            keys = [u for u in range(s.shape[2]) if _mask(op) != "causal" or u <= t]
+            row = Counter(s[i, t, u] for u in keys)
+            g = math.gcd(*row.values())
+            reduced = tuple(sorted((sig, n // g) for sig, n in row.items()))
+            for u in keys:
+                parts = [a for sig in row for a, _ in sig]
+                out[i, t, u] = numbering.constant(Fraction(1, len(keys))) if uniform else combine(
+                    (Fraction(1, g), numbering.unit(("softmax", reduced, s[i, t, u]), parts=parts)))
+        return out
+
+    def kernel(self, op, model, xs, layer, name):
+        """The executed softmax (its mask) of the scores' r^0 part, deterministic (zero below r^0)."""
+        return _kernel_weights(op, model, xs[0], name)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        """A (g - sum_u A g), A the deterministic weights."""
+        a = _kernel_weights(op, model, xs[0], f"{op.output.name}@{layer}")
+        if g.exp is None:
+            return [g]
+        ag = a * g
+        rows = model.reduce(ag, tuple(x for x in g.axes if x != "K"))
+        return [(ag + (a * model.onto(rows, g.axes)).scale(-1.0)).merged()]
+
+
+def _kernel_weights(op, model, s, name: str):
+    """The weights at init as a deterministic `tp.law.Law`, their error from the scores' (|dA| <= 2 A max |ds| per row),
+    sub-r^0 scores read as zero (`Law.below`); refused for random or growing scores."""
+    import torch
+
+    from ..errors import KernelRefused
+    from ..tp.law import Law, Num, Term
+    if s.axes[:3] != ("B", "P", "K") or s.grow is not None:
+        raise KernelRefused(f"softmax {name}: not over the key positions of fixed scores: no kernel map")
+    if s.exp is not None and s.exp > 0:
+        raise KernelRefused(f"softmax {name}: scores growing like r^{s.exp} (attention sharpening in the limit)")
+    if s.exp is not None and s.exp == 0 and not s.constant_terms:
+        raise KernelRefused(f"softmax {name}: random scores at r^0, each row an integral over a jointly Gaussian score "
+                            f"vector of dimension the keys it sees (up to {model.positions}): no bounded quadrature")
+    scores = s.values() if s.exp == 0 else Num.of(np.zeros(s.sizes))
+    a = softmax(torch.from_numpy(scores.v), _mask(op)).numpy()
+    error = 2 * a * scores.e.max(axis=2, keepdims=True)
+    return Law(s.axes, s.sizes, None, Fraction(0), (Term(Num(a.reshape(-1), error.reshape(-1))),),
+               s.below if s.exp == 0 else s.exp)
 
 
 def _mask(op) -> str:

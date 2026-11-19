@@ -647,10 +647,14 @@ KAPPA_AT_INIT = Stated(
     "A group's kappa is E[b] / E[a] of the loss's quadratic model L0 - c a + c^2 b / 2 on held-out data along its "
     "first optimizer step at init per unit base constant, the group stepping alone, b the full second derivative "
     "(docs/research/cross_arch_conversion.md section 2). Exact in the width limit at fixed batch, positions, depth and "
-    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
+    "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read off three widths). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
-    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
-    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; it needs an "
+    "embedding law with a finite fourth moment (heavier tails break the kernel's rate: P114 section 1.1) and, for sign "
+    "and Adam groups, no atom at 0 in the zero-logit gradient (else an n^-1/2 term and a wrong frozen-residual limit: "
+    "P114 section 1.2). The limit stands for the finite width up to a width error whose 1/r coefficient is "
+    "group-dependent, not assumed small (~100 kappa for attention W_o: P114 R1); damped Adam's eps error is a "
+    "separate term (P114 section 1.3). A kappa ratio predicts the ratio of "
     "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
     "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
@@ -660,7 +664,7 @@ KAPPA_STEP_EXPANSION = Stated(
     "`tp.kappa`'s step bound: kappa at step h (extrapolated over the widths) is kappa + sum_j k_j h^(2j) with "
     "|k_j h^(2j)| <= rho^(2j-2) |k_1 h^2|, "
     "rho the stencil's largest distance ratio to a recorded singularity in c (a normaliser row's complex zero, a kink "
-    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer. Likewise for a paired ratio of two models' "
+    "or top-k crossing); no other singularity (e.g. tanh's poles) is nearer, and with none recorded (rho 0) kappa_h has no h^4 term. Likewise for a paired ratio of two models' "
     "kappa_h (`tp.kappa.ratio`), rho the larger of the two, the denominator's kappa_h having no zero nearer (checked "
     "only as each side's kappa bounded away from 0 by its Monte Carlo and step terms). Not derived.",
 )
@@ -700,6 +704,113 @@ KAPPA_SAMPLING_NORMAL = Stated(
     "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
     "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
     "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
+
+KERNEL_FIRST_ORDER_ERROR = Stated(
+    "kernel first-order error",
+    "`tp.kernel`'s error bound on the exact a: each integral's own bound (trapezoid, Riemann brackets) is rigorous; "
+    "the errors of its inputs (earlier integrals' covariances and coefficients) are propagated to first order (Price's "
+    "theorem for Gaussian expectations, products' linear terms plus their cross term), their higher orders dropped. "
+    "Adam's sign gain on two Gaussian factors is the exception: its covariances' errors enter as an estimate (relative "
+    "scalings at their largest relative entry error, by its homogeneity), not a bound, and its error also carries the "
+    "bound on eps's part of the step (|psi - sign| <= min(1, eps / |y|)), a model term, not a numerical one.",
+)
+
+BP_LIKE_READOUT = Stated(
+    "bp-like readout",
+    "`tp.kernel`'s exact b is its Gauss-Newton part sum_h w_h fdot(h)^T H(h) fdot(h) alone (fdot the kernel tangent of "
+    "the actual step, H the cross-entropy Hessian at the r^0 logits): the network-curvature part <grad_f L, "
+    "d^2 f / dc^2> is dropped at r^0. It vanishes in the limit for a BP-like readout R: untied, centred, "
+    "sign-symmetric, Gaussian, independent of the hidden jets and never read forward (the tangent T is even in R, "
+    "the second jet W odd, so E[r0^T W] = 0 when (R, jets, residuals) and (-R, jets, residuals) share a law, "
+    "`claims.PARITY_T_EVEN_W_ODD`; P79 Thm 1, P114 section 7.1, given `TANGENT_UNIFORM_INTEGRABILITY`). Checked "
+    "from structure: the loss input is a plain linear readout's output (nothing curved after it), its weight not read "
+    "upstream of its input (tied: refused) and an i.i.d. centred Gaussian draw or zero (else refused). At finite width "
+    "the dropped part is O(1/n), not o(1/n): the same order as the Gauss-Newton part's own deviation (P83's residual "
+    "MLP: n E[r^T W] = -2e-3 against n (E b_n - b) = 2e-3).",
+)
+
+TANGENT_UNIFORM_INTEGRABILITY = Stated(
+    "tangent uniform integrability",
+    "`tp.kernel`'s exact b is the width limit of E b_n only if the held-out tangent T_n = df/dc and second jet "
+    "W_n = d^2 f / dc^2 are uniformly integrable: sup_n E|T_n|^(2+delta) and sup_n E|W_n|^(1+delta) finite for some "
+    "delta > 0 (Vitali; P79 section 1.4). Not proved. It fails where a statistic has mass near 0: L2 normalisation "
+    "over a fixed axis d_k under SGD with first-token coincidence has T proportional to |q|^-2, in L^(2+delta) only "
+    "for d_k > 4 + 2 delta, its fourth moment (a rate's premise) only for d_k > 8 (P114 (2.3); F.normalize's clamp "
+    "makes it finite only at clamp-sized values below that). The kernel refuses every normaliser over a fixed axis "
+    "(`primitives.norm._kernel_scaled`), so it never reaches that case; `tp.kappa`'s particles refuse d <= 4, and "
+    "d <= 8 under a gradient-scaled step on coincident rows (`NORMALISER_TAIL`).",
+)
+
+SIGN_ANTI_CONCENTRATION = Stated(
+    "sign anti-concentration",
+    "A sign group's exact b (its first step the sign of the gradient's leading coefficient: "
+    "`LimitRule.undamped_sign`) also needs that leading coefficient G0 with no atom at 0 (else refused: "
+    "`tp.atoms`) and anti-concentrated, Pr(0 < |G0| <= t) <= L t^alpha for some L, alpha > 0, so the "
+    "finite-width step's sign leaves sign(G0) on a vanishing set (P79 (1.18)). Not checked.",
+)
+
+REPLICA_NORMAL_APPROXIMATION = Stated(
+    "replica normal approximation",
+    "`tp.kernel`'s sampled data expectation (a declared law too large to enumerate): the replica mean of a and b is "
+    "taken as normal, t se (Student-t at `tp.kappa.TAIL`) bounding its sampling error. Not derived, and invalid for "
+    "skewed replicas: a Bernoulli(0.03) law at R = 32 misses its nominal 0.27% interval 38% of the time (P115 "
+    "section 10.2); a certified (empirical Bernstein) bound is vacuous at these R. Absent where the law is enumerated.",
+)
+
+EXACT_B_NO_RATE = Stated(
+    "exact b: derived under stated assumptions; no rate",
+    "`tp.kernel`'s exact b is the limit of E b_n under `BP_LIKE_READOUT`, `TANGENT_UNIFORM_INTEGRABILITY` and, for "
+    "sign groups, `SIGN_ANTI_CONCENTRATION`; the engine states no width rate for it. A rate is proved only for SGD "
+    "hidden matrices of a pre-RMSNorm residual MLP or SwiGLU stack with a final RMSNorm, a BP-like readout and "
+    "Gaussian embeddings, one SGD step from init at the muP lr: |kappa_n - kappa| = O(n^-1/2) (P83's premises, P114's "
+    "M4 and transfer theorem); O(1/n) there, coefficient about 12 b for tanh and 8 b for SiLU, is numerical. "
+    "Attention, GDN, the embedding or first matrix under SGD: numerical only (n = 64 to 512), with 1/n coefficients "
+    "of ~100 b for attention W_o (measured, n = 128 to 512; mechanism conjectured: per-head kernel fluctuation, "
+    "P114 R1), so for W_o and head-internal groups this b is the limit, not a width-n value. Sign and damped Adam: "
+    "conditional only, the damping error a term separate from the width's. Tied embeddings: none. No 1/n coefficient "
+    "is universal or carries across architectures.",
+)
+
+EXACT_TIES = Stated(
+    "exact ties",
+    "`tp.atoms` value-numbers rows with the identities exact at every width: linear maps, sums and products expanded, "
+    "attention key sets as multisets (counts reduced by their gcd), the activations' declared parities and positive "
+    "homogeneity. Two rows with one value number are one computation at every width; a sign step's atoms (a leading "
+    "gradient entry its rows cancel exactly) are read from these identities alone, first step only.",
+)
+
+ATOMIC_INDEPENDENCE = Stated(
+    "atomic independence",
+    "Distinct value numbers (`tp.atoms`) satisfy no exact linear relation at finite width (P88 A1: non-polynomial "
+    "maps of pairwise non-parallel Gaussian arguments are linearly independent; the folded parities are the relations "
+    "it allows). Not proved through depth, norms or attention; a cancellation the kernel's law shows and the numbering "
+    "does not explain refuses (`tp.kernel._Atoms.check`).",
+)
+
+FINITE_DATA_LAW = Stated(
+    "finite data law",
+    "A sign step's atoms are decided over the declared `DataLaw`: token ids i.i.d. over positions from a finite law, "
+    "targets independent of them; every positive-probability batch is enumerated by its sequences' counts, labels free "
+    "within the targets' support (`tp.atoms.Atlas`).",
+)
+
+ATOM_READING_BOUND = Stated(
+    "atom reading bound",
+    "A sign atom `tp.kernel` does not correct exactly (more than one signature class, a hidden or limit-only tie, eps "
+    "between the atom remainder's order and the gradient's) is read at its leading value (a readout's single-class "
+    "one: corrected), with P sup |delta b| added to b's error and, where it may move a (partial or limit-only ties), "
+    "P 2 sup |a| to a's: sup from |sign| <= 1 (`LimitRule.kernel_bound`) and the held-out curvature's largest "
+    "eigenvalue; P the atom draws' exact weight over an enumerated law, else `tp.atoms.Atlas.probability`'s bound "
+    "times the sampled draws' mean of sup (E[sup | atom] = E[sup]: sup reads the held-out batch alone; its se joins "
+    "the reported se). b on partial and limit-only ties is refused (their mixed acceleration, sign_atoms_r2 W-5).",
+)
+
+MAXIMAL_UPDATE_STEP = Stated(
+    "maximal update step",
+    "A parameter group with no growing axis, stepped at its derived (maximal-update) rate, moves every intermediate "
+    "O(1) per unit step: its first-step tangent at the logits is O(r^-1/2) (P87 R-P87 a), so a sign atom of it moves "
+    "neither a nor b at r^0. Shown numerically for scalar gates (P87 referee), not proved.",
+)
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
@@ -1668,28 +1779,40 @@ NORM_EPS_DOMINANCE = Stated(
     "structurally.",
     check="norm_eps_dominance",
     remainder=NORM_EPS_DOMINANCE_BEYOND_SAMPLE)
-# The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
+# The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): its input's order is checked
+# (above 4; above 8 for a step not scale-invariant on rows a held-out row can equal), this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
     "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
     "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
-    "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
-    "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
-
-# `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
-DELTA_RULE_ROWS = Stated(
-    "delta-rule output rows",
-    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
-    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
-    "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
-    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
+    "checked where a gradient-scaled step moves a held-out row through its own gradient: E ||x||^-4, E ||x||^-8); a "
+    "lower order's order-k derivative term needs d > 2k for its mean square and d > 4k for its estimate (twice that "
+    "there), unchecked.")
 
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",
     "a norm statistic over a fixed group whose extent the graph does not declare has at least two entries per group "
     "(three when centred), so its backward keeps a tangential part and the change through it is attained; a group of one entry "
     "is a declared count, which the engine reads as zero, never this premise.")
+
+# `DeltaRule.degenerate_rows`: which delta-rule positions may be degenerate, and why v and a per-head decay move them
+# boundedly
+DELTA_RULE_ROWS = Stated(
+    "delta-rule output rows",
+    "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . Phi(t, s) k_s, vanishes with order at "
+    "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), and V_t's t + 1 "
+    "<= dv value columns have sigma_min vanishing with order (v's order over dv) - t, the decay bounded away from 0: so "
+    "a change of v or of a per-head decay moves o_t by O(|o_t| / sigma_min(V_t)).")
+
+# `norm._row_verdict`'s gate at position 0 (P85 §9, `pro_answers/verify/p85.md`)
+ROW0_REGULAR_JOINT = Stated(
+    "row-0 regular joint law",
+    "the delta rule's position-0 scores on a held-out row and a step row, (s_held, s_train), have a bounded Lipschitz "
+    "joint density with no mass on the diagonal unless the rows coincide (a shared token), and each score's law is "
+    "even given the head's other variables (q's sign independent of beta, of v and of the gradient factors; q and k "
+    "distinct tensors, which is checked): the gate's held-out gain is then exactly 0 off coincidence (an odd integrand "
+    "against an even law, P85 (9.1)) and Theta(sqrt(eps)) on it (P85 (9.2)-(9.3)); not checked from the particles.")
 
 SOFTPLUS_RARE_STRADDLE = Stated(
     "rare threshold straddles",

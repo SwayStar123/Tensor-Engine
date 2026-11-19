@@ -65,6 +65,7 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..provenance import source
 from ..sde import Undetermined
+from ..solve import upstream_params
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
@@ -110,6 +111,11 @@ def transform_of(optimizer, param, geometry, momentum: float | None = None) -> T
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
     transform.limit_rule()
     return transform
+
+
+def _vanishing(node: Node) -> bool:
+    """Whether a tensor's r^0 coefficient is zero (scores of a softmax that is uniform in the limit)."""
+    return node.value.lead is None or node.value.lead < 0
 
 
 def _takes(transform: Transform | None, setting: str) -> bool:
@@ -434,6 +440,9 @@ class LimitModel:
         self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
         self.stated: list = []                 # `Trace.stated`
+        self.step_refusals: dict = {}          # parameter -> refusals its next update reads (`refuse_steps`)
+        self.residual = None                   # the last cross-entropy seed at r^0 (batch, positions, classes)
+        self.sign_steps: set[str] = set()      # the groups whose first step was an undamped sign step
         self._degenerate: dict = {}            # op output -> (why its rule degenerates at init, on which entries)
         self._init_inputs: dict = {}           # op output -> its input at init (`init_input`)
         self.smooth_reach: dict = {}           # op output -> how far into its smooth region the last step reached
@@ -574,6 +583,7 @@ class LimitModel:
         (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
         self.batch, self.positions = tokens.shape
+        self.tokens = tokens
         values: dict[tuple, Node] = {}
         self.values = values            # this pass's, as it is built: the previous pass's arrays are released first
         given = dict(inputs or {})
@@ -866,6 +876,40 @@ class LimitModel:
         """`Trace.refusals` (`Tape.refusals`)."""
         return self.tape.refusals
 
+    def refuse_steps(self, params, message: str) -> None:
+        """Refuse the next update of ``params`` (parameter names, or keys for one copy; `step`: the value reads
+        ``message`` from then on), not every gradient through the tensor that raised it: a refusal scoped by how a
+        parameter steps."""
+        for p in params:
+            self.step_refusals.setdefault(p, set()).add(message)
+
+    def behind(self, name: str) -> set[str]:
+        """The parameters whose gradient flows back through tensor ``name``: those upstream of it, and in a repeated
+        block every parameter of the block (the next layer's copy reads them through the stream)."""
+        op = self.graph.tensors[name].producer
+        stream = self.in_block.get(op)
+        block = self.blocks[stream].ops if stream is not None and self.blocks_of(stream) > 1 else ()
+        return upstream_params([self.graph.tensors[name]]) | {o.param.name for o in block if o.param is not None}
+
+    def coincident_rows(self, tensor: str) -> bool:
+        """Whether a held-out row of ``tensor`` can equal a step row with positive probability: every graph input its
+        first row reads (along each op's `Primitive.first_row_inputs`) is identical across sequences with positive
+        probability (`Encoding.identical_across`: a position index always, token ids under any finite law, sum_t p_t^2
+        > 0); a continuous input reaching it rules it out. Dropping what only later rows read can only add
+        coincidence: the refusals it feeds stay sound beyond the first row."""
+        pending, seen, inputs = [self.graph.tensors[tensor]], set(), {}
+        while pending:
+            t = pending.pop()
+            if t.name in seen:
+                continue
+            seen.add(t.name)
+            if t.producer is None:
+                inputs[t.name] = t
+            else:
+                pending.extend(t.producer.inputs[i] for i in of(t.producer).first_row_inputs(t.producer))
+        return all(ops.ENCODINGS[t.encoding].identical_across(
+            math.prod(int(self.layout.base[d.name]) for d in t.dims), self.positions) > 0 for t in inputs.values())
+
     def init_input(self, name: str, x: Series) -> Series:
         """At init, record ``x`` as the input of the rule producing ``name``; return the recorded one."""
         if self.at_init:
@@ -1154,6 +1198,8 @@ class LimitModel:
             residual = torch.softmax(logits.movedim(class_axis, -1), -1) - dist
             residual = residual * weight if weights is not None else residual / (batch * positions)
             return residual.movedim(-1, class_axis)
+        lead = node.value.coef(0)
+        self.residual = gradient(base if lead is None else lead).movedim(class_axis, -1)    # `_sign_check`'s seed
         return gradient
 
     def _objective_seed(self, node: Node, rows: int):
@@ -1189,18 +1235,77 @@ class LimitModel:
                     p.clear()
                 sizes[key] = None
             elif self.is_grown(p):
+                for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if t == 1 else ():
+                    live = [(d, x) for d, x in m.pairs if not (d.is_zero or x.is_zero)]
+                    self._sign_check(key, [[(e + o.lead, term.coef) for f, o in pairs for e, term in f.terms.items()]
+                                           for pairs in (live, [(x, d) for d, x in live])])
                 p.step(t)
                 sizes[key] = p.step_rms(t)
             else:
-                sizes[key] = self._step_explicit(key, p, t)
+                g = p.cotangent()
+                if t == 1 and g is not None and not g.is_zero:
+                    coefs = torch.broadcast_tensors(*(term.coef for term in g.terms.values()))
+                    self._sign_check(key, [[(e, c.reshape(-1, 1)) for e, c in zip(g.terms, coefs)]])
+                elif t == 1:
+                    self._sign_check(key, [])
+                sizes[key] = self._step_explicit(key, p, t, g)
+            refused = frozenset().union(*(self.tape.refusal(m) for k in {key, key.rsplit("__", 1)[0]}
+                                          for m in self.step_refusals.get(k, ())))
+            for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if refused else ():
+                m.refused |= refused
+        self.step_refusals.clear()
         return sizes
 
-    def _step_explicit(self, key: str, node: Node, t: int):
+    def _sign_check(self, key: str, sides: list) -> None:
+        """A first undamped sign step (`LimitRule.undamped_sign`) reads its gradient's leading order only: where its
+        rows cancel an entry exactly (a sign atom on this batch, `tp.atoms.batch_cancels`) or a factor's coordinate is
+        zero there and nonzero at a lower order, it takes at finite width the sign of an order the limit drops (E b
+        moves at O(1), `cross_arch_conversion.md` §2): its update is refused (`refuse_steps`). A zero-init readout leaves
+        the logits exactly zero (the true gradient is its leading term); a group with no growing axis moves the logits
+        at O(r^-1/2) (`MAXIMAL_UPDATE_STEP`). ``sides``: per gradient factor its terms (the product's order,
+        coordinates x columns), the gradient a sum of the factors' outer products (none: exactly zero, checked only for
+        a step without damping, its order unknown)."""
+        from . import atoms
+        name = key.rsplit("__", 1)[0]
+        h = self.hyper[name]
+        order = max((e for side in sides for e, _ in side), default=None)
+        if not h.transform.limit_rule().undamped_sign(h, order):
+            return
+        self.sign_steps.add(name)
+        why = []
+
+        def rows(coefs):
+            return torch.stack([c.reshape(len(c), -1).ne(0).any(1) for c in coefs]).any(0)
+        for side in sides:
+            lead, lower = [c for e, c in side if e == order], [c for e, c in side if e < order]
+            if lead and lower and (~rows(lead) & rows(lower)).any():
+                why.append("a gradient factor's coordinate is exactly zero at the leading order, not at a lower one")
+        if atoms.fluctuating(self) and self.residual is not None:
+            try:
+                role = atoms.Role.of(self, name)
+                cancel = None if role.pooled and not role.readout else atoms.batch_cancels(
+                    self, self.tokens.numpy(), self.residual.numpy(), self.uniform(), role)
+            except atoms.Undecided as e:
+                cancel = f"its exact cancellations are not decided: {e}"
+            if cancel:
+                why.append(cancel)
+        if why:
+            self.refuse_steps([key], f"{key}: an undamped sign step on a gradient whose leading-order entries are "
+                              f"exactly zero ({'; '.join(dict.fromkeys(why))}): their sign is read from orders the "
+                              "limit drops")
+
+    def uniform(self) -> frozenset:
+        """The (softmax output, layer) pairs of the last forward whose scores vanish at r^0: uniform in the limit."""
+        return frozenset((op.output.name, layer) for (out, layer) in self.values
+                         for op in [self.graph.tensors[out].producer] if op is not None and op.kind == "softmax"
+                         and _vanishing(self.values[self._key(op.inputs[0], layer, self.in_block.get(op))]))
+
+    def _step_explicit(self, key: str, node: Node, t: int, g: Series | None):
         name = key.rsplit("__", 1)[0]
         h, st = self.hyper[name], self.state[key]
-        g = node.cotangent() or Series()
         # its value and state read its gradients from now on; an undetermined one's floor reaches the update (`explicit_step`)
         node.refused |= node.grad_refused - {node.undetermined}
+        g = g or Series()
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
         moved = self.moves.get(key, Series())

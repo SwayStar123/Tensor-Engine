@@ -560,13 +560,29 @@ ASSUMPTION_DISPOSITIONS = {
                                       "independent and centred (sqrt(n)), not derived from their covariance"),
     "joint buffer law": ("limit-calculator assumption, not a derivation rule — the TP limit's particles sample a fixed "
                          "buffer (RoPE / ALiBi tables) under its declared width family's joint law"),
+    "kernel first-order error": "limit-calculator approximation, not a derivation rule — `tp.kernel`'s error bound on its exact a and b: each integral's own bound is rigorous, its inputs' errors propagated to first order (Adam's two-Gaussian sign gain: an estimate)",
+    "bp-like readout": "limit-calculator assumption, not a derivation rule — `tp.kernel`'s exact b is its Gauss–Newton part alone: the network-curvature part vanishes at r^0 for an untied, centred, sign-symmetric Gaussian readout never read forward (the structure checked, the vanishing stated; an O(1/n) error at finite width)",
+    "replica normal approximation": "limit-calculator assumption, not a derivation rule — `tp.kernel`'s sampled data expectation (a law too large to enumerate) read as normal, t se bounding its sampling error; absent where the law is enumerated",
+    "tangent uniform integrability": "limit-calculator assumption, not a derivation rule — the held-out tangent and second jet uniformly integrable (L^(2+δ), L^(1+δ)), so E b_n tends to `tp.kernel`'s exact b; fixed-axis normalisers, where it fails, are refused",
+    "sign anti-concentration": "limit-calculator assumption, not a derivation rule — a sign group's leading gradient anti-concentrated at 0 (no atom: refused), so its finite-width sign tends to the limit's",
+    "exact b: derived under stated assumptions; no rate": "limit-calculator label, not a derivation rule — `tp.kernel`'s exact b carries no width rate; the one proved (P83, P114: SGD hidden matrices of a final-normed residual MLP / SwiGLU) is not used",
+    "atom reading bound": "limit-calculator bound, not a derivation rule — a sign atom the kernel does not correct exactly is read at its leading (or corrected) value with P sup|delta a|, P sup|delta b| added to the error: P exact over an enumerated law or bounded over i.i.d. rows, sup from |sign| <= 1 and the held-out curvature's largest eigenvalue (a sampled law: its mean over the draws)",
+    "exact ties": "limit-calculator assumption, not a derivation rule — `tp.atoms` reads a sign step's exact-zero atoms from the identities exact at every width (value numbering: linear expansion, attention multisets, declared parities), first step only",
+    "atomic independence": "limit-calculator assumption, not proved — distinct value numbers satisfy no exact linear relation at finite width (P88 A1); a cancellation the kernel's law shows and the numbering does not explain refuses",
+    "finite data law": "user input, stated — a sign step's atoms are decided over the declared DataLaw's batches (finite token law, targets independent of the tokens)",
+    "maximal update step": "limit-calculator assumption, not proved — a group with no growing axis at its derived rate has an O(r^-1/2) first-step tangent, so its sign atoms move neither a nor b at r^0 (P87 referee, numerical)",
     "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
-                              "over a fixed statistic of at most 4 entries; a bounded input density near 0, and the "
+                              "over a fixed statistic whose input vanishes with order at most 4 (at most 8 for a "
+                              "gradient-scaled step on coincident rows); a bounded input density near 0, and the "
                               "lower orders' tails, are stated"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
                                "vanishes with order min(t + 1, dk, dv) at position t, and v and a per-head decay move "
-                               "it by O(|o|) there (`DeltaRule.radial_inputs`); the densities and injectivity are "
-                               "stated"),
+                               "it by O(|o| / sigma_min) there (`DeltaRule.degenerate_rows`); the densities and the "
+                               "value matrix's sigma_min order are stated"),
+    "row-0 regular joint law": ("limit-calculator assumption, not a derivation rule — the delta rule's position-0 gate "
+                                "is read by the particles as exactly 0 off coincident rows and Theta(sqrt(eps)) on "
+                                "them (P85 §9, refereed; `norm._row_verdict`); the scores' bounded Lipschitz joint "
+                                "density with no diagonal mass is stated"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
@@ -901,7 +917,10 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "joint buffer law", "normaliser input tail", "delta-rule output rows",
+    "joint buffer law", "normaliser input tail", "delta-rule output rows", "row-0 regular joint law",
+    "kernel first-order error", "bp-like readout", "tangent uniform integrability", "sign anti-concentration",
+    "exact b: derived under stated assumptions; no rate", "exact ties", "atomic independence", "finite data law",
+    "maximal update step", "atom reading bound", "replica normal approximation",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
@@ -974,6 +993,11 @@ RESEARCH_AREA_REASONS = {
                  "function, not a claim reading"),
     "RoutedCount": ("the routed product's count bounds and reflection zero behind `ALIGNED_ROUTED_PRODUCT`'s upper bound; "
                     "cited, no rule computes from them"),
+    "KappaKernel": ("finite-batch, Gram-moment, cross-entropy Hessian, sign-atom, readout-parity and width-transfer "
+                    "facts behind `tp.kernel`'s exact a and b and `tp.kappa`'s error (P77b, P79, P80, P114); cited, not "
+                    "read by the TP code"),
+    "KappaEstimator": ("the kappa estimator's class compression, label integration, U-statistic and Richardson weights "
+                       "behind `tp.kernel.row_kernels` and `tp.kappa`'s extrapolations (P115, P112); cited, not read"),
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "
                    "`head-averaged scores` and the `HeadSup` hypothesis; no rule computes from them"),
     "SpreadAttention": ("deterministic cores of P42/P49 on the executed softmax: repeated-key spread supports "

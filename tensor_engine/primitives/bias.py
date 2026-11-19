@@ -10,7 +10,7 @@ from .. import lineage, provenance, rulelang
 from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
-from ..errors import DerivationError
+from ..errors import DerivationError, KernelRefused
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
@@ -320,6 +320,23 @@ class Bias(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+    def value_number(self, op, numbering, xs, layer):
+        """The row plus the bias, one atom shared by every row (none under a zero init)."""
+        from ..tp.atoms import Undecided, combine, each
+        if op.attrs.get("param_slice") is not None:
+            raise Undecided(f"bias {op.output.name}: a sliced parameter")
+        b = () if numbering.limit.init[op.param.name] is None else numbering.unit(numbering.weight(op, layer))
+        return each(lambda s: combine((1, s), (1, b)), xs[0])
+
+    def kernel(self, op, model, xs, layer, name):
+        if op.attrs.get("param_slice") is not None:
+            raise KernelRefused(f"bias {name}: a sliced parameter: no kernel map")
+        return xs[0] + model.vector(op, layer, xs[0].axes)
+
+    def kernel_backward(self, op, model, xs, g, layer):
+        model.record(op, layer, [(g, tuple(op.param.shape))])
+        return [g]
 
 
 def _init_std(op, ctx) -> tuple[float, float]:

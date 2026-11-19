@@ -148,9 +148,10 @@ def test_integrated_unbiased(k, v):
     t = toy(k)
     a, b = run(t, v, REPLICAS[v], np.random.default_rng(10 * k + v), integrated=True)
     exact_a, exact_b = t.integrated()
-    shipped = kappa.kernel_step(torch.from_numpy(t.k_sgd), LAM, torch.full((t.n_t,), 1 / t.n_t, dtype=torch.float64),
+    k = torch.from_numpy(t.k_sgd)
+    shipped = kappa.kernel_step(k, torch.zeros_like(k), LAM, torch.full((t.n_t,), 1 / t.n_t, dtype=torch.float64),
                                 torch.full((t.n_h,), 1 / t.n_h, dtype=torch.float64), t.law)
-    assert shipped == pytest.approx((exact_a, exact_b), rel=1e-12)
+    assert shipped == pytest.approx((exact_a, exact_b, 0.0, 0.0), rel=1e-12)
     within(a, shipped[0], f"a, K={k}, V={v}")
     within(b, shipped[1], f"b, K={k}, V={v}")
 

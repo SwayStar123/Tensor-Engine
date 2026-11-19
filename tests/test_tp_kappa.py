@@ -11,17 +11,17 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, architecture_part, derive_for, parameterize
 from tensor_engine.assumptions import (KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
-                                      KAPPA_STEP_EXPANSION, DataLaw)
+                                      KAPPA_STEP_EXPANSION, KERNEL_FIRST_ORDER_ERROR, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
-from tensor_engine.primitives.norm import _degenerate, _reach
+from tensor_engine.primitives.norm import Orders, _degenerate, _reach, _row_verdict
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from tensor_engine.tp import kappa, limits
+from tensor_engine.tp import kappa, kernel, limits
 from tensor_engine.tp.kappa import FirstStep, executed, first_steps
 from tensor_engine.tp.nested import Leading
 from tensor_engine.tp.program import LimitModel
@@ -29,6 +29,7 @@ from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
 
+from .tp_checks import data
 from .tp_models import mlp_zero_readout
 
 BATCH, SEQ = 8, 4
@@ -233,6 +234,28 @@ def test_the_limit_kappa_bounds_the_executed_one_at_width_16(optimizer):
         assert abs(kappa - found.kappa) - Z * se <= found.error, (group, kappa, se, found)
 
 
+def test_an_sgd_group_reads_its_exact_row_kernels_and_matches_the_particle_path(monkeypatch):
+    """SGD on the tanh MLP: every group's `FirstStep` comes from `tp.kernel.row_kernels` through `kappa.kernel_step`
+    (stated `KERNEL_FIRST_ORDER_ERROR`, no particle-bias or step-expansion premise, no width correction or step term);
+    the particle path on the same seeds (`row_kernels` refused) agrees within the two error bounds for E[a], E[b] and
+    kappa, and is the wider of the two. The executed control is `test_the_limit_kappa_bounds_the_executed_one_at_width_16`
+    (SGD now on this path)."""
+    model = _model(mlp(), SGD, MLP_BASE)
+    exact = first_steps(model, SGD, **PROBE, replicas=16, virtual=16)
+    monkeypatch.setattr(kernel, "row_kernels",
+                        lambda model, optimizer, groups, **kw: {h: Undetermined("refused here") for h in groups})
+    particle = first_steps(model, SGD, **PROBE, replicas=16, virtual=16)
+    for h in ("W_in", "W_h", "W_out"):
+        e, p = (x.estimate if isinstance(x, kappa.Unbounded) else x for x in (exact[h], particle[h]))
+        assert KERNEL_FIRST_ORDER_ERROR in e.stated and KAPPA_PARTICLE_BIAS not in e.stated, (h, e.stated)
+        assert KAPPA_STEP_EXPANSION not in e.stated and e.correction == 0 and e.step_error == 0, (h, e)
+        assert KAPPA_PARTICLE_BIAS in p.stated, (h, p.stated)
+        for value, error in (("a", "a_error"), ("b", "b_error"), ("kappa", "error")):
+            gap = abs(getattr(e, value) - getattr(p, value))
+            assert gap <= getattr(e, error) + getattr(p, error), (h, value, getattr(e, value), getattr(p, value))
+        assert e.error < p.error, (h, e.error, p.error)
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_a_layer_norm_after_a_nonzero_mean_activation_matches_the_executed_first_step(optimizer):
     """sigmoid -> LayerNorm (eps 0.3) -> readout, whose closed-form first step over-states the readout's 2.7x (Adam) /
@@ -352,7 +375,8 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
     it is admissible, and the step term in each of E[a]'s and E[b]'s bounds (`kappa._bounded`, in that order) is its
     own removed h^2 term (|(m_(h/2) - m_h) / 3| of the width-extrapolated means m = m_(V/2) / 3 - 2 m_V + 8 m_(2V) / 3,
-    plus its t-quantile se, from the adjusted replicas) times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
+    plus its t-quantile se, from the adjusted replicas) times 4 q / (3 - 4 q), q = rho^2 / (1 - rho^2): the
+    extrapolation's remainder alone."""
     seen = []
 
     def spy(term, reach):
@@ -372,13 +396,21 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
         assert term == pytest.approx(abs(step) + z * kappa._se(psi), rel=1e-12), column
         q = reach ** 2 / (1 - reach ** 2)
         assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-        assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+        assert math.isclose(bound, 4 * q * term / (3 - 4 * q)) and bound > 0
         assert error >= bound, column
 
 
+@pytest.mark.parametrize("reach", [0.66, 0.9, 1.0, 1.5])
+def test_a_reach_at_or_past_rho_squared_three_sevenths_refuses_the_step_bound(reach):
+    """rho^2 >= 3/7 refuses, including rho >= 1 (where q = rho^2 / (1 - rho^2) is negative or undefined)."""
+    with pytest.raises(LimitRefusal, match="at rho\\^2 >= 3/7"):
+        kappa._step_bound(1.0, reach)
+
+
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
-    """The control with h scaled by 6e-4: rho ~ 0.7 is inside the smooth region but past rho^2 = 3/7."""
-    found = first_steps(_model(_constant_layer_norm(6e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
+    """The control with h scaled by 5e-4: rho ~ 0.75 is inside the smooth region but past rho^2 = 3/7 (rho near the
+    threshold moves with the particles, so the scale keeps it clear)."""
+    found = first_steps(_model(_constant_layer_norm(5e-4), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, Undetermined), found
     assert "at rho^2 >= 3/7 the removed h^2 term no longer bounds the step's remainder" in found.reason, found
@@ -411,17 +443,19 @@ def _delta_readout(eps: float = 1e-12) -> Graph:
 DELTA_BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
 
 
-def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused():
-    """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
-    E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
-    (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
-    readout is not. 16 particles per unit: at 8 the particle bound's smallest count (half of it) saturates W_q's, W_k's
-    and W_v's Gaussian bases (`program.SATURATED`), refusals that would precede W_in's asserted one."""
+def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_through_q_or_k_is_refused_and_v_is_not():
+    """The delta rule's output vanishes with order min(t + 1, d_k, d_v) at position t (`DeltaRule.degenerate_rows`):
+    over SEQ = 4 positions every one is degenerate (order <= 4). Its per-head RMS norm's backward along q or k moves
+    those rows across their zero set, which no row theory derives beyond position 0: W_q, W_k and W_in upstream of
+    them are refused, naming the input; v moves them by O(|o| / sigma_min(V_t)), its tail of order d_v - 3 = 5 > 4:
+    W_v is not refused for it, nor is the readout, whose gradient does not cross it. 16 particles per unit: at 8 the
+    particle bound's smallest count (half of it) saturates W_q's, W_k's and W_v's Gaussian bases (`program.SATURATED`),
+    refusals that would precede W_in's asserted one."""
     found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
-    for name, via in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
+    for name, through in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
         why = refused(found[name])
-        assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it (via ") \
-            and f"(via {via})" in why, (name, why)
+        assert f"on@0: its input o (it vanishes with order 1), through {through}: no theory of these rows" in why, \
+            (name, why)
     assert _not_crossing(found["W_v"]) and _not_crossing(found["W_out"]), (found["W_v"], found["W_out"])
 
 
@@ -442,13 +476,14 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
 
 
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
-    """SGD's b reads the gradient through the norm twice: the threshold doubles to 8 = min(dk, dv), past which the
-    delta rule's positions have no derived order, so W_v's gradient is refused as well."""
+    """SGD on token rows that can coincide: its step moves a held-out row equal to a step row through its own
+    gradient, so b reads the norm's tail twice and the threshold doubles to 8; v's tail of order d_v - 3 = 5 is at most
+    it, so W_v's update is refused as well (`LimitModel.refuse_steps`)."""
     found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=16,
                         groups={"W_v"})
     why = refused(found["W_v"])
-    assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it reads"), why
-    assert "at order 8 or below" in why
+    assert ("on@0: its input o (it vanishes with order 1), through W_v: it moves the degenerate rows by O(|row|) over a "
+            "factor vanishing with order 5, at most 8") in why, why
 
 
 def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
@@ -464,33 +499,38 @@ def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
     assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, None)[2].sum() == 3 * 4
 
 
-@pytest.mark.parametrize("decay, beta, erase, threshold, radial", [
-    ("head", True, True, 4, {"v", "decay"}),
-    ("channel", True, True, 4, {"v"}),
-    ("head", True, False, 4, {"v", "decay", "beta"}),
-    ("head", True, True, 8, set()),
+class _Eights(Orders):
+    """`Orders` with every dim of 8 entries."""
+
+    def numel(self, dims) -> int:
+        return 8 ** len(dims)
+
+
+@pytest.mark.parametrize("decay, erase, threshold, kept", [
+    ("head", True, 4, {"v", "decay"}),
+    ("channel", True, 4, {"v"}),
+    ("head", False, 4, {"v", "decay", "beta"}),
+    ("head", True, 8, set()),
 ], ids=["head-decay", "channel-decay", "no-erase", "threshold-at-dv"])
-def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
-    """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold, beta too without
-    erasure; an erasing beta and a per-channel decay do not; nothing once the threshold reaches min(dk, dv) = 8, where
-    those positions' orders are not derived."""
+def test_the_delta_rules_slots_kept_beyond_position_0(decay, erase, threshold, kept):
+    """Over four positions, v and a per-head decay scale o_t's coefficients (`DeltaRule.degenerate_rows`: radial, order
+    d_v - 3 = 5), beta too without erasure; an erasing beta and a per-channel decay do not (open); none is kept once
+    the threshold reaches 8 (`norm._row_verdict`)."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
     q, k, v = (g.linear(h, (heads, d), f"W_{n}") for n, d in (("q", dk), ("k", dk), ("v", dv)))
     rates = g.act(g.linear(h, (heads, dk) if decay == "channel" else (heads,), "W_a"), "sigmoid", name="a")
-    b = g.act(g.linear(h, (heads,), "W_b"), "sigmoid", name="b") if beta else None
-    o = g.delta_rule(q, k, v, rates, b, "o", erase=erase)
-    op = o.producer
-    orders = SimpleNamespace(numel=lambda dims: {"dk": 8, "dv": 8}[dims[0].name])
-    slots = op.attrs["slots"]
-    assert {slots[i] for i in of(op).radial_inputs(op, orders, threshold)} == radial
+    b = g.act(g.linear(h, (heads,), "W_b"), "sigmoid", name="b")
+    op = g.delta_rule(q, k, v, rates, b, "o", erase=erase).producer
+    rows = of(op).degenerate_rows(op, _Eights(None), threshold, 4)
+    assert {s for s, row in zip(op.attrs["slots"], rows) if not _row_verdict(row, threshold, False)} == kept, rows
 
 
 def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too():
     """Two layers of one block: W_m sits after the delta rule's output norm in its layer, but feeds the next layer's
     copy of it through the stream, so its gradient crosses it; the readout after the blocks does not. 16 particles per
-    unit, as `test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused`."""
+    unit, as `test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_through_q_or_k_is_refused_and_v_is_not`."""
     g = Graph()
     heads, dk, dv, d = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
@@ -835,7 +875,7 @@ def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_e
     step-expansion, particle-bias and sampling assumptions are stated."""
     seen = []
 
-    def run(model, group, rules, optimizer, betas, virtual, nest, seed, data, batches, step):
+    def run(model, group, rules, optimizer, betas, virtual, nest, seed, data, batches, step, atoms):
         seen.append((virtual, nest, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u + 2 / virtual, 2 + 0.5 * w + 3 / virtual, 0.3
@@ -866,7 +906,7 @@ def test_a_run_at_a_full_vocabulary_holds_no_class_sized_array(optimizer):
     gen = torch.Generator().manual_seed(0)
     batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, data, gen) for _ in range(2)]
     rules = {n: r if n == "W_h" else replace(r, lr=None) for n, r in model.rules.items()}
-    line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, 4, 4, 0, data, *batches)
+    line = kappa._stepped(model, "W_h", rules, optimizer, DEFAULT_BETAS, 4, 4, 0, data, *batches, {})
     classes = 2 if optimizer is SGD else len(torch.unique(batches[0][1])) + 1
     shapes = [n.shape for n in line.limit.params.values() if hasattr(n, "shape")]
     shapes += [n.shape for n in line.limit.values.values()]
@@ -899,11 +939,12 @@ def test_the_integrated_curvature_matches_the_exact_kernels_over_replicas():
             kappa._classes = reduced
             try:
                 lines.append(kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 64, 64, seed, PROBE["data"],
-                                            *batches))
+                                            *batches, {}))
             finally:
                 kappa._classes = classes
         f_unit, f = ((line.forward(1e-3) - line.forward(-1e-3)) / 2e-3 for line in lines)
-        exact.append(kappa.kernel_step(-f_unit.mean(0) * rows, 1.0, weights, weights, law)[1])
+        k = -f_unit.mean(0) * rows
+        exact.append(kappa.kernel_step(k, torch.zeros_like(k), 1.0, weights, weights, law)[1])
         found.append(lines[1].readout.classes.curvature(f[0], f[1], 0, 0).item())
     gap = torch.tensor(found) - torch.tensor(exact)
     assert abs(gap.mean().item()) <= Z * gap.std().item() / math.sqrt(len(gap)), (found, exact)
@@ -921,7 +962,7 @@ def _network_curvature(optimizer, group: str, seeds) -> torch.Tensor:
     for seed in seeds:
         gen = torch.Generator().manual_seed(seed)
         batches = [kappa.probe(model.graph, model.shape.base, BATCH, SEQ, PROBE["data"], gen) for _ in range(2)]
-        line = kappa._stepped(model, group, rules, optimizer, DEFAULT_BETAS, 16, 16, seed, PROBE["data"], *batches)
+        line = kappa._stepped(model, group, rules, optimizer, DEFAULT_BETAS, 16, 16, seed, PROBE["data"], *batches, {})
         c = kappa._pilot(lambda c: [line.forward(c).mean(0)], torch.zeros(()))
         zero, plus, minus = (line.forward(s) for s in (0.0, c, -c))
         fddot, fdot = (plus + minus - 2 * zero) / c ** 2, (plus - minus) / (2 * c)
@@ -1029,3 +1070,52 @@ def test_a_depth_tied_readout_is_refused(tie):
             kappa._readout(g)
     else:
         assert kappa._readout(g).param.name == "W_out"
+
+
+def _sign_mlp(fn: str, eps: float | None, zero_readout: bool = False) -> LimitModel:
+    """Adam with no eps (None) or ``eps`` one width order above each gradient's (damped at every width)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    g.loss(g.linear(g.act(g.linear(g.input("x", d_in), n, "W_in"), fn, name="h0"), d_out, "W_out",
+                    zero_init=zero_readout))
+    d = derive_for(g, ADAM)
+    rules = {h: replace(r, eps=r.eps + Mono.of(width=1)) for h, r in parameterize(d, ADAM).items()}
+    return LimitModel(g, d, rules, ADAM, {"in": 8, "hidden": 16, "out": 8}, virtual=8, sample=32, seed=0,
+                      base_eps=eps)
+
+
+SIGN_ATOM = ("an undamped sign step on a gradient whose leading-order entries are exactly zero (its rows cancel its "
+             "leading gradient exactly): their sign is read from orders the limit drops")
+
+
+@pytest.mark.parametrize("fn, eps, balanced, zero_readout, refused", [
+    ("relu", None, True, False, ["W_in__0", "W_out__0"]), ("tanh", None, True, False, ["W_in__0", "W_out__0"]),
+    ("relu", None, False, False, []), ("relu", 1e-8, True, False, []), ("relu", None, True, True, [])])
+def test_an_undamped_sign_step_on_a_batch_its_rows_cancel_is_refused(fn, eps, balanced, zero_readout, refused):
+    """Adam undamped in the limit (no eps) is sign descent: one token at 8 positions labelled with each of the 8
+    classes cancels every leading gradient entry exactly (r_0 = 1/K - e_y summed over equal rows), whose finite-width
+    sign the readout's fluctuation sets (E b moves at O(1), `tp.atoms`): refused for both groups, behind relu or tanh
+    alike. Controls: a random batch behind relu (its dead units' zeros cancel nothing: no refusal, the flat piece alone
+    is harmless), eps an order above the gradient's (damped at every width), and a zero-init readout."""
+    tokens, targets, _ = data(positions=4, vocab=8)
+    if balanced:
+        tokens, targets = torch.zeros(1, 8, dtype=torch.long), torch.arange(8).reshape(1, 8)
+    trace = _sign_mlp(fn, eps, zero_readout).train(tokens, targets, 1)
+    signs = [why for why in trace.refusals if SIGN_ATOM in why]     # damped, the exactly cancelled change refuses too
+    assert signs == [f"{key}: {SIGN_ATOM}" for key in refused]
+    assert {key[2] for key, read in trace.refused.items() if key[0] == "update" and set(signs) & read} == set(refused)
+
+
+@pytest.mark.parametrize("eps, lower, refused", [(None, 1.0, True), (None, 0.0, False), (1e-8, 1.0, False)])
+def test_an_undamped_sign_step_on_a_zero_leading_entry_with_a_lower_order_is_refused(eps, lower, refused):
+    """`LimitModel._sign_check` on a gradient whose second coordinate is 0 at r^0 and ``lower`` at r^-1/2: refused
+    under sign descent where the lower order is nonzero; controls: a zero lower order, and eps an order above the
+    gradient's."""
+    model = _sign_mlp("tanh", eps)
+    model._sign_check("W_out__0", [[(Fraction(0), torch.tensor([[1.0], [0.0]])),
+                                    (Fraction(-1, 2), torch.tensor([[0.0], [lower]]))]])
+    assert model.step_refusals == ({"W_out__0": {"W_out__0: an undamped sign step on a gradient whose leading-order "
+                                                 "entries are exactly zero (a gradient factor's coordinate is exactly "
+                                                 "zero at the leading order, not at a lower one): their sign is read "
+                                                 "from orders the limit drops"}}
+                                   if refused else {})
