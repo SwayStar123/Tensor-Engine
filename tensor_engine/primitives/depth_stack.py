@@ -6,13 +6,12 @@ own sum); blocks read it only through learned mixtures over the entries (`depth_
 ``depth``) grows like a residual stream's; the entries are implicit like key positions (executed as an extra axis
 after the positions: (batch, positions, entries, *features)), so the stack has x's feature dims.
 
-Theory (the stream's single scale per tensor, as for a residual stream):
-* scale: that of its entries (the start's input; each push is required to stay within it);
-* change per step: that of the stack's uniform mixture over its entries, (1/n) sum_s dv_s, which is what a read at
-  uniform weights sees. The entries keep each block's sum separately, so the depth sum is done where an entry is
-  written, the only place its change channels are known: the first entry contributes 1/n of its change here, a block's
-  sum its change summed over the n blocks with each channel's depth coherence, times 1/n (`depth_push`, as a residual
-  sums its branches). An entry's own change (at most one block's) is that of the written tensor, checked there;
+Theory: the stack stands for its state, the sum of its entries, which is a residual stream with factor 1 (a read at a
+zero query is exactly that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS):
+* scale: that of its start x, which the entries summed over depth must stay within (`depth_push`, as a residual's
+  branches);
+* change per step: x's change plus the entries' changes summed over the blocks with each channel's depth coherence
+  (`depth_push`);
 * gradient: that of an entry. Every entry is read by every later read of the stack (`keeps_history`): the gradient a
   read of the representative block sends to the stack sums over its copies in the later blocks
   (`solve._repeated_reads`), and what is written into the stack (x here, a block's sum at `depth_push`) gets it.
@@ -23,17 +22,9 @@ from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from ..rulelang import DX, G, X, Attr, Expr, Need, Sum, Term, claim
+from ..rulelang import DX, G, X
 from .base import MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, own_first, same_axes
 from .dependence import Gather
-
-
-def uniform_weight(sources: Expr) -> Term:
-    """One entry's weight in the stack's uniform mixture over ``sources`` many (claims.depthmix_uniform_weights)."""
-    return Term(claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=sources), 0, 1)
-
-
-UNIFORM_WEIGHT = uniform_weight(Need(Attr("depth"), "attrs[depth]"))
 
 
 def stack_start(t: Tensor):
@@ -75,12 +66,11 @@ class DepthStack(Gather, Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    # ----- theory: the first entry; what it is read as is `depth_read`'s ---------------------------------------------
+    # ----- theory: the state's start; what it is read as is `depth_read`'s -------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_stack",
         forward=X,
-        # the first entry is one of the n entries of the stack's uniform mixture (claims.depthmix_uniform_weights)
-        delta=Sum(DX, UNIFORM_WEIGHT),
+        delta=DX,
         backward=(G,),                      # the first entry's gradient: the stack's
         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()

@@ -111,11 +111,17 @@ class DesiderataReport:
         return self.uniqueness().gauge()
 
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
-        """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
+        """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`. A scale-free read (not
+        saturating: its only O(1) scale is its op's fixed eps) vanishing only along axes where that eps's crossover is
+        stated (`eps_crossovers`) is nondegenerate below the crossover, which states where eps takes over."""
         self._structure()
+        crossed = self.eps_crossovers()
         result = {}
         for read in self.reads:
             ray = _vanishing_ray(read.scale(self))
+            if ray is not None and not read.saturates and all((read.op, a) in crossed for a, r in ray.items() if r > 0):
+                result[read] = None
+                continue
             attained = read.attained_scale(self)
             result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
         return result

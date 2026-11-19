@@ -17,7 +17,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
-from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
+from ..rulelang import (COPIES, G, K, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, Sub, Sum, SumGains, Term, Var, broadcast_pick, claim, present_, str_eq)
 from .base import (BUFFERS_DIFFER, CARRIES, IDENTICAL_PART, POSITION, POSITION_WISE, Accumulation, Dependence,
                    DepthShare, OwnGains, Primitive, Sums, backward_sum, buffers_differ, constant_start, derived_factor,
@@ -55,12 +55,34 @@ SUMMED = dict(stream=STREAM, factor=K, depth=DEPTH, branch=BRANCH)      # the st
 # coherent depth sum of the per-block actions as forcing (claims.RESIDUAL_DEPTH_SUMS)
 GROWN_RESPONSE_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"),
                                                                      And(present_(Change(0)), present_(Change(1)))))
-GROWN_RESPONSE = Let("per_block", Sum(BRANCH_FACTOR, Change(1)), Do(
-    Require(Sum(Ref("per_block"), DEPTH),
-            "per-block grown-map action through {name} must be at most L^-1 relative to its incoming stream change",
-            bound=Change(0)),
-    Cat(Sum(Change(0), claim("FORCED_RESPONSE_NEAR_IDENTITY", depth=DEPTH, per_block=Sub(Ref("per_block"), Change(0)))),
-        Sum(Ref("per_block"), SumGains(DEPTH, "aligned")))))
+
+
+def grown_response(per_block: Expr, depth: Expr) -> Expr:
+    """`GROWN_RESPONSE` for a stream update writing ``per_block`` per block over ``depth`` blocks."""
+    return Let("per_block", per_block, Do(
+        Require(Sum(Ref("per_block"), depth),
+                "per-block grown-map action through {name} must be at most L^-1 relative to its incoming stream change",
+                bound=Change(0)),
+        Cat(Sum(Change(0), claim("FORCED_RESPONSE_NEAR_IDENTITY", depth=depth,
+                                 per_block=Sub(Ref("per_block"), Change(0)))),
+            Sum(Ref("per_block"), SumGains(depth, "aligned")))))
+
+
+def summed_forward(summed: dict) -> Expr:
+    """At init the L writes are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD); the stream at a
+    typical layer must not be dominated by them (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 + branch - stream <= 0).
+    The writes of blocks sharing their weights (near-identical inputs), or built from nothing that differs across
+    blocks, are the same vector (`roles.depth_tied_residuals`): a coherent sum (L), not the random one; a write's part
+    identical in every block beside a mean-zero rest is read so at that part's scale too (`solve._write_means`)."""
+    stream, factor, depth, branch = (summed[k] for k in ("stream", "factor", "depth", "branch"))
+    return Let("kept", Term(claim("RESIDUAL_FORWARD", **summed), 0, 2),
+               Do(Require(If(Flag("depth_tied"), Sub(Sum(factor, SumGains(depth, "aligned"), branch), stream),
+                             claim("RESIDUAL_DEPTH_BOUND", **summed)),
+                          "branches of {name} summed over depth stay within the stream's scale at init"),
+                  Ref("kept")))
+
+
+GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
 
 
 def _normalized(op) -> bool:
@@ -88,18 +110,8 @@ class Residual(Primitive):
 
     rule_set = rulelang.RuleSet(
         "residual",
-        # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD); the
-        # stream at a typical layer must not be dominated by them (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 +
-        # branch - stream <= 0). The branch outputs of blocks sharing their weights (near-identical inputs), or built
-        # from nothing that differs across blocks, are the same vector (`roles.depth_tied_residuals`): a coherent sum
-        # (L), not the random one; a write's part identical in every block beside a mean-zero rest is read so at that
-        # part's scale too (`solve._write_means`). A normalised residual is renormalised to unit RMS.
-        forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"),
-                   Let("kept", Term(claim("RESIDUAL_FORWARD", **SUMMED), 0, 2),
-                       Do(Require(If(Flag("depth_tied"), Sub(Sum(K, SumGains(DEPTH, "aligned"), BRANCH), STREAM),
-                                     claim("RESIDUAL_DEPTH_BOUND", **SUMMED)),
-                                  "branches of {name} summed over depth stay within the stream's scale at init"),
-                          Ref("kept")))),
+        # the branches summed over depth (`summed_forward`); a normalised residual is renormalised to unit RMS
+        forward=If(NORMALIZED, claim("NORMALIZED_RESIDUAL_FORWARD"), summed_forward(SUMMED)),
         # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
         # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
         # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS). A

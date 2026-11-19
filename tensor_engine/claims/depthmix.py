@@ -137,12 +137,11 @@ _RANDOM_QUERY = ("upper_only: a random query on a changed key, the key's change 
 _UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "flat_update_action", "independent_update_action")
 ATTAINS_ENTRIES = {
     ('depth_stack', 'forward', 'passthrough', 0, 'x0'): 'exact',
-    ('depth_stack', 'delta', 'depthmix_uniform_weights', 0, 'dx0'): 'exact',
+    ('depth_stack', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('depth_stack', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
-    ('depth_push', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('depth_push', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('depth_push', 'delta', 'passthrough', 0, 'dx0'):
         "upper_only: the stack's own change plus the new entries' changes: ties with them can cancel",
-    ('depth_push', 'delta', 'depthmix_uniform_weights', 0, 'dx1+gain'): 'exact',
     ('depth_push', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
         "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (the stated depth-coherence "
         "policy)",
@@ -158,9 +157,8 @@ ATTAINS_ENTRIES = {
         ("upper_only: a read with a random query is at most its largest source; attained when the sources agree, "
          "n^-1/2 smaller for uncorrelated sources at weights independent of them"),
     ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x1'): 'exact',
-    ('depth_read', 'forward', 'depthmix_mean', 0, 'x0'): 'exact',
-    ('depth_read', 'forward', 'depthmix_mean', 1, 'x1'): 'exact',
-    ('depth_read', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    ('depth_read', 'forward', 'depthmix_uniform_weights', 0, 'x0'): 'exact',
+    ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
     **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)
        for role in ('gain+gain+mu+x0', 'gain+mu+x1', 'gain+gain+grown+x0', 'gain+grown+x1',
