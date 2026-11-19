@@ -10,8 +10,8 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
   complete earlier blocks: DeepSeek-V4's compressed keys, any causal pooled / chunked memory);
 * "topk": the top k keys of a separate *selector* score tensor (the lightning indexer of DeepSeek-V3.2 / V4, any
   routed or retrieval attention), among its finite entries (so a selector masked first restricts the choice). The
-  selection is piecewise constant: the selector gets NO gradient through it (it is trained by an objective of its
-  own, `objective`), and its discrete change over a step is a stated assumption.
+  selection is piecewise constant: the selector gets no gradient through it (`objective` supplies its own loss).
+  The change rule holds selection fixed. `report_selection` checks where re-selection cannot raise the exponent.
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
@@ -27,11 +27,12 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Stated
+from ..assumptions import BALANCED_EXPOSURE, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -46,10 +47,72 @@ MODES = get_args(Mode)
 
 SELECTION_FIXED = Stated(
     "selection fixed over a step",
-    "a top-k key mask's selected set is held fixed over an optimizer step: the change of the masked scores is the "
-    "visible scores' change. The omitted re-selection term (a route's `route_flip`: the swapped keys' weights times "
-    "the root of the swapped fraction, min(1, step / margin)) dominates where the selector's step vanishes over a "
-    "fixed margin. The selector receives no gradient through the selection (exact: it is piecewise constant)")
+    "A top-k key mask's change is read with its selection held over the step. The selector gets no gradient "
+    "through selection. The flip bound applies when masked scores reach only an attention softmax and its attend. "
+    "Where the held change is below that bound, re-selection can change the exponent.")
+
+
+def _attention_readers(scores, readers, roots):
+    """Follow all paths from masked scores up to their first attention-weighted sum."""
+    pending, seen, attends = [(scores, False)], set(), []
+    while pending:
+        t, weights = pending.pop()
+        if (t, weights) in seen:
+            continue
+        seen.add((t, weights))
+        if t in roots or not readers[t]:
+            return None
+        for op in readers[t]:
+            if weights and op.kind == "attend" and op.inputs[0] is t and op.inputs[1] is not t:
+                attends.append(op)
+            elif not weights and (op.kind == "sink_softmax" or op.kind == "softmax" and op.attrs["mask"] == "none"):
+                pending.append((op.output, True))
+            elif (not weights and op.kind == "concat" and op.attrs["along"] == "positions"
+                  and op.attrs.get("physical_axis", 2) == 2):
+                pending.append((op.output, False))
+            else:
+                return None
+    return attends
+
+
+def report_selection(d):
+    """Compare the re-selection bound with the held change at each attend."""
+    from ..solve import decide
+
+    masks = [op.output for op in d.graph.ops if op.kind == "keymask" and op.attrs["mode"] == "topk"]
+    if not masks or not d.settled:
+        return
+    readers = defaultdict(list)
+    for op in d.graph.ops:
+        for t in dict.fromkeys(op.inputs):
+            readers[t].append(op)
+    roots = set(d.graph.loss_inputs + d.graph.return_inputs)
+    open_selection = False
+    for scores in masks:
+        attends = _attention_readers(scores, readers, roots)
+        if attends is None:
+            open_selection = True
+            continue
+        failures = []
+        for op in attends:
+            held, values = d.delta[op.output.name], d.trained(op.inputs[1].name)
+            if held is None:
+                failures.append(f"{op.output.name}: no held change to cover the values' scale {values}")
+            elif not values.le(held):
+                failures.append(f"{op.output.name}: held change {held} falls below the values' scale {values} "
+                                "on some ray")
+        if failures:
+            open_selection = True
+            for reason in failures:
+                decide(d, SELECTION_FIXED, Decision.FAILED, f"{scores.name}: {reason}")
+            continue
+        # On defined softmax rows, the two outputs are convex combinations (the sink has value zero). The flip is
+        # at most the diameter by RouteFlips.norm_sum_sub_le. The entering-mass bound needs compatible rankings.
+        for op in attends:
+            decide(d, SELECTION_FIXED, Decision.DERIVED, f"{op.output.name} ({scores.name}): the flip part "
+                   "(claims.ROUTE_CHANGE_SPLIT) is at most the values' scale, which the held change reaches")
+    if not open_selection:
+        d.stated = tuple(s for s in d.stated if s is not SELECTION_FIXED)
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
