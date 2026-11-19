@@ -526,7 +526,7 @@ class Norm(Primitive):
         from .. import lost
         from ..along import Along, fixed_dims, of_second
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns,
-                                      gain_population, has_zero_rows, scaled, with_profile)
+                                      gain_population, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
@@ -678,7 +678,8 @@ class Norm(Primitive):
                 reason = "LayerNorm centres rows with nonzero or underived means"
             elif random_groups:
                 reason = "the joint law of the random group gains is underived"
-            if moments is not None and not moments.empty and (x.rms == 0.0 or growing and has_zero_rows(x)):
+            # A zero row contributes nothing to a nonzero group's radial direction.
+            if moments is not None and not moments.empty and x.rms == 0.0:
                 moments, reason = None, "a zero-valued normalisation row has no direction"
             return (replace(scaled(replace(g, lost=None), abs(gain) * math.sqrt(kept)),
                             lost=moments, lost_reason=reason, along=out_along,

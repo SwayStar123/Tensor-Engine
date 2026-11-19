@@ -149,9 +149,8 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         sigma = cg * g.base_ms
         dw2 = lost.directed(in_rows, sigma, x2)
         size = over * targets
-        magnitudes = lost.directed_bound(moments, sigma, x2, right).T.ravel()
-        contractions = 2 * (targets + over + len(moments.keys)) + 3
-        dw2 = cancelled(dw2.transpose(1, 0, 3, 2).reshape(size, size), magnitudes, contractions)
+        magnitudes, contractions = lost.directed_bound(moments, sigma, x2, right)
+        dw2 = cancelled(dw2.transpose(1, 0, 3, 2).reshape(size, size), magnitudes.T.ravel(), contractions)
         ms_w, dw_along = of_second(dw2, 0.0)
         dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w) / g.rms if g.rms else 0.0), rest)
         dw_lost = lost.Lost()

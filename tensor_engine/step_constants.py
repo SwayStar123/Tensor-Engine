@@ -1898,10 +1898,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                         gi = replace(gi, lost=None)
                     elif not rule.structured:
                         gi = replace(gi, lost=lost.unmapped(incoming.lost))
-                    if gi.lost is not None and not gi.lost.empty and not gi.lost.stored:
-                        x = stats[i]
-                        if x.rms == 0.0 or growing and has_zero_rows(x):
-                            gi = replace(gi, lost=None, lost_reason="a zero-valued row has no direction")
+                    if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0.0:
+                        gi = replace(gi, lost=None, lost_reason="a zero-valued row has no direction")
                     grads[i].append(gi)
         return totals[::-1]
     totals = sweep(seed)

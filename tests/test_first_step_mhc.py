@@ -657,16 +657,21 @@ def test_directed_moments_match_two_explicit_projections():
     size = {n: 3, d: r}.__getitem__
     sc = StepContext(SimpleNamespace(size=size, numel=lambda dims: math.prod(map(size, dims))), 1, 1, frozenset())
     gram = x_probes @ x_probes.T
-    x_stat = Stat(math.sqrt(ms.mean()), along=Along(0.0, gram))
+    x_stat = Stat(math.sqrt(ms.mean()), along=Along(0.0, gram), row=frozenset({d}))
     incoming = Stat(math.sqrt(variance - streams.removed_ms), along=Along(0.0, sigma), lost=streams)
     (result,) = PRIMITIVES["norm"].first_step(op, [x_stat], None, sc).backward(incoming)
     expected = directed(result.lost, result.base_ms * result.along.second(3), gram)
 
-    h = rng.normal(size=(draws, r))
     unit = mix / np.linalg.norm(mix)
-    g_read = h @ (np.eye(r) - read_fraction * unit.T @ unit)
+    read_projector = np.eye(r) - read_fraction * unit.T @ unit
     projector = np.eye(r) - np.einsum("fi,fj->fij", y, y) / r
-    g_rows = np.einsum("di,f,fij->dfj", g_read, weights[:, 0] * gain, projector)
+    jacobian = (weights[:, 0] * gain)[:, None, None] * (read_projector @ projector)
+    probe_map = jacobian @ x_probes.T
+    np.testing.assert_allclose(expected, np.einsum("fiq,sip->fqsp", probe_map, probe_map), rtol=1e-12, atol=0.0)
+    assert result.rms ** 2 == pytest.approx(np.square(jacobian).sum() / (3 * r), rel=1e-12, abs=0.0)
+
+    h = rng.normal(size=(draws, r))
+    g_rows = np.einsum("di,fij->dfj", h, jacobian)
     probes = g_rows @ x_probes.T
     samples = np.einsum("dfq,dsp->dfqsp", probes, probes)
     se = samples.std(axis=0, ddof=1) / math.sqrt(draws)
@@ -779,20 +784,23 @@ def test_relu_preserves_the_own_row_read_and_refuses_reexpression():
 def test_the_copy_sum_reads_a_per_use_projector_with_a_zero_row():
     graph = Graph()
     n, d = graph.dim("rows", base_size=3), graph.dim("features", width=1)
-    op = graph.expand(graph.input("c", n), (n, d), "copies", new=(1,)).producer
-    size = {n: 3, d: 5}.__getitem__
-    sc = StepContext(SimpleNamespace(size=size, numel=lambda dims: math.prod(map(size, dims))), 1, 1, frozenset())
-    c, t = np.array([0.0, 2.0, 1.0]), 0.75
+    copies = graph.expand(graph.input("c", n), (n, d), "copies", new=(1,))
+    width = 5
+    sc = _local({n: 3, d: width})
+    c = np.array([0.0, 2.0, 1.0])
+    ms = float(np.mean(c ** 2))
+    eps = ms / 3
+    norm = graph.norm(copies, "norm", gain=False, eps=eps)
     sigma = np.full((3, 3), 0.25) + 0.75 * np.eye(3)
     stat = Stat(1.0, along=Along(0.0))
-    valued = latent_module.valued(c, stat, sc, (n,))
-    moments = Projection(Lost(), sigma, valued.along.second(3), np.ones((3, 1))).normalised(t, size(d), ("norm", 0))
-    g = Stat(math.sqrt(1 - moments.removed_ms), along=Along(0.0, sigma), lost=moments)
-    (read,) = PRIMITIVES["expand"].first_step(op, [valued], None, sc).backward(g)
-    projector = np.eye(3) - t * np.outer(c, c) / (c @ c)
-    np.testing.assert_allclose(read.rms ** 2 * read.stored_second(3), size(d) * projector @ sigma @ projector)
+    entries = valued(c, stat, sc, (n,))
+    rows = dataclasses.replace(entries, row=frozenset(copies.dims))
+    (g,) = _back(norm, [rows], Stat(1.0, along=Along(0.0, sigma)), sc)
+    (read,) = _back(copies, [entries], g, sc)
+    projector = np.eye(3) - 0.75 * np.outer(c, c) / (c @ c)
+    np.testing.assert_allclose(read.rms ** 2 * read.stored_second(3), width / (ms + eps) * projector @ sigma @ projector)
     with pytest.raises(UnsupportedFirstStepError, match="per-use copied values are unconditioned"):
-        PRIMITIVES["expand"].first_step(op, [stat], None, sc).backward(g)
+        _back(copies, [stat], g, sc)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
@@ -1297,7 +1305,28 @@ def test_a_near_constant_value_is_checked_to_its_own_rounding():
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_normalised_read_of_streams_matches_the_executed_gate_step(monkeypatch, case, name):
     """Gate gains reflect the direction removed by the normalised read, including on exact and near copies."""
-    assert _misses(case, name, _predict(case, name)) == []
+    exact_reads = {"written_read": {"read"}, "scaled_copies": {"collapse", "mixed"}}.get(case, set())
+    seen = set()
+    original = mix_module.mixed_stream
+
+    def checked_mix(sc, op, *args):
+        out, backward = original(sc, op, *args)
+        if op.output.name not in exact_reads:
+            return out, backward
+
+        def back(g):
+            dw, dx = backward(g)
+            assert dw.rms == 0.0, op.output.name
+            seen.add(op.output.name)
+            return dw, dx
+
+        return out, back
+
+    with monkeypatch.context() as check:
+        check.setattr(mix_module, "mixed_stream", checked_mix)
+        predicted = _predict(case, name)
+    assert seen == exact_reads
+    assert _misses(case, name, predicted) == []
     if case == "scaled_copies":
         _drop_mix_moments(monkeypatch, "lost", lambda op: op.output.name == "mixed")
         kind = "mix"
@@ -1690,7 +1719,8 @@ def test_a_fixed_weighted_sum_creates_its_own_scale_mixture():
     assert mix_module.WEIGHTED_SCALE_AT_MEAN in sc.stated
 
 
-def test_a_mix_weight_probe_keeps_a_resolved_radial_gradient():
+@pytest.mark.parametrize("eps", [0.0, 1 / 1023])
+def test_a_mix_weight_probe_keeps_a_resolved_radial_gradient(eps):
     """A representable nonzero epsilon share survives the contraction's rounding bound."""
     g = Graph()
     n, d = g.dim("n", base_size=16), g.dim("d", width=1)
@@ -1698,14 +1728,14 @@ def test_a_mix_weight_probe_keeps_a_resolved_radial_gradient():
     w = g.sinkhorn(g.input("scores", (n, n), encoding="dense"), n, n, "w", eps=0.0)
     x = g.expand(g.input("row", d, encoding="dense"), (n, d), "x", new=(0,))
     y = g.mix(w, x, n, "y")
-    eps = 1 / 1023
     z = g.norm(y, "z", gain=False, over=(d,), eps=eps)
     rows = Stat(1.0, along=Along(0.0, np.ones((16, 16))), row=frozenset({d}))
     normal = Stat(1.0, along=Along(0.0))
     weights = valued(np.full((16, 16), 1 / 16), normal, sc, (n, n))
     (dy,) = _back(z, [rows], normal, sc)
     dw, _ = _back(y, [weights, rows], dy, sc)
-    assert dw.rms ** 2 == pytest.approx(64 * (1 / 1024) ** 2 / (1 + eps), rel=1e-9)
+    expected = 64 * eps ** 2 / (1 + eps) ** 3
+    assert dw.rms ** 2 == pytest.approx(expected, rel=1e-9, abs=1e-12 if eps else 0.0)
 
 
 def test_an_activation_marks_an_atom_at_its_zero_pieces():

@@ -60,17 +60,22 @@ def directed(lost: Lost, sigma: np.ndarray, gram: np.ndarray) -> np.ndarray:
     return result.reshape(base.shape)
 
 
-def directed_bound(lost: Lost, sigma: np.ndarray, gram: np.ndarray, right: np.ndarray | None) -> np.ndarray:
-    """Bound the diagonal's rounding through re-expression and the directed read."""
+def directed_bound(lost: Lost, sigma: np.ndarray, gram: np.ndarray,
+                   right: np.ndarray | None) -> tuple[np.ndarray, int]:
+    """Absolute products and rounding depth for the diagonal's chained contractions."""
     base = np.outer(np.abs(sigma.diagonal()), np.abs(gram.diagonal()))
     if lost.empty:
-        return base
+        return base, 1
+    depth = len(gram)
     probe = np.abs(gram)
     if right is not None:
         probe = np.abs(right.T) @ probe
+        depth += right.shape[1]
     p = (np.abs(lost.psi) @ probe).reshape(len(lost.keys), -1)
     h = (np.abs(lost.chi) @ probe).reshape(len(lost.keys), -1)
-    return base + np.einsum("ki,ki->i", 2 * h + np.abs(lost.s) @ p, p).reshape(base.shape)
+    magnitude = base + np.einsum("ki,ki->i", 2 * h + np.abs(lost.s) @ p, p).reshape(base.shape)
+    # Each term has up to two mapped probes, two key contractions and three final additions.
+    return magnitude, 2 * (depth + len(lost.keys)) + 3
 
 
 def row_terms(lost: Lost, gram: np.ndarray, *, absolute: bool = False) -> tuple[np.ndarray, np.ndarray]:
