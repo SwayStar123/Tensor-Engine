@@ -73,13 +73,14 @@ noncomputable def pushκ (L N0 : ℝ) : List Cert → ℝ × Option ℝ × ℝ
   | _ => (0, none, 0)
 
 /-- `depth_push`: the stack (input 0, size `ds`) and the pushed entry (input 1, size `de`) concatenated (`catExec`)
-    through a bijection, beyond `N0` the stack at least `L > 0` times the entry's size and the output nonempty; any
-    law, none claimed. -/
-def Pre.depthPushAppend (L N0 : ℝ) : Precond Ω := fun _ _ _ _ n _ ins od =>
+    through a bijection, beyond `N0` the stack at least `L > 0` times the entry's size and the output nonempty, the
+    op's depth of value `≥ 0`; any law, none claimed. -/
+def Pre.depthPushAppend (L N0 : ℝ) : Precond Ω := fun A r _ _ n _ ins od =>
   ∃ ds de vs ve, ∃ σ : ∀ N, Fin (od N) → Fin ([ds, de].map (· N)).sum, ins.dims = [ds, de] ∧
       ins.vals = [vs, ve] ∧
     (∀ N, Function.Bijective (σ N)) ∧ n.exec = catExec [ds, de] od σ ∧ n.κ = pushκ L N0 ∧
         n.law = (fun _ => {}) ∧
-    pretrainedShape n.op.p = false ∧ 0 < L ∧ ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ L * de N ≤ ds N
+    pretrainedShape n.op.p = false ∧ 0 < L ∧ (∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ L * de N ≤ ds N) ∧
+    ∃ δ, n.op.op.depth = some δ ∧ 0 ≤ Exp.val A r δ
 
 end TensorEngine.AbsInt

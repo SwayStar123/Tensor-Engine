@@ -68,8 +68,9 @@ FACTS = {
                 "certificates bound expectations, gmix a moment ratio",
     "small_ball": "a lower-tail bound P(ms(x) < θ E ms x) ≤ δ(θ) with δ small (m4 gives only Paley–Zygmund's "
                   "δ = 1 − (1 − θ)² lo_x²/M)",
-    "read_share": "the transfer certifies the share a later uniform depth read sees, not the executed tensor: an "
-                  "obligation on the stack and its read together",
+    "stack_state": "a depth stack's certificate bounds its state (its start plus its entries, which a depth read reads "
+                   "over n), not the executed tensor (the entries side by side): an obligation on the stack and its "
+                   "reads together",
     "blocks": "certificates uniform over the L blocks a residual stream repeats (the engine certifies one block's "
               "tensors)",
     "change_law": "a law, dependence or cross moment of a change beyond its order-k moments (a change certificate "
@@ -89,7 +90,7 @@ FACT_PHRASES = {
                   r"\bgiven (?:G\b|\()|conditionally (?:orthogonal|independent)",
     "as_bound": r"\ba\.s\.|(?<!no )almost[- ]sure",
     "small_ball": r"lower-tail|small-ball|P\(ms\(x\) <",
-    "read_share": r"read through uniform mixtures|share of the uniform mixture",
+    "stack_state": r"the stack's state",
     "blocks": r"uniform (?:over the L blocks|in l)\b",
     "change_law": r"cross-Gram|E⟨Δ|non-cancellation|coherent change|independent of the change|"
                   r"change's (?:law|dependence)|non-radial|built by the same steps|‖Δ\w*‖_∞",
@@ -372,9 +373,9 @@ INIT: tuple[Obligation, ...] = (
           witness="AbsInt.concat_witness"),
     _init("depth_push_append", "depth_push", "Concat",
           "Any law; the stack (input 0) and the pushed entry (input 1) concatenated (Ops.concat2) by a bijection of "
-          "the entries, beyond N0 the stack at least L > 0 times the entry's size and the output nonempty; the "
-          "entry's exponent ≤ the stack's componentwise (the rule requires it).",
-          "Exponent the stack's (the rule's). Exact: E ms = (d_s E ms(stack) + d_e E ms(entry)) / (d_s + d_e); hi "
+          "the entries, beyond N0 the stack at least L > 0 times the entry's size and the output nonempty; the op's "
+          "depth of value ≥ 0 along the ray (the rule requires the entry plus it ≤ the stack componentwise).",
+          "Exponent the stack's (the rule's: RESIDUAL_FORWARD's stream term). Exact: E ms = (d_s E ms(stack) + d_e E ms(entry)) / (d_s + d_e); hi "
           "= max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, N0 = max(N0_stack, N0_entry, N0). No law; deps the "
           "union.",
           "concat_forward_identity_holds", pre="Pre.depthPushAppend", params=("(L N0 : ℝ)",),
@@ -447,7 +448,7 @@ INIT: tuple[Obligation, ...] = (
           "dominates ξ_v, keys being 0 and the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/CK², each probability "
           "read once per value channel). Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k², Jensen; each value "
           f"read once per query), N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps the inputs'.",
-          "attend_coherent_bound_identity_holds depthmix_convex_bound_identity_holds",
+          "attend_coherent_bound_identity_holds attend_sq_le_sum_sq",
           pre="Pre.attendFixed", params=("(CK : ℝ)",), proved_by="AbsInt.attend_kindSound",
           witness="AbsInt.attend_witness"),
     _init("depth_read_convex", "depth_read", "Mix",
@@ -457,10 +458,10 @@ INIT: tuple[Obligation, ...] = (
           "the node's own draws measurable for their sources; at most two inputs (the op's input sizes), input a of "
           "size ≤ load_a od (load ≥ 0; each entry read once); the rule's stack depth of value 0 along the ray; any "
           "joint law of query and inputs.",
-          "Exponent the rule's in every branch (coherent, uniform or random pseudo-query: it dominates each input's "
-          "for a depth of value 0). Upper only: hi = Σ_a load_a hi_a, N0 the inputs' max. "
-          f"{_CONVEX_NOT_MAX} No law; deps the node's own draws and the inputs'.",
-          "depthmix_convex_bound_identity_holds",
+          "Exponent the rule's at a zero or random pseudo-query (the stack and the partial over n, "
+          "DEPTHMIX_UNIFORM_WEIGHTS: each input's for a depth of value 0). Upper only: hi = Σ_a load_a hi_a, N0 the "
+          f"inputs' max. {_CONVEX_NOT_MAX} No law; deps the node's own draws and the inputs'.",
+          "attend_sq_le_sum_sq",
           pre="Pre.depthReadFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.depthRead_kindSound",
           witness="AbsInt.depthRead_witness"),
     _init("pool_fixed_any", "pool", "Mix",
@@ -472,7 +473,7 @@ INIT: tuple[Obligation, ...] = (
           "Exponent the rule's (CONVEX_MEAN_PLUS_NOISE: its noise term x − size/2 = ξ for a block of value 0, in "
           f"either branch). Upper only: hi = load_0 hi_x, N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps the "
           "node's own draws and the inputs'.",
-          "depthmix_convex_bound_identity_holds",
+          "attend_sq_le_sum_sq",
           pre="Pre.poolFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.pool_kindSound",
           witness="AbsInt.pool_witness"),
     _init("softmax_fixed_keys", "softmax", "Softmax",

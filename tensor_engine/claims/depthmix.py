@@ -5,16 +5,14 @@ A read mixes n sources v_s (a depth stack's entries: an embedding and the comple
 current block's partial sum) with weights alpha_s = softmax_s(w . u_s) over its sources, u_s = RMSNorm(v_s) and w a
 learned pseudo-query: h = sum_s alpha_s v_s. With w = 0 (AttnRes initialises every pseudo-query at zero) the weights
 are exactly uniform (`depthmix_uniform_weights`), so a read at init is the mean of its sources: a depth stack's state
-(the sum of its entries) over n; the mean of n pairwise-uncorrelated sources is n^-1/2 of their scale (`depthmix_mean`). Bounded logits keep the weights within
-e^{+-2M} / n of uniform, and a logit change of size M moves each weight by at most alpha_s 2 M e^{2M}
-(`depthmix_spread_weights`). A convex combination is never larger than its largest part (`depthmix_convex_bound`):
-a read whose weights depend on its sources is bounded by them.
+(the sum of its entries) over n. Bounded logits keep the weights within e^{+-2M} / n of uniform, and a logit change of
+size M moves each weight by at most alpha_s 2 M e^{2M} (`depthmix_spread_weights`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, proofs in
 `formal/TensorEngine/Proofs/DepthMix.lean`; self-contained Mathlib statements (no `Ops.*`)."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, claim_exports
 
 AREA = "DepthMix"
 
@@ -36,35 +34,6 @@ DEPTHMIX_UNIFORM_WEIGHTS = Claim(
 """,
     lean_scaling="""
 ∀ (N k : ℝ), 0 < N → 1 / N ^ k = N ^ ({c0_sources} * k)
-""",
-)
-
-DEPTHMIX_MEAN = Claim(
-    name="depthmix_mean",
-    bounds=Bounds.UPPER,
-    used_by=("no rule: DepthRead.predict, the executor's RMS prediction of a zero-query read (the mean of its "
-             "sources, pairwise uncorrelated at init, depth_push.UNCORRELATED)"),
-    statement=("The mean of m sources v_s in L^2 that are pairwise uncorrelated (E[v_s v_t] = 0 for s != t; no "
-               "independence and no mean zero needed beyond that) has, exactly, E[((1/m) sum_s v_s)^2] = "
-               "(1/m^2) sum_s E[v_s^2]. So n sources of second moment at most X^2 contribute at most X^2 / n and one "
-               "further source of second moment P^2 contributes P^2 / m^2 (m ~ n). Exponent reading with "
-               "n = N^sources, X = N^x (the stack's entries) and P = N^p (one extra source, the in-block partial "
-               "sum): max(x - sources/2, p - sources), the square root of n X^2 / n^2 + P^2 / n^2. When the sources "
-               "are not uncorrelated (e.g. a shared component, or weights correlated with the sources) the mean can "
-               "be as large as the sources (`depthmix_convex_bound`)."),
-    terms=((("x", F(1)), ("sources", F(-1, 2))), (("p", F(1)), ("sources", F(-1)))),
-    counts=("sources",),                # each part an upper bound: no constants
-    terms_kind="bound",
-    lean_identity=PROBABILITY + """
-  (m : ℕ) (v : Fin m → Ω → ℝ),
-  (∀ s, MemLp (v s) 2) →
-  (∀ s t, s ≠ t → ∫ ω, v s ω * v t ω = 0) →
-  ∫ ω, (∑ s, v s ω / (m : ℝ)) ^ 2 = (∑ s, ∫ ω, (v s ω) ^ 2) / (m : ℝ) ^ 2
-""",
-    lean_scaling="""
-∀ (N k ξ ρ : ℝ), 0 < N →
-  N ^ k * (N ^ ξ) ^ 2 / (N ^ k) ^ 2 + (N ^ ρ) ^ 2 / (N ^ k) ^ 2
-    = (N ^ ({c0_x} * ξ + {c0_sources} * k)) ^ 2 + (N ^ ({c1_p} * ρ + {c1_sources} * k)) ^ 2
 """,
 )
 
@@ -94,37 +63,12 @@ DEPTHMIX_SPREAD_WEIGHTS = Claim(
 """,
 )
 
-DEPTHMIX_CONVEX_BOUND = Claim(
-    name="depthmix_convex_bound",
-    bounds=Bounds.UPPER,
-    used_by=("no rule: the depth_read primitive reads a random pseudo-query's mixture as the stack's state over n "
-             "(`depthmix_spread_weights` (1))"),
-    statement=("For weights alpha_s >= 0 with sum_s alpha_s <= 1 and vectors x_s in R^d (pathwise, any weights and "
-               "vectors): ||sum_s alpha_s x_s||^2 <= sum_s alpha_s ||x_s||^2 (Cauchy-Schwarz with the weights), so "
-               "if every ||x_s||^2 <= D then ||sum_s alpha_s x_s||^2 <= D: a convex combination is no larger than "
-               "its largest part. Tight when the parts agree (coherent), loose by up to n^-1/2 for n uncorrelated "
-               "parts with deterministic weights (`depthmix_mean`). Exponent reading with every part of scale N^x "
-               "(per position; for random weights, a bound on every part at each position): the combination's scale "
-               "is at most x."),
-    terms=((("x", F(1)),),),
-    lean_identity="""
-∀ (n d : ℕ) (α : Fin n → ℝ) (x : Fin n → Fin d → ℝ) (D : ℝ),
-  (∀ s, 0 ≤ α s) → ∑ s, α s ≤ 1 → (∀ s, ∑ j, (x s j) ^ 2 ≤ D) → 0 ≤ D →
-  ∑ j, (∑ s, α s * x s j) ^ 2 ≤ ∑ s, α s * ∑ j, (x s j) ^ 2 ∧
-  ∑ j, (∑ s, α s * x s j) ^ 2 ≤ D
-""",
-    lean_scaling="""
-∀ (N ξ : ℝ), 0 < N → N ^ ξ = N ^ ({c0_x} * ξ)
-""",
-)
-
-CLAIMS = (DEPTHMIX_UNIFORM_WEIGHTS, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_CONVEX_BOUND)
+CLAIMS = (DEPTHMIX_UNIFORM_WEIGHTS, DEPTHMIX_SPREAD_WEIGHTS)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
-LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real",)
 
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
 _QUERY = ("upper_only: the pseudo-query's update moves the weights coherently with the sources (its action on the unit "

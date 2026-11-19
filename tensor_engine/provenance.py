@@ -731,7 +731,7 @@ COHERENT_AVERAGE = Stated(
     "averages over a growing count whose operands meet at init (`Assumptions.coherent_averages`): their cross moment "
     "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]; across positions for `Dependence.across` pairs) "
     "does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
-    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a "
+    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)): a "
     "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; "
     "it bounds the expected square at the product of the operands' scales where the logits are within O(1) on every "
     "draw, so the weights O(1/T) (attention, pool, route, a depth read with a non-zero (pseudo-)query; a causal row "

@@ -474,8 +474,7 @@ three. By area:
   Lean covers the uncapped real core; Python tests cover the executed cap.
 - **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key
   restriction and visible counts.
-- **DepthMix:** uniform weights at a zero query; the mean of uncorrelated sources; the spread of weights; the convex
-  bound.
+- **DepthMix:** uniform weights at a zero query; the spread of weights.
 - **UpdateNorms:** the RMS of a full-rank orthogonal matrix; the Sinkhorn-balanced update's unit rows, diagonal
   form and rank-one sign; QK-Clip's exact bound.
 

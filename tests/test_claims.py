@@ -228,7 +228,7 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("activated_covariance_counterexamples", "statement"): "the constants are given to Lean and checked by quadrature",
     **{(name, "coherent averages"): "the cross moment is not derived; the engine refuses the constants that would read "
                                      "it (`provenance.COHERENT_AVERAGE`)"
-       for name in ("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound")},
+       for name in ("attend_coherent_bound", "delta_rule_readout_moment")},
     **{(name, "statement"): "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"
        for name in ("program_stability", "program_stability_quantitative")},
     ("attention_value_backward_energy", "statement"): "negated: 'has no independence approximation'",

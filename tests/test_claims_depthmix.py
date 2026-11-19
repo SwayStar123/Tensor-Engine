@@ -1,14 +1,11 @@
 """Area DepthMix: the claims in tensor_engine/claims/depthmix.py (a learned softmax mixture over depth sources).
 
 (a) the claims' exponent readings;
-(b) the identities, numerically: exactly where they are algebraic (zero-query weights), by an exact finite law (the
-    mean of pairwise-uncorrelated sources), and on random instances (the spread / perturbation bounds, the convex
-    bound);
-(c) the rules compute from the claims: patch a claim, the depth-mixing primitives' rules change with it (depthmix_mean
-    and depthmix_convex_bound are read by no rule);
+(b) the identities, numerically: exactly where they are algebraic (zero-query weights), and on random instances (the
+    spread / perturbation bounds);
+(c) the rules compute from the claims: patch a claim, the depth-mixing primitives' rules change with it;
 (d) the Lean templates fill without a missing placeholder.
 """
-import itertools
 import math
 from fractions import Fraction
 
@@ -16,8 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
-from tensor_engine.claims.depthmix import (AREA, CLAIMS, DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS,
-                                           DEPTHMIX_UNIFORM_WEIGHTS)
+from tensor_engine.claims.depthmix import AREA, CLAIMS, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from tests.patching import patch_claim
 
 F = Fraction
@@ -28,16 +24,13 @@ L = lambda p: Mono.of(depth=p)  # noqa: E731
 
 def test_area_and_claim_names():
     assert AREA == "DepthMix"
-    assert [c.name for c in CLAIMS] == ["depthmix_uniform_weights", "depthmix_mean", "depthmix_spread_weights",
-                                        "depthmix_convex_bound"]
+    assert [c.name for c in CLAIMS] == ["depthmix_uniform_weights", "depthmix_spread_weights"]
 
 
 def test_readings():
-    n, x, p, dl = L(1), Mono.of(width=F(-1, 2)), Mono.of(width=-1), Mono.of(width=F(-1, 4))
+    n, dl = L(1), Mono.of(width=F(-1, 4))
     assert DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=n) == [L(-1)]
-    assert DEPTHMIX_MEAN.exponent(x=x, sources=n, p=p) == [x + L(F(-1, 2)), p + L(-1)]
     assert DEPTHMIX_SPREAD_WEIGHTS.exponent(dl=dl, sources=n) == [dl + L(-1)]
-    assert DEPTHMIX_CONVEX_BOUND.exponent(x=x) == [x]
 
 
 # ---------------------------------------------------------------- (b) the identities
@@ -51,21 +44,6 @@ def test_zero_query_weights_are_exactly_uniform(n):
     assert torch.allclose(alpha @ v, v.mean(0))
 
 
-def test_mean_of_uncorrelated_sources_exact():
-    """A finite law with pairwise-uncorrelated but dependent sources (v_1 v_2 = v_3 in sign): E[mean^2] =
-    sum E[v_s^2] / m^2 exactly."""
-    outcomes = []                           # (v_1, v_2, v_3), equally likely: signs (a, b, a b) times fixed scales
-    for a, b in itertools.product((1, -1), repeat=2):
-        outcomes.append((F(1) * a, F(2) * b, F(3) * a * b))
-    m = 3
-    second = [sum(o[s] ** 2 for o in outcomes) / len(outcomes) for s in range(m)]
-    for s, t in itertools.combinations(range(m), 2):
-        assert sum(o[s] * o[t] for o in outcomes) == 0                  # pairwise uncorrelated
-    assert sum(o[0] * o[1] * o[2] for o in outcomes) / len(outcomes) == 6  # not independent: E[v1 v2 v3] != 0
-    mean_sq = sum((sum(o) / m) ** 2 for o in outcomes) / len(outcomes)
-    assert mean_sq == sum(second) / m ** 2
-
-
 @pytest.mark.parametrize("seed", range(5))
 def test_spread_and_perturbation_bounds(seed):
     g = torch.Generator().manual_seed(seed)
@@ -77,17 +55,6 @@ def test_spread_and_perturbation_bounds(seed):
     logits = torch.randn(n, generator=g, dtype=torch.float64) * 3          # any logits
     base, moved = torch.softmax(logits, 0), torch.softmax(logits + b, 0)
     assert torch.all((moved - base).abs() <= base * 2 * M * math.exp(2 * M) + 1e-15)
-
-
-@pytest.mark.parametrize("seed", range(5))
-def test_convex_bound(seed):
-    g = torch.Generator().manual_seed(seed)
-    n, d = 6, 4
-    alpha = torch.rand(n, generator=g, dtype=torch.float64)
-    alpha = alpha / alpha.sum() * (0.5 + 0.5 * torch.rand(1, generator=g, dtype=torch.float64))   # sum <= 1
-    x = torch.randn(n, d, generator=g, dtype=torch.float64)
-    combo = (alpha[:, None] * x).sum(0).pow(2).sum()
-    assert combo <= (alpha * x.pow(2).sum(1)).sum() + 1e-12 <= x.pow(2).sum(1).max() + 1e-12
 
 
 # ---------------------------------------------------------------- (c) the rules compute from the claims

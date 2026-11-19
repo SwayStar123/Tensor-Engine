@@ -1941,12 +1941,12 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
                 if q.startswith(direction + " ") and " kind=depth_stack " in q}
     assert selected, direction
     if direction == "delta":
-        # Check weighted and absent input changes.
+        # Check present and absent input changes: the stack's state starts as its input (a stream's start).
         graph = depth_stack_graph()
         op = next(op for op in graph.ops if op.kind == "depth_stack")
         ctx = solve._EvalContext(graph, Assumptions(), {})
         assert rules.delta(op, [Mono.of(width=2)], [Mono.of(width=1, depth=3)], None,
-                           ctx) == [Mono.of(width=1, depth=2)]
+                           ctx) == [Mono.of(width=1, depth=3)]
         assert rules.delta(op, [Mono.of(width=2)], [None], None, ctx) == []
         assert any(" dxs=_" in q for q in selected), "the absent-change case was not recorded"
         assert any(" dxs=_" not in q for q in selected), "no nonempty depth-stack change was recorded"
@@ -1966,21 +1966,6 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
     changed = {q: answer for q, answer in changed.items() if q.startswith(direction + " ") and
                " kind=depth_stack " in q}
     assert _mismatches(changed)
-
-
-@pytest.mark.parametrize("coefficient", (Fraction(0), Fraction(1)))
-@requires_lean
-def test_comparison_sees_depth_stack_weight_dropped_or_reversed(coefficient, monkeypatch):
-    """The nonempty delta queries reject both omission and reversal of the uniform depth coefficient."""
-    original = claims.DEPTHMIX_UNIFORM_WEIGHTS
-    changed_claim = replace(original, terms=((('sources', coefficient),),))
-    patch_everywhere(monkeypatch, "DEPTHMIX_UNIFORM_WEIGHTS", original, changed_claim)
-    queries: dict = {}
-    _record(_final_evaluation(depth_stack_graph(), ADAM, Assumptions()), queries)
-    selected = {q: answer for q, answer in queries.items()
-                if q.startswith("delta ") and " kind=depth_stack " in q and " dxs=_" not in q}
-    assert selected
-    assert _mismatches(selected)
 
 
 NEW_KIND_GRAPHS = {

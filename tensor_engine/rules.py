@@ -193,8 +193,8 @@ def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
 
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:
     """How ``op``'s average over its count adds at init: aligned where its operands meet (`Assumptions.coherent_averages`,
-    `provenance.COHERENT_AVERAGE`: claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1),
-    DEPTHMIX_CONVEX_BOUND), else ``otherwise``."""
+    `provenance.COHERENT_AVERAGE`: claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)),
+    else ``otherwise``."""
     return Coherence.ALIGNED if op.output.name in (assumptions.coherent_averages or ()) else otherwise
 
 
