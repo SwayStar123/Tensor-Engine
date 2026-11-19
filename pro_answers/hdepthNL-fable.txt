@@ -1,0 +1,353 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# HDEPTH for nonlinear residual blocks after T SGD steps: the tangent hierarchy closes
+
+Labels: **[P]** proved here (hypotheses stated), **[H]** heuristic, **[N]** numerical (only the refereed runs of
+`results/pro_answers/verify/hdepthT.md` are cited; nothing was run in this session). No repo file edited.
+Givens used as refereed: Theorem B / Corollary C of `results/pro_answers/hdepthT-fable.txt` (linear case), the
+referee's Q-only ratio arithmetic, and its correction to Lemma W's statement.
+
+## 0. Verdict
+
+1. **[P] Theorem N (general T, smooth φ).** For the width-limit system of x_{l+1} = x_l + c W_l φ(x_l), c = c0 L^-α,
+   φ ∈ C^∞ with φ′, φ″, … bounded (φ itself may be unbounded: tanh, softplus, GELU), one input, trained embedding and
+   readout, C¹ loss, T SGD steps at the matched rates: every L^p norm of the stream, of the backward vectors and of
+   their mixed tangents is depth-uniform, with **‖D_{𝔢_1}⋯D_{𝔢_j} X‖_p ≤ K_{t,j,p} c^j** for block symbols 𝔢_i,
+   whenever q = c²L is bounded (α ≥ ½). This is the all-order hierarchy §6 of the given left as a programme.
+   A finite order suffices for a finite T (T = 2: φ ∈ C⁴_b).
+2. **[P] Lemma W in every even L^p** (iterated Gaussian integration by parts, Wick form; §2), stated with the
+   independence the referee asked for. No Gram inverse.
+3. **[P] Lemma W′ (p = 2 from first order only).** The L² insertion bound needs only first-order influences in L⁴,
+   not the second mixed tangent of the given's Lemma W (§2.3). It does not remove the hierarchy: the *tangent* of the
+   insertion sum still needs one more order.
+4. **[P] Corollary Q (the channel).** For every t ≤ T and α ∈ [½, 1]: fresh part exactly orthogonal over depth,
+   drift O(c²) per block, grown part O(1/L) per block, so ‖Σ_{l<m} Q_l‖₂ ≤ C L^(½−α) (the INDEPENDENT exponent) and
+   the full channel obeys the absolute fresh + drift + grown bound. The T = 2 tanh full-channel theorem is the case
+   t = 2. The ratio forms need a displacement floor; the floor is **[P]** at T = 1 for monotone φ when a_E > a·sup|φ|²
+   (tanh: a_E > a), and for ReLU at T = 1 always; at T ≥ 2 it stays a hypothesis.
+5. **ReLU.** The strong hierarchy is **false [P]**: the L² influence of one block symbol on the backward vector is
+   Θ(c^½), not O(c) (§5.1, exact Gaussian computation at stage 0). True replacements: **[P]** the complete T = 1
+   theorem (stream, θ, channel, floor, ratio; §5.2); **[H]** T ≥ 2 through a *weak* hierarchy whose inputs are
+   multi-point density bounds at the kinks (§5.3: what is proved, the exact missing lemma).
+6. Engine tie (§6): discharges, for the limit object of this model class, the HDEPTH half of
+   `assumptions.DEPTH_COHERENCE` in the form `rules.depth_coherence` reads it (untied PROP → INDEPENDENT, as an
+   exponent-level upper bound at every α ∈ [½, 1], constant off by 1 + O(q)); HORTH is untouched. It discharges no
+   shipped Lean hypothesis until the bridge of §7 exists.
+
+## 1. The limit system (NL)
+
+Finite width: u, v ∈ ℝⁿ iid N(0,1), W_l iid N(0,1/n), x_0 = u, x_{l+1} = x_l + c W_l φ(x_l), f = vᵀx_L/n, χ = ℓ′(f),
+g_l := n ∂f/∂x_l (g_L = v, g_l = g_{l+1} + c φ′(x_l) ⊙ W_lᵀ g_{l+1}). SGD as in the given:
+W_l ← W_l − (a/(cLn)) χ g_{l+1} φ(x_l)ᵀ, u ← u − a_E χ g_0, v ← v − a_v χ x_L.
+
+**Symbols.** 𝔘, 𝔙, 𝔷^l_t, 𝔤^l_t (l < L, t ≤ T): a centred Gaussian vector; the families {𝔘}, {𝔙}, (𝔷^l_·), (𝔤^l_·)
+(one pair of families per block) are mutually independent; within a family the covariance is defined along the
+recursion. Every limit variable is an explicit smooth function of the symbol vector; D_𝔢 is the formal partial
+derivative of that function in the symbol 𝔢 (the tangent field). ⟨X, Y⟩ := E[XY], ‖·‖_p the L^p norm.
+A **block symbol** is any 𝔷^k_r or 𝔤^k_r.
+
+    F_t:  x_0^t = 𝔘 − a_E Σ_{s<t} χ^s g_0^s
+          x_{l+1}^t = x_l^t + c 𝔷^l_t + Σ_{s<t} β^l_{t,s} g_{l+1}^s
+          β^l_{t,s} := c θ^l_{t,s} − (a/L) χ^s ⟨φ(x_l^s), φ(x_l^t)⟩,   θ^l_{t,s} := E[φ′(x_l^t) D_{𝔤^l_s} x_l^t]
+          Cov(𝔷^l_t, 𝔷^l_s) := ⟨φ(x_l^t), φ(x_l^s)⟩ (s ≤ t)
+          v^t = 𝔙 − a_v Σ_{s<t} χ^s x_L^s,  f^t = ⟨v^t, x_L^t⟩,  χ^t = ℓ′(f^t)
+    B_t:  g_L^t = v^t
+          g_l^t = g_{l+1}^t + c δ_l 𝔤^l_t + ρ_l,   δ_l := φ′(x_l^t),
+          ρ_l := δ_l Σ_{s≤t} γ_{l,s} φ(x_l^s),   γ_{l,s} := c ϑ^l_{t,s} − 1{s<t}(a/L) χ^s ⟨g_{l+1}^s, g_{l+1}^t⟩,
+          ϑ^l_{t,s} := E[D_{𝔷^l_s} g_{l+1}^t],   Cov(𝔤^l_t, 𝔤^l_s) := ⟨g_{l+1}^t, g_{l+1}^s⟩ (s ≤ t)
+
+Well-founded exactly as in the given (each covariance is a Gram of earlier L² variables, hence PSD; every function
+has polynomial growth in the symbols because φ is Lipschitz and φ′ bounded, so all moments exist at fixed L).
+Structural facts used below, all read off the recursion **[P]**:
+- (S1) x_l^t is a deterministic-coefficient linear combination of 𝔘, the 𝔷^k_t (k < l) and the g_m^s (s < t).
+- (S2) forward-stage-t variables (x_l^t, δ_l, their tangents) do not depend on any time-t backward symbol 𝔤^k_t;
+  x_l^t does not depend on 𝔷^l_t.
+- (S3) g_l^t = v^t + Σ_{k≥l} c δ_k 𝔤^k_t + Σ_{k≥l} ρ_k: additive, the only unbounded random factor is the symbol itself.
+- **Stein** for a centred Gaussian vector Y (singular covariance allowed) and F of polynomial growth with its
+  gradient: E[Y_i F(Y)] = Σ_j Cov(Y_i, Y_j) E[∂_j F(Y)]. Repo: `stein_multivariateGaussian`
+  (`Proofs/Programs/Measurable/GaussStein.lean`, PSD covariance, bounded Φ; needs the polynomial-growth extension).
+
+**(H-TP)** [hypothesis; §7] at fixed L, T: ⟨a, b⟩/n → E[Z^a Z^b] for the program vectors, Z given by (NL).
+θ, ϑ are Yang's Ż coefficients; everything below is a theorem about (NL).
+
+## 2. Lemma W in L^p
+
+### 2.1 Wick formula with derivatives **[P]**
+
+Let Y be a centred Gaussian vector, a_1, …, a_n indices (repeats allowed), F a smooth function of Y of polynomial
+growth with all derivatives, **not depending on the coordinates Y_{a_i}**. Then
+
+    E[Y_{a_1} ⋯ Y_{a_n} F] = Σ_π Π_{{i,i′}∈π} Cov(Y_{a_i}, Y_{a_{i′}}) · Σ_{b: U_π → idx} Π_{i∈U_π} Cov(Y_{a_i}, Y_{b_i}) · E[∂_{b_U} F],
+
+π over partial matchings of {1..n}, U_π its unmatched set. *Proof.* Induction on n: Stein on Y_{a_1} applied to
+G = Y_{a_2}⋯Y_{a_n}F; ∂_b G either removes one Y_{a_i} with a_i = b (a pair) or falls on F. ∎
+
+### 2.2 Lemma W_p **[P]**
+
+**Hypotheses.** Y a centred Gaussian vector. Distinguished coordinates Y_{a_k}, k ∈ 𝒦 (|𝒦| ≤ L), pairwise
+uncorrelated, Var Y_{a_k} = σ_k². For each k a set N(k) of at most τ other coordinates with
+|Cov(Y_{a_k}, Y_b)| ≤ κ σ_k (b ∈ N(k)); Y_{a_k} is uncorrelated with every coordinate outside {a_k} ∪ N(k)
+(this is the referee's addition: the 𝔤-family of block k is independent of every other symbol).
+Weights w_k: smooth, polynomial growth, **not depending on any Y_{a_{k′}}**, with, for an even p = 2m,
+
+    ‖∂_{b_1}⋯∂_{b_i} w_k‖_p ≤ M c^i   for all 0 ≤ i ≤ p and all b_1..b_i ∈ ∪_k N(k).                    (W-hyp)
+
+**Conclusion.** With A := (c² Σ_k σ_k²)^½ and B := p τ κ c² Σ_k σ_k,
+
+    ‖Σ_k c w_k Y_{a_k}‖_p ≤ p M (A + B)  ≤  p M (√q + p τ κ q) max_k σ_k.
+
+*Proof.* Expand E X^p = c^p Σ_{k_1..k_p} E[Π_i Y_{a_{k_i}} · Π_i w_{k_i}] and apply 2.1 with F = Π w_{k_i}. A pair
+{i,i′} forces k_i = k_{i′} and gives σ²; an unmatched i gives at most τκσ_{k_i} times a derivative of F in a
+coordinate of N(k_i). By Leibniz, ∂_{b_U}F is a sum of p^{|U|} products of p factors of total order |U|, each of L¹
+norm ≤ M^p c^{|U|} (Hölder, (W-hyp)). Summing the free indices: each pair contributes c²Σσ_k² = A², each unmatched
+index c·c·τκΣσ_k·p = B. So E X^p ≤ M^p Σ_π A^{2|π|} B^{p−2|π|} ≤ p! M^p max(A,B)^p, and (p!)^{1/p} ≤ p. ∎
+
+Application at backward stage t: Y_{a_k} = 𝔤^k_t, N(k) = {𝔤^k_s : s < t}, τ = t, σ_k = ‖g_{k+1}^t‖₂,
+κ = max_s ‖g_{k+1}^s‖₂, weights any forward-stage-t variable ((S2) gives the non-dependence).
+p = 2 recovers the given's Lemma W with the constant 2M(√q + 2tκq)σ and with the two hypotheses it left implicit.
+p = 4 is the "Lemma W in L⁴" of the target.
+
+### 2.3 Lemma W′: p = 2 from first-order influences **[P]**
+
+Write 𝔤^k_t = π_k + ξ_k, π_k := E[𝔤^k_t | 𝔤^k_{<t}], ξ_k independent of every forward-stage-t variable. The ξ part is
+an orthogonal sum: ‖Σ c w_k ξ_k‖₂² = c² Σ ‖w_k‖₂² Var ξ_k. Expand π_k in the orthonormal innovations γ^k_r (r < t) of
+the family; fix r, coefficients |b_k| ≤ σ_k. Let E_k integrate out γ^k_r and I_j(w) := ‖w − E_j w‖₄.
+
+    ‖Σ_k c b_k w_k γ^k_r‖₂ ≤ 3^¼ c Σ_k |b_k| I_k(w_k) + ( c² Σ_k b_k² ‖w_k‖₂² + √3 c² Σ_{k≠k′} |b_k b_{k′}| I_{k′}(w_k) I_k(w_{k′}) )^½.
+
+*Proof.* w_k = E_k w_k + (w_k − E_k w_k). Second part: triangle inequality and Hölder. First part, A_k := E_k w_k:
+E[A_k A_{k′} γ_k γ_{k′}] = E[(A_k − E_{k′}A_k)(A_{k′} − E_k A_{k′}) γ_k γ_{k′}] for k ≠ k′, because A_k is free of γ_k
+(the three other terms of the two-coordinate Hoeffding expansion integrate to zero), and
+‖A_k − E_{k′}A_k‖₄ ≤ I_{k′}(w_k) (E_k is an L⁴ contraction commuting with E_{k′}). ∎
+With I_j(w) ≤ (π/2) 3^¼ ‖∂_{γ^j_r} w‖₄ (one-dimensional L^p Gaussian Poincaré, Pisier) and I ≤ Mc this is
+O(M σ (√q + q)): no second derivative. Repo neighbours: `efron_stein`, `poincare_smooth` (`Proofs/Poincare/`).
+**Why the hierarchy survives:** D_𝔢 of the insertion sum is an insertion sum with weights D_𝔢 δ_k = O(c); to get
+O(c) (not the triangle bound q) for it, W′ needs I_j(D_𝔢 δ_k) = O(c²): second order. Order j always costs j + 1.
+
+## 3. Theorem N and its proof
+
+**Seminorm.** For a limit variable X, j ≥ 0, p ≥ 1:
+⟦X⟧_{j,p} := max over tuples E of at most j block symbols of ‖D_E X‖_p / c^{|E|} (E = ∅ included).
+- (P1) ⟦Σ β_i X_i⟧ ≤ Σ |β_i| ⟦X_i⟧ for deterministic β.
+- (P2) ⟦XY⟧_{j,p} ≤ 2^j ⟦X⟧_{j,2p} ⟦Y⟧_{j,2p} (Leibniz, Hölder).
+- (P3) for ψ with ψ′, …, ψ^{(j)} bounded by Ψ: ‖D_E ψ(X)‖_p ≤ B_j Ψ c^{|E|} max(1, ⟦X⟧_{j,jp})^j for 1 ≤ |E| ≤ j
+  (Faà di Bruno over set partitions of E, B_j the Bell number; Hölder with |E| ≤ j factors);
+  ‖ψ(X)‖_p ≤ |ψ(0)| + Ψ‖X‖_p.
+
+**Theorem N [P].** Let φ ∈ C^∞(ℝ) with sup|φ^{(i)}| < ∞ for all i ≥ 1, ℓ ∈ C¹, q := c²L. For every t ≤ T, j ≥ 0,
+p ∈ [1, ∞) there is K_{t,j,p}, depending only on (q, a, a_E, a_v, ℓ, φ, T), nondecreasing in q and **not on L**, with
+
+    ⟦x_l^t⟧_{j,p} ≤ K_{t,j,p},   ⟦g_l^t⟧_{j,p} ≤ K_{t,j,p}  (all l),   |χ^t| ≤ K_{t,0,2}.
+
+In particular |θ^l_{t,s}| ≤ c K, |ϑ^l_{t,s}| ≤ c K, |β^l_{t,s}| ≤ K/L, |γ_{l,s}| ≤ K/L. For α ≥ ½ (q ≤ c0²) everything is
+uniform in L. For α < ½ and φ = tanh, ‖x_L^0‖₂² ≥ 1 + q E tanh²(𝔘) → ∞ (init, not a multi-step effect).
+
+*Proof.* Induction over stages F_0, B_0, F_1, …; the statement 𝒮(s) for all (j, p) is assumed for s < t.
+"C" is a constant of the allowed kind, changing from line to line. Φ_p := sup_{l,s≤t} ‖φ(x_l^s)‖_p.
+
+**Forward stage F_t, orders 0 and 1 (Gronwall).** v_l := ‖x_l^t‖₂, n_l := max(1, sup_𝔢 ‖D_𝔢 x_l^t‖₂/c).
+- |θ^l_{t,s}| ≤ sup|φ′| · c n_l. So |β^l_{t,s}| ≤ (C/L)(q n_l + 1 + v_l).                                    (1)
+- Tangent: D_𝔢 x_{l+1}^t = D_𝔢 x_l^t + c·1{𝔢 = 𝔷^l_t} + Σ_s β^l_{t,s} D_𝔢 g_{l+1}^s, and D_{𝔷^l_t} x_l^t = 0 (S2),
+  ‖D_𝔢 g_{l+1}^s‖₂ ≤ cK (𝒮(s)). So n_{l+1} ≤ n_l + (C/L)(q n_l + 1 + v_l).                                   (2)
+- Energy: ‖𝔷^l_t‖₂² = ‖φ(x_l^t)‖₂² ≤ C(1 + v_l²), and by Stein and (S2)
+  ⟨x_l^t, 𝔷^l_t⟩ = Σ_{r<t} Cov(𝔷^l_t, 𝔷^l_r) E[D_{𝔷^l_r} x_l^t],  |⟨x_l^t, c 𝔷^l_t⟩| ≤ C c² (1 + v_l) n_l.               (3)
+  With ‖Σ_s β g_{l+1}^s‖₂ ≤ (C/L)(q n_l + 1 + v_l): E_l := 1 + v_l² + n_l² obeys E_{l+1} ≤ (1 + C/L) E_l, so
+  E_l ≤ E_0 e^C, E_0 from x_0^t = 𝔘 − a_E Σ χ^s g_0^s. Then f^t, χ^t are bounded.
+(1)–(3) are the given's (1)–(3) with ⟨·,·⟩ of φ-images; the forward pass does not see the nonlinearity's randomness.
+
+**Forward stage F_t, all (j, p).** Now |β| ≤ C/L. By (S1),
+x_l^t = x_0^t + Σ_{k<l} c 𝔷^k_t + Σ_{k<l} Σ_s β^k_{t,s} g_{k+1}^s. The middle sum is Gaussian with variance ≤ q Φ_2²
+(all moments); the others are bounded in L^p by 𝒮(s). For |E| ≥ 2 the 𝔷-term has zero tangent and
+‖D_E x_l^t‖_p ≤ a_E Σ|χ^s| ‖D_E g_0^s‖_p + L (C/L) max ‖D_E g^s‖_p ≤ C c^{|E|}. Hence ⟦x_l^t⟧_{j,p} ≤ C, and by (P3)
+⟦δ_l⟧_{j,p}, ⟦φ(x_l^t)⟧_{j,p} ≤ C =: W_{j,p}.
+
+**Backward stage B_t, orders 0 and 1 in L² (coupled Gronwall).** G_l := ‖g_l^t‖₂, N_l := sup_𝔢 ‖D_𝔢 g_l^t‖₂/c.
+Then |ϑ^k_{t,s}| ≤ c N_{k+1}, |Cov(𝔤^k_t, 𝔤^k_s)| ≤ K^½ G_{k+1}, ‖𝔤^k_t‖₄ = 3^¼ G_{k+1}, and
+|γ_{k,s}| ≤ (C/L)(q N_{k+1} + G_{k+1}).
+- *Order 0.* By (S3), G_l ≤ ‖v^t‖₂ + ‖I_l‖₂ + Σ_{k≥l} ‖ρ_k‖₂, I_l := Σ_{k≥l} c δ_k 𝔤^k_t. Lemma W_2 (σ_k = G_{k+1},
+  M = W_{2,2}, heterogeneous form A + B from its proof):
+  ‖I_l‖₂ ≤ 2W[(c² Σ_{k>l} G_k²)^½ + 2tK^½ c² Σ_{k>l} G_k] ≤ C ((1/L) Σ_{k>l} G_k²)^½ (Cauchy–Schwarz, c²L = q).
+  ‖ρ_k‖₂ ≤ sup|φ′| (t+1) Φ_2 max_s |γ_{k,s}|. So G_l² ≤ C + (C/L) Σ_{k>l} (G_k² + N_k²).
+- *Order 1.* D_𝔢 g_l^t = D_𝔢 v^t + Σ_{k≥l} c (D_𝔢 δ_k) 𝔤^k_t + c δ_{k₀} 1{𝔢 = 𝔤^{k₀}_t, k₀ ≥ l} + Σ_{k≥l} D_𝔢 ρ_k.
+  - ‖D_𝔢 v^t‖₂ ≤ a_v Σ|χ^s| c K. The explicit term is ≤ c sup|φ′| (no coupling: the symbol's own derivative is 1).
+  - The insertion sum has weights D_𝔢 δ_k = φ″(x_k^t) D_𝔢 x_k^t, which satisfy (W-hyp) at p = 2 with M = c W_{3,4}
+    (orders ≤ 3 of δ, by the forward stage): its L² norm is ≤ c · C ((1/L) Σ_{k>l} G_k²)^½.
+  - D_𝔢 ρ_k = (D_𝔢 δ_k) Σ γ φ(x_k^s) + δ_k Σ γ φ′(x_k^s) D_𝔢 x_k^s, L² norm ≤ c C max_s|γ_{k,s}|.
+  So N_l ≤ C + C((1/L) Σ_{k>l} G_k²)^½ + (C/L) Σ_{k>l}(q N_k + G_k), i.e. N_l² ≤ C + (C/L) Σ_{k>l}(G_k² + N_k²).
+- E_l := G_l² + N_l² satisfies E_l ≤ C + (C/L) Σ_{k>l} E_k, hence E_l ≤ C e^C (`gronwall_sum`, reversed index).
+
+**Backward stage B_t, all (j, p), p even.** Now G, N, γ = O(1/L), covariances are bounded. For a tuple E, |E| = i ≤ j:
+D_E g_l^t = D_E v^t + Σ_{k≥l} c (D_E δ_k) 𝔤^k_t + Σ_{𝔢∈E, 𝔢 = 𝔤^k_t, k≥l} c D_{E∖𝔢} δ_k + Σ_{k≥l} D_E ρ_k.
+First and third: ≤ C c^i by 𝒮(s<t) and the forward stage. Insertion sum: Lemma W_p with weights D_E δ_k,
+M = c^i W_{i+p, p} (forward stage, orders ≤ j + p). Last: (P2), (P3), |γ| ≤ C/L, L terms. Odd or non-integer p by
+monotonicity of L^p norms. ∎
+
+**Bookkeeping [P].** Order (j, p) at B_t uses orders ≤ j + p of forward-t weights in L^p, i.e. (by (P3)) orders
+≤ j + p of g^s, s < t, in L^{p(j+p)}. The recursion in (order, exponent) is finite for fixed T, which is the
+well-foundedness the given's programme named; it is also why K_{T,·,·} is nowhere near uniform in T.
+For T = 2 and the channel statement below: B_1 at (1, 2) ← F_1 weights at order ≤ 3 in L⁴ ← g^0 at order ≤ 3 in L^{12}
+← φ ∈ C⁴_b. (Stage 0 is explicit: x_l^0 is Gaussian, D_{𝔷^k_0} x_l^0 = c·1{k<l}, δ^0 is free of every 𝔤.)
+The target's "order-2 tangent bound at stage 1" is 𝒮(1) at j = 2; the proof shows the order-1 backward bound at
+stage 1 already needs order 3 of the forward-1 weights with W_2, order 2 with W′.
+
+**Not hidden anywhere [P]:** no Gram inverse (only covariances appear), no variance floor, no small-rate
+assumption, no use of bounded φ.
+
+## 4. Corollary Q: the channel after t steps (smooth φ; T = 2 tanh is t = 2)
+
+P_l := limit of c W_l^t (φ(x_l^t) − φ(x_l^0)) = Q_l + G_l,
+
+    Q_l = c(𝔷^l_t − 𝔷^l_0) + c Σ_{s<t} θ^l_{t,s} g_{l+1}^s          (init map W_l⁰: the engine's PROP)
+    G_l = −(a/L) Σ_{s<t} χ^s ⟨φ(x_l^s), φ(x_l^t) − φ(x_l^0)⟩ g_{l+1}^s  (grown map: PROP_GROWN)
+
+D_l := ‖φ(x_l^t) − φ(x_l^0)‖₂ (the displacement of the block's input features), K := K_{T,1,2}.
+
+**Corollary Q [P]** (hypotheses of Theorem N).
+- (a) ‖c(𝔷^l_t − 𝔷^l_0)‖₂ = c D_l and these are independent centred over l: ‖Σ_{l<m} c(𝔷^l_t − 𝔷^l_0)‖₂² = c² Σ_{l<m} D_l².
+- (b) ‖c Σ_s θ^l_{t,s} g_{l+1}^s‖₂ ≤ c² t K². (c) ‖G_l‖₂ ≤ (a t K² Φ_2 / L) D_l.
+- (d) ‖Σ_{l<m} Q_l‖₂ ≤ c(Σ_{l<m} D_l²)^½ + (m/L) q t K² ≤ (2Φ_2 c0 + c0² t K² L^(½−α)) L^(½−α): **the INDEPENDENT
+  exponent L^(½−α) at every α ∈ [½, 1], every fixed t, absolutely (no floor).**
+  Full channel: ‖Σ_{l<m} P_l‖₂ ≤ c(Σ D_l²)^½ + (m/L) q t K² + (a t K² Φ_2/L) Σ_{l<m} D_l = O(1).
+- (e) If D_l ≥ d > 0 for l < m and c t K² ≤ d/4: κ_Q := ‖Σ_{l<m} Q_l‖₂²/Σ_{l<m}‖Q_l‖₂² ≤ (32/9)[1 + (m/L) q t² K⁴/d²]
+  (the referee's arithmetic; depth-uniform at every α ≥ ½).
+- (f) The same bounds hold in every L^p (constants K_{T,1,p}; the fresh part is Gaussian).
+
+**Floor at T = 1 [P].** g_l^0 = 𝔙 + Σ_{k≥l} c φ′(x_k^0) 𝔤^k_0 (ϑ^l_{0,0} = 0), so D_{𝔤^l_0} x_l^1 = λ_l c φ′(x_l^0) and
+x_l^1 = λ_l 𝔙 + (a 𝔙-free variable), with λ_l = −χ⁰ μ_l, χ⁰ = ℓ′(0),
+
+    μ_0 = a_E,   μ_{l+1} = μ_l (1 + c² E[φ′(x_l^1) φ′(x_l^0)]) + (a/L) ⟨φ(x_l^0), φ(x_l^1)⟩.
+
+If φ′ ≥ 0 and |⟨φ(x⁰), φ(x¹)⟩| ≤ S, then μ_l ≥ a_E − aS as long as it is nonnegative; for tanh S = 1, so
+**a_E > a ⇒ |λ_l| ≥ |ℓ′(0)|(a_E − a) > 0**; for φ ≥ 0 (softplus) μ_l ≥ a_E with no condition. Then
+D_l² ≥ E Var(φ(A + λ_l𝔙) | A) ≥ h₀/2 with h₀ := inf{Var φ(a + λZ) : |a| ≤ √2‖A‖₂, |λ| ∈ [λ_min, K]} > 0 (φ continuous,
+non-constant on every interval; Chebyshev on A). So (e) has a non-vacuous instance at T = 1.
+**T ≥ 2 [H]:** χ^s can change sign; the natural route is the fresh backward noise of stage 1 entering x_0^2 through
+the embedding update (conditionally on everything else x_l^2 is Gaussian in the stage-1 innovations with variance
+c² Σ_k (λ^{(2)}_{l,k})² φ′(x_k^1)² Var(𝔤^k_1 | 𝔤^k_0)); it needs χ¹ ≠ 0 uniformly in L and a lower bound on
+Var(𝔤^k_1 | 𝔤^k_0), neither proved. The absolute bound (d) does not need it.
+
+**[N] (refereed, not rerun):** tanh SGD, n = 256, a = 0.3, α = ½: κ_Q = 1.18 / 1.24 / 1.23 at L = 8 / 32 / 128.
+
+## 5. ReLU
+
+### 5.1 The strong hierarchy is false **[P]**
+
+Stage 0, φ = relu: x_k^0 ~ N(0, v_k), v_{k+1} = v_k(1 + c²/2), v_k ∈ [1, e^{q/2}]; g_l^0 = 𝔙 + Σ_{k≥l} c 1{x_k^0 > 0} 𝔤^k_0
+with the 𝔤^k_0 independent of the forward pass and of each other, Var ≥ 1. Shift one forward symbol 𝔷^m_0 by h > 0
+(m < l): x_k^0 moves by ch for k > m, and
+
+    ‖g_l^0(𝔷^m_0 + h) − g_l^0‖₂² = c² Σ_{k≥l} P(−ch < x_k^0 ≤ 0) ‖𝔤^k_0‖₂² ≥ c² (L − l) · ch/(√(2π) e^{q/4}) (1 − o(1)).
+
+So the L² influence of one block symbol on the backward vector is ≥ C (q c h)^½: **Θ(c^½), not O(c)**; in L^p it is
+c^{1/p}·… . Theorem N's statement ⟦g⟧_{1,p} ≤ K is false for ReLU, and Lemma W′'s triangle term becomes
+L·c·c^½ = q/c^½ → ∞: the proof of §3 does not survive, not only its regularity bookkeeping. (This matches the external
+note's "weak mean correction O(c), strong gate perturbation O(√c)", `hdepth_one_step.md` third follow-up.)
+Strongest true replacement of the hierarchy: **weak** tangents — E[ψ · D_E X] for test variables ψ — are O(c^{|E|})
+times densities of the stream at the kink; the strong influence is O(c^{1/2}).
+
+### 5.2 ReLU, T = 1: complete **[P]**
+
+Everything F_1 needs is classical, because g^0 is *linear* in the backward symbols:
+- D_{𝔤^l_0} x_l^1 = λ_l c 1{x_l^0 > 0} (a bounded function), so θ^l_{1,0} = c λ_l P(x_l^1 > 0, x_l^0 > 0), |θ| ≤ c|λ_l|;
+- ⟨x_l^1, 𝔷^l_1⟩ = 0 exactly (𝔷^l_1 is independent of 𝔘, 𝔙, the 𝔷^m_·, m < l, and every term of x_l^1 containing 𝔷^l_0
+  carries an independent centred factor 𝔤^j_0);
+- μ_{l+1} = μ_l(1 + c² P(x_l^1>0, x_l^0>0)) + (a/L)⟨relu(x_l^0), relu(x_l^1)⟩ ≥ μ_l ≥ a_E (relu ≥ 0), μ_l ≤ a_E e^{q} + C.
+Hence, by the Gronwall of F_t with n_l := |λ_l|: ‖x_l^1‖_p ≤ K, |θ^l_{1,0}| ≤ cK, |β| ≤ K/L, uniformly in L for α ≥ ½;
+Corollary Q (a)–(f) hold at t = 1; and the floor holds **unconditionally** when a_E ℓ′(0) ≠ 0
+(|λ_l| ≥ a_E|ℓ′(0)|, then h₀ > 0 as in §4), so the Q-only ratio κ_Q ≤ (32/9)[1 + (m/L) q K⁴/d²] is a theorem for
+ReLU after one SGD step in (NL), every α ∈ [½, 1]. (The limit-system analogue of the external one-step claim.)
+
+### 5.3 ReLU, T ≥ 2: what is proved, what blocks **[H]**
+
+Needed at B_1 and F_2, in weak form: (i) E(Σ_k c δ_k^1 𝔤^k_1)² = O(1); (ii) ϑ^k_{1,s} = O(c); (iii) θ^l_{2,s} = O(c).
+- **[P] ingredients.** (1) One-point density: x_k^1 = λ_k𝔙 + (𝔙-free), so its density is ≤ (√(2π) a_E|ℓ′(0)|)^-1, and
+  E[|𝔙| ψ_ε(x_k^1) | rest] ≤ C/|λ_k| for any probability density ψ_ε. (2) Two-point density: for k < k′,
+  x_{k′}^1 − x_k^1 contains c Σ_{k≤m<k′} s_m ζ^m with ζ^m the innovation of 𝔷^m_1 given 𝔷^m_0, independent of x_k^1 and
+  of everything else, s_m² ≥ h₀/2 (the T = 1 floor); so the joint density of (x_k^1, x_{k′}^1) is
+  ≤ C / (a_E|ℓ′(0)| c (h₀|k′−k|)^½).
+- **[H] (i) from them.** Mollify relu′; the off-diagonal term of W_2 becomes (covariances O(c)²) ×
+  [E δ₀(x_k^1)δ₀(x_{k′}^1) + E δ₀′(x_k^1) 1{x_{k′}^1>0}], each ≤ C/(c|k−k′|^½) by (1)–(2) and one integration by parts
+  in 𝔙; then Σ_{k≠k′} c² · c² · C/(c|k−k′|^½) ≤ C c³ L^{3/2} = C q^{3/2}. Bounded, with q^{3/2} in place of q².
+  Not written line by line (the passage ε → 0 and the δ₀′ term need care).
+- **Blocking lemma.** (iii) is Σ_j c² E[1{x_l^2>0} δ₀(x_j^1) 𝔤^j_1 ·(bounded)]: a density bound alone gives q·O(1),
+  not O(c); the missing factor c is a decorrelation of 𝔤^j_1 from the gate of x_l^2, i.e. a **two-stage two-point
+  density bound** for (x_j^1, x_l^2) and a bound on the derivative of the one-point density of x_j^1 in the 𝔤^j_0
+  direction. Both need a lower bound on the fresh variance of x_l^2 given stage ≤ 1 — the T = 2 floor of §4.
+  So for ReLU the floor is not a ratio-form artefact: it is an input of the absolute bound.
+  **Most valuable next lemma:** for loss −y (χ ≡ −1, the external note's setting) all μ-type coefficients are
+  sign-definite; prove Var(𝔤^k_1 | 𝔤^k_0) ≥ v₀ > 0 there, which gives the stage-2 smoothing variable and (iii).
+- General T for ReLU: a weak hierarchy over multi-point kink densities across stages; open.
+  A C^∞ surrogate (softplus_β) is covered by Theorem N with constants that blow up as β → ∞ (sup|φ″| = β/4).
+
+## 6. Engine tie
+
+- **`rules.depth_coherence`.** Untied `Channel.PROP → INDEPENDENT`: Corollary Q (a)+(b)+(d) is this reading for
+  nonlinear blocks in (NL): the init-map channel's depth sum is √L · c · O(1) = O(L^(½−α)) at every α ∈ [½, 1] and
+  every fixed T (including α = 1's depth^-½, the open "prop at α = 1 for gradient histories" of
+  `docs/formalization.md`, in the limit object). Exact in exponent; the constant is 1 + O(q) (the transpose-reuse
+  drift), absorbed in a base constant. `PROP_GROWN → ALIGNED`: (c), an upper bound by the triangle inequality,
+  nothing new. `tied=True`: not treated.
+- **`assumptions.DEPTH_COHERENCE`** ("Untied PROP is read independently over depth: assumes a depth-uniform init-map
+  prefix bound (HDEPTH) and … (HORTH)").
+  - *Discharged by this note:* the **HDEPTH half**, as the absolute prefix bound (d) on the init-map channel, for
+    single-matrix residual blocks x + cWφ(x) with smooth bounded-derivative φ, one input, SGD at the matched rates,
+    any fixed T, width first; with the ratio form (the one `PNHalf0.hdepth` states) only under the floor
+    (proved at T = 1 for tanh with a_E > a and for ReLU). For ReLU blocks: T = 1 only.
+  - *Not discharged:* HORTH (an init hypothesis; in (NL) ⟨x_l^0, c𝔷^l_0⟩ = 0 trivially, its trained analogue is
+    O(q/L) ≠ 0 by (3)); the special cases `prenorm_hdepth_from_symmetry`,
+    `prenorm_transformer_alpha_half_sym_prefix`; the shipped hypothesis `PNHalf0.hdepth`
+    (`Proofs/TrainedDeep/ThmHalf.lean`: two-matrix pre-norm ReLU, Adam, finite width, event-truncated).
+  - The `Stated` text stays. Once §7 exists the result becomes a `special_cases` entry (smooth single-matrix
+    blocks, gradient histories, width first), the first for a *trained* nonlinear history.
+- **`docs/formalization.md` "Open from T1"**: closes, in the limit object, "three or more feature-learning steps" for
+  smooth single-matrix blocks under SGD and "the trained weighted-insertion lemma" (Lemma W_p + Theorem N); leaves
+  transfer to the finite-width statement, Adam, learned gains, two-matrix pre-norm ReLU, L ≍ n.
+
+## 7. The bridge that makes it count (per the referee)
+
+1. **Program.** Encode T SGD steps of the NL stack as a `Programs.GenX` NETSOR⊤⁺ program at fixed (L, T): matrices
+   W_l⁰, initial vectors u, v (`netsor_initial_vectors`), nonlinearities φ, φ′ (pseudo-Lipschitz for φ ∈ C²_b),
+   scalar χ^s = ℓ′(moment) with ℓ′ pseudo-Lipschitz (squared, logistic). Master theorem:
+   `netsor_moment_master_joint_pl`. Merely C¹ ℓ needs the open parameter-continuity item (referee's G1).
+2. **Identification.** The program's limit variables equal (NL): θ, ϑ are the Ż coefficients
+   (`netsor_zdot_identification`, `zdotGM_stein`, `zHat_stein`); the point to prove is that Yang's Ż for correlated
+   Ẑ^{Wᵀg^s} equals the formal symbol partial used here (both are fixed by Stein against the family's covariance;
+   equal as sums even when the covariance is singular).
+3. **Observable.** (1/n)‖Σ_{l<m} c W_l⁰(φ(x_l^t) − φ(x_l^0))‖² is a moment of program vectors, so it converges to
+   ‖Σ_{l<m} Q_l‖₂² ≤ C² L^(1−2α); similarly the diagonal sum for the ratio.
+4. **What this yields:** for every L, lim_{n→∞} of the executed network's init-map prefix energy is ≤ C² L^(1−2α)
+   with C independent of L: a width-first theorem about the executed single-matrix smooth network.
+5. **What it does not yield:** `PNHalf0.hdepth` needs (i) the two-matrix pre-norm block (two symbol pairs per
+   block, the norm's scalar: **[H]** same proof for smooth φ, since N_ν and its adjoint have deterministic limit
+   scalars), (ii) ReLU at T ≥ 2 (§5.3), (iii) Adam (the given's B′, unwritten), (iv) a depth-uniform finite-width Gram
+   error on the event (open; a 1/n rate is false, `hdepth_one_step.md`). ReLU's backward step function is not
+   pseudo-Lipschitz, so even ReLU T = 1 (§5.2) needs a master theorem beyond `netsor_moment_master_joint_pl`.
+
+## 8. Lean plan
+
+| Step | New declaration | Reuses |
+|---|---|---|
+| Stein with polynomial growth | `stein_multivariateGaussian_poly` | `stein_multivariateGaussian` (truncation), `stein_gaussianReal` |
+| §2.1 | `gaussian_wick_deriv` (induction on n) | the above |
+| §2.2 | `weighted_insertion_Lp` | Hölder (`MeasureTheory.integral_mul_le_Lp_mul_Lq`), Leibniz as a `Finset` sum |
+| §2.3 | `weighted_insertion_L2_influence` | `efron_stein`, `poincare_smooth`, `gaussian_poincare_one` (L⁴ Pisier form is new) |
+| (P1)–(P3) | `tangentSeminorm_add/mul/comp` | Mathlib `iteratedFDeriv` Faà di Bruno, or a hand induction on |E| |
+| (NL) | `NLLimit` structure: symbols `Fin`-indexed, covariance built by recursion, PSD by Gram | the given's `LinLimit` plan |
+| F_t, B_t | `nlLimit_forward_stage`, `nlLimit_backward_stage` | `gronwall_sum` (`Proofs/TrainedDeep/Basic.lean`), `gronwall_discrete` |
+| Theorem N | `nlLimit_uniform` (induction on stages, ∀ j p) | — |
+| Corollary Q | `nlLimit_prefix_independent`, `nlLimit_ratio_of_floor`, `nlLimit_floor_one_step` | independence ⇒ Pythagoras |
+| Bridge | §7 items 1–3 | `netsor_moment_master_joint_pl`, `netsor_zdot_identification`, `netsor_initial_vectors` |
+
+Order: LIN (the referee's 1–4) first; NL reuses its stage skeleton and replaces coefficient extraction by D_𝔢 and
+PSD-form Cauchy–Schwarz by L^p Hölder. The T = 2 instance needs only p ∈ {2, 4, 12} and orders ≤ 3: a finite,
+quantifier-free first target before the ∀ j p induction.
+
+## 9. Not done
+
+- ReLU at T ≥ 2 (§5.3: (i) sketched, (ii)–(iii) blocked by a two-stage density bound and the T = 2 floor).
+- The floor at T ≥ 2 for any φ; hence the ratio forms there are conditional. The absolute bounds are not.
+- Adam, weight decay, learned gains, several inputs (**[H]** one symbol family per input), two-matrix pre-norm
+  blocks, attention; T growing with L; L ≍ n; finite width.
+- (H-TP) for (NL) is a hypothesis here (§7 items 1–3).
+- Constants: K_{T,j,p} is a tower in T; nothing is claimed about its true size.
+- No numerics were run for this note; the nonlinear κ_Q numbers quoted are the referee's.

@@ -1,0 +1,272 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# HARD2: `SINKHORN_ROW_SENSITIVITY` (row-sum and mass sensitivity of the executed K-step Sinkhorn)
+
+Read-only on master 9ca8e43e5. No repo file edited; no pytest, lake, lean, build or derivation run. Numerics are
+mpmath scripts (120-200 digits, central differences) in
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/h2/`
+(`chk.py`, `chk2.py`, `n2.py`). Labels: **proved** = complete paper proof in this note (nothing formalised),
+**heuristic**, **numerical**.
+
+## 0. Result in brief
+
+1. **Proved (Theorem R).** For the executed map (`torch_ops.sinkhorn`: softmax + ε, column step, K−1 row/column
+   rounds, every divide `x/(sum+ε)`, last step a column step), any n, K ≥ 1, ε ≥ 0:
+   ‖∂r_i/∂Z‖_ℓ1 ≤ (r_i+ε)/(1−χ) · [ E₀ λ^(2(K−1)) + 2(K−1) (2+c′) Ξ D₀ λ^(2K−3) ],
+   with λ the per-half-step rate: λ = κ = tanh(Δ/4) at ε = 0, and λ² ≤ κ² + 4η + 2η² for ε > 0 (η ≈ ε). All
+   constants explicit (S2). At ε = 0: ‖∂r_i/∂Z‖_ℓ1 ≤ r_i κ^(2(K−1)) [4(1+κ) + 8(K−1) ω (2−κ)/(1−κ)].
+2. **The target shape "C ρ^(K−1), C free of K, at rate tanh²(Δ/4)" is false; the true shape is (a + bK) ρ^(K−1).**
+   The derivative of a defect c(Z)ρ(Z)^(K−1) contains (K−1)ρ^(K−2)∂ρ/∂Z. Counterexample (**numerical**, n = 2, where
+   σ₂(B∞) = tanh(Δ/4) exactly so the rate cannot be lowered): Z = [[0.7, −0.4], [−0.1, 0.5]], ε = 0,
+   ‖∂r/∂Z‖_ℓ1 / κ^(2(K−1)) = a + 0.17510747682·K for K = 4..12 (increments constant to 13 digits). Theorem R has
+   exactly this shape, so tanh² is attained as a rate and the linear K factor is necessary.
+3. **"Rate tanh²(Δ/4)" is false for ε > 0** (the referee's own datum: rate ε at Z = 0, where tanh = 0). True
+   replacement: λ(κ, η)² (S2), which is tanh² + O(ε). Measured truth is ≈ σ₂² + 2ε (referee); my bound has 4η.
+4. **Proved (Theorem M).** Mass: ∂S/∂Z ≡ 0 at ε = 0; for ε > 0, |∂S/∂Z| obeys an explicit recursion whose forcing
+   is ε × (value defect) × (derivative defect): second order, ≈ ε n C K λ^(4K−6), plus the pure mass mode at ε² per
+   round. Same route gives a **column** bound at the tanh² rate (Theorem C), replacing the repo's vacuous rate.
+5. **Proved given S4 (Theorem T4).** Finite-K range correction: on doubly-centred cotangents,
+   σ_min(J_K^T) ≥ σ_J − max_i‖∂r_i/∂Z‖_ℓ1 − max_k‖∂c_k/∂Z‖_ℓ1. The correction is exactly the T3 and T2 sensitivities.
+6. Bounds checked on 104 random draws (n ∈ {2,3,4}, logit scale 0.01..2, ε ∈ {0, 1e-6..1e-2}, K = 1..6): worst
+   true/bound = 0.28 (row), 0.07 (column), 0.25 (mass). **Numerical.**
+7. Claim shape and Lean route in S6, S7. About 70% of the Lean needed already exists in
+   `Proofs/SinkhornSensitivity/` (`crossRatio_tv` is already the Birkhoff–Hopf lemma; the repo loses the square by
+   contracting the combined oscillation once per round).
+
+## 1. Setting and notation
+
+M[i,j]: source (row) i, target (column) j, as in `torch_ops.mix_streams`. A = softmax_rows(Z) + ε, B = log A
+(`logInput`). r_i = Σ_j M_ij (row sums; the mHC paper's "column sum", its backward gain, `docs/papers/mhc.md:99`),
+c_j = Σ_i M_ij, S = Σ c_j. ω = max_i osc_j Z_ij (≤ 2H under |Z| ≤ H; row shifts of Z are exact symmetries).
+Δ = Δ(A) = max log (A_ik A_jl / (A_il A_jk)) ≤ 2ω ≤ 4H; at ε = 0, Δ(A) = Δ(e^Z). κ = tanh(Δ/4) ≤ tanh(H) = `sinkTau H`.
+Directions |E_ab| ≤ 1, so sup_E of the directional derivative is the ℓ1 norm of the logit gradient. b = 2 bounds
+|dB_ij| = (p/(p+ε))|E_ij − Σ_l p_il E_il| (repo: `hB1`).
+
+**Potentials (repo `Defs.lean`).** M = exp(B_ij − x_i + y_j). I index *half-steps*:
+ζ_0 = (0, 0), ζ_(m+1) = T_m(ζ_m), T_m = 𝒞 (column step, `colPot`) for even m, ℛ (row step, `rowPot`) for odd m:
+ℛ: x′_i = log(Σ_j e^(B_ij+y_j) + ε e^(x_i)), 𝒞: y′_j = −log(Σ_i e^(B_ij−x_i) + ε e^(−y_j)).
+So ζ_(2t+1) = z_t = `pot t` (the state of `Ops.sinkhorn (t+1)`), ζ_(2t+2) = (x_(t+1), y_t).
+Δ_m := ζ_(m+2) − ζ_m, ν_m := dζ_m/ds, e_m := dΔ_m/ds = ν_(m+2) − ν_m.
+
+**Readout (proved, exact).** With m* = 2(K−1), s_j the last column step's pre-normalisation sums:
+log(r_i + ε) = Δ^x_(m*,i),  −log(s_j + ε) = Δ^y_(m*,j),  c_j = 1 − ε e^(Δ^y_(m*,j)). Hence
+**dr_i = (r_i+ε) e^x_(m*,i),  dc_j = −(1−c_j) e^y_(m*,j),  dS = −Σ_j (1−c_j) e^y_(m*,j).**
+(K = 1 included: Δ_0 = (x_1, y_0).) Proof: r_i is the pre-normalisation sum of the *next* (virtual) row step, so
+x_K − x_(K−1) = log(r_i+ε); 1/(s_j+ε) = exp(y_(K−1) − y_(K−2)). Repo: `scaled_rowPot`, `column_sum_readout`.
+
+For a state vector u = (u^x, u^y): γ(u) = max_ij |u^x_i − u^y_j|; o_m(u) = osc of the component *not* updated by T_m
+(the one T_(m−1) just wrote). V_m(u) := o_m(u) + c′ γ(u).
+
+## 2. Constants
+
+- Floor h: every pre-normalisation row/column sum on the trajectory and on the segments [ζ_m, ζ_(m+2)] is ≥ h.
+  **Proved** self-contained choice: W₀ = combined oscillation of Δ_0 = (x_1, y_0) (≤ 2ω + (n+2)ε), and if
+  4ε ≤ e^(−W₀): h = e^(−W₀)(e^(−W₀) − 3ε). (Proof: every half-step Jacobian is stochastic on the combined vector, so
+  the combined oscillation of Δ_m never exceeds W₀ with no floor needed; the two mass identities of Lemma I then give the
+  trajectory floor e^(−W₀) − 3ε by induction; the segment costs one more e^(−γ(Δ_m)) ≥ e^(−W₀).) The repo's
+  `sinkFloor ε H` (`executed_interval`, `interval_convex`, `row_interval_invariant`) is an alternative h in H.
+- η = ε/(h+ε). λ = [(κ+η) + √((κ−η)² + 8η)]/2, the Perron root of N = [[κ, 2η],[1, η]]; c′ = λ − κ.
+  Identities: λ c′ = η(2 + c′); λ² ≤ κ² + 4η + 2η²; ε = 0 gives λ = κ, c′ = 0. Hypothesis: λ < 1, equivalently
+  d₀ := (1−κ)(1−η) − 2η > 0.
+- ō = 2b/d₀, γ̄ = (3−κ)b/d₀ (uniform bounds on o_m(ν_m), γ(ν_m)); Ξ = (ō + 2b)/4 + (η/λ)(γ̄ + b).
+- E₀ = 2b(1+κ+η) + c′b(3+η) (≥ V_0(e_0)). D₀ = osc(x_1) + max(c′, λ)γ(Δ_0) for ε > 0, D₀ = osc(x_1) for ε = 0.
+  osc(x_1) ≤ 2ω always and ≤ 2κω at ε = 0 (Hopf applied to x_1 = log(A e^(y_0)), log(A·1) = 0); γ(Δ_0) ≤ 2ω + (n+2)ε.
+- χ = η/(1−η).
+- 𝔇_m := λ^m D₀,  𝔈_m := λ^m E₀ + m λ^(m−1) (2+c′) Ξ D₀.
+
+## 3. Lemmas (all proved)
+
+**H (Hopf / Birkhoff, finite form; = repo `crossRatio_tv` with R = e^(Δ/2)).** p, q positive probability vectors with
+p_k q_l ≤ φ p_l q_k for all k, l. Then TV(p, q) ≤ (√φ−1)/(√φ+1) = tanh(log φ / 4). Proof: S = {p ≥ q}, P = p(S),
+Q = q(S); summing the hypothesis over k ∈ S, l ∉ S gives P(1−Q) ≤ φ(1−P)Q, so
+P − Q ≤ (φ−1)Q(1−Q)/(1+(φ−1)Q) ≤ (√φ−1)/(√φ+1), the last step being (1 − (√φ+1)Q)² ≥ 0. ∎
+Consequence (`dobrushin_osc`): any row-stochastic diagonal scaling Q of A or Aᵀ has osc(Qv) ≤ κ osc(v). The
+conditionals of every `scaled B z` are such scalings (`scaled_cross_ratio`), for every ε.
+
+**J (half-step Jacobian; `sweep_hasDerivAt` gives the composite).** At a point with row sums ρ_i, θ_i = ε/(ρ_i+ε) ≤ η,
+Q_ij = M_ij/ρ_i: Dℛ[u, dB]^x_i = θ_i u^x_i + (1−θ_i) Σ_j Q_ij (u^y_j + dB_ij), y unchanged. 𝒞 symmetric with
+φ_j = ε/(σ_j+ε), P_ij = M_ij/σ_j: D𝒞[u, dB]^y_j = φ_j u^y_j + (1−φ_j) Σ_i P_ij (u^x_i − dB_ij).
+
+**N (two-variable contraction).** For u′ = DT_m u (dB = 0), with (o, γ) = (o_m(u), γ(u)):
+o_(m+1)(u′) ≤ κ o + 2η γ,  γ(u′) ≤ o + η γ. With forcing |dB| ≤ b: add 2b and b.
+Proof (ℛ): u′^x_i = (Qu^y)_i + θ_i(u^x_i − (Qu^y)_i); osc(Qu^y) ≤ κ o by H, |u^x_i − (Qu^y)_i| ≤ γ.
+u′^x_i − u^y_j = θ_i(u^x_i − u^y_j) + (1−θ_i)((Qu^y)_i − u^y_j) is at most ηγ + o in absolute value. ∎
+Since (1, c′)N = λ(1, c′): **V_(m+1)(DT_m u) ≤ λ V_m(u)**, also for an average of Jacobians along a segment.
+
+**V (value contraction).** Δ_(m+1) = T_m(ζ_(m+2)) − T_m(ζ_m) = (∫₀¹ DT_m(ζ_m + sΔ_m) ds) Δ_m, so
+V_m(Δ_m) ≤ 𝔇_m. Also o of the *other* component: osc(Δ_m^(updated by T_m)) = osc of Δ_(m−1)'s read component ≤ 𝔇_(m−1),
+and γ(Δ_m) ≤ 𝔇_(m−1) for m ≥ 1 (N, η ≤ c′).
+Corollary (row-sum values; the η_r premise of the answer's Lemma 3): osc_i log(r_i+ε) ≤ 𝔇_(2K−2), and since
+n(1−η) ≤ Σ r_i = S < n: e^(−𝔇)(1−η+ε) − ε ≤ r_i ≤ e^(𝔇)(1+ε) − ε with 𝔇 = 𝔇_(2K−2).
+
+**U (uniform derivative bounds).** (o_m(ν_m), γ(ν_m)) ≤ (ō, γ̄) for all m: ν_0 = 0 and the monotone iteration
+u ↦ Nu + (2b, b) stays below its fixed point (I−N)^(−1)(2b, b) = (2b, (3−κ)b)/d₀.
+
+**G (second-order forcing).** e_(m+1) = DT_m(ζ_(m+2)) e_m + G_m, G_m = ∫₀¹ D²T_m(ζ_m+sΔ_m)[(Δ_m, 0), (ν_m, dB)] ds.
+Each half-step is one log-sum-exp with n+1 arguments, the ε-argument carrying weight θ ≤ η; its Hessian is a
+covariance, and Cov_p(f,g) = (1−θ)Cov_p̃(f,g) + θ(1−θ)(f_* − E_p̃ f)(g_* − E_p̃ g). So
+‖G_m‖_∞ ≤ ¼ o_m(Δ_m)(o_m(ν_m) + 2b) + η γ(Δ_m)(γ(ν_m) + b) ≤ Ξ 𝔇_m
+(m = 0: λγ(Δ_0) ≤ D₀; m ≥ 1: γ(Δ_m) ≤ 𝔇_(m−1)). G_m lives in one component, so V_(m+1)(G_m) ≤ (2+c′)‖G_m‖_∞. Hence
+V_(m+1)(e_(m+1)) ≤ λ V_m(e_m) + (2+c′) Ξ λ^m D₀, and with V_0(e_0) ≤ E₀: **V_m(e_m) ≤ 𝔈_m.**
+The m λ^(m−1) term is the resonance between the linear rate and the forcing's rate; item 0.2 shows it is real.
+Repo: `rowPot_second`, `colPot_second`, `LogSumExp.lean`.
+
+**W (weighted-sum cancellation).** u_j > 0, any reals e_j, any u_* in [min u, max u]:
+|Σ_j e_j/u_j − u_*^(−2) Σ_j u_j e_j| ≤ n ‖e‖_∞ (e^(2 osc log u) − 1)/min u.
+
+**I (mass identities, exact).** Σ_i r_i = Σ_j c_j, and Σ_j s_j = Σ_i ρ′_i/(ρ′_i+ε) (ρ′ = row sums of the previous
+iterate). Differentiated at m* = 2K−2:
+(I1) Σ_i (r_i+ε) e^x_(m*,i) = −Σ_j (1−c_j) e^y_(m*,j) = dS_K;
+(I2) Σ_j (s_j+ε) e^y_(m*,j) = −ε Σ_i e^x_(m*−1,i)/(ρ′_i+ε)  (K ≥ 2).
+
+## 4. Target 1: the theorems
+
+Hypotheses throughout: n ≥ 1, K ≥ 1, ε ≥ 0, |E| ≤ 1, λ < 1, and for ε > 0 a floor h (S2). Real arithmetic.
+
+**Theorem R (row sums; proved).**
+‖∂r_i/∂Z‖_ℓ1 ≤ (r_i+ε) X_K,  X_K := 𝔈_(2K−2)/(1−χ) = [E₀ λ^(2(K−1)) + 2(K−1)(2+c′) Ξ D₀ λ^(2K−3)]/(1−χ).
+Proof. dr_i = (r_i+ε) e^x_(m*,i). Let μ = ‖e^x_(m*)‖_∞. T_(m*) = 𝒞, so o_(m*) is the oscillation of the x component:
+osc(e^x) ≤ o, |e^y_j| ≤ μ + γ. By (I1) the (r+ε)-weighted mean of e^x is at most χ(μ+γ) in absolute value
+(n − S ≤ nη, S + nε ≥ n(1−η)). So μ ≤ o + χ(μ+γ), μ ≤ (o + χγ)/(1−χ) ≤ V_(m*)(e_(m*))/(1−χ), using χ ≤ 2η ≤ c′. ∎
+
+**Corollary R0 (ε = 0; proved).** c ≡ 1, S ≡ n, Σ_i dr_i = 0, and
+‖∂r_i/∂Z‖_ℓ1 ≤ r_i κ^(2(K−1)) [ 4(1+κ) + 8(K−1) ω (2−κ)/(1−κ) ],  κ = tanh(Δ(e^Z)/4) ≤ tanh(ω/2) ≤ tanh(H).
+It vanishes for K ≥ 2 when κ = 0 (rank-one e^Z), and at Z = 0 for K ≥ 2: "alive at ε = 0, zero at Z = 0" (referee T3).
+
+**Theorem C (column sums; proved; K ≥ 2).**
+‖∂c_j/∂Z‖_ℓ1 ≤ (1−c_j) Y_K,  Y_K := 𝔈_(2K−3) + η X_(K−1)/(h+ε),  1 − c_j = ε/(s_j+ε) ≤ η.
+Proof. e^y_(m*) = e^y_(m*−1), whose oscillation is ≤ V_(m*−1) ≤ 𝔈_(2K−3); its (s+ε)-weighted mean is bounded by (I2) with
+‖e^x_(m*−1)‖_∞ = ‖e^x_(m*−2)‖_∞ ≤ X_(K−1). ∎ This is `SINKHORN_COLUMN_SENSITIVITY`'s third fact with rate λ² per round
+in place of 1 − (e^(2(H+1))+1)^(−5), and no interpolation to H+1.
+
+**Theorem M (total mass; proved).** ε = 0: ∂S/∂Z ≡ 0. ε > 0, with 𝔰_K := ‖∂S_K/∂Z‖_ℓ1:
+𝔰_1 ≤ 2nε (e^(2 osc_j log(a_j+ε)) − 1)/(min_j a_j + ε)²,  a_j = Σ_i A_ij (osc log(a+ε) ≤ 2ω);
+𝔰_K ≤ ε²/(h+ε)⁴ · 𝔰_(K−1) + εn/(h+ε) · [ Y_K (e^(2𝔇_(2K−3)) − 1) + ε/(h+ε)² · X_(K−1) (e^(2𝔇_(2K−4)) − 1) ]  (K ≥ 2).
+Proof. dS_K = −ε Σ_j e^y_j/u_j, u_j = s_j+ε. Lemma W moves it to u_*^(−2) Σ u_j e^y_j at cost
+εn Y_K (e^(2 osc Δ^y_(m*)) − 1)/(h+ε); (I2) turns Σ u_j e^y_j into −ε Σ_i e^x_(m*−1,i)/u′_i; Lemma W again moves that to
+u′_*^(−2) Σ_i u′_i e^x_(m*−1,i) = u′_*^(−2) dS_(K−1) (by (I1) one round earlier). K = 1: dS = ε Σ_j da_j/(a_j+ε)² with
+Σ_j da_j = 0 and Σ_j |da_j| ≤ 2n. ∎
+Reading: the mass mode itself decays at ε² per round (ε per half-step, the referee's Z = 0 datum); everything else is
+ε × value defect × derivative defect ≈ εn·K·λ^(4K−6): "second order in the defect from K = 2 on" is now proved, with
+the K factor.
+
+**Sharpness and losses.**
+- Rate: attained for n = 2, ε = 0 (σ₂(B∞) = tanh(Δ/4) for 2×2). For n ≥ 3 the asymptotic rate is σ₂(B∞)² < κ²
+  (**numerical**, Knight 2008); κ is the worst case over matrices with the same projective diameter. **Proved** only as
+  an upper bound.
+- K factor: necessary (0.2).
+- ε: λ² − κ² ≤ 4η + 2η², measured ≈ 2ε. A three-variable version (tracking osc x, osc y, γ separately, and
+  osc θ ~ ε × defect) should give κ² + 2η. **Heuristic.** At κ = 0 my rate is 2η against the true ε.
+- Lag: Theorems C and M sit half a round behind the truth (λ^(2K−3) for λ^(2K−2)); bookkeeping, not structure.
+- Constants: loose by 4-30× at small logits (worst observed true/bound 0.28); at κ near 1 the 1/d₀ factors dominate.
+
+**Numerical check of the three theorems** (`chk2.py`, 104 draws, consecutive K = 1..6): no violation; worst ratios
+0.28 / 0.07 / 0.25. V4.1 init for scale (**heuristic** inputs ω ≤ 0.05, ε = 1e-6/L): κ ≤ 0.025, λ² ≤ 6.4e-4, so
+Theorem R gives C_r(K=20) ≤ 24·(6.3e-4)^19 ≤ 1e-59: the fixed-K L^-1 term cannot be seen below depth L* ≥ 1e59·c_b. The referee's
+estimate (1e-85..1e-90 from σ₂²) is the true size; the theorem certifies the conclusion, not that number.
+
+## 5. Target 2: the finite-K range correction (proved given S4)
+
+J_K = ∂M/∂Z (n² × n²). 𝒟 = doubly-centred matrices, P the orthogonal projection onto 𝒟. For any matrix D with row
+sums ρ, column sums c: ‖(I−P)D‖_F² ≤ (‖ρ‖₂² + ‖c‖₂²)/n.
+
+**Theorem T4.** Let σ_J := inf{‖J_K dZ‖_F : dZ ∈ 𝒟, ‖dZ‖_F = 1}. For every G ∈ 𝒟:
+‖J_K^T G‖_F ≥ (σ_J − R_K − C_K) ‖G‖_F,  R_K = max_i ‖∂r_i/∂Z‖_ℓ1 (Theorem R),  C_K = max_j ‖∂c_j/∂Z‖_ℓ1 (Theorem C; 0 at ε = 0).
+Proof. ‖J^T G‖ ≥ ‖P J^T P G‖ ≥ σ_min(P J|_𝒟)‖G‖ (a square map on 𝒟). For unit dZ ∈ 𝒟:
+‖P J dZ‖ ≥ ‖J dZ‖ − ‖(I−P)J dZ‖, and (I−P)J dZ is determined by dr, dc:
+‖(I−P)J dZ‖_F ≤ √((‖dr‖² + ‖dc‖²)/n) ≤ max_i|dr_i| + max_j|dc_j| ≤ (R_K + C_K)‖dZ‖_∞. ∎
+With S4 (`docs/research/spectral_view.md`: ‖dM_K‖_∞ ≥ (f/4n) Δ(dZ), ε = 0, entries ≥ f/n) and Δ(D) ≥ ‖D‖_∞ ≥ ‖D‖_F/n
+for D ∈ 𝒟 (average the cross difference over the two free indices): σ_J ≥ f/(4n²).
+So **|T4| ≥ (f/(4n²) − R_K) ‖⟨γ_k, d_j⟩‖_F at ε = 0**, non-vacuous once R_K < f/(4n²), i.e. from an explicit K₀.
+The answer's "range within O(ρ^K) of 𝒟" becomes: the angle between range(J_K) and 𝒟 is at most (R_K + C_K)/σ_J,
+decaying like K λ^(2K−2). Open: S4 itself is ε = 0 only, and f/(4n²) is far below the measured σ_⊥ ≈ 0.25 (answer S2, Z = 0, n = 4);
+a sharp σ_J is a separate problem and not needed for exponents.
+
+## 6. Target 3a: the claim (shape of `tensor_engine/claims/sinkhorn_sensitivity.py`)
+
+Put it beside `SINKHORN_COLUMN_SENSITIVITY` (same AREA, same imports). Constants as `noncomputable def`s in
+`Constants.lean`, in H so the statement has no data-dependent quantity: κ := `sinkTau H`, h := `sinkFloor ε H`,
+η := ε/(h+ε), `sinkLam ε H` := λ(κ, η), `sinkRowE`, `sinkRowF` := E₀/(1−χ) and 2(2+c′)ΞD̄₀/(1−χ) with
+D̄₀ := 4H + max(c′, λ)·(4H + (n+2)ε) (`sinkhorn_initial_divisor_osc` gives the 2H pieces). The (n+2)ε is the only n
+dependence (the offset of y_0 ≈ −log(1+(n+1)ε)); starting the recursion at m = 1 (Δ_1 = z_1 − z_0) removes it at the
+cost of one factor λ, which is the form to ship if C must stay n-free as in the column claim.
+
+```python
+_ROW = """
+(∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (i : Fin n),
+  1 ≤ n → 0 ≤ ε → ε < 1 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+  SinkhornSensitivity.sinkLam ε H < 1 →
+  ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ j, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
+    |d| ≤ (∑ j, Ops.sinkhorn K ε Z i j + ε) *
+      (SinkhornSensitivity.sinkRowE ε H * SinkhornSensitivity.sinkLam ε H ^ (2 * (K - 1)) +
+       (K - 1 : ℕ) * SinkhornSensitivity.sinkRowF ε H * SinkhornSensitivity.sinkLam ε H ^ (2 * K - 3)))"""
+_ROW_VALUE = """ ... |Real.log (∑ j, Ops.sinkhorn K ε Z i j + ε) - Real.log (∑ j, Ops.sinkhorn K ε Z i' j + ε)|
+    ≤ SinkhornSensitivity.sinkRowD ε H * SinkhornSensitivity.sinkLam ε H ^ (2 * (K - 1)) """
+_MASS = """ ... 0 < ε → ... |d/ds ∑ i j, Ops.sinkhorn K ε (Z + sE) i j| ≤ ε * n * sinkMassC ε H K """   # Theorem M, unrolled
+SINKHORN_ROW_SENSITIVITY = Claim(
+    name="sinkhorn_row_sensitivity", bounds=Bounds.UPPER,
+    used_by="the sinkhorn primitive's source-only copy term (`Sinkhorn.copy_backward`) and the row-sum premise of "
+            "`HYPER_COTANGENT_DEVIATION`",
+    statement="Executed Sinkhorn, n >= 1, K >= 1, 0 <= eps < 1, |Z| <= H, |E| <= 1, real arithmetic. The l1 norm of a "
+              "row sum's logit gradient is at most (r_i + eps)(E lam^(2(K-1)) + (K-1) F lam^(2K-3)), lam^2 = "
+              "tanh(H)^2 + O(eps) the Birkhoff-Hopf rate per round; alive at eps = 0; the factor K is necessary. "
+              "Row sums are within lam^(2(K-1)) D of each other in log. The total mass's gradient is eps n times a "
+              "second-order defect.",
+    terms=(), lean_identity=_ROW + " ∧" + _ROW_VALUE + " ∧" + _MASS,
+    facts={"row_sum_sensitivity": _ROW, "row_sum_value": _ROW_VALUE, "mass_sensitivity": _MASS})
+```
+Notes. (i) ε = 0 is included on purpose: it is the case that decides the exponent, and the existing claim excludes it.
+(ii) `(K − 1 : ℕ)` and the truncated `2 * K − 3` make K = 1 read E alone. (iii) Theorem C should replace the third
+fact of `SINKHORN_COLUMN_SENSITIVITY` in the same change (rate λ², no H+1).
+
+**What it verifies or replaces in the shipped engine.**
+- `Sinkhorn.copy_backward` (`primitives/sinkhorn.py:241-266`): today the source-centred reading passes at full
+  strength. The claim licenses the referee's term "source only: G_c· − decay" with a *proved* constant: at fixed K the
+  exponent is kept (constant ≤ (r+ε)(E + (K−1)F/λ)λ^(2(K−1))); under a declared `Assumptions.sinkhorn_defect_decay` γ
+  the term is contracted, valid whenever K ≥ (γ ln N + ln K-type slack)/ln(1/λ²). Because of the K factor the declared
+  decay must be read against K λ^(2K−2), not λ^(2K−2): any θ > λ² absorbs it.
+- `_copy_defect` / `BOUNDED_LOGITS` text ("rate at H + 1"): replaced by λ².
+- `mass_sensitivity` proves the referee's "constant: eps + G_·· − 2·decay (K ≥ 2), numerical only" row.
+- `row_sum_value` is the η_r, osc(r) premise of the answer's Lemma 3 (`HYPER_COTANGENT_DEVIATION`): η_r ≤ (1+ε)(e^(𝔇_(2K−2)) − 1).
+- Referee's Adam-ε statement "bulk = max(c_b L^-2, C_r ρ^(K−1) L^-1)": C_r is now a certified upper bound, so the
+  rule can state the fixed-K asymptote together with a certified lower bound on the crossover depth L*.
+- Not changed: no exponent of the current derivation moves by this claim alone; it is the premise for build-order
+  steps 2-4 of the referee.
+
+## 7. Target 3b: Lean route
+
+Existing declarations reused (all under `TensorEngine.SinkhornSensitivity`, files in `Proofs/SinkhornSensitivity/`):
+`crossRatio_tv`, `rowConditional_tv`, `colConditional_tv`, `dobrushin_osc` (Oscillation); `scaled_cross_ratio`,
+`logInput_cross_ratio`, `state_row_tv` (Conditional); `rowPot`/`colPot`/`pot`/`scaled` (Defs); `sinkhorn_eq_scaled`,
+`scaled_rowPot`, `scaled_colPot`, `row_interval_invariant`, `pot_interval_invariant` (Potential); `sweep_hasDerivAt`,
+`colWeights_conditional` (SweepJacobian); `rowPot_second`, `colPot_second` (SweepHessian) with `LogSumExp.lean`;
+`potDeriv`, `pot_hasDerivAt` (Iterates); `column_sum_readout` (ColumnIdentity); `executed_interval`,
+`interval_convex` (Executed); `logInput_line` (|B1| ≤ 2).
+
+New lemmas, in dependency order (est. 1500-2200 lines; the ε = 0 theorem alone ≈ 600):
+1. `halfstep_two_var` (Lemma N): from `dobrushin_osc` and the row/col halves of `sweep_hasDerivAt`. The repo's
+   `sweep_contract` proves the one-variable version (combined `OscLe`, one τ per round); this is where the square is lost.
+2. `sinkLam_root`: λ ≥ κ, λ(λ−κ) = η(2+λ−κ), λ² ≤ κ² + 4η + 2η² (`Real.sq_sqrt`, `nlinarith`).
+3. `halfDelta_contract` (Lemma V): mean value along the segment, the pattern of `Segment.lean` / `readout_bound`.
+4. `halfDeriv_bounded` (Lemma U): induction, replaces `potDeriv_osc`'s 8/δ.
+5. `lse_cov_atom`: the covariance split with one atom of mass ≤ η (extends `LogSumExp.lean`).
+6. `halfDerivDiff_bound` (Lemma G + the resonant sum Σ_(s<m) λ^(m−1−s) λ^s = m λ^(m−1)).
+7. `row_sum_readout`: Σ_j sinkhorn K i j = exp(x_K − x_(K−1)) − ε (mirror of `column_sum_readout`).
+8. `mass_identities` (I1, I2) and `weighted_cancel` (Lemma W): finite sums.
+9. `sinkhorn_row_sensitivity`, `sinkhorn_column_sensitivity'`, `sinkhorn_mass_sensitivity`.
+ε = 0 first: no floor, no fixed point, no interval (θ ≡ 0), only 1 (with η = 0), 3, 4, 6, 7. Most valuable next
+lemma: **`halfstep_two_var`**; everything else is bookkeeping on top of existing files.
+Risk: `executed_interval` assumes 0 < ε and yields the floor in H for *sweep* states; the half-step segments
+[ζ_(2t), ζ_(2t+2)] need `row_interval_invariant` plus `interval_convex` (I read the statements, not the proofs).
+Statement-review hazards: the bound must keep the (r_i + ε) factor or prove r_i ≤ e^(𝔇)(1+ε); `sinkLam < 1` is a
+hypothesis, not derivable from |Z| ≤ H alone only when ε is large (it holds iff (1−κ)(1−η) > 2η).
+
+## 8. What blocks the rest
+
+- Sharp rate σ₂(B∞)² for n ≥ 3 (and the measured +2ε): needs a spectral, not projective, argument near the fixed
+  point plus a burn-in; not needed for any exponent. **Open.**
+- Lower bounds (attainment of T3 at fixed K with constant ≍ K ρ^(K−1)): only numerical (n = 2 line fit). A proof for
+  n = 2 is a closed-form computation; general n needs non-vanishing of ∂ρ/∂Z or of c(Z). **Open.**
+- S4 at ε > 0 and a sharp σ_J (Theorem T4's constant). **Open.**
+- Float arithmetic: all statements are over ℝ; at K = 20 the true sizes are below fp64 (referee), which the claim
+  text should keep saying.

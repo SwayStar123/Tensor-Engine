@@ -1,0 +1,302 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`)
+
+# HARD2 / N1: feature non-collapse along an Adam trajectory (task 57)
+
+Labels: **proved** (complete argument in this file, hypotheses explicit; nothing here is formalised or refereed),
+**heuristic**, **numerical** (scripts `scratchpad/math/n1/{sim2,sim3,frozen}.py`; numpy, n ≤ 300, ≤ 4 seeds).
+Givens used as refereed: Lemma 1, Theorem A, Lemma 3 of `adameta0-fable.txt`.
+
+## 0. Verdict
+
+1. **N1 is not proved for the executed net at order-one Y.** No counterexample exists numerically: for y ≤ 30,
+   ε ∈ [10⁻², 10³], n ∈ {60, 300}, ‖a_t‖ₙ², ‖x_t‖ₙ², ‖z_t‖ₙ² never drop below their initial values by more than
+   O(n^{-1/2}) (§7). So N1 is very likely true for every Y, in the monotone form N1⁺ (§6), and there is no "largest Y".
+2. **N1 is proved, for every Y, every ε, every n, when the first layer is frozen (Theorem F, §3)**: exact
+   bias-corrected Adam, any β₂ ∈ [0, 1), deterministic on a Hoeffding init event, no small-|f₀| anchor, no path
+   smallness. It gives the full order-one contraction with k = εζ²/(2(ε+ρ)), ζ² ≈ q₂/2, and η₀ ≈ 2⁻¹⁷·⁴ε at
+   ε = Y = 1, β₁ = 0.9. The mechanism is the cooperative saddle flow: a row aligned at init (a_i v_i > 0 for y > f₀)
+   stays aligned and |a_i|, |v_i| are nondecreasing.
+3. **The exact obstruction for the executed net is one term**: v_t − v₀ = (A_t − A₀)x_t + A₀(x_t − x₀). The first
+   term is cooperative (sign of a_i); the second, first-layer feature learning seen through A₀, is a fluctuation with
+   no sign and no smallness (‖·‖ₙ ≤ 2‖A₀‖). Theorem F's proof survives while the first-layer path is ≤ ϑ₀
+   (Proposition G), which covers every Y only for a first-layer lr multiplier λ₁ ≲ ϑ₀k/Y.
+4. **New exact structure of the full dynamics (§5, proved for the Adam flow)**: a balance law
+   d/dτ ½⟨sinh²u⟩ₙ = ⟨ω x, b⟩ₙ (= ½ d‖A‖_F²/dτ = ⟨a, vφ′(v)⟩ₙ in the ε-dominated regime), the readout law
+   d/dτ ½‖a‖ₙ² = ⟨ω a, z⟩ₙ, and the row inequality ⟨a, vφ′(v)⟩ₙ ≥ −N, N = ⟨(a z)₋⟩ₙ the misaligned readout mass.
+   Consequence (Theorem N): in the ε-dominated regime **N1 ⟸ one scalar bound, ∫₀^∞ N dτ ≤ C_N < S₀/2**
+   (S₀ = E sinh²g = 3.19; numerically ∫N ≈ 0.08–0.10). This replaces "the limit law at all times" by one integral.
+5. **Mean-field (§6)**: the limit is a two-sided DMFT, not a Markov saddle flow. A clean lemma (Lemma E: expanding
+   monotone map + unimodal law ⇒ no mass arrives at 0) proves |a_t| ≥_st |a₀| for a cooperative particle with
+   arbitrary exogenous forcing (Proposition C). The true limit adds memory kernels and one anti-cooperative
+   (saturation) response on the first-layer side; their signs are what is missing.
+6. **Width**: Theorem F's threshold is the Hoeffding event alone (n ≈ 10³–10⁴, estimate). For the executed net no
+   width threshold is available, because no uniform-in-time N1 is.
+
+## 1. Setting and notation
+
+Coordinates of `Tanh.State`: u, a ∈ ℝⁿ, A ∈ ℝ^{n×n}; x = tanh u, v = Ax, z = tanh v, f = ⟨a, z⟩ₙ, p = a ⊙ φ′(v),
+b = Aᵀp, c = φ′(u) ⊙ b. Entries e: a_i (ψ = z_i, weight 1/n), u_j (ψ = c_j, 1/n), nA_ij (ψ = p_i x_j, 1/n²).
+Executed step (`Adam.IsTraj`, `upd`, `piW`), with r_s = f_s − y:
+
+  ϑ_{t+1,e} − ϑ_{t,e} = −η m_{t,e}/(ε + s_{t,e}), m_{t,e} = Σ_{s≤t} π¹_{t,s} r_s ψ_e(θ_s),
+  s_{t,e} = (Σ_{s≤t} π²_{t,s} r_s² ψ_e(θ_s)²)^{1/2}.
+
+WLOG y > f₀ (r₀ < 0), by `flipA` (`isTraj_flipA`). ρ = |r₀|, ω₋ = ε/(ε+ρ), H_t = Σ_s π¹_{t,s}|r_s| (`Hm`),
+**Adam time** τ_t = (η/ε) Σ_{j<t} H_j (`Ssum`/ε). While all r_s < 0 the step is
+Δϑ_{t,e} = (η/ε) ω_{t,e} M_{t,e}, M_{t,e} = Σ_s π¹_{t,s}|r_s|ψ_e(θ_s), ω_{t,e} = ε/(ε+s_{t,e}) ∈ (0, 1].
+Aligned / misaligned row: a_i v_i > 0 / < 0. N = ⟨(a z)₋⟩ₙ. S = ⟨sinh²u⟩ₙ. Λ(u) = u/2 + sinh(2u)/4 (Λ′ = cosh²).
+
+## 2. Deterministic tools (proved)
+
+**P1 (entrywise readout bound; closes N1(ii)).** |a_{t,i} − a_{s,i}| ≤ τ_t − τ_s for s ≤ t and every i, so
+‖a_t‖₄,ₙ ≤ ‖a₀‖₄,ₙ + τ_t and ‖a_t‖ₙ ≤ ‖a₀‖ₙ + τ_t. Proof: |m_{j,i}|/(ε+s) ≤ H_j/ε since |z_i| ≤ 1. ∎
+Likewise |v-increment of row i from the A-update at step j| ≤ (τ_{j+1} − τ_j)·sup_{s≤j}|a_{s,i}|·‖x‖ₙ².
+
+**P2 (sign-coherence, quadratic deficit).** For reals with αα′ < 0: |αα′| ≤ (α − α′)²/4. Hence
+(z_i z_i′)₋ ≤ (v_i − v_i′)²/4, (p_i p_i′)₋ ≤ (a_i − a_i′)²/4 (φ′ > 0), (c_j c_j′)₋ ≤ (b_j − b_j′)²/4. Cross-time kernel
+entries can be negative only by the square of the motion in between. ∎
+
+**Lemma 1′ (windowed overdamped comparison; extends Lemma 1).** Let β ∈ [0, 1), r₀ > 0,
+r_{t+1} = r_t − Σ_{s≤t} π_{t,s} κ_{t,s} r_s, with κ_{t,s} ≤ κ₊ ≤ (1−√β)/(1+√β) and κ_{t,s} ≥ κ₋ − d_{t−s}, d_k ≥ 0,
+δ := Σ_k β^{k/2} d_k < κ₋. Then √β r_t ≤ r_{t+1} ≤ (1 − κ₋ + δ) r_t and r_t ≤ H_t ≤ (1+√β) r_t.
+Proof. Induction as in Lemma 1. The H_t bounds use only the ratios for s < t. Lower: r_{t+1} ≥ r_t − κ₊H_t ≥ √β r_t.
+Upper: Σ_s π κ r_s ≥ κ₋H_t − Σ_s π_{t,s} d_{t−s} r_s ≥ κ₋ r_t − r_t Σ_k β^k β^{−k/2} d_k (r_s ≤ β^{−(t−s)/2} r_t,
+Σ_j β^j ≥ 1). ∎ So Lemma 1 needs kernel positivity only up to a deficit that is summable against β^{k/2}.
+
+**Lemma 3′ (damped kernel from two masses; no v, no cross term).** Fix δ, δ_u, L > 0. At any state on the
+trajectory, with μ_a = |{i : |a_i| ≥ δ, sup_s|a_{s,i}| ≤ L}|/n and μ_u = |{j : |u_j| ≥ δ_u}|/n, the damped kernel
+K̃ = Σ_e w_e ω_e ψ_e² satisfies
+
+  K̃ ≥ μ_a · min( ω₋/4 , (9/16) δ² · ε/(ε+ρL) · tanh²(δ_u) μ_u ).
+
+Proof. For such i: if |z_i| ≥ ½ the a-entry gives ω z_i² ≥ ω₋/4 (s ≤ ρ since |z| ≤ 1). Otherwise φ′(v_i) ≥ ¾,
+|p_i| ≥ ¾δ, and the row of A-entries gives p_i² n⁻¹Σ_j ω_ij x_j² with s_ij ≤ ρL, ⟨x²⟩ₙ ≥ tanh²(δ_u)μ_u. ∎
+
+## 3. Theorem F (proved): N1 and the order-one theorem with the first layer frozen
+
+Model: x ∈ [−1, 1]ⁿ fixed (u not trained); entries a_i and nA_ij; the executed bias-corrected Adam step of §1.
+I₀ = {i : a_{0,i} v_{0,i} > 0} (for y > f₀; {< 0} for y < f₀), ζ² = ⟨z₀² 1_{I₀}⟩ₙ, α₀ = ‖a₀‖ₙ, q = (1−√β₁)/(1+√β₁),
+
+  k = εζ²/(2(ε+ρ)), T* = (1+√β₁)ρ/k, B² = 1 + (α₀ + T*)².
+
+**Theorem F.** Let 0 ≤ β₁ < 1, β₂ ∈ [0, 1), ε > 0, ζ > 0, ρ = |f₀ − y| > 0 (any size), and
+0 < η/ε ≤ min( q/B² , 2 q^{3/2} √k /(Bρ) ). Then for every n and all t:
+- (invariance) for i ∈ I₀: a_{t,i} and v_{t,i} keep their signs and |a_{t,i}|, |v_{t,i}| are nondecreasing in t;
+- (N1) ‖a_t 1_{I₀}‖ₙ ≥ ‖a₀ 1_{I₀}‖ₙ, ‖z_t‖ₙ² ≥ ζ², ‖a_t‖₄,ₙ ≤ ‖a₀‖₄,ₙ + T*, τ_t ≤ T*;
+- (contraction) r_t keeps its sign and √β₁|r_t| ≤ |r_{t+1}| ≤ (1 − ηk/ε)|r_t|.
+
+Proof. Induct on t with hypothesis: signs and ratio bounds for s < t, invariance for θ_s, s ≤ t.
+*Invariance at t+1.* For i ∈ I₀ with σ_i = sign a_{0,i}: M^a_{t,i} = Σ_s π¹|r_s| z_i(θ_s) has sign σ_i, so σ_iΔa_i ≥ 0.
+Δv_i = n⁻¹Σ_l x_l Δ(nA_il) = (η/ε) n⁻¹ Σ_l ω_il x_l² Σ_s π¹|r_s| p_i(θ_s), and σ_i p_i(θ_s) > 0, so σ_iΔv_i ≥ 0. The
+same holds on the segment [θ_t, θ_{t+1}] (v is linear in A).
+*Adam time.* By Lemma 1′'s bounds for s ≤ t, τ_{t+1} ≤ (η/ε)(1+√β₁) Σ_{j≤t}|r_j| ≤ (1+√β₁)ρ/k = T*.
+*Kernel.* r_{t+1} − r_t = ⟨ψ(ξ_t), θ_{t+1} − θ_t⟩ for ξ_t on the segment, so r obeys Lemma 1′'s recursion with
+κ_{t,s} = η Σ_e w_e ψ_e(ξ_t)ψ_e(θ_s)/(ε+s_{t,e}).
+- Upper: ‖ψ‖² = ‖z‖ₙ² + ‖p‖ₙ²‖x‖ₙ² ≤ 1 + (α₀+T*)² = B² (P1), so κ_{t,s} ≤ ηB²/ε ≤ q.
+- Lower, rows of I₀: z_i(ξ_t)z_i(θ_s) ≥ z_{0,i}² and s ≤ ρ give ≥ ηζ²/(ε+ρ) = 2ηk/ε; their A-entries are ≥ 0.
+- Lower, other rows: by P2 and P1 the negative part is ≤ (η/ε)(τ_{t+1}−τ_s)²·¼[1 + (α₀+T*)²] = (η/ε)(τ_{t+1}−τ_s)²B²/4,
+  and τ_{t+1} − τ_s ≤ (η/ε)(1+√β₁)(t−s+1)ρ. So d_k = (η/ε)³(B²/4)(1+√β₁)²ρ²(k+1)², and with
+  Σ_k x^k(k+1)² = (1+x)/(1−x)³: δ ≤ (η/ε)³ B²ρ²/(4q³) ≤ ηk/ε by the second step condition.
+*Conclusion.* Lemma 1′ with κ₋ = 2ηk/ε, δ ≤ ηk/ε. ∎
+
+Remarks.
+- **No anchor and no path smallness.** ρ is arbitrary, |f₀| is not required small, and the trajectory travels an
+  O(Y/k) distance. The only init data are ζ² and α₀: ζ² is a mean of iid [0, 1] variables given x (Hoeffding,
+  E = ½E tanh²(‖x‖ₙ g) = q₂/2 ≈ 0.118), α₀² is a χ² mean. So the width threshold is n ≈ 10³–10⁴ (estimate), against 2⁷³.
+- Numbers (ε = Y = 1, β₁ = 0.9, ζ² = 0.116, α₀ = 1): k = 0.029, T* = 67, B² ≈ 4650, **η₀ ≈ 5.7·10⁻⁶ε = 2⁻¹⁷·⁴ε**
+  (the first condition binds), rate ηk/ε. T* is crude (numerical τ_∞ ≈ 2–9); a readout bound ‖a_t‖ₙ² ≲ α₀² + 2Yτ
+  would bring B² to a few hundred.
+- Numerical (`frozen.py`): invariance violation exactly 0 in the 4 runs with y > f₀ (y up to 10, ε down to 10⁻²;
+  the y < 0 run of the script tests the wrong-sign I₀ and is not evidence);
+  observed min rate/(η/ε) = 0.152, 0.023, 0.062, 0.0073 against the bound k = 0.029, 0.0037, 0.0088, 0.0011.
+- The frozen-first-layer program is not `AdamMlp.Cfg` (one η for all groups), so Theorem F does not prove the
+  claim `adam_uniform_in_time` at a practical lr. It proves the mechanism and isolates the obstruction.
+
+## 4. The executed net: the one term that breaks Theorem F
+
+With u trained, v_t − v₀ = (A_t − A₀)x_t + A₀(x_t − x₀) =: coop_t + fl_t.
+- coop: for a row whose a_i has kept sign σ_i, σ_i coop_{t,i} ≥ −τ_t sup_s|a_{s,i}| · sup_s‖x_t − x_s‖ₙ²/4 (P2 on
+  x_j(s)x_j(t)): cooperative up to a quadratic first-layer error. **proved**
+- fl: ‖fl_t‖ₙ ≤ ‖A₀‖_op‖x_t − x₀‖ₙ ≤ 2‖A₀‖_op for all time (bounded activation), but with no sign. In the limit it
+  is a Gaussian increment independent of a₀ with variance ‖x_t − x₀‖² (plus an Onsager term). It moves rows across
+  v = 0 against their readout, so I₀ is not invariant. This is the "pointwise argument fails" of the given answer,
+  made exact: the failure is not saturation of tanh′ but first-layer learning.
+
+**Proposition G (heuristic: proof outline complete except the u-entry deficit bookkeeping).** Let
+PL_u(t) = Σ_{s<t}‖u_{s+1} − u_s‖ₙ. Take G = {i ∈ I₀ : |v_{0,i}| ≥ 2M, |a_{0,i}| ≤ L} of mass μ_G. Rows with
+sup_t|fl_{t,i}| > M/2 have mass ≤ 4‖A₀‖²PL_u²/M² (‖sup_t|fl_t|‖ₙ ≤ ‖A₀‖PL_u). If also τ(L+τ)PL_u² ≤ 2M, the other
+rows of G stay aligned with |v| ≥ M for as long as PL_u(t) ≤ ϑ, and Theorem F's proof runs with
+ζ² = tanh²(M)(μ_G − 4‖A₀‖²ϑ²/M²) plus deficits ‖v(ξ_t) − v_s‖ₙ²/4, ‖b(ξ_t) − b_s‖ₙ²/4 (P2; the last is linear in the
+window path through the Hölder modulus of `gradient_estimates`). Since PL_u(t) ≤ λ₁ τ_t sup‖b‖ₙ for a first-layer lr
+multiplier λ₁:
+- λ₁ = 1 (executed net): covers |y| ≲ kϑ/((1+√β₁) sup‖b‖ₙ) ≈ 4·10⁻⁵ω₋ (M = 0.3, ϑ = 0.02): useless next to Theorem A;
+- any Y: covered for λ₁ ≤ ϑk/((1+√β₁)Y sup‖b‖ₙ). Theorem F is λ₁ = 0.
+
+## 5. The Adam flow: exact laws and the reduction of N1 to one scalar (proved for the flow)
+
+Adam flow (η → 0 at fixed β's, r < 0): dϑ_e/dτ = ω_eψ_e, ω_e = ε/(ε+|r||ψ_e|), dτ = |r|dt/ε. Then:
+
+- (F1) ḟ = K̃ := Σ_e w_e ω_e ψ_e² > 0; (F2) ‖θ̇‖² ≤ K̃ (ω² ≤ ω), so **‖θ_τ − θ_σ‖² ≤ (τ−σ)(f_τ − f_σ)**.
+- (R) readout law: d/dτ ½‖a‖ₙ² = ⟨ω^a a, z⟩ₙ ≥ ω₋ f − (1−ω₋)N. (Split aligned/misaligned rows, ω^a ∈ [ω₋, 1].)
+- (B) **balance law**: d/dτ ½⟨sinh²u⟩ₙ = ⟨ω^u x, b⟩ₙ (sinh·cosh·φ′ = tanh). With ω ≡ 1:
+  ⟨x, b⟩ₙ = ⟨v, p⟩ₙ = ⟨a, vφ′(v)⟩ₙ =: f₁ = d/dτ ½‖A‖_F², so **⟨sinh²u⟩ₙ − ‖A‖_F² is conserved by gradient flow**
+  (the tanh analogue of layer balancedness). In general ⟨ω^u x, b⟩ₙ ≥ f₁ − (|r|/ε)‖b‖ₙ².
+- (Row) f₁ = ⟨κ a, z⟩ₙ with κ_i = 2v_i/sinh(2v_i) ∈ (0, 1], hence **f₁ ≥ −N**: per row, ‖A_i·‖² moves in the same
+  direction as a_i² and by less.
+- (Λ) d/dτ Λ(u_j) = ω_j b_j: in the coordinate Λ a first-layer unit is translated by its backward signal, and
+  sinh²u ≤ 2|Λ(u)|. Saturated units cannot be unsaturated cheaply.
+
+**Theorem N (proved for the flow).** Suppose on [0, T]: ∫₀^T N dτ ≤ C_N. Then for τ ≤ T
+- ‖a_τ‖ₙ² ≥ ‖a₀‖ₙ² − 2ω₋|f₀|τ − 2(1−ω₋)C_N =: a₋² (from (R), f ≥ f₀);
+- S_τ ≥ S₀ − 2C_N − 2(ρ/ε)∫₀^τ‖b‖ₙ² =: S₋ (from (B), (Row));
+- μ{|a_i(τ)| ≥ δ} ≥ ((a₋² − δ²)₊/(‖a₀‖₄,ₙ+τ)²)² (Cauchy–Schwarz with P1);
+- μ{|u_j(τ)| ≥ δ_u} ≥ ((S₋ − sinh²δ_u)₊/(2‖Λ(u₀)‖ₙ + 2∫₀^τ‖b‖ₙ))² (from (Λ));
+and Lemma 3′ gives K̃_τ ≥ k_N(τ) > 0, polynomial in 1/(1+τ), ε/(ε+ρ). So N1 holds on [0, T] with polynomial
+constants. S₀ → E sinh²g = (e²−1)/2 = 3.19 and ‖Λ(g)‖₂ = 9.85, so the hypothesis needed is C_N < 1.5 − (ρ/ε)∫‖b‖².
+
+What this does and does not give.
+- In the ε-dominated regime (ρ/ε small) N1 reduces to **(O1): ∫₀^∞ N_τ dτ ≤ C_N**, an L¹-in-Adam-time bound on the
+  misaligned readout mass. ∫N dτ = ½⟨total decrease of a_i²⟩ₙ for ω ≡ 1. If every row had one misaligned episode,
+  starting at init (true with the first layer frozen), then ∫N ≤ ½⟨a₀²1_{mis}⟩ₙ ≈ ¼. Numerically ∫N = 0.08–0.10.
+- The constants are poor (k_N ~ 10⁻⁵ from the two Cauchy–Schwarz mass bounds on a heavy-tailed sinh²), so Theorem N
+  is a qualitative N1. Practical constants need the monotone form N1⁺ (§6).
+- For general ε the u-side weights ω^u_j = ε/(ε+|r||c_j|) break (B) ⇒ (Row); the hypothesis is then the pair
+  (S_a): ⟨ω^a a, z⟩ₙ ≥ −ς and (S_u): ⟨ω^u x, b⟩ₙ ≥ −ς. Both hold numerically with ς = O(n^{-1/2}) at every ε tried.
+- Discrete transfer to the executed step: (R), (B), (Λ) acquire lag errors proportional to the motion over the
+  momentum window (as in Theorem F's deficits); **heuristic**, not written out.
+
+**Unconditional range (proved for the flow, numbers heuristic).** Without (O1): N ≤ ‖a‖₁,ₙ ≤ 0.8+τ gives
+S_τ ≥ 3.19 − 1.6τ − τ² − 2(ρ/ε)∫‖b‖², above sinh²1 = 1.38 up to τ ≈ 0.75, and μ{|a_i(τ)| ≥ δ} ≥ μ{|a_{0,i}| ≥ τ+δ}. So the
+kernel stays positive for an O(1) Adam time with no hypothesis, but the bound decays from K₀ to ~10⁻³ within
+τ ≈ 0.1, so the targets covered are |y| ≤ ∫₀^∞ k(s)ds ≈ 10⁻² (estimate). This confirms the given answer's
+"deterministic bootstrap gives ≈ 2·10⁻³": deterministic control cannot reach order one.
+
+**All Y from an anchor (heuristic; the given answer's §1 remark).** Once f ≥ f_A, (R) and K̃ ≥ ω₋f²/‖a‖ₙ² give
+‖a‖ₙ ≤ ‖a_A‖ₙ(f/f_A)^m, m = (1+ρ/ε)^{1/2}. So N1 on [0, τ_A] with ∫₀^{τ_A}k ≥ f_A yields every Y with constants
+(Y/f_A)^m: polynomial but far from practical unless f_A is order one.
+
+## 6. Mean-field limit: what the law is, what is proved, what blocks
+
+**Limit equations (heuristic derivation by the Tensor Programs rules; flow form, ω ≡ 1 for display).**
+- Row particle: ȧ = z, v(τ) = Z(τ) + ∫₀^τ [C_x(s,τ) + θ(τ,s)] p(s) ds, Z Gaussian with covariance C_x(s,τ) = E x_s x_τ,
+  independent of a₀; θ(τ,s) = E[δx_τ/δZ′_s].
+- Column particle: u̇ = φ′(u) b, b(τ) = Z′(τ) − λ(τ)x(τ) + ∫₀^τ [C_p(s,τ) + θ′(τ,s)] x(s) ds, Z′ Gaussian with
+  covariance C_p = E p_s p_τ, independent of u₀; **λ(τ) = 2E[a z φ′(v)] ≥ 0 is an anti-cooperative saturation response**.
+- Under Adam, C_x(s,τ)p(s) becomes E_j[h_s(p(s)x_j(s)) x_j(τ)], h_s(g) = εg/(ε+|r_s||g|): a nonlinear outer product.
+So the limit is a two-sided DMFT with memory, not a planar saddle flow. The planar flow is the frozen-first-layer
+case (Z constant, θ = 0, C_x constant), which is Theorem F.
+
+**Exact symmetries (proved, every n, all t).** The law of the trajectory is invariant under each row flip
+(a_i, A_i·) ↦ −(a_i, A_i·) and each column flip (u_j, A_·j) ↦ −(u_j, A_·j) (odd tanh, symmetric init, entrywise odd
+Adam step). They give zero means only; they do not order aligned against misaligned mass.
+
+**Lemma E (proved).** Let X have a density ≤ ϱ and F be increasing with F′ ≥ λ > 0. Then P(|F(X)| ≤ c) ≤ 2cϱ/λ. If
+the density is symmetric unimodal and λ ≥ 1, then P(|F(X)| ≤ c) ≤ P(|X| ≤ c) for every c.
+Proof. {|F| ≤ c} is an interval of length ≤ 2c/λ, and for a symmetric unimodal law an interval of length ≤ 2c has
+mass ≤ that of [−c, c]. ∎
+
+**Proposition C (proved; cooperative particle with arbitrary forcing).** Let ȧ = h_τ(v), v̇ = ζ̇(τ) + D_τ(a, v) with
+h_τ nondecreasing in v, ∂_aD ≥ 0, ζ any Lipschitz path, and a₀ symmetric unimodal, independent of (v₀, ζ). Then
+|a_τ| stochastically dominates |a₀| for every τ; in particular E a_τ² ≥ E a₀² and P(|a_τ| ≥ δ) ≥ P(|a₀| ≥ δ).
+Proof. For fixed (v₀, ζ) the variation (δa, δv) from (1, 0) solves δȧ = h′δv, δv̇ = ∂_aD δa + ∂_vD δv; δv ≥ 0 (at
+δv = 0, δv̇ = ∂_aDδa ≥ 0) and so δa ≥ 1. Apply Lemma E conditionally. ∎
+- This needs no oddness, no symmetry of ζ and no smallness: the Gaussian (unimodal) law of a₀ does the work, as
+  the given answer anticipated. The same statement holds for a column particle in the coordinate Λ when its
+  drift is nondecreasing in Λ (the density of Λ(g) is φ_g·sech², symmetric unimodal).
+- **What blocks the true limit.** (K1) the row particle has memory, v(τ) = Z + ∫k(τ,s)p(s)ds with
+  p = aφ′(v) not monotone in v, so the variation equation is a Volterra equation with a negative feedback coefficient
+  aφ″(v); δv ≥ 0 needs k(τ,s) = C_x + θ to be nonnegative and nondecreasing in τ. (K2) the column particle's drift
+  contains −λ(τ)x(τ) and θ′ of no sign. (K1) and (K2) are sign statements about E x_sẋ_τ, θ, θ′, i.e. about the
+  response functions of the DMFT. All measured overlaps are positive (⟨x_t, x₀⟩ₙ, ⟨p_t, p₀⟩ₙ > 0 throughout).
+- **Finite-n form of the same idea (heuristic).** a_{0,i} and u_{0,j} are exactly independent of everything else at
+  every n. So Lemma E gives E μ{|a_{t,i}| ≤ δ} ≤ 2δ/(λ√(2π)) from a single-coordinate sensitivity bound
+  ∂a_{t,i}/∂a_{0,i} ≥ λ, and the same for ∂Λ(u_{t,j})/∂Λ(u_{0,j}). This is N1(i), (iii) with good constants and no
+  limit law. The sensitivity obeys the linearised (Hessian) dynamics and is ≥ 2 − e^{Hτ} trivially, which is again
+  a short-time statement.
+
+**Conjecture N1⁺ (monotone form; numerical).** On the init event, for every y, ε, β's and η in Theorem A's range:
+‖a_t‖ₙ², ‖x_t‖ₙ², ‖z_t‖ₙ², ⟨sinh²u_t⟩ₙ ≥ their initial values − O(n^{-1/2}), and N_t is nonincreasing. All three
+derivatives are association functionals E[a g(v)] with g odd, g ≥ 0 on ℝ₊ (g = tanh, vφ′, zφ′²). The level-wise
+statement behind them: at every level w the |a|-weighted density of aligned rows at |v| = w dominates that of
+misaligned rows. **Heuristic** reason: rows cross v = 0 from misaligned to aligned at a flux that decreases in time,
+because later crossers come from larger |v₀| (unimodal law) with smaller |a| (longer misaligned).
+
+## 7. Numerics (numerical; n = 300 unless stated, β₁ = 0.9, β₂ = 0.999, η = 0.02ε)
+
+| run | τ_∞ | min K/K₀ | min K̃ | min ‖a‖²,‖x‖²,‖z‖² − init | min d½‖a‖²/dτ | min d½S/dτ | max N / N₀ | ∫N dτ |
+|---|---|---|---|---|---|---|---|---|
+| ε=10³, y=1 | 1.53 | — | — | — | — | — | — | 0.080 |
+| ε=10³, y=10 | 12.2 | — | — | — | — | — | — | 0.099 |
+| ε=1, y=1 | 2.20 | 0.81 | 0.418 | 0 | −0.005 | −0.012 | 1 | 0.129 |
+| ε=1, y=10 | 69.6 | 0.84 | 0.094 | 0 | ≥ 0 | −0.009 | 1 | 0.64 |
+| ε=1, y=30 (seed 1) | 591 | 0.90 | 0.034 | 0 | ≥ 0 | −0.002 | 1 | — |
+| ε=0.1, y=1 | 7.4 | 0.96 | 0.094 | 0 | ≥ 0 | −0.009 | 1 | — |
+| ε=10⁻², y=1 | 52 | 1.00 | 0.011 | 0 | ≥ 0 | −0.002 | 1 | — |
+| n=60, ε=1, y=3 | 8.9 | 0.89 | 0.251 | −0.008 | −0.021 | −0.026 | 1 | — |
+
+- All runs monotone in |r|. The negative minima are of the size of |f₀| (0.011 at n = 300, 0.031 at n = 60),
+  consistent with O(n^{-1/2}). Seeds: 0, except y = 30 (seed 1) and n = 60 (seed 2); "—" = not recorded.
+- Balance law: ΔS/2, Δ‖A‖_F²/2, ∫f₁dτ = 0.408, 0.380, 0.394 (ε = 10³, y = 1; the gap is the step size).
+- K̃ ≈ ω-weighted kernel scales like ε/(ε+ρ): the τ-clock inflates at small ε, so P1 is lossy there (true
+  sup‖a_t‖₄,ₙ ≈ 1.8 at y = 1 for every ε). Hence a₊ ≤ poly(Y, 1/ε) in N1(ii) is an artefact of the clock.
+- Is N1 false for some Y? Not for y ≤ 30. Large Y is the easy side numerically: rows align completely
+  (the mean of sign(a_i v_i) goes 0.08 → 1.00), ‖a‖ₙ ≈ Y, ‖z‖ₙ² → 1.
+
+## 8. The order-one theorem
+
+**Proved (first layer frozen).** Theorem F: for every Y, every ε > 0, β₁ ∈ [0, 1), β₂ ∈ [0, 1), on
+{ζ² ≥ ζ₀², ‖a₀‖ₙ ≤ 5/4}, and 0 < η ≤ c(β₁, ζ₀, Y/ε)ε: |f_t − y| ≤ |f₀ − y|(1 − ηk/ε)^t for all t and all n. With a
+fixed-time limit for that program and `Core.all_time_from_fixed_time`: sup_t|f_t(n) − f_t^∞| → 0 in probability.
+
+**Conditional (executed net).** Hypothesis H(μ, M): on the init event there is a set of rows of mass ≥ μ that stay
+aligned with |v_{t,i}| ≥ M for all t. Then Theorem F's proof gives, for
+η/ε ≤ min(q/B², c·q²k/(C_H²Bρ)), k = εμ tanh²(M)/(2(ε+ρ)), B = sup‖G‖ ≤ poly(T*, ‖A₀‖), C_H the Hölder constant of
+`gradient_estimates` on the envelope: √β₁|r_t| ≤ |r_{t+1}| ≤ (1−ηk/ε)|r_t|, and hence `adam_uniform_in_time` for
+|y| ≤ Y at η = Θ(ε). **heuristic** (the u-entry deficit is not written out). H follows from N1⁺, and Theorem N's
+route gives a weaker k from (O1). Neither is proved.
+
+**Width.** Explicit threshold only in Theorem F. For the executed net the route "N1 in the limit, transferred on a
+finite prefix by fixed-time convergence, then Theorem A's basin" would give a `Tendsto` with no threshold, because
+`Adam.Law.fixed_time` has no rate.
+
+## 9. Lean route
+
+| Statement | New lemmas | Reuses |
+|---|---|---|
+| Lemma 1′ | `ema_overdamped_windowed` (Lemma 1 + Σ_k x^k(k+1)² closed form) | `piW`, `piW_nonneg`, `sum_piW`, `Hm`, `Momentum.lean` |
+| P1, P2 | `readout_entry_le_ssum`, `neg_part_mul_le_sq` | `Ssum`, `upd`, `Tanh.D_interval` |
+| Theorem F | `Frozen.State` (a, A; x a parameter), `Frozen.IsTraj`, `aligned_invariant` (induction on t), `kernel_lower_aligned`, `frozen_contraction` | `Core` mean-value lemma (`secant`), `IsTraj` pattern, `flipA`, `norm_pack_sq` (two blocks) |
+| Init event | `zeta_aligned_event` (Hoeffding given x) | `Gaussian.lean`, `FeatureEvent.lean` (same counting argument as ‖z₀‖ₙ² ≥ 2⁻¹⁴) |
+| Lemma 3′ | `kernel_two_masses` | `Tanh.D_interval`, `l1_le` |
+| Lemma E, Prop. C | `interval_mass_le_of_unimodal`, ODE comparison (Mathlib Grönwall) | — (verifies no engine object until tied to a limit) |
+| Flow laws (B), (Row) | discrete forms with lag terms on `IsTraj`; `sinh_sq_le_two_Lambda`, `row_ratio_le_one` (2v ≤ sinh 2v) | `Tanh.G`, `hasGradientAt_out` |
+
+Order: Lemma 1′ and Theorem F first (self-contained, about 600–900 lines, the size of `Adam/Secant.lean`). The
+fixed-time limit for the frozen program needs a `Programs.Adam` variant with a zero first-layer lr.
+
+## 10. Engine tie
+
+- Verified today: `adam_uniform_in_time` (`_HORIZON_ADAM`) at η₀ ≈ 2⁻⁵³¹³. Nothing here changes that claim.
+- Theorem F would verify, for the instance with the first-layer group frozen (a per-group base lr of 0, a base
+  constant, not an exponent), that `solve.derive`'s width exponents are read at every step count for order-one
+  targets at η ≤ cε with c ≈ 2⁻¹⁷·⁴ at ε = Y = 1, β₁ = 0.9: the first all-time, order-one, practical-lr statement under Adam. It
+  is a new claim next to the existing one, not a replacement, and it needs `AdamMlp.Cfg` to carry per-group lrs.
+- It states an assumption the engine does not currently report: the Adam all-time reading rests on feature
+  non-collapse, proved only without first-layer learning. `_HORIZON_ADAM` should keep "no practical lr proved for
+  the fully trained instance".
+
+## 11. Not established, and the next lemma
+
+- N1 for the executed net at order-one Y, in the limit or at finite n: **open**. No counterexample.
+- Proposition G's bookkeeping, the discrete forms of (R), (B), (Λ), the conditional theorem of §8: outlines.
+- The limit equations of §6 are derived by the TP rules, not proved; (K1), (K2) are untested beyond overlaps.
+- Theorem F, Lemma 1′, Lemma 3′, Lemma E, Proposition C, Theorem N: proved on paper here, unrefereed.
+
+**Most valuable next lemma (O1).** For the executed net on the init event, in the ε-dominated regime:
+∫₀^∞ ⟨(a_τ z_τ)₋⟩ₙ dτ ≤ C_N with C_N < 1.5, equivalently ‖A_τ‖_F² ≥ ‖A₀‖_F² − 2C_N for all τ. It is one scalar,
+it is a TP functional (so it can be attacked in the limit and transferred on finite prefixes), it holds with
+C_N ≈ 0.1 numerically, and with Theorem N it yields N1. Its natural proof is the re-entry bound: a row that has
+become aligned re-enters misalignment only when A₀(x_τ − x₀) carries v_i back across 0, so
+∫N ≤ ½⟨a₀²1_{mis}⟩ₙ + (re-entry mass), and the re-entry mass is controlled by the Gaussian law of
+A₀(x_τ − x₀) given a₀. The strong form, which gives practical constants, is hypothesis H of §8 (a positive-mass set
+of rows aligned with a margin for all time), i.e. the level-wise dominance of §6.

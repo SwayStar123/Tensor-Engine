@@ -1,0 +1,240 @@
+Model: Fable 5.2 (id `claude-fable-5-2`)
+
+# HARD2 — is the trained stream's makeup depth-free at the loss optimum?
+
+Labels: **[P]** proved under the stated hypotheses, **[H]** heuristic, **[N]** numerical (numpy toy or arithmetic on
+reported numbers). Read: `results/pro_answers/verify/{p134c,p134d,p134b,hdepthT}.md`, `p134c-fable.txt`,
+`origin/cl-stream-share-depth:research/stream_share_depth/PREREG.md` (head `0f11ef0bc`: pre-registration and pilot only,
+**no measurement results yet**), `origin/cl-branch-depth-exponent:.../REPORT.md`. Script (numpy, seconds):
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/hard2_makeup_check.py`.
+Nothing was trained, no pytest, no Lean. The factor 1/√(L(1+(L−1)ρ_T)) is not on master (`grep` of `tensor_engine/`
+finds no such form); this note is about the premise it would carry.
+
+## 0. Answer
+
+1. **The premise is false as a theorem and true in a named sub-class. [P]** In a solvable normed-stream model the
+   loss-optimal makeup is exactly
+   **s\* = tan φ · χ_T(L)**: the task's own makeup (tan φ, depth-free) times the *purity* χ_T, the cosine between the
+   trained stream's branch part and the branch direction the loss wants. The makeup is depth-free **iff the purity
+   is**.
+   - Counterexample (Model I, rigid writes, only their coherent part useful): χ rises with depth, s\* rises from
+     0.51 to 0.92 over L = 4…64, and the exponent is Lρ/(1+(L−1)ρ+a₀²/τ²), not ½ + ½·Lρ/(1+(L−1)ρ).
+   - Positive case (Model II, each block free to write a common and a private part, both needed): purity and makeup
+     are exactly depth-free, the exponent is ½ d log Q_T/d log L (= ½ there).
+2. **True law. [P in the model class]** c\*(L, T) = tan φ · χ_T / √Q̃_T, so
+
+   **α\* = ½ d log Q̃_T / d log L − d log χ_T / d log L**,
+
+   Q̃_T = ‖init writes + accumulated writes‖² per unit factor, evaluated along the optimum.
+3. **No Gram statistic can replace the premise. [P]** Models I and II can carry the same Gram of accumulated writes
+   and have different optima. Purity is an independent datum. So the engine cannot derive the premise from structure;
+   it can state it in a checkable form (§3).
+4. **Checkable premise. [P in class, H beyond]** Π(L, k) := λ°(L, k) · s(L, k) is depth-free, where λ° is the scale on
+   all branch outputs of the *already trained* net that minimises the held-out loss (forward passes only) and s is the
+   measured makeup. In the model Π = tan φ · χ. It is measurable at a fixed non-optimal k.
+5. **Existing data. [N]** "Only the coherent part is useful" (Model I) is already refuted on AttnRes (predicts 0.39,
+   measured 0.74 ± 0.06). The purity slope implied by existing numbers is −0.04 ± 0.09 (AttnRes) and between −0.25 ±
+   0.15 and +0.04 (pre-norm, depending on which share forecast is used). So the premise is consistent on AttnRes and
+   open on pre-norm.
+6. **Forecasts for the running arms** are in §4.
+
+## 1. Setting and exact reductions
+
+Gauge (given, p134c §1.1 [P]): with normed reads, a scale-invariant step and no decay, the loss at horizon T depends on
+the branch factor c and embedding scale σ only through u = c/σ. Fix c = 1; the knob is σ = 1/u.
+
+**Class S (single-read normed accumulator).** Final stream h = σ ê + B, ‖ê‖ = 1, B ⟂ ê,
+B = A₀ + M p: A₀ the init writes (frozen: in the width limit Adam's entrywise travel is o(init)), p ∈ ℝ^P the
+branch-side coordinates with p(0) = 0, M linear (fixed features). Loss ℓ = 1 − ⟨h/‖h‖, y⟩ with
+y = cos φ · ê + sin φ · ŷ, ŷ ⟂ ê unit, φ ∈ (0, π/2). tan φ is the makeup the task wants.
+Training: sign flow ṗ_i = −η(t) sign ∂_i ℓ (Adam's first-order dynamics), travel τ = ∫₀ᵀ η.
+Makeup s = ‖B_T‖/σ; purity χ(B) = ⟨B, ŷ⟩/‖B‖.
+
+**Lemma 1 (static projection). [P]** For fixed B with ⟨B, ŷ⟩ > 0, σ ↦ cos∠(σê + B, y) on σ > 0 has the unique
+maximiser σ° = ‖B‖² cos φ / (⟨B, ŷ⟩ sin φ), with value √(cos²φ + sin²φ · χ(B)²), and there ‖B‖/σ° = tan φ · χ(B).
+
+*Proof.* cos = (aσ + b)/√(σ² + C) with a = cos φ, b = sin φ⟨B, ŷ⟩, C = ‖B‖². Cauchy–Schwarz in ℝ²:
+(aσ + (b/√C)√C)² ≤ (a² + b²/C)(σ² + C), equality iff σ/a = C/b. ∎
+
+**Lemma 2 (envelope by exchange of maxima). [P]** Suppose that for every σ training ends at a maximiser of
+p ↦ cos∠(σê + A₀ + Mp, y) over the travel box ‖p‖_∞ ≤ τ ("box-optimal training"). Then the scan optimum σ\* and
+p\* = p_T(σ\*) jointly maximise over (σ, p), so σ\* is the static maximiser of Lemma 1 at B = B_T(σ\*).
+
+*Proof.* max_σ max_p = max_{(σ,p)}; a joint maximiser is a partial maximiser in σ. ∎
+
+**Theorem 1 (makeup law). [P]** In class S with box-optimal training and ⟨B_T, ŷ⟩ > 0 at the optimum:
+
+  s\* = tan φ · χ_T,  c\* = 1/σ\* = tan φ · χ_T / ‖B_T‖,  α\* = ½ d log‖B_T‖²/d log L − d log χ_T/d log L,
+
+with B_T, χ_T taken at the optimum. In particular s\* ≤ tan φ, and the makeup is depth-free iff χ_T is.
+With orthogonal stream coordinates z_j (travel budgets τ_j, targets y_j), the KKT form is
+σ\* = cos φ · (Σ_Bd τ_j² + ‖A₀‖²)/(Σ_Bd τ_j y_j): only the **travel-bound** (unfinished) coordinates Bd set the factor;
+finished coordinates scale with σ and drop out.
+
+*Proof.* Lemmas 1 and 2. KKT form: on free coordinates h ∝ y (z_j = t y_j, σ = t cos φ); maximise the remaining
+one-variable cosine in t by Lemma 1's inequality. ∎
+
+Box-optimality holds because cos∠(·, y) is pseudo-concave on {⟨h, y⟩ > 0} (linear over a positive convex function), so
+a point where every coordinate is either stationary or at its bound with outward gradient is the box maximum. Sign
+flow ends at such a point when no coordinate spends travel on reversals beyond its slack. **[P]** for Model I
+(one effective coordinate, unimodal); **[P sketch + N]** for Model II (the common coordinate slides along its
+stationary curve using O(1/L) of its budget).
+
+### Model I (rigid writes; counterexample) [P, N]
+
+Block l has one coordinate p_l and writes p_l(√ρ ĉ + √(1−ρ) ĝ_l) + a₀ ĵ_l (ĉ, ĝ_l, ĵ_l orthonormal), ŷ = ĉ. Accumulated
+writes have pair cosine ρ exactly, at every step and at the horizon. All p_l = min(τ, p°(σ)); at the optimum p = τ:
+
+  c\*(L, T) = τ√ρ tan φ / (a₀² + τ²(1 + (L−1)ρ)),  χ_T² = τ²Lρ / (a₀² + τ²(1 + (L−1)ρ)),
+  **α\*(L, T) = Lρ / (1 + (L−1)ρ + a₀²/τ²)**  against the share form ½ + ½·(same fraction).
+
+The makeup is not depth-free: s\* = tan φ · χ_T rises to tan φ as L ≫ L\* = (1 − ρ + a₀²/τ²)/ρ. The two exponents agree
+only for L ≫ L\* (both → 1). Sign descent, 400 steps, warmup + cosine, ρ = 0.1, a₀ = τ/2, φ = 45° **[N]**:
+
+| L | σ\* found | σ\* formula | makeup s\* | tan φ·χ | secant exponent | share form ½ d log Q̃ |
+|---|---|---|---|---|---|---|
+| 4 | 4.93 | 4.90 | 0.506 | 0.508 | | |
+| 8 | 6.06 | 6.17 | 0.651 | 0.641 | 0.30 | 0.67 |
+| 16 | 8.57 | 8.70 | 0.774 | 0.763 | 0.50 | 0.75 |
+| 32 | 13.9 | 13.8 | 0.847 | 0.858 | 0.70 | 0.83 |
+| 64 | 24.3 | 23.9 | 0.906 | 0.921 | 0.80 | 0.90 |
+
+(grid 0.05 octave). With real Adam (0.9, 0.99) the optimum sits 3–23 % below the formula and s\* is ≈ 10 % below
+tan φ·χ: box-optimality is approximate under Adam; the secants (0.30, 0.40, 0.60, 0.65) keep the shape.
+
+### Model II (free common + private coordinates; the premise holds) [P, N]
+
+Block l has a_l (along ĉ) and b_l (along ĝ_l), plus a₀ ĵ_l; ŷ = cos ψ ĉ + sin ψ Σ_l ĝ_l/√L (every block's private part
+is needed, fixed total). Per-step pair cosine is ½ while both move. For √L ≥ (1 + a₀²/τ²)/tan ψ the privates are
+travel-bound and the common coordinate finishes:
+
+  c\*(L, T) = τ tan φ sin ψ / (√L (τ² + a₀²)),  α\* = ½,
+  s\*² = tan²φ (cos²ψ + sin²ψ · τ²/(τ² + a₀²)), **depth-free**.
+
+Numerically σ\* = 3.48, 4.93, 6.96, 9.85, 13.9 against 3.54, 5.00, 7.07, 10.0, 14.1; makeup 0.957 at every L; slope
+0.500 (sign and Adam). Here ρ_T along the optimum is ∝ 1/L while per-step ρ = ½: the p134c toy, now with a normaliser
+and a true interior optimum. The engine's two-premise form with g = 1 reproduces it.
+
+**Corollary (non-identifiability). [P]** Give Model I the depth-dependent ρ(L) that Model II's optimum has. Both then
+carry the same Gram of accumulated writes at every L, and their exponents differ by d log κ/d log L,
+κ² = Lρ/(1+(L−1)ρ). The makeup premise is therefore not a consequence of any Gram statistic, of the gauge, or of
+per-step ρ (flat ≈ 0.3–0.4 in the data, ½ in both regimes of Model II).
+
+## 2. Target 1 — summary
+
+- Loss-optimal factor: c\*(L, T) = tan φ · χ_T/√Q̃_T (Theorem 1); closed forms above for I and II.
+- Horizon: through τ = Σ η_t. In both models c\* ∝ τ/(τ² + a₀² + …): it rises with T while init writes dominate
+  (τ < a₀) and falls as 1/τ after. As T → 0 the share exponent → ½ (init source balance, `RESIDUAL_DEPTH_BOUND` at
+  equality); Model I's true exponent → 0.
+- Depth-free makeup: **not in general**; exactly when purity is depth-free. Corrected exponent:
+  α\* = ½ d log Q̃_T/d log L − d log χ_T/d log L.
+- Two refinements of the given account, both **[P]** in the class:
+  - Q̃_T must be read **along the optimum, per unit factor**. Finished coordinates scale with σ, so the Gram at a
+    fixed k_ref is biased by the finished fraction. The measured d log₂(change)/dk = 0.89, 0.76, 0.65, 0.57 (< 1,
+    falling with L) is that fraction growing with depth **[H reading]**. Share matching on the measured s(L, k)
+    handles it; the fixed-k closed form does not.
+  - Init writes belong in Q̃_T and in χ_T (they lower purity by τ/√(τ² + a₀²), depth-free if the per-block
+    accumulated write per unit factor is; measured drift L^−0.10).
+
+## 3. Target 2 — the premise the engine can carry
+
+**Exact form [P in class S].** *Depth-free purity:* along the tuned optimum, the cosine between the trained stream's
+branch part (init writes included) and the branch part of the loss-optimal read direction does not depend on L. Then
+c\* ∝ Q̃_T^−½ exactly, and with Q̃_T = d²L(1+(L−1)ρ_T), d depth-free, the factor is exactly 1/√(L(1+(L−1)ρ_T)).
+
+**Checkable form.** For a trained net at (L, k), let λ°(L, k) minimise the held-out loss over a common scale λ on all
+branch outputs (equivalently 1/λ on the embedding; by the gauge this is the only scale freedom), parameters frozen.
+- Π(L, k) := λ°(L, k)·s(L, k) = tan φ·χ in class S (Lemma 1). **Premise: Π(L, k_ref) is flat in L.** It lumps "the
+  task's makeup is depth-free" and "purity is depth-free", which is all the factor needs.
+- The corrected forecast, no optimum used: slope of k\* = b_S + d log₂ Π/d log₂ L.
+- Envelope check: log λ°(L, k) crosses 0 at k\*(L). This tests Lemma 2 for real Adam (≈ 10 % off in Model I under
+  Adam).
+- Beyond class S (several reads, trained head, feature learning) Π's reading as a purity is **[H]**; the envelope
+  statement needs only the gauge and box-optimal training.
+
+**Bracket without the premise [P in the stated class].** Exchangeable accumulated writes (pair cosine ρ), no init
+writes, target in the cone {cos ψ ĉ + sin ψ Σĝ_l/√L}: χ = (√(Lρ) cos ψ + √(1−ρ) sin ψ)/√(1+(L−1)ρ), so
+
+  α\* ∈ [κ², ½ + κ²], κ² = Lρ/(1+(L−1)ρ); the share value ½ + ½κ² lies inside; width ½.
+
+The lower edge is Model I (ψ = 0). The upper edge (only private parts useful, coherent waste still accumulated)
+needs rigid writes; with free coordinates the waste stops at stationarity. With the measured ρ_T = 0.109, 0.092,
+0.074, 0.067 (L = 4…32) the purity-slope range is **−0.17 … +0.18** per unit log L **[N]**. The bracket is not tight
+in the crossover L ≈ L\*; it cannot be tightened without a purity premise (corollary above). For any class,
+s\* ∈ [χ_min tan φ, tan φ], so over [L₀, L₁] the secant exponent differs from the share exponent by at most
+log(1/χ_min)/log(L₁/L₀).
+
+**Engine statement.** One `Stated` premise next to the asserted ρ_T: "depth-free trained makeup at the tuned optimum:
+the loss-optimal rescaling of the trained branch outputs times the trained branch : embedding norm ratio is
+depth-free". Report it as unverified, never derive it, and say that ρ_T is the Gram of init + accumulated writes per
+unit factor at the tuning horizon. Nothing here supports per-step ρ as the premise. It replaces the heuristic
+"embedding : branch makeup is depth-free" by an equivalent statement with a measurement procedure, and it proves the
+factor exact under it in class S.
+
+## 4. Target 3 — what the running experiment should show
+
+Only non-optimum statistics are used: the pilot's frozen share forecasts (PREREG), ρ_T(L) at k = −1, and closed forms.
+k-slope b = engine exponent − α\* (pre-norm: 1 − α\*; AttnRes: −α\*).
+
+**Identity the theory adds:** b_meas − b_S = d log₂ Π/d log₂ L (purity slope). E1 and E2 measure the purity slope.
+
+| arm | per-step closed form (P) | depth-free purity (= S) | Model I (only coherent useful) | cone bracket |
+|---|---|---|---|---|
+| E1 pre-norm, 400 steps | +0.08 | **b_S in-scan; frozen +0.59 ± 0.09** | b_S + 0.18 ≈ +0.77 | b_S − 0.17 … b_S + 0.18 |
+| E2 AttnRes, 100 steps | −0.92 | **b_S in-scan; frozen −0.53 ± 0.09** | ≈ −0.05 (α = 2α_S − 1) | ≈ −0.70 … −0.05 |
+| E2 Δb = b(100) − b(400) | 0 | **+0.17 ± 0.11** | ≈ +0.34 | |
+
+(Model I's AttnRes entries use the constant-ρ identity α_I = 2α_S − 1; ρ_T was not recorded for the AttnRes pilot.)
+
+Readings, fixed now:
+- |b_meas − b_S| ≤ 2 SE_c: the premise holds at this resolution; the factor stands with ρ_T read by share matching.
+- b_meas − b_S outside ±2 SE_c but inside the bracket: the gauge/share account stands, the depth-free-makeup premise
+  is **false** on that arm, and the corrected exponent needs the Π slope (§3).
+- Outside the bracket by more than 2 SE_c: the single-read account is refuted (intermediate reads, or Adam far from
+  box-optimal).
+- Already decided by existing data **[N]**: Model I is out. AttnRes 400 steps: 2·0.697 − 1 = 0.39 against
+  0.74 ± 0.06 (5.8 SE). So the blocks' incoherent accumulated writes are loss-useful, about as much as the coherent
+  part.
+- Honest prior for E1: the earlier scan measured +0.34 ± 0.12 against the pilot's +0.59 ± 0.09, a purity slope of
+  −0.25 ± 0.15 (1.7 SE), just outside the bracket's lower edge. If E1 repeats +0.34 with a smaller SE, the premise
+  fails on pre-norm (optimal makeup falling with depth), which needs rigid coherent waste or intermediate reads. On
+  AttnRes the slope is −0.04 ± 0.09.
+- Secondary predictions that can fail without an optimum:
+  1. d log₂ s/dk at k_ref is < 1 and falls with L at 400 steps (finished fraction), and is closer to 1 at 100 steps
+     at the same L.
+  2. In class S the exponent at any horizon is ≥ κ² ≥ 0 and the share exponent → ½ as T → 0: E2's b(100) should lie
+     between −0.70 − 2 SE and −0.50 + 2 SE under depth-free purity. A b(100) below −0.75 (exponent rising at the short
+     horizon) refutes the account; near −0.92 it confirms per-step coherence.
+  3. Horizon-free purity (extra, reported): the 100-step optimum at L = 4 is the k where s₁₀₀(4, k) equals the 400-step
+     makeup at its optimum.
+
+**Cheap addendum (not in the frozen PREREG):** save end-of-run checkpoints at k_ref and at the grid points; evaluate
+held-out loss at λ = 2^{−1, −½, 0, ½, 1} on the branch outputs. Gives Π(L, k_ref) (premise check and corrected
+forecast) and the zero of log λ°(L, k) (envelope check). Forward passes only.
+
+## 5. What is not proved, and the next lemma
+
+- **Box-optimality for Adam** (Lemma 2's hypothesis) is the gap between the static identity and the scan optimum; the
+  referee flagged the same gap in p134d §1.4. Next lemma: sign flow on a pseudo-concave objective over a box ends at
+  the box maximum when each coordinate's reversal travel is within its slack; then the Adam version with
+  |m̂/√v̂| ≤ adamCSMax.
+- **Class S from the width limit.** B = A₀ + Mp with frozen A₀, fixed M and e ⟂ B is the lazy first-order reading. The
+  normed limit system (hdepthT's LIN plus a normaliser) is not written. Several reads make Lemma 1 a sum of radial
+  terms; the makeup law then holds per read with read-dependent tan φ_l **[H]**.
+- **Purity itself** is not derived from structure, and by the corollary cannot be from Grams.
+
+Lean plan (Mathlib only unless stated; I found no Lean statement of the stream gauge, only
+`tensor_engine/rescaling.py:60` `gauges`):
+- `cos_affine_le` / `cos_affine_eq_iff` (Lemma 1): `inner_mul_le_norm_mul_norm` in `EuclideanSpace ℝ (Fin 2)`.
+- `scan_opt_is_static_opt` (Lemma 2): `iSup` exchange; one line.
+- `makeup_law` (Theorem 1) and `modelI_opt`, `modelII_opt`: finite-dimensional algebra over ℝ; Model I's unimodality
+  by the sign of a quadratic.
+- `gram_not_sufficient` (corollary): two explicit instances.
+- Reuse: `gronwall_discrete` is not needed; the constant-ρ Gram sum L(1+(L−1)ρ) is the closed form
+  `crossover.Rise`-style (`tensor_engine/crossover.py:305`); the T → 0 limit meets `RESIDUAL_DEPTH_BOUND`
+  (`tensor_engine/primitives/residual.py:92`). `assumptions.DEPTH_COHERENCE` is untouched: it is an init-map
+  statement.
+
+Engine tie: this verifies nothing shipped on master. It replaces the heuristic premise of the proposed factor by
+(i) an exact law in a tied-down model class, (ii) a proof that the premise is independent of every Gram statistic,
+(iii) a checkable `Stated` premise, and (iv) forecasts for `cl-stream-share-depth`.

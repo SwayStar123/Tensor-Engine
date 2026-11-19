@@ -1,0 +1,337 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`). Problem HARD2: sampling-free kernel state through fixed-d_head attention, QK-norm and the delta rule (todo R2, arm (d)). 2026-11-20.
+
+# The attention kernel at fixed head dimension: pair moments are not needed; single-row moments are, and they are irreducible
+
+Labels: **proved** (argument given here, or a classical theorem plus algebra), **heuristic**, **numerical**.
+Nothing was run on the engine. Three numpy checks (seconds each) are in
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/hard2_check.py`,
+`.../math/hard2_check3.py`, `.../math/hard2_check4.py`.
+Code line numbers refer to `origin/cl-kappa-exact-a-2` (the branch that has `tp/law.py`, `tp/kernel.py`); master's
+`tp/` has neither file.
+
+## 0. Verdicts
+
+| Target | Verdict |
+|---|---|
+| 1. Exact recursion; is E[softmax_i softmax_j v v'] low-dimensional? | **No closed form, but the given "2T+3-dimensional at best" is the wrong object.** Theorem D (§3): the kernel between two rows is a convergent chaos (Mehler) series whose coefficients are moments of **one row's** law. Its first two terms are closed-form contractions of per-row arrays; the remainder is bounded by per-row quantities. Numerically the two terms reproduce the cross-sequence kernel to 10⁻⁴ at score scale 1 (10⁻³ at scale 2). What must still be integrated is the single-row law: dimension T (softmax), 2T (QK-norm). |
+| 1b. Minimal dimension, certified | Exact pair moment: 2T+1, not 2T+3 (shift invariance, **proved**). Exact under a "diagonal + rank r" key kernel: 2r+5 (**proved**). Single row in general: grows with T; no fixed-dimensional formula (§5: **proved** that every moment/Taylor closure in the score scale diverges; **heuristic** lower bound ≈ T/2). |
+| 2. QK-norm; delta rule | QK-norm: Theorem D holds unchanged with Stein-form coefficients; the query side gets *easier* (one cosine with an explicit law), the key side harder (T extra norms). Delta rule: three exact structural reductions (§6) and one closed base case, **no exact forward kernel**. New finding: **KDA's width limit is a random kernel** (the decay's rank-d_head bottleneck is shared by all heads), so "exact κ" is ill-posed for it as a number. |
+| 3. Lower bound / cheapest certified estimator | §5, §7. Cheapest: per-sequence head-law moments (bounded integrands, empirical-Bernstein bounds) + Theorem D's closed-form cross-sequence contraction. The B² cross-sequence blocks are never sampled. |
+| 4. Engine spec | §8. Cost falls from V_h·B²T³ (shared-draw head sampling) to B·V·T³ + 3B²T⁴; `contract.py:385` and `softmax.py:237` become a stated closure with a certified bound for softmax/QK-norm attention; `delta_rule.py:1048` stays (sampled or refused). |
+
+What is *not* achieved: a sampling-free number. The single-row softmax law has no bounded cubature and I prove the
+natural expansions diverge. "No sampling" is replaced by "sampling only where the dimension is T and the integrand is
+bounded, never on the N×N state".
+
+## 1. Setting
+
+One head; heads → ∞ at fixed d = d_head, so a head average is an expectation over one head's law.
+Rows r = (sequence a, position t); N rows; input kernel Ĉ (N×N, the normalised stream's, |Ĉ| ≤ 1 for unit diagonal).
+q_r = (W_q z_r) ∈ ℝᵈ, k_r, v_r likewise: the d channels are i.i.d., each a centred Gaussian process over rows with
+covariance σ_q²Ĉ, σ_k²Ĉ, σ_v²Ĉ; q, k, v independent (distinct fresh matrices: class 𝒫 of `kappaexact-fable.txt` §3.1).
+Below σ_v = 1 and σ_q, σ_k are absorbed into the score scale θ² := σ_q²σ_k².
+Scores S_{rs} = q_r·k_s/√d, weights p^{(r)} = softmax over the keys 𝒦_r = {(a, s) : s ≤ t}, output y_r = Σ_s p^{(r)}_s v_s.
+The block's kernel map (values integrate out, `kappaexact-fable.txt` §6.1):
+
+  Y_{rr'} := E[y_r^c y_{r'}^c] = E[ p^{(r)ᵀ} Ĉ_{𝒦_r𝒦_{r'}} p^{(r')} ] = Σ_{s,s'} Ω_{rs,r's'} Ĉ_{ss'}.
+
+GQA does not change Y (**proved**): W_o is fresh, so the output Gram is a sum over query heads of same-head terms, and
+one query head with its (shared) key/value head has the law above. It changes the backward pass only.
+
+Hypotheses used: (G) the head's inputs are jointly Gaussian with the stated covariances (Theorem G of the givens, limit
+statement); (H) heads → ∞. At the proxy (4 heads) (H) is an approximation of relative size 1/heads that nothing here
+addresses.
+
+## 2. Exact identities for softmax attention (all **proved**)
+
+**T1 (Gram reduction, shift invariance).** Given the two queries, (S_{r·}, S_{r'·}) is centred Gaussian with
+Cov(S_{rs}, S_{r's'}) = G_{rr'}Ĉ_{ss'}, G := the 2×2 query Gram /d ~ Wishart₂(d, θ²Ĉ_{\{r,r'\}})/d. Softmax is invariant
+under a common shift of a row's scores, so only the centred scores enter: the pair moment has dimension
+(T−1) + (T'−1) + 3 = **2T + 1** at most, and T for r = r' (one χ²_d and T−1 centred scores). No RoPE here (§4).
+
+**T2 (Price identity; Ω is never needed).** With Φ_r := log Σ_{s∈𝒦_r} e^{S_{rs}} and Ψ_{rr'}(G) := E[Φ_rΦ_{r'} | G],
+
+  E[p^{(r)ᵀ}Ĉ p^{(r')} | G] = ∂Ψ_{rr'}/∂G_{12},  so  Y_{rr'} = E_G[∂_{G_{12}}Ψ_{rr'}(G)].
+
+Proof: Price's theorem, ∂E[F]/∂Cov(S_s, S'_{s'}) = E[∂_sF ∂_{s'}F'] for F = ΦΦ', and ∂_sΦ = p_s; every cross
+covariance is G_{12}Ĉ_{ss'}. r = r' by continuity at G_{12} → G_{11}. With Frullani, Φ = ∫₀^∞(e^{−u} − e^{−uZ})du/u, so the
+whole map is generated by one function, the joint Laplace transform E[e^{−uZ_r − u'Z_{r'}}] of two correlated lognormal
+sums. The N²T² array Ω is never formed. (**numerical**: `hard2_check.py` 1: 0.53377 ± 0.00004 direct vs 0.5340 ± 0.0011.)
+
+**T3 (Cameron–Martin form and a closed-form bracket).**
+Ω_{rs,r's'} | G = e^{v/2} E[(Z_μ Z'_{μ'})^{-1}], Z_μ = Σ_j e^{S_j + μ_j}, μ_j = Cov(S_j, S_s + S'_{s'}), v = Var(S_s + S'_{s'}):
+every entry of Ω is a negative moment of two shifted lognormal sums. For one row, with Δ_{js} := Var(S_j − S_s) and
+S̄ the row mean of the scores,
+
+  1 / Σ_j e^{Δ_{js}/2}  ≤  E p_s  ≤  (1/t) e^{Var(S_s − S̄)/2}
+
+(Jensen for 1/x; AM–GM for Σ_j e^{S_j − S_s}). Both sides are shift-invariant and closed-form; the gap is a factor
+e^{O(θ²)}, so this is a sanity envelope, not an estimator (**numerical**: check 2, lower 0.15, value 0.25, upper 0.31).
+
+**T4 (factor kernels).** If the centred key kernel is D + UUᵀ (D diagonal, U of rank r) then, given 2r latent
+Gaussians, the keys' score pairs are independent, E[e^{−uZ−u'Z'} | latents] = Π_j ℓ₂(u e^{a_j}, u' e^{a'_j}; D_{jj}G) with
+ℓ₂(x, x'; Σ) = E exp(−x e^η − x' e^{η'}), and Ψ is an integral of dimension **2r + 5** (latents, u, u', G), each ℓ₂ a
+2-D analytic integral. r = 0 (centred keys independent: block 0 with distinct tokens) is 5-dimensional for a pair and
+2-dimensional for a row's Σ_s E p_s². The kernels after block 0 are not low-rank-plus-diagonal (a causal mean adds a
+1/max(t, t') term of full rank), so T4 is an exact base case and a control variate, not the general answer.
+
+**T6 (the map is Lipschitz in the kernel, max norm).** For two PSD kernels with ‖Ĉ − Ĉ'‖_max ≤ δ,
+
+  |Y_{rr'}(Ĉ) − Y_{rr'}(Ĉ')| ≤ (1 + 10θ²(1 + m_{T,d})) δ,  m_{T,d} := E max_{i ≤ 2T} |k_i|²/(dĈ_{ii}).
+
+Proof: Gaussian interpolation on the segment between the kernels. The direct term is ≤ δ (p, p' are probability
+vectors). For the key law, Σ_{ij}Δ_{ij}∂_{ij}p_s = p_s[(e_s − p)ᵀΔ(e_s − p) − (Σ_i p_iΔ_{ii} − pᵀΔp)], at most 6δp_s, and
+the cross term p_sp'_{s'}(e_s − p)ᵀΔ(e_{s'} − p') is at most 4δp_sp'_{s'}, so the derivative is at most
+½(6G₁₁ + 6G₂₂ + 8|G₁₂|)δ ≤ 5(G₁₁ + G₂₂)δ, mean 10θ²δ. The query law gives the same with the realised key Gram in
+place of Ĉ, whose entries are bounded by max_i|k_i|²/d. m_{T,d} ≤ 1 + 2√(x/d) + 2(x+1)/d, x = log 2T
+(Laurent–Massart with a union bound; **heuristic** as a constant, I did not re-derive the tail integral). At T = 32,
+d = 64, θ = 1 the constant is ≈ 28: loose, dimension-free, and enough to turn a per-layer error into a certified
+bound on Ĉ^L.
+
+## 3. Theorem D: rows decouple (**proved** given a classical lemma)
+
+**Lemma M (Mehler/Gebelein, classical).** Let (X, X') be centred jointly Gaussian with covariances Σ, Σ' and cross
+covariance C, R := Σ^{-1/2}CΣ'^{-1/2} on the supports, ρ* := ‖R‖_op ≤ 1 (the first canonical correlation). For
+F ∈ L²(law X), H ∈ L²(law X') with Wiener-chaos components F_m, H_m:
+
+  E[F(X)H(X')] = Σ_{m≥0} ⟨F_m, T H_m⟩,  |⟨F_m, TH_m⟩| ≤ ρ*^m ‖F_m‖‖H_m‖,  |Σ_{m>M}| ≤ ρ*^{M+1} ‖F_{>M}‖ ‖H_{>M}‖,
+
+T the conditional-expectation operator. For weakly differentiable F, H: ⟨F_m, TH_m⟩ = (1/m!)⟨E∇^mF, C^{⊗m} E∇^mH⟩.
+
+**Theorem D.** Take X_r := (q_t, (k_s, v_s)_{s∈𝒦_r}) and F = y_r^c. For any two rows (same or different sequences):
+
+  Y_{rr'} = Y⁽¹⁾_{rr'} + Y⁽³⁾_{rr'} + R_{rr'},  |R_{rr'}| ≤ ρ*_{rr'}⁵ √(E_r E_{r'}),  E_r := Y_{rr} − Y⁽¹⁾_{rr} − Y⁽³⁾_{rr} ≥ 0,
+
+  Y⁽¹⁾_{rr'} = Ā_rᵀ Ĉ_{𝒦_r𝒦_{r'}} Ā_{r'},  Ā_r := E p^{(r)}  (the block as *deterministic* attention with the mean weights),
+
+  Y⁽³⁾_{rr'} = d [ Ĉ_{tt'} Σ t_{sj} Ĉ_{ss'} Ĉ_{jj'} t'_{s'j'} + ½ Ĉ_{tt'}² Σ x_s Ĉ_{ss'} x'_{s'} + ½ Σ w_{s,ij} w'_{s',i'j'} Ĉ_{ss'} Ĉ_{ii'} Ĉ_{jj'} ],
+
+where the per-row coefficients are defined by Stein's identity from moments of the row's own law
+(Ĉ_𝒦 := Ĉ_{𝒦_r𝒦_r}, pseudo-inverse where singular):
+
+  t_r := E[p qᵀk_·/d] Ĉ_𝒦⁻¹ / Ĉ_{tt},  x_r := E[p (|q|²/d − Ĉ_{tt})] / Ĉ_{tt}²,  w_{r,s} := Ĉ_𝒦⁻¹ E[p_s (k k ᵀ/d − Ĉ_𝒦)] Ĉ_𝒦⁻¹.
+
+ρ*_{rr'} is the first canonical correlation between the rows {r} ∪ 𝒦_r and {r'} ∪ 𝒦_{r'} under Ĉ.
+
+Proof. y is odd in v, so even chaoses vanish. Chaos 1: E∂y^c/∂v_s^{c'} = δ_{cc'}Ā_s and the q-, k-derivatives are
+linear in v, mean zero. Chaos 3: one v-derivative and two of (q, k). The score is invariant under a common rotation of
+q and all keys, so each expected second derivative of p_s is a multiple of δ_{cc'} over channels: t (q–k), x (q–q),
+w (k–k), and Stein's identity gives them as the stated moments. Contracting with C = Ĉ ⊗ I_d and counting orderings
+(3!/3! for v–q–k, 3/3! for v–q–q and v–k–k, each with d channel terms) gives Y⁽³⁾. The remainder is Lemma M with M = 3
+(m = 4 is zero), and ‖F_{>3}‖² = E_r because Y_{rr} = Σ_m ‖F_m‖². ∎
+
+Facts about the terms (**proved**):
+- Only the O(d)-invariance of the score map is used, so the theorem holds verbatim for **QK-norm** (RMS or L2), a
+  temperature, a soft cap, any map of the (q, k) Gram. Under QK-norm x_r ≡ 0 (p does not depend on |q|).
+- The first bracket term is O(1); the x- and w-terms are O(1/d) (x, w = O(1/d)).
+- Plain softmax: t_{r,sj} = E[g J_{sj}]/(√d Ĉ_{tt}), g = |q|²/d, J_{sj} = p_s(δ_{sj} − p_j). By the size-bias identity for
+  the gamma law, E[g f(g)] = E[g]·E[f(g*)], g* ~ χ²_{d+2}/d·θ²Ĉ_{tt}: **the leading third-chaos coefficient is the mean
+  softmax Jacobian at d + 2 query degrees of freedom**, a bounded integrand: d·t_{sj}t'_{s'j'} = γ_rγ_{r'} J̄*_{sj}J̄*'_{s'j'},
+  γ_r = E g/Ĉ_{tt}. This is the Gaussian-score (d = ∞) second term with the fixed-d correction inside J̄*.
+- Cross-sequence blocks are **bilinear** in per-sequence coefficients. If each sequence's coefficients are estimated
+  from its own independent draws, the estimate of Y⁽¹⁾ + Y⁽³⁾ is unbiased.
+
+**Numerical** (`hard2_check4.py`, random joint kernels, ρ* ≈ 0.98, one row per block; `hard2_check3.py` checks the
+derivative form of the same coefficients, residual ≤ 10⁻⁴):
+
+| case | block | Y (MC ± se) | chaos 1 | chaos 1+3 | residual |
+|---|---|---|---|---|---|
+| T=6, d=16, θ=1, softmax | cross-seq | 0.31014 ± 6e-5 | 0.30706 | 0.31011 | 2e-5 |
+| | same seq, t ≠ t' | 0.42283 ± 1e-4 | 0.40270 | 0.42208 | 8e-4 |
+| | diagonal | 0.49215 ± 1e-4 | 0.42303 | 0.48428 | 8e-3 (= E_r) |
+| T=6, d=16, θ=1, QK-norm | cross-seq | 0.32227 ± 8e-5 | 0.31936 | 0.32216 | 1e-4 |
+| | diagonal | 0.48507 | 0.40544 | 0.47165 | 1.3e-2 |
+| T=6, d=64, θ=1, QK-norm | cross-seq | 0.39459 ± 2e-4 | 0.38698 | 0.39450 | 9e-5 |
+| T=6, d=16, θ=2, softmax | cross-seq | 0.29412 ± 1e-4 | 0.26897 | 0.29320 | 9e-4 |
+| | diagonal | 0.60789 | 0.42360 | 0.56108 | 4.7e-2 |
+
+Reading: (i) the diagonal series converges slowly, so **Y_{rr} must be computed directly** (single-row law); (ii) the
+cross-sequence residual is 50–400× below the certified bound ρ*⁵√(E_rE_{r'}) ≈ 5·10⁻³–10⁻²; the bound is honest but
+loose because ρ* ≈ 1 while the high chaoses sit on weakly correlated directions; (iii) same-sequence off-diagonal
+entries (shared keys) are 10× worse than cross-sequence ones and are cheap to compute directly (§7).
+
+Consequence for the given. "Ĉ^L through attention needs softmax pair moments, 2T+3-dimensional at best" is **false as a
+statement of need**. Strongest true replacement: the kernel map needs (a) per-row first moments Ā_r and contracted second
+moments Y_{rr}, t_r (dimension T for softmax), and (b) a closed-form contraction whose truncation error is bounded by
+ρ*⁵√(E_rE_{r'}). Exactness in the strict sense still fails at (a) and at the remainder.
+
+## 4. QK-norm and RoPE
+
+- **Query side (proved).** With normalised q the Gram G is one number, c = cos(q_r, q_{r'}), and G is deterministic for
+  r = r'. Its law is explicit: √(d−1)·c/√(1−c²) is noncentral t_{d−1} with random noncentrality ρχ_d/√(1−ρ²),
+  ρ = Ĉ_{tt'}/√(Ĉ_{tt}Ĉ_{t't'}); E c = h_d(ρ) := ρ·(2/d)(Γ((d+1)/2)/Γ(d/2))²·₂F₁(½, ½; (d+2)/2; ρ²) (**numerical**: check 4a,
+  0.5662 ± 0.0002 vs 0.5658 at d = 6).
+- **Key side (proved).** Fix the query direction u. S_s = τ√d g_s/√(g_s² + ρ_s) with g_s = u·k_s (Gaussian over s, kernel
+  Ĉ) and ρ_s = |k_s^⊥|², the diagonal of a Wishart_T(d−1, Ĉ): T more dimensions. A single row is 2T-dimensional,
+  a pair 4T+1. The diagonal-Wishart field has the closed Laplace transform det(I + 2ΛĈ)^{-(d−1)/2}, but it enters
+  inside the exponential, so this does not reduce the dimension.
+- **Bounded scores (proved).** |S| ≤ τ√d, so τ ↦ E[any softmax moment] is analytic for |τ| < π/(2√d) (the partition sum
+  cannot vanish while the scores' imaginary parts spread less than π). At d = 64 that is τ < 0.196; the demos run
+  τ = 1 (`F.rms_norm` then SDPA's 1/√d). The expansion in the score scale is convergent but not at the operating point.
+- **RoPE (proved structure, formula not written out).** Conditional on the queries the scores are still Gaussian in the
+  keys, with Cov(S_{ts}, S_{t's'}) = Ĉ_{ss'} Σ_p Re[z_p e^{iω_p((t−s)−(t'−s'))}]/d, z_p the per-frequency-plane query
+  products. The Gram reduction T1 becomes d/2 complex numbers, not 3 reals. Theorem D is unaffected in form; the
+  invariance group shrinks from O(d) to the torus of plane rotations, so t becomes one 2×2 rotation-scaling block per
+  plane. To leading order in 1/d the third-chaos term is the one of §3 with Ĉ_{jj'} replaced by
+  Ĉ_{jj'}γ((t−j) − (t'−j')), γ(Δ) = (2/d)Σ_p cos(ω_pΔ) (**heuristic**: the 1/d plane-dependent corrections are not derived).
+
+## 5. Target 3: what is irreducible, and why
+
+**N1 (proved). Every expansion in the score scale diverges for Gaussian scores.** T = 2, score difference h ~ N(0, v):
+E p₁² = ¼ + ¼E tanh²(θh/2). tanh² has Taylor coefficients c_k with |c_k|^{1/2k} → 2/π and E h^{2k} = (2k−1)!! v^k, so the
+Taylor series of θ ↦ E p₁² at 0 (which exists: differentiation under the integral) has radius of convergence zero. The
+same holds a fortiori for the fixed-d scores q·k/√d (exponential tails). Hence the θ² closure Ω₀ + θ²Ω₂ (+θ⁴) of
+P126/P129 is asymptotic, and no finite moment closure in θ is exact; this is why its remainder bound is 10²–10³ loose.
+Theorem D's series is in the *correlation between rows*, not in θ, and converges for every θ.
+
+**N2 (proved). The single-row integral contains orthant probabilities.** E p_s(θS) → P(S_s = max_j S_j) as θ → ∞, for an
+arbitrary centred kernel: the volume of a general spherical simplex in S^{T−2}.
+
+**N3 (heuristic).** By Schläfli's differential formula such volumes are iterated integrals of depth about T/2 and are
+not known to reduce further (Aomoto's hyperlogarithms); I quote this from memory and it must be checked against the
+literature before it is cited. So I expect no formula of dimension independent of T for the single-row law that is
+uniform in θ and Ĉ, and conjecture ≈ T/2 as the true minimal dimension. I have no proof of a lower bound in any formal
+model of "dimension"; what is proved is N1, N2 and that the row mean depends on every entry of the centred kernel
+(∂E p_s/∂Σ_{ij} = 2/T³ ≠ 0 at Σ = 0 for distinct i, j, s).
+
+**What is exact** (all **proved**): scores that vanish at init (uniform causal A); r = r' with t ≤ 2; T4's factor
+kernels; T large at fixed θ under decaying centred correlations is *not* exact but self-averaging (Z/EZ → 1), with
+Ω → e^{G₁₂Ĉ_{ss'}}/(tt') and a closed Wishart average E_G e^{λG₁₂} = [1 − 2λρ_Q/d − (λ/d)²(1 − ρ_Q²)]^{-d/2} (unit variances).
+
+## 6. The delta rule (GDN / KDA)
+
+Demo mixer (`experiments/models/llama.py:63-95`): q, k = normalize(silu(conv(W z))), v = silu(conv(W_v z)),
+β = σ(b_proj z) (one scalar per head), decay per head (GDN) or per key channel through `f_up(f_down z)` (KDA),
+o = rms_norm(delta_rule(...)) over d_v = d_head, y = W_o(σ(g_proj z) ⊙ o). Unrolled (`claims.DELTA_RULE_UNROLL`):
+o_t = Σ_s β_s c_{ts} v_s, c_{ts} = q̂_t·u_s^{(t)}, u_s^{(t)} = Φ(t, s) k̂_s, Φ a product of (I − β_r k̂_r k̂_rᵀ) and decays.
+
+**D1 (proved). The output gate factorises.** g_proj is a fresh matrix and the gate is per channel, so
+Y_{rr'} = κ_σ(Ĉ_{rr'}) · E[ô_r·ô_{r'}]/d, κ_σ(ρ) = E[σ(g)σ(g')] (2-D, `expectation.trapezoid`).
+
+**D2 (proved). The query integrates out of the pre-norm Gram.** c is linear in q̂ and q is independent of (k, β, decay):
+E[c_{ts}c_{t's'} | keys] = u_s^{(t)ᵀ} E[q̂_t q̂_{t'}ᵀ] u_{s'}^{(t')}. For Gaussian q, E[q̂q̂'ᵀ] = (h_d(ρ)/d) I. With silu before the
+normalisation the channels are i.i.d. but not rotation-invariant (E silu ≠ 0), and by permutation invariance
+E[q̂q̂'ᵀ] = aI + b11ᵀ with a, b two scalar functions of the query pair's law. So the mean cosine between q̂ and k̂ is
+O(1) (≈ (E silu)²/E silu² ≈ 0.12 for unit pre-activations), comparable to its fluctuation 1/√d = 0.125 at d = 64:
+neither the d → ∞ limit nor a pure-fluctuation model describes the demo's mixer.
+
+**D3 (proved). The fixed-axis output norm is a 2-D Laplace integral of single-channel transforms.** Given the mixing
+coefficients C the d_v channels of (o_t, o_{t'}) are i.i.d., and with 1/√(ab) = π⁻¹∬e^{−λa−λ'b}(λλ')^{-1/2}dλdλ',
+
+  E[ô_t·ô_{t'}/d | C] = (d/π)∬ (λλ')^{-1/2} e^{−dε(λ+λ')} φ₁(λ, λ') φ₀(λ, λ')^{d−1} dλ dλ',
+
+φ₀ = E e^{−λo² − λ'o'²}, φ₁ = E[oo' e^{−λo² − λ'o'²}] for one channel. For Gaussian v this is h_d of the mixing
+correlation (closed form); with silu values the single-channel law is a T-term non-Gaussian sum and φ₀, φ₁ are
+T-dimensional again.
+
+**D4 (proved; base case only).** Independent isotropic unit keys, β independent of them, no decay:
+E⟨u_s^{(t)}, u_{s'}^{(t')}⟩ = δ_{ss'} μ^{|t−t'|} λ^{min(t,t')−s}, λ = 1 − E[β(2−β)]/d, μ = 1 − E[β]/d
+(from E[k̂k̂ᵀ] = I/d; **numerical**: check 4b, 0.4479 vs 0.4477 and 0.4949 vs 0.4949). The short convolution alone
+(keys depend on 4 neighbouring positions) already breaks the independence, at block 0.
+
+**What blocks the rest.** u_s^{(t)} is a polynomial of degree ≈ 2(t−s) in the entries of the T×T Gram of the unit keys.
+For correlated keys its moments are moments of a normalised-Wishart cosine matrix: no closed form (for unnormalised
+Gaussian keys they are closed but a sum over pairings of 4T indices). The refusal at `delta_rule.py:1048` is correct as
+a statement about exact cubature. Lemma M still applies (the block is a function of jointly Gaussian inputs plus the
+head's own conv taps, which are shared by both rows and so carry canonical correlation 1), but here the zeroth and
+first chaos do not vanish, parity gives nothing, and the symmetry group is S_d, not O(d): the chaos-≤3 tensors have
+many invariant components and I have **not** derived them. Most valuable next lemma: the S_d-invariant chaos-≤2
+closure of the GDN block with its remainder ρ*³√(E_rE_{r'}), and a numpy check of the remainder's size at d = 64.
+
+**D5 (finding, proved from the model code; to be checked against how `tp/` traces it). KDA's limit is not
+deterministic.** `f_down: width → head_dim` is one matrix for the whole layer; every head's per-channel decay reads the
+same d_head-dimensional vector ζ_r = f_down z_r through its own rows of `f_up`. As width → ∞ at fixed d_head, ζ stays a
+d-dimensional Gaussian vector per row and does not average out: given ζ the decay pre-activations are i.i.d. over
+(head, channel) with covariance ∝ the realised Gram Γ_{rr'} = ζ_r·ζ_{r'}/d ~ Wishart_N(d, Ĉ)/d (exactly Gaussian only for
+Gaussian `f_up`; with 64 uniform summands not even that). So the block's kernel, and every κ downstream, is a function
+of a random rank-d matrix with relative fluctuations ≈ √(2/d) = 0.18 in the decay's kernel. Strongest true
+replacement of "exact κ for KDA": κ is a random variable, a functional of Γ; the engine can report its value at Γ = Ĉ
+(the d_head → ∞ value, error O(1/√d) **not** bounded here) or its mean over Γ by an outer sample, and must say which.
+This is outside the Master Theorem's hypotheses (a scalar-like variable that stays random in the limit).
+
+## 7. The cheapest certified estimator (softmax and QK-norm attention)
+
+Per block, given Ĉ^l with entrywise error bound e_l:
+1. **Per sequence a** (independent draws per sequence, V of them): sample the head's (q, k) on the sequence's T rows
+   (a T×T Cholesky factor, 2Td normals per draw). Accumulate Ā_r, t_r, x_r for its rows, and the within-sequence block
+   Y^{aa} = E[A Ĉ^{aa} Aᵀ] directly. Integrands for Ā, Y^{aa}, and (softmax, by the size-bias identity) t are bounded
+   by 1, so the Maurer–Pontil empirical-Bernstein inequality gives non-asymptotic bounds
+   √(2 V̂ar log(3/δ)/V) + 3 log(3/δ)/V per entry (**proved**, classical). Under QK-norm t's integrand q·k/d is not
+   bounded; use the bounded form E[p_s cos(q, k_j)] with the norms' exact moments, or a truncation (**heuristic**: not
+   worked out).
+2. **Cross-sequence blocks**: Y^{ab} = Y⁽¹⁾ + Y⁽³⁾ by contraction (3T⁴ flops per sequence pair, batched), unbiased given
+   step 1; the w-term (O(1/d), 10⁻⁵ in the checks) either computed or bounded by √(e_w(r)e_w(r')) from its diagonal
+   value.
+3. **Error carried**: sampling bound (step 1, bilinear propagation) + ρ*⁵√(E_rE_{r'}) + (1 + 10θ²(1 + m_{T,d}))·e_l (T6;
+   softmax only, the QK-norm constant is not derived). ρ* may be taken as 1.
+4. Nested bias through depth is O(1/V) with V now a per-sequence, not a state-sized, cost.
+
+Why this is the cheapest I can find: the B² cross-sequence part is deterministic; sampling is confined to B
+independent T-dimensional problems with bounded integrands; and by §5 some integration over the single-row law is
+unavoidable. What would remove sampling entirely: a certified deterministic rule for the T-dimensional logistic-normal
+moments. None exists that I know of beyond T ≲ 4; randomised QMC would cut V by ~10–100× without a certificate.
+
+## 8. Target 4: engine spec
+
+`ContractPrimitive.kernel` (`contract.py:372`) and `softmax._kernel_weights` (`softmax.py:225`) on a head particle with
+random r⁰ scores at fixed d_head:
+- Replace `KernelRefused(... no bounded cubature ...)` (`contract.py:385`, `softmax.py:237`) by a **head-law kernel
+  map**: a new backend beside `Quadrature` in `tp/law.py` that returns Y as `Num(v, e)` with e from §7.3, and records a
+  new `Stated` (name suggestion `HEAD_CHAOS_CLOSURE`: "cross-sequence kernel through fixed-d_head attention by its
+  chaos-1 and chaos-3 terms; remainder bounded by ρ*⁵√(E_rE_{r'}); per-sequence moments sampled with an
+  empirical-Bernstein bound"). It is not exact and must not be reported as such.
+- Inputs: Ĉ^l on the probe rows (already the recursion's state), d_head, the score map (softmax, temperature, QK-norm,
+  mask), θ from the engine's own init coefficients. Nothing fitted.
+- Cost at the export's trace shape (B = 256, T = 32, d = 64, N = 16384):
+  step 1 B·V·(T²d + T³) ≈ 2.5·10⁷·V (V = 10⁵: 2.5·10¹²); step 2 3B²T⁴ ≈ 2·10¹¹; memory N·T² floats for t (0.13 GB) plus
+  the N×N state. The shared-draw alternative is V_h·B²T³ ≈ 2·10¹³ at V_h = 10⁴: about 8× the cost for 10× fewer draws per entry.
+- **Refusals that go away** (become a stated closure with a bound): fixed-axis score contraction per head
+  (`contract.py:385`), random r⁰ softmax rows (`softmax.py:237`), for softmax, temperature and QK-norm attention without
+  RoPE, forward kernel only. With them, Ĉ^L and hence `out.weight` and `norm.weight` (Theorems O and §3.2(i) of the
+  givens) for the **dense Llama side** of arm (d).
+- **Refusals that stay**: `delta_rule.py:1048` (fixed d_k) and `:1094` (random gates along d_k): GDN/KDA forward kernel
+  is sampled by shared draws (bounded entries, so the same empirical-Bernstein bound applies) or refused; RoPE until
+  its plane-block coefficients are written out; the backward operator 𝒯 through random-score attention (needed for
+  `tok.weight`): Lemma M applies to Jacobian pairs too, but I have not derived its coefficients (**heuristic**).
+- **New statement required**: KDA (any map through a fixed-size bottleneck shared across particles) has a random limit
+  kernel (D5); κ for it is reported at Γ = Ĉ with that stated, or refused.
+- Arm (d): both pairs' hybrid sides contain delta mixers, so no arm (d) κ ratio becomes fully sampling-free. What
+  changes is the dense side, the cost of the attention blocks inside hybrids, and that the sampled object is per
+  sequence (bounded, certified) instead of the N×N state.
+
+## 9. Lean plan
+
+| Step | Lemma | Status in repo / Mathlib |
+|---|---|---|
+| T1 | conditional Gaussianity of bilinear scores given one factor; softmax shift invariance | `Proofs/Gaussian.lean` (`gaussian_conditioning_*_identity_holds`), `Proofs/SoftmaxMeasurable.lean`, `Proofs/AttentionHeads*`: candidates by name, not inspected |
+| T2, T6 | multivariate Gaussian integration by parts and Price's theorem for C² functions of linear growth | `Proofs/SignStein*` has the scalar Stein identities; the multivariate interpolation lemma is new |
+| T3 | Cameron–Martin shift for finite-dimensional Gaussians; Jensen for 1/x; AM–GM | Mathlib convexity and AM–GM; the Gaussian shift lemma may need writing: routine |
+| Lemma M | Hermite orthonormal basis of L²(γ_n), the conditional-expectation operator acts as ρ^m on chaos m | **Not in Mathlib to my knowledge**; the main cost. Cheaper route: prove only the M ≤ 3 statements via Gebelein's inequality on the orthogonal complement of the polynomials of degree ≤ 3, which needs polynomial density in L²(γ) and the OU semigroup's action on polynomials |
+| Theorem D | O(d)-invariance ⇒ δ_{cc'} structure; Stein form of the coefficients; ordering counts | new; finite algebra once Lemma M and Stein are available |
+| N1 | Taylor coefficients of tanh² and Gaussian moments ⇒ zero radius | Mathlib has Bernoulli numbers and Gaussian moments; small |
+| D4 | E[k̂k̂ᵀ] = I/d on the sphere | Mathlib sphere measure; small |
+
+Statement to formalise first (ties to shipped code): "for the attention block's head law at fixed d,
+|Y_{rr'} − Ā_rᵀĈĀ_{r'}| ≤ ρ*³√(D_rD_{r'}) with D_r = Y_{rr} − Ā_rᵀĈĀ_r". It needs only chaos ≤ 1, and it is the certificate
+behind replacing a random-score block by deterministic attention with the mean weights, which `softmax._kernel_weights`
+already implements for fixed scores.
+
+## 10. Tie to the shipped engine
+
+- Verifies: the refusal texts at `contract.py:385`, `softmax.py:237`, `delta_rule.py:1048` are correct about cubature
+  (N1–N3, §6), and `kappaexact-fable.txt` §6's "exact cases".
+- Replaces: head-law sampling of the N×N kernel state (`KAPPA_PARTICLE_BIAS` on the kernel state, givens §6–§7) by
+  per-sequence moments plus Theorem D, for attention; the θ² closure's uncertified remainder by a convergent series
+  with a per-row bound.
+- Corrects the given: the dimension count (2T+1; and pair moments are not required), and adds D5 (KDA's random limit).
+- Does not touch: finite heads at the proxy, the backward operator, the tangent energy (givens §3.3).
+
+## 11. Open, in order of value
+
+1. A sharper remainder than ρ*⁵√(E_rE_{r'}): the observed cross-sequence residual is 50–400× smaller. Candidates: the
+   chaos-5 term; a bound through the second canonical correlation after removing the shared-shift direction.
+2. The same closure for the Jacobian-Gram operator 𝒯 (unblocks `tok.weight`).
+3. The S_d-invariant chaos-≤2 closure of the GDN block (§6), with a size check.
+4. RoPE's plane-block coefficients.
+5. Check D5 against the engine's trace of KDA, and decide the reported object.
+6. Check N3's literature claim.
