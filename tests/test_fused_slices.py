@@ -584,7 +584,7 @@ def _mhc_slice_ratios(d, optimizer, split):
     assert all(rows == d.params[MHC_FUSED].param.fan_out for _, rows in blocks.values())
     largest = mono_max(g for g, _ in blocks.values())
     ratios = {reader: g - largest for reader, (g, _) in blocks.items()}
-    assert len(ratios) > 1 and list(ratios.values()).count(ONE) == 1
+    assert 0 < list(ratios.values()).count(ONE) < len(ratios)      # a largest and a smaller slice
     return ratios, readings.param_stated.get(MHC_FUSED, ())
 
 

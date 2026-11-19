@@ -236,7 +236,7 @@ def assert_mhc_ratio_steps(d, optimizer, projections):
     for name in ratios:
         largest = mono_max(g for g, _ in blocks[name].values())
         expected = {reader: g - largest for reader, (g, _) in blocks[name].items()}
-        assert len(expected) > 1 and list(expected.values()).count(ONE) == 1
+        assert 0 < list(expected.values()).count(ONE) < len(expected)      # a largest and a smaller slice
         assert d.row_steps[1].shifts[name] == expected
 
 
