@@ -1172,9 +1172,9 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     training = assumptions.gradient_scale == GradientScale.TRAINING
     certified = backward_scale.budgets(graph, assumptions)
 
-    def readings(regimes, source=None):
-        """At training gradient scale their trained readings; a certified ``source``'s backward its coefficient alone."""
-        read = [backward_scale.reading((r.trained or r) if training else r, source, certified) for r in regimes]
+    def readings(regimes, use=None):
+        """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
+        read = [backward_scale.reading((r.trained or r) if training else r, use, certified) for r in regimes]
         return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
@@ -1184,8 +1184,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        source = op.param.name if op.param is not None and of(op).applies_matrix else None     # W0^T g reaches input 0
-        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), source if i == 0 else None))
+        use = op.output.name if op.param is not None and of(op).applies_matrix else None     # W0^T g reaches input 0
+        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), use if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:

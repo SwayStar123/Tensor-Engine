@@ -3,22 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-19 — P60b certifies the backward scale within a query budget, which realistic runs exceed
+## 2026-11-19 — P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed
 
-P60b (refereed: `results/pro_answers/verify/p60b.md`; on paper, not in Lean): a Gaussian source read only through
-causal products, with Q vector queries per orientation and d* = min(fan_in, fan_out) ≥ 4Q − 2, keeps every
-‖W0ᵀg‖² within [4^−Q K*^−2(Q−1), K*²] of its CLT size, at init and under SGD, Adam and sign; a tall source
-(fan_out / fan_in ≤ ρ < 1) does at any Q. `backward_scale` checks it per source, Q = traced uses per step × (T + 1),
-T = `Assumptions.steps`:
-- Where certified the random backward reading's exponent is derived; its coefficient stays stated
-  (`backward scale coefficient`): the lower constant is vacuous, and an SGD residual network's trained gain exceeds 1
-  (1.058 at τ = 1, P60b X (34)).
-- Batch × positions × steps exceeds the width in any realistic run, so square and wide sources stay stated ("query
-  budget exceeded"); tall ones (down-projections, readouts below the width) are certified at any horizon.
-- The old text's "SGD lifts it to 1 + ρ(1 + η)^2t" was about the trained matrix (drift, `backward alignment`); the
-  init product stayed at 1 + ρ (referee numerics (b)). Removed.
-- Executed (tests/test_backward_scale.py): the reuse adversary at a fixed Q = 4 reads 0.19 at d = 64 to 1024 (scale
-  kept, coefficient off 1); at Q = d / 2, past the threshold, it falls from 0.024 to 0.0015 (like 1 / Q).
+P60b and P60c (refereed: `results/pro_answers/verify/p60b.md`, `p60c.md`; on paper, not in Lean), for a Gaussian
+source W0. `backward_scale` checks them per use:
+- **Shape, any training.** A tall use (fan_out / fan_in < 1) keeps ‖W0ᵀg‖² within [(1 − √ρ)², (1 + √ρ)²] of its CLT
+  size for every g; a wide one (> 1) W0x likewise. Derived unconditionally.
+- **Query budget.** Read only through causal products, with Q = traced uses per step × (T + 1) fixed as the width
+  grows (T = `Assumptions.steps`) and d* ≥ 4Q − 2 at the base build, the backward is within the sharp limit band
+  [s²_min(I_Q + √ρ S_Q), 1 + ρ + 2√ρ cos(π/(Q + 1))] (P60c, attained): π²/(4Q²) at ρ = 1, exponentially small at
+  ρ > 1.
+- **Past the budget, ρ ≥ 1: refuted in general.** GD on constructed losses reaches s²_min ~ d⁻² (square) or 1e-30
+  (ρ = 2); plain GD on ½‖W0ᵀa‖² about 1/t (ρ = 1) or exponentially (ρ = 4). A residual MLP trained naturally (SGD,
+  Adam, AdamW, B = 128, T = 2000, Q ≈ 2.6e5 ≫ d = 128..512) kept every per-example gain in [0.58, 3.6]. Stated there
+  ("query budget exceeded"), as at every realistic scale.
+- The coefficient stays stated (`product scale coefficient`). The old text's "SGD lifts it to 1 + ρ(1 + η)^2t" was
+  the trained matrix's (drift); the init product stayed at 1 + ρ (P60b numerics (b)). Removed.
+- Executed (tests/test_backward_scale.py): the reuse adversary at a fixed Q = 4 reads 0.19 at d = 64 to 1024; at
+  Q = d / 2, past the threshold, it falls from 0.024 to 0.0015 (like 1 / Q).
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
