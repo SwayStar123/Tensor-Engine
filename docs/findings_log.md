@@ -17,7 +17,7 @@ T = `Assumptions.steps`:
   budget exceeded"); tall ones (down-projections, readouts below the width) are certified at any horizon.
 - The old text's "SGD lifts it to 1 + ρ(1 + η)^2t" was about the trained matrix (drift, `backward alignment`); the
   init product stayed at 1 + ρ (referee numerics (b)). Removed.
-- Executed (tests/test_backward_scale.py): the reuse adversary at a fixed Q = 5 reads 0.15 at d = 64 to 1024 (scale
+- Executed (tests/test_backward_scale.py): the reuse adversary at a fixed Q = 4 reads 0.19 at d = 64 to 1024 (scale
   kept, coefficient off 1); at Q = d / 2, past the threshold, it falls from 0.024 to 0.0015 (like 1 / Q).
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once

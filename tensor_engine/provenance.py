@@ -1159,12 +1159,12 @@ _PROBE = Mono.of(width=1)
 
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
-    scale their trained readings, `Stated.trained`, at a source `backward_scale` certifies its coefficient alone, each
-    with its `Stated.summed`: the gradients upstream sum its vectors) for each input the gradient reaches; per trained
-    parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs whose
-    forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per tensor,
-    the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a repeated block
-    is upstream of its own stream."""
+    scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
+    vectors; at a source `backward_scale` certifies, its coefficient alone) for each input the gradient reaches; per
+    trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
+    whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
+    tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
+    repeated block is upstream of its own stream."""
     from . import backward_scale, rules
     from .claims.core import claims_used, regimes_read
     from .primitives import of
@@ -1184,8 +1184,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        source = op.param.name if op.param is not None and of(op).applies_matrix else None
-        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), source))
+        source = op.param.name if op.param is not None and of(op).applies_matrix else None     # W0^T g reaches input 0
+        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), source if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:

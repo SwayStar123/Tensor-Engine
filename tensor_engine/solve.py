@@ -3649,8 +3649,8 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     """The assumptions with ``optimizer``'s matrix-update structure, its rescaled steps and its steps reading a weight
-    other than through products, per parameter (by its geometry). If any trained step grows with the gradient (SGD), no stream is read at its start's change
-    (`_grown_starts_off`)."""
+    other than through products, per parameter (by its geometry). If any trained step grows with the gradient (SGD),
+    no stream is read at its start's change (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()

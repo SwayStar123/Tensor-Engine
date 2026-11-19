@@ -628,13 +628,13 @@ BACKWARD_SCALE_COEFFICIENT = Stated(
     "(claims.LINEAR_BACKWARD_RANDOM) with coefficient 1; only its scale is certified (P60b: proved on paper, refereed, "
     "not in Lean). A Gaussian source read only through causal products W_t x, W_t^T g (W_t = c_t W0 + Delta_t, Delta_t "
     "built from earlier outputs: SGD, Adam, sign, Muon, decoupled decay), with Q vector queries per orientation and "
-    "d* = min(fan_in, fan_out) >= 4Q - 2, has every executed ||W0^T g||^2 within [4^-Q K*^-2(Q-1), K*^2] of "
-    "sigma^2 (fan_out / fan_in) ||g||^2 (K*^2 = 8 ((1 + rho*) ln 9 + 1), rho* its largest aspect), with probability "
-    ">= 1 - 2L (Q + 2) e^(-d*/32) over L sources; a tall source (fan_out / fan_in <= rho < 1 on the whole family) "
-    "within [(1 - sqrt rho)^2, (1 + sqrt rho)^2] for every g. The coefficient is not 1: the lower constant is vacuous "
-    "(1e-53 at Q = 24), SGD in a residual network moves the trained gain above 1 (an exact limit, measured 1.058, P60b "
-    "X (34)), and reuse of a frozen square source moves it to 2/5. A width limit at the stated batch, positions and "
-    "horizon; the skip-branch cross moment is not covered (`attained change not cancelled`).",
+    "d* = min(fan_in, fan_out) >= 4Q - 2, has every executed ||W0^T g||^2 within [c_Q, K*^2] of sigma^2 (fan_out / "
+    "fan_in) ||g||^2 (RMS norms), each source failing with probability <= (Q + 2) e^(-d*/32), so only as d* grows; a "
+    "tall source (fan_out / fan_in <= rho < 1 on the whole family) within [(1 - sqrt rho)^2, (1 + sqrt rho)^2] for "
+    "every g. The coefficient is not 1: c_Q is vacuous (9e-53 at Q = 24), SGD in a residual network moves the trained "
+    "gain above 1, and reuse of a frozen square source to 2/5. Q is read at the traced batch and positions and the "
+    "stated horizon: a batch or duration transfer (`sde`) needs it again at the target run. The skip-branch cross "
+    "moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -643,14 +643,10 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
     "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0 (each "
     "step's update is built from W0's own backward products). Stated where `backward_scale` does not certify its "
-    "source (`Derivation.decided` gives each source's reason): a source not a Gaussian draw, read other than through "
-    "causal products (a non-matrix use, a retraction, a trust ratio, L2 coupled into a nonlinear step), no stated "
-    "horizon (`Assumptions.steps`), or its query budget exceeded (Q = its per-step uses x (T + 1) past (d* + 2) / 4: "
-    "batch x positions x steps above the width, as at every realistic scale). There neither its cancellation nor a "
-    "growth past a constant is excluded: a frozen square source reused by a trained vector reaches 2/5 of the CLT "
-    "size at zero matrix drift (P48 6.4) and about 0.7 / t after t reuses, and adversarial programs inside the query "
-    "class drive it to 1 / Q (P60b numerics); where certified, the coefficient (`backward scale coefficient`) stays "
-    "stated.",
+    "source (`Derivation.decided` gives the reason; at realistic scales batch x positions x steps exceeds the width, "
+    "past its query budget). There neither its cancellation nor a growth past a constant is excluded: a frozen square "
+    "source reused by a trained vector reaches 2/5 of the CLT size at zero matrix drift (P48 6.4), and adversarial "
+    "programs inside the query class drive it to 1 / Q (P60b numerics).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 

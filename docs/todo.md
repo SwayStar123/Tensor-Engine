@@ -410,11 +410,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   backward noncancellation`), so nothing is discharged until the sum lemma (task 129, P51 4.5 / 1B, under global
   consumer ordering). The per-use guard that would read it is on `cl-208-chronology` (source identity, order, caps,
   whole views, per-vector reads); the bridge "the pass in a topological order is a GenX program" is not in Lean.
-  P60b's scale certificate (`backward_scale`, on paper): to Lean, tied to `width_threshold` / `band`, as adaptive
-  Gaussian conditioning (Y (29)), the 1/4-net operator-norm bound, the χ² lower tail Pr(χ²_h < h/2) ≤ e^−h/16 and
-  volume over operator norm to least singular value. Open: its forward corollary (transposed uses and the trained
-  `random forward independence`), a poly(1/Q) constant and the regime Q ≥ d* / 4 (P60c, which would change those two
-  functions only).
+  P60b's certificate (`backward_scale`) to Lean, tied to `width_threshold` / `band`: adaptive Gaussian conditioning,
+  the net operator-norm bound, the χ² tail, volume to least singular value. Open: its forward corollary, P60c.
   Stated, not derived: `uncorrelated copy gradients` (copy sums read out after a random source separates their
   copies, `provenance.copy_sums`; sink and depth-read sums over counts no axis carries),
   `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).

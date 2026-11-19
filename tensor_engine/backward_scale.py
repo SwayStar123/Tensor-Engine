@@ -1,13 +1,6 @@
-"""P60b's scale certificate for a Gaussian source's backward product W0^T g (refereed, proved on paper, not in Lean).
-
-A source W0 (k x d, i.i.d. Gaussian) read only through causal products W_t x and W_t^T g, W_t = c_t W0 + Delta_t with
-Delta_t built from earlier outputs, with Q vector queries per orientation (its per-step uses, the traced batch x
-positions summed over its uses, times the snapshots: 1 at init, T + 1 over a run of T steps) and d* = min(k, d) >= 4Q - 2,
-has every executed ||W0^T g||^2 within `band` of its CLT size; a tall source (k / d <= rho < 1 on the whole family)
-needs no count. Per source at a gradient scale (`budgets`): certified, or why not; a certified source's uses read
-`BACKWARD_SCALE_COEFFICIENT` in place of the backward regime (`reading`). `width_threshold` and `band` are the premise
-and the constant a later result (P60c, past the budget) would change.
-"""
+"""P60b's per-source certificate of a Gaussian source's backward scale (`BACKWARD_SCALE_COEFFICIENT`): `budgets` decides
+each source at a gradient scale, `reading` swaps a certified source's backward regime for the coefficient alone.
+`width_threshold` is the premise and `band` the constant, each the one place a later result changes."""
 from __future__ import annotations
 
 import math
@@ -27,10 +20,10 @@ def width_threshold(queries: int) -> int:
 
 
 def band(queries: int, aspect: float) -> tuple[float, float]:
-    """(log10 of the lower, the upper) constant on ||W0^T g||^2 over its CLT size at ``queries`` and largest
-    fan_out / fan_in ``aspect``: c_Q = 4^-Q K*^-2(Q-1) and K*^2."""
-    k2 = 8 * ((1 + aspect) * math.log(9) + 1)
-    return -queries * math.log10(4) - (queries - 1) * math.log10(k2), k2
+    """log10 of the lower and upper constants on ||W0^T g||^2 over its CLT size (RMS norms) at ``queries`` and largest
+    fan_out / fan_in ``aspect``: c_Q = 4^-Q K*^-2(Q-1) and K*^2 = 8 ((1 + aspect) ln 9 + 1)."""
+    upper = math.log10(8 * ((1 + aspect) * math.log(9) + 1))
+    return -queries * math.log10(4) - (queries - 1) * upper, upper
 
 
 @dataclass(frozen=True)
@@ -52,13 +45,17 @@ def weight_read(optimizer, param, geometry) -> str | None:
     return None
 
 
-def _grows(m: Mono) -> list[str]:
-    return sorted(axis for axis, power in m.powers if power > 0)
+def _grows(m: Mono) -> set[str]:
+    return {axis for axis, power in m.powers if power > 0}
 
 
-def _budget(name: str, ops, geometry, snapshots: int | None, steps: str | None) -> Budget:
-    """``name``'s certificate from its uses ``ops`` and `ParamGeometry` at ``snapshots`` (None: not stated);
-    ``steps``: why its executed step reads it other than through products (None: it does not)."""
+def _shrinks(m: Mono) -> set[str]:
+    return {axis for axis, power in m.powers if power < 0}
+
+
+def _budget(name: str, ops, geometry, snapshots: int | None, read: str | None) -> Budget:
+    """``name``'s certificate from its uses ``ops`` and `ParamGeometry` at ``snapshots`` (None: no horizon stated);
+    ``read``: why its executed step reads it other than through products (None: it does not)."""
     from .primitives import of
     from .primitives.linear import drawn
     p = ops[0].param
@@ -70,31 +67,32 @@ def _budget(name: str, ops, geometry, snapshots: int | None, steps: str | None) 
     if (k := geometry.base_fan_out) is None or (d := geometry.base_fan_in) is None:
         return Budget(False, f"{name}: its fans at the base build are unknown")
     if widening := _grows(p.fan_out - p.fan_in):
-        return Budget(False, f"{name}: its aspect fan_out / fan_in grows along {', '.join(widening)}")
+        return Budget(False, f"{name}: its aspect fan_out / fan_in grows along {', '.join(sorted(widening))}")
     if k < d:
         return Budget(True, f"{name}: tall, fan_out / fan_in = {k}/{d} < 1 at the base build and not growing: every g")
-    if shrinking := sorted(set(_grows(-p.fan_in)) | set(_grows(-p.fan_out))):
-        return Budget(False, f"{name}: a fan shrinks along {', '.join(shrinking)}")
+    if shrinking := _shrinks(p.fan_in) | _shrinks(p.fan_out):
+        return Budget(False, f"{name}: a fan shrinks along {', '.join(sorted(shrinking))}")
+    if not _grows(p.fan_in) & _grows(p.fan_out):
+        return Budget(False, f"{name}: d* grows along no axis, and the certificate is a width limit")
     if other := next((op for op in ops if not of(op).applies_matrix), None):
         return Budget(False, f"{name}: read other than through a product ({other.kind} {other.output.name})")
     if detached := next((op for op in ops if op.attrs.get("parameter_detached")), None):
         return Budget(False, f"{name}: a detached use ({detached.output.name}) whose queries are not counted")
-    if steps is not None:
-        return Budget(False, f"{name}: {steps}")
-    if snapshots is None:
-        return Budget(False, f"{name}: no horizon stated (`Assumptions.steps`), so its query count is unknown")
+    if read is not None:
+        return Budget(False, f"{name}: {read}")
     if growing := _grows(geometry.uses):
-        return Budget(False, f"{name}: its queries grow along {', '.join(growing)}")
+        return Budget(False, f"{name}: its queries grow along {', '.join(sorted(growing))}")
     if geometry.base_uses is None:
         return Budget(False, f"{name}: its per-step uses at the base build are unknown")
+    if snapshots is None:
+        return Budget(False, f"{name}: no horizon stated (`Assumptions.steps`), so its query count is unknown")
     queries, d_star = geometry.base_uses * snapshots, min(k, d)
-    count = f"Q = {geometry.base_uses} uses per step x {snapshots} snapshots = {queries}"
+    count = f"Q = {geometry.base_uses} uses per step x {snapshots} snapshot(s) = {queries}"
     if d_star < (threshold := width_threshold(queries)):
         return Budget(False, f"{name}: query budget exceeded, {count}: d* = {d_star} < 4Q - 2 = {threshold}")
     low, high = band(queries, k / d)
-    exponent = math.floor(low)
-    return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within "
-                        f"[{10 ** (low - exponent):.2g}e{exponent}, {high:.3g}] of the CLT size")
+    return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within [10^{low:.1f}, "
+                        f"10^{high:.2f}] of the CLT size as d* grows")
 
 
 def budgets(graph, assumptions) -> dict[str, Budget]:
@@ -124,11 +122,11 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
     except DerivationError as error:
         return {name: Budget(False, f"{name}: its geometry is not read ({error})") for name in sources}
 
-    def steps(name):
+    def read(name):
         if not training or not graph.params[name].trainable:
             return None
         return "no optimizer, so its step's reads of it are not known" if reads is None else reads.get(name)
-    return {name: _budget(name, uses[name], geometry[name], snapshots, steps(name)) for name in sources}
+    return {name: _budget(name, uses[name], geometry[name], snapshots, read(name)) for name in sources}
 
 
 def reading(regime: Stated, source: str | None, certified: dict[str, Budget]) -> Stated:
@@ -139,15 +137,15 @@ def reading(regime: Stated, source: str | None, certified: dict[str, Budget]) ->
 
 
 def decided(graph, assumptions) -> tuple[Decided, ...]:
-    """Both scales' certificates of the sources whose input depends on a trained parameter, one per outcome."""
+    """Both scales' certificates of the sources whose input depends on a trained parameter, one per outcome (failed:
+    their regime stays stated)."""
     from .provenance import trainable_upstream
     upstream = trainable_upstream(graph)
     read = {op.param.name for op in graph.ops if op.param is not None and upstream[op.inputs[0].name]}
     out = []
     for scale, regime in REGIMES.items():
         found = budgets(graph, replace(assumptions, gradient_scale=scale))
-        for outcome in (Decision.DERIVED, Decision.FAILED):
-            reasons = [b.reason for name, b in found.items() if name in read and b.certified == (outcome is Decision.DERIVED)]
-            if reasons:
+        for outcome, certified in ((Decision.DERIVED, True), (Decision.FAILED, False)):
+            if reasons := [b.reason for name, b in found.items() if name in read and b.certified == certified]:
                 out.append(Decided(regime.name, outcome, "; ".join(reasons)))
     return tuple(out)
