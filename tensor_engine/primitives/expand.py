@@ -28,6 +28,9 @@ class Expand(Gather, Primitive):
     equivariant = True
     affine = True
 
+    def linear_inputs(self, op):
+        return (0,)
+
     def axis_links(self, op):
         x, out = op.inputs[0].dims, op.output.dims      # an axis copying its input's own dim (a repeat is not)
         return [[("out", j), ("in", 0, i)] for j, i in enumerate(op.attrs["sources"])

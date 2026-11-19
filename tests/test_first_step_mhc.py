@@ -25,6 +25,7 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
+from tensor_engine.init_law import InitLaw
 from tensor_engine import latent as latent_module, provenance
 from tensor_engine.primitives import mix as mix_module
 from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, Latent, mixed_law
@@ -188,15 +189,16 @@ def _zero_mean_read(gate_fn=None):
 
 
 def _mixed_biased_written(**sinkhorn):
-    """A biased Sinkhorn mix and a gated write from disjoint sources, normalised together."""
+    """A biased Sinkhorn mix and a fresh gated write, normalised together."""
     g = Graph()
     vocab, d, n, x = _copies(g)
+    d_ff = g.dim("d_ff", width=1)
     xh = g.norm(x, "xh", gain=False)
     mixed = g.bias(g.mix(g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_res"), "S_res"), n, n, "B", **sinkhorn), x, n, "mixed"), "yb",
                    zero_init=False)
-    w = g.linear(g.input("write_tokens", vocab), d, "E_write")
-    gate = g.act(g.bias(g.linear(g.norm(w, "wh", gain=False), (n,), "W_post"), "S_post"), "sigmoid", name="C")
-    branch = g.linear(w, d, "W_down")
+    gate = g.act(g.bias(g.linear(xh, (n,), "W_post"), "S_post"), "sigmoid", name="C")
+    read = g.norm(g.mix(g.act(g.linear(xh, (n,), "W_pre"), "sigmoid", name="A"), x, n, "rd"), "l0")
+    branch = g.linear(g.act(g.linear(read, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     write = g.mul(g.expand(gate, (n, d), "Cx", new=(1,)), g.expand(branch, (n, d), "bx", new=(0,)), "write")
     g.loss(g.linear(g.norm(g.add(mixed, write, "X1"), "ny", gain=False, over=(n, d)), vocab, "head"))
     return g
@@ -272,7 +274,7 @@ def _two_sources(shared):
     return g
 
 
-def _written_read(copy=0.0, disjoint=False):
+def _written_read(copy=0.0):
     """Streams written as sigmoid gates times one branch, X_j = C_j b (``copy``: plus that multiple of a copy of the
     embedding), read by sigmoid gates of their norm and normalised: without the copy the read is a positive scalar
     times b, which the norm cancels, so every gate's gain is exactly 0."""
@@ -282,8 +284,7 @@ def _written_read(copy=0.0, disjoint=False):
     C = g.act(g.bias(g.linear(e, (n,), "W_post"), "S_post"), "sigmoid", name="C")
     X = g.mul(g.expand(C, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)), "write")
     if copy:
-        other = g.linear(g.input("other_tokens", vocab), d, "E_copy") if disjoint else e
-        X = g.add(X, g.scale(g.expand(other, (n, d), "copies", new=(0,)), ONE, name="small", base_factor=copy), "X")
+        X = g.add(X, g.scale(g.expand(e, (n, d), "copies", new=(0,)), ONE, name="small", base_factor=copy), "X")
     A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
     g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False), vocab, "head"))
     return g
@@ -366,9 +367,6 @@ CASES = {
     "written_read_copy": (lambda: _written_read(1.0), BASE, {}),
     "near_copies_0.1": (lambda: _written_read(0.1), BASE, {}),
     "near_copies_0.01": (lambda: _written_read(0.01), BASE, {}),
-    "disjoint_copies_1": (lambda: _written_read(1.0, disjoint=True), BASE, {}),
-    "disjoint_copies_0.1": (lambda: _written_read(0.1, disjoint=True), BASE, {}),
-    "disjoint_copies_0.01": (lambda: _written_read(0.01, disjoint=True), BASE, {}),
     "scaled_copies": (_scaled_copies, BASE, {}),
     "parallel_block": (parallel_block, {"vocab": 64, "d_model": 32, "d_ff": 64, "heads": 4, "kv_heads": 1,
                                         "head_dim": 8}, {}),
@@ -438,15 +436,12 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
 
 
 LOST_DIRECTIONS = r"lost directions.*are not derived"
-SHARED_SUMMANDS = rf"{LOST_DIRECTIONS}.*summands share random sources"
 
 
-@pytest.mark.parametrize("case", ["multi_stream", "multi_stream_3", "hyper", "multi_stream_1", "hyper_1",
-                                  "written_read_copy", "near_copies_0.1", "near_copies_0.01"])
+@pytest.mark.parametrize("case", ["multi_stream", "multi_stream_3", "hyper"])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_directed_read_refuses_a_sum_with_shared_sources(case, name):
-    with pytest.raises(UnsupportedFirstStepError, match=SHARED_SUMMANDS):
-        _predict(case, name)
+def test_mhc_stacks_match_with_a_directed_read_of_a_normalised_stream_mix(case, name):
+    assert _misses(case, name, _predict(case, name)) == []
 
 
 @pytest.mark.parametrize("case", ["gated_mix", "gated_mix_reshaped", "gated_mix_normalised"])
@@ -454,6 +449,40 @@ def test_a_directed_read_refuses_a_sum_with_shared_sources(case, name):
 def test_a_gated_mix_of_streams_derives_its_mix_weights(case, name):
     """The mix weights match execution through a row-preserving reshape or a norm."""
     assert _misses(case, name, _predict(case, name), ("W_res", "S_res")) == []
+
+
+def _over_one(monkeypatch, mutant=False):
+    """Record the incoming one-stream moment, or drop its value adjoint's moments."""
+    rule, seen = mix_module.mixed_stream, []
+
+    def recorded(sc, op, operands, w, x, over, targets, rest, scale):
+        out, backward = rule(sc, op, operands, w, x, over, targets, rest, scale)
+
+        def back(g):
+            dw, dx = backward(g)
+            if over == targets == 1 and g.lost is not None:
+                one = np.ones((1, 1))
+                seen.append(directed(g.lost, one, one).item())
+                if mutant and not g.lost.empty:
+                    dx = dataclasses.replace(dx, lost=None)
+            return dw, dx
+        return out, back
+
+    monkeypatch.setattr(mix_module, "mixed_stream", recorded)
+    return seen
+
+
+@pytest.mark.parametrize("case", ["multi_stream_1", "hyper_1"])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_one_stream_hands_its_values_the_output_gradient_s_share(monkeypatch, case, name):
+    seen = _over_one(monkeypatch)
+    predicted = _predict(case, name)
+    assert any(0.0 < q < 1.0 for q in seen)
+    assert _misses(case, name, predicted) == []
+    monkeypatch.undo()
+    _over_one(monkeypatch, mutant=True)
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '(mix|hyper_residual)'.*{LOST_DIRECTIONS}"):
+        _predict(case, name)
 
 
 def _executed_share(a, cov, weights, draws=4096, rest=256):
@@ -543,7 +572,7 @@ def test_directed_moments_match_two_explicit_projections():
     assert result.rms ** 2 == pytest.approx(energy.mean(), abs=5 * energy.std(ddof=1) / math.sqrt(draws))
 
 
-def test_a_sum_refuses_shared_sources_even_when_its_summands_are_uncorrelated():
+def test_a_sum_without_freshness_refuses_uncorrelated_summands_that_share_sources():
     graph = Graph()
     d = graph.dim("features", width=1)
     u, v = (graph.input(name, d, encoding="dense") for name in ("u", "v"))
@@ -551,9 +580,11 @@ def test_a_sum_refuses_shared_sources_even_when_its_summands_are_uncorrelated():
     q = graph.scale(graph.add(u, graph.scale(v, ONE, name="minus_v", base_factor=-1.0), "difference"),
                     ONE, name="q", base_factor=math.sqrt(0.5))
     shared = graph.add(p, q, "shared").producer
-    disjoint = graph.add(u, v, "disjoint").producer
-    sc = StepContext(SimpleNamespace(numel=lambda dims: 8 if dims else 1), 1, 1, frozenset(),
-                     provenance=provenance.init_provenance(graph))
+    fresh = graph.add(u, graph.linear(u, d, "weight"), "fresh").producer
+    prov = provenance.init_provenance(graph)
+    assert not provenance.fresh_sum(((p,), (q,)), prov, InitLaw.GAUSSIAN)
+    sc = StepContext(SimpleNamespace(numel=lambda dims: 8 if dims else 1, init_law=InitLaw.GAUSSIAN),
+                     1, 1, frozenset(), provenance=prov)
     one = np.ones((1, 1))
     moments = normalised(Lost(), one, one, one, 1.0, 8)
     base = Stat(1.0, along=Along(0.0))
@@ -565,8 +596,8 @@ def test_a_sum_refuses_shared_sources_even_when_its_summands_are_uncorrelated():
     # The shared sum is sqrt(2) u. Projecting twice onto summands would report 3/4 instead of zero along u.
     for branch in split(shared):
         assert branch.lost is None
-        assert branch.lost_reason == "summands share random sources"
-    for branch in split(disjoint):
+        assert "freshness" in branch.lost_reason
+    for branch in split(fresh):
         assert directed(branch.lost, one, one).item() == pytest.approx(0.5)
 
 
@@ -1069,8 +1100,8 @@ def test_a_near_constant_value_is_checked_to_its_own_rounding():
     assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
 
 
-@pytest.mark.parametrize("case", ["written_read", "scaled_copies", "disjoint_copies_1",
-                                  "disjoint_copies_0.1", "disjoint_copies_0.01"])
+@pytest.mark.parametrize("case", ["written_read", "written_read_copy", "near_copies_0.1", "near_copies_0.01",
+                                  "scaled_copies"])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_normalised_read_of_streams_matches_the_executed_gate_step(case, name):
     """Gate gains reflect the direction removed by the normalised read, including on exact and near copies."""
@@ -1092,7 +1123,7 @@ def test_reading_mix_values_as_independent_misses_near_copies(monkeypatch, name)
         return out, back
 
     monkeypatch.setattr(mix_module, "mixed_stream", independent)
-    case = "disjoint_copies_0.01"
+    case = "near_copies_0.01"
     assert _misses(case, name, _predict(case, name), ("W_post",))
 
 
@@ -1184,7 +1215,7 @@ def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
 
 
 def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch):
-    """The conditioned forward uses valid fluctuation correlations before the shared-source refusal."""
+    """The conditioned forward uses valid fluctuation correlations."""
     seen, original = [], mix_module.fluctuation
 
     def recorded(u, mean):
@@ -1192,18 +1223,16 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
         seen.append(float(np.max(np.abs(out))))
         return out
     monkeypatch.setattr(mix_module, "fluctuation", recorded)
-    with pytest.raises(UnsupportedFirstStepError, match=SHARED_SUMMANDS):
-        _predict("multi_stream", "adam")
+    _predict("multi_stream", "adam")
     assert seen and max(seen) <= 1.0 + 1e-12
 
 
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
-    """Token collisions leave shared-source refusal and disjoint quadrature intact."""
-    with pytest.raises(UnsupportedFirstStepError, match=SHARED_SUMMANDS):
-        _predict("multi_stream_vocab2", "adam")
-    predicted = _predict("mixed_biased_written_vocab2", "adam")
-    assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    """Token collisions leave both latent readings within quadrature tolerance."""
+    for case in ("multi_stream_vocab2", "mixed_biased_written_vocab2"):
+        predicted = _predict(case, "adam")
+        assert LATENT_QUADRATURE in predicted.stated
+        assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
 
 
 @pytest.mark.parametrize("case", ["written_tanh", "written_tanh_two", "tanh_read", "written_tanh_relu",

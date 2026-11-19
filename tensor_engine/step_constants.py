@@ -66,7 +66,7 @@ from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
-from .graph import DENSE, POSITION_INDEX
+from .graph import DENSE, POSITION_INDEX, Op, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
@@ -222,12 +222,24 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
                    lost=stat.lost if flat else lost.unmapped(stat.lost))
 
 
-def summand_gradient(g: Stat, scale2: float | None) -> Stat:
-    """Keep the summand's component of each probe, for a split without a cross term of means."""
-    if g.lost is None or g.lost.empty or scale2 == 1.0:
-        return g
-    moments = None if scale2 is None or g.lost.own_only else lost.transformed(g.lost, lambda a: scale2 * a)
-    return replace(g, lost=moments)
+def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepContext",
+                      *summands: tuple[Tensor | Op, ...]) -> tuple[Stat, ...]:
+    """Keep each summand's component of the probe when the other components can be dropped."""
+    from .provenance import fresh_sum
+
+    if g.lost is None or g.lost.empty:
+        return (g,) * len(projections)
+    active = [part for part, scale2 in zip(summands, projections) if part and scale2 != 0.0]
+    if len(active) > 1 and not fresh_sum(active, sc.provenance, sc.ctx.init_law):
+        return (replace(g, lost=None, lost_reason="summand freshness is not established"),) * len(projections)
+
+    def project(scale2):
+        if scale2 == 1.0:
+            return g
+        moments = None if scale2 is None or g.lost.own_only else lost.transformed(g.lost, lambda a: scale2 * a)
+        return replace(g, lost=moments)
+
+    return tuple(map(project, projections))
 
 
 def gaussian(ms: float) -> Stat:
@@ -825,18 +837,6 @@ class StepContext:
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
     provenance: object = None
-
-    def checked_sum_gradient(self, g: Stat, left, right) -> Stat:
-        """Require disjoint sources before dropping any summand's lost directions."""
-        from .primitives.base import random_sources
-
-        def sources(tensors):
-            return frozenset().union(*(random_sources(t) | self.provenance.reads[t.name] for t in tensors
-                                       if t.name not in self.provenance.deterministic))
-
-        if g.lost is not None and not g.lost.empty and not sources(left).isdisjoint(sources(right)):
-            return replace(g, lost=None, lost_reason="summands share random sources")
-        return g
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""

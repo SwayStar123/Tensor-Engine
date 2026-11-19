@@ -281,7 +281,7 @@ class Bias(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import (Column, GradientLaw, Stat, StepRule, mix_uses, raised, sum_kurtosis,
-                                      summand_gradient)
+                                      summand_gradients)
         ctx, p = sc.ctx, op.param
         positions = xs[0].positions
         ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
@@ -299,8 +299,8 @@ class Bias(Primitive):
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
         b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
-        projection = summand_projections([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])[0]
-        return StepRule(lambda g: (summand_gradient(g, projection),), gradient=gradient,
+        projections = summand_projections([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])
+        return StepRule(lambda g: summand_gradients(g, projections, sc, op.inputs, (op,))[:1], gradient=gradient,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
                         structured=True, along=_random_bias_along(op, xs[0], std, ctx),
                         **raised(xs[0], std * std))     # by the init's mean square

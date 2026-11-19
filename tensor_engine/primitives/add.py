@@ -136,7 +136,7 @@ class Add(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import elementwise_size, sum_rms, summand_projections, summed
-        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient, summand_scales
+        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradients, summand_scales
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         # independent operands over the output's dims: second moments along fixed axes add (else not derived)
         parts = [(x.along, x.rms) for x in xs]
@@ -147,9 +147,7 @@ class Add(Primitive):
         projections = summand_projections(parts)
 
         def backward(g):                                    # claims.ADD_BACKWARD
-            if all(x.rms > 0 for x in xs):
-                g = sc.checked_sum_gradient(g, op.inputs[:1], op.inputs[1:])
-            return tuple(summand_gradient(g, scale2) for scale2 in projections)
+            return summand_gradients(g, projections, sc, op.inputs[:1], op.inputs[1:])
         scales = summand_scales(sc.ctx, [x.name for x in op.inputs]) if any(x.random_gram for x in xs) else None
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms,
                         **sum_flags(xs, scales, sc.ctx))

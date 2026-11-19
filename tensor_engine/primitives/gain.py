@@ -171,7 +171,7 @@ class Gain(Primitive):
         def gradient(g):
             if unmapped(g.lost) is None and any(d.size.powers and d not in op.param.shape for d in op.output.dims):
                 raise UnsupportedFirstStepError(self.kind, op, "lost directions for the broadcast gain's probe are "
-                                                "not derived")
+                                                f"not derived ({g.lost_reason or 'missing row moments'})")
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             effective_init = ctx.init_scale(op)

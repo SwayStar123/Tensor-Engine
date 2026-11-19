@@ -167,7 +167,7 @@ class Offset(Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_projections, summed
-        from ..step_constants import Stat, StepRule, mix_uses, raised, summand_gradient
+        from ..step_constants import Stat, StepRule, mix_uses, raised, summand_gradients
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
@@ -186,10 +186,10 @@ class Offset(Primitive):
         along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
         # a derived mean of x adds its cross term 2 c E x to the mean square
         rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
-        projection = summand_projections(parts)[0]
+        projections = summand_projections(parts)
 
         def backward(g):
-            return (summand_gradient(g, projection),)
+            return summand_gradients(g, projections, sc, op.inputs, ())[:1]
         # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
         return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
                         **raised(x, c * c))

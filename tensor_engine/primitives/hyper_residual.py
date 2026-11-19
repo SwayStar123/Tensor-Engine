@@ -389,7 +389,7 @@ class HyperResidual(Primitive):
     def first_step(self, op, xs, y, sc):
         """The stream mix and broadcast write use the same weighted-read rule."""
         from ..along import sum_rms, summand_projections, summed
-        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient
+        from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradients
         from .base import UnsupportedFirstStepError
         from .mix import STREAM_MOMENTS, mixed_stream
         stream, mixing, write, branch = xs
@@ -404,13 +404,12 @@ class HyperResidual(Primitive):
         parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]
 
         along_parts = [(mixed.along, mixed.rms), (written.along, written.rms)]
-        mixed_projection, written_projection = summand_projections(along_parts)
+        projections = summand_projections(along_parts)
 
         def backward(g):
-            if mixed.rms > 0 and written.rms > 0:
-                g = sc.checked_sum_gradient(g, op.inputs[:2], op.inputs[2:])
-            d_mixing, d_stream = mix_back(summand_gradient(g, mixed_projection))
-            d_write, d_branch = write_back(summand_gradient(g, written_projection))
+            mixed_grad, written_grad = summand_gradients(g, projections, sc, op.inputs[:2], op.inputs[2:])
+            d_mixing, d_stream = mix_back(mixed_grad)
+            d_write, d_branch = write_back(written_grad)
             return d_stream, d_mixing, d_write, d_branch
         # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
         return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),

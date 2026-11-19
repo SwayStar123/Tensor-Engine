@@ -115,6 +115,9 @@ class Reshape(Gather, Primitive):
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 
+    def linear_inputs(self, op):
+        return (0,)
+
     def vanishing_order(self, op, orders, n):
         """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
         derived."""

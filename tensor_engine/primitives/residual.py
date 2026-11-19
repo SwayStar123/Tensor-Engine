@@ -413,7 +413,7 @@ class Residual(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import INDEPENDENT, Along, structured, summand_projections
-        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_gradient, summand_scales
+        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_gradients, summand_scales
         if _normalized(op):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
@@ -422,14 +422,13 @@ class Residual(Primitive):
         branch = scaled(xs[1], a)
         scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
                   if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
-        stream_projection, branch_projection = summand_projections([(x.along, x.rms) for x in (xs[0], branch)])
+        projections = summand_projections([(x.along, x.rms) for x in (xs[0], branch)])
 
         def backward(g):
             along = None if structured(g.along) else INDEPENDENT
-            g = replace(g, along=along)
-            if all(energies):
-                g = sc.checked_sum_gradient(g, op.inputs[:1], op.inputs[1:])
-            return summand_gradient(g, stream_projection), scaled(summand_gradient(g, branch_projection), abs(a))
+            stream_grad, branch_grad = summand_gradients(replace(g, along=along), projections, sc,
+                                                        op.inputs[:1], op.inputs[1:])
+            return stream_grad, scaled(branch_grad, abs(a))
 
         along = None if any(structured(x.along) for x in xs) else Along()
         return StepRule(backward, kurt=sum_kurtosis(xs[0], branch), uses=uses, structured=True, along=along,
