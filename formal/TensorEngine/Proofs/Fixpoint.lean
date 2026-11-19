@@ -112,7 +112,7 @@ theorem fixpoint_least_candidate_identity_holds : fixpoint_least_candidate_ident
       intro g hg
       obtain ⟨p, hp, hpr⟩ := hbound g hg
       have hm := mul_le_mul_of_nonneg_left hrk.le (hs g hg p hp)
-      exact ⟨p, hp, (add_le_add_left hm p.2).trans hpr⟩
+      exact ⟨p, hp, by linarith⟩
     exact (not_le_of_gt hrk) (hmin r hr)
   · intro hn v hv
     obtain ⟨u, hu, hpre, _⟩ := candidate_below hv
