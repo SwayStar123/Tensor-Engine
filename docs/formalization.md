@@ -488,7 +488,10 @@ Since done (`docs/done.md`):
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
 ## L1 — solver
-- [x] Stream fixed points (`Fixpoint`): least pre-fixed candidates, divergence, the threshold fast path and Bekić elimination.
+- [x] Stream fixed points (`Fixpoint`): at a ray the least pre-fixed candidate is the least fixed point, none means no
+  pre-fixed point (`fixpoint._least_candidate`, `Diverges`), an all-a<1 group's threshold bounds every pre-fixed point
+  below (`_least`'s fast path; its set membership is Python's check), and exact Bekić elimination (`least_fixed_point`).
+  Not covered: the cell arrangement and envelope, and `bounded`'s pre-fixed reads.
 - [x] Desiderata pruning: generated certificates replay every indexed rewrite against separately supplied generated
   base rows; Lean checks exact prefix equality and derives semantic equivalence from each accepted replay.
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in

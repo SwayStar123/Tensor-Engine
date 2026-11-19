@@ -369,6 +369,8 @@ class Graph:
             raise ValueError(f"duplicate dim {name!r}")
         if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
             raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
+        if reserved := [a for a in axes if a.startswith((":", "?"))]:
+            raise ValueError(f"dimension {name!r}: axes {reserved} use a prefix the engine reserves for its own axes")
         d = Dim(name, Mono.from_dict(axes), base_size)
         self.dims[name] = d
         return d

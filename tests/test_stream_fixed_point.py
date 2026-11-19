@@ -543,12 +543,13 @@ def test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved(monkeypatch)
     assert streams["s"]["prop"].le(n(width=2))
 
 
-@pytest.mark.parametrize("direction", ["forward", "delta"])
+@pytest.mark.parametrize("direction", ["forward", "delta", "backward", "copy_backward"])
 def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry(direction):
     """A route whose rule is a Python method (wrapping the rule set's, which no guard can tell from one reading a
     scale's form) is refused as the registry is built, so the free pass runs only rule sets; the shipped one passes."""
     route = primitives.PRIMITIVES["route"]
     own = type("OwnRule", (type(route),), {direction: lambda self, *args: getattr(route, direction)(*args)})
     primitives.check_rule_sets(primitives.PRIMITIVES)
-    with pytest.raises(TypeError, match="^route: forward, delta and backward must run the kind's rule set"):
+    why = "copy_backward must be a shipped" if direction == "copy_backward" else "forward, delta and backward must run"
+    with pytest.raises(TypeError, match=f"^route: {why}"):
         primitives.check_rule_sets(primitives.PRIMITIVES | {"route": own()})

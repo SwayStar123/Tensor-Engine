@@ -93,11 +93,22 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     or `Jumps` where derived; `Unsolved` where an equation is not monotone, can be negative (no floor: not a self-map of
     w >= 0), or waits on parameters every other equation waits on too; `ScaleTooComplex` past the monomial cap. Inside
     `bounded`, a pre-fixed point of the system above the least one where a jump or a wait is bounded: each variable's
-    bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one."""
+    bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one; a
+    refused solve leaves no bound recorded."""
     check_monotone(system)
-    solved, remaining = [], dict(system)
     raised = bounds()
     bound_start = len(raised or ())
+    try:
+        return _eliminated(system, raised, bound_start)
+    except Exception:
+        if raised is not None:
+            del raised[bound_start:]
+        raise
+
+
+def _eliminated(system: dict[str, Scale], raised: list | None, bound_start: int) -> dict[str, Scale]:
+    """`least_fixed_point`'s elimination; ``raised[bound_start:]``: the bounds this solve recorded."""
+    solved, remaining = [], dict(system)
     while remaining:
         variables, eliminated = frozenset(remaining), [w for w, _ in solved]
         after_bound = raised[-1] if raised is not None and len(raised) > bound_start else None

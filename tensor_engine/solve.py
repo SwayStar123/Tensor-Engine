@@ -1194,6 +1194,8 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
     attained, _ = _backward(graph, acts, scales, scratch, symmetry=symmetry, drop=edges)
+    for why in scratch.unsettled:       # no attainment is read off an unsettled sweep
+        ctx.unsettle(f"attained gradients: {why}")
 
     def reaches(part, whole) -> bool:       # a representation mismatch of equal scales errs unattained
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
@@ -7910,7 +7912,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         with nullcontext() if checking else unlogged():
             grad, centered = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored, seeds,
                                              symmetry, drop)
-        target.certified_map = bool(freed())     # the backward rules run rule sets (`primitives.check_rule_sets`)
+        target.certified_map = bool(freed())     # its rules run rule sets or shipped copy rules (`check_rule_sets`)
         updated: dict = {}
         for op, stream in stream_of.items():
             values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
@@ -7921,7 +7923,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         return target, grad, centered, updated
 
     streams: dict = {}               # stream -> gradient; (stream, axis) -> centered part
-    for _ in range(SOLVE_AFTER):
+    count = 0
+    while count < SOLVE_AFTER:       # sweeps that reach a new leaf do not count: the leaves are finitely many
         try:
             _, grad, centered, updated = sweep(streams)
         except ScaleTooComplex:
@@ -7930,6 +7933,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
             break
         if updated == streams:
             return grad, centered
+        count = count + 1 if updated.keys() == streams.keys() else 0
         streams = updated
 
     bounds = fixpoint.bounds()

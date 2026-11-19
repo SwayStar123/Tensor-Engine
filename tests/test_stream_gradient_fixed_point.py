@@ -41,12 +41,13 @@ def _evaluate(graph, scales, unsettled=False):
 
 
 def test_repeated_backward_growth_settles_at_its_cap(monkeypatch):
-    """Repeated growth can cap, and the isolated free sweep solves both leaves at the Kleene limit."""
+    """A growth repeated in successive sweeps that later stops at a cap (master stopped it as unconverged): the free
+    sweep, on a scratch context, solves the stream gradient and its centered part at their Kleene limits."""
     graph, scales = _block(0)
     ctx = solve._EvalContext(graph, Assumptions(), {})
     start = graph.tensors["stream"]
     part = (start, "copies")
-    gain, cap = n(width=1, depth=1), n(width=8, depth=10)
+    gain, cap, lag = n(width=1, depth=1), n(width=8, depth=10), n(depth=1)
     extracted = []
 
     def sweep(graph, fwd, scales, target, repeated, stream_of, state, *args):
@@ -60,20 +61,20 @@ def test_repeated_backward_growth_settles_at_its_cap(monkeypatch):
             extracted.append(target)
         x, y = state.get("stream", ONE), state.get(("stream", "copies"), ONE)
         updated = (mono_max([x, y]) + gain).min(cap)
-        return dict.fromkeys(graph.tensors.values(), updated), {part: x}
+        return dict.fromkeys(graph.tensors.values(), updated), {part: x - lag}
 
     monkeypatch.setattr(solve, "_backward_sweep", sweep)
     whole, centered = solve._backward(graph, {}, scales, ctx)
     assert ctx.settled and not ctx.issues and len(extracted) == 1
     iterates = list(_plain_sweeps(graph, {}, scales, ctx, 20))
     rays = [{"width": Fraction(1)}, {"depth": Fraction(1)}, {"width": Fraction(2), "depth": Fraction(3)}]
-    for solved, series in ((whole[start], [g[start] for g, _ in iterates]),
-                           (centered[part], [c[part] for _, c in iterates])):
+    for solved, series, limit in ((whole[start], [g[start] for g, _ in iterates], cap),
+                                  (centered[part], [c[part] for _, c in iterates], cap - lag)):
         assert series[-1].le(solved)
         for ray in rays:
             first, second, third = (v.at(ray) for v in series[:3])
             assert third - second == second - first == gain.at(ray) > 0
-            assert solved.at(ray) == series[-1].at(ray) == cap.at(ray)
+            assert solved.at(ray) == series[-1].at(ray) == limit.at(ray)
 
 
 def test_an_uncapped_backward_gain_is_derived_to_diverge(monkeypatch):
