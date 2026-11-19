@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix
+
+`geometry.DEEPSEEK_V41` assigned by fan growth, so every fixed-fan matrix (the one K = V head, `wkv_c`, the indexer,
+the mHC projections) took the Sinkhorn-balanced update the paper reserves for tables and the head (§4), and wq_b was
+orthogonalised whole although the paper splits Query and Key by head. Now: AdamW on vectors, Balanced on id-read
+tables and class readouts (`ParamGeometry.lookup_side` / `class_readout_side`), RMS-matched Muon on every other matrix;
+the replica's `headwise_muon` writes the queries (the indexer's too: the paper's "Query" read literally) as per-head
+stacks; every key here has one head. Executed: each member's shipped step is gamma sqrt(max(rows, cols)) NS(M_h).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step
