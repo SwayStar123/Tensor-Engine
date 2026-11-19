@@ -140,8 +140,7 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     for derivation, coherence, summed in ((untied, rules.Coherence.INDEPENDENT, L("1/2")),
                                           (tied, rules.Coherence.ALIGNED, L(1))):
         push = next(op for op in derivation.graph.ops if op.kind == "depth_push")
-        is_tied = rules.stream_depth_tied(push, derivation.assumptions)
-        assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
+        assert rules.depth_coherence(rules.Channel.PROP, push, derivation.assumptions) == coherence
         ctx = _Ctx()
         ctx.channel = rules.Channel.PROP
         ctx.assumptions = derivation.assumptions
@@ -211,7 +210,7 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_state(monkeypat
     ctx = _Ctx()
     for channel in (rules.Channel.SHARED, rules.Channel.LOCAL, rules.Channel.PROP):
         ctx.channel = channel
-        summed = rules.aligned_gain(depth, rules.depth_coherence(channel))
+        summed = rules.aligned_gain(depth, rules.depth_coherence(channel, push, ctx.assumptions))
         assert rules.delta(push, [Mono(), Mono()], [None, Mono()], None, ctx) == [summed], channel
         assert rules.delta(push, [Mono(), Mono()], [Mono(), Mono()], None, ctx) == [Mono(), summed], channel
     ctx.channel = rules.Channel.SHARED

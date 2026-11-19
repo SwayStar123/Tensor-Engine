@@ -854,11 +854,14 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both. In training the blocks' own changes are summed coherently (L terms add as L): the upper bound that "
-    "keeps the stream (its start plus the writes) within its start whatever their coherence, "
-    "which sizes each block's change at L^-1 (alpha = 1). If they add as L^(1-s), s in [0, 1/2], the per-block change "
-    "that keeps the start's share is L^-(1-s) (alpha = 1 - s): the coherent reading takes alpha = 1, the end of that "
-    "family where the stream stays within its start at every s.",
+    "gives both. In training the changes the blocks' updates build add with `Assumptions.depth_coherence`: each keeps a "
+    "common share rho, rho^2 = L^-beta (K_eff = 1 / rho^2, `rules.sum_gains`), so L of them add as "
+    "L^max(1 - beta/2, 1/2) and the per-block change that keeps the stream within its start is L^-alpha, "
+    "alpha = max(1 - beta/2, 1/2). The default (aligned, beta = 0, alpha = 1) is the depth-continuum reading: blocks at "
+    "nearby relative depth share their input and backward gradient, so the common share stays Theta(1) in L; beta = 1 "
+    "(no common share beyond chance) gives alpha = 1/2. beta is not derived. At a fixed rho the sum crosses from "
+    "the independent to the coherent law at L* = (1 - rho^2) / rho^2, below which the depth exponent is nearer 1/2: a "
+    "base-constant effect no exponent states.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 

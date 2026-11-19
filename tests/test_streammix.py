@@ -195,8 +195,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     )
     for derivation, coherence, expected in cases:
         op = next(op for op in derivation.graph.ops if op.kind == "hyper_residual")
-        is_tied = rules.stream_depth_tied(op, derivation.assumptions)
-        assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
+        assert rules.depth_coherence(rules.Channel.PROP, op, derivation.assumptions) == coherence
         ctx = _Ctx(derivation.assumptions)
         ctx.channel = rules.Channel.PROP
         assert of(op).delta(

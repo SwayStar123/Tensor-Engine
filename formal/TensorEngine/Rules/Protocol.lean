@@ -86,7 +86,7 @@
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
-     vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name>mono|...`, the
+     vi (value_independence), dc (depth_coherence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name>mono|...`, the
      size of the summed dims each is coherent along, `-` empty, `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
      (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
      (held_selection: `1` held, else `0`), rme (route_margin_exponent, a rational).
@@ -225,7 +225,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, acrossOverlaps, depthTied,
+           valueIndependence := str f "vi" "1", depthCoherence := str f "dc" "aligned", updateRanks, initCoherent, coherentAverages, acrossOverlaps, depthTied,
            copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 

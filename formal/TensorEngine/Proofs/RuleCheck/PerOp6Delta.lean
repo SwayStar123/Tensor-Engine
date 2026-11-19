@@ -78,12 +78,11 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
     have a2 := mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nD N hN)) (add_nonneg (nx N hN) (ny N hN))
     have a3 := ns N hN
     nlinarith [le_max_left K 0, le_max_right K 0]
-  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome
+  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome ∧ how = "aligned"
   · -- the grown-map response: the incoming change twice (itself and its forced response), then the branches
-    obtain ⟨hc, hsx, hsy⟩ := hg
+    obtain ⟨hc, hsx, hsy, hal⟩ := hg
     obtain ⟨e, rfl⟩ := Option.isSome_iff_exists.mp hsx
     obtain ⟨b, rfl⟩ := Option.isSome_iff_exists.mp hsy
-    have hal : how = "aligned" := by rw [hhow, opDepthCoherencePolicy, hc]; exact propGrownPolicyEvaluatesAligned _
     subst hal
     have hts : ts = [e, e.add Exp.one] ++ (ods.map fun g => ((k.add σs).add b).add g) ++ keep (ownTerms k mu ods x y) := by
       simp [delta, hk, hn, hf, hd, hsg, hc, nth, need, ctxFactor, Gen.residualGrownResponse, Gen.residualBranchFactor,
@@ -105,8 +104,8 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
   have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
       ownTerms k mu ods x y)) := by
     subst how
-    cases dx <;> cases dy <;> (try simp at hg) <;>
-    simp [delta, hk, hn, hf, hd, hsg, hg, nth, need, ctxFactor, residualFactor, Gen.residualBranchFactor] at h <;>
+    cases dx <;> cases dy <;> (try simp at hg) <;> by_cases hcp : ctx.channel = "prop_grown" <;>
+    simp [delta, hk, hn, hf, hd, hsg, hg, hcp, nth, need, ctxFactor, residualFactor, Gen.residualBranchFactor] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
     cases mu <;>
       simp [keep, sumOpt, ownTerms, List.filterMap_map, ← List.map_eq_flatMap, Function.comp_def] <;>
