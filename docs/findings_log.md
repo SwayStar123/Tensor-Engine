@@ -61,6 +61,16 @@ now carries the selected reading while validation measures all entries; the grow
 refusal. A rank-R polar step has R unit singular values (RMS sqrt(R / (m n))): flat, not a multiple of G. "One" now
 needs one term per step that no momentum lag lifts; else a fixed r reads `ExactRank(ONE)`, same exponents. Executed
 (`EngineOptimizer`, widths 32-512): 16 position terms give 16 singular values in the Newton-Schulz band.
+## 2026-11-19 — DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix
+
+`geometry.DEEPSEEK_V41` assigned by fan growth, so every fixed-fan matrix (the one K = V head, `wkv_c`, the indexer,
+the mHC projections) took the Sinkhorn-balanced update the paper reserves for tables and the head (§4), and wq_b was
+orthogonalised whole although the paper splits Query and Key by head. Now: AdamW on vectors, Balanced on id-read
+tables and class readouts (`ParamGeometry.lookup_side` / `class_readout_side`), RMS-matched Muon on every other matrix;
+the replica's `headwise_muon` writes the queries (the indexer's too: the paper's "Query" read literally) as per-head
+stacks; every key here has one head. Executed: each member's shipped step is gamma sqrt(max(rows, cols)) NS(M_h).
+On the default replica the refusals are unchanged (router rows, hc.fn's row-coupled step); the head-wise replica's
+full derivation does not finish (todo).
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

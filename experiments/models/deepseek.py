@@ -15,6 +15,8 @@ single shared K = V head, compression ratios, window, top-k counts, n = 4 stream
   - V4.1 CSA2: ratio 2 (encoder) / 1 (decoder), no overlap, no positional bias, the indexer's keys a projection of the
     main compressed KV; the decoder's global KV projected ONCE from the final encoder state and reused by every
     decoder layer (cross-layer reuse), each decoder layer with its own indexer query over it ("Reindex");
+    `headwise_muon`: the queries (the indexer's too, reading the paper's "Query" literally) as per-head stacks; every
+    key projection has one head, so its split is the whole matrix;
 * MoE in every layer: router -> sqrt(softplus) scores -> top-k (normalised, x route_scale 1.5) over SwiGLU experts
   (`grouped_linear` stacks, `route`) plus one shared expert of the same width; a non-gradient balancing bias buffer;
 * mHC: the embedding copied into 4 streams; every sublayer reads A X (`mix`), writes C (x) F and mixes the streams by
@@ -154,10 +156,12 @@ class Indexer(nn.Module):
     projection (V4) or a projection of the main compressed KV (V4.1); input detached, scores restricted to complete
     earlier blocks and fed to an objective of their own."""
 
-    def __init__(self, latent: int, d: int, own_keys: bool, ratio: int, dims: Dims):
+    def __init__(self, latent: int, d: int, own_keys: bool, ratio: int, dims: Dims, headwise_muon: bool):
         super().__init__()
         self.dims = dims
-        self.wq = nn.Linear(latent, dims.index_heads * dims.index_dim, bias=False)
+        self.headwise_muon = headwise_muon
+        self.wq = (nn.Parameter(torch.randn(dims.index_heads, dims.index_dim, latent) / latent ** 0.5) if headwise_muon
+                   else nn.Linear(latent, dims.index_heads * dims.index_dim, bias=False))
         self.weights = nn.Linear(d, dims.index_heads, bias=False)
         self.ratio, self.own_keys = ratio, own_keys
         if own_keys:
@@ -169,7 +173,10 @@ class Indexer(nn.Module):
     def forward(self, qr, x, kv_c):
         B, T = x.shape[0], x.shape[1]
         di = self.dims
-        q = F.rms_norm(self.wq(qr.detach()).view(B, T, di.index_heads, di.index_dim), (di.index_dim,)).transpose(1, 2)
+        qr = qr.detach()
+        q = (grouped_linear(qr, self.wq) if self.headwise_muon
+             else self.wq(qr).view(B, T, di.index_heads, di.index_dim))
+        q = F.rms_norm(q, (di.index_dim,)).transpose(1, 2)
         if self.own_keys:
             xd = x.detach()
             k = F.rms_norm(pool(self.wk(xd), self.wgate(xd), self.ratio), (di.index_dim,))
@@ -192,7 +199,7 @@ class CompressedAttention(nn.Module):
 
     def __init__(self, d: int, ratio: int, topk: int | None, overlap: bool = False, bias: bool = False,
                  index_own_keys: bool = True, external_kv: bool = False, dims: Dims = Dims(),
-                 indexer_loss: bool = False):
+                 indexer_loss: bool = False, headwise_muon: bool = False):
         super().__init__()
         self.dims = dims
         self.heads = d // dims.head_dim
@@ -201,7 +208,9 @@ class CompressedAttention(nn.Module):
         self.compute_indexer_loss = indexer_loss
         self.indexer_kl = None
         self.wq_a, self.q_norm = nn.Linear(d, latent, bias=False), nn.RMSNorm(latent)
-        self.wq_b = nn.Linear(latent, self.heads * dims.head_dim, bias=False)
+        self.headwise_muon = headwise_muon
+        self.wq_b = (nn.Parameter(torch.randn(self.heads, dims.head_dim, latent) / latent ** 0.5) if headwise_muon
+                     else nn.Linear(latent, self.heads * dims.head_dim, bias=False))
         self.wkv, self.kv_norm = nn.Linear(d, dims.head_dim, bias=False), nn.RMSNorm(dims.head_dim)
         if not external_kv:
             coff = 2 if overlap else 1
@@ -209,7 +218,7 @@ class CompressedAttention(nn.Module):
             self.wgate_c = nn.Linear(d, coff * dims.head_dim, bias=False)
             self.ape = nn.Parameter(torch.zeros(ratio, coff * dims.head_dim)) if bias else None
             self.c_norm = nn.RMSNorm(dims.head_dim)
-        self.indexer = Indexer(latent, d, index_own_keys, ratio, dims) if topk is not None else None
+        self.indexer = Indexer(latent, d, index_own_keys, ratio, dims, headwise_muon) if topk is not None else None
         self.sink = nn.Parameter(torch.zeros(self.heads))
         self.out = GroupedOutput(self.heads, d, dims)
 
@@ -217,7 +226,9 @@ class CompressedAttention(nn.Module):
         B, T, _ = x.shape
         qr = self.q_norm(self.wq_a(x))
         d = self.dims
-        q = F.rms_norm(self.wq_b(qr).view(B, T, self.heads, d.head_dim), (d.head_dim,))
+        q = (grouped_linear(qr, self.wq_b) if self.headwise_muon
+             else self.wq_b(qr).view(B, T, self.heads, d.head_dim))
+        q = F.rms_norm(q, (d.head_dim,))
         q_nope, q_rope = q.split([d.head_dim - d.rotary_dim, d.rotary_dim], dim=-1)
         q = torch.cat([q_nope, rotary(q_rope)], dim=-1).transpose(1, 2)
         kv = self.kv_norm(self.wkv(x))
@@ -322,10 +333,10 @@ class DeepSeekV4(nn.Module):
 
 class V41EncoderBlock(nn.Module):
     def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
-                 indexer_loss: bool):
+                 indexer_loss: bool, headwise_muon: bool = False):
         super().__init__()
         self.attn = Sublayer(d, CompressedAttention(d, ratio=2, topk=dims.topk_encoder, index_own_keys=False,
-                                                    dims=dims, indexer_loss=indexer_loss))
+                                                    dims=dims, indexer_loss=indexer_loss, headwise_muon=headwise_muon))
         self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
 
     def forward(self, X):
@@ -337,10 +348,11 @@ class V41DecoderBlock(nn.Module):
     final encoder state) chosen by its own indexer query (CSA2 "Reindex")."""
 
     def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
-                 indexer_loss: bool):
+                 indexer_loss: bool, headwise_muon: bool = False):
         super().__init__()
         self.attn = Sublayer(d, CompressedAttention(d, ratio=1, topk=dims.topk_decoder, index_own_keys=False,
-                                                    external_kv=True, dims=dims, indexer_loss=indexer_loss))
+                                                    external_kv=True, dims=dims, indexer_loss=indexer_loss,
+                                                    headwise_muon=headwise_muon))
         self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
 
     def forward(self, X, kv_global):
@@ -349,16 +361,19 @@ class V41DecoderBlock(nn.Module):
 
 class DeepSeekV41(nn.Module):
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256,
-                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False):
+                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False,
+                 headwise_muon: bool = False):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
         self.dims = dims
-        self.enc = nn.ModuleList([V41EncoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss)
+        self.enc = nn.ModuleList([V41EncoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss,
+                                                  headwise_muon=headwise_muon)
                                   for _ in range(depth)])
         self.enc_collapse, self.enc_norm = Collapse(width), nn.RMSNorm(width)
         self.wkv_global = nn.Linear(width, dims.head_dim, bias=False)
         self.kv_global_norm = nn.RMSNorm(dims.head_dim)
-        self.dec = nn.ModuleList([V41DecoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss)
+        self.dec = nn.ModuleList([V41DecoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss,
+                                                  headwise_muon=headwise_muon)
                                   for _ in range(depth)])
         self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)

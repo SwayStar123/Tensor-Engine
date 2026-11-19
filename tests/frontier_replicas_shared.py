@@ -116,9 +116,8 @@ def full_counterpart(params, full_params):
 STREAM = "stream:ancestors:-;outputs:1:write:"
 
 
-# every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
-# combinations: `python -m experiments.frontier_rules`)
 CASES = cases()
+V41_MODELS = ("deepseek_v41", "deepseek_v41_headwise")
 
 # (model, optimizer) -> file suffix for a derivation case; (model, None) -> file suffix for the model's trace-level
 # tests. A file holds at most about 180 s of derivations (`tests/file_times.json`): two DeepSeek or three Kimi K3 ones.
@@ -128,6 +127,7 @@ SHARDS = {
     **{("deepseek_v4", o): "deepseek_v4_dual_hyperp" for o in ("dual", "hyperp")},
     **{("deepseek_v41", o): "deepseek_v41_adam" for o in ("adam", None)},
     **{("deepseek_v41", o): "deepseek_v41_muon" for o in ("muon", "deepseek_v41")},
+    ("deepseek_v41_headwise", None): "deepseek_v41_muon",
     ("deepseek_v41", "dual"): "deepseek_v41_dual",
     **{(model, o): "kimi_k3" for model in ("kimi_k3", "kimi_k3_residual") for o in ("adam", None)},
     ("kimi_k3", "hyperp"): "kimi_k3",
@@ -135,8 +135,8 @@ SHARDS = {
     ("kimi_k3", "moonlight"): "kimi_k3_muon",
     **{(model, "dual"): "kimi_k3_dual" for model in ("kimi_k3", "kimi_k3_residual")},
 }
-MHC_PAIRS = [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")]
-INDEXED = ["deepseek_v4", "deepseek_v41"]      # the replicas whose indexers have their own objective
+MHC_PAIRS = [("deepseek_v4", "blocks.0.csa.hc")] + [(model, "enc.0.attn.hc") for model in V41_MODELS]
+INDEXED = ("deepseek_v4", *V41_MODELS)      # the replicas whose indexers have their own objective
 
 
 def shard(model, optimizer=None):
@@ -189,11 +189,9 @@ KNOWN_ISSUES = {
         ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
         ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
     ],
-    ("deepseek_v41", "deepseek_v41"): [
-        ("act", "sqrt_softplus", "enc.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-        ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
-    ],
 }
+# V4.1's own Muon orthogonalises the routers as Muon does: the same degenerate reads
+KNOWN_ISSUES["deepseek_v41", "deepseek_v41"] = list(KNOWN_ISSUES["deepseek_v41", "muon"])
 # DUAL: Muon's degenerate reads (see ROUTER_DEGENERATE)
 KNOWN_ISSUES.update({(model, "dual"): issues for (model, optimizer), issues in list(KNOWN_ISSUES.items())
                      if optimizer == "muon"})
@@ -204,7 +202,7 @@ _V4_SINKHORN = [("sinkhorn", "blocks.0.csa.hc.base_res"), ("sinkhorn_1", "blocks
 _V41_SINKHORN = [("sinkhorn", "enc.0.attn.hc.base_res"), ("sinkhorn_1", "enc.0.moe.hc.base_res"),
                  ("sinkhorn_2", "dec.0.attn.hc.base_res"), ("sinkhorn_3", "dec.0.moe.hc.base_res")]
 # mHC's Sinkhorn reads (op, parameter) per model; the models without mHC have none.
-SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, "deepseek_v41": _V41_SINKHORN}
+SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, **dict.fromkeys(V41_MODELS, _V41_SINKHORN)}
 # mHC's coefficient projections: the weight each Sinkhorn's logits are sliced from (beside its read and write slices)
 MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param in reads]
                    for model, reads in SINKHORN_READS.items()}
