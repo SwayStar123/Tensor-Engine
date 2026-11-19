@@ -83,6 +83,30 @@ def summed_forward(summed: dict) -> Expr:
 
 
 GROWN_RESPONSE = grown_response(Sum(BRANCH_FACTOR, Change(1)), DEPTH)
+SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+
+
+def summed_share(primitive, op, derivation) -> DepthShare:
+    """A stream update's L writes (its input 1) summed as its rules sum them (`Primitive.depth_rules`): per step
+    coherently (claims.RESIDUAL_DEPTH_SUMS (2)), at init the forward rule's requirement (CLT, or coherent if
+    depth-tied; a part identical in every block, or coinciding buffers, read so)."""
+    stream, branch = op.inputs
+    dxs = [None, derivation.delta[branch.name]]
+    required, changes = primitive.depth_rules(op, derivation, dxs)
+    one_required, one_changes = primitive.depth_rules(op, derivation, dxs, one_block=True)
+    # the forward rule's last requirement is `summed_forward`'s depth bound (an update may require more before it)
+    init, each = (terms[-1] + derivation.forward[stream.name] for terms in (required, one_required))
+    reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
+               "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
+               else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+    if (identical := identical_share(op, derivation)) is not None:
+        init = mono_max([init, identical])
+        reading = IDENTICAL_PART
+    if (differ := buffers_differ(op, derivation)) is not None:
+        attained = primitive.depth_share(op, differ)
+        init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
+    return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
+                      mono_max(changes) if changes else None, reading, SUMMED_BOUND)
 
 
 def _normalized(op) -> bool:
@@ -213,35 +237,21 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
     def depth_share(self, op, derivation):
-        """The L branches summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.RESIDUAL_DEPTH_SUMS
-        (2)), at init the forward rule's requirement (CLT, or coherent if depth-tied); none for a normalised one."""
+        """The L branches summed as the rules sum them (`summed_share`); none at init for a normalised one."""
+        if not _normalized(op):
+            return summed_share(self, op, derivation)
         stream, branch = op.inputs
-        forward = derivation.forward
-        dxs = [None, derivation.delta[branch.name]]
-        required, changes = self.depth_rules(op, derivation, dxs)
-        one_required, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        change = mono_max(changes) if changes else None
-        each_change = mono_max(one_changes) if one_changes else None
-        bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
-        if _normalized(op):       # its forward rule gives no sum to read; one block's write is the capture law's
-            scales = _DerivedScales(forward)
-            scales.factors = derivation.factors
-            scales.params = {name: result.sigma for name, result in derivation.params.items()}
-            return DepthShare(stream, (branch,), self.capture_write_scale(op, scales), each_change, None, change,
-                              "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
-                              "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
-                              "earlier writes by a factor no rule bounds)", bound)
-        (init,), (each,) = ([t + forward[stream.name] for t in terms] for terms in (required, one_required))
-        reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
-                   "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
-                   else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
-        if (identical := identical_share(op, derivation)) is not None:
-            init = mono_max([init, identical])
-            reading = IDENTICAL_PART
-        if (differ := buffers_differ(op, derivation)) is not None:
-            attained = self.depth_share(op, differ)
-            init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
-        return DepthShare(stream, (branch,), each, each_change, init, change, reading, bound)
+        scales = _DerivedScales(derivation.forward)
+        scales.factors = derivation.factors
+        scales.params = {name: result.sigma for name, result in derivation.params.items()}
+        _, changes = self.depth_rules(op, derivation, [None, derivation.delta[branch.name]])
+        _, one_changes = self.depth_rules(op, derivation, [None, derivation.delta[branch.name]], one_block=True)
+        return DepthShare(stream, (branch,), self.capture_write_scale(op, scales),
+                          mono_max(one_changes) if one_changes else None, None,
+                          mono_max(changes) if changes else None,
+                          "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
+                          "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
+                          "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
 
     def base_counts(self, op, graph):
         start = graph.stream_of(op.output).name       # the blocks the branches are summed over

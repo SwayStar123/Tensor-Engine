@@ -17,16 +17,15 @@ from __future__ import annotations
 from .. import provenance, rules, rulelang
 from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
-from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from ..rulelang import ONE_, G, Cat, Change, If, Input, Let, Need, Ref, Str, Sum, SumGains, Var
+from ..rulelang import ONE_, G, Cat, Change, Do, If, Input, Let, Need, Ref, Require, Str, Sub, Sum, SumGains, Var
 from ..rulelang import semantics
-from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, DepthShare, Primitive, Sums, backward_sum,
+from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, own_sum, same_axes)
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, stack_start
-from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward
+from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Need(Var("stack_depth"), "the stream's depth")
 PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
@@ -91,8 +90,11 @@ class DepthPush(Gather, Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_push",
-        # the start plus the entries over depth, as a residual's stream plus its branches
-        forward=summed_forward(PUSHED),
+        # the start plus the entries over depth, as a residual's stream plus its branches; the reads' re-weighting sums
+        # the entries coherently (`depth_read.QUERY_UPDATE`), so their coherent sum stays within the start too
+        forward=Do(Require(Sub(Sum(SumGains(DEPTH, "aligned"), ENTRY), STACK),
+                           "{name}: the entries summed coherently over depth stay within the stack's start at init"),
+                   summed_forward(PUSHED)),
         # the entries' changes summed over the blocks with each channel's depth coherence; a stack change acted on by
         # the blocks' grown maps compounds through them (`residual.grown_response`)
         delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
@@ -100,28 +102,20 @@ class DepthPush(Gather, Primitive):
                                     Sum(Ref("over_depth"), Change(1))))),
         backward=(G, G))                    # the stack's gradient, and the new entry's (an entry's: the stack's)
     claims = rule_set.claims()
-    assumes = (UNCORRELATED,)
 
     def depth_share(self, op, derivation):
-        """The L entries as the rules sum them (`Primitive.depth_rules`): at init the forward rule's requirement (a CLT sum,
-        or coherent if depth-tied), per step coherently (claims.RESIDUAL_DEPTH_SUMS (2))."""
-        stack, entry = op.inputs
-        dxs = [None, derivation.delta[entry.name]]
-        required, changes = self.depth_rules(op, derivation, dxs)
-        one_required, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        (init,), (each,) = ([t + derivation.forward[stack.name] for t in terms] for terms in (required, one_required))
-        tied = rules.stream_depth_tied(op, derivation.assumptions)
-        return DepthShare(stack, (entry,), each, mono_max(one_changes) if one_changes else None, init,
-                          mono_max(changes) if changes else None,
-                          "coherent: depth-tied entries (`Assumptions.depth_tied`)" if tied else
-                          "a CLT sum: uncorrelated entries, claims.RESIDUAL_FORWARD (`UNCORRELATED`)",
-                          "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)")
+        return summed_share(self, op, derivation)
+
+    def own_stated(self, op, assumptions=None):
+        """`UNCORRELATED` behind the entries' CLT sum, unless they are depth-tied (read coherently)."""
+        tied = assumptions is not None and rules.stream_depth_tied(op, assumptions)
+        return super().own_stated(op, assumptions) + (() if tied else (UNCORRELATED,))
 
     def carried(self, op):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence()     # the stack and the entry in their own slots: the mean of their second moments
+        return Dependence(((0, 1),), sum=True)      # the state: the stack plus the entry, claims.RESIDUAL_FORWARD
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)

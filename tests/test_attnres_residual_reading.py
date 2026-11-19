@@ -1,14 +1,11 @@
 """A depth stack read at a zero query is its state (start + entries, a residual stream) over n: one-layer Block AttnRes
-derives the coefficients of the pre-norm network it equals up to the reads' 1/n, and a norm reading such a read
-vanishes along depth only up to its stated eps crossover."""
-import pytest
+derives the coefficients of the pre-norm network it equals up to the reads' 1/n, whose norms then read fading inputs."""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
 from tensor_engine.exponents import Mono
-from tensor_engine.graph import Graph
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.depth_stack import depth_stack
@@ -56,45 +53,32 @@ class Net(nn.Module):
         return self.head(self.norm(depth_read(x, self.query) if self.attnres else x))
 
 
-def _rules(attnres):
+def _derived(attnres):
     torch.manual_seed(0)
     traced = trace(lambda width, depth: Net(width, depth, attnres), lambda m: (torch.randint(0, VOCAB, (2, SEQ)),),
                    None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, ADAM)
-    assert not d.unresolved, d.unresolved
-    return parameterize(d, ADAM, MultiplierFree())
+    return derive_for(traced.graph, ADAM)
 
 
 def test_attnres_derives_the_coefficients_of_its_prenorm_twin():
     """Every parameter the two networks share (all but the zero-init queries) gets the same init and lr, the branch
     outputs' depth factor included: what the reads' 1/n changes is removed by the norms after them."""
-    stack, stream = _rules(True), _rules(False)
+    stack, stream = (parameterize(_derived(a), ADAM, MultiplierFree()) for a in (True, False))
     shared = sorted(stream.keys() & stack.keys())
     assert len(shared) == len(stream), sorted(stream.keys() - stack.keys())
     for name in shared:
         assert (stack[name].init_std, stack[name].lr) == (stream[name].init_std, stream[name].lr), name
 
 
-def _faded_read(eps: float) -> Graph:
-    """embed -> depth stack -> one pushed block -> a zero-query read (L^-1 at a fixed embedding) -> norm(eps) -> loss."""
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
-    block = g.linear(g.norm(g.depth_read(stack, "read_in"), "ln_in", eps=eps), d, "W")
-    stack = g.depth_push(stack, block, "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_out", eps=eps), vocab, "unembed"))
-    return g
-
-
-@pytest.mark.parametrize("eps", [1e-6, 0.0], ids=["eps", "no-eps"])
-def test_a_norm_reading_a_vanishing_read_is_degenerate_only_without_a_stated_eps_crossover(eps):
-    """With an eps its crossover along depth is stated and the read is nondegenerate below it; with eps = 0 nothing
-    states where the read fades, and it stays reported degenerate (the negative control)."""
-    d = derive_for(_faded_read(eps), ADAM)
-    assert d.forward["read_out"] == Mono.of(depth=-1)
-    crossed = {op for op, axis in d.eps_crossovers() if axis == "depth"}
-    degenerate = [issue for issue in d.unresolved if issue.startswith("degenerate")]
-    if eps:
-        assert {"ln_in", "ln_out"} <= crossed and not degenerate
-    else:
-        assert not crossed and any("ln_out" in issue for issue in degenerate)
+def test_the_reads_fade_along_depth_and_their_norms_report_it():
+    """At a fixed embedding the reads are the state over n, L^-1: each norm after one reads a fading input, reported
+    degenerate along depth (`regimes`: a norm's eps is its only O(1) scale), with its eps crossover stated; the
+    pre-norm twin's stream does not fade."""
+    stack, stream = _derived(True), _derived(False)
+    reads = {op.output.name for op in stack.graph.ops if op.kind == "depth_read"}
+    assert {stack.forward[r] for r in reads} == {Mono.of(depth=-1)}
+    norms = {op.output.name for op in stack.graph.ops if op.kind == "norm" and op.inputs[0].name in reads}
+    faded = {r.op for r, ray in stack.regimes().items() if ray == {"depth": 1}}
+    assert faded == norms and norms <= {op for op, axis in stack.eps_crossovers() if axis == "depth"}
+    assert stack.unresolved == stack.degenerate_issues() and len(stack.unresolved) == len(norms)
+    assert not stream.unresolved
