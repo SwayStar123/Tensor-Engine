@@ -31,11 +31,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
+from dataclasses import dataclass
 from fractions import Fraction
 
-from ._parametric_affine import _memoised_feasibility, _strict_feasible
-from .errors import DerivationError
-from .exponents import ONE, Mono, Scale, _groups, message, mono_max, mono_min, ray_label
+from . import exponents, rule_memo
+from ._parametric_affine import _feasibility_cache, _memoised_feasibility, _strict_feasible, _work_budget
+from .errors import DerivationError, ScaleTooComplex
+from .exponents import ONE, Envelope, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
 from .lp import Polyhedron, rational_point
 
 
@@ -84,6 +87,83 @@ class Jumps(DerivationError):
     def __init__(self, why: str, rays: tuple[dict, dict], values: tuple[Mono, Mono]):
         super().__init__(why)
         self.rays, self.values = rays, values
+
+
+_SOLVES: ContextVar[rule_memo.OnceMemo | None] = ContextVar("stream_fixed_points", default=None)
+
+
+@contextmanager
+def memoized():
+    """Reuse exact stream solves within one damping evaluation."""
+    memo = rule_memo.OnceMemo()
+    token = _SOLVES.set(memo)
+    try:
+        yield memo
+    finally:
+        memo.entries.clear()
+        _SOLVES.reset(token)
+
+
+def _memo_key(system, floor):
+    if any(type(x) not in (Mono, Envelope) for x in system.values()) or any(
+            type(x) is not Mono for x in floor.values()):
+        return None
+    steps = exponents._counter()
+    search = None if steps.limit is None else (steps.limit - steps.taken, steps.why)
+    settings = (bounds() is not None, exponents.MAX_MONOMIALS, exponents._BUDGET.get(), exponents._FREE_BUDGET.get(),
+                exponents.sweeping(), exponents.freed(), exponents._EXACT.get(), exponents._MESSAGE.get(), search,
+                tuple(exponents.AXIS_SYMBOLS.items()))
+    key = settings, tuple((axis, exact_key(scale)) for axis, scale in system.items()), tuple(floor.items())
+    try:
+        hash(key)
+    except (TypeError, NotUniform):
+        return None
+    return key
+
+
+@dataclass(frozen=True)
+class _Refusal:
+    kind: type[Exception]
+    args: tuple
+
+    @classmethod
+    def capture(cls, error):
+        witnesses = ()
+        if isinstance(error, Diverges):
+            witnesses = (error.ray,)
+        elif isinstance(error, Jumps):
+            witnesses = (error.rays, error.values)
+        return cls(type(error), (*error.args, *witnesses))
+
+    def raised(self):
+        return self.kind(*deepcopy(self.args))
+
+
+def _stream_solve(system: dict[str, Scale], floor: dict) -> dict[str, Scale]:
+    """Solve the certified system; replay raw bound notes for the caller to name at its stream paths."""
+    memo = _SOLVES.get()
+    # A shared LP feasibility cache or work budget has mutable state outside the solve.
+    if memo is None or _feasibility_cache.get() is not None or _work_budget.get() is not None:
+        return least_fixed_point(system)
+    key = _memo_key(system, floor)
+    if key is None:
+        return least_fixed_point(system)
+    raised = bounds()
+    mark = 0 if raised is None else len(raised)
+
+    def compute():
+        try:
+            value = least_fixed_point(system)
+        except (Unsolved, Diverges, Jumps, NotUniform, ScaleTooComplex) as error:
+            value = _Refusal.capture(error)
+        return value, () if raised is None else tuple(raised[mark:])
+
+    value, notes = memo.call(key, None, compute)
+    if raised is not None:
+        raised[mark:] = notes
+    if isinstance(value, _Refusal):
+        raise value.raised()
+    return dict(value)
 
 
 def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:

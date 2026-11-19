@@ -1,12 +1,15 @@
 """`damping`: the per-step damped regime from the derivation's gradient series (retained init-scale term, built term)."""
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, solve, step_damping)
+                           Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
+                           step_damping)
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
                                       NESTED_BUILT_SHARE, Propagation, nested_share)
@@ -28,6 +31,101 @@ HALF = Mono.of(width=Fraction(1, 2))
 
 def _report(graph, optimizer, steps=3):
     return damping(derive_for(graph, optimizer), optimizer, steps)
+
+
+def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypatch):
+    """A linear stream reaches the same fixed point in all three steps, with the exact solve forced after one sweep."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("in", width=1), encoding="dense")
+    graph.loss(graph.stream(graph.linear(x, graph.dim("out", base_size=2), "W"), "stream", depth=ONE))
+    d = derive_for(graph, ADAM)
+    evaluate = step_damping.evaluate_with_shares
+
+    def solve_early(*args):
+        with monkeypatch.context() as patch:
+            patch.setattr(solve, "SOLVE_AFTER", 1)
+            return evaluate(*args)
+
+    monkeypatch.setattr(step_damping, "evaluate_with_shares", solve_early)
+
+    scope, observed = fixpoint.memoized, []
+
+    @contextmanager
+    def counted():
+        with scope() as memo:
+            yield
+        observed.append(memo.hits)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fixpoint, "memoized", nullcontext)
+        plain = damping(replace(d, orders_memo={}), ADAM)
+    monkeypatch.setattr(fixpoint, "memoized", counted)
+    cached = damping(replace(d, orders_memo={}), ADAM)
+
+    assert cached == plain
+    assert vars(cached.derivation) == vars(plain.derivation)
+    assert cached.change[-1]["stream"] == Estimate(d.delta["stream"])
+    assert observed and observed[0] > 0
+
+
+def _exact_stream(writes):
+    """Solve one certified channel from the same iterate with the given write rule."""
+    def sweep(state, checking):
+        x = state["stream"]["prop"]
+        return SimpleNamespace(certified_map=True), None, None, {"stream": {"prop": x.max(writes(x))}}
+
+    return solve._least_fixed_point(sweep, {"stream": {"prop": ONE}}, {("stream", "prop")})["stream"]["prop"]
+
+
+def test_stream_memo_distinguishes_equations_at_the_same_floor(monkeypatch):
+    """Dropping equation coefficients aliases two different fixed points at the same path and floor."""
+    def solutions():
+        return tuple(_exact_stream(lambda _: target) for target in (Mono.of(width=1), Mono.of(width=2)))
+
+    with fixpoint.memoized():
+        assert solutions() == (Mono.of(width=1), Mono.of(width=2))
+    exact = fixpoint._memo_key
+    monkeypatch.setattr(fixpoint, "_memo_key", lambda system, floor: exact(dict.fromkeys(system, ONE), floor))
+    with fixpoint.memoized():
+        assert solutions() == (Mono.of(width=1), Mono.of(width=1))
+
+
+def test_stream_memo_replays_bound_notes_search_charges_and_the_strict_jump():
+    """Replay a jump or its named bound and charge the same searches for a two-ray envelope."""
+    width, depth = Mono.of(width=1), Mono.of(depth=1)
+
+    def writes(x):
+        return (x + width - depth).min(width)
+
+    def bound():
+        with fixpoint.bounded() as raised, exponents.search_budget(10_000):
+            return _exact_stream(writes), tuple(raised)
+
+    def jump():
+        with exponents.search_budget(10_000), pytest.raises(fixpoint.Jumps) as found:
+            _exact_stream(writes)
+        error = found.value
+        return type(error), str(error), error.rays, error.values
+
+    system, floor = {"x": width.max(depth)}, {("stream", "prop"): ONE}
+
+    def searched():
+        with exponents.search_budget(10_000):
+            start = exponents._steps()
+            return fixpoint._stream_solve(system, floor), exponents._steps() - start
+
+    plain_bound, plain_jump, plain_search = bound(), jump(), searched()
+    value, notes = plain_bound
+    assert value == width and len(notes) == 1
+    assert notes[0].startswith("s[stream prop]: its group") and ":free" not in notes[0]
+    assert plain_search[0] == system and plain_search[1] > 0
+    with fixpoint.memoized() as memo:
+        assert bound() == bound() == plain_bound
+        assert jump() == jump() == plain_jump
+        assert searched() == searched() == plain_search
+        with exponents.search_budget(0), pytest.raises(exponents.SearchExhausted, match="more than 0 steps"):
+            fixpoint._stream_solve(system, floor)
+        assert memo.hits == 3
 
 
 def test_retained_attention_gradient_damps_the_first_step_only():

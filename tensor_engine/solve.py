@@ -94,7 +94,7 @@ from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationE
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         sweeping, unswept, vanishes_where_grows, without_axes)
-from .fixpoint import Diverges, Jumps, Unsolved, least_fixed_point, substituted
+from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, count_scale, scale_grows
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -6314,7 +6314,7 @@ def _least_fixed_point(sweep, streams: dict, solved: set, solve: bool = True) ->
         bounds = fixpoint.bounds()
         mark = None if bounds is None else len(bounds)
         with free_budget():
-            found = least_fixed_point(system)
+            found = fixpoint._stream_solve(system, base)
     except CertificateValidationError:
         raise
     except (NotUniform, DerivationError) as error:
