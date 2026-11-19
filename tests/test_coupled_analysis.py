@@ -264,6 +264,7 @@ def _analyse_optimum(record, reps, controls=None):
 
 
 def _recorded_gate_count(calls, record, design, skip=0):
+    """Check the count's inputs; `test_gate_pipeline_fixes_a_nearly_noiseless_zero_drift_at_two_compared_seeds` checks its value."""
     losses = record["designs"][design]["losses"]
     expected = np.array([[losses[str(w)][str(x)][skip:] for x in GRID] for w in coupled_optimum.WIDTHS])
     (call,) = [call for call in calls if np.array_equal(call[0], expected)]
@@ -483,8 +484,9 @@ def test_gate_pipeline_reads_a_compared_divergence_inside_seed_1s_block_as_missi
              "val_loss": None if (seed, x) == (2, grid[-1]) else 1 + 2 * (x - grid[3]) ** 2 + 1e-3 * seed,
              "name": f"d{width} lr{x:g} s{seed}"} for width in sweep.PROTOCOL["widths"] for x in grid
             for seed in range(1, 18)]
-    assert collect._arm21(runs, "llama", "engine")[0] == "PASS"
-    curves = analyze.w_curves(runs, "llama", "engine", range(2, 18))
+    status, _, walk = collect._arm21(runs, "llama", "engine")
+    assert status == "PASS"
+    curves = walk.curves
     t_only = verdicts.optimum_drift(curves, np.log2(sweep.PROTOCOL["widths"]), TAU,
                                     {**verdicts.drift_levels(0), "sign": 0})
     assert not t_only["fixed"] and all(math.isinf(table[0][-1]) for _, table in curves)

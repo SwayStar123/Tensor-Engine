@@ -204,24 +204,28 @@ def _gate(tmp_path, looks=ONE_LOOK, **patches):
 
 
 @pytest.fixture(scope="module")
-def gate_sample():
-    """Reuse the real one-look samples across conformance verdicts."""
+def gate_sample(tmp_path_factory):
+    """Shared output directory and cache of real one-look samples for the conformance verdicts."""
     run_sample = coord.run_sample
     samples = {}
 
     def sample(args, cfg, traced, positions):
-        key = (args.device, args.steps, json.dumps(asdict(cfg), sort_keys=True),
+        key = (tuple(sorted(vars(args).items())), json.dumps(asdict(cfg), sort_keys=True),
                tuple(traced.stacks.items()), tuple(positions.items()))
         if key not in samples:
             samples[key] = run_sample(args, cfg, traced, positions)
         return samples[key].copy()
 
-    return sample
+    return tmp_path_factory.mktemp("coord-conformance"), sample
 
 
-def _conformance_gate(tmp_path, checks, gate_sample):
+def _conformance_gate(checks, gate_sample):
     """A one-look gate whose module_conformance returns ``checks``; (exit code, JSON)."""
-    return _gate(tmp_path, engine_conformance=lambda cfg, **options: {"width": checks}, run_sample=gate_sample)
+    tmp_path, sample = gate_sample
+    # Reuse --out without replaying a published verdict or an interrupted look.
+    for name in ("coord.json", "coord.json.partial.jsonl"):
+        (tmp_path / name).unlink(missing_ok=True)
+    return _gate(tmp_path, engine_conformance=lambda cfg, **options: {"width": checks}, run_sample=sample)
 
 
 def _margin(check, checks, rows):
@@ -230,13 +234,13 @@ def _margin(check, checks, rows):
     return check.margin(coord.test_level(coord.n_row_tests(rows) + n_tests(checks), 0))
 
 
-def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin(tmp_path, capsys, gate_sample):
+def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin(capsys, gate_sample):
     """The allowance (TOLERANCE) plus the check's k se (k at the look's `coord.test_level` over its tests), not
     the bare allowance: an error beyond TOLERANCE but inside the margin passes, one beyond both fails."""
     inside = Check("forward", "inside", 0.0, coord.TOLERANCE + 0.1, 0.0005, 2)
     beyond = Check("grad", "beyond", 0.0, coord.TOLERANCE + 0.5, 0.0005, 2)
     checks = [inside, beyond]
-    code, result = _conformance_gate(tmp_path, checks, gate_sample)
+    code, result = _conformance_gate(checks, gate_sample)
     assert 0.1 < _margin(inside, checks, result["criteria"]) < 0.5
     assert coord.TOLERANCE + 0.5 > coord.TOLERANCE + _margin(beyond, checks, result["criteria"])
     assert len(result["conformance_failures"]) == 1 and "beyond" in result["conformance_failures"][0]
@@ -246,13 +250,13 @@ def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_mar
     assert "conformance FAIL " in capsys.readouterr().out
 
 
-def test_coord_gate_fails_an_underpowered_conformance_check(tmp_path, capsys, gate_sample):
+def test_coord_gate_fails_an_underpowered_conformance_check(capsys, gate_sample):
     """k se above the allowance leaves a check unable to see a deviation it admits: at the last look it fails the gate
     as underpowered at the cap, with the seeds the power rule needs, and is not also listed as failing."""
     noisy = Check("forward", "noisy", 0.0, 0.0, 0.5, 2)
     quiet = Check("grad", "quiet", 0.0, 0.0, 0.0002, 2)
     checks = [noisy, quiet]
-    code, result = _conformance_gate(tmp_path, checks, gate_sample)
+    code, result = _conformance_gate(checks, gate_sample)
     rows = result["criteria"]
     level = coord.test_level(coord.n_row_tests(rows) + n_tests(checks), 0)
     assert _margin(noisy, checks, rows) > coord.TOLERANCE >= _margin(quiet, checks, rows)
@@ -264,16 +268,16 @@ def test_coord_gate_fails_an_underpowered_conformance_check(tmp_path, capsys, ga
     assert "conformance UNDERPOWERED " in capsys.readouterr().out
 
 
-def test_coord_gate_passes_powered_conformance_checks_within_the_band(tmp_path, gate_sample):
+def test_coord_gate_passes_powered_conformance_checks_within_the_band(gate_sample):
     checks = [Check("forward", "a", 0.0, 0.1, 0.0005, 2), Check("grad", "b", 0.0, -0.2, 0.0005, 2)]
-    code, result = _conformance_gate(tmp_path, checks, gate_sample)
+    code, result = _conformance_gate(checks, gate_sample)
     assert result["conformance_failures"] == [] and result["conformance_underpowered"] == []
     assert result["passed"] is True and code == 0
 
 
-def test_coord_gate_fails_a_conformance_run_without_checks(tmp_path, capsys, gate_sample):
+def test_coord_gate_fails_a_conformance_run_without_checks(capsys, gate_sample):
     """No check is no evidence: a run whose module_conformance returns none fails the gate, not passes vacuously."""
-    code, result = _conformance_gate(tmp_path, [], gate_sample)
+    code, result = _conformance_gate([], gate_sample)
     assert result["conformance_failures"] == ["ran no checks"]
     assert result["passed"] is False and code == 1
     assert "conformance FAIL ran no checks" in capsys.readouterr().out
@@ -691,7 +695,7 @@ def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements(
     """SP (`UNSOUND_REPORTED`) is outside the theory's domain: its rows resting on violated requirements are reported,
     not failed. The same violations on the μP arm, and an SP row undetermined for another reason, are not."""
     sp = _derivation("sp")[1]
-    mup = replace(_derivation("mup")[1], unsound=sp.unsound, reach={})
+    mup = replace(_derivation("mup")[1], unsound=sp.unsound)
     key = ("delta", "out.weight")
     assert _criteria("sp", sp)[key]["reported"] is True and coord.UNSOUND_REPORTED == ("sp",)
     row = _criteria("mup", mup)[key]

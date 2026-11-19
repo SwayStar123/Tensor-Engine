@@ -300,7 +300,7 @@ def _arm21(runs, arch, arm):
     there a missing loss, a complete width whose seed-mean interpolant has no interior minimum failing); the Engine's
     drift slope shown within ±τ, SP's below 0 (per-width t and sign argmin reaches and the joint t over widths, a test
     reading a missing loss by certified signs, exact, PROTOCOL 2.1)."""
-    walk, curves = analyze.drift_walk_with_curves(runs, arch, arm)
+    walk = analyze.drift_walk(runs, arch, arm)
     looks = f"look {walk.look} of {len(verdicts.DRIFT_LOOKS)} ({verdicts.DRIFT_LOOKS[walk.look]} seeds)"
     if walk.status == "MISSING":
         return "MISSING", f"{walk.reason} ({looks})", walk
@@ -310,7 +310,7 @@ def _arm21(runs, arch, arm):
     slope = "undetermined" if walk.found["slope"] is None else f"{walk.found['slope']:+.3g}"
     note = f"{arch} {arm}: {looks}, slope {slope} in [{low:+.3g}, {high:+.3g}]"
     note += f", τ {analyze.drift_tolerance(arch):.3g}" if arm == "engine" else ""
-    diverged = not all(math.isfinite(loss) for _, table in curves for row in table for loss in row)
+    diverged = not all(math.isfinite(loss) for _, table in walk.curves for row in table for loss in row)
     note += " (a compared run diverged: the tests reading its loss use certified signs)" if diverged else ""
     note += f"; {walk.reason}" if walk.reason else ""
     note += f"; level resting on {GAUSSIAN_DRIFT_SEEDS.name} (`assumptions.GAUSSIAN_DRIFT_SEEDS`)"
