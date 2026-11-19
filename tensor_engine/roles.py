@@ -404,6 +404,11 @@ def mean_zero_writes(graph: Graph) -> list[str]:
     return [op.output.name for _, op, means, _ in _update_means(graph) if all(m == ZERO_MEAN for m in means)]
 
 
+def coherent_write_means(graph: Graph) -> tuple[str, ...]:
+    """Depth writes whose init tensors include a component shared across blocks."""
+    return tuple(op.output.name for _, op, means, _ in _update_means(graph) if any(m.carries for m in means))
+
+
 def _identical(graph: Graph, block_map: dict[str, Block], buffers_differ: bool) -> list[str]:
     out = []
     for block in block_map.values():

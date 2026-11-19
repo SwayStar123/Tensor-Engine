@@ -4,15 +4,15 @@ import TensorEngine.Rules.Gains
 
 namespace TensorEngine.Rules
 
-/-- `rules.depth_coherence`: the executable stated coherence policy. Graph structure supplies only the tied/untied
-    selector. -/
+/-- `rules.depth_coherence`: the coherence policy given whether the direction is shared over depth. -/
 def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
   if channel == "shared" || channel == "local" || channel == "prop_grown" || channel == "deviation" ||
-      (tied && channel == "prop") then "aligned"
+      (tied && (channel == "prop" || channel == "init_direction")) then "aligned"
   else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
-  depthCoherencePolicy channel (a.depthTied.contains op.outputName)
+  depthCoherencePolicy channel (a.depthTied.contains op.outputName ||
+    (channel == "init_direction" && a.coherentWriteMeans.contains op.outputName))
 
 theorem untiedPropPolicyEvaluatesIndependent : depthCoherencePolicy "prop" false = "independent" := by decide
 theorem tiedPropPolicyEvaluatesAligned : depthCoherencePolicy "prop" true = "aligned" := by decide

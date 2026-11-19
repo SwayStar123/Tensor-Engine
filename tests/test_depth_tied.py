@@ -821,6 +821,7 @@ def test_a_hyper_residual_reads_its_branchs_identical_part_coherently():
                 "sigmoid", name="head_pre")
     g.loss(g.linear(g.norm(g.mix(pre, h, n, "collapse"), "ln_f"), vocab, "head"))
     d = derive_for(g, ADAM)
+    assert "res" in d.assumptions.coherent_write_means
     op = g.tensors["res"].producer
     share = of(op).depth_share(op, d)
     clt = d.forward["W_down"] + Mono.of(depth=-1) + rules.init_gain(op.attrs["depth"])

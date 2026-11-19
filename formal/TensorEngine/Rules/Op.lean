@@ -31,6 +31,7 @@ structure Assumptions where
   coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
   acrossOverlaps : List (String × Exp) := []   -- per average reading its score-value covariance: P^1/2's exponent
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
+  coherentWriteMeans : List String := []
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
   broadcastMeans : List (String × Option Exp × Bool) := []   -- per broadcast use: the mean's exponent (none: exactly zero), and whether training alone builds it
   heldSelection : Bool := false   -- every top-k selection held over the step (no re-selection)
@@ -98,6 +99,8 @@ structure OpInfo where
   fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)
   defect : Option Exp := none        -- attrs.get("defect") (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
+  forwardDirectionUpdate : Bool := false
+  keepsForwardDirection : Bool := false
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's

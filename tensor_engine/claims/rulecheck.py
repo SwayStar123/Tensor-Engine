@@ -85,8 +85,9 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "residual pre-norm and normalized, contract, attend, expand, gain, lerp, bias / act / offset / reshape / "
         "rope / stream, add, concat at init and training scale), with the chain rule (a gradient bounded by the sum of the contributions "
         "of the ops reading it) and every rule's success as hypotheses. The change channels: `deltaChannels` "
-        "models solve._delta_terms (shared, local, prop, prop_grown; a channel's own terms followed by those emitted to it; "
-        "compared with solve by the differential test) and `change_graph_sound` propagates the forward scale and "
+        "models the four shared, local, prop and prop_grown channels, with a channel's own terms followed by its "
+        "emits. The differential test also covers the init-direction split through `deltaWithForwardDirection`. "
+        "`change_graph_sound` propagates the forward scale and "
         "the four channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
         "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness, "
         "itself derived for the op kinds with `DeltaHyp` constructors (ChannelBridge.lean; grouped, shortconv and "
@@ -304,8 +305,8 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
     bounds=Bounds.UPPER,
     used_by="solve.evaluate (the whole propagation: forward scales, changes per channel, residual streams' fixed point)",
     statement=(
-        "solve.evaluate's propagation, residual streams included (Rules/Sweep.lean: `sweep` models solve._propagate, "
-        "`evaluateStreams` its loop; equal to solve on every derivation of the differential test): run from the "
+        "The four-channel propagation of solve.evaluate, residual streams included (`sweep` and `evaluateStreams`). "
+        "The executable differential test includes the init-direction split through `sweepWithForwardDirection`. Run from the "
         "graph's inputs (scale 1, no change), when the stream iteration converges within the loop's cap (the model's "
         "default Rules.MAX_STREAM_ITERATIONS = 20; any cap: `evaluate_sound_cap`; a larger cap gives the same "
         "converged run: `evaluateStreams_fuel_mono`; the differential test passes solve.MAX_STREAM_ITERATIONS) and every rule's require_le checks hold, every tensor's computed forward exponent and change "

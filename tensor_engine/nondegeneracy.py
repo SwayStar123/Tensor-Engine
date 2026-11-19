@@ -169,7 +169,7 @@ def _classify(source: solve.RowSource | None, term: Affine | None,
             return "definition", channel, owner, None
         if channel == "F":
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
-        if channel == "Dshared" or (channel == "Dlocal" and "mu" in kinds):   # Dlocal: a routed update's fluctuation
+        if channel in ("Dshared", "Dinit_direction") or (channel == "Dlocal" and "mu" in kinds):
             return ("grown" if "mu" in kinds and changes else "update"), channel, owner, None
         if channel.startswith("N"):                  # a fresh-per-step noise channel (`rules.NOISE_CHANNELS`)
             return "noise", channel, owner, None
@@ -187,7 +187,7 @@ def _targets(channel: str | None) -> list[str]:
     """The rule phases whose terms a row of this channel bounds."""
     if channel == "F":
         return ["forward"]
-    if channel in ("Dshared", "Dlocal", "Dprop", "Dprop_grown"):
+    if channel is not None and channel.startswith("D") and channel[1:] in rules.CHANGE_CHANNELS:
         return [channel[1:]]
     if channel is not None and channel.startswith("N"):
         return [channel[1:]]                     # the noise channel's own delta rule (the op's noise terms)
@@ -196,7 +196,7 @@ def _targets(channel: str | None) -> list[str]:
     if channel == "Sprop":
         return [str(solve.Channel.PROP)]
     if channel == "S":
-        return [str(c) for c in (solve.Channel.PROP_GROWN, solve.Channel.SHARED, solve.Channel.LOCAL)]
+        return [str(c) for c in (solve.Channel.PROP_GROWN, *rules.OWN_CHANNELS)]
     return []
 
 

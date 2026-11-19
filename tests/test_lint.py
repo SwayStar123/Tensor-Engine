@@ -287,7 +287,8 @@ def test_hyper_residual_blocks_fading_with_depth():
                             "stream 'stream'")
     assert found.scaling == ("per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L blocks "
                              "L^-1 at init (a CLT sum: writes orthogonal across blocks, claims.HYPER_DEPTH_BOUND) and "
-                             f"L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
+                             "L^(-1/2) per step (coefficient steps follow the init branch directions and branch "
+                             "changes add coherently): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
 
 
 @pytest.mark.parametrize("graph", [conformance_graph(), _hyper_tied()], ids=["untied", "tied"])
@@ -345,11 +346,13 @@ def _expected_share(op, derivation, how):
         return factor + forward[branch], each_change, gap + stream, each_change + gain
     if op.kind == "hyper_residual":
         write, branch = op.inputs[2].name, op.inputs[3].name
-        each_change = factor + mono_max(_present(MUL_DELTA, a=forward[write], da=delta[write], b=forward[branch],
-                                                 db=delta[branch]))
+        (coefficient_step,) = _present(MUL_DELTA, da=delta[write], b=forward[branch])
+        trained = mono_max(_present(MUL_DELTA, a=forward[write], da=delta[write], db=delta[branch]))
+        each_change = factor + mono_max([coefficient_step, trained])
+        change = factor + mono_max([coefficient_step + aligned_gain(depth, Coherence.INDEPENDENT), trained + gain])
         (gap,) = HYPER_DEPTH_BOUND.exponent(factor=factor, depth=depth, write=forward[write], branch=forward[branch],
                                             stream=stream)
-        return factor + forward[write] + forward[branch], each_change, gap + stream, each_change + gain
+        return factor + forward[write] + forward[branch], each_change, gap + stream, change
     entry = op.inputs[1].name
     (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
     return forward[entry], delta[entry], forward[entry], delta[entry] + weight + gain

@@ -470,6 +470,12 @@ def activation_gain(size: Expr) -> Expr:
     return Term(activation_gains(size), 0, 1)
 
 
+def depth_product_delta(a: Expr, da: Expr, b: Expr, db: Expr, depth: Expr) -> Expr:
+    """Sum a product's change over depth with `b` supplying its direction."""
+    return Cat(Sum(SumGains(depth, Str("forward_depth_how")), present("MUL_DELTA", da=da, b=b)),
+               Sum(SumGains(depth, Str("depth_how")), present("MUL_DELTA", a=a, da=da, db=db)))
+
+
 def value_change_gains(size: Expr) -> Expr:
     """The gains of an averaged values' change over ``size`` positions (`rules.value_change_gains`): the more coherent
     of the alignment's and the values' own (value_independence)."""

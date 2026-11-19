@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from .. import rulelang
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
@@ -54,7 +55,7 @@ class Gain(Primitive):
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
-                         uses=graph._parameter_uses(x, dims, name=name))
+                         uses=graph._parameter_uses(x, dims, name=name), fixed_coefficients=p.fan_out == ONE)
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
@@ -79,6 +80,9 @@ class Gain(Primitive):
     def parameter_multiplied_inputs(self, op):
         return (0,)
 
+    def updates_forward_direction(self, op):
+        return op.attrs["fixed_coefficients"]
+
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "gain", forward=claim("GAIN_FORWARD", sigma=SIGMA, x=X),
@@ -100,7 +104,7 @@ class Gain(Primitive):
         return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
 
     def gradient_support(self, op):
-        return per_entry_support(op)
+        return per_entry_support(op, frozenset({"fixed_coefficients"}))
 
     def hidden_after(self, op, hidden):
         return KEPT if hidden == ZERO else None     # 0 g = 0 for a finite gain; -inf g has g's (either) sign

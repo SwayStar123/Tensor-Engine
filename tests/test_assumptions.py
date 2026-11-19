@@ -96,8 +96,8 @@ def test_helpers_accept_strings_and_members():
 
 
 def test_change_channels_have_stable_serialized_names():
-    assert CHANNELS == ("shared", "local", "prop", "prop_grown")
-    assert [f"D{c}" for c in CHANNELS] == ["Dshared", "Dlocal", "Dprop", "Dprop_grown"]
+    assert CHANNELS == ("shared", "local", "prop", "prop_grown", "init_direction")
+    assert [f"D{c}" for c in CHANNELS] == ["Dshared", "Dlocal", "Dprop", "Dprop_grown", "Dinit_direction"]
 
 
 def test_training_scale_dominance():

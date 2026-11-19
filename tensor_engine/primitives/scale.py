@@ -51,6 +51,9 @@ class Scale(Primitive):
     def linear_inputs(self, op):
         return (0,)
 
+    def keeps_forward_direction(self, op):
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor", "imposed_scale_inputs"}
+
     builders = ("scale",)
 
     sums = Sums.NONE  # a multiplier

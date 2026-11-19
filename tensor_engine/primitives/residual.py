@@ -82,6 +82,7 @@ class Residual(Primitive):
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
+    sums_forward_directions = True
 
     def axis_links(self, op):
         links = same_axes(op, [0, 1])
@@ -104,7 +105,7 @@ class Residual(Primitive):
                                   "branches of {name} summed over depth stay within the stream's scale at init"),
                           Ref("kept")))),
         # Summed over the L blocks with each channel's depth coherence (`rules.depth_coherence`): the blocks' own
-        # updates coherently, stream changes pushed through each block's independent init Jacobian as a random sum
+        # updates coherently, fixed-direction coefficient steps and independent init Jacobian actions as random sums
         # (aligned, the worst case true for any trained stack, for tied blocks: claims.RESIDUAL_DEPTH_SUMS). A
         # normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change; its
         # learned step a adds its own update times (branch - stream). A stream change acted on by grown maps compounds
@@ -204,8 +205,7 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
     def depth_share(self, op, derivation):
-        """The L branches summed as the rules sum them (`Primitive.depth_rules`): per step coherently (claims.RESIDUAL_DEPTH_SUMS
-        (2)), at init the forward rule's requirement (CLT, or coherent if depth-tied); none for a normalised one."""
+        """Read the init and per-step depth sums at the derivation's scales."""
         stream, branch = op.inputs
         forward = derivation.forward
         dxs = [None, derivation.delta[branch.name]]
@@ -214,6 +214,8 @@ class Residual(Primitive):
         change = mono_max(changes) if changes else None
         each_change = mono_max(one_changes) if one_changes else None
         bound = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
+        if branch.name in derivation.directional_changes and not rules.init_write_coherent(op, derivation.assumptions):
+            bound = "coefficient steps follow the init branch directions and branch changes add coherently"
         if _normalized(op):       # its forward rule gives no sum to read; one block's write is the capture law's
             scales = _DerivedScales(forward)
             scales.factors = derivation.factors

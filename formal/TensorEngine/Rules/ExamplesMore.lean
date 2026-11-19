@@ -152,7 +152,8 @@ def ops : List GOp :=
    residual "res_mlp" "step_mlp" 15 19,
    linear a "unembed" 20 (width 1) Exp.one (width (-1)) (width (-1)),
    { op := { kind := "gain", fn := "-", paramName := some "logit_scale", normKind := "-", inputSizes := [Exp.one],
-             outputSize := Exp.one, outputName := "logit_scale" },
+             outputSize := Exp.one, outputName := "logit_scale", forwardDirectionUpdate := true,
+             keepsForwardDirection := true },
      inputs := [21], p := some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
      ctx := { assumptions, exact := some (width (-1/2)) } }]
 

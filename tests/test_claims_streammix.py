@@ -390,6 +390,34 @@ def test_rules_read_these_claims():
     assert used - outside == area
 
 
+@pytest.mark.parametrize("init", ["orthogonal", "tied", "shared_mean"])
+def test_hyper_residual_depth_roles_follow_the_vector_factor(init):
+    from tensor_engine.claims.attainment import Symbolic
+
+    op = _op(conformance_graph(), "hyper_residual")
+    depth = op.attrs["depth"]
+    name = op.output.name
+    a = Assumptions(depth_tied=(name,) if init == "tied" else (),
+                    coherent_write_means=(name,) if init == "shared_mean" else ())
+    forward_how = rules.Coherence.INDEPENDENT if init == "orthogonal" else rules.Coherence.ALIGNED
+    for i, role, how in ((2, "dx2+factor+gain+x3", forward_how),
+                         (3, "dx3+factor+gain+x2", rules.Coherence.ALIGNED)):
+        live = tuple(j == i for j in range(4))
+        (reading,) = Symbolic().run(op, "delta", rules.Channel.SHARED, a, None, live)
+        assert reading.role == role
+        terms = rules.delta(op, [Mono()] * 4, [X if on else None for on in live], None, _Ctx(a))
+        assert terms == [X + FACTOR + rules.aligned_gain(depth, how)]
+        keys = [key for key in ATTAINS_ENTRIES if key[:3] == ("hyper_residual", "delta", "equicorrelated_sum")
+                and key[-1] == role]
+        assert keys
+        if i == 2:
+            assert all("init branch direction" in ATTAINS_ENTRIES[key] and "depth_tied" in ATTAINS_ENTRIES[key]
+                       for key in keys)
+        else:
+            assert "stated depth-coherence policy" in ATTAINS_ENTRIES[("hyper_residual", "delta",
+                                                                      "equicorrelated_sum", 0, role)]
+
+
 def test_attains_entries_name_known_claims():
     from tensor_engine.claims import CLAIMS as ALL
     for (kind, direction, source, term, role), value in ATTAINS_ENTRIES.items():

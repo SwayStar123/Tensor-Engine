@@ -185,7 +185,9 @@ ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", 
          "memory", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
-    "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, rules.stream_depth_tied(env.op, env.a)),
+    "depth_how": lambda env: rules.change_depth_coherence(env.op, env.a, env.ctx.channel),
+    "forward_depth_how": lambda env: rules.change_depth_coherence(
+        env.op, env.a, env.ctx.channel if env.ctx.channel in rules.NOISE_CHANNELS else rules.Channel.FORWARD),
     "gradient_scale": lambda env: env.a.gradient_scale,
     "gradient_coherence": _gradient_coherence,
     "activation_alignment": lambda env: env.a.activation_alignment,

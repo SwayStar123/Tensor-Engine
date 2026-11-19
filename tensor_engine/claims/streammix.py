@@ -439,6 +439,9 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
+_FORWARD_DEPTH = ("upper_only: the coefficient step keeps the init branch direction. Orthogonal init branches give "
+                  "the CLT sum (HYPER_DEPTH_BOUND). Use the coherent bound with depth_tied or a shared init component")
+_WRITE_ON_INIT = "dx2+factor+gain+x3"
 _SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, "
              "iters)); no lower bound is proved")
 _HYPER_DELTA = {
@@ -447,7 +450,7 @@ _HYPER_DELTA = {
     "dx1+gain+gain+x0": ("the mixing's change on the stream, its deviation (fixed_sum_annihilation) and, with a "
                          "column defect, its mean (hyper_stream_deviation): bounded by the stream; "),
     "dx2+dx3+factor+gain": "second-order term (the write's change on the branch's change); ",
-    "dx2+factor+gain+x3": "the write vector's change on the branch; ",
+    _WRITE_ON_INIT: "the write vector's change on the init branch; ",
     "dx3+factor+gain+x2": "the branch's change through the write vector; ",
 }
 # the deviation channel (the change rule on the streams' deviations): over the streams only, no depth sum
@@ -455,7 +458,7 @@ _HYPER_DEVIATION = {
     "dev0+dx1+gain+gain": "the mixing's change on the stream's deviation (fixed_sum_annihilation): bounded by it; ",
     "dx0+dx1+gain": "the mixing's change on the deviation's change (fixed_sum_annihilation): bounded by it; ",
     "dx1+gain+x0": "the mixing's change on the mean through the column sums (hyper_stream_deviation); ",
-    "dx2+factor+x3": _HYPER_DELTA["dx2+factor+gain+x3"], "dx3+factor+x2": _HYPER_DELTA["dx3+factor+gain+x2"],
+    "dx2+factor+x3": _HYPER_DELTA[_WRITE_ON_INIT], "dx3+factor+x2": _HYPER_DELTA["dx3+factor+gain+x2"],
     "dx2+dx3+factor": _HYPER_DELTA["dx2+dx3+factor+gain"],
 }
 _STREAMS_CLT = ("upper_only: the CLT part of the sum over the streams needs their terms uncorrelated, not established "
@@ -503,8 +506,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
          "start)"),
     ("hyper_residual", "delta", "column_substochastic_transport", 0, "dx0"):
         "upper_only: the transport does not expand the stream change; ties with the blocks' changes can cancel",
-    **{("hyper_residual", "delta", "equicorrelated_sum", 0, role): _DEPTH_COHERENT for role in _HYPER_DELTA},
-    **{("hyper_residual", "delta", "equicorrelated_sum", 1, role): _DEPTH_CLT for role in _HYPER_DELTA},
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, role):
+       _FORWARD_DEPTH if role == _WRITE_ON_INIT else policy
+       for term, policy in ((0, _DEPTH_COHERENT), (1, _DEPTH_CLT)) for role in _HYPER_DELTA},
     **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
        for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     **{("hyper_residual", "delta", "hyper_stream_deviation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
@@ -516,7 +520,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
        for term in (0, 1) for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
-       for term, role in ((0, "dx2+factor+gain+x3"), (1, "dx3+factor+gain+x2"), (2, "dx2+dx3+factor+gain"))},
+       for term, role in ((0, _WRITE_ON_INIT), (1, "dx3+factor+gain+x2"), (2, "dx2+dx3+factor+gain"))},
     **{("hyper_residual", "delta", "mul_delta", term, role): "upper_only: " + _HYPER_DEVIATION[role] + _TIES
        for term, role in ((0, "dx2+factor+x3"), (1, "dx3+factor+x2"), (2, "dx2+dx3+factor"))},
     **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, prefix + role):

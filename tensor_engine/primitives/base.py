@@ -592,6 +592,16 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
 
+    sums_forward_directions = False
+
+    def updates_forward_direction(self, op: Op) -> bool:
+        """Whether the parameter changes only the coefficients of fixed init vectors."""
+        return False
+
+    def keeps_forward_direction(self, op: Op) -> bool:
+        return (self.sums_forward_directions or self.updates_forward_direction(op)
+                or len(op.inputs) == 1 and self.value_preserving_inputs(op) == (0,))
+
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
         passing ``inner()`` claims the output is that input's entries at every instance of the op (a stream start is
@@ -779,15 +789,24 @@ class Primitive:
         raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
 
     def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
-        """The terms the forward rule requires within the stream's scale and the delta rule's terms in the shared channel
-        for input changes ``dxs`` (None: none), for the L blocks or (``one_block``) one: what `depth_share` reads."""
+        """Read the forward requirements and write changes for one or all blocks."""
         if one_block:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
         xs = [derivation.forward[t.name] for t in rules.operands(op)]
         self.forward(op, xs, p, reading)
-        return reading.required, self.delta(op, xs, dxs, p, reading)
+        fixed = [derivation.directional_changes.get(t.name, {}) if dx is not None else {}
+                 for t, dx in zip(op.inputs, dxs)]
+        direction = rules.Channel.FORWARD
+        if not self.sums_forward_directions or not any(fixed):
+            return reading.required, self.delta(op, xs, dxs, p, reading)
+        shared = [mono_max(v for c, v in parts.items() if c != direction and v is not None) if parts else dx
+                  for dx, parts in zip(dxs, fixed)]
+        changes = self.delta(op, xs, shared, p, reading)
+        reading.channel = direction
+        frozen = None if p is None else rules.ParamScales(p.sigma, None, derivation.scales[op.param.name].grown)
+        return reading.required, changes + self.delta(op, xs, [parts.get(direction) for parts in fixed], frozen, reading)
 
     def axis_links(self, op: Op) -> tuple[tuple, ...]:
         """Which axes of the op index one coordinate space, as groups of slots: ``("in", i, k)`` input i's feature axis
@@ -1352,9 +1371,14 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     one branch gradient per block."""
     depth, tied = op.attrs["depth"], rules.stream_depth_tied(op, d.assumptions)
     mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
+    directional = d.directional_changes.get(branch)
+    own = (d.own.get(branch) if directional is None else
+           mono_max(v for c in (rules.Channel.SHARED, rules.Channel.LOCAL) if (v := directional[c]) is not None))
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
              (mean, Coherence.ALIGNED),
-             (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
+             (own, rules.depth_coherence(rules.Channel.SHARED, tied)),
+             ((directional or {}).get(rules.Channel.FORWARD), rules.change_depth_coherence(
+                 op, d.assumptions, rules.Channel.FORWARD)),
              (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])

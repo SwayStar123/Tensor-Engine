@@ -34,7 +34,7 @@ from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, s
 from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
-from tests.patching import patch_claim, without_facts
+from tests.patching import patch_claim, patch_depth_coherence, without_facts
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -162,6 +162,20 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
     d = conformance_derivation(ADAM, init_independent_of=("depth",))
     _assert_sinkhorn_reads_unknown(d)
     assert d.params["W_res"].sigma == Mono.of(width=-1)
+
+
+def test_hyper_write_gate_lr_follows_the_init_write_depth_sum(monkeypatch):
+    def derive_gate():
+        graph = conformance_graph(scale=-L / 2, random_biases=True)
+        graph.freeze(*(name for name in graph.params if name != "S_post"))
+        return derive_for(graph, ADAM, init_independent_of=("depth",))
+
+    fixed = derive_gate()
+    patch_depth_coherence(monkeypatch, init_direction="aligned")
+    old = derive_gate()
+    aligned, independent = (rules.aligned_gain(L, how) for how in (rules.Coherence.ALIGNED, rules.Coherence.INDEPENDENT))
+    assert parameterize(fixed, ADAM)["S_post"].lr.get("depth") == (
+        parameterize(old, ADAM)["S_post"].lr + aligned - independent).get("depth")
 
 
 def test_tied_hyper_residual_sums_its_writes_coherently():

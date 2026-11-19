@@ -13,8 +13,8 @@
    Functions and the keys they read (besides the op, parameter, context and assumption keys below):
      forward            xs                     -> rules.forward(op, xs, p, ctx)
      delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
-     delta_terms        xs dxs_s dxs_l dxs_p dxs_g  -> solve._delta_terms (the four channels' terms (shared, local,
-                                                  prop, prop_grown), `_`-separated; req and emit are not reported)
+     delta_terms        xs dxs_s dxs_l dxs_p dxs_g dxs_f  -> solve._delta_terms (shared, local, prop, prop_grown,
+                                                  init_direction, `_`-separated; req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
      sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
@@ -36,7 +36,7 @@
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
                                                   number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
                                                   `Rules.MAX_STREAM_ITERATIONS` = 20).
-                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p~g;...>
+                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p~g~d;...>
                                                   streams=<name>opt~opt|...|->` (a stream's prop and prop_grown
                                                   changes) or `error <message>`.
      sweep_builtin      name strict (cap)      -> the same for a graph defined in Lean (`Rules/Examples.lean`):
@@ -214,6 +214,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let acrossOverlaps ← if ao == "-" then pure [] else (ao.splitOn "|").mapM (parseNamed "across overlap")
   let dt := str f "dt" "-"
   let depthTied := if dt == "-" then [] else dt.splitOn "|"
+  let cwm := str f "cwm" "-"
+  let coherentWriteMeans := if cwm == "-" then [] else cwm.splitOn "|"
   let cc := str f "cc" "_"
   let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
   let bm := str f "bm" "-"
@@ -226,7 +228,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            valueIndependence := str f "vi" "1", updateRanks, initCoherent, coherentAverages, acrossOverlaps, depthTied,
-           copyCommon,
+           coherentWriteMeans, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -256,7 +258,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",
-           defect := ← opt f "defect" }
+           defect := ← opt f "defect", forwardDirectionUpdate := bool f "forward_direction_update",
+           keepsForwardDirection := bool f "keeps_forward_direction" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none
@@ -370,7 +373,8 @@ def answerSweep (f : Fields) : Except String String := do
     | some c => match c.toNat? with
       | some n => pure n
       | none => throw "bad cap"
-  match evaluateStreams (bool f "strict") ops (inputVals nIn) cap [] 0 with
+  let inputs := (inputVals nIn).map fun v => (v, (none : Option Exp))
+  match iterateStreams (sweepWithForwardDirection (bool f "strict") ops inputs) inputs cap [] 0 with
   | some (vals, S, conv, k) =>
     if let some index := lookupField f "node" then
       let i ← match index.toNat? with
@@ -382,7 +386,7 @@ def answerSweep (f : Fields) : Except String String := do
       let vs ← o.inputs.mapM fun j => match vals[j]? with
         | some v => pure v
         | none => throw "node input out of range"
-      let xs := vs.map (·.1)
+      let xs := vs.map (·.1.1)
       let (terms, _) ← (forward o.op xs o.p o.ctx).run {}
       let eff ← match o.op.keys with
         | none => pure none
@@ -391,7 +395,7 @@ def answerSweep (f : Fields) : Except String String := do
           pure (some e)
       let ins := ".".intercalate (o.inputs.map toString)
       return s!"ok in={ins} xs={showOptList (xs.map some)} mean_collision={showOpt o.op.meanCollision} effective_count={showOpt eff} terms={showOptList (terms.map some)}"
-    let vs := if vals.isEmpty then "-" else ";".intercalate (vals.map showVal)
+    let vs := if vals.isEmpty then "-" else ";".intercalate (vals.map fun (v, d) => s!"{showVal v}~{showOpt d}")
     return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"
   | none => throw "a rule failed"
 
@@ -403,12 +407,11 @@ def answer (fn : String) (f : Fields) : Except String String := do
   if fn == "delta" then
     return runRule (some' (delta (← opInfo f) (← list f "xs") (← optList f "dxs") (← params f) ctx))
   if fn == "delta_terms" then
-    -- the four channels' terms, separated by `_`
-    let m := deltaChannels (← opInfo f) (← list f "xs") (← optList f "dxs_s") (← optList f "dxs_l")
-      (← optList f "dxs_p") (← optList f "dxs_g") (← params f) ctx
+    let m := deltaWithForwardDirection (← opInfo f) (← list f "xs") (← optList f "dxs_s") (← optList f "dxs_l")
+      (← optList f "dxs_p") (← optList f "dxs_g") (← optList f "dxs_f") (← params f) ctx
     return match m.run {} with
-      | .ok ((tS, tL, tP, tG), _) =>
-        let terms := tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some ++ [none] ++ tG.map some
+      | .ok ((tS, tL, tP, tG, tF), _) =>
+        let terms := List.intercalate [none] ([tS, tL, tP, tG, tF].map (·.map some))
         s!"ok terms={showOptList terms} req=- emit=-"
       | .error e => s!"error {e}"
   if fn == "backward" then
