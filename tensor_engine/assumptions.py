@@ -626,9 +626,9 @@ BACKWARD_SCALE_COEFFICIENT = Stated(
     "backward scale coefficient",
     "The backward product W0^T g of a source `backward_scale` certifies is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM) with coefficient 1; only its scale is certified (P60b: proved on paper, refereed, "
-    "not in Lean). A Gaussian source read only through causal products W_t x, W_t^T g (W_t = c_t W0 + Delta_t, Delta_t "
-    "built from earlier outputs: SGD, Adam, sign, Muon, decoupled decay), with Q vector queries per orientation and "
-    "d* = min(fan_in, fan_out) >= 4Q - 2, has every executed ||W0^T g||^2 within [c_Q, K*^2] of sigma^2 (fan_out / "
+    "not in Lean). A Gaussian source read only through causal products W_t x, W_t^T g (W_t = c_t W0 + Delta_t, c_t "
+    "and Delta_t built from earlier outputs: SGD, Adam, sign, Muon, decoupled decay, QK-Clip), with Q vector queries "
+    "per orientation and d* = min(fan_in, fan_out) >= 4Q - 2 at and above the base build, has every executed ||W0^T g||^2 within [c_Q, K*^2] of sigma^2 (fan_out / "
     "fan_in) ||g||^2 (RMS norms), each source failing with probability <= (Q + 2) e^(-d*/32), so only as d* grows; a "
     "tall source (fan_out / fan_in <= rho < 1 on the whole family) within [(1 - sqrt rho)^2, (1 + sqrt rho)^2] for "
     "every g. The coefficient is not 1: c_Q is vacuous (9e-53 at Q = 24), SGD in a residual network moves the trained "

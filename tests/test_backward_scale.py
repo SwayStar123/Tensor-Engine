@@ -117,7 +117,7 @@ def _square(out=None, grows: bool = True) -> Graph:
 @pytest.mark.parametrize("graph, why", [
     (lambda: chain(uses=Mono.of(width=1)), "W: its queries grow along width"),
     (lambda: chain(base_uses=None), "W: its per-step uses at the base build are unknown"),
-    (lambda: _square(lambda g: g.dim("wide", width=2, base_size=64)), "W: its aspect fan_out / fan_in grows along width"),
+    (lambda: _square(lambda g: g.dim("wide", width=2, base_size=64)), "W: its aspect fan_out / fan_in grows"),
     (lambda: _square(lambda g: g.dim("head", width=1, heads=-1, base_size=64)), "W: a fan shrinks along heads"),
     (lambda: _square(grows=False), "W: d* grows along no axis"),
 ], ids=["growing_queries", "unknown_uses", "widening", "shrinking", "fixed_fans"])
@@ -145,6 +145,20 @@ def test_unknown_sizes_transposed_detached_and_non_gaussian_sources_are_not_cert
     assert reason(pretrained) == "W: its init is not a Gaussian draw"
 
 
+def test_a_broadcast_stack_is_tall_only_when_the_stacked_matrix_is():
+    """A broadcast stack's backward sums its members' W_m^T g_m: the stacked (G k x d) matrix's transpose. Four 8 x 64
+    members stack to 32 < 64 (tall); four 32 x 64 members to 128, so the count decides."""
+    def stack(rows):
+        g = Graph()
+        n, group = g.dim("hidden", width=1, base_size=64), g.dim("experts", base_size=4)
+        h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), n, "V", base_uses=USES), "tanh",
+                  "a")
+        g.loss(g.act(g.grouped(h, group, g.dim("rows", base_size=rows), "W", base_uses=USES), "tanh", "h"))
+        return g
+    assert reason(stack(8)).startswith("certified: W: tall, fan_out / fan_in = 32/64")
+    assert reason(stack(32)) == "W: d* grows along no axis, and the certificate is a width limit"
+
+
 @pytest.mark.parametrize("steps", [-1, True, 2.5])
 def test_the_horizon_is_a_nonnegative_integer(steps):
     with pytest.raises(ValueError, match="steps must be a nonnegative integer"):
@@ -161,8 +175,8 @@ def test_the_constant_and_the_threshold():
 # ----- executed: the shipped path ---------------------------------------------------------------------------------
 
 def _reuse_ratio(d: int, queries: int, rng) -> float:
-    """||W0^T g||^2 / ||g||^2 for a frozen square Gaussian W0 (entries N(0, 1/d), CLT size 1) and g after ``queries`` - 1
-    reuses x_(t+1) = (I - W0 W0^T / 3) x_t, ``queries`` per orientation (P60b numerics (a), inside the query class)."""
+    """||W0^T g||^2 / ||g||^2 for a frozen square Gaussian W0 (entries N(0, 1/d), CLT size 1) and g after
+    ``queries`` - 1 reuses x_(t+1) = (I - W0 W0^T / 3) x_t, ``queries`` per orientation (P60b numerics (a), inside the query class)."""
     w = rng.standard_normal((d, d)) / math.sqrt(d)
     x = rng.standard_normal(d)
     for _ in range(queries - 1):
@@ -187,8 +201,8 @@ def test_the_scale_is_kept_where_certified_and_lost_where_the_budget_is_exceeded
 def test_certified_trained_gradients_conform_on_graphmodel():
     """Regression check through `validate.conformance` (GraphModel, Adam, 3 steps, widths 64-1024, batch 1 x 1
     position): the sources the gradients pass are certified (W_h1: Q = 1 x 4 = 4, d* = 32 >= 14 at the base build;
-    W_out tall, 16 / 32; W_in's backward reaches only the data), so no random backward regime is stated, and the measured trained gradients match
-    the derived exponents."""
+    W_out tall, 16 / 32; W_in's backward reaches only the data), so no random backward regime is stated, and the
+    measured trained gradients match the derived exponents."""
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured, off
     graph, base = mlp(), {"in": 32, "hidden": 32, "out": 16}

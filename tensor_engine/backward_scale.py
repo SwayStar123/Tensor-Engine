@@ -11,7 +11,8 @@ from .assumptions import (BACKWARD_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDEN
 from .errors import DerivationError
 from .exponents import Mono
 
-REGIMES = {GradientScale.INIT: RANDOM_BACKWARD_INDEPENDENCE, GradientScale.TRAINING: TRAINED_RANDOM_BACKWARD_INDEPENDENCE}
+REGIMES = {GradientScale.INIT: RANDOM_BACKWARD_INDEPENDENCE,
+           GradientScale.TRAINING: TRAINED_RANDOM_BACKWARD_INDEPENDENCE}
 
 
 def width_threshold(queries: int) -> int:
@@ -33,16 +34,26 @@ class Budget:
     reason: str
 
 
+CONSTRAINT = "a constraint projects or retracts it"      # from its registration (Stiefel): at init too
+
+
 def weight_read(optimizer, param, geometry) -> str | None:
     """Why ``optimizer``'s executed step reads ``param``'s weight other than through products (None: it does not)."""
     if optimizer.manifold_for(param, geometry) is not None:
-        return "a constraint retracts it"
+        return CONSTRAINT
     transform = optimizer.transform_for(param, geometry)
-    if transform.weight_relative:
+    if _relative(transform):
         return "its step is a multiple of its own scale (a trust ratio)"
     if optimizer.gradient_coupled_l2_for(param, geometry) and not transform.linear:
         return "L2 coupled into a step not linear in the gradient reads it entrywise"
     return None
+
+
+def _relative(transform) -> bool:
+    """Whether ``transform`` or one it wraps is weight-relative (`Transform.weight_relative`)."""
+    from .calculus import Transform
+    inner = [value for value in vars(transform).values() if isinstance(value, Transform)]
+    return transform.weight_relative or any(map(_relative, inner))
 
 
 def _grows(m: Mono) -> set[str]:
@@ -53,33 +64,54 @@ def _shrinks(m: Mono) -> set[str]:
     return {axis for axis, power in m.powers if power < 0}
 
 
-def _budget(name: str, ops, geometry, snapshots: int | None, read: str | None) -> Budget:
-    """``name``'s certificate from its uses ``ops`` and `ParamGeometry` at ``snapshots`` (None: no horizon stated);
-    ``read``: why its executed step reads it other than through products (None: it does not)."""
+def _refusal(p, ops) -> str | None:
+    """Why the source ``p`` is outside P60b's query class whatever its sizes and counts (None: it is not)."""
     from .primitives import of
     from .primitives.linear import drawn
-    p = ops[0].param
     if p.pretrained or not drawn(p):
-        return Budget(False, f"{name}: its init is not a Gaussian draw")
-    if transposed := next((op for op in ops if of(op).param_transposed(op)), None):
-        return Budget(False, f"{name}: its use {transposed.output.name} reads it transposed, whose backward is a "
-                             "forward product W0 g (P60b's corollary, not written out)")
-    if (k := geometry.base_fan_out) is None or (d := geometry.base_fan_in) is None:
+        return "its init is not a Gaussian draw"
+    if p.ball is not None:
+        return "a norm ball renormalises its columns in place"
+    for op in ops:
+        if not of(op).applies_matrix:
+            return f"read other than through a product ({op.kind} {op.output.name})"
+        if of(op).param_transposed(op):
+            return (f"its use {op.output.name} reads it transposed, whose backward is a forward product W0 g "
+                    "(P60b's corollary, not written out)")
+        if op.attrs.get("parameter_map") is not None:
+            return f"its use {op.output.name} reads a mapped view of it"
+    return None
+
+
+def _uncounted(ops, tied: bool) -> str | None:
+    """Why the source's vector queries are not all in its `ParamGeometry` counts (None: they are)."""
+    if tied:
+        return "depth-tied: each layer's transpose query is not counted"
+    detached = next((op for op in ops if op.attrs.get("parameter_detached")), None)
+    return None if detached is None else f"a detached use ({detached.output.name}) whose queries are not counted"
+
+
+def _budget(name: str, ops, geometry, snapshots: int | None, read: str | None, tied: bool) -> Budget:
+    """``name``'s certificate from its uses ``ops`` and `ParamGeometry` at ``snapshots`` (None: no horizon stated);
+    ``read``: why its executed step reads it other than through products (None: it does not); ``tied``: depth-tied."""
+    p = ops[0].param
+    if (why := _refusal(p, ops)) is not None:
+        return Budget(False, f"{name}: {why}")
+    members = [dim.base_size for dim in p.group_dims]       # a stack's backward is the stacked matrix's at worst
+    if (k := geometry.base_fan_out) is None or (d := geometry.base_fan_in) is None or None in members:
         return Budget(False, f"{name}: its fans at the base build are unknown")
-    if widening := _grows(p.fan_out - p.fan_in):
+    stacked, out = k * math.prod(members), sum((dim.size for dim in p.group_dims), p.fan_out)
+    if widening := _grows(out - p.fan_in):
         return Budget(False, f"{name}: its aspect fan_out / fan_in grows along {', '.join(sorted(widening))}")
-    if k < d:
-        return Budget(True, f"{name}: tall, fan_out / fan_in = {k}/{d} < 1 at the base build and not growing: every g")
+    if stacked < d:
+        return Budget(True, f"{name}: tall, fan_out / fan_in = {stacked}/{d} < 1 at the base build and not growing: "
+                            "every g")
     if shrinking := _shrinks(p.fan_in) | _shrinks(p.fan_out):
         return Budget(False, f"{name}: a fan shrinks along {', '.join(sorted(shrinking))}")
     if not _grows(p.fan_in) & _grows(p.fan_out):
         return Budget(False, f"{name}: d* grows along no axis, and the certificate is a width limit")
-    if other := next((op for op in ops if not of(op).applies_matrix), None):
-        return Budget(False, f"{name}: read other than through a product ({other.kind} {other.output.name})")
-    if detached := next((op for op in ops if op.attrs.get("parameter_detached")), None):
-        return Budget(False, f"{name}: a detached use ({detached.output.name}) whose queries are not counted")
-    if read is not None:
-        return Budget(False, f"{name}: {read}")
+    if (why := read or _uncounted(ops, tied)) is not None:
+        return Budget(False, f"{name}: {why}")
     if growing := _grows(geometry.uses):
         return Budget(False, f"{name}: its queries grow along {', '.join(sorted(growing))}")
     if geometry.base_uses is None:
@@ -90,9 +122,10 @@ def _budget(name: str, ops, geometry, snapshots: int | None, read: str | None) -
     count = f"Q = {geometry.base_uses} uses per step x {snapshots} snapshot(s) = {queries}"
     if d_star < (threshold := width_threshold(queries)):
         return Budget(False, f"{name}: query budget exceeded, {count}: d* = {d_star} < 4Q - 2 = {threshold}")
-    low, high = band(queries, k / d)
-    return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within [10^{low:.1f}, "
-                        f"10^{high:.2f}] of the CLT size as d* grows")
+    low, high = band(queries, stacked / d)
+    interval = f"[10^{math.floor(low * 10) / 10}, 10^{math.ceil(high * 100) / 100}]"       # rounded outward
+    return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within {interval} of the CLT size "
+                        "as d* grows")
 
 
 def budgets(graph, assumptions) -> dict[str, Budget]:
@@ -101,7 +134,8 @@ def budgets(graph, assumptions) -> dict[str, Budget]:
     from .provenance import cached
     training = assumptions.gradient_scale == GradientScale.TRAINING
     snapshots = (None if assumptions.steps is None else assumptions.steps + 1) if training else 1
-    reads = None if not training or assumptions.weight_reads is None else dict(assumptions.weight_reads)
+    reads = None if assumptions.weight_reads is None else {
+        name: why for name, why in assumptions.weight_reads if training or why == CONSTRAINT}
     key = ("backward budgets", snapshots, None if reads is None else tuple(sorted(reads.items())), training)
     return cached(key, graph, lambda: _budgets(graph, snapshots, reads, training))
 
@@ -109,12 +143,13 @@ def budgets(graph, assumptions) -> dict[str, Budget]:
 def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
     from .param_geometry import param_geometry
     from .primitives import of
+    from .provenance import zero_at_init
     uses: dict[str, list] = {}
     for op in graph.ops:
         if op.param is not None:
             uses.setdefault(op.param.name, []).append(op)
     sources = [name for name, ops in uses.items()
-               if not ops[0].param.zero_init and any(of(op).applies_matrix for op in ops)]
+               if not zero_at_init(ops[0].param) and any(of(op).applies_matrix for op in ops)]
     if not sources:
         return {}
     try:
@@ -123,10 +158,11 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         return {name: Budget(False, f"{name}: its geometry is not read ({error})") for name in sources}
 
     def read(name):
-        if not training or not graph.params[name].trainable:
-            return None
-        return "no optimizer, so its step's reads of it are not known" if reads is None else reads.get(name)
-    return {name: _budget(name, uses[name], geometry[name], snapshots, read(name)) for name in sources}
+        if reads is not None:
+            return reads.get(name)
+        return "no optimizer, so its step's reads are not known" if training and graph.params[name].trainable else None
+    return {name: _budget(name, uses[name], geometry[name], snapshots, read(name), name in graph.depth_tied)
+            for name in sources}
 
 
 def reading(regime: Stated, source: str | None, certified: dict[str, Budget]) -> Stated:
