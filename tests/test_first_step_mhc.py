@@ -925,11 +925,16 @@ def test_an_interleaving_regroup_states_that_its_unmapped_probe_is_dropped():
 
 def test_silu_adjoint_uses_the_gaussian_own_row_variance():
     graph = Graph()
-    d = graph.dim("d", width=1)
-    x = graph.input("x", d, encoding="dense")
+    n, d = graph.dim("n"), graph.dim("d", width=1)
+    weights = graph.input("weights", n, encoding="dense")
+    values = graph.input("values", (n, d), encoding="dense")
+    read = graph.mix(weights, values, n, "read")
+    x = graph.linear(read, d, "x")
     y = graph.act(x, "silu", name="silu")
     norm = graph.norm(y, "norm", gain=False, eps=0.0)
-    sc = _local({d: 64})
+    width = 64
+    sc = _local({n: 2, d: width})
+    sc.provenance = provenance.init_provenance(graph)
     r = 0.05
 
     def mean(f):
@@ -941,12 +946,27 @@ def test_silu_adjoint_uses_the_gaussian_own_row_variance():
 
     y_ms = mean(lambda z: (r * z * expit(r * z)) ** 2)
     overlap = mean(lambda z: z * r * z * expit(r * z) * derivative(z)) / math.sqrt(y_ms)
-    expected = mean(lambda z: (z * derivative(z)) ** 2) - overlap ** 2
-    assert mean(lambda z: derivative(z) ** 2) - overlap ** 2 < 0 < expected
+    own_ms = mean(lambda z: (z * derivative(z)) ** 2)
+    expected = own_ms - overlap ** 2
+    derivative_ms = mean(lambda z: derivative(z) ** 2)
+    assert derivative_ms - overlap ** 2 < 0 < expected
     (dy,) = _back(norm, [Stat(math.sqrt(y_ms))], Stat(1.0, along=Along(0.0)), sc)
     (dx,) = _back(y, [Stat(r, row=GAUSSIAN_ROWS, along=Along(0.0))], dy, sc)
     one = np.ones((1, 1))
+    key = dx.lost.keys.index((y.name, sc.layer, 0))
+    assert dx.lost.chi[key].item() == 0.0
+    assert y_ms * dx.lost.s[key, key] == pytest.approx(own_ms - derivative_ms)
     assert (y_ms * directed(dx.lost, dx.base_ms * one, one)).item() == pytest.approx(expected)
+
+    (dread,) = _back(x, [Stat(r, along=Along(0.0))], dx, sc)
+    p = np.array([0.75, 0.25])
+    value_rms = r / np.linalg.norm(p)
+    dw, dv = _back(read, [valued(p, Stat(1.0), sc, (n,)), Stat(value_rms, along=Along(0.0))], dread, sc)
+    gram = np.eye(2)
+    cov = derivative_ms * gram + (expected - derivative_ms) * np.outer(p, p) / (p @ p)
+    np.testing.assert_allclose(y_ms * dw.rms ** 2 * dw.stored_second(2) / (width * value_rms ** 2), cov, rtol=1e-8)
+    np.testing.assert_allclose(y_ms * directed(dv.lost, dv.base_ms * dv.along.second(2), gram),
+                               np.einsum("fs,qt->fqst", np.outer(p, p), cov), rtol=1e-8)
 
 
 def test_conditioned_mix_uses_the_base_shape_softmax_weights_for_the_probe():
@@ -966,6 +986,23 @@ def test_conditioned_mix_uses_the_base_shape_softmax_weights_for_the_probe():
     (dl,) = _latent_rule(weights, [np.log(p)], sc).backward(dp)
     probe = 3 * np.array([1.0, -1.0]) / (8 * math.sqrt(10))
     np.testing.assert_allclose(dl.lost.deficit / width, np.outer(probe, probe))
+
+
+def test_a_conditioned_activation_maps_stored_lost_directions_entrywise():
+    g = Graph()
+    n = g.dim("n")
+    gates = g.act(g.input("logits", n, encoding="dense"), "sigmoid", "gates")
+    p = np.array([0.75, 0.5])
+    unit = np.array([0.6, -0.8])
+    excess = 0.5 * np.outer(unit, unit)
+    moments = Lost((("excess", 0, 0),), unit[None, :, None], np.zeros((1, 2, 1)), np.array([[0.5]]),
+                   -excess, stored=True)
+    incoming = Stat(math.sqrt(1 - moments.removed_ms), along=Along(0.0), lost=moments)
+    (dlogits,) = _latent_rule(gates, [np.log(p / (1 - p))], _local({n: 2})).backward(incoming)
+    derivative = p * (1 - p)
+    assert dlogits.lost.stored
+    np.testing.assert_allclose(dlogits.rms ** 2 * dlogits.stored_second(2),
+                               np.outer(derivative, derivative) * (np.eye(2) + excess))
 
 
 def test_relu_preserves_the_own_row_read_and_refuses_reexpression():
@@ -2005,7 +2042,7 @@ def test_an_activation_marks_an_atom_at_its_zero_pieces():
     inherited)."""
     g = Graph()
     x = g.input("x", g.dim("d", width=1))
-    sc = SimpleNamespace(uses_of=lambda stat: Uses(np.eye(2), 0.0))
+    sc = StepContext(None, 1, 2, frozenset())
     rules = {(fn, atom): PRIMITIVES["act"].first_step(g.act(x, fn, name=f"{fn}{atom}").producer,
                                                       [Stat(1.0, along=Along(0.0), atom=atom)], None, sc)
              for fn in ("relu", "tanh", "gelu", "sigmoid") for atom in (None, PointMass(0.5, zero=True))}

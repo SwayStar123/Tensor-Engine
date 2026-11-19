@@ -14,17 +14,16 @@ MAX_KEYS = 256
 
 @dataclass(frozen=True, eq=False)
 class Lost:
-    """For g = b - sum(c_k psi_k), carry psi, E[b c_k], and E[c_k c_l] in absolute units."""
+    """Carry ψ, χ and S in absolute units for g = b - sum(c_k psi_k), with signed covariance corrections allowed."""
 
     keys: tuple[Key, ...] = ()
     psi: np.ndarray | None = field(default=None, repr=False)
     chi: np.ndarray | None = field(default=None, repr=False)
     s: np.ndarray | None = field(default=None, repr=False)
     deficit: np.ndarray | None = field(default=None, repr=False)
-    own_only: bool = False
+    own_only: bool = False  # only the gradient's own row probes are derived
     stored: bool = False  # rows are individual stored entries in one common feature direction
     flat: bool = False    # whole-tensor probe only, after normalising independently within growing groups
-    own_base_delta: float = 0.0  # excess base variance in the single own row, in absolute units
 
     @property
     def empty(self) -> bool:
@@ -50,8 +49,6 @@ def only_if_empty(lost: Lost | None) -> Lost | None:
 def directed(lost: Lost, sigma: np.ndarray, gram: np.ndarray) -> np.ndarray:
     """Second moments against all row probes."""
     base = sigma[:, None, :, None] * gram[None, :, None, :]
-    if lost.own_base_delta:
-        base += lost.own_base_delta * gram.item()
     if lost.empty:
         return base
     p = (lost.psi @ gram).reshape(len(lost.keys), -1)
@@ -99,7 +96,7 @@ def mapped(lost: Lost | None, left: np.ndarray | None, right: np.ndarray | None)
         return lost
     rows = lost.psi.shape[1] if left is None else left.shape[0]
     probes = lost.psi.shape[2] if right is None else right.shape[0]
-    if lost.own_only or lost.own_base_delta or not supported(max(rows, probes)):
+    if lost.own_only or not supported(max(rows, probes)):
         return None
 
     def transform(a):
@@ -131,12 +128,23 @@ def scaled(lost: Lost | None, factor: float) -> Lost | None:
     if lost is None or lost.empty or factor == 1.0:
         return lost
     deficit = None if lost.deficit is None else factor ** 2 * lost.deficit
-    return replace(transformed(lost, lambda a: factor * a), deficit=deficit,
-                   own_base_delta=factor ** 2 * lost.own_base_delta)
+    return replace(transformed(lost, lambda a: factor * a), deficit=deficit)
 
 
 def transformed(lost: Lost, transform) -> Lost:
     return replace(lost, psi=transform(lost.psi), chi=transform(lost.chi))
+
+
+def with_uncorrelated(lost: Lost, key: Key, psi: np.ndarray, second: float) -> Lost:
+    """Append a signed diagonal correction to existing keys."""
+    if second == 0.0:
+        return lost
+    keys = (*lost.keys, key)
+    _check_keys(keys)
+    s = np.pad(lost.s, ((0, 1), (0, 1)))
+    s[-1, -1] = second
+    return replace(lost, keys=keys, psi=np.concatenate((lost.psi, psi[None])),
+                   chi=np.concatenate((lost.chi, np.zeros_like(psi)[None])), s=s)
 
 
 def sum_independent(lost: Lost) -> Lost:
@@ -165,8 +173,7 @@ class Projection:
         unit = diagonal.T[:, :, None] * np.eye(len(gram))
         self.unit = unit.reshape(len(unit), gram.size)
         self.z = (unit @ gram).reshape(self.unit.shape)
-        own_sigma = sigma + lost.own_base_delta if lost.own_base_delta else sigma
-        self.base = (own_sigma @ unit).reshape(self.unit.shape)
+        self.base = (sigma @ unit).reshape(self.unit.shape)
         if not lost.empty:
             self.p = self.z @ lost.psi.reshape(len(lost.keys), -1).T
             self.h = self.z @ lost.chi.reshape(len(lost.keys), -1).T
@@ -232,8 +239,7 @@ class Projection:
             s[n:, n:] += variance * projected
         s[n:, n:] = (s[n:, n:] + s[n:, n:].T) * 0.5
         shape = (len(keys), *gram.shape)
-        out = Lost(keys, psi.reshape(shape), chi.reshape(shape), s, own_only=lost.own_only, stored=lost.stored,
-                   own_base_delta=lost.own_base_delta)
+        out = Lost(keys, psi.reshape(shape), chi.reshape(shape), s, own_only=lost.own_only, stored=lost.stored)
         before, old_square = row_terms(lost, gram)
         after, square = row_terms(out, gram)
         cross = after - before
@@ -245,7 +251,7 @@ class Projection:
 
 def _check_keys(keys):
     if len(keys) > MAX_KEYS:
-        raise FirstStepRefused(f"lost directions carry more than {MAX_KEYS} normalisation coefficients")
+        raise FirstStepRefused(f"lost directions carry more than {MAX_KEYS} coefficients")
 
 
 def merged(parts, gram: np.ndarray | None, width: float) -> Lost | None:
@@ -275,7 +281,7 @@ def merged(parts, gram: np.ndarray | None, width: float) -> Lost | None:
         seen[block] = True
     deficits = [part.deficit for part in nonempty if part.deficit is not None]
     out = Lost(keys, psi, chi, s, sum(deficits) if deficits else None, any(p.own_only for p in nonempty),
-               nonempty[0].stored, own_base_delta=sum(p.own_base_delta for p in nonempty))
+               nonempty[0].stored)
     if len(keys) == sum(len(p.keys) for p in nonempty):
         return out
     if gram is None:

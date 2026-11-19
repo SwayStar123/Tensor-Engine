@@ -645,7 +645,7 @@ class Mix(Primitive):
         def backward(g):
             moments = g.lost
             directed = lost.only_if_empty(moments) is None
-            if directed_weights and directed and (not orthogonal or moments is None or moments.own_only or moments.own_base_delta
+            if directed_weights and directed and (not orthogonal or moments is None or moments.own_only
                                                   or moments.stored or moments.psi.shape[1:] != (1, 1)):
                 reason = g.lost_reason or ("the value-probe Gram is underived" if not orthogonal else "missing row moments")
                 raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: a gradient whose lost directions "

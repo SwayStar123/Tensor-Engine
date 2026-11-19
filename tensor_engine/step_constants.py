@@ -292,8 +292,7 @@ def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: 
         if g.lost.own_only:
             return replace(g, lost=None, lost_reason="only the sum's own row direction is derived")
         ratio = math.sqrt(scale2)
-        moments = lost.transformed(g.lost, lambda a: ratio * a)
-        return replace(g, lost=replace(moments, own_base_delta=scale2 * moments.own_base_delta))
+        return replace(g, lost=lost.transformed(g.lost, lambda a: ratio * a))
 
     return tuple(map(project, projections, values, summands))
 

@@ -588,8 +588,7 @@ class Reshape(Gather, Primitive):
                 if moments is None or moments.empty:
                     return moments
                 rows = coarse if folding else fine
-                if (moments.stored or moments.flat or moments.own_only or moments.own_base_delta
-                        or moments.psi.shape[1:] != (rows, rows)):
+                if moments.stored or moments.flat or moments.own_only or moments.psi.shape[1:] != (rows, rows):
                     return None
                 # Probes divide by the tensor RMS and by the square root of the growing row width.
                 if not folding:

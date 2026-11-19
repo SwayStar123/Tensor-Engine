@@ -188,8 +188,7 @@ class Mul(Primitive):
                 grad = product_stat(sc, to, g, other, shared=g.shared_scale + scale)
                 if rows and other.gated and other.value is None:
                     reason = "per-use product factors are unconditioned"
-                elif (rows and not g.lost.own_only and not g.lost.own_base_delta
-                      and not g.lost.stored and g.lost.psi.shape[1:] == (rows, rows)
+                elif (rows and not g.lost.own_only and not g.lost.stored and g.lost.psi.shape[1:] == (rows, rows)
                       and lost.supported(rows) and mean_square > 0
                       and (rows == 1 or other.along is not None and other.along.mean is not None and g.along is not None)):
                     # Coordinate overlaps concentrate unless the factor is a realised row constant.

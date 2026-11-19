@@ -28,10 +28,11 @@ from .dependence import pointwise
 
 ACT_ADJOINT_ROW = Stated(
     "activation own-row adjoint",
-    "For a single wide row, write u and v for its unit input and output, and D for diag(f'). "
-    "The isotropic base variance scales by ||Du||² and the directed probe and cross moment by uᵀDv. "
-    "Degree-one homogeneity gives Du = (||f(x)|| / ||x||) v. For x = rZ the two factors are E[Z² f'²] and "
-    "E[Z f f'] / RMS(f(rZ)). The gradient trace uses the independent derivative-factor reading.")
+    "For one wide row with unit input u and output v, D = diag(f') scales the base variance along u by ||Du||² "
+    "and the old directions and cross moments by uᵀDv. Degree-one homogeneity gives Du = (||f(x)|| / ||x||) v. "
+    "For x = rZ the two factors are E[Z² f'²] and E[Z f f'] / RMS(f(rZ)). Independent centred residual probes see "
+    "the isotropic derivative-factor variance, which also sets the trace approximation. On a centred Gaussian row, "
+    "activation parity makes the constant probe uncoupled from the own row and the old directions.")
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -431,12 +432,14 @@ class Act(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import fixed_size, structured
-        from ..lost import only_if_empty, scaled, transformed
+        from ..lost import only_if_empty, scaled, transformed, with_uncorrelated
         from ..constants import (act_abs, act_adjoint_row, act_corr_map, act_derivative_abs, act_derivative_kurtosis,
                                  act_derivative_rms, act_kurtosis, act_moment, act_rms)
         from ..step_constants import GAUSSIAN_ROWS, PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
+        gaussian = xs[0].row == GAUSSIAN_ROWS
+        act_key = op.output.name, sc.layer, 0
 
         def backward(g):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
@@ -450,17 +453,19 @@ class Act(Primitive):
                   and g.lost.psi.shape[1:] == (1, 1) and fixed_size(op.output.dims, sc.ctx) == 1
                   and any(d.size.powers for d in op.output.dims) and not structured(g.along)
                   and g.profile is None and r > 0.0 and act_rms(fn, r) > 0.0
-                  and (activation.scale == "homogeneous" or xs[0].row == GAUSSIAN_ROWS)):
+                  and (activation.scale == "homogeneous" or gaussian)):
                 if activation.scale == "homogeneous":
                     # Euler: f'(x) x / ||x|| = f(x) / ||x||.
                     overlap = (y[0] if y is not None else act_rms(fn, r)) / r
                     base = overlap ** 2
                 else:
                     overlap, base = act_adjoint_row(fn, r)
-                trace = scaled(g.lost, derivative_rms)
-                moments = replace(transformed(g.lost, lambda a: overlap * a), own_only=True, deficit=trace.deficit,
-                                  own_base_delta=g.base_ms * (base - derivative_rms ** 2)
-                                  + overlap ** 2 * g.lost.own_base_delta)
+                derivative_ms = derivative_rms ** 2
+                deficit = None if g.lost.deficit is None else derivative_ms * g.lost.deficit
+                moments = replace(transformed(g.lost, lambda a: overlap * a), deficit=deficit,
+                                  own_only=not (gaussian and (activation.odd or activation.even)))
+                # The base's excess variance along the input's own row.
+                moments = with_uncorrelated(moments, act_key, np.ones((1, 1)), g.base_ms * (base - derivative_ms))
                 sc.state(ACT_ADJOINT_ROW)
             out = mapped_signal(sc, g, z, hd, derivative_rms, g.abs * act_derivative_abs(fn, r),
                                 g.kurt * act_derivative_kurtosis(fn, r))

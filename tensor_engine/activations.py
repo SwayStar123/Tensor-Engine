@@ -251,6 +251,7 @@ class Activation:
     options: tuple[tuple[str, Any], ...] = ()
     formulas: tuple[Callable, ...] = ()
     odd: bool = False
+    even: bool = False
     monotone: bool = False
     strictly_monotone: bool = False
     one_signed: bool = False
@@ -457,7 +458,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0
     "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
-                      methods=("abs", "absolute"),
+                      methods=("abs", "absolute"), even=True,
                       one_signed=True, nonnegative=True, forward_claim="ACT_ABS_FORWARD",
                       derivative_at_zero=0.0,
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),

@@ -203,8 +203,7 @@ def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:
     from .primitives.base import UnsupportedFirstStepError
 
     norm = np.linalg.norm(value)
-    if (moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only and not moments.own_base_delta
-            and lost.supported(len(value))):
+    if moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only and lost.supported(len(value)):
         one = np.ones((1, 1))
         cross, square = lost.row_terms(moments, one)
         deficit = (2 * cross - square).item() / len(value)
