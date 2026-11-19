@@ -68,8 +68,8 @@ def positions(t: Tensor) -> Tensor:
 
 
 def contracted(pairs: Op) -> tuple | None:
-    """The dims a pairwise contraction (`Role` QUERIES, KEYS) sums over, as its operand 0 names them; None where a map
-    behind operand 0 keeps one of them (a coordinate of the map's input, not a fresh one)."""
+    """The dims a pairwise contraction (declaring `Role` QUERIES, KEYS) sums over, as its operand 0 names them; None
+    where a map behind operand 0 keeps one of them (a coordinate of the map's input, not a fresh one)."""
     a = pairs.inputs[0]
     queries, _ = _declared(pairs)
     mapped = producer(a, Role.MAP)
@@ -84,22 +84,22 @@ def _collision(ids: Tensor) -> Mono | None:
     return None if collision is None else collision(ids.size)
 
 
-def _lookup(ids: Tensor, contracted: tuple) -> Mono | None:
-    """P^1/2 of a fresh lookup's normed rows: P ~ max(pi, 1 / |contracted|) (p36 3(b)), pi the chance two positions hold
+def _lookup(ids: Tensor, over: tuple) -> Mono | None:
+    """P^1/2 of a fresh lookup's normed rows: P ~ max(pi, 1 / |over|) (p36 3(b)), pi the chance two positions hold
     one id (`LookupLaw.collision`); None where the two are not ordered on every ray."""
-    rows, collision = -total_size(contracted), _collision(ids)
+    rows, collision = -total_size(over), _collision(ids)
     p = rows if collision is None else collision
     if rows.le(p):
         return p * Fraction(1, 2)
     return rows * Fraction(1, 2) if p.le(rows) else None
 
 
-def gram(t: Tensor, contracted: tuple) -> Mono | None:
-    """The exponent of P^1/2, P = max(E[C^2], 1 / |contracted|) for C the normalised Gram across positions of ``t``'s
-    rows over ``contracted``: a fresh lookup's rows (`_lookup`); a dense input of fixed size through fresh maps, of
+def gram(t: Tensor, over: tuple) -> Mono | None:
+    """The exponent of P^1/2, P = max(E[C^2], 1 / |over|) for C the normalised Gram across positions of ``t``'s
+    rows over ``over``: a fresh lookup's rows (`_lookup`); a dense input of fixed size through fresh maps, of
     fixed rank, Theta(1); None otherwise."""
     if (looked := producer(t, Role.LOOKUP)) is not None:
-        return _lookup(looked[0].inputs[0], contracted)
+        return _lookup(looked[0].inputs[0], over)
     while (mapped := producer(t, Role.MAP)) is not None:
         t = mapped[0].inputs[0]
     t = through(t)

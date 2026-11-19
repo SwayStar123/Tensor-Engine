@@ -228,9 +228,9 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "E[C^2]^1/2 over the pairs (P >= E[C^2]). A lookup, all entries of W independent, E W^2 = sigma^2: "
                "(2) distinct ids, mean 0: E[S_tt] = factor m^2 d sigma^2 and E[S_qk^2] = factor^2 m^4 d sigma^4 = "
                "E[S_qq] E[S_kk] / d; (3) one id, E W^4 = mu4: E[S_qk^2] = factor^2 m^4 (d mu4 + d (d - 1) sigma^4) = "
-               "E[S_qq]^2 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Over pairs colliding with chance pi, E[S_qk^2] "
-               "= P E[S_qq]^2 exactly, P = pi (1 + (kappa - 1) / d) + (1 - pi) / d = Theta(pi + 1/d) for an init law "
-               "of fixed kurtosis. A dense input's upper side is Cauchy-Schwarz |S_qk| <= sqrt(S_qq S_kk) "
+               "E[S_qq]^2 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Not in Lean: the mean over pairs colliding with "
+               "chance pi, E[S_qk^2] = P E[S_qq]^2, P = pi (1 + (kappa - 1) / d) + (1 - pi) / d = Theta(pi + 1/d) for "
+               "an init law of fixed kurtosis (total expectation over (2) and (3)). A dense input's upper side is Cauchy-Schwarz |S_qk| <= sqrt(S_qq S_kk) "
                "(contract_self_diagonal). Exponent reading: x + overlap, overlap the exponent of P^1/2 "
                "(`overlap.gram`), a lower bound (exact for a lookup)."),
     terms=((("x", F(1)), ("overlap", F(1))),),

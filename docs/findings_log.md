@@ -10,7 +10,9 @@ off-diagonal ones: x + P^1/2 of h's input Gram (`keymask_hidden_diagonal`; exact
 ids proved; a lower bound for a dense input, its Gram stated). Executed (`tests/test_keymask_diagonal.py`, 3 seeds):
 ids from a vocabulary growing with width -0.506 ± 0.043 vs -1/2 (the old reading 0 fails the gate); a fixed
 vocabulary 0.001, a fixed-size dense input -0.11, a window showing the diagonal -0.05, each vs 0. Where structure
-derives no reading the premise stays stated (todo P0.1's list).
+derives no reading the premise stays stated (todo P0.1's list). A window credited on any init-coherent pair
+failed: keys a 5-position shift of the queries' tensor executed -0.53 ± 0.045 (8 seeds) vs 0; windows are now credited
+only on one source's positions (`overlap.positions`).
 
 ## 2026-11-18 — The audit: 22 credited claims were read beyond their Lean statements
 

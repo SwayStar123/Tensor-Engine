@@ -76,12 +76,13 @@ def _shifted_window() -> Graph:
 
 
 def test_a_window_off_the_coherent_pairs_is_not_attained():
-    """The shifted window's executed slope (8 seeds) contradicts the scores' scale it reads: that reading rests on
-    keymask_restriction's premise (`test_premises_are_stated_only_where_not_derived`), not on structure."""
+    """keymask_restriction's attained reading (the visible scores at the scores' derived scale) fires against the
+    shifted window's executed slope (8 seeds): the premise `test_premises_are_stated_only_where_not_derived` states
+    there is needed, not derivable."""
     checks = conformance(_shifted_window(), ADAM, "width", ratios=(1, 2, 4, 8), base={"vocab": 64, "d": 32, "out": 8},
                          seeds=8, gradient_scale="init")
-    (check,) = [c for c in checks if c.quantity == "forward" and c.name == "mask"]
-    assert fired([check], SMALL_SIZES)
+    (mask, scores) = ([c for c in checks if c.quantity == "forward" and c.name == n] for n in ("mask", "scores"))
+    assert fired([replace(mask[0], engine=scores[0].engine)], SMALL_SIZES)
 
 
 def _mixed_chain(second: str = "blocks") -> Graph:
@@ -156,6 +157,16 @@ def _softcapped() -> Graph:
     return g
 
 
+def _held() -> Graph:
+    """Block causality on contract(h, stop_gradient(h)): one tensor's values at both sides (`overlap.through`)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("tokens", g.dim("vocab", width=1)), d, "W_in")
+    m = g.keymask(g.contract(h, g.stop_gradient(h), over=d, name="scores"), "mask", "blocks", block=g.dim("block"))
+    g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"))
+    return g
+
+
 def _projected() -> Graph:
     """Block causality on distinct projections W_q h, W_k h of one stream: entries alike, the scores' scale."""
     g = Graph()
@@ -183,6 +194,7 @@ def _projected() -> Graph:
     (_position_ids, ()),                                            # P's 1/d floor: distinct rows of an i.i.d. table
     (_projected, ()),                                               # entries alike
     (_shifted_window, ("mask",)),                                   # coherent pairs off k = q
+    (_held, ()),                                                    # a self-contraction past a stop_gradient
 ])
 def test_premises_are_stated_only_where_not_derived(make, restricted):
     """keymask_restriction's premise is stated for exactly the ``restricted`` keymasks of the graph, where the
