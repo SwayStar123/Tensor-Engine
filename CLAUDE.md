@@ -67,11 +67,14 @@ or stated, never filled in empirically. Results resting on an approximation say 
     docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
   - Cloud VMs start bare (Python and numpy only). Cloud agents are allowed to install whatever they need without
     asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
-  - **Local agents write code; the cloud runs it.** This PC froze or crashed from memory on 2026-10-15 and twice on
-    2026-11-09. Local agents (ccpool `mode: local`, Codex swarms) read, edit, commit and push; they never run pytest,
-    `lake`, `lean` or any build or benchmark. Every local prompt says so; the tests and builds run on the pushed
-    branch in the cloud. The one local run is the Windows execution-golden test. Backstop: all local agents, their
-    children and `ccpool run -- <cmd>` share one job capped at `local_memory_gb` (24 GB).
+  - **Only leads run expensive work.** This PC froze or crashed from memory on 2026-10-15, twice on 2026-11-09 and on
+    2026-11-19.
+    - A lead runs tests, Lean builds and derivations itself, through `ccpool run -- <cmd>`: one at a time, pytest at
+      `-n 2` at most, after checking that no other lead's run is going. Long suites go to the cloud.
+    - Its subagents and Codex workers only read, write and think, as many as the work needs. Every worker prompt
+      forbids pytest, `lake`, `lean`, builds, benchmarks and derivations.
+    - Backstop: all local agents, their children and `ccpool run -- <cmd>` share one job capped at `local_memory_gb`
+      (24 GB).
   - Keep one `ccpool watch` running under the Monitor tool while pool tasks exist (`py C:\Users\ASUS\ccpool\ccpool.py
     watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
     question: act on it. Never wait on or poll agents one by one.
@@ -84,11 +87,12 @@ or stated, never filled in empirically. Results resting on an approximation say 
   build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
   it. Codex runs here, many at once when the work splits, from the main session or a local lead. It writes code and
   reviews; the code's tests and Lean builds run on the pushed branch in the cloud.
-  - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage); `gpt-6.2-astra` as an independent
-    second attempt on important maths. No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
-    Hard mathematics also goes to gpt-6-pro (the user
-    pastes one self-contained problem per message; prompts in `results/pro_prompts/`). Its answers are unverified until
-    formalised and statement-reviewed.
+  - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage).
+    - Hard mathematics goes to local `gpt-6.2-astra` at `model_reasoning_effort='"xhigh"'`, with `gpt-6.2-sol` as an
+      independent second attempt on important problems. Prompts are self-contained and live in `results/pro_prompts/`.
+      Answers are unverified until refereed, formalised and statement-reviewed.
+    - gpt-6-pro (pasted by the user) only when the user offers it.
+    - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Local Codex runs no pytest, `lake` or `lean` (above).
   - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
     it only to run tests on a pushed branch (fast tier, full suites, Lean builds; raw summary lines in its reply):
