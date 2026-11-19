@@ -341,7 +341,7 @@ T5_PLACED = ({**_moves((*(f"model.decoder.block.0.layer.0.SelfAttention.{p}.weig
 # fixed position table (tied proj_out is read); gauges: the decoder's stream, each fc1 against its norm, the encoder's
 # attention; placements: the decoder's scores and tied head (its final norm carries the head's n^-1), the encoder's
 # scores
-WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing", *("gauge",) * 6)
+WHISPER_LINT = ("vanishing", "vanishing", "vanishing", *("gauge",) * 6)
 # theory: Whisper's fixed n^-1/2 on q (derived 1) and unscaled scores (derived n^-1) rescale each self-attention's q
 # (weight and bias) and k, n^(-1/4) each (their exchange split equally), and the cross-attention's k, n^(-1/2); the
 # decoder's also moves the tied head (unscaled against the derived n^-1), carried by the decoder's final norm (weight

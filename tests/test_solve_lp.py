@@ -1233,16 +1233,14 @@ def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
 def test_moe_block_derives_under_sgd():
     """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
     envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
-    crossed fans' inits held: the derivation completes, with the router at its per-axis rule. Its issues are lower
-    bounds only: the held init below its joint bound (recorded bounded) and the peak-sized SGD steps' gaps."""
+    crossed fans' inits held: the derivation completes, with the router at its per-axis rule. Its one issue is a lower
+    bound: the held init below its joint bound (recorded bounded)."""
     d = derive_for(moe_block("sqrt_softplus"), SGD)
     assert d.params["W_router"].sigma == Mono.of(width=-1)
-    assert all(isinstance(issue, NotMaximal) for issue in d.issues)
-    (held,) = [issue for issue in d.issues if "init is held" in issue]
+    (held,) = d.issues
+    assert isinstance(held, NotMaximal) and "init is held" in held
     assert held.params == ("W_router",)
     assert ("crossed-fan inits held", "bounded") in {(o.name, o.outcome.value) for o in d.decided}
-    gaps = [issue for issue in d.issues if issue is not held]
-    assert gaps and all("linear in its gradient" in issue for issue in gaps)
 
 
 def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
