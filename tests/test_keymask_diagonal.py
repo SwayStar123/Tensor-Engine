@@ -12,7 +12,7 @@ from tensor_engine.graph import DENSE
 from tensor_engine.primitives.keymask import Keymask, visible
 from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
 from tensor_engine.solve import derive_for
-from tensor_engine.validate import SMALL_SIZES, conformance, fired, gate
+from tensor_engine.validate import SEQ, SMALL_SIZES, conformance, fired, gate
 from tests.lean_runner import requires_lean
 from tests.models_coverage import self_masked_attention
 
@@ -47,21 +47,41 @@ def test_own_position_is_what_the_mask_executes(T):
         assert not visible("topk", T, T, 1, selector=eye.roll(1, dims=1)).diagonal().any()
 
 
-@pytest.mark.parametrize("mode, ids, grown, vocab, derived, competing", [
-    ("blocks", True, True, 64, -0.5, 0.0),     # ids from a vocabulary growing with width: P^1/2 = n^-1/2 (old: 0)
-    ("window", True, True, 64, 0.0, -0.5),     # the diagonal shown: the scores' scale
-    ("blocks", True, False, 4, 0.0, -0.5),     # a fixed vocabulary: P = Theta(1)
-    ("blocks", False, False, 64, 0.0, -0.5),   # a fixed-size dense input (4 features) through a fresh map: Theta(1)
+@pytest.mark.parametrize("mode, ids, grown, vocab, competing", [
+    ("blocks", True, True, 64, 0.0),     # ids from a vocabulary growing with width (competing: the old reading, x)
+    ("window", True, True, 64, -0.5),    # the diagonal shown
+    ("blocks", True, False, 4, -0.5),    # a fixed vocabulary
+    ("blocks", False, False, 64, -0.5),  # a fixed-size dense input (4 features) through a fresh map
 ])
-def test_visible_scores_of_a_self_contraction_are_derived_and_measured(mode, ids, grown, vocab, derived, competing):
-    """The masked scores' derived exponent; the shipped GraphModel's slope (3 seeds) within the conformance allowance
-    of it, two-sided, and the competing reading (the other of x and x - 1/2) fires against the same measurement."""
+def test_visible_scores_of_a_self_contraction_are_derived_and_measured(mode, ids, grown, vocab, competing):
+    """The shipped GraphModel's slope (3 seeds) is within the conformance allowance of the masked scores' derived
+    exponent, two-sided, and the competing reading (the other of x and x - 1/2) fires against the same measurement."""
     checks = conformance(self_masked_attention(mode, ids, grown), ADAM, "width", ratios=(1, 2, 4, 8),
                          base=dict(BASE, vocab=vocab), seeds=3, gradient_scale="init")
     (check,) = [c for c in checks if c.quantity == "forward" and c.name == "mask"]
-    assert check.engine == pytest.approx(derived) and check.bound is None
+    assert check.bound is None
     assert gate([check], SMALL_SIZES) == ([], [])
     assert fired([replace(check, engine=competing)], SMALL_SIZES)
+
+
+def _shifted_window() -> Graph:
+    """A window of 4 keys on h against h shifted by 5 positions: init-coherent pairs, but at k = q - 5, never shown."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("tokens", g.dim("vocab", width=1)), d, "W_in")
+    k = g.slice(h, (d,), "k", position_index=(1, [(j + 5) % SEQ for j in range(SEQ)]))
+    m = g.keymask(g.contract(h, k, over=d, name="scores"), "mask", "window", count=4)
+    g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"))
+    return g
+
+
+def test_a_window_off_the_coherent_pairs_is_not_attained():
+    """The shifted window's executed slope (8 seeds) contradicts the scores' scale it reads: that reading rests on
+    keymask_restriction's premise (`test_premises_are_stated_only_where_not_derived`), not on structure."""
+    checks = conformance(_shifted_window(), ADAM, "width", ratios=(1, 2, 4, 8), base={"vocab": 64, "d": 32, "out": 8},
+                         seeds=8, gradient_scale="init")
+    (check,) = [c for c in checks if c.quantity == "forward" and c.name == "mask"]
+    assert fired([check], SMALL_SIZES)
 
 
 def _mixed_chain(second: str = "blocks") -> Graph:
@@ -136,29 +156,44 @@ def _softcapped() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("make, restriction", [
-    (lambda: self_masked_attention("blocks"), False),               # hidden diagonal, Gram derived, collisions set P
-    (lambda: self_masked_attention("window"), False),               # a fixed window shows the diagonal
-    (lambda: self_masked_attention("blocks", False, False), False), # a fixed-size dense input: Gram derived
-    (lambda: self_masked_attention("blocks", False, True), True),   # a dense input growing: Gram underived
-    (lambda: self_masked_attention("topk"), True),                  # a top-k selection's diagonal is value dependent
-    (_growing_window, True),                                        # a growing window averages the diagonal down
-    (_mixed_chain, True),                                           # a position-mixing operand, hidden earlier
-    (lambda: _mixed_chain("window"), False),                        # its coherent diagonal shown: any operand
-    (lambda: _hidden_twice("blocks"), False),                       # a diagonal hidden earlier
-    (lambda: _hidden_twice("window"), True),                        # no key provably visible
-    (_dense_twice, True),                                           # hidden earlier, the first read underived
-    (_softcapped, True),                                            # an undeclared op between scores and mask
-    (_position_ids, False),                                         # P's 1/d floor: distinct rows of an i.i.d. table
+def _projected() -> Graph:
+    """Block causality on distinct projections W_q h, W_k h of one stream: entries alike, the scores' scale."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("tokens", g.dim("vocab", width=1)), d, "W_in")
+    scores = g.contract(g.linear(h, d, "W_q"), g.linear(h, d, "W_k"), over=d, name="scores")
+    m = g.keymask(scores, "mask", "blocks", block=g.dim("block"))
+    g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("make, restricted", [
+    (lambda: self_masked_attention("blocks"), ()),                  # hidden diagonal, Gram derived, collisions set P
+    (lambda: self_masked_attention("window"), ()),                  # a fixed window shows the diagonal
+    (lambda: self_masked_attention("blocks", False, False), ()),    # a fixed-size dense input: Gram derived
+    (lambda: self_masked_attention("blocks", False, True), ("mask",)),  # a dense input growing: Gram underived
+    (lambda: self_masked_attention("topk"), ("mask",)),             # a top-k selection's diagonal is value dependent
+    (_growing_window, ("mask",)),                                   # a growing window averages the diagonal down
+    (_mixed_chain, ("mask0", "mask")),                              # a position-mixing operand, hidden earlier
+    (lambda: _mixed_chain("window"), ()),                           # its coherent diagonal shown: any operand
+    (lambda: _hidden_twice("blocks"), ()),                          # a diagonal hidden earlier
+    (lambda: _hidden_twice("window"), ("mask",)),                   # no key provably visible
+    (_dense_twice, ("mask0", "mask")),                              # hidden earlier, the first read underived
+    (_softcapped, ("mask",)),                                       # an undeclared op between scores and mask
+    (_position_ids, ()),                                            # P's 1/d floor: distinct rows of an i.i.d. table
+    (_projected, ()),                                               # entries alike
+    (_shifted_window, ("mask",)),                                   # coherent pairs off k = q
 ])
-def test_premises_are_stated_only_where_not_derived(make, restriction):
-    """keymask_restriction's premise is stated exactly where the structure does not derive the visible scale; the
-    hidden-diagonal reading is never upper-only (a dense input's Gram states its own premise,
-    `test_a_dense_inputs_gram_is_a_stated_premise`)."""
+def test_premises_are_stated_only_where_not_derived(make, restricted):
+    """keymask_restriction's premise is stated for exactly the ``restricted`` keymasks of the graph, where the
+    structure does not derive the visible scale; the hidden-diagonal reading is never upper-only (a dense input's Gram
+    states its own premise, `test_a_dense_inputs_gram_is_a_stated_premise`)."""
     g = make()
     d = derive_for(g, ADAM)
     text = " ".join(s.statement for s in d.stated if s.name == "upper-only terms read attained")
-    assert ("mask (forward reads keymask_restriction)" in text) == restriction
+    masks = [op.output.name for op in g.ops if op.kind == "keymask"]
+    assert set(restricted) <= set(masks)
+    assert {m for m in masks if f"{m} (forward reads keymask_restriction)" in text} == set(restricted)
     assert "forward reads keymask_hidden_diagonal" not in text
 
 

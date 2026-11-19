@@ -658,9 +658,7 @@ STRUCTURAL = {
         "renormalised inputs": _renormalised_inputs},
     **{('lerp', 'forward', 'lerp_forward', term, role): {"orthogonal ends": _orthogonal_ends}
        for term, role in ((0, 'x0'), (1, 'sigma+x1'))},
-    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {
-        "visible scores at the scores' scale (entries alike, or a coherent diagonal shown or hidden earlier)":
-            _keeps_input_scale},
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): {"visible scores kept": _keeps_input_scale},
 }
 
 CLAIMS: tuple[Claim, ...] = (

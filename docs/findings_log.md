@@ -6,14 +6,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-18 — A mask hiding a self-contraction's diagonal reads the input's Gram
 
 The visible scores of contract(h, h) under a mask hiding each query's own position (block causality) are the
-off-diagonal ones: x + P^1/2, P = max(E[C^2], 1/d) of h's input Gram (`keymask_hidden_diagonal`). Executed
-(`tests/test_keymask_diagonal.py`, 3 seeds): ids from a vocabulary growing with width -0.506 ± 0.043 vs derived -1/2
-(the old reading 0 fails the gate); a fixed vocabulary 0.001 and a fixed-size dense input -0.11 vs 0; a window (it
-shows the diagonal) -0.05 vs 0; each competing reading fires. P's 1/d floor (position ids, a vocabulary outgrowing the
-width) is proved for a lookup's distinct ids, the Gram part against the two diagonals' geometric mean; a dense input's
-Gram, read Theta(1), states its premise. Where the Gram, the positions or a visible key are not derived
-(a growing dense input -0.52, a position-mixing operand under an earlier hide, pooled keys, a growing window, a top-k,
-mixed windows and blocks) the premise stays stated.
+off-diagonal ones: x + P^1/2 of h's input Gram (`keymask_hidden_diagonal`; exact for a lookup, colliding and distinct
+ids proved; a lower bound for a dense input, its Gram stated). Executed (`tests/test_keymask_diagonal.py`, 3 seeds):
+ids from a vocabulary growing with width -0.506 ± 0.043 vs -1/2 (the old reading 0 fails the gate); a fixed
+vocabulary 0.001, a fixed-size dense input -0.11, a window showing the diagonal -0.05, each vs 0. Where structure
+derives no reading the premise stays stated (todo P0.1's list).
 
 ## 2026-11-18 — The audit: 22 credited claims were read beyond their Lean statements
 

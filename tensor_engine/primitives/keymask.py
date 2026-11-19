@@ -37,7 +37,7 @@ from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EF
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..lipschitz import no_rule, scaled
-from ..overlap import Role, gram, producer, through
+from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
                    visible_counts, same_axes)
@@ -53,7 +53,7 @@ SELECTION_FIXED = Stated(
     "fixed margin. The selector receives no gradient through the selection (exact: it is piecewise constant)")
 
 
-HIDDEN = Var("hidden_diagonal")       # `hidden_diagonal`
+HIDDEN = Var("hidden_diagonal")
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
@@ -325,46 +325,44 @@ def _behind(op: Op) -> tuple[Op, tuple[Op, ...]] | None:
     return None if pairs is None else (pairs[0], tuple(reversed(masks)))
 
 
-def _contracted(pairs: Op) -> tuple:
-    """The dims a pairwise contraction sums over, as its operand 0's carry names them."""
-    from . import of            # (the registry imports this module)
-    a = pairs.inputs[0]
-    return tuple(a.dims[i] for i in of(pairs).overlap_carry(pairs, 0).axes)
-
-
 def _hiding(op: Op) -> Op | None:
     """The contraction behind ``op`` where ``op``, block causality, is the one mask on a self-contraction (one tensor at
-    both sides, so read coherent whatever the assumptions); None otherwise. A window before it can leave no key
-    visible (k > q - w and k < q // r)."""
+    both sides past `overlap.through`, so read coherent whatever the assumptions); None otherwise. A window before it
+    can leave no key visible (k > q - w and k < q // r)."""
     behind = _behind(op)
     if behind is None:
         return None
     pairs, masks = behind
-    hides = pairs.inputs[0] is pairs.inputs[1] and masks == (op,) and Keymask.own_position(op) is False
-    return pairs if hides else None
+    a, b = (through(t) for t in pairs.inputs)
+    return pairs if a is b and masks == (op,) and Keymask.own_position(op) is False else None
+
+
+def _gram(pairs: Op) -> Mono | None:
+    """The exponent of P^1/2 of a self-contraction's operand (`overlap.gram` over the dims `overlap.contracted`)."""
+    dims = contracted(pairs)
+    return None if dims is None else gram(pairs.inputs[0], dims)
 
 
 def hidden_diagonal(op: Op) -> Mono | None:
-    """The exponent of P^1/2 (`overlap.gram` of the operand over the contracted dims) where ``op`` hides a
-    self-contraction's coherent diagonal (`_hiding`; claims.CONTRACT_SELF_DIAGONAL); None where it hides none or the
-    Gram is underived."""
+    """The exponent of P^1/2 where ``op`` hides a self-contraction's coherent diagonal (`_hiding`;
+    claims.CONTRACT_SELF_DIAGONAL); None where it hides none or the Gram is underived."""
     pairs = _hiding(op)
-    return None if pairs is None else gram(pairs.inputs[0], _contracted(pairs))
+    return None if pairs is None else _gram(pairs)
 
 
 def _dense_gram(op: Op) -> bool:
     """Whether ``op``'s hidden-diagonal reading rests on a dense input's Gram (not a lookup's ids)."""
     pairs = _hiding(op)
-    return (pairs is not None and producer(pairs.inputs[0], Role.LOOKUP) is None
-            and hidden_diagonal(op) is not None)
+    return pairs is not None and producer(pairs.inputs[0], Role.LOOKUP) is None and _gram(pairs) is not None
 
 
 def keeps_input_scale(op: Op, assumptions) -> bool:
     """Whether the visible scores are derived at the input scores' scale (claims.KEYMASK_RESTRICTION attained), the
     masks on the chain (`_behind`) provably leaving each row a key (all windows, all block causality, or one top-k):
     entries alike (neither one tensor past `overlap.through` nor init-coherent, `rules.init_coherent`; unresolved
-    ``assumptions`` fail closed); or windows showing the coherent diagonal among a fixed count of keys (a growing
-    count averages it down); or block causality whose first mask read the hidden diagonal (`hidden_diagonal`)."""
+    ``assumptions`` fail closed); or windows showing the coherent diagonal (both sides on one source's positions,
+    `overlap.positions`) among a fixed count of keys (a growing count averages it down); or block causality whose
+    first mask read the hidden diagonal (`hidden_diagonal`)."""
     behind = _behind(op)
     if behind is None:
         return False
@@ -376,8 +374,8 @@ def keeps_input_scale(op: Op, assumptions) -> bool:
     a, b = (through(t) for t in pairs.inputs)
     if not (a is b or assumptions.init_coherent is None or rules.init_coherent(pairs, assumptions)):
         return True
-    if windows:
-        return op.attrs["keys"] == ONE
+    if windows:                         # the coherent entries on k = q
+        return op.attrs["keys"] == ONE and positions(a) is positions(b)
     return blocks and len(masks) > 1 and hidden_diagonal(masks[0]) is not None
 
 

@@ -58,8 +58,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `gain_*`, `lerp_*`, `delta_rule_*`, `shortconv_window`, `concat_forward` backward, `fixed_sum_annihilation`,
     `depthmix_mean` with comparable sources, `keymask_restriction` on a mask dropping a coherent diagonal where
     `keymask.hidden_diagonal` derives no Gram: a growing dense input, distinct coherent operands, a position-mixing
-    operand, a top-k on the chain, a growing window, windows and blocks mixed on one chain; its delta stays
-    upper-only); `linear_lookup` is demoted by table entries for an
+    operand, a top-k on the chain, a growing window, a window on operands not on one source's positions, windows and
+    blocks mixed on one chain; its delta stays upper-only); `linear_lookup` is demoted by table entries for an
     input change no lookup has (role-level reachability); `upper_only_reasons` reads op kind and direction, not the
     term's role (over-states); the witness capture's KeyError on the token-memory delta-rule graphs
     (`test_every_witness_row_reads_an_attains_role`, which also fails on base for act rows);

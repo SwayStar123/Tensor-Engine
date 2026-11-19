@@ -53,6 +53,31 @@ def producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
     return None if carries is None or tuple(c.role for c in carries) != roles else (op, carries)
 
 
+def _positional(op: Op) -> bool:
+    """Whether ``op`` returns its one input's positions unchanged."""
+    carries = _declared(op)
+    positional = (Role.SAME, Role.NORM, Role.MAP, Role.LOOKUP)
+    return carries is not None and len(carries) == 1 and carries[0].role in positional
+
+
+def positions(t: Tensor) -> Tensor:
+    """``t`` followed back through `_positional` ops: two tensors with one source index the same positions."""
+    while t.producer is not None and _positional(t.producer):
+        t = t.producer.inputs[0]
+    return t
+
+
+def contracted(pairs: Op) -> tuple | None:
+    """The dims a pairwise contraction (`Role` QUERIES, KEYS) sums over, as its operand 0 names them; None where a map
+    behind operand 0 keeps one of them (a coordinate of the map's input, not a fresh one)."""
+    a = pairs.inputs[0]
+    queries, _ = _declared(pairs)
+    mapped = producer(a, Role.MAP)
+    if mapped is not None and any(mapped[1][0].kept[i] is not None for i in queries.axes):
+        return None
+    return tuple(a.dims[i] for i in queries.axes)
+
+
 def _collision(ids: Tensor) -> Mono | None:
     """The chance two positions hold one id (`LookupLaw.collision`; None: never, position indices)."""
     collision = LOOKUP_ENCODINGS[ids.encoding].collision
@@ -93,13 +118,13 @@ def _shared_input(op: Op) -> tuple[Tensor, tuple] | None:
     scores = None if rows is None else producer(rows[0].inputs[0], Role.QUERIES, Role.KEYS)
     if scores is None:
         return None
-    pairs, (queries, _) = scores
+    pairs, _ = scores
     maps = [producer(t, Role.MAP) for t in (*pairs.inputs, op.inputs[1])]
     if None in maps or len({id(m.param) for m, _ in maps}) != 3 or len({c for _, (c,) in maps}) != 1:
         return None
     (carry,) = maps[0][1]
-    if any(carry.kept[a] is not None for a in queries.axes):
-        return None                         # the pairs contract a coordinate of H the maps keep
+    if contracted(pairs) is None:
+        return None
     norms = [producer(m.inputs[0], Role.NORM) for m, _ in maps]
     if None in norms or len({id(n) for n, _ in norms}) != 1:
         return None

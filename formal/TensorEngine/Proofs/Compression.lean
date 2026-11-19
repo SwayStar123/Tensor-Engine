@@ -458,8 +458,39 @@ lemma mapped_score {d n T : ℕ} (factor m : ℝ) (W : Fin d → Fin n → ℝ) 
   rw [Finset.sum_mul (a := factor), Finset.mul_sum (a := factor * m ^ 2)]
   exact Finset.sum_congr rfl fun c _ => by ring
 
+/-- One row's squared self-product summed over d i.i.d. entries (second moment σ², fourth μ4):
+    E[(Σ_c w_c²)²] = d μ4 + d (d - 1) σ⁴. -/
+lemma sum_sq_sq_integral {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {d : ℕ}
+    (σ μ4 : ℝ) (w : Fin d → Ω → ℝ) (hind : iIndepFun w) (hmeas : ∀ c, Measurable (w c))
+    (hL4 : ∀ c, MemLp (w c) 4) (hvar : ∀ c, ∫ ω, w c ω ^ 2 = σ ^ 2) (h4 : ∀ c, ∫ ω, w c ω ^ 4 = μ4) :
+    ∫ ω, (∑ c, w c ω * w c ω) ^ 2 = (d : ℝ) * μ4 + (d : ℝ) * ((d : ℝ) - 1) * σ ^ 4 := by
+  have hsq : ∀ c c', c ≠ c' → IndepFun (fun ω => w c ω ^ 2) (fun ω => w c' ω ^ 2) := fun c c' h =>
+    (hind.indepFun h).comp (measurable_id.pow_const 2) (measurable_id.pow_const 2)
+  have hL2 : ∀ c, Integrable (fun ω => w c ω ^ 2) := fun c =>
+    ((hL4 c).mono_exponent (by norm_num)).integrable_sq
+  have e4 : ∀ c ω, w c ω * w c ω * (w c ω * w c ω) = w c ω ^ 4 := fun c ω => by ring
+  have e22 : ∀ c c' ω, w c ω * w c ω * (w c' ω * w c' ω) = w c ω ^ 2 * w c' ω ^ 2 := fun c c' ω => by ring
+  have hint4 : ∀ c, Integrable (fun ω => w c ω ^ 4) := fun c => by
+    have h := MemLp.integrable_norm_pow' (p := 4) (hL4 c)
+    simpa only [Real.norm_eq_abs, Even.pow_abs ⟨2, rfl⟩] using h
+  have h := sum_sq_integral (fun c ω => w c ω * w c ω) μ4 (σ ^ 2) (fun c c' => ?_) (fun c => ?_)
+    (fun c c' hcc => ?_)
+  · rw [h]
+    ring
+  · by_cases hcc : c = c'
+    · subst hcc
+      simp only [e4]
+      exact hint4 c
+    · simp only [e22]
+      exact (hsq c c' hcc).integrable_mul (hL2 c) (hL2 c')
+  · simp only [e4, h4]
+  · simp only [e22]
+    rw [(hsq c c' hcc).integral_fun_mul_eq_mul_integral ((hmeas c).pow_const 2).aestronglyMeasurable
+      ((hmeas c').pow_const 2).aestronglyMeasurable, hvar, hvar]
+    ring
+
 theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identity := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · intro Ω _ _ T n d factor m σ x W hint hcov q k
     have hrow : ∀ c (y z : Fin n → ℝ), Integrable (fun ω => (∑ i, W c i ω * y i) * (∑ j, W c j ω * z j)) ∧
         ∫ ω, (∑ i, W c i ω * y i) * (∑ j, W c j ω * z j) = σ ^ 2 * ∑ i, y i * z i := fun c y z =>
@@ -525,6 +556,20 @@ theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identit
     rw [integral_const_mul, independent_rows_sq σ _ _ hind' (hcase (fun f => Measurable f) hmeas)
       (hcase (fun f => MemLp f 2) hL2)
       (hcase (fun f => ∫ ω, f ω = 0) hmean) (hcase (fun f => ∫ ω, f ω ^ 2 = σ ^ 2) hvar)]
+  · intro Ω _ _ T n d factor m σ μ4 ids W hind hmeas hL4 hvar h4 q k heq x
+    have hx : ∀ (c : Fin d) (t : Fin T) ω, ∑ i, W c i ω * x t i = W c (ids t) ω := fun c t ω => by
+      simp [x, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq']
+    have e : ∀ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t))
+        (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2
+          = factor ^ 2 * m ^ 4 * (∑ c, W c (ids q) ω * W c (ids q) ω) ^ 2 := fun ω => by
+      rw [mapped_score]
+      simp only [hx, heq]
+      ring
+    simp_rw [e]
+    have hcol : iIndepFun (fun c => W c (ids q)) :=
+      hind.precomp (g := fun c : Fin d => (c, ids q)) fun a b h => by simpa using h
+    rw [integral_const_mul, sum_sq_sq_integral σ μ4 _ hcol (fun c => hmeas _ _) (fun c => hL4 _ _)
+      (fun c => hvar _ _) (fun c => h4 _ _)]
 
 theorem keymask_hidden_diagonal_scaling_holds : keymask_hidden_diagonal_scaling := by
   intro N ξ o hN

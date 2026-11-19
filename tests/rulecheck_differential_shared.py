@@ -2717,38 +2717,26 @@ def _attribute_accesses(active_reads):
     collision = overlap_module.mean_collision
     hidden = keymask_module.hidden_diagonal
 
-    def unrecorded(env):
-        # its arms answer alike, so its upstream reads have no answer witness: its value is the witness instead
-        # (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`)
-        saved, active_reads[0] = active_reads[0], None
-        try:
-            return flag(env)
-        finally:
-            active_reads[0] = saved
+    def unrecorded(read):
+        # its value is the witness, not its upstream reads: the flag's arms answer alike
+        # (`test_lean_takes_the_flag_arms_python_takes_on_the_range_graph`); a structural certificate the protocol
+        # carries in one field (`test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it`,
+        # tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it)
+        def unread(arg):
+            saved, active_reads[0] = active_reads[0], None
+            try:
+                return read(arg)
+            finally:
+                active_reads[0] = saved
+        return unread
 
-    def collision_snapshot(op):
-        # The protocol carries this structural certificate in one field. Its source mutations are checked by
-        # test_mean_collision_certificate_is_encoded_and_the_lean_rule_uses_it, including structural refusal.
-        saved, active_reads[0] = active_reads[0], None
-        try:
-            return collision(op)
-        finally:
-            active_reads[0] = saved
-    def hidden_snapshot(op):
-        # The protocol carries this structural certificate in one field (`hidden_diagonal`); its encoding is checked
-        # by tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it.
-        saved, active_reads[0] = active_reads[0], None
-        try:
-            return hidden(op)
-        finally:
-            active_reads[0] = saved
     with pytest.MonkeyPatch.context() as patch:
         for cls in vars(graph_module).values():
             if isinstance(cls, type) and cls.__module__ == graph_module.__name__:
                 patch.setattr(cls, "attrs", _RecordedAttrs(active_reads), raising=False)
-        patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded)
-        patch.setattr(overlap_module, "mean_collision", collision_snapshot)
-        patch.setattr(keymask_module, "hidden_diagonal", hidden_snapshot)
+        patch.setitem(vocabulary.FLAGS, "subgaussian_input", unrecorded(flag))
+        patch.setattr(overlap_module, "mean_collision", unrecorded(collision))
+        patch.setattr(keymask_module, "hidden_diagonal", unrecorded(hidden))
         yield
 
 
