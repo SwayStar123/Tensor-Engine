@@ -55,6 +55,12 @@ with 16 positions and 32 seeds, Muon's router-only routed slope was -0.065 +- 0.
 (the all-row reading 0.5 lower); with only a projection upstream of the frozen router trained, routed and score slopes
 were +0.030 (band 0.063) and +0.007 for Muon, +0.038 and +0.007 for Adam, against 0. Open: the router logits' delta row
 now carries the selected reading while validation measures all entries; the grown backward keeps the spread reading.
+## 2026-11-19 — A fixed rank above one is flat, not rank one
+
+`read_rank` read every fixed r as "one" (`ALIGNED`), so Muon over 16 fixed positions escaped the unsplit-router
+refusal. A rank-R polar step has R unit singular values (RMS sqrt(R / (m n))): flat, not a multiple of G. "One" now
+needs one term per step that no momentum lag lifts; else a fixed r reads `ExactRank(ONE)`, same exponents. Executed
+(`EngineOptimizer`, widths 32-512): 16 position terms give 16 singular values in the Newton-Schulz band.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

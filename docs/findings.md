@@ -504,7 +504,9 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
-  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts, R the summed hard use count (the product
+  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (rank one only for one term per step
+    that no momentum lag lifts; a fixed r > 1 is a flat step of fixed rank,
+    [log](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)), R the summed hard use count (the product
     of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
     position-wise; past the crossover (≈ R) the other regime holds, sharply at step one
     ([log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.
@@ -657,6 +659,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A fixed rank above one is flat, not rank one](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)
 - [Top-k swaps at init: beta = 1 uniformly in N and k for Gaussian scores](findings_log.md#2026-11-19--top-k-swaps-at-init-beta--1-uniformly-in-n-and-k-for-gaussian-scores)
 - [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)

@@ -1,8 +1,8 @@
 """Shampoo's and SOAP's gradient rank (`calculus.Kronecker` / `Rotated`, ``rank="auto"``): the shared reading
 (`calculus.read_rank`) of r = min(R, b_in, b_out) at the declared base counts, and the executed statistics.
 
-* R above both fans at the base reads "full" (stated), with the crossover where R stops growing with them; R below them
-  reads R (fixed: rank one); an explicit "one" is Qiu et al.'s rank-one model, stated; undeclared counts refuse.
+* R above both fans at the base reads "full", with its crossover; R below them reads its counted exponent.
+  The lag lift is underived, so even a single fixed use reads flat. Undeclared counts refuse "auto".
 * On a zoo transformer at batch x positions >> width, the executed L = G G^T (Shampoo) and SOAP's rotated second moment
   move with width as the derived eps exponent says, and not as the rank-one one does; at one example and position the
   rank-one exponent is the one that fits. float64 on CPU, 24 seeds.
@@ -20,8 +20,9 @@ import torch
 from tensor_engine import Mono, derive_for, format_table, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import (FULL_RANK_GRADIENT, RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP,
-                                    Chain, counted_rank, read_rank)
+from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, LAG_LIFT,
+                                    RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP, Chain, counted_rank,
+                                    read_rank)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
@@ -102,6 +103,7 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     assert all(rules[w].eps != one[w].eps for w in HIDDEN)
     assert {FULL_RANK_GRADIENT, RANK_READING} <= set(d.stated) and RANK_ONE_GRADIENT not in d.stated
     assert all({FULL_RANK_GRADIENT, RANK_READING} <= set(d.param_stated[w]) for w in HIDDEN)
+    assert all(DAMPING_ABOVE_ROUNDOFF not in d.param_stated[w] for w in HIDDEN)
     _crossovers_follow_the_reading(d, graph(), _ranked(preset, "auto").transform)
     for w in HIDDEN:
         (crossing,) = read_rank(param_geometry(graph())[w], SHAMPOO.transform).crossings
@@ -136,13 +138,21 @@ def test_uses_below_the_fans_read_the_use_count(name, rho):
 
 
 @pytest.mark.parametrize("name", PRESETS)
-def test_fixed_uses_below_the_fans_read_rank_one(name):
-    """4 fixed uses read "one" (R = 4 at the base, held: the open todo on a fixed R > 1), equal to a stated rank one,
-    given on undeclared counts (declared, they refuse it: `check_rank_one`)."""
+@pytest.mark.parametrize("uses", [1, 4])
+def test_fixed_uses_below_the_fans_read_the_counted_rank(name, uses):
+    """With underived lag lift, fixed uses give the flat spectrum and coefficients of an explicit fixed rank."""
     preset = PRESETS[name]
-    _, rules = _derived(_counted(4), _ranked(preset, "auto"))
-    _, one = _derived(_counted(None), _ranked(preset, "one"))
-    assert format_table(rules) == format_table(one)
+    rank = ExactRank(ONE)
+    graph, auto = _counted(uses, ONE), _ranked(preset, "auto")
+    d, rules = _derived(graph, auto)
+    _, explicit = _derived(_counted(None, ONE), _ranked(preset, rank))
+    assert format_table(rules) == format_table(explicit)
+    for w in HIDDEN:
+        reading = read_rank(d.params[w].geometry, auto.transform)
+        assert (reading.rank, reading.base, d.params[w].structure) == (rank, uses, Structure.FLAT)
+        assert {RANK_READING, LAG_LIFT, FLAT_GRADIENT_SPECTRUM} <= set(d.param_stated[w])
+        assert not {RANK_ONE_GRADIENT, FULL_RANK_GRADIENT} & set(d.param_stated[w])
+        assert (DAMPING_ABOVE_ROUNDOFF in d.param_stated[w]) == (name == "soap")
 
 
 @pytest.mark.parametrize("name", PRESETS)
@@ -209,10 +219,8 @@ def _slopes(name, optimizer, batch, seq, param="W_up1"):
 @pytest.mark.parametrize("name", ["shampoo", "soap"])
 @pytest.mark.parametrize("batch,seq,other", [(8, 64, "one"), (1, 1, "full")])
 def test_executed_statistics_follow_the_derived_eps(name, batch, seq, other):
-    """batch x positions = 512 above every width (32..128, below the crossover at 512): "auto" reads "full", its eps
-    exponent fits and the rank-one one is rejected; one example at one position: "auto" reads rank one, the reverse.
-    The inputs come from a vocabulary larger than every width, so no input set caps R below the use count. The rejected
-    rank is its premise stated (no uses declared): declared, "full" is read off them, so at 1 x 1 it is "auto"'s."""
+    """At 512 uses the full-rank eps exponent fits and the rank-one exponent is rejected; at one use the fixed-rank
+    exponent fits and the stated full-rank exponent is rejected. The vocabulary is larger than every width."""
     optimizer, rejected = (_ranked(PRESETS[name], r) for r in ("auto", other))
     samples = _slopes(name, optimizer, batch, seq)
     counted = _counted(batch * seq)

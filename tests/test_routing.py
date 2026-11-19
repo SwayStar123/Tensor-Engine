@@ -3202,6 +3202,24 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
+def test_auto_muon_refuses_the_unsplit_router_at_16_fixed_positions():
+    """A growing expert count with 16 fixed positions per step: the router reads a fixed rank above one, a flat Muon
+    update, and its unsplit update has no derived coefficients (master read it "one", aligned, and derived them)."""
+    from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE
+    from tensor_engine.validate import at_measurement
+
+    graph = at_measurement(_growing_experts_router(), {**MOE_BASE, "experts": 16}, {}, batch=1, seq=16)
+    optimizer = MUON.with_settings(rank="auto")
+    d = derive_for(graph, optimizer, INIT)
+    assert [o.outcome for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name] == [Decision.FAILED]
+    assert UNSPLIT_ROUTER_UPDATE not in d.stated
+    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
+        ("W_router",)]
+    r = d.params["W_router"]
+    reading = optimizer.rank_reading(r.param, r.geometry)
+    assert (reading.rank, reading.base) == (ExactRank(ONE), 16)
+
+
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
 MUON_GRANULARITY_SEEDS = powered_seeds(13)
 

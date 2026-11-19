@@ -13,7 +13,7 @@ import torch
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import Assumptions, Structure
+from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, OneUseDirection,
                                     Identity, Orthogonal, executed_transforms, transform_named, transform_rule_data,
                                     with_settings)
@@ -278,7 +278,7 @@ def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
 
 def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step read at the base
-    (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with O(1) uses below the fans it is aligned (lr as Adam's); with
+    (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with fixed uses below the fans its gain exponent is fan_in; with
     uses ~ width the hidden matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan
     is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2): R = 16 at the base, above the
     fixed fan-out (8), which is the readout's reading (below it, R ~ width would be its rank up to their meeting), and
@@ -286,9 +286,10 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     def counted_above_out(graph):
         return with_base_counts(graph, {"in": 32, "hidden": 64, "out": 8}, 16)
     assert Balanced().cap is None and Balanced().rank == "full" and BALANCED_FLAT_SPECTRUM in Balanced().assumes
-    assert Balanced(rank="one").assumes == (DENSE_RANK_ONE_FACTOR,) and Balanced(rank="full").cap is None
+    assert Balanced(rank="one").assumes == (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
+    assert Balanced(rank="full").cap is None
     one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
-    assert one_pass.structure == Structure.FLAT and one_pass.assumes == (BALANCED_FLAT_SPECTRUM,)
+    assert one_pass.structure == Structure.FLAT and one_pass.assumes == (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM)
     assert Balanced(tau=0, iterations=1).one_use_direction is None
     for pos in (ONE, n):
         graph = counted_above_out(mlp(pos))
@@ -302,7 +303,12 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
     assert (lrs(counted_above_out(mlp(positions=n * 2, uses=n)), BALANCED)
             == lrs(counted_above_out(mlp(n)), BALANCED))
-    assert lrs(counted(mlp()), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
+    for uses in (1, 4):
+        fixed = counted(mlp(), uses)
+        d = derive_for(fixed, BALANCED)
+        assert d.params["W_h1"].structure is Structure.FLAT
+        assert dict(d.assumptions.update_ranks)["W_h1"] == ExactRank(ONE)
+        assert lrs(fixed, BALANCED) == lrs(mlp(), Chain(Balanced(rank=ExactRank(ONE))))
 
 
 def test_balanced_rules_read_their_proved_facts(monkeypatch):
@@ -314,13 +320,13 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     x = Stat(1.0)
     one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
     assert (Balanced(rank=n).cap, one.cap, one.structure) == (n, ONE, Structure.ALIGNED)
-    assert one.assumes == (DENSE_RANK_ONE_FACTOR,)
+    assert one.assumes == (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
     assert Balanced().first_step(one_use, BETAS) == Elementwise().first_step(one_use, BETAS)
     assert Balanced(tau=0).one_use_direction is OneUseDirection.SIGN
     capped = lrs(graph, BALANCED)
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
-    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM))
     assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
     assert Balanced(tau=0).one_use_direction is None
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
@@ -335,7 +341,7 @@ def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
     assert BALANCED_RANK_ONE_SIGN.value("sign_iterations") == 3 and one.structure == Structure.ALIGNED
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 with_constants(BALANCED_RANK_ONE_SIGN, sign_iterations=5))
-    assert (one.structure, one.assumes) == (Structure.FLAT, (BALANCED_FLAT_SPECTRUM,))
+    assert (one.structure, one.assumes) == (Structure.FLAT, (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM))
 
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()], ids=["mlp", "deep_transformer"])
@@ -558,19 +564,20 @@ def test_post_moment_shared_eps_exceeds_neither_damped_quantity(inner):
 
 
 def test_sign_spreads_a_momentum_of_rank_one_gradients():
-    """`SIGN_FULL_RANK`: once the momentum holds two rank-one terms, Sign(M) is no longer rank one and Newton-Schulz
-    spreads it, so AdaMuon's sqrt(V) follows full-rank entries (n^-1/2), not the rank-one n^-1; NorMuon's (no sign)
-    stays rank one. Hence "auto" resolves Sign-Muon to "full" unless the reading is one exact term and there is no
-    momentum."""
+    """Sign(M) spreads rank-one gradients' momentum across the fans, while unsigned M keeps a fixed rank exponent.
+    The measured sqrt(V) slopes distinguish the full-rank sign step from the fixed-rank unsigned step."""
     sizes = (32, 64, 128, 256)
-    _, signed = _post_moment_sizes(PostSecondMoment(SignOrthogonal(rank="one"), "entry"), "one", sizes)
-    _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "rows"), "one", sizes)
+    _, signed = _post_moment_sizes(PostSecondMoment(SignOrthogonal(), "entry"), "one", sizes)
+    _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank=ExactRank(ONE)), "rows"), "one", sizes)
     assert _slope(sizes, signed) > -0.6 and _slope(sizes, unsigned) == pytest.approx(-1.0, abs=0.05)
     geometry, several = (param_geometry(counted(mlp(), uses))["W_h1"] for uses in (1, 4))
     assert SignOrthogonal(rank="auto").resolved(geometry).rank == "full"
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "one"
-    assert Orthogonal(rank="auto").resolved(several).rank == "one"      # four fixed terms: Muon's rank one ...
-    assert SignOrthogonal(rank="auto", momentum=0.0).resolved(several).rank == "full"     # ... Sign spreads them
+    assert Orthogonal(rank="auto").resolved(geometry).rank == ExactRank(ONE)
+    assert Orthogonal(rank="auto").resolved(several).rank == ExactRank(ONE)
+    assert SignOrthogonal(rank="auto", momentum=0.0).resolved(several).rank == "full"
+    with pytest.raises(ValueError, match=r"Sign\(M\) keeps no rank cap"):
+        SignOrthogonal(rank=ExactRank(ONE))
     assert SIGN_RANK_ONE_STEP in SignOrthogonal(rank="one").assumes and SIGN_RANK_ONE_STEP in SignOrthogonal().assumes
     assert {SIGN_FULL_RANK, SIGN_SHARED_INPUT} <= set(SignOrthogonal().assumes)
     assert RANK_ONE_GRADIENT in SignOrthogonal(rank="one").assumes and RANK_ONE_GRADIENT not in SignOrthogonal().assumes

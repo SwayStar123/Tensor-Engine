@@ -808,9 +808,15 @@ def test_a_gaussian_basis_reads_a_column_and_its_view_as_one_draw():
 
 
 def test_muon_hidden_updates_are_finite_rank():
-    rows = {u.param: u for u in update_structures(mlp(depth=2), MUON)}
+    from tensor_engine.assumptions import ExactRank, Structure
+
+    graph = mlp(depth=2)
+    rows = {u.param: u for u in update_structures(graph, MUON)}
     assert not rows["W_h1"].agrees               # configured flat (rank ~ n); TP: rank B*P
     assert rows["W_in"].agrees and rows["W_out"].agrees     # a fixed side caps the rank either way
+    fixed = MUON.with_settings(rank=ExactRank(ONE))
+    hidden = next(u for u in update_structures(graph, fixed) if u.param == "W_h1")
+    assert (hidden.configured, hidden.rank, hidden.agrees) == (Structure.FLAT, ONE, True)
 
 
 def states_transient_and_gradient_regimes(orders, derivation) -> bool:

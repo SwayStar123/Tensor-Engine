@@ -18,7 +18,7 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
-from tensor_engine.exponents import mono_min
+from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
 from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
@@ -9930,23 +9930,30 @@ class _Hidden(nn.Module):
         return self.out(torch.relu(self.hidden(torch.relu(self.inp(x)))))
 
 
-@pytest.mark.parametrize(("batch", "seq", "rank"), [(2, 8, "one"), (8, 16, "full")])
+@pytest.mark.parametrize(("batch", "seq", "rank"), [(1, 1, ExactRank(ONE)), (2, 8, ExactRank(ONE)), (8, 16, "full")])
 def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
-    """The example's batch x positions are the uses per step that cap a gradient's rank: HyperP's hidden matrix reads
-    rank one below the width (16 uses < 32) and full above it (128 uses), each equal to the same derivation with that
-    rank given on the graph without its uses (whose reading refuses a given rank one, `check_rank_one`). The reference
-    equates auto's fixed R = 16 reading with a stated rank one (the open todo on a fixed R > 1)."""
+    """With default momentum, HyperP reads a fixed or full rank from the trace and matches that regime's hidden lr."""
     import copy
-    from tensor_engine.calculus import Assignment, Chain, Orthogonal
+    from tensor_engine.assumptions import Structure
+    from tensor_engine.calculus import CAPPED_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT, RANK_READING, Assignment
     from tensor_engine.geometry import HYPERP
     traced = trace(lambda width: _Hidden(width, batch, seq), lambda m: (torch.ones(m.batch, m.seq, 8),), (32, 64),
                    {"x": "BTF"})
     graph = traced.graph
-    hidden = graph.params["hidden.weight"]
-    assert HYPERP.transform_for(hidden, param_geometry(graph)["hidden.weight"]).rank == rank
+    name = "hidden.weight"
+    hidden, geometry = graph.params[name], param_geometry(graph)[name]
+    reading = HYPERP.rank_reading(hidden, geometry)
+    assert (reading.rank, reading.base) == (rank, min(batch * seq, 32))
+    resolved = HYPERP.transform_for(hidden, geometry)
+    assert resolved.rank == rank
+    assert resolved.structure is Structure.FLAT
     given = Assignment([(applies, Chain(Orthogonal(rank=rank)) if update.name == "muon" else update, manifold)
                         for applies, update, manifold in HYPERP.rules], "hyperp")
     undeclared = copy.deepcopy(graph)
     undeclared.base_uses.clear()
-    assert (parameterize(derive_for(graph, HYPERP), HYPERP)["hidden.weight"].lr
-            == parameterize(derive_for(undeclared, given), given)["hidden.weight"].lr)
+    d, explicit = derive_for(graph, HYPERP), derive_for(undeclared, given)
+    assert {RANK_READING, LAG_LIFT} <= set(d.param_stated[name])
+    assert not {RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT} & set(d.param_stated[name])
+    if isinstance(rank, ExactRank):
+        assert CAPPED_RANK_GRADIENT in explicit.param_stated[name]
+    assert parameterize(d, HYPERP)[name].lr == parameterize(explicit, given)[name].lr

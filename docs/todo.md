@@ -123,8 +123,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
-  - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
-    one; unattributed failed requirements.
+  - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
@@ -473,12 +472,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     read at two coordinates, a fixed count); two uses of one tied weight over a fixed side contracted (`normed`
     pieces read uncorrelated, but (V u)(V u') shares σ² u·u': 0 vs +0.47, under-stated); `distinct_uses` reads
     z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
-- **rank='auto' reads a fixed R > 1 as rank one.** `read_rank` maps any R of exponent 0 to "one" (Orthogonal:
-  ALIGNED), so a Muon router over 16 fixed positions per step reads aligned. `check_rank_one` refuses a declared rank
-  one where the declared counts imply R > 1, and Sign(M) already requires one exact term (`_one_term`).
-  Rework with it the tests taking that reading as the rank-one reference (`test_preconditioner_rank`
-  `test_fixed_uses_below_the_fans_read_rank_one`, `test_muon_rank` `test_auto_equals_the_regime_it_reads[8]`,
-  `test_frontend` `test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses[2-8-one]`).
+- **Rank-one gaps left by the fixed-rank reading** (break-it, 2026-11-19): a `Grafted` "auto" part lets a declared
+  "one" part skip `check_rank_one`; `counted_uses` skips a SignOrthogonal whose declared count chose "full"; Balanced
+  at fixed R > 1 states nothing on the rows tau keeps; a transform without `lag_response` (Shampoo, SOAP, Balanced)
+  never reads "one", even at momentum 0 (one-sided SOAP "auto" is refused).
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
