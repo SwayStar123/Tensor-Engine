@@ -88,7 +88,8 @@ _LAYER = re.compile(r"(.*\blayers\.)(\d+)(\..*)")
 
 
 def reading(model, optimizer):
-    """The ``shares`` mark of a test reading the derivation of (model, optimizer)."""
+    """The ``shares`` mark of a test reading the derivation of (model, optimizer) (no tier: a run derives one, the
+    tier-"full" readers being ``full_replica``)."""
     return pytest.mark.shares(model, optimizer)
 
 

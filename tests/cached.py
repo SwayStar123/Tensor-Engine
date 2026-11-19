@@ -61,10 +61,11 @@ def single(fn):
         bound.apply_defaults()
         key = tuple(bound.arguments.items())
         if key not in memo.held:
-            assert key not in memo.computed, f"{fn.__qualname__}{key} recomputed: its readers must share a `shares` mark"
+            assert key not in memo.computed, (f"{fn.__qualname__}{key} recomputed: its readers must share a `shares` "
+                                              "mark and run in collection order (not --ff / --nf)")
             memo.held.clear()
-            memo.computed.add(key)
             memo.held[key] = fn(**dict(key))
+            memo.computed.add(key)
         return memo.held[key]
     return call
 
