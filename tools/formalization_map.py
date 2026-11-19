@@ -564,9 +564,9 @@ ASSUMPTION_DISPOSITIONS = {
                               "over a fixed statistic of at most 4 entries; a bounded input density near 0, and the "
                               "lower orders' tails, are stated"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
-                               "vanishes with order min(t + 1, dk, dv) at position t, and v and a per-head decay move "
-                               "it by O(|o|) there (`DeltaRule.radial_inputs`); the densities and injectivity are "
-                               "stated"),
+                               "vanishes with order min(t + 1, dk, dv) at position t, v and a per-head decay move it "
+                               "by O(|o|) there and q, k move only its coefficients (`DeltaRule.tangents`); the "
+                               "densities and injectivity are stated"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),

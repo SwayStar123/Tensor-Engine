@@ -10,13 +10,14 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import (KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
-                                      KAPPA_STEP_EXPANSION, DataLaw)
+from tensor_engine.assumptions import (DELTA_RULE_ROWS, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS,
+                                      KAPPA_SAMPLING_NORMAL, KAPPA_STEP_EXPANSION, DataLaw)
 from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import Tangent
 from tensor_engine.primitives.norm import _degenerate, _reach
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -396,14 +397,17 @@ def _not_crossing(found) -> bool:
                                                                      "a step not linear in the gradient"))
 
 
-def _delta_readout(eps: float = 1e-12) -> Graph:
-    """Token embedding -> per-head delta rule (l2-normalised q, k) -> RMS norm over dv (``eps``) -> readout."""
+def _delta_readout(eps: float = 1e-12, branch: bool = False, encoding: str = "one_hot") -> Graph:
+    """Embedding -> per-head delta rule (l2-normalised q, k) -> RMS norm over dv (``eps``) -> readout; ``branch``: a
+    zero-initialised map W_z of the embedding added to the delta rule's output before the norm."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
-    h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
+    h = g.linear(g.input("x", g.dim("in"), encoding=encoding), g.dim("d", width=1), "W_in")
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
-    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,),
-               eps=eps)
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o")
+    if branch:
+        o = g.add(o, g.linear(h, (heads, dv), "W_z", zero_init=True), "oz")
+    o = g.norm(o, "on", gain=False, over=(dv,), eps=eps)
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     return g
 
@@ -414,7 +418,7 @@ DELTA_BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8
 def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused():
     """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
     E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
-    (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
+    (`DeltaRule.tangents`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
     readout is not. 16 particles per unit: at 8 the particle bound's smallest count (half of it) saturates W_q's, W_k's
     and W_v's Gaussian bases (`program.SATURATED`), refusals that would precede W_in's asserted one."""
     found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
@@ -425,10 +429,9 @@ def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial
     assert _not_crossing(found["W_v"]) and _not_crossing(found["W_out"]), (found["W_v"], found["W_out"])
 
 
-def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_path_is_eps_dominated():
-    """Positive control: W_v's limit kappa bounds the executed one at width ratios 1 and 4, which does not move with
-    the norm's eps (1e-12, 1e-3). Negative control: W_q's executed kappa, refused in the limit, scatters over 10 times
-    as widely at eps 1e-12 as at 1e-3 (its b reads the eps-scale rows: 1250 +- 1180 against 13 +- 52)."""
+def test_the_radial_value_path_matches_the_executed_step():
+    """W_v's limit kappa bounds the executed one at width ratios 1 and 4, which does not move with the norm's eps
+    (1e-12, 1e-3)."""
     found = limit(_delta_readout(), ADAM, DELTA_BASE, "W_v", 16)
     for width in (1.0, 4.0):
         runs = [executed(_model(_delta_readout(eps), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
@@ -436,9 +439,66 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
         for run in runs:
             assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
         assert abs(runs[0].kappa - runs[1].kappa) <= Z * math.hypot(runs[0].se, runs[1].se), (width, runs)
-    tail, smooth = (executed(_model(_delta_readout(eps), ADAM, DELTA_BASE), ADAM, "W_q", **PROBE, seeds=range(64))
-                    for eps in (1e-12, 1e-3))
-    assert tail.se > 10 * smooth.se, (tail, smooth)
+
+
+def test_a_zero_branch_before_a_delta_rules_output_norm_makes_its_kappa_eps_dominated():
+    """o + W_z h, W_z zero at init: W_z's change is transverse at o's zero set (order 1, `Add.tangents`), so kappa_Z is
+    eps-dominated; q's change stays in-support (refused for its particle estimate) and v's radial (not refused)."""
+    found = first_steps(_model(_delta_readout(branch=True), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
+                        groups={"W_z", "W_q", "W_v"})
+    why = refused(found["W_z"])
+    assert why.startswith(f"on@0: its input oz: it vanishes with order 1: {norm_module.EPS_DOMINATED}: at on@0's zero "
+                          "set the step's transverse part (via W_z) makes E[b] grow like eps^-0.5"), why
+    why = refused(found["W_q"])
+    assert f"(via q) {norm_module.ESTIMATOR}" in why and norm_module.EPS_DOMINATED not in why, why
+    assert _not_crossing(found["W_v"]), found["W_v"]
+
+
+@pytest.mark.parametrize("branch, group", [(True, "W_z"), (False, "W_q")], ids=["transverse", "in-support"])
+def test_the_executed_step_is_refused_where_the_limit_refuses_it_at_a_normalisers_tail(branch, group):
+    """`executed` takes `first_steps`' verdict at a normaliser's sampled tail (`kappa._tail_refusal`): its number
+    there is set by eps (transverse) or by the eps-scale rows' spread (in-support)."""
+    model = _model(_delta_readout(branch=branch), ADAM, DELTA_BASE)
+    (found,) = first_steps(model, ADAM, **PROBE, replicas=2, virtual=16, groups={group}).values()
+    assert refused(found), found
+    with pytest.raises(UnsupportedMeasurementError) as e:
+        executed(model, ADAM, group, **PROBE, seeds=range(2))
+    assert found.reason in str(e.value), (found.reason, str(e.value))
+
+
+def test_executed_b_grows_along_a_transverse_change_as_the_vanishing_order_derives():
+    """E[b] of a bounded per-row loss |y - t|^2 / 2 of the norm's output along W_z's change u, at its one position
+    (order k = 1 exactly: `Orders`), executed through `GraphModel` and `torch_ops.norm`: b = |y'|^2 + (y - t) . y''
+    by forward-mode derivatives on 2^16 i.i.d. rows. Its log-log slope in eps over 1e-4, 1e-6, 1e-8 is the derived
+    -(2 - k) / 2 within Z paired delta-method standard errors."""
+    from torch.func import jvp
+    from tensor_engine import torch_ops
+    graph = _delta_readout(branch=True, encoding="dense")
+    k = norm_module.Orders(None, graph).of(graph.tensors["oz"], DELTA_BASE["dv"])
+    model = _model(graph, ADAM, DELTA_BASE)
+    net = GraphModel(graph, model.derivation, model.rules, model.shape).double()
+    gen = torch.Generator().manual_seed(0)
+    with torch.no_grad():
+        net.params["W_z__0"].copy_(torch.randn(net.params["W_z__0"].shape, generator=gen, dtype=torch.float64))
+        x = torch.randn(1 << 14, 1, DELTA_BASE["in"], generator=gen, dtype=torch.float64)
+        _, recorded = net(None, record=True, inputs={"x": x})
+    o, u = recorded["o"][0], recorded["oz"][0] - recorded["o"][0]
+    target = torch.randn(o.shape, generator=gen, dtype=torch.float64)
+    one, zero = torch.ones((), dtype=torch.float64), torch.zeros((), dtype=torch.float64)
+    epsilons = torch.tensor([1e-4, 1e-6, 1e-8], dtype=torch.float64)
+    rows = []
+    for eps in epsilons.tolist():
+        def y(c, eps=eps):
+            return torch_ops.norm(o + c * u, (-1,), eps=eps)
+        y0, d1 = jvp(y, (zero,), (one,))
+        d2 = jvp(lambda c: jvp(y, (c,), (one,))[1], (zero,), (one,))[1]
+        rows.append((d1.pow(2).sum(-1) + ((y0 - target) * d2).sum(-1)).flatten())
+    b = torch.stack(rows, 1)
+    mean, x_ = b.mean(0), epsilons.log()
+    w = (x_ - x_.mean()) / (x_ - x_.mean()).pow(2).sum()
+    slope = (w * mean.log()).sum().item()
+    se = ((b / mean) @ w).std().item() / math.sqrt(len(b))      # the slope's influence per row
+    assert abs(slope + (2 - k) / 2) <= Z * se, (slope, se, k, mean)
 
 
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
@@ -468,12 +528,12 @@ def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
     ("head", True, True, 4, {"v", "decay"}),
     ("channel", True, True, 4, {"v"}),
     ("head", True, False, 4, {"v", "decay", "beta"}),
-    ("head", True, True, 8, set()),
+    ("head", True, True, 8, None),
 ], ids=["head-decay", "channel-decay", "no-erase", "threshold-at-dv"])
-def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
+def test_the_delta_rules_tangents(decay, beta, erase, threshold, radial):
     """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold, beta too without
-    erasure; an erasing beta and a per-channel decay do not; nothing once the threshold reaches min(dk, dv) = 8, where
-    those positions' orders are not derived."""
+    erasure: radial; q, k, an erasing beta and a per-channel decay move only the coefficients: in-support, from order
+    1; once the threshold reaches min(dk, dv) = 8 those positions' classes are not derived: transverse at order 8."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
@@ -483,8 +543,32 @@ def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
     o = g.delta_rule(q, k, v, rates, b, "o", erase=erase)
     op = o.producer
     orders = SimpleNamespace(numel=lambda dims: {"dk": 8, "dv": 8}[dims[0].name])
-    slots = op.attrs["slots"]
-    assert {slots[i] for i in of(op).radial_inputs(op, orders, threshold)} == radial
+    found = dict(zip(op.attrs["slots"], of(op).tangents(op, orders, threshold).classes))
+    expected = {s: (Tangent.TRANSVERSE, 8) if radial is None else
+                (Tangent.RADIAL if s in radial else Tangent.IN_SUPPORT, 1) for s in op.attrs["slots"]}
+    assert found == expected
+
+
+def test_a_sum_beside_a_zero_branch_passes_its_live_operands_classes_and_makes_the_branch_transverse():
+    """`Add.tangents` / `vanishing_order`: o + W_z h with W_z zero at init (`Orders.zero`) has o's order and classes,
+    W_z h's change transverse at it; a sum of two live operands, and an unknown producer, have no classes."""
+    graph = _delta_readout(branch=True)
+    orders = norm_module.Orders(SimpleNamespace(numel=lambda dims: 8), graph)
+    oz = graph.tensors["oz"]
+    assert orders.of(oz, 8) == orders.of(graph.tensors["o"], 8) == 1
+    edges, stated = norm_module._tangents(oz, None, orders, 4)
+    assert {(x.name, consumer.output.name, tangent) for x, consumer, tangent, _ in edges} == {
+        (oz.producer.inputs[1].name, "oz", Tangent.TRANSVERSE), ("q", "o", Tangent.IN_SUPPORT),
+        ("k", "o", Tangent.IN_SUPPORT), (graph.tensors["o"].producer.inputs[2].name, "o", Tangent.RADIAL)}
+    assert stated == [DELTA_RULE_ROWS]
+    g = Graph()
+    d = g.dim("d")
+    x = g.linear(g.input("x", g.dim("in")), d, "W_a")
+    both = g.add(x, g.linear(x, d, "W_b"), "both")
+    unknown = g.act(x, "tanh", name="unknown")
+    live = norm_module.Orders(None, g)
+    assert of(both.producer).tangents(both.producer, live, 4) is None and live.of(both, 8) is None
+    assert norm_module._tangents(unknown, None, live, 4) == ([(unknown, None, Tangent.TRANSVERSE, None)], [])
 
 
 def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too():

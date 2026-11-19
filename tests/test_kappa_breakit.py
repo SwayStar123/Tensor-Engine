@@ -12,6 +12,7 @@ from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import NORMALISER_TAIL
 from tensor_engine.primitives.norm import Orders
 from tensor_engine.torch_model import GraphModel
+from tensor_engine.tp import kappa
 from tensor_engine.tp.kappa import first_steps
 from tensor_engine.tp.program import LimitModel
 
@@ -148,3 +149,36 @@ def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     tokens, _, inputs = data(positions=4, dense=8)
     limit.forward(tokens, inputs=inputs)
     assert _refused_by_on(limit)
+
+
+def _dense(qk_norm: bool) -> Graph:
+    """Embedding -> RMS pre-norm over the growing width -> attention over heads of a fixed head_dim 8, q and k
+    RMS-normalised over the head when ``qk_norm`` -> readout."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    a = g.norm(g.linear(g.input("x", g.dim("in")), d, "W_in"), "pre", gain=False)
+    q, k, v = (g.linear(a, (heads, hd), f"W_{n}") for n in "qkv")
+    if qk_norm:
+        q, k = (g.norm(t, f"{n}n", gain=False, over=(hd,)) for t, n in ((q, "q"), (k, "k")))
+    scores = g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("qk_norm", [False, True], ids=["pre-norm", "qk-norm"])
+def test_dense_normalisers_refuse_no_group_at_their_tail(qk_norm):
+    """Negative controls: a pre-norm over the growing width has no tail; QK-norm's input, a Gaussian map over a
+    growing fan-in, vanishes with order 8 > 4 over its head (stated, `NORMALISER_TAIL`). No gradient is refused at
+    init, and no group's first step is refused at a normaliser's tail (`kappa._tail_refusal`)."""
+    graph = _dense(qk_norm)
+    base = {"in": 8, "d": 16, "heads": 4, "head_dim": 8, "hv": 32, "out": 8}
+    d = derive_for(graph, ADAM)
+    limit = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0)
+    tokens, _, _ = data(positions=4)
+    limit.forward(tokens % base["in"])
+    assert not any(node.grad_refused for node in limit.values.values())
+    assert {n for n in ("qn", "kn") if (n, NORMALISER_TAIL) in limit.stated} == ({"qn", "kn"} if qk_norm else set())
+    model = _model(graph, ADAM, base)
+    for group in graph.params:
+        assert kappa._tail_refusal(model, group, ADAM, **PROBE, seed=0) is None, group

@@ -35,12 +35,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
     replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
     copies) and logits chunked by row, or a smaller stated proxy vocabulary.
-  - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
-    per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
-    1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
-    κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
-    W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
-    `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
+  - GDN / KDA (`DeltaRule.tangents`): v and a per-head decay are radial; q / k / β / a per-channel decay are
+    in-support (E b ε-free, refused only for its particle estimate); a transverse change at order ≤ 2 refuses as
+    ε-dominated (P132). Position 0 (P79, P85): 1-D quadrature over s at the actual ε un-refuses W_q / W_k and upstream
+    (`cl-kappa-row0-2`); rows 1–3 (orders 2–4) stay refused.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
@@ -93,8 +91,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O0 Arm (d) κ precision.** (a) exact a_h by a deterministic kernel recursion (`cl-kappa-exact-a`); (b) shared
-    random draws across architectures, control variates, Rao–Blackwellised elementwise parts, per-row handling of the
-    delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
+    random draws across architectures, control variates, Rao–Blackwellised elementwise parts (`cl-kappa-variance`);
+    (c) b_h's recursion (P77, gpt-6-pro).
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`

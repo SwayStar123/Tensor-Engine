@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import cached_property
 from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_NORM_GROUP_ENTRIES,
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, FIXED_NORM_GROUP_ENTRIES,
                            LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
@@ -23,9 +24,9 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError, backward_sum,
-                   constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled,
-                   unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   GatedStatistic, Primitive, per_entry_support, Sums, Tangent, UnsupportedFirstStepError,
+                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -851,6 +852,10 @@ def _reach(op, x, init, shape, coef, power, eps):
     return torch.where(ds > 0, ds.sqrt() / room, torch.zeros_like(ds))
 
 
+ESTIMATOR = "reads E ||x||^-2 and its particle estimate E ||x||^-4"   # `_tail_guard`'s refusals, read by `tp.kappa`
+EPS_DOMINATED = "kappa is eps-dominated"
+
+
 def _tail_guard(op, model, name, out, layer: int) -> None:
     """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
     derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
@@ -858,46 +863,84 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
     the tail cut at ||x|| ~ sqrt(eps), and not sampled); 8 under a step linear in the gradient (SGD), whose b reads
     the gradient twice (`NORMALISER_TAIL`). The order is derived along the producers (`Orders`), at most d; at most the
     threshold or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its forward
-    value stands) except along the producer's inputs radial on the degenerate positions (`Primitive.radial_inputs`:
-    their change is O(|x|), so J(x) times it is bounded; the others' gradients are refused), else the density near 0
-    is stated. The orders are over feature entries (`Primitive.vanishing_order`): a statistic over batch or position
-    entries has none derived."""
-    from . import of
+    value stands) along each change by its class at the zero set (`Primitive.tangents`, `_tangents`): none along a
+    radial one (O(|x|), so J(x) times it is bounded); for the estimate along an in-support one (E[b] is eps-free,
+    the quadrature over that coordinate is not sampled); and along a transverse one of order k <= 2 because kappa
+    itself is eps-dominated: its E ||x||^-2 is int rho^(k-1) rho^-2 drho, finite iff k > 2, cut at sqrt(eps) it grows
+    like eps^-(2-k)/2 (log at k = 2); an input of order d (a bounded density at 0 over its d entries) has no
+    transverse change. Else the density near 0 is stated. The orders are over feature entries
+    (`Primitive.vanishing_order`): a statistic over batch or position entries has none derived."""
     centred = op.attrs.get("norm_kind", "rms") == "layer"
-    orders = Orders(model.ctx)
-    order = None if couples_slots(op) else orders.of(op.inputs[0], reduction_count(op, model.ctx) - centred)
+    orders, count = Orders(model.ctx, model.graph), reduction_count(op, model.ctx) - centred
+    order = None if couples_slots(op) else orders.of(op.inputs[0], count)
     linear = any(h.transform is not None and h.transform.linear for h in model.hyper.values())
     threshold = 8 if linear else 4
     if order is not None and order > threshold:
         model.rests_on(op.output.name, NORMALISER_TAIL)
         return
-    why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
-    producer = op.inputs[0].producer
-    radial = () if producer is None else of(producer).radial_inputs(producer, orders, threshold)
-    if not radial:
-        model.tape.refuse_gradient(out, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
-                                   "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated at order "
-                                   f"{threshold} or below and not sampled by the particles")
+    head = f"{name}: its input {op.inputs[0].name}: " + (
+        "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}")
+    edges, stated = _tangents(op.inputs[0], None, orders, threshold)
+
+    def reason(tangent, k, via):
+        k = None if order is None else order if k is None else k
+        if tangent is Tangent.TRANSVERSE and k is not None and k <= 2 and order < count:
+            growth = "log(1/eps)" if k == 2 else f"eps^-{(2 - k) / 2:g}"
+            return (f"{head}: {EPS_DOMINATED}: at {name}'s zero set the step's transverse part{via} makes E[b] grow "
+                    f"like {growth}")
+        return (f"{head}: the gradient through it{via} {ESTIMATOR}, eps-dominated at order {threshold} or below and "
+                "not sampled by the particles")
+    moving = [(x, consumer, tangent, k) for x, consumer, tangent, k in edges if tangent is not Tangent.RADIAL]
+    whole = {reason(tangent, k, "") for _, _, tangent, k in moving}
+    if len(moving) == len(edges) and len(whole) == 1:      # x itself, or every change alike
+        model.tape.refuse_gradient(out, whole.pop())
         return
-    for i, t in enumerate(producer.inputs):
-        if i not in radial:
-            model.refuse_gradient_of(t, producer, layer, f"{name}: its input {op.inputs[0].name}: {why}: the gradient "
-                                     f"through it (via {t.name}) reads E ||x||^-2 and its particle estimate "
-                                     f"E ||x||^-4, eps-dominated at order {threshold} or below and not sampled by the "
-                                     "particles")
-    model.rests_on(op.output.name, DELTA_RULE_ROWS)
+    for x, consumer, tangent, k in moving:
+        model.refuse_gradient_of(x, consumer, layer, reason(tangent, k, f" (via {x.name})"))
+    if len(moving) < len(edges):
+        for s in stated:
+            model.rests_on(op.output.name, s)
+
+
+def _tangents(x: Tensor, consumer, orders, threshold) -> tuple[list, list]:
+    """The changes reaching ``x`` at its zero set, as (tensor, its consumer: None for ``x`` itself, `Tangent`, order:
+    None for x's), through the producers' classes (`Primitive.tangents`, a `Tangent.THROUGH` input followed to its
+    own producer), and the assumptions they rest on."""
+    from . import of
+    producer = x.producer
+    found = None if producer is None else of(producer).tangents(producer, orders, threshold)
+    if found is None:
+        return [(x, consumer, Tangent.TRANSVERSE, None)], []
+    edges, stated = [], list(found.stated)
+    for t, (tangent, k) in zip(producer.inputs, found.classes):
+        if tangent is Tangent.THROUGH:
+            more, rests = _tangents(t, producer, orders, threshold)
+            edges += more
+            stated += rests
+        else:
+            edges.append((t, producer, tangent, k))
+    return edges, stated
 
 
 class Orders:
     """`Primitive.vanishing_order`'s view: ``of(t, n)``, a lower bound on t's order at 0 over n of its feature entries
     along its producers; a graph input: ids never vanish (one-hot), a dense one is standard normal (n); None where no
-    rule derives one. ``numel``: entry counts at ``ctx``'s shape."""
+    rule derives one. ``numel``: entry counts at ``ctx``'s shape; ``zero(t)``: whether t is identically zero at init
+    (`onset.zero_at_init` on ``graph``; none known without one)."""
 
-    def __init__(self, ctx):
-        self.ctx = ctx
+    def __init__(self, ctx, graph: Graph | None = None):
+        self.ctx, self.graph = ctx, graph
 
     def numel(self, dims) -> int:
         return self.ctx.numel(list(dims))
+
+    @cached_property
+    def _zeros(self) -> dict[str, bool]:
+        from ..onset import zero_at_init
+        return {} if self.graph is None else zero_at_init(self.graph)[1]
+
+    def zero(self, t: Tensor) -> bool:
+        return self._zeros.get(t.name, False)
 
     def of(self, t: Tensor, n: float) -> float | None:
         from . import of

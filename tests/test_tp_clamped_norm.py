@@ -11,7 +11,7 @@ import torch
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import NORMALISER_TAIL
 from tensor_engine.graph import Dim, Reduction
-from tensor_engine.primitives.norm import _outgrows
+from tensor_engine.primitives.norm import ESTIMATOR, _outgrows
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Floor, Series, Term
@@ -104,12 +104,14 @@ def test_a_row_at_zero_norm_is_clamped_exactly():
 def test_a_normaliser_over_at_most_four_entries_refuses(dk, clamp):
     """Over dk <= 4 entries (the review's counterexamples: dk = 2's gradient RMS has no limit, dk = 4's misses finite
     width at data seeds 1, 2, 4), clamped or with eps added: the same tail, so the gradient through q is refused (its
-    forward stands)."""
+    forward stands), for its particle estimate: a Gaussian input of order dk has a density at 0 over its dk entries,
+    so no change is transverse and kappa is not eps-dominated (`norm._tail_guard`)."""
     tokens, _, inputs = data(positions=4, dense=8)
     model = limit_model(heads_graph(clamp), {**BASE, "dk": dk, "hv": 4 * dk})
     model.forward(tokens, inputs=inputs)
     (refused,) = model.values[("q", 0)].grad_refused
-    assert refused.startswith(f"q@0: its input W_q: it vanishes with order {dk}:")
+    assert refused.startswith(f"q@0: its input W_q: it vanishes with order {dk}: the gradient through it "
+                              f"{ESTIMATOR}"), refused
 
 
 def test_the_refused_gradient_through_a_normaliser_leaves_its_gain():

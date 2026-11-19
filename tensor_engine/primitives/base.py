@@ -349,6 +349,22 @@ class Sums(Enum):
     DECLARED = "declared"   # its `sum_rule`
 
 
+class Tangent(Enum):
+    """How a change of an input moves the output at its zero set (`Primitive.tangents`, `norm._tail_guard`)."""
+    RADIAL = "radial"           # by O(|output|)
+    IN_SUPPORT = "in-support"   # only along coefficients whose law has a C^2 density at 0
+    TRANSVERSE = "transverse"   # off the zero set's support
+    THROUGH = "through"         # the output is this input there: its own producer's classes
+
+
+@dataclass(frozen=True)
+class Tangents:
+    """Per input slot (`Tangent`, k): its worst class over the output's positions of vanishing order at most the
+    threshold, and the least order k where it holds (None: the output's); ``stated``: what the classes rest on."""
+    classes: tuple[tuple[Tangent, float | None], ...]
+    stated: tuple[Stated, ...] = ()
+
+
 @dataclass(frozen=True)
 class MixingBound:
     """An executed stream mixing's transport and column defect. ``stated``: the assumptions its bounds rest on (the
@@ -744,11 +760,11 @@ class Primitive:
         order, entry counts); None: not derived (the normaliser's backward is refused)."""
         return None
 
-    def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
-        """Input slots along which a change moves the output by O(|output|) on every position where the output's
-        vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
-        and eps-free along them there (`norm._tail_guard`). Default none."""
-        return ()
+    def tangents(self, op: Op, orders, threshold: float) -> Tangents | None:
+        """The class of each input's change at the output's zero set, on the positions whose vanishing order
+        (`vanishing_order`) is at most ``threshold`` (`norm._tail_guard`); None: unknown, every change (the op's own
+        parameter's included) transverse at the output's order."""
+        return None
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged

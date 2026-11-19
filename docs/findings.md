@@ -682,6 +682,7 @@ before they are relied on.
 - [mHC's gated norms derive conditioned on the gates' latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent)
 - [mHC's gated norms need a joint law, not the gate law](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law)
 - [attend gates where its weights' noise or the values' Gram stays random](findings_log.md#2026-11-15--attend-gates-where-its-weights-noise-or-the-values-gram-stays-random)
+- [P132's κ non-convergence is the head norm on delta-rule readouts; E b is ε-dominated only transverse](findings_log.md#2026-11-19--p132s-κ-non-convergence-is-the-head-norm-on-delta-rule-readouts-e-b-is-ε-dominated-only-transverse)
 - [κ's particle bias is a series in K/N; paired ratios across architectures](findings_log.md#2026-11-16--κs-particle-bias-is-a-series-in-kn-paired-ratios-across-architectures)
 - [κ's bound covers the limit, not a finite width whose logits are saturated; refusals per dependency](findings_log.md#2026-11-15--κs-bound-covers-the-limit-not-a-finite-width-whose-logits-are-saturated-refusals-per-dependency)
 - [κ's stencil must stay analytic; the particle bias is 1/V from V = 4](findings_log.md#2026-11-15--κs-stencil-must-stay-analytic-the-particle-bias-is-1v-from-v--4)

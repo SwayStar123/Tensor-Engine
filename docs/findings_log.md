@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — P132's κ non-convergence is the head norm on delta-rule readouts; E b is ε-dominated only transverse
+
+P132's GDN / KDA κ did not converge: the head RMSNorm on delta-rule readouts. Position 0's readout is rank 1,
+o₀ = β(q₀·k₀)v₀, so the normalised row is a smoothed sign of s = q₀·k₀. P132 measured κ in float64, where
+`F.rms_norm`'s default ε is 2.2e-16 (it trained in float32, 1.19e-7), and its κ is the GN-only RMS logit movement per
+lr, not E b / E a. Isolated through the shipped ops (2¹⁶ rows): E b is ε-free for an in-support step (q, k: the GN and
+curvature parts each grow like ε^-½ and cancel; the spread grows), ε-free for a radial one (v), and grows like ε^-½ for
+a transverse one (a zero branch added before the norm). The engine already refused every affected group (the head
+norm's tail guard). Now each change at a normaliser's zero set is classed (`Primitive.tangents`): a transverse one at
+order ≤ 2 refuses as "κ is ε-dominated"; `tp.kappa.executed` takes the limit's tail verdicts. κ stays the
+infinitesimal E b / E a: a finite-step κ needs the tuned lr and varies with it (c^-½ at order 1).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

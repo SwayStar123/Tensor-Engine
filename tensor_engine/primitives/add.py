@@ -8,8 +8,8 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..rulelang import DX, G, X, Change, Input, claim, present
 from .base import (CARRIES, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITION_WISE, POSITIVE, RELEASED, SHIFTS, ZERO,
-                   Dependence, Primitive, Sums, equal, heavier, mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail,
-                   union_restrictions, visible_keys, same_axes)
+                   Dependence, Primitive, Sums, Tangent, Tangents, equal, heavier, mix, own_sum, passes,
+                   released_zeros_stated, rescaled, scaled_tail, union_restrictions, visible_keys, same_axes)
 from .dependence import pointwise
 
 
@@ -35,6 +35,20 @@ class Add(Primitive):
 
     def exchangeable_inputs(self, op):
         return (0, 1)           # a + b = b + a
+
+    def vanishing_order(self, op, orders, n):
+        """Beside an operand identically zero at init (a zero-initialised branch) the other's order; else not
+        derived."""
+        live = [t for t in op.inputs if not orders.zero(t)]
+        return orders.of(live[0], n) if len(live) == 1 else None
+
+    def tangents(self, op, orders, threshold):
+        """Beside an operand zero at init the output is the other: its classes; the zero branch's change does not
+        vanish on that zero set: transverse."""
+        zero = [orders.zero(t) for t in op.inputs]
+        if sum(zero) != len(zero) - 1:
+            return None
+        return Tangents(tuple((Tangent.TRANSVERSE if z else Tangent.THROUGH, None) for z in zero))
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

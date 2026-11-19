@@ -1677,13 +1677,14 @@ NORMALISER_TAIL = Stated(
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
 
-# `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
+# `DeltaRule.tangents`: which delta-rule positions may be degenerate, and how each input's change moves them there
 DELTA_RULE_ROWS = Stated(
     "delta-rule output rows",
     "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
     "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
     "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
-    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
+    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|), and one of "
+    "q, k, an erasing beta or a per-channel decay moves only w, whose law has a C^2 density at 0.")
 
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",

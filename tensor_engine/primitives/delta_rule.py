@@ -32,8 +32,8 @@ from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, DELTA_RULE_ROWS, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING,
+                           Coherence, JointLaw, Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
@@ -43,8 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
-                   gradient_formed, rescaled)
+from .base import (Accumulation, Dependence, Primitive, Sums, Tangent, Tangents, backward_coherence, backward_cuts,
+                   backward_sum, gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -440,23 +440,25 @@ class DeltaRule(Primitive):
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 
-    def radial_inputs(self, op, orders, threshold):
+    def tangents(self, op, orders, threshold):
         """o_t = V_t w, w_s = beta_s q_t . P(t, s) k_s (P the decay-and-erase products from s to t): at position t of
         order min(t + 1, dk, dv) (`DELTA_RULE_ROWS`), so the positions t < threshold may be degenerate when threshold
-        < min(dk, dv) (else every one). There V_t (t + 1 <= dv values) is injective, |w| <= |o| / sigma_min(V_t): a
-        change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta too without erasure.
-        An erasing beta and a per-channel decay also enter P, and q, k move w itself: not radial."""
+        < min(dk, dv). There V_t (t + 1 <= dv values) is injective, |w| <= |o| / sigma_min(V_t): a change of v moves o
+        by dV w and of a per-head decay by V diag(c) w, both O(|o|): radial; beta too without erasure. q, k, an
+        erasing beta and a per-channel decay move only w, whose law has a density at 0: in-support from position 0.
+        At threshold >= min(dk, dv) the positions of order min(dk, dv) have no class derived: transverse there."""
         slots = op.attrs["slots"]
         dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
         if threshold >= min(dk, dv):
-            return ()
+            return Tangents(((Tangent.TRANSVERSE, min(dk, dv)),) * len(slots))
         lead = len(op.inputs[slots.index("q")].dims) - 1
         radial = {"v"}
         if "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead:
             radial.add("decay")
         if not op.attrs["erase"]:
             radial.add("beta")
-        return tuple(i for i, s in enumerate(slots) if s in radial)
+        return Tangents(tuple((Tangent.RADIAL if s in radial else Tangent.IN_SUPPORT, 1) for s in slots),
+                        (DELTA_RULE_ROWS,))
 
     def axis_links(self, op):
         # q, k: (*lead, dk); v and the output: (*lead, dv); beta: lead; decay: (*lead, dk) or lead

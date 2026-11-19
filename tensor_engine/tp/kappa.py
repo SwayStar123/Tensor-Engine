@@ -55,6 +55,7 @@ from ..param_geometry import param_geometry
 from ..primitives import of
 from ..primitives.base import sign_symmetric_draw
 from ..primitives.linear import executes_plain_linear
+from ..primitives.norm import EPS_DOMINATED, ESTIMATOR
 from ..validate import expected_loss, mean_loss
 from .compare import ZERO_TOL
 from .program import GroupedMatrix, GrownMatrix, LimitModel, LogitsGrow, keyed, transform_of, with_init
@@ -662,6 +663,25 @@ def _odd_step(model, group: str, optimizer) -> bool:
     return transform_of(optimizer, param, param_geometry(model.graph)[group]).limit_rule().odd
 
 
+def _alone(model, h: str) -> dict:
+    """The model's rules with only group h stepped."""
+    return {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
+
+
+def _tail_refusal(model, h: str, optimizer, betas, batch, seq_len, data, seed: int) -> str | None:
+    """Why `first_steps` refuses group h at a normaliser's sampled tail (`norm._tail_guard`: kappa eps-dominated, or
+    E[b]'s particle estimate), read off one run's first forward along its step (the refusal is structural: any V), or
+    None."""
+    gen = torch.Generator().manual_seed(seed)
+    batches = [probe(model.graph, model.shape.base, batch, seq_len, data, gen) for _ in range(2)]
+    try:
+        _stepped(model, h, _alone(model, h), optimizer, betas, 2 * SMALLEST, 2 * SMALLEST, seed, data,
+                 *batches).forward(1.0)
+    except (LimitRefusal, LogitsGrow) as e:
+        return str(e) if EPS_DOMINATED in str(e) or ESTIMATOR in str(e) else None
+    return None
+
+
 def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virtual, seed) -> FirstStep | Undetermined:
     if _averaged(model, h, optimizer):
         raise LimitRefusal("a step not linear in the gradient on a parameter of no growing dim: its gradient entries "
@@ -672,7 +692,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
                            "is not derived (`KAPPA_LIMIT_READOUT`)")
     if _uniform_targets(data):
         return Undetermined(_ZERO_GAIN)
-    rules = {name: rule if name == h else replace(rule, lr=None) for name, rule in model.rules.items()}
+    rules = _alone(model, h)
     seeds = tuple(range(seed, seed + replicas))
     blocks, controls, stated, reach, step = [], [], [], 0.0, None
     for v in (virtual // 2, virtual, 2 * virtual):    # the same replicas at each, one 2V draw's leading particles
@@ -829,9 +849,13 @@ def executed(model, optimizer, group: str, *, betas: tuple[float, float], batch:
     first seed and shared, `_pilot`) and h / 2, the held-out loss's target integrated as there (`expected_loss`),
     kappa Richardson-extrapolated and adjusted by the same controls (`_controls`); refused
     (`UnsupportedMeasurementError`: the finite network, not the limit) without a quadratic optimum, a step moving the
-    logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`)."""
+    logits, or under uniform targets with class-constant init logits (`_NO_GRADIENT`); and where `first_steps` refuses
+    it at a normaliser's sampled tail (`_tail_refusal`), where b's mean or spread is set by eps."""
     from ..torch_model import GraphModel, param_groups
     from ..torch_optim import EngineOptimizer
+    why = _tail_refusal(model, group, optimizer, betas, batch, seq_len, data, next(iter(seeds)))
+    if why is not None:
+        raise UnsupportedMeasurementError(f"the limit refuses it: {why}")
     rows, controls, h = [], [], None
     law = _laws(model.graph, model.shape.base, data)[1]
     for seed in seeds:
