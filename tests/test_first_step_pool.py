@@ -2,9 +2,8 @@
 and the logits' and values' backward signals (`validate.measure_signals_batched`) of a pool read out at the T / r
 pooled positions, plain, overlapped and with a positional bias, at random and at zero logits.
 
-The values and the logits are maps of independent inputs, or (``shared``) maps of one input h = W_in x at uniform
-weights, whose logit map's gradient energy carries the derived factor F (`pool._shared_input`); a shared input the rule
-does not derive is refused.
+The values and the logits are maps of independent inputs, or (``shared``) maps of one input h = W_in x, whose logit
+map's gradient energy carries the derived factor F (`pool._shared_input`).
 """
 import functools
 
@@ -12,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
@@ -20,6 +19,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.step_constants import Coupling, Stat, _total
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import measure_first_step, measure_signals_batched
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
 
@@ -57,16 +57,18 @@ def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, rando
 
 
 @functools.cache
-def measured(optimizer, variant, seeds=120, shared=False):
+def measured(optimizer, variant, seeds=120, shared=False, block=BASE["block"]):
     g = pool_graph(*VARIANTS[variant], shared=shared)
+    base = dict(BASE, block=block)
     derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
-    return [measure_first_step(g, OPTIMIZERS[optimizer], BASE, {}, batch=BATCH, seq=SEQ, seed=s,
+    return [measure_first_step(g, OPTIMIZERS[optimizer], base, {}, batch=BATCH, seq=SEQ, seed=s,
                                derivation=derivation, groups={"all": list(g.params)})
             for s in hashed_seeds(seeds, SEED_BLOCK)]
 
 
-def predicted(optimizer, variant, shared=False):
-    return predict(pool_graph(*VARIANTS[variant], shared=shared), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ)
+def predicted(optimizer, variant, shared=False, block=BASE["block"]):
+    return predict(pool_graph(*VARIANTS[variant], shared=shared), OPTIMIZERS[optimizer], dict(BASE, block=block), {},
+                   BATCH, SEQ)
 
 
 def budget(optimizer, shared=False):
@@ -179,9 +181,6 @@ def test_the_profile_gate_catches_a_wrapped_boundary(monkeypatch):
     assert error > allowance
 
 
-SHARED = ("uniform", "uniform overlap bias")
-
-
 def coupling(graph, base):
     """The `Coupling` the pool's rule derives on ``graph`` at ``base`` (SGD)."""
     found = []
@@ -197,83 +196,125 @@ def coupling(graph, base):
     return c
 
 
-def chain_graph(widths, overlap):
-    """x -> a chain of Gaussian maps of ``widths`` -> h -> W_v, W_z (zero) -> pool (no bias) -> W_out."""
+def chain_graph(widths, overlap, logit_scale=0.0):
+    """A Gaussian map chain feeding the pool's value and logit maps."""
     g = Graph()
     h = g.input("x", g.dim("feats"), encoding=DENSE)
     for i, _ in enumerate(widths):
         h = g.linear(h, g.dim(f"h{i}", width=1), f"W_{i}")
     d = h.dims[0]
     wide = g.dim("d2", width=1) if overlap else d
-    pooled = g.pool(g.linear(h, wide, "W_v"), g.linear(h, wide, "W_z", zero_init=True), g.dim("block"), "pooled",
-                    overlap=overlap, out=(d,), bias=False)
+    values, logits = g.linear(h, wide, "W_v"), g.linear(h, wide, "W_z", zero_init=logit_scale == 0)
+    if logit_scale:
+        logits.producer.attrs["base_factor"] = logit_scale
+    pooled = g.pool(values, logits, g.dim("block"), "pooled", overlap=overlap, out=(d,), bias=False)
     g.loss(g.linear(pooled, g.dim("classes"), "W_out"))
     return g
 
 
-def sampled_factor(feats, widths, ratio, overlap, seeds=4000):
+def sampled_factor(graph, base, seeds=4000):
     """W_z's gradient energy sum_(batch, T) dz h^T on h over that on an independent isotropic input of the same per-
-    coordinate variance, at uniform weights: h through i.i.d. N(0, 1 / fan_in) maps of x, v = W_v h, dz from the
-    executed `pool.pool` with a Gaussian output gradient; (ratio of means, its se)."""
+    coordinate variance. The maps use the graph's init and dz comes from the executed pool with a Gaussian gradient."""
     gen = torch.Generator().manual_seed(0)
+    derivation = derive_for(graph, SGD, init_independent_of=("depth",))
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape(base, {}, {}))
+    pool = graph.tensors["pooled"].producer
+    values, logits = pool.inputs
 
     def randn(*shape):
         return torch.randn(*shape, generator=gen, dtype=torch.float64)
-    h = randn(seeds, BATCH, SEQ, feats)
-    for width in widths:
-        h = h @ randn(seeds, 1, width, h.shape[-1]).transpose(-1, -2) / h.shape[-1] ** 0.5
-    channels = 2 * widths[-1] if overlap else widths[-1]
-    v = (h @ randn(seeds, 1, channels, widths[-1]).transpose(-1, -2) / widths[-1] ** 0.5).reshape(-1, SEQ, channels)
-    z = torch.zeros_like(v, requires_grad=True)
-    out = pool_module.pool(v, z, ratio, overlap=overlap)
+    def linear(x, t):
+        op = t.producer
+        std = model.weight_std(op) * model.factor(op)
+        w = std * randn(seeds, 1, model.ctx.numel(t.dims), x.shape[-1])
+        return x @ w.transpose(-1, -2)
+
+    h = randn(seeds, BATCH, SEQ, base["feats"])
+    variance = 1.0
+    for op in graph.ops:
+        if op is values.producer:
+            break
+        variance *= h.shape[-1] * (model.weight_std(op) * model.factor(op)) ** 2
+        h = linear(h, op.output)
+    channels = model.ctx.numel(values.dims)
+    v = linear(h, values).reshape(-1, SEQ, channels)
+    z = torch.zeros_like(v) if model.weight_std(logits.producer) == 0 else linear(h, logits).reshape(v.shape)
+    z.requires_grad_()
+    out = pool_module.pool(v, z, base["block"], overlap=pool.attrs["overlap"])
     (dz,) = torch.autograd.grad((out * randn(*out.shape)).sum(), z)
     dz = dz.reshape(seeds, BATCH, SEQ, channels)
 
     def energy(x):
         return (torch.einsum("sbtc,sbtj->scj", dz, x) ** 2).sum(dim=(1, 2)).numpy()
-    shared, independent = energy(h), energy(randn(*h.shape))
+    shared, independent = energy(h), energy(randn(*h.shape) * variance ** 0.5)
     ratio_ = shared.mean() / independent.mean()
     se = ratio_ * np.hypot(shared.std() / shared.mean(), independent.std() / independent.mean()) / np.sqrt(seeds)
     return ratio_, se
 
 
-# (feats, map widths, r, overlap): the test graph's h = W_in x (F 1.387, 1.413 overlapped) and a depth-2 chain
-FACTOR_CASES = [(16, (32,), 4, False), (16, (32,), 4, True), (8, (12, 16), 2, False), (8, (12, 16), 4, False),
-                (8, (12, 16), 8, False), (8, (12, 16), 4, True)]
+# (feats, map widths, r, overlap, logit scale)
+FACTOR_CASES = [(16, (32,), 4, False, 0.0), (16, (32,), 4, True, 0.0), (8, (12, 16), 4, True, 0.0)] + [
+    (8, (12, 16), r, False, 0.0) for r in (2, 4, 8)] + [
+    (8, (12, 16), r, overlap, 1.0) for r in (2, 4, 8) for overlap in (False, True)]
 
 
 @pytest.mark.parametrize("case", FACTOR_CASES)
 def test_shared_input_factor_matches_the_sampled_energy_ratio(case):
     """`pool._shared_input`'s F against W_z's gradient energy ratio sampled on the executed op (4000 draws)."""
-    feats, widths, ratio, overlap = case
+    feats, widths, ratio, overlap, scale = case
     base = {"feats": feats, "block": ratio, "classes": 8, "d2": 2 * widths[-1],
             **{f"h{i}": w for i, w in enumerate(widths)}}
-    factor = coupling(chain_graph(widths, overlap), base).energy
-    sampled, se = sampled_factor(feats, widths, ratio, overlap)
-    k = sampling_sds(4000, len(FACTOR_CASES))
-    assert abs(factor - sampled) <= k * se
-    assert abs(sampled - 1) > 10 * k * se       # the term is resolved, not a null
-    if case[:2] == (16, (32,)):                 # the gain tests' graph
+    graph = chain_graph(widths, overlap, scale)
+    factor = coupling(graph, base).energy
+    sampled, se = sampled_factor(graph, base)
+    margin = sampling_sds(4000, len(FACTOR_CASES)) * se
+    assert abs(factor - sampled) <= margin
+    assert min(abs(factor - 1), abs(sampled - 1)) > 10 * margin
+    if feats == 16:                       # the uniform gain tests' graph
         assert factor == pytest.approx(1.4128 if overlap else 1.3867, abs=1e-4)
 
 
-@pytest.mark.parametrize("variant", SHARED)
+@pytest.mark.parametrize("overlap", [False, True])
+def test_conditional_gram_evaluator_matches_the_uniform_closed_form(overlap):
+    widths = (BASE["feats"], BASE["d"])
+    r, rows = BASE["block"], SEQ // BASE["block"]
+    num, den = pool_module._gram_energies((r,), widths, 0.0)
+    rest_num, rest_den = pool_module._gram_energies((r, r) if overlap else (r,), widths, 0.0)
+    sampled = (num + (rows - 1) * rest_num) / (den + (rows - 1) * rest_den)
+    closed = coupling(pool_graph(overlap=overlap, zero_logits=True, shared=True), BASE).energy
+    assert sampled == pytest.approx(closed, rel=0.01)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 def test_maps_of_one_input_match_the_executed_first_step(optimizer, variant):
-    """Values and logits maps of one input h = W_in x (rank 16 of 32) at uniform weights: W_z's gradient energy is the
-    independent reading's times F. Achieved: SGD W_z 1.016 / 1.024 (0.73 without F), Adam 1.119 / 1.126."""
+    """First-step gains of two maps of h = W_in x at random and uniform logits."""
     sc = predicted(optimizer, variant, shared=True)
     assert pool_module.POOLED_SHARED_INPUT in sc.stated
     assert_gains_within(sc, measured(optimizer, variant, shared=True), lambda key: True, budget(optimizer, True))
 
 
-def test_the_gain_gate_catches_the_shared_input_term_dropped(monkeypatch):
-    """Mutant: the shared input's factor F set to 1 (the independent reading)."""
+@pytest.mark.parametrize("variant,block,seeds,uniform", [
+    ("uniform", BASE["block"], 120, False), ("plain", SEQ, 480, False), ("plain", SEQ, 480, True)])
+def test_the_gain_gate_catches_the_wrong_shared_input_factor(monkeypatch, variant, block, seeds, uniform):
+    # A long block separates the uniform and random factors at random logits.
+    ms = measured("sgd", variant, seeds, shared=True, block=block)
+    tol = budget("sgd", True)
+
+    def keep(key):
+        return key == ("W_z", 0)
+
+    assert_gains_within(predicted("sgd", variant, shared=True, block=block), ms, keep, tol)
     shared_input = pool_module._shared_input
-    monkeypatch.setattr(pool_module, "_shared_input", lambda *args: Coupling(shared_input(*args).input, 1.0))
-    with pytest.raises(AssertionError, match="off"):
-        assert_gains_within(predicted("sgd", "uniform", shared=True), measured("sgd", "uniform", shared=True),
-                            lambda key: True, budget("sgd", True))
+
+    def mutate(op, sc, keys, rms):
+        if uniform:
+            return shared_input(op, sc, keys, 0.0)
+        return Coupling(shared_input(op, sc, keys, rms).input, 1.0)
+
+    monkeypatch.setattr(pool_module, "_shared_input", mutate)
+    with pytest.raises(AssertionError, match=r"\('W_z', 0\), 'off'"):
+        assert_gains_within(predicted("sgd", variant, shared=True, block=block), ms, keep, tol)
 
 
 def test_the_independent_reading_fails_where_the_shared_input_is_refused(monkeypatch):
@@ -349,6 +390,11 @@ def test_the_loss_uses_are_the_logits_positions_without_a_pool():
     assert_aligned(sc, ms, BUDGETS["adam", False])
 
 
+def test_random_logits_of_a_shared_input_state_the_conditional_gram_law():
+    sc = predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
+    assert pool_module.POOLED_SHARED_INPUT in sc.stated
+
+
 def test_refusals_name_what_is_missing():
     with pytest.raises(UnsupportedFirstStepError, match="random positional bias"):
         predict(pool_graph(bias=True, random_bias=True), ADAM, BASE, {}, BATCH, SEQ)
@@ -360,8 +406,6 @@ def test_refusals_name_what_is_missing():
         predict(g, ADAM, {"d": 8, "block": 2, "classes": 4}, {}, 2, 4)
     with pytest.raises(UnsupportedFirstStepError, match="no complete block"):
         predict(pool_graph(), ADAM, BASE, {}, BATCH, 2)
-    with pytest.raises(UnsupportedFirstStepError, match="at random logits the weights correlate with the values"):
-        predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
     g = Graph()
     d = g.dim("d", width=1)
     h = g.act(g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in"), "tanh", name="h")

@@ -61,12 +61,13 @@ POOLED_FIRST_STEP = Stated(
     "Jensen gap of their unequal variances)")
 POOLED_SHARED_INPUT = Stated(
     "pooled values and logits of one input",
-    "values and logits Gaussian / linear maps of one input h at uniform weights: the logit map's gradient energy is "
-    "F times the independent reading's (`pool._shared_input`: Isserlis over h, Gaussian given its covariance and "
-    "independent across positions; the covariance's moments composed through Gaussian maps from an i.i.d. Gaussian "
-    "input), g read independent of h and v. An entrywise step reads F as a uniform scale of every entry's variance: a "
-    "sign step's gain is high by the Jensen gap of the entries' unequal shares (+3.4% at d = 32, rank 16, r = 4, "
-    "numpy); a spectral one is refused")
+    "values and logits are conditionally independent Gaussian given h, an i.i.d. Gaussian input followed "
+    "by Gaussian maps. The logit map's gradient energy is F times the independent reading's (`pool._shared_input`): "
+    "closed form at uniform weights and fixed-seed Monte Carlo over the conditional Gram law at random logits. "
+    "The output gradient g is read independent of h, v and the logits. A sign step reads F as a uniform variance "
+    "scale, high by the Jensen gap of the entries' unequal shares")
+
+GRAM_SAMPLES = 20000             # fixed-seed draws per slot layout
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
@@ -526,51 +527,105 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
 
 
 def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
-    """The `step_constants.Coupling` (h, F) of values v = W_v h and logits z = W_z h of one input h at uniform weights
-    p (`POOLED_SHARED_INPUT`): W_z's gradient sum_u dz_u h_u with dz_s = g sum_k P_sk v_k, P = diag(p) - p p^T per
-    row, has energy g^2 sigma_v^2 (E(tr Sigma)^2 sum P_sk^2 + E tr Sigma^2 sum_(s, s' one channel) (P_ss P_s's' + P_ss'^2)) (Isserlis
-    over h, Gaussian given Sigma), whose first term at (E tr Sigma)^2 is the independent reading."""
+    """Ratio of W_z's gradient energies with the shared input and with an independent copy in its last contraction."""
     from ..step_constants import Coupling
 
     def refuse(why):
         raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
-    if logit_rms != 0:
-        refuse("at random logits the weights correlate with the values (their joint law is not derived)")
     values, logits = (_linear_map(t, sc) for t in op.inputs)
     if values is None or logits is None or values.std == 0 or not _independent(op.inputs[0], sc) or \
             op.inputs[0].producer.inputs[0] is not op.inputs[1].producer.inputs[0] or values.matrix == logits.matrix:
         refuse("not a Gaussian map and a linear map of one tensor (their joint law through a shared input or weight "
                "is not derived)")
     h = op.inputs[1].producer.inputs[0]
-    a, b = _covariance_moments(h, sc, refuse)
-    p = keys.visible / keys.visible.sum(axis=1, keepdims=True)
-    channel = np.arange(keys.visible.shape[1]) // keys.positions      # the overlap's halves read distinct channels
+    widths = _gaussian_widths(h, sc, refuse)
+    counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
+    layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
+    if logit_rms != 0:
+        shared = independent = 0.0
+        for layout, count in layouts.items():
+            num, den = _gram_energies(layout, widths, logit_rms)
+            shared += count * num
+            independent += count * den
+        return Coupling(h, shared / independent)
+
+    a, b = _covariance_moments(widths)
     energy = paired = 0.0
-    for row in p:
-        derivative = np.diag(row) - np.outer(row, row)
-        energy += float((derivative ** 2).sum())
-        for half in range(keys.halves):
-            block = derivative[np.ix_(channel == half, channel == half)]
-            paired += float(np.trace(block) ** 2 + (block ** 2).sum())
+    for layout, count in layouts.items():
+        slots = sum(layout)
+        diagonal = (slots - 1) / slots ** 2       # both P_ii and tr(P^2) at uniform weights
+        energy += count * diagonal
+        paired += count * sum((n * diagonal) ** 2 + n * diagonal ** 2 + n * (n - 1) / slots ** 4 for n in layout)
     return Coupling(h, a + b * paired / energy)
 
 
-def _covariance_moments(t: Tensor, sc, refuse) -> tuple[float, float]:
-    """(E(tr Sigma)^2, E tr Sigma^2) / (E tr Sigma)^2 for the per-position covariance Sigma of ``t`` given the weights:
-    an input of i.i.d. Gaussian entries (Sigma = s^2 I_n: 1, 1 / n), or a Gaussian map of d outputs of such a tensor
-    (Sigma' = W Sigma W^T: a + 2 b / d, a / d + (1 + 1 / d) b, Wishart moments)."""
+def _gaussian_widths(t: Tensor, sc, refuse) -> tuple[int, ...]:
+    """Widths of the i.i.d. Gaussian source and each fresh Gaussian map along its chain."""
     from ..step_constants import GAUSSIAN_ROWS
     if t.producer is None:
         x = sc.graph_inputs.get(t)
         if x is None or x.row != GAUSSIAN_ROWS or x.uses is not None or x.rho or x.rho_across:
             refuse(f"{t.name} is not an input of i.i.d. Gaussian entries (its covariance's moments are not derived)")
-        return 1.0, 1.0 / sc.ctx.numel(t.dims)
+        return (sc.ctx.numel(t.dims),)
     m = _linear_map(t, sc)
     if m is None or m.std == 0 or not _independent(t, sc):
         refuse(f"{t.name} is not a Gaussian map (its covariance's moments are not derived)")
-    a, b = _covariance_moments(t.producer.inputs[0], sc, refuse)
-    d = sc.ctx.numel(m.out_dims)
-    return a + 2 * b / d, a / d + (1 + 1 / d) * b
+    return (*_gaussian_widths(t.producer.inputs[0], sc, refuse), sc.ctx.numel(m.out_dims))
+
+
+def _covariance_moments(widths: tuple[int, ...]) -> tuple[float, float]:
+    """(E[(tr Sigma)^2], E[tr(Sigma^2)]) / E[tr Sigma]^2 for the per-position covariance given the maps."""
+    a, b = 1.0, 1.0 / widths[0]
+    for d in widths[1:]:
+        a, b = a + 2 * b / d, a / d + (1 + 1 / d) * b
+    return a, b
+
+
+def _gram_factor(rng, draws, slots, widths):
+    """A factor L of the normalized Gram C = L L^T through the Gaussian chain."""
+    root, size = None, slots
+    for width in widths:
+        # Bartlett's factor of Z Z^T / width, including the rectangular case width < slots.
+        rank = min(size, width)
+        factor = np.zeros((draws, size, rank))
+        row, col = np.tril_indices(size, k=-1, m=rank)
+        factor[:, row, col] = rng.standard_normal((draws, len(row)))
+        diag = np.arange(rank)
+        factor[:, diag, diag] = np.sqrt(rng.chisquare(width - diag, size=(draws, rank)))
+        factor /= math.sqrt(width)
+        root = factor if root is None else root @ factor
+        size = rank
+    return root
+
+
+@functools.cache
+def _gram_energies(layout: tuple[int, ...], widths: tuple[int, ...], logit_rms: float) -> tuple[float, float]:
+    """E tr(P C P C), E tr(P C P) with mean Gram I. The fixed-seed Monte Carlo error is seed-dependent."""
+    rng = np.random.default_rng(0)
+    slots = sum(layout)
+    halves = np.repeat(np.arange(len(layout)), layout)
+    same_half = halves[:, None] == halves[None, :]
+    split = np.cumsum(layout[:-1], dtype=int)
+    batch = max(1, min(1024, 2 ** 18 // slots ** 2))
+    shared = independent = 0.0
+    for start in range(0, GRAM_SAMPLES, batch):
+        draws = min(batch, GRAM_SAMPLES - start)
+        root = _gram_factor(rng, draws, slots, widths)
+        # Shared upstream maps couple the halves' Grams; the logits use independent map rows.
+        gram = (root @ root.swapaxes(-1, -2)) * same_half
+        z = np.concatenate([part @ rng.standard_normal((draws, root.shape[-1], 1))
+                            for part in np.split(root, split, axis=1)], axis=1)[..., 0] * logit_rms
+        p = np.exp(z - z.max(axis=1, keepdims=True))
+        p /= p.sum(axis=1, keepdims=True)
+        gp = (gram @ p[..., None])[..., 0]
+        mean = (p * gp).sum(axis=1)
+        power = (p ** 2).sum(axis=1)
+        # tr(P B P D) = p^T (B Hadamard D) p - 2 sum_i p_i (B p)_i (D p)_i + (p^T B p)(p^T D p).
+        square = np.einsum("bi,bij,bj->b", p, gram ** 2, p)
+        shared += float((square - 2 * (p * gp ** 2).sum(axis=1) + mean ** 2).sum())
+        diagonal = (p ** 2 * np.diagonal(gram, axis1=1, axis2=2)).sum(axis=1)
+        independent += float((diagonal - 2 * (p ** 2 * gp).sum(axis=1) + mean * power).sum())
+    return shared / GRAM_SAMPLES, independent / GRAM_SAMPLES
 
 
 def _linear_map(t: Tensor, sc) -> MatMul | None:

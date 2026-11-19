@@ -277,9 +277,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
 - **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
-  pool, or a pool's bias: templates at different position extents need both on the loss's positions); a shared input
-  is derived at uniform weights through Gaussian maps only (random logits and normed streams refused), and
-  `expected_l1`'s one-use kurtosis is open (findings 2026-11-12, 2026-11-14).
+  pool, or a pool's bias: templates at different position extents need both on the loss's positions). The shared-input
+  factor covers random and uniform logits through Gaussian maps. Normed streams and lookups still need a joint Gram
+  law, and `expected_l1`'s one-use kurtosis is open (findings 2026-11-12, 2026-11-14, 2026-11-19).
 - **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain

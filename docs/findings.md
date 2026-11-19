@@ -197,9 +197,10 @@ law (`softmax.SCORE_ROWS`: exact given its fixed-seed 20000-draw moment tables; 
 only; rows seeing constant and correlated keys reject). Plain forward `predict` reads zero positions as Gaussian keys.
 Executed, the query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel.
 A pool's first step reads its blocks as softmax rows (gains within 0.95–1.09 of execution on independent value and
-logit inputs); values and logits as Gaussian maps of one input at uniform weights carry the derived factor
-a + b · paired/energy (≈ 1 + r/D_eff) on the logit map's gradient energy (`pool.POOLED_SHARED_INPUT`; SGD 1.02 of
-execution, 0.73 without it); random logits or an input not reached through Gaussian maps (a normed stream) are refused.
+logit inputs). For values and logits of one Gaussian chain, the logit map's gradient energy carries a factor derived
+from the conditional Gram law at random logits and from a + b · paired/energy at uniform weights
+(`pool.POOLED_SHARED_INPUT`). Normed streams and lookups are refused. In particular, the graph carries no derivable
+joint Gram law for an RMS-normed residual stream read after earlier writes.
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21); T = 16's W_v and
@@ -653,6 +654,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits-f--e-trpgpg--e-trpgp-gbar)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)

@@ -9974,3 +9974,12 @@ grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
 
 [Correction: the nanoGPT-mup code claim above is an external source and was not transcribed; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]
+
+## 2026-11-19 — Pool's shared input at random logits: F = E tr(PGPG) / E tr(PGP Gbar)
+
+Given the input Gram G, independent Gaussian value and logit maps give this ratio of logit-map gradient energies, with
+P the softmax Jacobian and Gbar = E G for the independent last contraction. `Pool.first_step` sums both energies over
+visible rows, using 20000 fixed-seed draws of the conditional Gaussian-chain Grams and logits. The 2026-11-12 entry's
+1 + (r − 1)/D_eff misses a Wick pairing. A uniform block gives a + r b (1 + r/d for isotropic Gaussian input), as the
+shipped closed form already did. Sampled energy ratios are <lead: numbers>. Executed gains and mutant results are
+<lead: numbers>.
