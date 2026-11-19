@@ -308,7 +308,7 @@ def test_a_damped_step_before_its_onset_rests_on_zero_products_whatever_the_name
 
 
 def _readout_optimizer(coupled: bool, weight_decay: float | None):
-    from tensor_engine.calculus import Assignment
+    from tensor_engine.calculus import Assignment, Chain
 
     adam = Chain(Elementwise(), "adam")
     l2 = Chain(Elementwise(), "adam", gradient_coupled_l2=coupled, coupled_decay=weight_decay if coupled else None)
@@ -316,7 +316,7 @@ def _readout_optimizer(coupled: bool, weight_decay: float | None):
 
 
 @cache
-def _coupled_readout(coupled: bool, weight_decay: float = 0.1):
+def _coupled_readout(coupled: bool, weight_decay: float | None = 0.1):
     """`_zero_readout`'s graph under Adam, with L2 coupled into the gradient (``coupled``, its lambda declared as
     ``weight_decay``) of every nonzero-init parameter; the zero-init one (no derived scale to couple to) steps
     plainly."""
