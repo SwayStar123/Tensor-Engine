@@ -17,6 +17,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
+from .claims.core import claims_by_op
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono
@@ -28,6 +29,7 @@ from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
+from .verification import Verification, statuses
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -106,10 +108,13 @@ class Rule:
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
+    # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
+    verification: Mapping[str, Verification] | None = field(default=None, kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
 PRODUCT_COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay")
+COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
 def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
@@ -192,8 +197,17 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A derivation whose sliced parameters' row-block steps or whose eps sizes are not ``optimizer``'s
     (`parts.row_steps_mismatch`, `solve.eps_mismatch`), or whose fixed points did not settle (`Derivation.unsettled`:
     its scales rest on no fixed point), is refused; one derived without an optimizer has its eps sized for this one
-    (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them).
+    (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
+    verified (`Rule.verification`).
     """
+    with claims_by_op() as read:
+        rules = _rendered(d, optimizer, gauge, training, decay_radius)
+    for name, found in statuses(d, rules, read).items():
+        rules[name].verification = found
+    return rules
+
+
+def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius) -> dict[str, Rule]:
     if (error := refusal(d, optimizer, training)) is not None:
         raise error
     d = eps_sized_for(d, optimizer)

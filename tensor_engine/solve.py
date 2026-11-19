@@ -75,7 +75,7 @@ from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import claim_reads, claims_used, regimes_read, shifted
+from .claims.core import claim_reads, claims_by_op, claims_used, frozen_reads, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
 from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
@@ -391,6 +391,8 @@ class Derivation(DesiderataReport):
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
+    # by op output (None: outside every op's rules), the claims the derivation computed from (`claims_by_op`)
+    claims_read: dict[str | None, frozenset[str]] = field(default_factory=dict)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
@@ -2947,12 +2949,13 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
-    with memoized(dict(init or {})), rule_memo.scope():
+    with claims_by_op() as read, memoized(dict(init or {})), rule_memo.scope():
         d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
-        return d
+    d.claims_read = frozen_reads(read)
+    return d
 
 
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
@@ -3714,12 +3717,15 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
-    # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
-    d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values() for s in reading or ())))
-    _decide_grown_operators(d, set())
-    if optimizer is not None:
-        _size_all_eps(d, optimizer)
+    with claims_by_op() as read:
+        d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+        # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
+        d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
+                                                        for s in reading or ())))
+        _decide_grown_operators(d, set())
+        if optimizer is not None:
+            _size_all_eps(d, optimizer)
+    d.claims_read = frozen_reads(read)
     return d
 
 
@@ -7001,8 +7007,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
               *correlated_operands(graph)[1],
               *((stated_for(COHERENT_AVERAGE, read),) if (read := rules.coherent_average_names(assumptions)) else ()),
-              *_diluted_reads(graph, assumptions),
-              *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
+              *_diluted_reads(graph, assumptions), *(s for op in graph.ops for s in _regime_stated(op))]
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
@@ -7018,6 +7023,15 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     if buffered := _buffered_updates(graph, assumptions):
         stated.append(_buffers_coincide(buffered))
     return tuple(dict.fromkeys(stated))
+
+
+def op_stated(op: Op, facts, assumptions: Assumptions) -> tuple:
+    """What ``op`` contributes to `_stated`: its rules' stated readings (`measurable.stated`) and its regime reads'."""
+    return tuple(dict.fromkeys(measurable.stated(op, facts, assumptions) + _regime_stated(op)))
+
+
+def _regime_stated(op: Op) -> tuple:
+    return tuple(s for read in primitives.of(op).regime_reads(op) for s in read.assumes)
 
 
 def _growing_updates(graph: Graph) -> list[Op]:

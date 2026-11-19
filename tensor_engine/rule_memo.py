@@ -12,7 +12,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
-                          log_claim_reads, log_regimes, reads_active, regimes_active, shifting)
+                          log_claim_reads, log_regimes, reading_for, reads_active, regimes_active, shifting)
 from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked, unmetered
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
@@ -330,6 +330,11 @@ def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
 def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
+    with reading_for(op.output.name):
+        return _delta_terms(compute, op, xs, change, live, frozen, ctx)
+
+
+def _delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     memo = _MEMO.get()
     if memo is None or _live():
         return compute(op, xs, change, live, frozen, ctx)
@@ -345,6 +350,11 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
 def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
+    with reading_for(op.output.name):
+        return _forward_terms(compute, op, xs, p, ctx)
+
+
+def _forward_terms(compute, op, xs: list, p, ctx) -> list:
     memo = _MEMO.get()
     if memo is None or _live():
         return compute(op, xs, p, ctx)

@@ -36,6 +36,7 @@ from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATO
                           VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
+from .claims.core import reading_for
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
@@ -554,6 +555,11 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     over depth with the channel's coherence, so the term depended on the order the ops were evaluated in). Every term
     of it counts toward the forward scale, including those the rule emits to another channel (an update's own
     fluctuation, sent to "local", is part of the grown part's size: `_Emitted`)."""
+    with reading_for(op.output.name):
+        return _forward(op, xs, p, ctx)
+
+
+def _forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     primitive = primitives.of(op)
     theorem = primitives.forward_homogeneity_theorem(op)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
@@ -624,20 +630,23 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     channel. A rule sends a term to
     another channel with ``ctx.emit``.
     """
-    return primitives.of(op).delta(op, xs, dxs, p, ctx)
+    with reading_for(op.output.name):
+        return primitives.of(op).delta(op, xs, dxs, p, ctx)
 
 
 def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None,
              a: Assumptions) -> list[Mono]:
     """Gradient scale w.r.t. each input, given gradient scale ``g`` of the output (`Primitive.backward`)."""
-    return primitives.of(op).backward(op, xs, g, p, factor, a)
+    with reading_for(op.output.name):
+        return primitives.of(op).backward(op, xs, g, p, factor, a)
 
 
 def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions, numeric_scales,
                   sym) -> tuple[list, list]:
     """The gradients of the inputs and their centered parts along the copy axes, given the copies' state ``sym``
     (`copies.OpSymmetry`; `Primitive.copy_backward`)."""
-    return primitives.of(op).copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
+    with reading_for(op.output.name):
+        return primitives.of(op).copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
 
 
 def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE) -> Mono:
@@ -652,7 +661,8 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     per output entry). The mean's coherent part is one use's (the aligned reading, `USE_SUM_NONCANCELLATION_BEYOND_SAMPLE`
     where the uses grow), its noise one use's / sqrt(P_noise), which `sde` reads as B^-1/2.
     """
-    return primitives.of(op).param_activation(op, xs, a, factor)
+    with reading_for(op.output.name):
+        return primitives.of(op).param_activation(op, xs, a, factor)
 
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).

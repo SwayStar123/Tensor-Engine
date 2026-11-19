@@ -53,7 +53,7 @@ from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
-from .claims.core import regimes_active
+from .claims.core import reading_for, regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
@@ -475,7 +475,8 @@ def _cached(kind: str, graph: Graph, init: dict | None, compute):
         return compute(init)
     key = (kind, id(graph), zero_params(graph, init))
     if key not in memo:
-        memo[key] = (graph, compute(init))          # the graph is kept so its id is not reused
+        with reading_for(None):                     # a graph-wide analysis: its reads serve every op
+            memo[key] = (graph, compute(init))      # the graph is kept so its id is not reused
     return memo[key][1]
 
 

@@ -13,11 +13,9 @@ from .assumptions import EXCHANGE_EXECUTION_ARITHMETIC, Decision, Stated
 from .calculus import update_descriptors
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
-from .parameterization import parameterize, refusal
+from .parameterization import COEFFICIENTS, parameterize, refusal
 from .rescaling import moved_rule
 from .solve import Derivation, Exchange, decide, derive_uncertified, exchange_orders, rescalings
-
-COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 
 
 @dataclass(frozen=True)
