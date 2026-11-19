@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-16)
+## Current beliefs (summary; updated 2026-11-19)
 
 Block AttnRes's branch outputs need a depth factor the engine does not give them: L^-0.74 ± 0.06 measured against its 0 (pre-registered, width 64, L = 4..32); none of its stated depth-read assumptions accounts for it ([log](findings_log.md#2026-11-19--block-attnress-branch-output-factor-needs-l-074-not-the-engines-l0-pre-registered)).
 

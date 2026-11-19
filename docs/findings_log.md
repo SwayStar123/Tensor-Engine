@@ -6,7 +6,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-19 — Block AttnRes's branch-output factor needs L^-0.74, not the engine's L^0 (pre-registered)
 
 Pre-registered direct scan of the wo / w2 init-and-lr factor (`research/branch_depth_exponent`, branch
-`cl-branch-depth-exponent`, `PREREGISTRATION.md` at `06ffb21`, report at `70e0874`). Setup: width 64, L = 4..32,
+`cl-branch-depth-exponent`, `PREREGISTRATION.md` at `06ffb21`). Setup: width 64, L = 4..32,
 400 steps, the engine's tuned L = 4 base lr, 3 fresh seeds. The fit is the OLS slope of per-(L, seed) optima, val:
 - **Block AttnRes: −0.74 ± 0.06** (test −0.75 ± 0.06). It rejects the engine's 0 (13 SE) and CompleteP-by-analogy's
   −1 (4.6 SE). The engine's rule transfers a constant tuned at L = 4 to L = 32 at a loss of 0.11 nats; CompleteP's at
@@ -19,18 +19,16 @@ Pre-registered direct scan of the wo / w2 init-and-lr factor (`research/branch_d
 The engine's stated assumptions on AttnRes, probed directly:
 - `uncorrelated depth sources` holds at init, as stated. In training the sources correlate more with depth (end-of-run
   cosine L^+0.58).
-- `query update as a readout` holds on average over reads. The widest reads concentrate (final read n_eff/n L^-0.16):
-  the right sign, ≤ ¼ of the size.
+- `query update as a readout` holds on average over reads. The widest reads concentrate (final read n_eff/n L^-0.16 at
+  the L = 4 optimum k, L^-0.09 at each L's own): the right sign, about a fifth of the size.
 - `depth coherence policy`: HORTH holds. The coherent sum over blocks fails (L^-0.18), but with the wrong sign.
 
 No stated assumption explains the AttnRes exponent: ≈ −0.6 is open, with the correlated-sources read scale as the
 untested candidate. On pre-norm the coherent-sum failure (L^-0.32) matches the size of the val departure. No engine bug
 found.
 
-**Post-hoc antecedent (not pre-registered).** `research/attnres_depth` (branch `cl-attnres-depth`, 2026-11-18) scanned
-the same factor at L = 4 and 16 only, on seeds 0–2. AttnRes: ≤ −⅓, with the L = 4 optimum unresolved because the grid
-stopped at +3. Pre-norm: ≈ −0.44 ± 0.20. The pre-registered test above confirms the AttnRes reading. It does not
-establish the pre-norm one.
+**Post-hoc antecedent (not pre-registered):** `research/attnres_depth` (`cl-attnres-depth`, 2026-11-18, L = 4 and 16)
+read AttnRes ≤ −⅓ and pre-norm ≈ −0.44 ± 0.20; the test above confirms the first, not the second.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
