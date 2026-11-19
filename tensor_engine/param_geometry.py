@@ -471,7 +471,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     class_logits = {t for t in graph.loss_inputs if len(t.dims) == 1
                     and (t.physical_layout is None or len(t.physical_layout) != 3 + len(t.dims))}
     for op in reversed(graph.ops):
-        if op.output in class_logits and (primitive := of(op)).elementwise and not primitive.applies_matrix:
+        # through a one-input elementwise tail (a bias, a softcap); a sum of two tensors is not a readout's
+        if op.output in class_logits and len(op.inputs) == 1 and of(op).elementwise and not of(op).applies_matrix:
             class_logits.update(t for t in op.inputs if t.dims == op.output.dims)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)

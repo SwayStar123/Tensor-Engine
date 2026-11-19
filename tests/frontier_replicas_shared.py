@@ -187,7 +187,8 @@ KNOWN_ISSUES = {
         ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
     ],
 }
-KNOWN_ISSUES["deepseek_v41_headwise", "deepseek_v41"] = KNOWN_ISSUES["deepseek_v41", "muon"]
+# V4.1's own Muon orthogonalises the routers as Muon does: the same degenerate reads
+KNOWN_ISSUES["deepseek_v41_headwise", "deepseek_v41"] = list(KNOWN_ISSUES["deepseek_v41", "muon"])
 # DUAL: Muon's degenerate reads (see ROUTER_DEGENERATE)
 KNOWN_ISSUES.update({(model, "dual"): issues for (model, optimizer), issues in list(KNOWN_ISSUES.items())
                      if optimizer == "muon"})

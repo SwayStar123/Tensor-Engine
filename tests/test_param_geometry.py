@@ -81,6 +81,18 @@ def test_a_bias_preserves_the_matrix_readout_to_the_loss():
     assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == {"head"}
 
 
+def test_a_sum_into_the_loss_is_no_class_readout():
+    """A residual sum feeding the loss: neither summand's matrix is read as the class readout (only a one-input tail
+    such as a bias passes it on)."""
+    graph = Graph()
+    width, classes = graph.dim("width", width=1), graph.dim("classes")
+    x = graph.input("x", classes, encoding="dense")
+    branch = graph.linear(graph.linear(x, width, "up"), classes, "down")
+    graph.loss(graph.add(x, branch, "sum"))
+    geometry = param_geometry(graph)
+    assert not any(is_class_readout(p, geometry[name]) for name, p in graph.params.items())
+
+
 @pytest.mark.parametrize("head_first", [False, True], ids=["table-first", "head-first"])
 def test_tied_lookup_and_readout_roles_are_independent_of_orientation(head_first):
     graph = Graph()

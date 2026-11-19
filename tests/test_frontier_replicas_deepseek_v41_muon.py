@@ -2,6 +2,7 @@
 `test_frontier_replicas.py`)."""
 import math
 
+import pytest
 import torch
 
 from experiments.models.deepseek import DeepSeekV41
@@ -69,15 +70,24 @@ def test_headwise_replica_traces_both_query_stacks_and_the_matrix_assignment():
             assert isinstance(step, UnitRMS) and step.gamma == 0.18, name
 
 
-def test_block_unit_rms_executes_and_conforms_per_head():
+PER_HEAD_BASE, PER_HEAD_BATCH, PER_HEAD_SEQ = {"width": 32, "heads": 16, "head_dim": 4, "classes": 16}, 2, 16
+
+
+def _per_head_graph():
+    """A broadcast stack of heads (growing count, fixed head_dim) read by a class readout: one member's sqrt(max(rows,
+    cols)) is width's, the stacked matrix's heads x head_dim's."""
     graph = Graph()
     width, heads = graph.dim("width", width=1), graph.dim("heads", heads=1)
     head_dim, classes = graph.dim("head_dim"), graph.dim("classes")
-    x = graph.input("x", width, encoding="dense")
-    q = graph.grouped(x, heads, head_dim, "query")
+    q = graph.grouped(graph.input("x", width, encoding="dense"), heads, head_dim, "query")
     graph.loss(graph.linear(q, classes, "readout"))
-    base = {"width": 32, "heads": 16, "head_dim": 4, "classes": 16}
-    batch, seq = 2, 16
+    return graph
+
+
+def test_per_head_unit_rms_executes_member_by_member():
+    """The shipped step of each preset's stack member is gamma sqrt(max(rows, cols)) NS(M) of that member alone; the
+    stacked matrix's step (another multiplier and cross-head orthogonalisation) is not it."""
+    graph, base, batch, seq = _per_head_graph(), PER_HEAD_BASE, PER_HEAD_BATCH, PER_HEAD_SEQ
     for optimizer, gamma in ((DEEPSEEK_V41, 0.18), (BLOCK_UNIT_RMS, 0.2)):
         model, inputs = validate._model_and_inputs(graph, optimizer, base, {}, batch=batch, seq=seq, seed=0,
                                                    base_depth=None, data=None, derivation=None, init_independent_of=())
@@ -89,7 +99,7 @@ def test_block_unit_rms_executes_and_conforms_per_head():
         (weight,) = group["params"]
         before = weight.detach().clone()
         grad = weight.grad
-        momentum = grad + 0.95 * grad      # the first Nesterov step: G + mu M with M = G
+        momentum = (1 + group["transform"].inner.momentum) * grad      # the first Nesterov step: G + mu M, M = G
         rows, cols = grad.shape[1:]
         lr, eps = group["lr"], group["eps"]
         expected = lr * gamma * math.sqrt(max(rows, cols)) * torch.stack(
@@ -102,9 +112,13 @@ def test_block_unit_rms_executes_and_conforms_per_head():
         torch.testing.assert_close(change, expected, rtol=0, atol=roundoff)
         assert not torch.allclose(change, flat_step.view_as(change), rtol=0, atol=roundoff)
 
-    for axis in ("heads", "width"):
-        checks = validate.conformance(graph, BLOCK_UNIT_RMS, axis, ratios=(1, 2, 4, 8, 16), base=base,
-                                      batch=batch, seq=seq, seeds=12, gradient_scale="init")
-        query = [check for check in checks if check.name == "query"]
-        assert {check.quantity for check in query} == {"forward", "grad", "delta", "param"}, axis
-        assert validate.off(query, validate.SMALL_SIZES) == [], axis
+
+@pytest.mark.slow
+@pytest.mark.parametrize("axis", ["heads", "width"])
+def test_per_head_unit_rms_conforms_to_ratio_16(axis):
+    """The stack's measured forward, gradient, change and parameter slopes under BLOCK_UNIT_RMS match the derivation."""
+    checks = validate.conformance(_per_head_graph(), BLOCK_UNIT_RMS, axis, ratios=(1, 2, 4, 8, 16), base=PER_HEAD_BASE,
+                                  batch=PER_HEAD_BATCH, seq=PER_HEAD_SEQ, seeds=12, gradient_scale="init")
+    query = [check for check in checks if check.name == "query"]
+    assert {check.quantity for check in query} == {"forward", "grad", "delta", "param"}
+    assert validate.off(query, validate.SMALL_SIZES) == []

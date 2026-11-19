@@ -56,11 +56,12 @@ BLOCK_UNIT_RMS = Assignment([(has_group_dims, Chain(UnitRMS(gamma=0.2)), None),
 
 
 def _balanced_on(side, _param, geometry) -> bool:
+    # a tied table balances its token vectors on its lookup side
     return (geometry.lookup_side or geometry.class_readout_side) == side
 
 
-# V4.1-Flash (§4) runs Balanced without decay. Pass zero base decay for those groups (rules are emitted for all).
-# Tune the Balanced update's LR correction gamma as a base constant.
+# V4.1-Flash (docs/papers/deepseek_v41_flash.md §4): AdamW on vectors, the Sinkhorn-balanced update on id-read tables
+# and class readouts, RMS-matched Muon on every other matrix (a stack per member). Unencoded: its no-decay Balanced.
 DEEPSEEK_V41 = Assignment(
     [(is_vector, ADAM, None)]
     + [(partial(_balanced_on, side), Chain(Balanced(side=side)), None) for side in ("out", "in")]
