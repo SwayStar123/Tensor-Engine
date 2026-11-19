@@ -360,7 +360,9 @@ class Pool(Primitive):
             if coupled is not None:
                 uses = sc.uses_of(g, keys.rows)
                 variance = np.diag(uses.within)
-                if np.any(uses.within != np.diag(variance)) or np.any(uses.across_matrix):
+                correlated = (not np.allclose(uses.within, np.diag(variance), rtol=0.0, atol=1e-9)
+                              or not np.allclose(uses.across_matrix, 0.0, rtol=0.0, atol=1e-9))
+                if correlated:
                     raise UnsupportedFirstStepError(self.kind, op, "shared-input logit gradient requires zero "
                                                     "output gradient correlations within and between sequences")
                 if not np.allclose(variance, 1.0, rtol=1e-9, atol=0.0):

@@ -355,7 +355,8 @@ class Contract(Primitive):
             for statement in (rows.stated, *rows.unconfirmed):
                 sc.state(statement)
             query = rows.query
-            if rows.uniform and rows.value_source is not None:
+            constant = rows.classes is not None and (rows.visible & rows.classes.constant).any()
+            if rows.uniform and rows.value_source is not None and not constant:    # equal key / value variances
                 values, cotangent_across = rows.value_source
                 shared = shared_map_input(op.inputs[1], values, sc)
                 if shared is not None and (widths := gaussian_widths(shared, sc)) is not None:
