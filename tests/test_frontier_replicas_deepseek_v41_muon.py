@@ -8,7 +8,7 @@ from experiments.models.deepseek import DeepSeekV41
 from tensor_engine import ADAM, Graph, Mono, validate
 from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41
 from tensor_engine.newton_schulz import orthogonalise
-from tensor_engine.param_geometry import is_class_readout, is_vector, param_geometry
+from tensor_engine.param_geometry import is_class_readout, is_vector, param_geometry, reads_ids
 from tensor_engine.torch_model import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -38,7 +38,7 @@ def test_headwise_replica_traces_the_published_matrix_assignment():
     graph = traced.graph
     geometry = param_geometry(graph)
     embed, head = (traced.engine_name(f"{name}.weight") for name in ("embed", "head"))
-    assert {name for name, g in geometry.items() if g.input_norm == "ℓ1"} == {embed}
+    assert {name for name, p in graph.params.items() if reads_ids(p, geometry[name])} == {embed}
     assert {name for name, p in graph.params.items() if is_class_readout(p, geometry[name])} == {head}
     replica = shared.registry("reduced")["deepseek_v41_headwise"].build(**traced.bases)
     for stage, block in (("enc", replica.enc[0]), ("dec", replica.dec[0])):
@@ -83,7 +83,7 @@ def test_block_unit_rms_executes_and_conforms_per_head():
         (weight,) = group["params"]
         before = weight.detach().clone()
         grad = weight.grad
-        momentum = grad + 0.95 * grad  # First Nesterov step has M = grad.
+        momentum = grad + 0.95 * grad      # the first Nesterov step: G + mu M with M = G
         rows, cols = grad.shape[1:]
         lr, eps = group["lr"], group["eps"]
         expected = lr * gamma * math.sqrt(max(rows, cols)) * torch.stack(

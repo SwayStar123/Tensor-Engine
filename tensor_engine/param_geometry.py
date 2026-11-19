@@ -534,6 +534,10 @@ def is_class_readout(param, g: ParamGeometry) -> bool:
     return g.class_readout
 
 
+def reads_ids(param, g: ParamGeometry) -> bool:
+    return g.input_norm == "ℓ1"
+
+
 def both_fans_grow(param, g: ParamGeometry) -> bool:
     return not g.vector and g.fan_in_grows and g.fan_out_grows
 

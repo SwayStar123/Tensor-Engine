@@ -22,7 +22,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
-from .param_geometry import both_fans_grow, fixed_fan_in, has_group_dims, is_class_readout, is_matrix, is_vector
+from .param_geometry import (both_fans_grow, fixed_fan_in, has_group_dims, is_class_readout, is_matrix, is_vector,
+                             reads_ids)
 from .update_norms import Balanced, UnitRMS
 from .parameterization import Gauge, MultiplierFree, UnitInit
 
@@ -54,7 +55,7 @@ BLOCK_UNIT_RMS = Assignment([(has_group_dims, Chain(UnitRMS(gamma=0.2)), None),
                              (is_matrix, ADAM, None)], "block_unit_rms")
 # V4.1-Flash (§4): AdamW on vectors, Balanced on lookup columns (including tied tables) and class rows, Muon elsewhere.
 DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None),
-                           (lambda _, g: g.input_norm == "ℓ1", Chain(Balanced(side="out")), None),
+                           (reads_ids, Chain(Balanced(side="out")), None),
                            (is_class_readout, Chain(Balanced(side="in")), None),
                            (is_matrix, Chain(UnitRMS(gamma=0.18)), None)], "deepseek_v41")
 
