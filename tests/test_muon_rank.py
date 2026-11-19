@@ -29,8 +29,9 @@ import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS, ExactRank, Structure
-from tensor_engine.calculus import (FLAT_SPECTRUM, LAG_LIFT, MUON, RANK_READING, Chain, Elementwise, Grafted, Identity,
-                                    Kronecker, MemoryClass, MemoryClocks, Momentum, Orthogonal, Rotated, read_rank)
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_SPECTRUM, LAG_LIFT, MUON, RANK_READING, Chain,
+                                    Elementwise, Grafted, Identity, Kronecker, MemoryClass, MemoryClocks, Momentum,
+                                    Orthogonal, Rotated, read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP, NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
@@ -170,7 +171,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     for name in readings.keys() - lookups:
         assert {RANK_READING, LAG_LIFT} <= set(a.param_stated[name])
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
-        declared = [x for x in b.param_stated[name] if x != RANK_ONE_GRADIENT]
+        # a declared rank's premise (rank one, or a capped rank) is the reading's RANK_READING / LAG_LIFT here
+        declared = [x for x in b.param_stated[name] if x not in (RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT)]
         assert own == declared and RANK_ONE_GRADIENT not in own, name
         assert (FLAT_SPECTRUM in own) == (explicit.transform.structure is Structure.FLAT), name
         assert a.params[name].structure is explicit.transform.structure
