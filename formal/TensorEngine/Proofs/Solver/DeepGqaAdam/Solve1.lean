@@ -209,7 +209,7 @@ def lp1 : Certificate where
     ⟨[(113, 1), (131, 1), (134, 1), (135, (-1)), (137, 1)], (-1)⟩,  -- 196: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(91, (-1)), (94, 1)], 0⟩,  -- 197: term of F[res_attn]
     ⟨[(91, 1)], 0⟩,  -- 198: res_attn is O(1) at init
-    ⟨[(37, 1), (111, (-1)), (113, 1)], 0⟩,  -- 199: per-block grown-map action through res_attn must be at most L^-1 relative to its incoming stream change
+    ⟨[(37, 1), (111, (-1)), (113, 1)], 0⟩,  -- 199: per-block grown-map actions through res_attn summed over depth must stay within its incoming stream change
     ⟨[], 0⟩,  -- 200: init-map change of stream stream
     ⟨[(18, 1), (112, (-1)), (113, 1)], 0⟩,  -- 201: init-map change of stream stream
     ⟨[], 0⟩,  -- 202: grown-map change of stream stream
@@ -279,7 +279,7 @@ def lp1 : Certificate where
     ⟨[(114, 1), (129, 1), (133, 1), (135, (-1)), (139, 1)], (-1)⟩,  -- 266: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(91, 1), (92, (-1))], 0⟩,  -- 267: term of F[res_mlp]
     ⟨[(92, 1)], 0⟩,  -- 268: res_mlp is O(1) at init
-    ⟨[(35, 1), (111, (-1)), (114, 1)], 0⟩,  -- 269: per-block grown-map action through res_mlp must be at most L^-1 relative to its incoming stream change
+    ⟨[(35, 1), (111, (-1)), (114, 1)], 0⟩,  -- 269: per-block grown-map actions through res_mlp summed over depth must stay within its incoming stream change
     ⟨[], 0⟩,  -- 270: init-map change of stream stream
     ⟨[(16, 1), (112, (-1)), (114, 1)], 0⟩,  -- 271: init-map change of stream stream
     ⟨[], 0⟩,  -- 272: grown-map change of stream stream

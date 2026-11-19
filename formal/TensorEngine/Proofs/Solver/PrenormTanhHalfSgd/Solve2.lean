@@ -53,7 +53,7 @@ def lp2 : Certificate where
     ⟨[(25, (-1)), (26, 1)], (-1/2)⟩,  -- 40: branches of res summed over depth stay within the stream's scale at init
     ⟨[(15, (-1)), (16, 1)], 0⟩,  -- 41: term of F[res]
     ⟨[(15, 1)], 0⟩,  -- 42: res is O(1) at init
-    ⟨[(4, 1), (20, (-1))], (-1/2)⟩,  -- 43: per-block grown-map action through res must be at most L^-1 relative to its incoming stream change
+    ⟨[(4, 1), (20, (-1))], (-1/2)⟩,  -- 43: per-block grown-map actions through res summed over depth must stay within its incoming stream change
     ⟨[], 0⟩,  -- 44: init-map change of stream stream
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream

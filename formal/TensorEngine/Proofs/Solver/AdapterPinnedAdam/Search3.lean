@@ -170,7 +170,7 @@ def search3Leaf0 : Certificate where
     ⟨[(56, 1), (65, (-1)), (70, 1)], 0⟩,  -- 157: branches of res summed over depth stay within the stream's scale at init
     ⟨[(64, (-1)), (65, 1)], 0⟩,  -- 158: term of F[res]
     ⟨[(64, 1)], 0⟩,  -- 159: res is O(1) at init
-    ⟨[(36, 1), (68, (-1)), (70, 1)], 0⟩,  -- 160: per-block grown-map action through res must be at most L^-1 relative to its incoming stream change
+    ⟨[(36, 1), (68, (-1)), (70, 1)], 0⟩,  -- 160: per-block grown-map actions through res summed over depth must stay within its incoming stream change
     ⟨[], 0⟩,  -- 161: init-map change of stream stream
     ⟨[(25, 1), (69, (-1)), (70, 1)], 0⟩,  -- 162: init-map change of stream stream
     ⟨[], 0⟩,  -- 163: grown-map change of stream stream

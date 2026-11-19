@@ -189,7 +189,7 @@ def search2Leaf0 : Certificate where
     ⟨[(103, 1), (121, 1), (124, 1), (125, (-1)), (127, 1)], (-3/2)⟩,  -- 176: branches of res_attn summed over depth stay within the stream's scale at init
     ⟨[(82, (-1)), (85, 1)], 0⟩,  -- 177: term of F[res_attn]
     ⟨[(82, 1)], 0⟩,  -- 178: res_attn is O(1) at init
-    ⟨[(33, 1), (101, (-1)), (103, 1)], (-1)⟩,  -- 179: per-block grown-map action through res_attn must be at most L^-1 relative to its incoming stream change
+    ⟨[(33, 1), (101, (-1)), (103, 1)], (-1)⟩,  -- 179: per-block grown-map actions through res_attn summed over depth must stay within its incoming stream change
     ⟨[], 0⟩,  -- 180: init-map change of stream stream
     ⟨[(16, 1), (102, (-1)), (103, 1)], (-1/2)⟩,  -- 181: init-map change of stream stream
     ⟨[], 0⟩,  -- 182: grown-map change of stream stream
@@ -259,7 +259,7 @@ def search2Leaf0 : Certificate where
     ⟨[(104, 1), (119, 1), (123, 1), (125, (-1)), (129, 1)], (-3/2)⟩,  -- 246: branches of res_mlp summed over depth stay within the stream's scale at init
     ⟨[(82, 1), (83, (-1))], 0⟩,  -- 247: term of F[res_mlp]
     ⟨[(83, 1)], 0⟩,  -- 248: res_mlp is O(1) at init
-    ⟨[(31, 1), (101, (-1)), (104, 1)], (-1)⟩,  -- 249: per-block grown-map action through res_mlp must be at most L^-1 relative to its incoming stream change
+    ⟨[(31, 1), (101, (-1)), (104, 1)], (-1)⟩,  -- 249: per-block grown-map actions through res_mlp summed over depth must stay within its incoming stream change
     ⟨[], 0⟩,  -- 250: init-map change of stream stream
     ⟨[(14, 1), (102, (-1)), (104, 1)], (-1/2)⟩,  -- 251: init-map change of stream stream
     ⟨[], 0⟩,  -- 252: grown-map change of stream stream
