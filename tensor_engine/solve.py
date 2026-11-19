@@ -6122,8 +6122,8 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
-    tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
-    propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds (default
+    tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: scales to read instead of
+    propagating them (`state`'s init scales; a built evaluation's trained ones). ``like``: see `_EvalContext`. ``sweeps``: the most rounds (default
     `MAX_STREAM_ITERATIONS`, read at the call; a round's streams are solved without a count, `_sweep_changes`).
     ``weak``: the unattained parameters and tensors (default `unattained_gradients`). ``ceiling``: streams above their
     least fixed point (`_sweep_changes`). A growth per round proved constant (`_jump`) is extrapolated to the cap.

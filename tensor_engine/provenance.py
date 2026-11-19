@@ -1488,10 +1488,12 @@ def built_parts(d) -> list[BuiltPart]:
     part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
     claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
-    the trained whole's grown part is only a bound, which would under-read the share. u's backward is one member's own
-    init rows on its own gradient, W0_j^T g_j (`Primitive.member_backward`): the coherent gain reads one member's
-    fans, and the other members of a stacked weight are independent of W_j. Every primitive propagates the part by its
-    own delta rule. Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
+    the trained whole's grown part is only a bound, which would under-read the share; but at least u's whole W0
+    backward of the same gradient at u's output passed back alike (that gradient, grown part and all, is common to the
+    part and the whole). u's backward is one member's own init rows on its own gradient, W0_j^T g_j
+    (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
+    are independent of W_j. Every primitive propagates the part by its own delta rule, as a perturbation of the trained
+    state (`built_reading`). Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
     (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
     through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
     part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no
