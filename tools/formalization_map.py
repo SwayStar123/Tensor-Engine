@@ -558,7 +558,7 @@ ASSUMPTION_DISPOSITIONS = {
     "isotropic gate source": ("conditional modelling assumption — a gate chain's dense source is read isotropic and "
                               "Gaussian; the dense encoding fixes only its RMS"),
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
-    "matched D / B_simple runs": "conditional transfer regime — asserted by the user, not checked: D / B_simple matched at equal training fraction on the base and transferred runs; real runs drift off it (findings 2026-11-18)",
+    "asserted duration exponent": "conditional transfer regime — asserted by the user, not checked: the tuned lr scales as D^gamma_D over the transfer range; gamma_D is not graph-determined (P135) and measured local exponents drift (findings 2026-11-19)",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "uniform terminal-risk transfer": ("conditional modelling assumption — a trajectory or edge match does not move a "
                                        "swept optimum by itself; the transfer theorem (pro answer p23, Theorem 7) is "
