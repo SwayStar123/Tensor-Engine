@@ -13,7 +13,7 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (CLASSES, HEAVY_SCOPE, ROOT, FileTimes, assign_shards, file_weights, merged_times,
+from tests.conftest import (CLASSES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights, merged_times,
                             pytest_xdist_make_scheduler, reader_units, select_shard, shard_units, suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
@@ -187,6 +187,28 @@ def test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_s
     assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 1.0, "lean": 30.0, "slow": 1.0}}
 
 
+def test_the_memory_writer_keeps_all_skipped_files_and_prunes_deleted_files(tmp_path, monkeypatch):
+    memory = tmp_path / "file_memory.json"
+    memory.write_text(json.dumps({"tests/test_skipped.py": 8.0, "tests/test_deleted.py": 7.0}))
+    times = tmp_path / "file_times.json"
+    times.write_text("{}")
+    monkeypatch.setattr(tests.conftest, "FILE_TIMES", times)
+    monkeypatch.setattr(tests.conftest, "FILE_MEMORY", memory)
+    monkeypatch.setattr(tests.conftest, "suite_files", lambda: ["tests/test_skipped.py", "tests/test_ran.py"])
+    plugin = FileTimes([])
+    skipped, ran = "tests/test_skipped.py::test_lean", "tests/test_ran.py::test_fast"
+    plugin.pytest_xdist_node_collection_finished(None, [skipped, ran])
+    for nodeid, peak in ((skipped, 0.3), (ran, 4.24)):
+        file_reports = reports(nodeid, skipped=nodeid == skipped)
+        file_reports[-1].user_properties.append((PEAK_RSS, peak))
+        for rep in file_reports:
+            plugin.pytest_runtest_logreport(rep)
+    session = SimpleNamespace(config=SimpleNamespace(get_terminal_writer=lambda: None))
+    assert plugin.refusal(pytest.ExitCode.OK) == ""
+    plugin.pytest_sessionfinish(session, pytest.ExitCode.OK)
+    assert json.loads(memory.read_text()) == {"tests/test_skipped.py": 8.0, "tests/test_ran.py": 4.2}
+
+
 def scheduler_for(stash, workers=1, budget=100, reorder=True):
     config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"] * workers, "memory_budget": budget}.get,
                              option=SimpleNamespace(loadscopereorder=reorder), stash=stash)
@@ -280,6 +302,37 @@ def test_waiting_workers_start_as_heavy_files_finish(memory_table):
     assert second.sent == [[10], [11]]
 
 
+@pytest.mark.parametrize("peak", [8.0, 9.0], ids=["fits", "waits"])
+def test_a_crashed_heavy_scope_is_reassigned_only_when_it_fits(memory_table, peak):
+    memory_table({"h": peak})
+    files = ["h", "h", "first", "second", "second", "second", "next"]
+    collection = [f"tests/{name}.py::test_{index}" for index, name in enumerate(files)]
+    scheduler = scheduler_for({READERS: {}, CLASSES: {f"tests/{name}.py": ["fast"] for name in files}},
+                              workers=3, budget=12)
+    crashed, first, second = FakeNode(), FakeNode(), FakeNode()
+    for node in (crashed, first, second):
+        scheduler.add_node(node)
+        scheduler.add_node_collection(node, collection)
+    scheduler.collection = collection
+    # Seed a crash with two busy light workers to exercise both sides of the reassignment limit.
+    scheduler.assigned_work[crashed][HEAVY_SCOPE] = dict.fromkeys(collection[:2], False)
+    scheduler.assigned_work[first]["tests/first.py"] = {collection[2]: False}
+    scheduler.assigned_work[second]["tests/second.py"] = dict.fromkeys(collection[3:6], False)
+    scheduler.workqueue["tests/next.py"] = {collection[6]: False}
+
+    assert scheduler.remove_node(crashed) == collection[0]
+    assert second.sent == []
+    if peak == 8.0:
+        assert first.sent == [[1]]
+    else:
+        assert first.sent == [[6]]
+        scheduler.mark_test_complete(first, 2)
+        assert first.shutting_down and first.sent == [[6]]
+        scheduler.mark_test_complete(first, 6)
+        scheduler.mark_test_complete(second, 3)
+        assert second.sent == [[1]]
+
+
 CRASHING_SUITE = {
     "test_h1.py": "import os\n\ndef test_first():\n    pass\n\ndef test_crash():\n    os._exit(1)\n\n"
                   "def test_after_in_same_file():\n    pass\n",
@@ -287,7 +340,7 @@ CRASHING_SUITE = {
     "test_l.py": "def test_light():\n    pass\n",
 }
 CRASHING_PEAKS = {"t/test_h1.py": 13.0, "t/test_h2.py": 8.0}
-OLD_PEAKS = {"tests/other.py": 7.0}
+OLD_PEAKS = {"tests/test_shard.py": 7.0}
 TABLE_DRIVER = """
 import os, sys
 from pathlib import Path
@@ -296,7 +349,11 @@ import tests.conftest as conftest
 conftest.FILE_TIMES = Path(os.environ["FILE_TIMES"])
 conftest.FILE_MEMORY = conftest.FILE_TIMES.with_name("file_memory.json")
 """
-XDIST_DRIVER = TABLE_DRIVER + "sys.exit(pytest.main(sys.argv[1:]))\n"
+XDIST_DRIVER = TABLE_DRIVER + """
+suite_files = conftest.suite_files
+conftest.suite_files = lambda: suite_files() + [file.as_posix() for file in Path("t").glob("test_*.py")]
+sys.exit(pytest.main(sys.argv[1:]))
+"""
 
 
 @pytest.fixture
@@ -335,12 +392,15 @@ def test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs(xdist_ru
 
 def test_heavy_files_run_largest_first_and_complete_runs_write_file_times(xdist_run):
     passing = {"test_h2.py": "from pathlib import Path\n\ndef test_second():\n    assert Path('first').exists()\n",
-               "test_l.py": CRASHING_SUITE["test_l.py"],
+               "test_l.py": CRASHING_SUITE["test_l.py"] + "\ndef test_also_light():\n    pass\n",
+               "test_measured_light.py": "def test_measured_light():\n    pass\n",
                "test_z.py": "from pathlib import Path\n\ndef test_first():\n    Path('first').touch()\n"}
-    memory = {"t/test_h2.py": 8.0, "t/test_z.py": 13.0}
+    memory = {**OLD_PEAKS, "t/test_h2.py": 8.0, "t/test_measured_light.py": 1.0, "t/test_z.py": 13.0}
     code, _, table, out = xdist_run(passing, "--write-file-times", "--memory-budget", "12", memory=memory)
     assert code == pytest.ExitCode.OK, out
-    assert set(table) == {"tests/other.py", "t/test_h2.py", "t/test_l.py", "t/test_z.py"}
+    assert set(table) == {"tests/other.py", *(f"t/{name}" for name in passing)}
+    summary = [line for line in out.splitlines() if line.startswith("--memory-budget:")]
+    assert summary == ["--memory-budget: collected files without a recorded peak (counted light) = 1"]
 
 
 @pytest.mark.skipif(not Path("/proc/self/clear_refs").exists(), reason="/proc/self/clear_refs is missing")
@@ -364,7 +424,7 @@ def test_after_allocating():
     assert code == pytest.ExitCode.OK, out
     peaks = json.loads((tmp_path / "file_memory.json").read_text())
     assert list(peaks) == sorted(memory)
-    assert peaks["tests/other.py"] == OLD_PEAKS["tests/other.py"]
+    assert {file: peaks[file] for file in OLD_PEAKS} == OLD_PEAKS
     assert round(peaks[large] - peaks[small], 1) >= 0.2
     assert 0 < peaks[small] < memory[small]
     assert all(peak == round(peak, 1) for peak in peaks.values())
@@ -471,6 +531,12 @@ def test_the_table_is_written_when_the_failures_are_exactly_the_expected_ones(ti
     assert code == pytest.ExitCode.TESTS_FAILED
     assert set(table) == {"tests/other.py", "test_fixture.py"}
     assert "expected failures: ['test_fixture.py::test_bad', 'test_fixture.py::test_worse']" in out
+    warnings = [line for line in out.splitlines() if line.startswith("WARNING: --write-file-times")]
+    if sys.platform == "linux":
+        assert warnings == [f"WARNING: --write-file-times could not write {tests.conftest.CLEAR_REFS} "
+                            "(no peaks recorded for affected files)"]
+    else:
+        assert warnings == []
 
 
 def test_an_unexpected_failure_refuses_the_write(times_run):
