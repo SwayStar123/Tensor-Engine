@@ -266,17 +266,20 @@ class OnceMemo:
 
     entries: dict = field(default_factory=dict)
     hits: int = 0
+    calls: int = 0
 
-    def call(self, key: tuple, kept, compute):
+    def call(self, key: tuple, kept, compute, *, remaining_steps: int | None = None):
+        self.calls += 1
         if _live():
             return compute()
         _restart_at(MAX_ONCE, self.entries)
         entry = self.entries.get(key)
-        if entry is not None and entry[1].replayable():
+        if entry is not None:
             value, logs, _ = entry
-            logs.replay()
-            self.hits += 1
-            return value
+            if logs.replayable() and (remaining_steps is None or logs.steps <= remaining_steps):
+                logs.replay()
+                self.hits += 1
+                return value
         value, logs = recorded(compute)
         self.entries[key] = value, logs, kept
         return value

@@ -1,5 +1,6 @@
 """`damping`: the per-step damped regime from the derivation's gradient series (retained init-scale term, built term)."""
 from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ import torch
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
                            step_damping)
+from tensor_engine import _parametric_affine, lp
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
                                       NESTED_BUILT_SHARE, Propagation, nested_share)
@@ -90,8 +92,8 @@ def test_stream_memo_distinguishes_equations_at_the_same_floor(monkeypatch):
         assert solutions() == (Mono.of(width=1), Mono.of(width=1))
 
 
-def test_stream_memo_replays_bound_notes_search_charges_and_the_strict_jump():
-    """Replay a jump or its named bound and charge the same searches for a two-ray envelope."""
+def test_stream_memo_replays_bound_notes_and_the_strict_jump():
+    """Replay a two-ray jump or its named bound according to the active mode."""
     width, depth = Mono.of(width=1), Mono.of(depth=1)
 
     def writes(x):
@@ -107,25 +109,87 @@ def test_stream_memo_replays_bound_notes_search_charges_and_the_strict_jump():
         error = found.value
         return type(error), str(error), error.rays, error.values
 
-    system, floor = {"x": width.max(depth)}, {("stream", "prop"): ONE}
-
-    def searched():
-        with exponents.search_budget(10_000):
-            start = exponents._steps()
-            return fixpoint._stream_solve(system, floor), exponents._steps() - start
-
-    plain_bound, plain_jump, plain_search = bound(), jump(), searched()
+    plain_bound, plain_jump = bound(), jump()
     value, notes = plain_bound
     assert value == width and len(notes) == 1
     assert notes[0].startswith("s[stream prop]: its group") and ":free" not in notes[0]
-    assert plain_search[0] == system and plain_search[1] > 0
     with fixpoint.memoized() as memo:
         assert bound() == bound() == plain_bound
         assert jump() == jump() == plain_jump
-        assert searched() == searched() == plain_search
-        with exponents.search_budget(0), pytest.raises(exponents.SearchExhausted, match="more than 0 steps"):
+        assert memo.hits == 2
+
+
+@pytest.mark.parametrize("kind,witnesses", [
+    (fixpoint.Diverges, {"ray": {"width": Fraction(1)}}),
+    (fixpoint.Unsolved, {}),
+    (exponents.NotUniform, {}),
+    (exponents.ScaleTooComplex, {}),
+])
+def test_stream_memo_replays_refusal_type_message_and_witnesses(kind, witnesses, monkeypatch):
+    """The stream memo reconstructs each refusal with its original message and any witness."""
+    def refuse(system):
+        raise kind("the system was refused", **witnesses)
+
+    def solve_refusal():
+        with pytest.raises(kind) as found:
+            fixpoint._stream_solve({"x": ONE}, {"x": ONE})
+        error = found.value
+        return type(error), str(error), vars(error)
+
+    monkeypatch.setattr(fixpoint, "least_fixed_point", refuse)
+    fresh = solve_refusal()
+    with fixpoint.memoized() as memo:
+        assert solve_refusal() == solve_refusal() == fresh
+    assert memo.hits == 1
+
+
+def test_stream_memo_replays_only_when_its_search_steps_fit(monkeypatch):
+    """At the exact allowance a hit charges the recorded steps. A repeat with no allowance solves fresh."""
+    system = {"x": Mono.of(width=1).max(Mono.of(depth=1))}
+    floor = {("stream", "prop"): ONE}
+    real, solved = fixpoint.least_fixed_point, []
+    with exponents.search_budget(10_000):
+        start = exponents._steps()
+        expected = real(system)
+        steps = exponents._steps() - start
+    assert expected == system and steps > 0
+
+    limit = 2 * steps
+    with exponents.search_budget(limit):
+        exponents._spend(limit)
+        with pytest.raises(exponents.SearchExhausted) as fresh:
+            real(system)
+
+    def tracked(system):
+        solved.append(system)
+        return real(system)
+
+    monkeypatch.setattr(fixpoint, "least_fixed_point", tracked)
+    with fixpoint.memoized() as memo, exponents.search_budget(limit):
+        start = exponents._steps()
+        first = fixpoint._stream_solve(system, floor)
+        assert exponents._steps() - start == steps
+        second = fixpoint._stream_solve(system, floor)
+        assert exponents._steps() - start == limit
+        assert solved == [system]
+        with pytest.raises(exponents.SearchExhausted) as exhausted:
             fixpoint._stream_solve(system, floor)
-        assert memo.hits == 3
+    assert first == second == expected
+    assert type(exhausted.value) is type(fresh.value) and str(exhausted.value) == str(fresh.value)
+    assert solved == [system, system]
+    assert (memo.calls, memo.hits) == (3, 1)
+
+
+def test_stream_memo_accounts_for_solver_context():
+    """Audit the ContextVars handled by `scale_context_key`, `_memo_key` and the replay bypasses."""
+    audited = {
+        exponents: {"_BUDGET", "_EXACT", "_FREE", "_FREE_BUDGET", "_MAX_HOOK", "_MESSAGE", "_STEPS", "_SWEPT"},
+        fixpoint: {"_BOUNDED", "_SOLVES"},
+        _parametric_affine: {"_feasibility_cache", "_work_budget"},
+        lp: set(),
+    }
+    for module, names in audited.items():
+        assert {name for name, value in vars(module).items() if isinstance(value, ContextVar)} == names, module.__name__
 
 
 def test_retained_attention_gradient_damps_the_first_step_only():

@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from . import exponents, rule_memo
-from ._parametric_affine import _feasibility_cache, _memoised_feasibility, _strict_feasible, _work_budget
+from ._parametric_affine import _memoised_feasibility, _strict_feasible, mutable_lp_state_active
 from .errors import DerivationError, ScaleTooComplex
 from .exponents import ONE, Envelope, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
 from .lp import Polyhedron, rational_point
@@ -94,7 +94,7 @@ _SOLVES: ContextVar[rule_memo.OnceMemo | None] = ContextVar("stream_fixed_points
 
 @contextmanager
 def memoized():
-    """Reuse exact stream solves within one damping evaluation."""
+    """Reuse exact stream solves within one damping evaluation and tally memo calls and hits."""
     memo = rule_memo.OnceMemo()
     token = _SOLVES.set(memo)
     try:
@@ -105,14 +105,11 @@ def memoized():
 
 
 def _memo_key(system, floor):
+    """Key the scale context and `_BOUNDED` mode. `_SOLVES` only selects the memo."""
     if any(type(x) not in (Mono, Envelope) for x in system.values()) or any(
             type(x) is not Mono for x in floor.values()):
         return None
-    steps = exponents._counter()
-    search = None if steps.limit is None else (steps.limit - steps.taken, steps.why)
-    settings = (bounds() is not None, exponents.MAX_MONOMIALS, exponents._BUDGET.get(), exponents._FREE_BUDGET.get(),
-                exponents.sweeping(), exponents.freed(), exponents._EXACT.get(), exponents._MESSAGE.get(), search,
-                tuple(exponents.AXIS_SYMBOLS.items()))
+    settings = bounds() is not None, exponents.scale_context_key()
     key = settings, tuple((axis, exact_key(scale)) for axis, scale in system.items()), tuple(floor.items())
     try:
         hash(key)
@@ -125,25 +122,23 @@ def _memo_key(system, floor):
 class _Refusal:
     kind: type[Exception]
     args: tuple
+    witnesses: dict
 
     @classmethod
     def capture(cls, error):
-        witnesses = ()
-        if isinstance(error, Diverges):
-            witnesses = (error.ray,)
-        elif isinstance(error, Jumps):
-            witnesses = (error.rays, error.values)
-        return cls(type(error), (*error.args, *witnesses))
+        witnesses = {name: value for name, value in vars(error).items() if name in ("ray", "rays", "values")}
+        return cls(type(error), error.args, witnesses)
 
     def raised(self):
-        return self.kind(*deepcopy(self.args))
+        args, witnesses = deepcopy((self.args, self.witnesses))
+        return self.kind(*args, **witnesses)
 
 
 def _stream_solve(system: dict[str, Scale], floor: dict) -> dict[str, Scale]:
     """Solve the certified system; replay raw bound notes for the caller to name at its stream paths."""
     memo = _SOLVES.get()
-    # A shared LP feasibility cache or work budget has mutable state outside the solve.
-    if memo is None or _feasibility_cache.get() is not None or _work_budget.get() is not None:
+    # With replay enabled, least_fixed_point reads only keyed inputs and spends search steps.
+    if memo is None or mutable_lp_state_active():
         return least_fixed_point(system)
     key = _memo_key(system, floor)
     if key is None:
@@ -158,7 +153,7 @@ def _stream_solve(system: dict[str, Scale], floor: dict) -> dict[str, Scale]:
             value = _Refusal.capture(error)
         return value, () if raised is None else tuple(raised[mark:])
 
-    value, notes = memo.call(key, None, compute)
+    value, notes = memo.call(key, None, compute, remaining_steps=exponents.search_steps_remaining())
     if raised is not None:
         raised[mark:] = notes
     if isinstance(value, _Refusal):
