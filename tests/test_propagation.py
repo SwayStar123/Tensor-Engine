@@ -234,8 +234,9 @@ def _ray_share(d, rates) -> Fraction | None:
 def test_a_jumping_built_share_is_exact_in_absolute_sizes_where_the_per_axis_product_under_reads():
     """jumping_stream's W_a: its stream is led by its own coherent built term. Read in absolute sizes (a part d at
     min(h, d)), its built evaluation settles at the least fixed point, with no pre-fixed-point bound (gpt-6-pro P65
-    section 4.2), and the share equals each ray's own evaluation exactly: below the operator-norm bound where width grows
-    alone. The per-axis product the engine shipped (`SHIPPED_PER_AXIS`) reads below it where depth grows with width."""
+    section 4.2), and the share equals each ray's own evaluation exactly: below the operator-norm bound where width
+    grows alone. The per-axis product the engine shipped (`SHIPPED_PER_AXIS`) reads below it where depth grows with
+    width."""
     g, d = jumping_stream()
     assert d.settled
     (p,) = [p for p in built_parts(d) if p.use == "W_a"]
@@ -532,7 +533,8 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
         provenance.capped_share(result.graph, "u", "a reduced scale of 33 monomials (more than 32)")]
     result.issues.append("a caller's issue")            # the returned copy's lists are its own, not the cached step's
     assert all(d.issues == [] for d in evaluated)
-    assert calls == [Propagation(), _one(Propagation((("u", half), ("v", None)))), _one(Propagation((("u", quarter), ("v", None)))),
+    assert calls == [Propagation(), _one(Propagation((("u", half), ("v", None)))),
+                     _one(Propagation((("u", quarter), ("v", None)))),
                      _one(Propagation((("v", None),)))]
 
 
@@ -555,8 +557,8 @@ def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch)
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == _one(Propagation((("u", W * F(-1, 3)),)))
-    assert calls[calls.index(_one(Propagation((("u", eighth),)))) + 1:] == [_one(Propagation((("u", W * F(-41, 256)),))),
-                                                                       _one(Propagation((("u", W * F(-1, 3)),)))]
+    assert calls[calls.index(_one(Propagation((("u", eighth),)))) + 1:] == [
+        _one(Propagation((("u", W * F(-41, 256)),))), _one(Propagation((("u", W * F(-1, 3)),)))]
 
 
 def _bound_note(shares: Propagation) -> Verdict:
@@ -649,8 +651,8 @@ def test_a_size_without_its_change_reads_every_change_at_the_least_monotone_majo
 
 
 def test_a_size_with_its_change_reads_the_share_at_that_change_whatever_change_is_given():
-    """`Propagation.derived_at`: the share a derivation's rules and linear program read is fixed at the change the size was
-    derived at, min(0, h - c), not moved by the change given."""
+    """`Propagation.derived_at`: the share a derivation's rules and linear program read is fixed at the change the size
+    was derived at, min(0, h - c), not moved by the change given."""
     p = Propagation((("u", W * -1),), derived_at=(("u", ONE),))
     assert {p.share("u", d) for d in (W * -1, ONE, W)} == {W * -1}
 
@@ -1098,7 +1100,8 @@ def _above_per_axis(d) -> set[str]:
     """The uses whose derived share is above its per-axis product on some ray."""
     prop = d.assumptions.propagation
     shares = {use: prop.share(use, d.built_changes[use]) for use, _ in prop.sizes}
-    return {use for use, s in shares.items() if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
+    return {use for use, s in shares.items()
+            if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
 
 
 def _moe_stack() -> Graph:

@@ -6015,8 +6015,9 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
             try:
-                if (derived == shares or shares != Propagation() and _implied_at_most(derived, shares, derivation.built_changes)) and repinned(
-                        derivation, shares):
+                if (derived == shares
+                        or shares != Propagation() and _implied_at_most(derived, shares, derivation.built_changes)
+                        ) and repinned(derivation, shares):
                     shares = unpinned(shares)
                     continue
                 if derived == shares:

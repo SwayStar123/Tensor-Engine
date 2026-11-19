@@ -135,7 +135,9 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hnk : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (hn : ∀ c, Nonneg (chq q1 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N * n N ^ 2 ≤ K * chq q1 c N) : DeltaHyp A r op p ctx (q1 :: rest) qz
 
-  /-- The linear map's four channels (`deltaChannels_linear_sound`), for a use not under a route (`Plain`). -/
+  /-- The linear map's four channels (`deltaChannels_linear_sound`), for a use not under a route (`Plain`).
+      The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+      change (`shareOf`). -/
   | linear {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
       {qz : ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp} {qmu qG s2 kk Gq P : ℝ → ℝ}
       (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)

@@ -1494,9 +1494,9 @@ def built_parts(d) -> list[BuiltPart]:
     own delta rule. Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
     (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
     through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
-    part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no ``derived_at``),
-    at the least fixed point of those sizes at ``d``'s scales (ascending from nothing built, `BUILT_PASSES`; not
-    reached, read whole).
+    part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no
+    ``derived_at``), at the least fixed point of those sizes at ``d``'s scales (ascending from nothing built,
+    `BUILT_PASSES`; not reached, read whole).
     Upper-bound reads: streams whose least fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios
     past the scale cap (`_relative`, `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A
     use is `capped` where no reading below the whole change fits the cap, or its gradient part or forward built part

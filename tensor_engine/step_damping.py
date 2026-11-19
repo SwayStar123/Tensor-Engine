@@ -266,7 +266,8 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
                 accumulated[t] = gap
     if any(step.built for steps_for_param in history.values() for step in steps_for_param):
         d = replace(d, stated=tuple(dict.fromkeys(d.stated + (BUILT_DERIVATIVE_ORDER,))))
-    d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(parts))))       # the damped steps' sizes below the change
+    # the damped steps' sizes below the change
+    d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(parts))))
     if bounded_reasons:
         d = replace(d, issues=d.issues + list(dict.fromkeys(bounded_reasons)))
     return Damping(d, G0, E, history, changes)

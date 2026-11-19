@@ -36,7 +36,9 @@ end LinLayer
 
 /-- **A linear layer's node hypotheses from its claims** (forward: claims.LINEAR_INIT_FORWARD; change: the
     decomposition with the propagation from claims.LINEAR_INIT_FORWARD and the update / grown actions). The model's
-    side conditions (structure, update gains, propagation gain pg ≥ fan_in/2) are computed values. -/
+    side conditions (structure, update gains, propagation gain pg ≥ fan_in/2) are computed values.
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem nodeHyp_linear_real {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = false) (hst : structureOf op ctx.assumptions = pure st)

@@ -29,7 +29,9 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
     bound applied only to the built part `B` and the independence of the rest `Ee` from W0 used for the rest. The change
     of each channel is the truncation to E of B + Ee (`hdec`); the built part is at most a share qs (scale s <= 0) of the
     change (`hshare`) and the rest at most a constant times it (`hrest`). The model's gain is the engine's
-    `propagationGain` at the share s. With s = 0, B = dx and Ee = 0 this is `nodeHyp_linear_trained`. -/
+    `propagationGain` at the share s. With s = 0, B = dx and Ee = 0 this is `nodeHyp_linear_trained`.
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)

@@ -827,9 +827,10 @@ def orders(derivation, optimizer, damping: bool = True, reading=None, peak: dict
     the assumptions the steps' gradients and changes are read under (default the derivation's; `CommonPart.without`),
     with the built shares they imply at the derivation's scales (the gradients the shares read change with them), the
     rules' reference scales staying the derivation's; shares that do not settle are read as the whole change built and
-    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`) and
-    the premise of the sizes below the change (`assumptions.built_part_of_a_part`). The orders whose fixed point the training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`);
-    memoised on the derivation (`Derivation.orders_memo`)."""
+    stated (`Orders.stated`, "unsettled built shares"), as are those read at an upper bound (`Checked.BOUNDED`) and the
+    premise of the sizes below the change (`assumptions.built_part_of_a_part`). The orders whose fixed point the
+    training-scale reading sets are `Orders.trained_alignment` (`TRAINED_ALIGNMENT`); memoised on the derivation
+    (`Derivation.orders_memo`)."""
     read = (derivation.graph, derivation.assumptions, derivation.params, derivation.scales, derivation.forward,
             derivation.evaluated_factors, optimizer, reading)
     if peak is None:
@@ -967,7 +968,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     def built_by(k: int, scale: GradientScale):
         """The assumptions for the changes made by steps 1 .. k."""
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
-        return replace(read, gradient_scale=scale, propagation=Propagation((*prop.sizes, *dead), prop.whole, prop.derived_at))
+        return replace(read, gradient_scale=scale,
+                       propagation=Propagation((*prop.sizes, *dead), prop.whole, prop.derived_at))
 
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}

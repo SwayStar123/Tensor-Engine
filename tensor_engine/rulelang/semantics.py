@@ -13,10 +13,10 @@ from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
 from ..errors import DerivationError
 from ..exponents import ONE
-from . import (walk, Absent, Acting, And, Attr, BuiltShare, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
-               EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
+from . import (walk, Absent, Acting, And, Attr, BuiltShare, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation,
+               Do, Each, EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need,
+               Not, OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale,
+               Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []

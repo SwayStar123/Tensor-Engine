@@ -57,15 +57,15 @@ class Propagation:
     and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
     (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``sizes`` maps a use (its output tensor's name) to the
     exponent h of its built part, absolute (an `Envelope` where it depends on how the axes grow together), or None
-    (nothing is built: the change is independent of W, as a dropout mask's noise is). ``derived_at``: the change c each size
-    was derived at (`provenance.derive_propagation`): the parameterization's own evaluations read the share there, h / c
-    (at other scales too: its returned rules, the linear program). A size without one is read on the change d an
+    (nothing is built: the change is independent of W, as a dropout mask's noise is). ``derived_at``: the change c each
+    size was derived at (`provenance.derive_propagation`): the parameterization's own evaluations read the share there,
+    h / c (at other scales too: its returned rules, the linear program). A size without one is read on the change d an
     evaluation gives, at min(1, h / d) (`share`): a part d of the change, which another use's built evaluation reads
     (`provenance.built_parts`), has a built part of at most min(h, d), the least monotone majorant of a share fixed per
     use (gpt-6-pro P65 section 5.1); a d the linear program solves for (`exponents.Affine`) reads the whole change.
     ``whole``: an unlisted use reads its whole change built (the operator-norm bound, the worst case), else nothing.
-    Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT
-    one)."""
+    Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not exceed the
+    CLT one)."""
     sizes: tuple[tuple[str, Mono | Envelope | None], ...] = field(
         default=(), metadata={"names": "tensor", "fallback": "whole"})
     whole: bool = field(default=True, metadata=UNNAMED)

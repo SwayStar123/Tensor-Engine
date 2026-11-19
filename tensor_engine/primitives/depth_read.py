@@ -40,9 +40,9 @@ from ..capture import join_scaled, leading_indices
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, normaliser
-from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, BuiltShare, Cat, Do, Each, Expr, If,
-                        Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term, UpdateGains,
-                        Under, Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absent, Acting, BuiltShare, Cat, Do, Each,
+                        Expr, If, Item, Let, MaxOf, Need, PropagationGain, Ref, Require, Str, Sum, SumGains, Term,
+                        UpdateGains, Under, Var, activation_gain, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
 from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,

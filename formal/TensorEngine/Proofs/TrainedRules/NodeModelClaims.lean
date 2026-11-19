@@ -31,7 +31,9 @@ end Defs
     channel's change is bounded by the operator norm (no independence of the change from W0), so the propagation
     gain is the spectral 64 (n + n^2/m), which the model's `propagationGain` dominates when it is the spectral
     reading (`propagationGain_ge_one`: pg >= fan_in/2 and pg >= fan_in - fan_out/2 when the share of the change built
-    through W^T is 0, the whole change). -/
+    through W^T is 0, the whole change).
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)

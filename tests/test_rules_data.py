@@ -657,8 +657,9 @@ def test_propagation_shares_are_ablated_individually():
     assert "assumption:propagation" in data["parameters"]["a"]["entries"]["init_std"]["depends_on"]
 
 
-@pytest.mark.parametrize("propagation", [Propagation((("out", Mono.of(width=-1)),), whole=False, derived_at=(("out", Mono()),)),
-                                         Propagation((("out", Mono.of(width=-1)),), derived_at=(("out", Mono()),))])
+@pytest.mark.parametrize("propagation", [
+    Propagation((("out", Mono.of(width=-1)),), whole=False, derived_at=(("out", Mono()),)),
+    Propagation((("out", Mono.of(width=-1)),), derived_at=(("out", Mono()),))])
 def test_nonunit_propagation_is_ablated_to_both_values(propagation):
     derivation = derive(_hand_graph(), Assumptions(propagation=propagation))
     rules = parameterize(derivation, ADAM)

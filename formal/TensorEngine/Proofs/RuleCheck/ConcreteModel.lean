@@ -28,6 +28,9 @@ theorem propagationGain_all {op : OpInfo} {a : Assumptions} {pg : Exp}
   rw [shareOf_all hs hw]
   exact h
 
+/-- A linear layer's node hypotheses at its one propagation gain.
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "linear") (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
