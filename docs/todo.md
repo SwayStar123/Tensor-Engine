@@ -263,9 +263,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is derived at P = 1, P > 1 open (O9); on unnormalised routes the coefficients reading it (W_down's
   lr) are conservative, not maximal, where ρ k << 1.
-- **Built shares in deep MoE streams.** Done: route flips held where their mean is dominated, the whole at a single
-  use's W0 backward of the same gradient (findings 2026-11-20): a latent stack's first experts get Complete-μE's init.
-  Open: (1) a saturated norm keeps a part's ratio to the whole (executed, `test_built_reading`), but reading ops at
+- **Built shares in deep MoE streams** (findings 2026-11-20). (1) a saturated norm keeps a part's ratio to the whole (executed, `test_built_reading`), but reading ops at
   their trained scales made jumping_stream's built evaluation intractable; (2) the second block's experts read whole
   on the joint ray n ∝ g (P65's majorant min(h, d) lets block 0's experts act coherently on block 1's part; the held
   init pins it on every ray); (3) `depth_read` reads a changed source's key change at the unit bound whatever its size

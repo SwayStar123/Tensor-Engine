@@ -366,16 +366,18 @@ def flips_dominated(op: Op, assumptions, fwd: dict, change: dict) -> bool:
     the ranking tensor, but its mean along a built direction is linear in the step's built share rho: the swapped
     members are biased toward it (Gaussian regression), (weight) k f rho, against the held score term's (weight change
     per unit score) k r_s rho. Their ratio is (s - r_s) + beta min(0, r - sigma) in exponents, s and r_s the scores'
-    forward scale and step (gpt-6.2 astra and sol, findings 2026-11-19; executed: `tests/test_built_reading.py`): at
-    most 1 on every ray, with the held weights reading the score change, the flips are dominated. None re-select
-    without a step."""
+    forward scale and step (gpt-6.2 astra and sol, findings 2026-11-20; executed: `tests/test_built_reading.py`): at
+    most 1 on every ray, with the held weights reading the score change, the flips are dominated. Nothing re-selects
+    without a ranking step; a ranking step without a score step has no held term to dominate it."""
     if not _flips(op, assumptions):
         return True
     scores, ranking = op.inputs[0], rules.operands(op)[2]
     step = mono_max(v for v in change[scores].values() if v is not None)
     ranked = mono_max(v for v in change[ranking].values() if v is not None)
-    if step is None or ranked is None:
+    if ranked is None:
         return True
+    if step is None:
+        return False
     if _scores_unread(op, replace(assumptions, held_selection=True)):
         return False
     return (fwd[scores] - step + (ranked - fwd[ranking]).min(ONE) * Fraction(assumptions.route_margin_exponent)).le(ONE)

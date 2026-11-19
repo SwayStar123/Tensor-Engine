@@ -77,17 +77,16 @@ def latent_stack(blocks: int = 2, latent_norm: bool = False) -> Graph:
 
 
 VOCAB, WIDTH = 64, 32
+LATENT_STACK = {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4, "topk0": 2, "experts1": 4,
+                "topk1": 2}
 # name: (builder, base sizes, measured weight, axes)
 CASES = {
     "A latent experts": (latent_experts, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
                                           "topk": 2}, "W_gate", ("granularity", "width")),
-    "A2 latent stack": (latent_stack, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4,
-                                       "topk0": 2, "experts1": 4, "topk1": 2}, "W_gate", ("granularity", "width")),
-    "A2 latent stack 2nd": (latent_stack, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4,
-                                           "topk0": 2, "experts1": 4, "topk1": 2}, "W_gate1", ("granularity", "width")),
-    "A3 latent norm stack 2nd": (lambda: latent_stack(latent_norm=True), {
-        "vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4, "topk0": 2, "experts1": 4,
-        "topk1": 2}, "W_gate1", ("granularity", "width")),
+    "A2 latent stack": (latent_stack, LATENT_STACK, "W_gate", ("granularity", "width")),
+    "A2 latent stack 2nd": (latent_stack, LATENT_STACK, "W_gate1", ("granularity", "width")),
+    "A3 latent norm stack 2nd": (lambda: latent_stack(latent_norm=True), LATENT_STACK, "W_gate1",
+                                 ("granularity", "width")),
     "B stacked heads": (M.projected_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                               "head_dim": 8}, "W_q", ("width",)),
     "B fused": (lambda: M.projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,

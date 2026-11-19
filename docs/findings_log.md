@@ -8,7 +8,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The built evaluation re-ran each op's change rule on a part, which is wrong where the rule is not linear in the change.
 - **Theory** (gpt-6.2 astra xhigh, sol second attempt, agreeing). A route's flip has RMS jump sqrt(f), but its mean
   along a built direction is linear in the step's built share rho: (weight) k f rho / sqrt(D), against the held score
-  term's (weight per unit score) k r rho / sqrt(D); their ratio is (s - r) + beta min(0, r - sigma) in exponents,
+  term's (weight per unit score) k r_s rho / sqrt(D); their ratio is (s - r_s) + beta min(0, r - sigma) in exponents (r_s
+  the scores' step, r and sigma the ranking's),
   at most 1 for beta >= 1 below the margin and sigma / r above it. A saturated norm passes a part at its ratio to the
   whole, (|b| / |dx|) |dy|. "Part keeps its ratio" is no general rule: rho RMS(J) under-reads the flip where k f > D.
 - **Engine.** `provenance.built_reading`: a built evaluation reads the selections held where every route's flips are
@@ -33,8 +34,9 @@ The built evaluation re-ran each op's change rule on a part, which is wrong wher
   and the hybrid at whole shares: the first layer's w_gate built part is g^-1/2; the hybrid's share iteration then
   oscillates between envelopes (1180 s, base 254 s) and reads whole: init unchanged.
 - **Break-it** (astra xhigh): flips between values in a contraction's row space (now guarded by init coherence); a
-  grouped or centred norm's divisor (stated); a whole raised over several uses or disjoint slices (restricted to one
-  use); copy deviations and a norm gain's grown scale in built sweeps (pre-existing, todo).
+  grouped or centred norm's divisor (moot with the trained-operand reading dropped); a whole raised over several uses
+  (restricted to one use) or disjoint slices of one parameter; copy deviations and a norm gain's grown scale in built
+  sweeps (pre-existing, todo).
 
 ## 2026-11-19 — Built shares in absolute sizes; the deep-stream whole share is per-op saturation, not the nested reading
 

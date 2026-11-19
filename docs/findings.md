@@ -8,7 +8,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 A stacked weight's built share is its own member's, its part at its bound over its whole's init part: per-head and
 fused projections get one rule. Built shares are absolute sizes, a nested part read at min(h, d) on a weaker premise (the parts'
-built components do not cancel). A built evaluation reads a route's flips by their mean (held where its held score term dominates it) and a share's whole at its use's W0 backward of the same gradient: a latent stack's first experts get Complete-μE's granularity-free init. Later blocks still read whole on the joint ray n ∝ g (the nested majorant), Kimi K3's AttnRes stream through `depth_read`'s unit key bound, and a saturated norm's ratio-keeping is not read yet ([log](findings_log.md#2026-11-20--a-part-of-a-change-through-routing-flips-and-saturated-norms-the-shares-whole-read-alike)).
+built components do not cancel). A built evaluation holds a route's selection where its flips' mean is dominated by its held score term and a share's whole at its use's W0 backward of the same gradient: a latent stack's first experts get Complete-μE's granularity-free init. Later blocks still read whole on the joint ray n ∝ g (the nested majorant), Kimi K3's AttnRes stream through `depth_read`'s unit key bound, and a saturated norm's ratio-keeping is not read yet ([log](findings_log.md#2026-11-20--a-part-of-a-change-through-routing-flips-and-saturated-norms-the-shares-whole-read-alike)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax

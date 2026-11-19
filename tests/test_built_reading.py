@@ -12,7 +12,7 @@ from tensor_engine import Assumptions, Mono
 from tensor_engine import torch_ops
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.provenance import built_reading
+from tensor_engine.provenance import built_reading, contractions
 from tensor_engine.rules import operands
 from tensor_engine.solve import NO_CHANGE
 
@@ -107,11 +107,12 @@ N = lambda p: Mono.of(width=Fraction(p))      # noqa: E731
 @pytest.mark.parametrize("beta, held", [(Fraction(1), True), (Fraction(1, 2), True), (Fraction(1, 4), False)])
 def test_the_built_reading_holds_the_selections_only_where_the_flips_are_dominated(beta, held):
     """Scores at O(1) stepping n^-1/2 (s - r = 1/2), the ranking at O(1) stepping n^-1: the flip's mean over the held
-    term's is n^(1/2 - beta), bounded for beta >= 1/2 only (read the other way round, n^(1 - beta / 2), not at beta 1)."""
+    term's is n^(1/2 - beta), bounded for beta >= 1/2 only (read the other way round, n^(1 - beta / 2): not at
+    beta 1)."""
     graph = moe_block()
     a = replace(Assumptions(), route_margin_exponent=beta)
     fwd, change = _sweep_of(graph, (ONE, N(-1 / 2)), (ONE, N(-1)))
-    assert built_reading(graph, a, fwd, change).held_selection is held
+    assert built_reading(graph, a, fwd, change, contractions(graph)).held_selection is held
 
 
 def test_the_built_reading_holds_the_selections_at_a_step_past_the_margin():
@@ -119,4 +120,11 @@ def test_the_built_reading_holds_the_selections_at_a_step_past_the_margin():
     graph = moe_block()
     a = replace(Assumptions(), route_margin_exponent=Fraction(1, 4))
     fwd, change = _sweep_of(graph, (ONE, N(1 / 2)), (ONE, N(1 / 2)))
-    assert built_reading(graph, a, fwd, change).held_selection
+    assert built_reading(graph, a, fwd, change, contractions(graph)).held_selection
+
+
+def test_a_ranking_step_without_a_score_step_keeps_the_flips():
+    """No held score term then dominates the flips."""
+    graph = moe_block()
+    fwd, change = _sweep_of(graph, (ONE, None), (ONE, N(-1 / 2)))
+    assert not built_reading(graph, Assumptions(), fwd, change, contractions(graph)).held_selection

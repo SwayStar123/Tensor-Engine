@@ -1488,17 +1488,17 @@ def built_parts(d) -> list[BuiltPart]:
     part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
     claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
-    the trained whole's grown part is only a bound, which would under-read the share; but at least u's whole W0
-    backward of the same gradient at u's output passed back alike, where u is the weight's one such use (that gradient, grown part and all, is common to the
-    part and the whole). u's backward is one member's own init rows on its own gradient, W0_j^T g_j
-    (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
-    are independent of W_j. Every primitive propagates the part by its own delta rule (a route's flips by their mean:
-    `built_reading`). Same-orientation uses of W all build; an opposite-orientation use builds by its
-    forward pass (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
-    through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
-    part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no
-    ``derived_at``), at the least fixed point of those sizes at ``d``'s scales (ascending from nothing built,
-    `BUILT_PASSES`; not reached, read whole).
+    the trained whole's grown part is only a bound, which would under-read the share; where u is the weight's one such
+    use, at least u's whole W0 backward of the same gradient passed back alike (that gradient, grown part and all, is
+    common to part and whole; stated: the whole is not cancelled below that path). u's backward is one member's own init
+    rows on its own gradient, W0_j^T g_j (`Primitive.member_backward`): the coherent gain reads one member's fans, and
+    the other members of a stacked weight are independent of W_j. Every primitive propagates the part by its own delta
+    rule (a route's selection held where its flips are dominated, `built_reading`). Same-orientation uses of W all
+    build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient
+    stops at a fixed-size tensor (`solve._backward`). A built part through a pooling or inner product into a growing
+    tensor keeps its size, and a contraction V it passes reads its part built through V^T at most min(V's built size,
+    the part's size) (`Propagation.share` of a size with no ``derived_at``), at the least fixed point of those sizes at
+    ``d``'s scales (ascending from nothing built, `BUILT_PASSES`; not reached, read whole).
     Upper-bound reads: streams whose least fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios
     past the scale cap (`_relative`, `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A
     use is `capped` where no reading below the whole change fits the cap, or its gradient part or forward built part
@@ -1512,7 +1512,7 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
-    reading = built_reading(graph, a, fwd, change)      # the selections held where the flips are dominated
+    reading = built_reading(graph, a, fwd, change, uses)      # the selections held where the flips are dominated
     # a share's whole: at most the trained gradient, at most its W0-only backward where that reaches the tensor
     init = {name: replace(s, grown=None) for name, s in scales.items()}
     at_init, _ = solve._backward(graph, acts, init, ctx)
@@ -1527,7 +1527,8 @@ def built_parts(d) -> list[BuiltPart]:
 
     def through_of(use):
         """(the gradient of ``use``'s member seeds (`Primitive.member_backward`) passed back through the graph, the
-        share's whole: ``reached``, at least a single use's whole W0 backward of the same gradient passed back alike)."""
+        share's whole: ``reached``, at least a single use's whole W0 backward of the same gradient passed back
+        alike)."""
         if use.output.name not in throughs:
             seeds, wholes = {}, {}
             for v in graph.ops:
@@ -1545,7 +1546,10 @@ def built_parts(d) -> list[BuiltPart]:
             through = solve._backward(graph, acts, scales, ctx, seeds)[0]
             # the part and the whole's path through one use read one gradient at its output, grown part and all: it
             # cancels from the share (over several uses their maxima need not match: the whole kept at ``reached``)
-            alike = {} if sum(map(len, wholes.values())) != 1 else through if wholes == seeds                 else solve._backward(graph, acts, scales, ctx, wholes)[0]
+            if sum(map(len, wholes.values())) != 1:
+                alike = {}
+            else:
+                alike = through if wholes == seeds else solve._backward(graph, acts, scales, ctx, wholes)[0]
             throughs[use.output.name] = through, {
                 t: alike.get(t) if g is None else g if alike.get(t) is None else mono_max((g, alike[t]))
                 for t, g in reached.items()}
@@ -1637,20 +1641,22 @@ def built_parts(d) -> list[BuiltPart]:
     return [replace(p, nested=why) for p in parts_at(replace(reading, propagation=Propagation()))]
 
 
-def built_reading(graph: Graph, a, fwd: dict, change: dict):
+def built_reading(graph: Graph, a, fwd: dict, change: dict, uses: list):
     """The assumptions a built evaluation reads at ``a``'s forward scales and changes: the selections held where every
-    re-selecting route's flips are dominated (`route.flips_dominated`), else ``a``. A flip has no linear response in
-    RMS, but its mean along a built direction is linear in the step's built part; its random part is independent of a
-    contraction whose input does not read its weight coherently at init (`init_coherence`: else the swapped values may
-    lie in its row space, and no route is held)."""
+    re-selecting op is a route whose flips are dominated (`route.flips_dominated`), else ``a``. A flip has no linear
+    response in RMS, but its mean along a built direction is linear in the step's built part; its random part is
+    independent of the contractions ``uses`` where none reads its input coherently at init (`init_coherence`: else the
+    swapped values may lie in its row space, and nothing is held)."""
+    from . import rules
     from .primitives import route
     if a.held_selection:
         return a
     coherent = {c.op for c in init_coherence(graph) if c.coherent}
-    if any(use.output.name in coherent for use in contractions(graph)):
+    if any(use.output.name in coherent for use in uses):
         return a
     try:
-        if all(route.flips_dominated(op, a, fwd, change) for op in graph.ops if op.kind == route.Route.kind):
+        if all(op.kind == route.Route.kind and route.flips_dominated(op, a, fwd, change)
+               for op in graph.ops if rules.reselects(op)):
             return replace(a, held_selection=True)
     except (ScaleTooComplex, SearchExhausted):      # the comparison past a tractability bound: the flips kept
         pass

@@ -528,7 +528,8 @@ def built_part_of_a_part(names) -> Stated:
                   "built components do not cancel in the whole's. A route's selection is read held where its flips' "
                   "mean along a built direction is at most its held score term's (the swapped "
                   "members' signed step contrast is of the order of the step, and the step on the selected members is "
-                  "no common factor the normalisation cancels: not derived; `provenance.built_reading`).")
+                  "no common factor the normalisation cancels: not derived; `provenance.built_reading`). A share's "
+                  "whole is at least its use's W0 path of the same gradient: the other paths do not cancel it.")
 
 
 READOUT_COHERENCE = "readout coherence"

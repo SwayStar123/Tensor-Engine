@@ -2023,3 +2023,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
+- **Built shares through routing flips (2026-11-20).** A built evaluation holds a route's selection where its flips'
+  mean is dominated by its held score term; a share's whole is at least its use's W0 backward of the same gradient. A
+  latent stack's first experts lose granularity^-1/2 (init n^-1/2, Complete-μE's; executed).
