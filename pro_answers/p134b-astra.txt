@@ -1,0 +1,101 @@
+**Proved.** The initialization law, graph, optimizer, and input effective rank do **not** determine the regime of trained cross-block coherence. There are two runs with the same four training examples, identical parameter initialization, the same squared loss, optimizer, schedule, and probe, and even the same marginal distribution of labels. Changing which input feature predicts the label gives \(\rho=(L-2)/(L-1)\) in one run and \(\rho=0\) in the other, at every one of the first \(T\) updates. The distinction survives taking width to infinity first. The missing information in this example is the **orientation of the loss gradient relative to the block Jacobians**.
+
+## 1. An exact counterexample at data rank two
+
+**Proved.** Fix even \(L\ge4\). Let \(x,z\) be independent uniform signs, use all four possible inputs as both training and probe data, and give functions on these inputs the inner product \(\langle f,h\rangle=\mathbb E[fh]\). Thus \(x,z\) are orthonormal and the input covariance is \(I_2\), with participation rank exactly two. Set \(s_\ell=(-1)^\ell\), \(d=(L-1)^{-1/2}\), and use the additive residual graph
+\[
+f_\theta(x,z)=\sum_{\ell=1}^L\theta_\ell(x+s_\ell d z).
+\]
+Initialize every \(\theta_\ell=0\). In run A the target is \(y=x\). In run B it is \(y=z\). The entire input feature matrix, every block Jacobian, and the spectrum of every input-only kernel agree across runs. Both targets have mean zero and variance one.
+
+**Proved.** Train by full-batch squared loss, with identical block hyperparameters, zero initial optimizer state, and no weight decay. For SGD, sign descent, Adam, or scalar-matrix polar Muon, the parameter updates in A are identical across blocks. In B they are identical up to the sign \(s_\ell\). To see this, equal parameters produce a multiple of \(x\), whose residual against \(y=x\) gives the same gradient in every block. Parameters proportional to \(s_\ell\) produce a multiple of \(z\), whose residual against \(y=z\) gives gradients proportional to \(s_\ell\). SGD preserves these symmetries. For Adam the first moments inherit the signs and the second moments are equal. Momentum followed by a scalar polar update preserves the signs as well. Induction proves the assertion. For any prescribed finite \(T\), choose the same positive learning rate in both arms small enough to keep the updates nonzero through \(T\).
+
+**Proved.** Let \(u_\ell\) be the unit-normalized function change from block \(\ell\)'s own optimizer update. Up to a common sign, the two answers are
+\[
+u_\ell^A=\frac{x+s_\ell d z}{\sqrt{1+d^2}},
+\qquad
+u_\ell^B=\frac{s_\ell x+d z}{\sqrt{1+d^2}}.
+\]
+For any \(L\) unit vectors, writing \(\bar u=L^{-1}\sum_\ell u_\ell\) gives \(\rho=(L\|\bar u\|^2-1)/(L-1)\). Consequently,
+\[
+\boxed{\rho_A=\frac{L-2}{L-1},\quad S_A=L(L-1)}
+\qquad
+\boxed{\rho_B=0,\quad S_B=L.}
+\]
+The distinction also holds for maximum prefix gain. In B the squared gain at prefix \(k\) is \(\big[(\sum_{\ell\le k}s_\ell)^2+k^2d^2\big]/(1+d^2)\). Alternation bounds the first term by one, so the maximum gain is \(\Theta(\sqrt L)\). In A it is \(\Theta(L)\). Thus a large intermediate movement hidden by terminal cancellation cannot explain the result.
+
+**Proved.** For arbitrary width \(n\), replace \(\theta_\ell\) by \(v^\top w_\ell\), with \(v=n^{-1/2}\mathbf1\) and \(w_\ell\) a trainable row. All coordinates receive gradients, the row stays parallel to \(v\), and the formulas hold at every \(n,L\). The data rank remains two. There is also a full-feature-rank version if redundant width is a concern. Take independent isotropic \(n\)-vectors \(x,z\), write \(w_\ell^\top(x+s_\ell d z)\), and use targets \(v^\top x\) and \(v^\top z\) under population squared loss. Each block now sees a nonsingular \(n\)-dimensional covariance. The same symmetry proof gives exactly the same two coherences. These are counterexamples in both the width-then-depth and joint limits.
+
+**Proved.** The strongest general determinability statement is conditional. The complete labeled data process, initialization and optimizer-state law, update algorithm, randomness, and probe determine the **law** of \(\rho_{0:T-1}\) by iteration. Fixing their realizations determines its path wherever the writes are nonzero. A smaller statistic suffices on a specified model class if the induced coherence law is constant across all setups with that statistic. The construction disproves this for input effective rank, even with the entire unlabeled design supplied. It does not preclude a sufficient scalar tailored to the model.
+
+## 2. The minimal premise and the depth rule
+
+**Proved.** Fix the checkpoint, training gradient batch, probe, output metric, and parameter group. Let \(D_\ell\) be its proposed optimizer displacement and \(J_\ell\) the Jacobian from that block's parameters to the **same** probe observable. For nonzero writes set \(u_\ell=J_\ell D_\ell/\|J_\ell D_\ell\|\). The following single scalar is an exact necessary and sufficient check:
+\[
+B_{L,t}=\left\|\frac1L\sum_\ell u_{\ell,t}\right\|^2
+       =\frac{1+(L-1)\rho_{L,t}}{L}.
+\]
+It can be computed by accumulating vectors without constructing the pairwise Gram matrix. For a statement through \(T\), impose the indicated bounds uniformly for \(0\le t<T\) along the specified width–depth path.
+
+| Status | Check | Unit-write movement consequence |
+|---|---|---|
+| **Proved** | \(\liminf B_{L,t}>0\) | Equivalent to a positive coherence floor. \(S=\Theta(L^2)\), so the common effective multiplier is \(\Theta(L^{-1})\). |
+| **Proved** | \(B_{L,t}=\Theta(1/L)\) | Equivalent to \(S=\Theta(L)\). The multiplier is \(\Theta(L^{-1/2})\). With nonnegative aggregate correlation this is equivalent to \(\rho=O(1/L)\). |
+| **Proved** | \(\rho_{L,t}\asymp L^{-g}\), \(0<g<1\) | \(S\asymp L^{2-g}\). The multiplier is \(\Theta(L^{-1+g/2})\). |
+
+**Proved.** Two qualifications matter when applying the table. First, signed correlations can give \(\rho=-1/(L-1)\) and \(S=0\), as with equal numbers of \(+u\) and \(-u\). This is why the lower bound in \(B=\Theta(1/L)\) matters. Second, the quoted local slope formula holds with \(\rho\) fixed. If \(\rho\) varies differentiably along a scaling path, the exact formula is
+\[
+\beta_{\rm eff}=\frac12+\frac12
+\frac{L\rho+(L-1)\,d\rho/d\log L}{1+(L-1)\rho}.
+\]
+For example, \(\rho=1/\log L\) has limiting log slope \(\beta=1\) while lacking a positive floor. The table gives equivalences for **constant-factor orders**. For power-law gain \(L^\beta\), P134 gives \(\alpha+\gamma=\beta\) for the scale-invariant optimizers under its hypotheses, and \(2\alpha+\gamma=2\beta-1\) for SGD under its additional update-amplitude and gradient-alignment hypothesis. With unequal write magnitudes the exact movement uses \(\|\sum_\ell J_\ell D_\ell\|\), including those magnitudes. [P134 referee conclusions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134.md:176>)
+
+**Proved.** A cheaper one-sided certificate for a floor is a unit probe direction \(e_t\) with \(L^{-1}\sum_\ell\langle e_t,u_{\ell,t}\rangle\ge a>0\). Then \(B_{L,t}\ge a^2\). On the training batch one can try the negative unit loss gradient. For plain SGD, \(\langle-g,-J_\ell J_\ell^\top g\rangle=\|J_\ell^\top g\|^2\). Positivity alone allows these normalized projections to vanish with depth. An init certificate **does** extend through training if, for example, \(\|\bar u_0\|\ge a\) and \(\sup_{t<T}\|\bar u_t-\bar u_0\|\le a/2\). A square-root gain at init is likewise preserved if this drift is \(o(L^{-1/2})\). These are explicit stability premises. An init measurement or observation that all coordinates are sign-saturated supplies neither bound.
+
+### When width and rank really do predict coherence
+
+**Proved.** In P134's independent Gaussian-feature model, on the training batch with fixed common backward signal \(g\) independent of the sampled features, the exact sign-update **ratio of Gram moments** is
+\[
+\rho_{\rm mom}=\frac{nq}{1+(n-1)q},\qquad
+q=\frac{2}{\pi}\frac{g^\top K^2g}{(g^\top Kg)\operatorname{tr}K},
+\qquad g^\top Kg>0.
+\]
+Thus a floor is equivalent to \(nq=\Omega(1)\), and \(\rho_{\rm mom}=O(1/L)\) is equivalent to \(nq=O(1/L)\). The numerator measures which kernel eigendirections the **current gradient** occupies. For the same \(K=\operatorname{diag}(1,1/(nL))\), taking \(g\) along the first or second coordinate gives respectively \(q=\Theta(1)\) or \(q=\Theta(1/(nL))\). Even inside this model the same kernel spectrum allows both regimes. Conversely, a fixed finite positive-definite \(K\) gives \(q\ge(2/\pi)\lambda_{\min}(K)/\operatorname{tr}K\). Under precisely these hypotheses the width-first limit gives \(\rho_{\rm mom}\to1\). [Gaussian-feature derivation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/p134-fable.txt:90>)
+
+**Proved.** The width/rank shortcut follows when the two gradient quadratic forms concentrate around the corresponding traces with the same scalar factor. Then \(q\sim(2/\pi)/r_{\rm eff}\), where \(r_{\rm eff}=(\operatorname{tr}K)^2/\operatorname{tr}K^2\). Conversely, normalization order matters. For conditionally i.i.d. **unit** writes, the exact conditional expected pair cosine is \(\|\mathbb E[u_\ell\mid\mathcal F]\|^2\), by independence. For unnormalized writes the corresponding ratio of moments is \(\|\mathbb E[U_\ell\mid\mathcal F]\|^2/\mathbb E[\|U_\ell\|^2\mid\mathcal F]\). Identifying these requires additional control, such as concentration of write norms. Applying either derivation at a trained checkpoint also requires its conditional independence hypothesis there. A gradient computed using the same learned features need not satisfy it.
+
+**Numerical.** The referee reproduced \(0.4827\) against \(0.4826\) for the full sign formula at \(n=32\). The white-gradient rank shortcut gave about \(0.54\) in that example. The evidence supports retaining the gradient-dependent quantity \(q\) when it is measurable. [Referee’s numerical checks](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134.md:10>)
+
+## 3. Training phase and learning-rate schedules
+
+**Proved.** Each of SGD, Adam, and polar Muon permits increasing, decreasing, or constant coherence. This already occurs with fixed data, a stationary quadratic loss, and constant Jacobians. For an explicit phase change, use the scalar rank-two graph above with mixed target \(a x+b z\), and put \(c=db\), with \(a,c>0\). The initial descent gradient of block \(\ell\) is \(a+s_\ell c\). Equal signs give the high-coherence regime. Opposite signs between the two groups give \(\rho=0\).
+
+- **Proved — SGD.** After a first step of size \(\eta\), the next descent gradients are \(a'+s_\ell c'\), where \(a'=(1-L\eta)a\) and \(c'=(1-Ld^2\eta)c\). Start with \(a>c\) and choose \(\eta=1/L\) to go from high to zero coherence. Start with \(c>a\) and choose \(\eta=1/(Ld^2)\) to go from zero to high. A sufficiently small first step preserves the initial regime in either case.
+- **Proved — Adam and Muon.** Take scalar Adam with zero initial moments and \(\epsilon=0\) on these nonzero gradients, or scalar polar Muon with ordinary momentum. Write \(\mu\) for the first-moment coefficient. Both take a first displacement of common magnitude \(\eta\) in the gradient's descent sign. If \(a>c\), the next update signs are those of \((1+\mu)a-L\eta+s_\ell(1+\mu)c\). Choosing \(L\eta=(1+\mu)a\) makes the groups opposite. If \(c>a\), the next signs are those of \((1+\mu)a+s_\ell[(1+\mu)c-Ld^2\eta]\). Choosing \(Ld^2\eta=(1+\mu)c\) makes them equal. Adam's second-moment denominator is positive, so it does not alter this sign calculation. The strict sign conclusions persist for sufficiently small positive \(\epsilon\) at each fixed size. The pure targets in §1 give constant coherence. [Adam update, Algorithm 1](https://arxiv.org/pdf/1412.6980)
+
+**Proved.** A positive common learning-rate multiplier applied to an already computed step cancels out of every normalized write. Changing an **earlier** learning rate can change later coherence even if both runs use the same rate at the checkpoint being probed. The examples above give this effect after just one earlier step. They also give identical initial unit writes for a range of mixed targets whose later writes can differ. Optimizer memory, minibatch order, and feature learning provide additional ways for training history to enter.
+
+**Numerical.** In the width-64 pre-norm Adam runs, the reported pair cosines were \(0.485\)–\(0.665\) at step 20 and \(0.067\)–\(0.109\) at the end. The probe measured each block's output at the checkpoint **minus its output at initialization**. This establishes an early-to-late decline for that cumulative observable. The direction of drift of the one-step transported \(\rho_t\) in those runs remains unmeasured. [Referee’s phase and probe check](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134.md:69>)
+
+## 4. What follows for the three architectures
+
+| Architecture | Conclusion |
+|---|---|
+| **Pre-norm** | **Proved.** The identity skip permits a common transported component. Its magnitude depends on the updates and their transport. Additive residual structure alone supplies no floor, as §1 demonstrates. **Numerical.** The cumulative probe gave a movement exponent near \(0.70\), compared with validation-selected branch-factor magnitudes \(0.66\pm0.12\) and \(0.57\pm0.11\) in the reported arms. The agreement at \(L=4\)–32 leaves both the one-step statistic and its deep limit open. [Referee’s comparison](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134.md:176>) |
+| **Block AttnRes** | **Proved.** Under the established zero-query identity, matched shared parameters, optimizer states, probe logits, and shared displacement give identical \(J_\ell D_\ell\) for every shared block at init. Freezing queries at zero preserves the identity through training under matched shared updates. Trainable queries can contribute their **own** tangent on the first step, and subsequent shared Jacobians can separate. Thus the matched shared-branch rule at init is exactly pre-norm's. **Numerical.** The cumulative movement prediction was \(0.82\), compared with the validation-selected magnitude \(0.74\pm0.06\). [Identity and architecture check](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134.md:104>) |
+| **mHC** | **Proved.** For \(X'=MX+CF\) and exactly column-stochastic \(M\), the stream mean satisfies \(\bar X'=\bar X+\bar C F\). Uniform mixing and a permutation obey the same identity despite having very different effects on stream disagreements. Sharpening alone therefore fixes no sign for the change in coherence. The full tangent contains \(M\,dX+(dM)X+C\,dF+(dC)F\), followed eventually by the learned collapse. If the mean path dominates, the collapse gain is depth-stable, and the gates act as a common \(L^{-g}\) factor on a branch sum of size \(L^a\), the bare movement multiplier is \(L^{-(a-g)}\). A mean gate measurement alone does not establish that factorization. [mHC sublayer and collapse](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:259>) |
+
+**Numerical.** In mHC the coherence hook measured cumulative branch changes **before** the write gate. The reported gate exponent was about \(-0.09\) to \(-0.15\). The gate-adjusted prediction near \(-0.7\), direct validation estimate \(-0.09\pm0.21\), and zero-global-LR-drift interpolation near \(-0.4\) are three different quantities. The direct scan had a flat base-depth loss surface and no preregistered exponent verdict. The available measurements do not identify a cause for the quoted \(0.3\)–\(0.5\) gap. [Referee’s mHC assessment](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134.md:80>)
+
+**Heuristic.** The most informative missing mHC measurement is the response at the **collapsed logits** to the same isolated branch step measured by the raw hook. Measure the gain successively before gating, after gating, and after all downstream transport, with the gate parameters' own optimizer steps held fixed. If the post-gate prediction still differs by \(0.3\)–\(0.5\) in movement exponent, explaining that difference by transport requires a further relative gain of order \(L^{-0.3}\) to \(L^{-0.5}\). If that attenuation is absent, the next comparison is between movement and the validation optimum. This gives the proposed explanation a quantitative falsification criterion.
+
+## 5. A decisive finite experiment
+
+**Heuristic — proposed design.** Preregister the fixed-width/rank null as equality of expected **one-step** \(\rho\) across histories at fixed architecture, optimizer, width, depth, probe, and specified rank. Define the kernel used for rank before collecting results. Use a frozen input kernel for the primary test. A claim about a *learned* feature kernel is a separate hypothesis and needs a matched-kernel intervention.
+
+1. **Heuristic — sizes and pairing.** Use widths \(64,128,256\), depths \(8,16,32,64,128\), and 16 paired seed families. Make pre-norm Adam the primary arm. Replicate the primary history contrast in SGD, Muon, free- and frozen-query AttnRes, and mHC at widths \(64,256\). Fix token stream, parameter initialization within a pair, batch size, and branch initialization scale. Probe at steps \(0,20,100,400\). Reserve depths 64 and 128 for extrapolation.
+2. **Heuristic — intervene on history.** From a common checkpoint, run two histories with an early high-LR window and a late high-LR window, exchanging the same two windows between the arms. Match total LR, token order, and final diagnostic LR. At the endpoint propose a step on the same diagnostic training batch in both arms. This changes training history while preserving width and the entire input kernel. As a separate mechanism test, hold a checkpoint and its Jacobians fixed and replay two equal-norm output gradients in high- and low-eigenvalue directions of the **same** measured kernel. Reset optimizer moments for this replay, and separately retain them to measure their contribution.
+3. **Heuristic — measure the right object.** Use branch-output parameter groups and compute every \(J_{\ell,\mathrm{probe}}D_{\ell,\mathrm{train}}\) at the common pre-update state. Use logits as the primary metric, with training-batch and held-out results reported separately. Record \(\rho\), \(B\), the unnormalized gain \(\|\sum J_\ell D_\ell\|\), the diagonal energy \(\sum\|J_\ell D_\ell\|^2\), and maximum prefix gain. Verify the summed tangent against a small simultaneous branch-only perturbation. Count mHC's \(2L\) sublayers consistently. Use the rank-two example and frozen-zero-query AttnRes as exact controls.
+4. **Heuristic — decision rule.** Use seeds as the independent units. Preregister the paired history difference in \(\rho\) at step 100 as primary, with a simultaneous 95% interval across the designated depth contrasts and an equivalence margin such as \(0.02\) in cosine. A reproducible nonzero contrast at identical width and frozen rank rejects the width/rank-only null on that grid. An interval contained inside the equivalence margin supports practical history invariance at the tested resolution. Separately, fit the rank-only and gradient-dependent \(q\) predictions on shallow calibration runs, freeze them, and score their predictions at the held-out depths and checkpoints. A width effect and a history effect can both be present.
+
+**Proved.** The paired history intervention can falsify width/rank sufficiency on the tested models. The matched-kernel gradient intervention can identify the missing orientation dependence without a change in features. Neither a finite depth sweep nor agreement with a validation optimum proves an infinite-depth coherence floor. That conclusion requires a uniform premise on the transported updates, such as the one in §2.
