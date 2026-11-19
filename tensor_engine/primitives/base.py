@@ -1351,8 +1351,8 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
              (mean, Coherence.ALIGNED),
-             (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
-             (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
+             (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, op, d.assumptions)),
+             (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, op, d.assumptions))]
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
             - mono_max([scale for scale, _ in present]))
@@ -1361,7 +1361,7 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
         return sums
     how, stated = backward_coherence(d)
     if how == Coherence.INDEPENDENT:
-        how = rules.depth_coherence(rules.Channel.PROP, tied)     # untied blocks' Jacobians are independent
+        how = rules.depth_coherence(rules.Channel.PROP, op, d.assumptions)     # untied blocks' Jacobians are independent
     return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
 
 

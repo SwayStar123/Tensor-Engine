@@ -633,7 +633,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "vi": a.value_independence,
+            "vi": a.value_independence, "dc": a.depth_coherence,
             # a name's rank is the last entry of the dict
             "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
             "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
@@ -2381,8 +2381,8 @@ def test_comparison_sees_the_grown_map_channel(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(rules, "acting_routes", lambda channel, decorrelates: (None, None))
         assert _mismatches(queries())
-    monkeypatch.setattr(rules, "depth_coherence", lambda channel, tied=False: depth_coherence(
-        rules.Channel.PROP if channel == rules.Channel.PROP_GROWN else channel, tied))
+    monkeypatch.setattr(rules, "depth_coherence", lambda channel, op, a: depth_coherence(
+        rules.Channel.PROP if channel == rules.Channel.PROP_GROWN else channel, op, a))
     assert _mismatches(queries())
 
 

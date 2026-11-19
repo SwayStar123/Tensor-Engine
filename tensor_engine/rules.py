@@ -33,7 +33,7 @@ from typing import Any, Protocol
 
 from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
                           SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
-                          VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, ExactRank, GradientScale,
+                          VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
@@ -249,18 +249,17 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
     return effective
 
 
-def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
-    """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
-    blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
-    coherent in its part built through the matrix's transpose and is read aligned whole (the Cauchy--Schwarz upper
-    bound of claims.RESIDUAL_DEPTH_SUMS part (2)); a stream change acted on by each block's independent mean-zero init
-    map ("prop") adds independently unless the blocks share their weights (``tied``), by a grown map ("prop_grown")
-    coherently; the copies' deviations the updates cause ("deviation") add as the updates do; a noise drawn per block
-    is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION) or (
-            tied and channel == Channel.PROP):
-        return Coherence.ALIGNED
-    return Coherence.INDEPENDENT
+def depth_coherence(channel: Channel, op: Op, a: Assumptions) -> Coherence | Beta:
+    """How a channel's per-block changes add over the L blocks of ``op``'s stream (`assumptions.DEPTH_COHERENCE`). The
+    changes the blocks' own updates build add with the stated `Assumptions.depth_coherence`: their own changes
+    ("shared"), rotated ones ("local", the Cauchy--Schwarz bound of claims.RESIDUAL_DEPTH_SUMS part (2)), a stream change
+    acted on by their grown maps ("prop_grown") and the copies' deviations they cause ("deviation"). A stream change
+    acted on by each block's independent mean-zero init map ("prop") adds independently; every change of blocks sharing
+    their weights (`stream_depth_tied`) coherently; a noise drawn per block independently."""
+    tied = stream_depth_tied(op, a)
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION):
+        return Coherence.ALIGNED if tied else a.depth_coherence
+    return Coherence.ALIGNED if tied and channel == Channel.PROP else Coherence.INDEPENDENT
 
 
 def copy_common(op: Op, assumptions: Assumptions) -> bool:

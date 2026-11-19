@@ -1941,6 +1941,10 @@ class Assumptions:
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
+    depth_coherence: how the blocks' own per-step changes add over the L blocks of a stream (`DEPTH_COHERENCE`): ALIGNED
+        (default: each change keeps a common share Theta(1) in L, L terms add as L, alpha = 1) or a beta in [0, 1]
+        (K_eff = L^beta: the common share falls as L^-beta/2, the sum as L^max(1 - beta/2, 1/2), alpha = 1 - beta/2;
+        beta = 1 is INDEPENDENT, alpha = 1/2).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
@@ -2021,6 +2025,7 @@ class Assumptions:
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
+    depth_coherence: Coherence | Beta = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
@@ -2053,6 +2058,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
+        put("depth_coherence", _unit(coherence(self.depth_coherence), "depth_coherence"))
         for named in name_fields():
             if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
