@@ -480,10 +480,16 @@ def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refu
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
-    """The refusals' control, the gate alone: derived, the mix's weights within budget of the executed step. Its other
-    gains are not compared: Adam misses E_gate, embed and head by up to 23% (findings 2026-11-18 'A product of two
-    copied streams misses the executed Adam step')."""
-    assert _misses("gated_mix", name, _predict("gated_mix", name), ("W_res", "S_res")) == []
+    """The mix weights and Adam readout gain match the executed step on the gate-only control."""
+    predicted = _predict("gated_mix", name)
+    params = ("W_res", "S_res")
+    if name == "adam":
+        params += ("head",)
+        law = dataclasses.replace(predicted.params[("head", 0)].law, coherence=None)
+        # For eight independent product-Gaussian inputs the weighted chi-square roots sum to 0.134030738.
+        ratio = law.grad_l1() / math.sqrt(law.numel * law.grad_f2())
+        assert ratio == pytest.approx(0.30486613, abs=1e-8)
+    assert _misses("gated_mix", name, predicted, params) == []
 
 
 def _over_one(monkeypatch, mutant=False):
