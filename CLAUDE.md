@@ -87,11 +87,12 @@ or stated, never filled in empirically. Results resting on an approximation say 
   build next, design choices): that stays with Claude. It is logged in on this PC only, so cloud Claude agents can't use
   it. Codex runs here, many at once when the work splits, from the main session or a local lead. It writes code and
   reviews; the code's tests and Lean builds run on the pushed branch in the cloud.
-  - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage); `gpt-6.2-astra` as an independent
-    second attempt on important maths. No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
-    Hard mathematics also goes to gpt-6-pro (the user
-    pastes one self-contained problem per message; prompts in `results/pro_prompts/`). Its answers are unverified until
-    formalised and statement-reviewed.
+  - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage).
+    - Hard mathematics goes to local `gpt-6.2-astra` at `model_reasoning_effort='"xhigh"'`, with `gpt-6.2-sol` as an
+      independent second attempt on important problems. Prompts are self-contained and live in `results/pro_prompts/`.
+      Answers are unverified until refereed, formalised and statement-reviewed.
+    - gpt-6-pro (pasted by the user) only when the user offers it.
+    - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Local Codex runs no pytest, `lake` or `lean` (above).
   - Codex Cloud ignores the requested model and effort (a test asked for gpt-6.1-sol and ran gpt-5.6 at light), so use
     it only to run tests on a pushed branch (fast tier, full suites, Lean builds; raw summary lines in its reply):
