@@ -2,12 +2,9 @@
 
 Predictions come from the rules (`step_constants`; a normalisation of per-use gates conditioned on their latent,
 `latent`); measurements from `validate.measure_first_step` (float64, the shipped `GraphModel` and `EngineOptimizer`) at
-hashed seeds. Budget per parameter: `BUDGET` (Adam / Muon 15%, SGD 25%)
-plus two measured standard errors; a parameter whose
-gradient the structure annihilates (a normalised read of exact copies, the Sinkhorn logits of copied streams) must be
-zero in both: measured below `ZERO` of the total measured gain (the executed step's rounding), predicted below
-`PREDICTED_ZERO` (a cancellation of composed second moments in float64 leaves a relative energy of order tens of
-machine epsilons, a gain of its square root).
+hashed seeds. The budget per parameter is `BUDGET` (Adam / Muon 15%, SGD 25%) plus two measured standard errors.
+Gains below `PREDICTED_ZERO` of the total are unresolved when both readings are there: cancellation of composed
+second moments in float64 leaves a relative energy of order tens of machine epsilons, a gain of its square root.
 """
 import dataclasses
 import functools
@@ -52,7 +49,6 @@ BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
 # energy, twice the sign gain's relative error, so 25%), plus two measured standard errors
 BUDGET = {"adam": 0.15, "sgd": 0.25, "muon": 0.15}
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON}
-ZERO = 1e-9
 PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)
 step_constants_module = importlib.import_module("tensor_engine.step_constants")
 
@@ -281,10 +277,10 @@ def _two_sources(shared):
     return g
 
 
-def _written_read(copy=0.0):
+def _written_read(copy=0.0, *, eps=1e-12):
     """Streams written as sigmoid gates times one branch, X_j = C_j b (``copy``: plus that multiple of a copy of the
     embedding), read by sigmoid gates of their norm and normalised: without the copy the read is a positive scalar
-    times b, which the norm cancels, so every gate's gain is exactly 0."""
+    times b, which the norm cancels at eps=0, so every gate's gain is exactly 0 there."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     e = g.linear(g.input("tokens", vocab), d, "embed")
@@ -292,22 +288,22 @@ def _written_read(copy=0.0):
     X = g.mul(g.expand(C, (n, d), "Cx", new=(1,)), g.expand(g.linear(e, d, "W_b"), (n, d), "bx", new=(0,)), "write")
     if copy:
         X = g.add(X, g.scale(g.expand(e, (n, d), "copies", new=(0,)), ONE, name="small", base_factor=copy), "X")
-    A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
-    g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False), vocab, "head"))
+    A = g.act(g.bias(g.linear(g.norm(X, "xh", gain=False, eps=eps), (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
+    g.loss(g.linear(g.norm(g.mix(A, X, n, "read"), "ln", gain=False, eps=eps), vocab, "head"))
     return g
 
 
 def _scaled_copies():
     """Copies mixed by a one-iteration Sinkhorn of their norm (eps 1e-2): rows not summing to 1 make X_j = r_j x,
-    collapsed by sigmoid gates of their norm and normalised, so W_res / S_res have exactly no gain."""
+    collapsed by sigmoid gates of their norm and normalised at eps=0, so W_res / S_res have exactly no gain."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     x = g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,))
     logits = g.bias(g.linear(g.norm(x, "xh", gain=False), (n, n), "W_res"), "S_res")
     X = g.mix(g.sinkhorn(logits, n, n, "B", iters=1, eps=1e-2), x, n, "mixed")
-    pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
+    pre = g.act(g.bias(g.linear(g.norm(X, "xf", gain=False, eps=0.0), (n,), "W_head_pre"), "S_head_pre"), "sigmoid",
                 name="head_pre")
-    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"))
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f", eps=0.0), vocab, "head"))
     return g
 
 
@@ -374,7 +370,7 @@ CASES = {
     "two_sources_shared": (lambda: _two_sources(True), BASE, {}),
     "two_sources": (lambda: _two_sources(False), BASE, {}),
     "capped": (_capped, BASE, {}),
-    "written_read": (_written_read, BASE, {}),
+    "written_read": (lambda: _written_read(eps=0.0), BASE, {}),
     "written_read_copy": (lambda: _written_read(1.0), BASE, {}),
     "near_copies_0.1": (lambda: _written_read(0.1), BASE, {}),
     "near_copies_0.01": (lambda: _written_read(0.01), BASE, {}),
@@ -409,11 +405,11 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
 
 
 def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS):
-    """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one."""
+    """Predictions outside the measured gain's budget, omitting pairs below the prediction's resolution."""
     measured = _measured(case, name, batch, seq, seeds)
     if params is not None:
         assert set(params) <= {key[0] for key in measured}
-    total = sum(gains.mean() for gains in measured.values())
+    resolution = PREDICTED_ZERO * sum(gains.mean() for gains in measured.values())
     misses = []
     for key, gains in measured.items():
         if params is not None and key[0] not in params:
@@ -421,8 +417,8 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
         mean, se = gains.mean(), gains.std(ddof=1) / np.sqrt(len(gains))
         step = predicted.params.get(key)
         pred = 0.0 if step is None else step.gain
-        if pred <= PREDICTED_ZERO * total:
-            if abs(mean) > ZERO * total:
+        if pred <= resolution:
+            if abs(mean) > resolution:
                 misses.append((key, pred, mean))
         elif abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
             misses.append((key, pred, mean))
@@ -477,12 +473,20 @@ def test_mhc_stacks_match_with_a_directed_read_of_a_normalised_stream_mix(monkey
         _predict(case, name)
 
 
-@pytest.mark.parametrize("name", ["adam", "sgd"])
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the latent closure averages over uses without tracking which uses share a token row")
+@pytest.mark.parametrize("name", [
+    "sgd",
+    pytest.param("adam", marks=pytest.mark.xfail(
+        strict=True, raises=pytest.fail.Exception,
+        reason="the latent closure averages over uses without tracking which uses share a token row")),
+])
 def test_the_residual_gate_gain_with_colliding_token_rows(name):
     case = "multi_stream_vocab2"
-    assert _misses(case, name, _predict(case, name), {"W_res1"}) == []
+    predicted = _predict(case, name)
+    assert LATENT_QUADRATURE in predicted.stated
+    assert 0 <= predicted.params["W_res1", 0].quadrature_error <= TOLERANCE
+    misses = _misses(case, name, predicted, {"W_res1"})
+    if misses:
+        pytest.fail(f"residual gate gain outside budget: {misses}")
 
 
 @pytest.mark.parametrize(("case", "missing", "refusal"), [
@@ -980,13 +984,31 @@ def test_copies_through_an_undeclared_op_are_refused_at_a_read_of_the_streams(th
         _step(g, ADAM)
 
 
-def test_copies_through_a_concat_are_refused_under_a_step_that_is_not_entrywise():
-    """Its output's along is not derived after a correlated input: Muon on a weight reading it refuses."""
+@pytest.mark.parametrize(("downstream_norm", "reason"), [
+    (False, "input entries may be correlated along fixed axes.*not entrywise"),
+    (True, r"op kind 'norm'.*joined.*are not derived \(the Gaussian sum does not transport lost directions\)"),
+])
+def test_copies_through_a_concat_are_refused_at_the_first_unsupported_read(downstream_norm, reason):
     g = Graph()
     vocab, d, n, kept = _undeclared_copies(g, "concat")
-    g.loss(g.linear(g.norm(g.linear(g.norm(kept, "xh", gain=False), d, "W_read"), "ln", gain=False), vocab, "head"))
-    with pytest.raises(UnsupportedFirstStepError, match="input entries may be correlated along fixed axes.*not entrywise"):
+    read = g.linear(g.norm(kept, "xh", gain=False), d, "W_read")
+    if downstream_norm:
+        read = g.norm(read, "ln", gain=False)
+    g.loss(g.linear(read, vocab, "head"))
+    with pytest.raises(UnsupportedFirstStepError, match=reason):
         _step(g, MUON)
+
+
+def test_feature_concat_preserves_empty_lost_moments_and_explains_unsupported_ones():
+    _, d, n, kept = _undeclared_copies(Graph(), "concat")
+    sc = _local({n: 4, d: 8, kept.dims[-1]: 16})
+    signal = Stat(1.0, along=Along(0.0))
+    backward = PRIMITIVES["concat"].first_step(kept.producer, [signal, signal], None, sc).backward
+    assert all(part.lost.empty for part in backward(signal))
+    lost = Projection(Lost(), np.eye(4), np.ones((4, 4)), np.ones((4, 1))).normalised(0.5, 16, ("norm", 0))
+    for part in backward(dataclasses.replace(signal, lost=lost)):
+        assert part.lost is None
+        assert part.lost_reason == "feature concat does not transport lost directions onto its parts"
 
 
 def _step(graph, optimizer, base=BASE):
@@ -1191,6 +1213,17 @@ def test_mixed_law_reads_k_uses_of_independent_or_shared_draws(shared):
                             * rng.standard_normal((400000, k))).sum(1)).mean())
     assert mixed.grad_f2() == pytest.approx(np.mean([law.grad_f2() for law in laws]), rel=1e-12)
     assert mixed.grad_l1() / size ** 2 == pytest.approx(sampled, rel=0.02)
+
+
+def test_mixed_law_keeps_the_variance_of_each_repeated_signal_row():
+    k, repeats = 8, 3
+    variances = np.array([0.5, 1.5])
+    x = Stat(1.0, abs_mean=1.0, kurt=1.0)
+    delta = Stat(1.0, kurt=3 * np.mean(variances ** 2), along=Along(0.0, np.diag(variances)))
+    law = GradientLaw(repeats * len(variances), dense_columns(1, k, x), 1.0, delta, k, x=x, row_repeats=repeats)
+    mixed = mixed_law([law] * GROUP)
+    assert mixed.grad_f2() == pytest.approx(repeats * k * variances.sum(), rel=1e-12)
+    assert mixed.grad_l1() == pytest.approx(repeats * np.sqrt(2 * k * variances / math.pi).sum(), rel=1e-12)
 
 
 @pytest.mark.parametrize("stage", ["pilot", "fresh"])
@@ -1560,9 +1593,10 @@ def test_a_private_linear_skip_shares_the_downstream_projector():
     head_std = 1e-8 / math.sqrt(n)
     m = _fixed_model(g, {"s": 1, "d": n, "c": 2}, base_std={"head": head_std, "branch": 1 / math.sqrt(n)})
     predicted = step_constants(m, SGD, betas=DEFAULT_BETAS, input_stats={"values": Stat(1.0, along=Along(0.0))})
+    assert predicted.forward["one"][0].along.mean == 1.0
+    assert not predicted.forward["read"][0].gated
     gate_ms = predicted.params["gate", 0].law.delta.rms ** 2
-    # The gate reads the radial probe of x + W x, whose squared length is 2n at the rule's at-mean statistic.
-    # The norm multiplies that probe by (1 - 1/2) / sqrt(2 + 2), giving 0.5 before its common 1/4 gain in variance.
+    # At m=2 the squared radial probe is 2n and its variance is scaled by (1 - 1/2)^2 / (2 + 2).
     base_ms = predicted.classes * predicted.loss_gradient_ms * head_std ** 2
     assert 4 * gate_ms / (n * base_ms) == pytest.approx(0.5, rel=1e-12, abs=0.0)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import rulelang
+from ..along import INDEPENDENT
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import NOTHING, X
@@ -82,7 +83,8 @@ class Zero(Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
-        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
+        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0,
+                        structured=True, along=INDEPENDENT, gated=False, random_gram=False, atom=None, row_atom=None)
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar

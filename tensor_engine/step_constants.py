@@ -718,6 +718,8 @@ class GradientLaw:
     loss_hits: tuple[int, tuple[float, ...] | None] | None = None
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
+    # Equal multiplicity of each fixed-axis signal row among the stored rows.
+    row_repeats: int = 1
 
     def __post_init__(self):
         p = self.delta.profile
@@ -1970,9 +1972,11 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                 continue
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
-            if law.output_signal and iid in loss_inputs:
-                law = replace(law, loss_hits=(classes, data.targets))
-                sc.state(LOSS_HIT_UNIFORM)
+            if law.output_signal:
+                law = replace(law, row_repeats=law.rows // fixed_size(op.output.dims, ctx))
+                if iid in loss_inputs:
+                    law = replace(law, loss_hits=(classes, data.targets))
+                    sc.state(LOSS_HIT_UNIFORM)
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
                                           "(`Transform.first_step`)")

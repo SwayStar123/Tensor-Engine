@@ -535,7 +535,7 @@ def mixed_law(laws: Sequence[GradientLaw], *, sc: StepContext | None = None) -> 
 
     def structure(law):
         c = law.coherence
-        return (law.rows, law.multiplier, law.uses, law.matrix, law.dense, law.stored_rms, c is None,
+        return (law.rows, law.row_repeats, law.multiplier, law.uses, law.matrix, law.dense, law.stored_rms, c is None,
                 None if c is None else c.batch, tuple(col.count for col in law.columns))
     if len(laws) % GROUP or any(structure(law) != structure(first) or not _same(law.delta.profile, first.delta.profile)
                                 for law in laws):
@@ -666,7 +666,7 @@ def _jackknife(energy: np.ndarray, fourth: np.ndarray, excess: np.ndarray, k: fl
 
 
 def _rows(law: GradientLaw) -> np.ndarray:
-    """The law's rows' signal mean squares over their mean (its along's diagonal; alike for independent entries)."""
+    """The distinct fixed-axis signal rows' mean squares, with equal repetitions omitted."""
     along = law.delta.along
     if law.delta.rms == 0.0:        # no signal: its energy is 0 whatever its rows' spread
         return np.ones(1)
@@ -675,9 +675,10 @@ def _rows(law: GradientLaw) -> np.ndarray:
                                "are not derived")
     if along.cov is None:
         return np.ones(1)
-    if len(along.cov) not in (1, law.rows):     # one fixed entry: the rows (growing) alike
-        raise FirstStepRefused(f"a gradient law of {law.rows} rows whose signal's along covers {len(along.cov)}")
-    spread = np.diag(law.delta.stored_second(len(along.cov)))
+    size = len(along.cov)
+    if size != 1 and size * law.row_repeats != law.rows:
+        raise FirstStepRefused(f"a gradient law of {law.rows} rows whose signal's along covers {size}")
+    spread = np.diag(law.delta.stored_second(size))
     if spread.min() < -1e-12 * np.abs(spread).max():
         raise FirstStepRefused(f"a signal's row mean square {spread.min():.3g} below 0 beyond rounding")
     return np.clip(spread, 0.0, None)       # mean squares: below 0 only by their rounding (refused beyond it above)

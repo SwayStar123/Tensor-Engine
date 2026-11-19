@@ -7,7 +7,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import lineage, provenance, rulelang
+from .. import lineage, lost, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
@@ -377,6 +377,7 @@ class Concat(Gather, Primitive):
             if g.score_rows is not None:
                 raise UnsupportedFirstStepError(self.kind, op, "a score gradient's row moments split over feature parts")
             coordinates = np.ones(grid.size) if g.profile is None else g.profile
+            g = g.with_lost(lost.only_if_empty(g.lost), "feature concat does not transport lost directions onto its parts")
             return tuple(with_profile(g, coordinates[part]) for part in parts)
         # the size-weighted mean square (claims.CONCAT_FORWARD), and so of every per-coordinate moment
         return StepRule(backward, abs_mean=mean(x.abs for x in xs), kurt=mean(x.kurt for x in xs), uses=mixed,
