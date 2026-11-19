@@ -55,7 +55,7 @@ def tree_rss(pid):
 
 
 def measure(file, marks, basetemp):
-    cmd = [sys.executable, "-m", "pytest", "-p", "no:xdist", "-p", "no:cacheprovider", "-q", "-rN",
+    cmd = [sys.executable, "-m", "pytest", "-p", "no:xdist", "-p", "no:cacheprovider", "-q", "-rfE",
            f"--basetemp={basetemp}", file]
     if marks:
         cmd[3:3] = ["-m", marks]
@@ -70,7 +70,7 @@ def measure(file, marks, basetemp):
         reader.join()
     summary = next((line.strip() for line in reversed(lines) if line.strip()), "")
     return {"file": file, "seconds": round(time.monotonic() - start, 1), "peak_gb": round(peak / 2**30, 2),
-            "exit": run.returncode, "summary": summary, "tail": [line.rstrip() for line in lines[-15:]]
+            "exit": run.returncode, "summary": summary, "tail": [line.rstrip() for line in lines[-40:]]
             if run.returncode not in (0, 5) else []}
 
 
