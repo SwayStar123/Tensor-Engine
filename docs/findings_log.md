@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — SOAP's flat reading needs a diagonal gradient above eigh's roundoff; Sign(M) of fixed terms is rank Θ(1)
+
+Matrix-optimizer referee (`pro_answers/verify/matrixopt.md`), on the executed optimizers at the engine's eps and betas
+(`tests/test_soap_premises.py`, `tests/test_update_norms.py`):
+- **SOAP.** Step one is U diag(s/(s+ε)) Vᵀ for any spectrum (‖·‖_op ≤ 1 + 5e-6 at ε = 1e-8 s_typ, n ≤ 2048), so
+  `flat_gradient_spectrum` now sizes only the eps (Shampoo too, at e_l + e_r = ½). The 2026-11 excess (1.05 → 2.05)
+  is eigh roundoff: C u n s_max / ε, product-gradient C ∈ [1, 2.5] (median of 8 seeds), ∝ 1/ε, < 0.02 in an SVD basis;
+  float32 saturates (> 2 at n = 512 even at 1e-8). `damping_above_roundoff` now covers every rank as an undetermined
+  width crossover. A stale or noisy eigenbasis makes step 2 dense, entries ±√(1+β₂)/(1+β₁) exactly (‖·‖_op 19 / 38
+  at n = 128 / 512); 10% noise does it at steps 2–5. Stated as `eigenbasis_diagonal_gradient` (SOAP, Shampoo); the
+  noisy regime is not derived.
+- **AdaMuon.** σ₁(Sign M)/n → Γ(k/2)/(√π Γ((k+1)/2)) for k terms (within 3n^-½, k ≤ 6); Newton-Schulz lifts R_K(k)
+  modes (within 15% at K = 2, 3); step 2 is 0.6–0.75 of rank one (σ₁(sgn step) = σ₁(Sign M₂) within 2%); step 3 is
+  flat at n ≤ 1024 and not at 4096 (0.98), ∝ √n at K = 2. `sign_full_rank` is deleted: "auto" is the gradient's
+  reading (full only under `full_rank_gradient`), its crossover undetermined (`sign_term_count`).
+  `entry_moments_spread` needs an incoherent sign pattern: an exact polar of Sign(M₂) is flat with sgn = Sign(M₂).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

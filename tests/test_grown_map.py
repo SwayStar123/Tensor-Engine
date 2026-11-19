@@ -16,9 +16,9 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive, der
 from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDATE_OPERATOR, GROWN_MAP_NEAR_IDENTITY,
                                        GROWN_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR,
                                        SIGN_UPDATE_OPERATOR, Decision, ExactRank, Structure)
-from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, RANK_READING,
-                                   Assignment, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated, Sphere,
-                                   SpectralBall, Stiefel, read_rank, with_rank_premise)
+from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
+                                   FULL_RANK_GRADIENT, RANK_READING, Assignment, Chain, Elementwise, Grafted, Kronecker,
+                                   Orthogonal, Rotated, Sphere, SpectralBall, Stiefel, read_rank, with_rank_premise)
 from tensor_engine.dual import Dual
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
 from tensor_engine.exponents import mono_max
@@ -587,15 +587,16 @@ def test_a_fresh_kronecker_step_cannot_discharge_its_counted_rank(power):
 
 
 def test_a_carried_rank_rests_on_the_transforms_own_spectrum_premises():
-    """Kronecker (1/2, 1/2) carries its rank in its entries only under its own `full_rank_gradient` and
-    `flat_gradient_spectrum`: the use reads them, not (). Executed at the engine's lr, eps and betas on two
+    """Kronecker (1/2, 1/2) carries its rank in its entries only under its own `full_rank_gradient`,
+    `flat_gradient_spectrum` and `eigenbasis_diagonal_gradient` (its cached roots read the step's gradient in the
+    statistics' eigenbases): the use reads them, not (). Executed at the engine's lr, eps and betas on two
     one-position gradients G_k = delta_k^T x_k with orthogonal directions (constant and alternating signs), the second
     step reuses step one's roots (`Kronecker.every`): P = (s^2 + eps)^-1/2 on G_1's directions, eps^-1/2 off them, so
     U_2 = (b1 (1 - b1) G_1 / (s_1^2 + eps) + (1 - b1) G_2 / eps) / (1 - b1^2), s_1 = ||G_1||_op. Its G_2 part is
     rank one at entries lr |G_2| / eps (the engine's mu): ||dW||_R = n RMS(dW) is sqrt(n) times the tested gain."""
     optimizer = Chain(Kronecker(e_left=0.5, e_right=0.5), "kronecker")
     d = derive_for(_branch(), optimizer)
-    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM)
+    assert d.grown_operators["W_a"] == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, EIGENBASIS_DIAGONAL_GRADIENT)
     assert d.grown_operators["W_a"] == _spectrum(optimizer, d)
     rule, r = parameterize(d, optimizer)["W_a"], d.params["W_a"]
     for n in (64, 256, 1024):
@@ -679,11 +680,12 @@ def test_cached_quarter_power_roots_keep_the_capped_rank_premise():
         excess = _rms_below(step, basis[0]) / budget
         assert math.isclose(excess, math.sqrt(rank / 2), rel_tol=2 * tol)
         assert excess > 1
-    # Before the fix this was (FLAT_GRADIENT_SPECTRUM,) despite the growing, attained two-step excess above.
+    # The excess comes from the cached roots' stale eigenbases (`eigenbasis_diagonal_gradient`); the U V^T step's
+    # operator reads no spectrum (the eps alone reads `flat_gradient_spectrum`), only the capped rank and that premise
     assert transform.pins_flat_rank
     assert with_rank_premise(transform, transform.assumes, transform.assumes) == (
-        FLAT_GRADIENT_SPECTRUM, CAPPED_RANK_GRADIENT)
-    assert d.grown_operators == dict.fromkeys(("W_a", "W_b"), (CAPPED_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM))
+        FLAT_GRADIENT_SPECTRUM, EIGENBASIS_DIAGONAL_GRADIENT, CAPPED_RANK_GRADIENT)
+    assert d.grown_operators == dict.fromkeys(("W_a", "W_b"), (CAPPED_RANK_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT))
     assert CAPPED_RANK_GRADIENT in d.stated
     assert CAPPED_RANK_GRADIENT in d.param_stated["W_a"] and CAPPED_RANK_GRADIENT in rule.assumes
 

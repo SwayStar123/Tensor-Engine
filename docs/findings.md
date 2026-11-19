@@ -4,7 +4,12 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-16)
+## Current beliefs (summary; updated 2026-11-19)
+
+SOAP's and Shampoo's flat U Vᵀ reading holds only while the gradient stays diagonal in the statistics' eigenbases and
+(SOAP) the eps sits above eigh's roundoff, which grows with the rank (an undetermined width crossover); the noisy
+regime is not derived. Sign(M) of a fixed term count has Θ(1) stable rank, so AdaMuon reads the gradient's rank, its
+flat window's width undetermined ([log](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -656,6 +661,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [SOAP's flat reading needs a diagonal gradient above eigh's roundoff; Sign(M) of fixed terms is rank Θ(1)](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo](findings_log.md#2026-11-17--kimi-k3s-frozen-rows-hid-three-issue-kinds-a-case-splits-memory-was-its-memo)

@@ -1562,9 +1562,13 @@ FLAT_SPECTRUM = Stated(
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
-    "(claims.FLAT_SINGULAR_VALUE), which Shampoo and two-sided SOAP at a rank other than one map; a decaying "
-    "gradient spectrum breaks it like Muon's flat spectrum.",
+    "(claims.FLAT_SINGULAR_VALUE), at which Shampoo and two-sided SOAP at a rank other than one size their eps, and "
+    "Shampoo its step where it maps s to s^p, p != 0; a decaying gradient spectrum breaks it like Muon's flat spectrum. "
+    "A step mapping every undamped singular value to one reads no spectrum: step one of SOAP, U diag(s / (s + eps)) "
+    "V^T, or of Shampoo at e_left + e_right = 1/2, U diag(s / sqrt(s^2 + eps)) V^T (tests/test_soap_premises.py).",
     consequence=("flat_singular_value",), gradient_rank=True)
+# the same premise read by the eps alone (a U V^T step's operator reads no spectrum: `_descriptor_operators`)
+FLAT_GRADIENT_SPECTRUM_EPS = dataclasses.replace(FLAT_GRADIENT_SPECTRUM, gradient_rank=False)
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
@@ -2023,10 +2027,12 @@ POST_FILTER_NORMALISATION_MEMORY = Stated(
 
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
-    "A two-sided rotated step (SOAP) on a rank-one gradient is rank one only if its damping eps / ||G||_F sits well "
-    "above the arithmetic's unit roundoff: the rotated gradient's other coordinates are numerically zero, and Adam "
-    "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
-    "eps / ||G||_F >~ 1e-5).")
+    "A rotated step (SOAP) normalises each rotated coordinate, so the eigh roundoff left off the gradient's own "
+    "diagonal (u ||L|| over an eigenvalue gap) is made O(1) wherever it exceeds eps: it needs eps / ||G||_op >~ C u r "
+    "(u the eigenbasis's working dtype's unit roundoff, r the counted rank, C >~ 1 numerical: 1.5 to 1.7 for a B = n "
+    "product gradient, 0.3 to 0.6 for a Gaussian one). At a fixed eps base the floor grows with r: a width crossover n* "
+    "(undetermined, `solve._roundoff_crossovers`) past which the operator gains up to sqrt(r) (findings 2026-10-02; "
+    "float32 at r = 1: eps / ||G||_F >~ 1e-5; tests/test_soap_premises.py).", gradient_rank=True)
 
 class Momentum(Choice):
     """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
@@ -2415,8 +2421,11 @@ class Kronecker(Transform):
     @property
     def assumes(self):
         if self.rank == "one":
-            return (RANK_ONE_GRADIENT,)
-        return (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM) if self.cap is None else (FLAT_GRADIENT_SPECTRUM,)
+            return (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT)
+        # s -> s^(1 - 2 (e_left + e_right)): at power 0 (U V^T) only the eps reads the spectrum
+        power_zero = Fraction(str(self.e_left)) + Fraction(str(self.e_right)) == Fraction(1, 2)
+        flat = (FLAT_GRADIENT_SPECTRUM_EPS if power_zero else FLAT_GRADIENT_SPECTRUM, EIGENBASIS_DIAGONAL_GRADIENT)
+        return (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
 
     @property
     def executable(self):
@@ -2539,8 +2548,17 @@ DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
     "eigh picks any orthonormal basis of a repeated eigenvalue's eigenspace (on rank-deficient statistics, as on every "
     "non-square first step, the null space) by roundoff, so a gradient reaching it is normalised per coordinate of an "
-    "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Read as "
-    "changing no exponent: another basis re-mixes O(1) entries within the space.", gradient_rank=True)
+    "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Another "
+    "basis re-mixes O(1) entries within the space, which changes no exponent only while the damping sits above the "
+    "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`).", gradient_rank=True)
+EIGENBASIS_DIAGONAL_GRADIENT = Stated(
+    "eigenbasis_diagonal_gradient",
+    "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
+    "1 / (1 - beta2) steps and the refresh window (`every`), so its singular bases persist from the decomposition to "
+    "the step. A rotated step (SOAP) then reads U V^T; off-diagonal rotated noise above eps instead makes its entries "
+    "+-sqrt(1 + beta2) / (1 + beta1) (step two of a stale basis, exact), a dense step sqrt(r) above U V^T in the "
+    "operator, and a cached inverse root (Shampoo) amplifies a fresh direction by eps^-(e_left + e_right). The noisy "
+    "regime (Adam in a fixed rotation) is not derived (tests/test_soap_premises.py).", gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -2629,13 +2647,15 @@ class Rotated(Transform):
 
     @property
     def assumes(self):
+        # the gradient diagonal in its statistics' eigenbases: U V^T flat (any spectrum: only the eps reads it), one
+        # coordinate at rank one; a spread reading already reads its rotated mass off the diagonal
+        diagonal = (EIGENBASIS_DIAGONAL_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
         if self._flat:
-            flat = (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
+            flat = (FLAT_GRADIENT_SPECTRUM_EPS, FLAT_SPECTRUM, *diagonal)
             regime = (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-            own = (DAMPING_ABOVE_ROUNDOFF,) if self._own_eigenbases else ()   # one nonzero rotated coordinate
-            regime = (RANK_ONE_GRADIENT, *derived, *own)
+            regime = (RANK_ONE_GRADIENT, *derived, *(diagonal if self._own_eigenbases else ()))
         return (*regime, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
@@ -2650,7 +2670,8 @@ class Rotated(Transform):
 
     @property
     def _flat(self) -> bool:
-        """Two-sided at a rank other than one: Adam on the flat singular values, U V^T."""
+        """Two-sided at a rank other than one: Adam on the singular values, U V^T while the gradient stays diagonal in
+        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`)."""
         return self.left and self.right and self.cap != ONE
 
     @property
@@ -2756,11 +2777,11 @@ class Rotated(Transform):
 
     def first_step(self, law, betas):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
-        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign, so the step is U V^T:
-        the gain is the nuclear norm Sum_j s_j and ||T(G)||_F = sqrt(r) (the rotations keep inner products and norms).
-        Taken at eps = 0, an upper bound: a damping only lowers it (`DAMPING_ABOVE_ROUNDOFF` keeps roundoff from
-        filling the zero entries). One-sided or blocked rotations are not executed: the rotated gradient is then S V^T
-        with a random direction, not computed here."""
+        values s_j, zero off the r = rank G diagonal entries; eigh's column signs cancel), and Adam's first step is its
+        sign, so the step is U V^T for any spectrum: the gain is the nuclear norm Sum_j s_j and ||T(G)||_F = sqrt(r)
+        (the rotations keep inner products and norms). Taken at eps = 0, an upper bound: a damping only lowers it
+        (`DAMPING_ABOVE_ROUNDOFF` keeps roundoff from filling the off-diagonal entries). One-sided or blocked rotations
+        are not executed: the rotated gradient is then S V^T with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
             raise FirstStepRefused("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response

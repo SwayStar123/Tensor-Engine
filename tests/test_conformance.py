@@ -223,8 +223,8 @@ def test_mlp_width(opt, init_law):
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
-    # `update_norms.SIGN_FULL_RANK`) bounds the changes it reaches from below where the lift grows; exactly those are
-    # seen
+    # `update_norms.SIGN_RANK_ONE_STEP`) bounds the changes it reaches from below where the lift grows; exactly those
+    # are seen
     lifted = {(c.quantity, c.name) for c in checks if c.bound is not None}
     assert all(c.bound.side == LOWER for c in checks if c.bound is not None)
     assert bool(lifted) == _lifts(graph, opt)

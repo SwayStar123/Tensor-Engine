@@ -87,10 +87,10 @@ def orthogonalise(g, steps: int = NEWTON_SCHULZ_STEPS, eps: float = NEWTON_SCHUL
     return x.T if transposed else x
 
 
-def newton_schulz_polynomial(s):
+def newton_schulz_polynomial(s, steps: int = NEWTON_SCHULZ_STEPS):
     """What `orthogonalise` does to each singular value of G / |G|_F."""
     a, b, c = NEWTON_SCHULZ
-    for _ in range(NEWTON_SCHULZ_STEPS):
+    for _ in range(steps):
         s = a * s + b * s ** 3 + c * s ** 5
     return s
 
