@@ -410,7 +410,8 @@ class HyperResidual(Primitive):
         projections = summand_projections(along_parts)
 
         def backward(g):
-            mixed_grad, written_grad = summand_gradients(g, projections, sc, op.inputs[:2], op.inputs[2:])
+            mixed_grad, written_grad = summand_gradients(g, projections, sc, op.inputs[:2], op.inputs[2:],
+                                                       values=(mixed, written))
             d_mixing, d_stream = mix_back(mixed_grad)
             d_write, d_branch = write_back(written_grad)
             return d_stream, d_mixing, d_write, d_branch

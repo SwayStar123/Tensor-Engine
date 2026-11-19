@@ -527,7 +527,11 @@ class Reshape(Gather, Primitive):
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
         kept = None if moved else self._kept_features(op, sc)
-        same_axes = not moved and kept is None and op.inputs[0].dims == op.output.dims
+        before, after = op.inputs[0].dims, op.output.dims
+        same_layout = (not moved and kept is None and len(before) == len(after)
+                       and all(sc.ctx.size(a) == sc.ctx.size(b) and bool(a.size.powers) == bool(b.size.powers)
+                               for a, b in zip(before, after)))
+        axis_map = tuple((i, i) for i, d in enumerate(after) if not d.size.powers)
         order = self._lost_order(op, sc.ctx) if kept is None else None
         identity = order is not None and np.array_equal(order, np.arange(len(order)))
 
@@ -546,11 +550,11 @@ class Reshape(Gather, Primitive):
                 if moved and g.profile is not None:
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
-                moments = lost.unmapped(g.lost) if order is None else g.lost
+                moments = g.lost if same_layout or order is not None else lost.unmapped(g.lost)
                 if order is not None and not identity and moments is not None and not moments.empty:
                     moments = lost.permuted(moments, order)
                 return replace(g, along=along(g.along, order), lost=moments,
-                               shared_scale=g.shared_scale if same_axes else ())
+                               shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale) if same_layout else ())
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
             ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
@@ -559,7 +563,8 @@ class Reshape(Gather, Primitive):
         if "position_index" not in op.attrs:
             # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
             return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
-                            structured=True, along=along(source.along, forward_order), value=value,
+                            structured=True, fixed_directions=same_layout,
+                            along=along(source.along, forward_order), value=value,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:

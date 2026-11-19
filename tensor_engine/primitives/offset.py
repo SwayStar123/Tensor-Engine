@@ -189,7 +189,7 @@ class Offset(Primitive):
         projections = summand_projections(parts)
 
         def backward(g):
-            return summand_gradients(g, projections, sc, op.inputs, ())[:1]
+            return summand_gradients(g, projections, sc, op.inputs, (), values=(x, const))[:1]
         # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
         return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
                         **raised(x, c * c))

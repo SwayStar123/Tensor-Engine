@@ -68,7 +68,7 @@ def _streamed(op, xs) -> bool:
 
 def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, scale: float):
     """A weighted read of fixed rows with independent growing coordinates."""
-    from ..step_constants import (Stat, _correlation, fixed_values, inherited_atoms, product_stat, scaled,
+    from ..step_constants import (Stat, _correlation, fixed_values, has_zero_rows, inherited_atoms, product_stat, scaled,
                                   shared_factor_of, summed_gradient, varies)
     from ..use_kernels import Uses
     weights_tensor, values_tensor = operands
@@ -111,8 +111,8 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
                 reason = "per-use weights are unconditioned"
             elif moments.own_only:
                 reason = "only the gradient's own row direction is derived"
-            elif ms == 0.0 or w.rms == 0.0:
-                reason = "the weighted sum has no row direction"
+            elif has_zero_rows(out):
+                reason = "a zero-valued weighted sum row has no direction"
             else:
                 weights = weights.reshape(over, targets) / w.rms
         if moments is None or reason or not lost.supported(max(over, targets)):
@@ -131,29 +131,26 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         dx = product_stat(sc, values_tensor, g, weight)
         common_scales = tuple(s for s in g.shared_scale if targets_to_sum <= s.axes)
         if targets > 1:
-            if common_scales:
-                # Conditional on the shared scales and W, the core has variance w_o^T C_g w_o.
-                dx = summed_gradient(sc, values_tensor, replace(dx, shared_scale=common_scales), targets_to_sum,
-                                     new_axes=sources)
-                if not weights_shared_on_targets and ms_x > 0.0:
-                    weight = _weighted_scale(sc, w, weight, cg, row_cov, np.diag(second))
+            dx = summed_gradient(sc, values_tensor, replace(dx, shared_scale=common_scales), targets_to_sum,
+                                 new_axes=sources)
+            if ms_x > 0.0:
+                if not weights_shared_on_targets:
+                    weight = _weighted_scale(sc, w, weight, cg, over)
                 dx = replace(dx, abs_mean=dx.abs * weight.abs / weight.rms if weight.rms else 0.0,
-                             kurt=dx.kurt * weight.kurt)
-            else:
-                dx = replace(dx, abs_mean=None, kurt=3.0)
+                             kurt=dx.kurt * weight.kurt,
+                             shared_scale=dx.shared_scale + shared_factor_of(weight, identical & sources))
             dx = replace(dx, mixed=True)
         else:
-            dx = replace(dx, shared_scale=tuple(s.remap((), sources) for s in common_scales if sources))
-        if targets == 1 or common_scales:
-            dx = replace(dx, shared_scale=dx.shared_scale + shared_factor_of(weight, identical & sources))
+            dx = replace(dx, shared_scale=tuple(s.remap((), sources) for s in common_scales if sources)
+                         + shared_factor_of(weight, identical & sources))
         # Read dw against the values' rows, first expressing the output probes in those rows.
         right = None if moments.empty else weights / math.sqrt(ms)
         in_rows = lost.mapped(moments, None, right)
         terms = lost.directed_terms(in_rows, cg, x2)
         size = over * targets
         magnitudes = np.einsum("fqfq->qf", lost.directed_bound(in_rows, cg, x2)).ravel()
-        # rounding of the chained four-index contractions: at most size^4 products per entry
-        dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size), magnitudes, size ** 4 + 3)
+        # Each of four terms has at most targets² mapping products times over² probe products per entry.
+        dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size), magnitudes, 4 * size ** 2 + 3)
         ms_w, dw_along = of_second(dw2, 0.0)
         kept = moments.kept
         dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w / kept)), rest)
@@ -164,33 +161,50 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         else:
             dx_lost = lost.mapped(in_rows, weights / math.sqrt(ms_x), None)
             dx = scaled(dx, math.sqrt(max(0.0, dx_lost.kept) / kept))
+            if has_zero_rows(x):
+                dx_lost = None
+                dx = replace(dx, lost_reason="a zero-valued source row has no direction")
         return (replace(scaled(dw, abs(scale)), along=dw_along, lost=lost.Lost()),
                 replace(scaled(dx, abs(scale)), along=dx_along, lost=dx_lost))
     return out, backward
 
 
-WEIGHTED_SCALE = Stated(
-    "weighted gradient scale",
-    "the weights are independent of the shared gradient scale and its Gaussian core; the variance of w^T C w "
-    "uses Gaussian weight fluctuations, and its square root uses a Gamma law matched to those two moments")
+WEIGHTED_SCALE_AT_MEAN = Stated(
+    "weighted gradient scale at its mean",
+    "without a derived law of the weights' quadratic variance w^T C w, the weighted gradient is read as Gaussian "
+    "at its mean variance given any incoming shared scales")
 
 
-def _weighted_scale(sc, w, scale, core, covariance, energy):
-    """Moments of sqrt(w^T C w), in squared units of the weights' RMS."""
-    from ..step_constants import gamma_root_var
-    mean = float(energy.mean())
-    if w.value is None and np.any(covariance):
-        sc.state(WEIGHTED_SCALE)
-        cross = covariance @ core
-        sums = core.sum(axis=0)
-        variance = np.maximum(2 * np.einsum("oij,oji->o", cross, cross)
-                              + 4 * w.along.mean ** 2 * np.einsum("i,oi->o", sums, covariance @ sums), 0.0)
-        root = sum(math.sqrt(m) * gamma_root_var(1, v / m ** 2) for m, v in zip(energy, variance) if m > 0)
-    else:
-        variance = 0.0
-        root = float(np.sqrt(energy[energy > 0]).sum())
-    return replace(scale, abs_mean=scale.rms * root / (len(energy) * math.sqrt(mean)),
-                   kurt=float(np.mean(energy ** 2 + variance)) / mean ** 2)
+def _weighted_scale(sc, w, scale, core, over):
+    """Moments of sqrt(w^T C w) for the weights' derived draws."""
+    from ..step_constants import GAUSSIAN_ROWS, chi_mean, fixed_values
+
+    targets = len(core)
+    samples = w.fixed_samples if w.value is None else None
+    weights = samples if samples is not None else fixed_values(w, over * targets)
+    if weights is not None:
+        rows = weights.reshape(-1, targets) / w.rms
+        q = np.maximum(np.einsum("ij,jk,ik->i", rows, core, rows), 0.0)
+        mean = float(q.mean())
+        if mean == 0.0:
+            raise FirstStepRefused("the weighted gradient's draws have zero variance despite its positive second moment")
+        return replace(scale, abs_mean=scale.rms * float(np.sqrt(q).mean()) / math.sqrt(mean),
+                       kurt=float(np.mean(q ** 2)) / mean ** 2)
+    if w.row == GAUSSIAN_ROWS and w.along.mean == 0.0 and w.along.cov is None:
+        if np.array_equal(core, np.eye(targets)):
+            return replace(scale, abs_mean=scale.rms * chi_mean(targets) / math.sqrt(targets), kurt=1 + 2 / targets)
+        from scipy.integrate import quad
+
+        spectrum = np.maximum(np.linalg.eigvalsh(core), 0.0)
+        spectrum /= spectrum.sum()
+
+        def integrand(t):
+            return -np.expm1(-0.5 * np.log1p(2 * spectrum * t * t).sum()) / (t * t)
+
+        root = quad(integrand, 0, np.inf)[0] / math.sqrt(math.pi)  # Laplace transform of Q / E Q
+        return replace(scale, abs_mean=scale.rms * root, kurt=1.0 + 2.0 * float(spectrum @ spectrum))
+    sc.state(WEIGHTED_SCALE_AT_MEAN)
+    return replace(scale, abs_mean=scale.rms, kurt=1.0)
 
 
 VALUES, OVER = Input(1), Var("over_size")

@@ -29,7 +29,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from . import linear
 from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std, same_axes)
+                   random_weight_std, weight_gradient, weight_std, same_axes)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -205,13 +205,12 @@ class ShortConv(Primitive):
         from dataclasses import replace
 
         from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, gaussian_read, sign_mean
-        from .base import weight_std
         ctx, x = sc.ctx, xs[0]
         taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch
         # the window of position t holds min(t + 1, K) taps (zero padding): the mean count over positions; the input gradient's
         # window (the next K output gradients) holds the same counts mirrored
         taps = sum(min(t + 1, taps_max) for t in range(T)) / T
-        s = weight_std(op, ctx)
+        s = random_weight_std(op, ctx)
         # given a channel's taps (shared by all its positions) the output is Gaussian of variance ||w||^2 ms_x, ||w|| = s chi_taps:
         # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)
         scale = s * math.sqrt(taps)

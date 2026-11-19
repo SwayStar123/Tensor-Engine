@@ -1562,6 +1562,14 @@ def weight_std(op: Op, ctx) -> float:
     return stored_std(op, ctx) * ctx.multiplier(op)
 
 
+def random_weight_std(op: Op, ctx) -> float:
+    """First-step rules that read a centred draw cannot use a nonzero traced constant."""
+    std = weight_std(op, ctx)
+    if std and op.param.init_law == "const":
+        raise UnsupportedFirstStepError(op.kind, op, "a nonzero constant init where the rule reads a zero-mean draw")
+    return std
+
+
 def every_entry(table, test) -> bool:
     """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)

@@ -41,8 +41,9 @@ LATENT_QUADRATURE = Stated(
     "use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u, exact for "
     "exchangeable entries, not bounded otherwise; broadcast parameter gradients contract the feature covariance "
     "within a use and retain the primitive's across-use coherence; given the common draw the uses' energies are "
-    "Gamma-matched, one-hot columns read at the draws' mean, and the function-space factors of the uses' coherence "
-    "averaged over the draws "
+    "Gamma-matched and their population means average independently, with the mixed population read by its first "
+    "two moments in the folded-Gaussian closure; one-hot columns are read at the draws' mean and the function-space "
+    "factors of the uses' coherence are averaged over the draws "
     "weighted by their gradient energy at the mixed step (`ParamStep.drawn`: their covariance with the energies' "
     "mixing not carried), none of these errors bounded")
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
@@ -549,9 +550,12 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
     columns = tuple(Column(col.count, mean(lambda law, c=c: law.delta.rms ** 2 * law.columns[c].energy) / rms ** 2
                            if rms else 0.0, root_c, mean(lambda law, c=c: law.columns[c].active))
                     for c, (col, root_c) in enumerate(zip(first.columns, roots)))
-    # Integrate the per-use population mean, keeping only the law's own init spread.
-    population = mean(lambda law: law.mean)
-    spread = mean(lambda law: law.mean_sd ** 2)
+    # Copies share a draw. Across positions, total variance is Var(E[m|c]) + E[Var(m|c)] / K.
+    populations = np.array([law.mean for law in laws]).reshape(-1, GROUP)
+    k = max(1.0, first.uses / first.copies)
+    population = float(populations.mean())
+    spread = float(populations.mean(axis=1).var() + populations.var(axis=1).mean() / k)
+    spread += mean(lambda law: law.mean_sd ** 2)
     weights = _weights(laws)
     coherence = None if first.coherence is None else Coherence(**{
         f.name: _blend([getattr(law.coherence, f.name) for law in laws], weights) for f in fields(Coherence)

@@ -42,7 +42,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..netsor import MatMul
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
-                   backward_coherence, rescaled, stored_std, weight_gradient, weight_std)
+                   backward_coherence, random_weight_std, rescaled, stored_std, weight_gradient, weight_std)
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -282,7 +282,7 @@ class Pool(Primitive):
                              attend_output_correlation, attend_value_covariance)
         from .softmax import SCORE_ROWS, build_score_rows, centred_share, row_law
         values, logits = xs
-        if op.param is not None and weight_std(op, sc.ctx) != 0.0:
+        if op.param is not None and random_weight_std(op, sc.ctx) != 0.0:
             raise UnsupportedFirstStepError(self.kind, op, "a random positional bias is shared by every block, so the "
                                                            "blocks' weights are dependent rows: their joint law is not "
                                                            "derived")

@@ -17,6 +17,7 @@ class Lost:
     self_: np.ndarray | None = field(default=None, repr=False)
     deficit: np.ndarray | None = field(default=None, repr=False)
     own_only: bool = False
+    origins: frozenset = field(default=frozenset(), repr=False)
 
     @property
     def empty(self) -> bool:
@@ -131,9 +132,12 @@ class Projection:
             self.self_ = lost.self_.reshape(gram.size, gram.size)
             self.cross_probe, self.self_probe = self.cross @ self.z, self.self_ @ self.z
 
+    def base_shares(self) -> np.ndarray:
+        return np.einsum("ik,ik->k", self.unit, self.base)
+
     def shares(self) -> np.ndarray:
         """The directed second moment along each group direction."""
-        base = np.einsum("ik,ik->k", self.unit, self.base)
+        base = self.base_shares()
         if self.lost.empty:
             return base
         cross, self_ = (np.einsum("ik,ik->k", self.z, a) for a in (self.cross_probe, self.self_probe))
@@ -144,7 +148,7 @@ class Projection:
             raise FirstStepRefused("lost directions give a negative variance along a normalised group")
         return np.where(moment <= tolerance, 0.0, moment)
 
-    def normalised(self, t, width: float, *, variance: float = 0.0, centre: float = 0.0) -> Lost:
+    def normalised(self, t, width: float, origin, *, variance: float = 0.0, centre: float = 0.0) -> Lost:
         """Add K(b - l) to the lost part before applying the group gains."""
         lost, gram = self.lost, self.gram
         if not (np.any(t) or variance or centre):
@@ -163,12 +167,23 @@ class Projection:
         deficit += centre * lost.covariance(self.sigma)
         if lost.deficit is not None:
             deficit += lost.deficit
-        return Lost((self.cross + cross).reshape(shape), (self.self_ + self_).reshape(shape), deficit, lost.own_only)
+        count = self.unit.shape[1]
+        groups = range(count) if variance or centre else np.flatnonzero(np.broadcast_to(t, (count,)))
+        origins = lost.origins | frozenset((origin, int(group)) for group in groups)
+        return Lost((self.cross + cross).reshape(shape), (self.self_ + self_).reshape(shape), deficit,
+                    lost.own_only, origins)
 
 
-def merged(parts, weights) -> Lost:
+def merged(parts, weights) -> Lost | None:
+    origins = set()
+    for part in parts:
+        if not origins.isdisjoint(part.origins):
+            return None
+        origins.update(part.origins)
+
     def combine(field):
         terms = [w * a for p, w in zip(parts, weights) if (a := getattr(p, field)) is not None]
         return sum(terms) if terms else None
 
-    return Lost(combine("cross"), combine("self_"), combine("deficit"), any(p.own_only for p in parts))
+    return Lost(combine("cross"), combine("self_"), combine("deficit"), any(p.own_only for p in parts),
+                frozenset(origins))

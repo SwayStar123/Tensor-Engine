@@ -25,8 +25,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, An
                         Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
-                   per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
-                   weight_std)
+                   per_entry_support, random_weight_std, rescaled, sign_symmetric_draw, stored_std, unknown_value,
+                   weight_gradient, weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
@@ -646,7 +646,7 @@ class Linear(Primitive):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                    "grouped use")
         ctx, p, x = sc.ctx, op.param, xs[0]
-        factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
+        factor, sigma, selects = ctx.factor(op), random_weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
         stored = stored_std(op, ctx)
         copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates

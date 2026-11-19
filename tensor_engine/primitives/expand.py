@@ -274,7 +274,9 @@ def _projected(op, g, values, entries, size: int, copies: float):
     rows = len(order)
     c = values[order]
     ms = float(np.mean(c ** 2))
-    second = np.outer(c, c) / ms if ms else np.zeros((rows, rows))
+    if ms == 0.0:
+        raise UnsupportedFirstStepError(op.kind, op, "a zero-valued copy has no direction for the constant probe")
+    second = np.outer(c, c) / ms
     base = Along(0.0, g.along.cov).second(rows)
     cross, self_ = (0.0 if a is None else np.einsum("fqsp,qp->fs", a, second)
                    for a in (g.lost.cross, g.lost.self_))

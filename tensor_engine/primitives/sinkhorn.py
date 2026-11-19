@@ -350,6 +350,7 @@ class Sinkhorn(Primitive):
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),
+                        fixed_samples=law.samples(),
                         atom=None, row_atom=None)   # positive entries: no atom at 0
 
     def noncancelling(self, op):
@@ -427,6 +428,10 @@ class ExecutedLaw:
     def _symmetric(self, matrix: np.ndarray) -> np.ndarray:
         """``matrix`` over the entries averaged over the shifts (P M P^T)."""
         return sum(matrix[np.ix_(p, p)] for p in self._shifts) / len(self._shifts)
+
+    def samples(self) -> np.ndarray:
+        """The quadrature draws averaged over the same shifts as the second moments."""
+        return self._out[:, self._shifts].reshape(-1, self.size)
 
     def _logits(self, c: float):
         """The logits c Z + sqrt(1 - c^2) W, correlated c entrywise with Z."""

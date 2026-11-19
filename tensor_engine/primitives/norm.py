@@ -526,7 +526,7 @@ class Norm(Primitive):
         from .. import lost
         from ..along import Along, fixed_dims, of_second
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns,
-                                      population_gradient, scaled, with_profile)
+                                      gain_population, has_zero_rows, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
@@ -560,12 +560,16 @@ class Norm(Primitive):
         axes = fixed_dims(op.inputs[0].dims)
         growing = any(d.size.powers for d in op.inputs[0].dims)
         rows = math.prod(ctx.size(d) for d in axes) if growing else 1
+        origin = (op, object())
         gaussian = x.row == GAUSSIAN_ROWS
         zero_mean = gaussian if x.along is None or x.along.mean is None else x.along.mean == 0.0
         zero_mean = zero_mean and (x.value is None or not np.any(x.value))
         reduces_growing = all(d in dims for d in op.inputs[0].dims if d.size.powers)
         groups = group_sizes = gram = row_scale = row_scale2 = group_ms = probe_scale = rms = None
         hat_rms = math.sqrt(r)
+        if not growing and whole and (kind == "rms" or zero_mean):
+            groups = gram = np.ones((1, 1))
+            group_sizes = np.ones(1)
         if growing and lost.supported(rows) and any(d.size.powers for d in dims) and (kind == "rms" or zero_mean):
             # Growing slices share the same limiting row Gram.
             groups = self._lost_groups(ctx, axes, dims)
@@ -624,7 +628,7 @@ class Norm(Primitive):
             if g.profile is not None:
                 sc.state(NORM_PROFILE_FLOOR)
                 out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
-                return (replace(out, lost=None if growing else lost.Lost(), shared_scale=()),)
+                return (replace(out, lost=None, shared_scale=()),)
             if g.lost is not None and not g.lost.empty and not reduces_growing:
                 raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions across growing "
                                                 "normalisation groups are not derived")
@@ -635,7 +639,7 @@ class Norm(Primitive):
                           if g.lost is not None and sigma is not None and gram is not None else None)
             radial = projection.shares() if projection is not None else self._lost_shares(op, g, sigma, gram, group_sizes)
             centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
-            moments = lost.Lost() if not growing else None
+            moments = None
             base_fraction = g.lost.kept if g.lost is not None else 1.0
             if row_scale is None:
                 mean_radial = float(np.mean(radial))
@@ -656,7 +660,7 @@ class Norm(Primitive):
                 kept /= base_fraction
             out_along = g.along
             if projection is not None and not random_groups:
-                moments = projection.normalised(t, n / group_sizes[0], variance=variance, centre=centre)
+                moments = projection.normalised(t, n / group_sizes[0], origin, variance=variance, centre=centre)
                 if row_scale is not None:
                     base_ms, out_along = of_second(sigma * row_scale2, 0.0)
                     moments = lost.rescaled(moments, row_scale / math.sqrt(base_ms), probe_scale)
@@ -666,6 +670,8 @@ class Norm(Primitive):
                 reason = "LayerNorm centres rows with nonzero or underived means"
             elif random_groups:
                 reason = "the joint law of the random group gains is underived"
+            if moments is not None and not moments.empty and (x.rms == 0.0 or growing and has_zero_rows(x)):
+                moments, reason = None, "a zero-valued normalisation row has no direction"
             return (replace(scaled(g, abs(gain) * math.sqrt(kept)), lost=moments, lost_reason=reason, along=out_along,
                             shared_scale=(), removed=(op.inputs[0].name, dims, directions) if settled else None),)
 
@@ -683,12 +689,13 @@ class Norm(Primitive):
                         uses=x.uses, positions=x.positions, along=along)
             multiplier = ctx.multiplier(op) * map_derivative
             energy = uses * mapped_gain * (fixed_gain * hat_rms) ** 2
-            mean = population_gradient(sc, g, energy, multiplier)
+            mean = gain_population(sc, op, g, along, energy, multiplier)
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier * fixed_gain, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean)
         output_along = replace(along, mean=-along.mean) if gain < 0 and along is not None and along.mean else along
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True, along=output_along, rms=rms)
+                        row=dims if settled else None, structured=True, fixed_directions=True,
+                        along=output_along, rms=rms)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an

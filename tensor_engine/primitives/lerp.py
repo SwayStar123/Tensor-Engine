@@ -14,7 +14,7 @@ from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
 from .base import (CARRIES, POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient,
-                   weight_std, param_axes, same_axes, suffix_axes, per_entry_support)
+                   random_weight_std, weight_std, param_axes, same_axes, suffix_axes, per_entry_support)
 from .dependence import param_copies, pointwise
 
 
@@ -166,7 +166,7 @@ class Lerp(Primitive):
                                       scaled, sum_flags, sum_kurtosis)
         a, b = xs
         ctx = sc.ctx
-        s = weight_std(op, ctx)                                           # the weight's init std (`predict`)
+        s = random_weight_std(op, ctx)
         ma, mb = a.rms ** 2, b.rms ** 2
         # a + w (b - a) with w independent of a, b: E out^2 = (1 + s^2) ma + s^2 mb (as `predict`); the gradient to a is
         # (1 - w) g, to b is w g (claim LERP_BACKWARD), the weight's is Sum g (b - a) (claim GAIN_PARAM_GRADIENT)
@@ -202,7 +202,7 @@ class Lerp(Primitive):
             f = factor(s * nodes)
             m2 = float((weights * f ** 2).sum())
             return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * float((weights * np.abs(f)).sum()),
-                           kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2)
+                           kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2 if m2 else 3.0)
         return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
                         abs_mean=abs_mean, kurt=kurt, uses=uses,      # (1 - w) a + w b
                         **sum_flags([scaled(a, math.sqrt(1 + s * s)), scaled(b, s)]))

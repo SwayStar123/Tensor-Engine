@@ -8,7 +8,8 @@ carrying per-use factors (`Stat.gated`) is read conditioned on their fixed-size 
   rest of its first-step rule: `Primitive.first_step`) from its inputs'.
 * Backward: the mean square of every gradient from the loss (cross-entropy at the logits: `constants.cross_entropy_gradient_ms`)
   back through each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their
-  paths are uncorrelated at init). A feature slice's zero padding gives its gradient a per-coordinate scale fixed across
+  base paths are uncorrelated at init, with distinct lost origins uncorrelated across independent paths). A feature
+  slice's zero padding gives its gradient a per-coordinate scale fixed across
   uses (`Stat.profile`), which the gradient law reads per row.
 * Parameter: each parameter use reports the law of its summed gradient (`GradientLaw`: G_ij = k Sum_u delta_ui x_uj over K
   uses, Gaussian given the forward values), and its transform (`Transform.first_step`) the first-order gain
@@ -199,6 +200,7 @@ class Stat:
     coupled: Coupling | None = field(default=None, compare=False, repr=False)
     # A forward tensor's realised fixed entries at this latent draw, repeated over any growing axes.
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    fixed_samples: np.ndarray | None = field(default=None, compare=False, repr=False)  # equally weighted draws of fixed entries
     shared_scale: tuple[SharedScale, ...] = ()     # independent gradient scale factors shared along fixed axes
 
     @property
@@ -235,7 +237,7 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
 
 
 def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepContext",
-                      *summands: tuple[Tensor | Op, ...]) -> tuple[Stat, ...]:
+                      *summands: tuple[Tensor | Op, ...], values: Sequence[Stat]) -> tuple[Stat, ...]:
     """Keep each summand's component of the probe when the other components can be dropped."""
     from .provenance import fresh_sum
 
@@ -249,13 +251,25 @@ def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepCon
         if not fresh:
             return (replace(g, lost=None, lost_reason="summand freshness is not established"),) * len(projections)
 
-    def project(scale2):
+    def project(scale2, value, part):
+        operand = part[-1] if part else None
+        if isinstance(operand, Op):
+            operand = operand.output
+        if scale2 == 0.0 or value.rms == 0.0 or (operand is not None and any(d.size.powers for d in operand.dims)
+                                                 and has_zero_rows(value)):
+            return replace(g, lost=None, lost_reason="a zero-valued summand row has no direction")
         if scale2 == 1.0:
             return g
         moments = None if scale2 is None or g.lost.own_only else lost.transformed(g.lost, lambda a: scale2 * a)
         return replace(g, lost=moments)
 
-    return tuple(map(project, projections))
+    return tuple(map(project, projections, values, summands))
+
+
+def has_zero_rows(x: Stat) -> bool:
+    a = x.along
+    return x.rms == 0.0 or (a is not None and a.cov is not None and a.mean is not None
+                            and bool(np.any(np.diag(a.cov) + a.mean ** 2 <= 0.0)))
 
 
 def gaussian(ms: float) -> Stat:
@@ -765,7 +779,32 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
 POPULATION_GRADIENT = Stated(
     "first-step population gradient",
     "softmax is linearised at uniform and the loss Jacobian's Gram is read as isotropic; the gradient of the "
-    "output energy sums coherently over uses and scales with the signal's per-row variance (population_gradient)")
+    "output energy sums coherently over uses and scales with the signal's per-row variance (population_gradient); "
+    "gain means carry the retained amplitude along the output's whole direction")
+
+
+def gain_population(sc, op, g: Stat, along: Along | None, energy: float, multiplier: float) -> float:
+    """The population signal follows the gain output's whole energy direction."""
+    from .primitives.base import UnsupportedFirstStepError
+
+    if not (sc.loss_energy and g.rms and energy and multiplier):
+        return 0.0
+    if g.lost is not None:
+        if g.lost.empty:
+            return population_gradient(sc, g, energy, multiplier)
+        rows = g.lost.cross.shape[0]
+        if rows == 1 or (along is not None and along.mean is not None and g.along is not None
+                         and not g.lost.own_only):
+            one = np.ones((rows, 1))
+            gram = one if rows == 1 else along.second(rows)
+            base = one if rows == 1 else Along(0.0, g.along.cov).second(rows)
+            projection = lost.Projection(g.lost, base, gram, one)
+            unprojected = projection.base_shares().item()
+            if unprojected > 0.0:
+                share = projection.shares().item()
+                return population_gradient(sc, g, energy * math.sqrt(share / unprojected), multiplier)
+    raise UnsupportedFirstStepError(op.kind, op, "lost directions for its population gradient are not derived "
+                                    f"({g.lost_reason or 'missing whole-direction moments'})")
 
 
 def folded_mean(mean: float, sd: float) -> float:
@@ -831,13 +870,26 @@ def _loss_hit_l1(law: GradientLaw, count: float) -> float:
     return sign_mean() * uses / math.sqrt(math.pi * energy) * root
 
 
+def _independent_loss_uses(law: GradientLaw) -> bool:
+    if law.corr != 0.0 or law.effective_uses != law.uses:
+        return False
+    coherence = law.coherence
+    if coherence is None:
+        return True
+    inputs = coherence.inputs
+    return coherence.mixed_uses == 1.0 and (inputs is None or (
+        np.array_equal(inputs.within, np.diag(np.diag(inputs.within)))
+        and (coherence.batch == 1 or not np.any(inputs.across_matrix))))
+
+
 def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
     Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
     whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
-    and sqrt(K) for a constant input. A direct loss signal uses binomial target hits and Gamma-matched input scale energies,
+    and sqrt(K) for a constant input. With independent input uses and uncorrected coherence, a direct loss signal uses
+    binomial target hits and Gamma-matched input scale energies,
     approximating softmax probabilities as uniform at finite logits. A supplied latent root takes precedence; lookups
     use their column counts and signal moments (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
@@ -855,7 +907,8 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
-    if law.loss_hits is not None and law.root is None and law.uses > 0 and x.rms > 0:
+    if (law.loss_hits is not None and law.root is None and law.uses > 0 and x.rms > 0
+            and _independent_loss_uses(law)):
         ms = x.rms ** 2
         absolute = sum(col.count * _loss_hit_l1(law, col.energy / ms if ms else law.uses) for col in law.columns)
         return rows * k * d.rms * x.rms * absolute
@@ -927,6 +980,7 @@ class StepRule:
     # the rule derives its output's `Stat.along` (``along``) and its backward's along and lost moments; otherwise an output or
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
+    fixed_directions: bool = False      # transports the one-row direction of an entirely fixed-size tensor
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
     random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
@@ -934,6 +988,7 @@ class StepRule:
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    fixed_samples: np.ndarray | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -1800,16 +1855,26 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             if g.rms == 0.0:
                 continue
             rule = rules_[iid]
-            for t, i, gi in zip(op.inputs, ins, rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)):
+            incoming = g
+            if (not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
+                    and lost.unmapped(g.lost) is None):
+                incoming = replace(g, lost=lost.Lost())
+            backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
+            for t, i, gi in zip(op.inputs, ins, backward):
                 if i is not None:
+                    growing = any(d.size.powers for d in t.dims)
                     if not rule.structured:
                         gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
-                    if not any(d.size.powers for d in t.dims) or gi.rms == 0.0:
+                    if gi.rms == 0.0 or not rule.fixed_directions and not growing:
                         gi = replace(gi, lost=lost.Lost())
-                    elif not lost.supported(fixed_size(t.dims, ctx)):
+                    elif growing and not lost.supported(fixed_size(t.dims, ctx)):
                         gi = replace(gi, lost=None)
                     elif not rule.structured:
-                        gi = replace(gi, lost=lost.unmapped(g.lost))
+                        gi = replace(gi, lost=lost.unmapped(incoming.lost))
+                    if gi.lost is not None and not gi.lost.empty:
+                        x = stats[i]
+                        if x.rms == 0.0 or growing and has_zero_rows(x):
+                            gi = replace(gi, lost=None, lost_reason="a zero-valued row has no direction")
                     grads[i].append(gi)
         return totals[::-1]
     totals = sweep(seed)
@@ -1889,7 +1954,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, value=None if rule.value is None else factor * rule.value, **atoms))
+                            row=rule.row, value=None if rule.value is None else factor * rule.value,
+                            fixed_samples=None if rule.fixed_samples is None else factor * rule.fixed_samples, **atoms))
     return rule, stat
 
 
@@ -1998,7 +2064,7 @@ def _correlated(stat: Stat) -> Stat:
 
 
 def _total(parts: list[Stat]) -> Stat:
-    """Independent paths, including their lost parts, add in mean square and share the readout's anisotropy."""
+    """Merge independent path moments and their readout anisotropy."""
     if not parts:
         return Stat(0.0)
 
@@ -2034,20 +2100,22 @@ def _total(parts: list[Stat]) -> Stat:
                                                         sum(wi * k.across_matrix for wi, k in zip(w, ks))))
     key_uses = merged("key_uses", lambda vs: sum(wi * v for wi, v in zip(w, vs)))
     moments = None
+    reason = next((p.lost_reason for p in active_parts if p.lost is None and p.lost_reason), None)
     base_weights = w
     if all(p.lost is not None for p in active_parts):
         base_energy = [e / p.lost.kept for p, e in active]
         base_total = sum(base_energy)
         base_weights = [e / base_total for e in base_energy]
         moments = lost.merged([p.lost for p in active_parts], base_weights)
+        if moments is None:
+            reason = "merged gradient paths share a normalisation coefficient"
     out = Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                    for wi, p in zip(w, active_parts)), uses,
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, base_weights),
-               lost=moments, lost_reason=next((p.lost_reason for p in active_parts if p.lost is None and p.lost_reason),
-                                              None))
+               lost=moments, lost_reason=reason)
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

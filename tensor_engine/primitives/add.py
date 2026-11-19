@@ -147,7 +147,7 @@ class Add(Primitive):
         projections = summand_projections(parts)
 
         def backward(g):                                    # claims.ADD_BACKWARD
-            return summand_gradients(g, projections, sc, op.inputs[:1], op.inputs[1:])
+            return summand_gradients(g, projections, sc, op.inputs[:1], op.inputs[1:], values=xs)
         scales = summand_scales(sc.ctx, [x.name for x in op.inputs]) if any(x.random_gram for x in xs) else None
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, along=along, rms=rms,
                         **sum_flags(xs, scales, sc.ctx))
