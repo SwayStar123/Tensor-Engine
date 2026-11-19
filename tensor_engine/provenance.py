@@ -1037,17 +1037,17 @@ class UpdateStructure:
     derived: str             # structure in the TP limit (fixed batch x positions)
     configured: str          # optimizer.structure_for(param, geometry)
     uses: list[str]          # its uses (output tensors) and how each is coherent
+    rank: Mono | None        # counted rank exponent of a flat update
     note: str = ""
 
     @property
     def agrees(self) -> bool:
-        """Same structure, or one with the same gains: sign = aligned at fixed P_eff; flat = aligned when a
-        side is fixed (the rank is capped by it)."""
+        """Whether the structures give the same gain exponent in the fixed-batch limit."""
         if self.configured == self.derived:
             return True
         if self.configured == Structure.SIGN and self.derived == Structure.ALIGNED:
             return True
-        return self.configured == Structure.FLAT and self.derived == Structure.ALIGNED and self.kind != "nn"
+        return self.configured == Structure.FLAT and self.derived == Structure.ALIGNED and self.rank == ONE
 
     def __str__(self) -> str:
         mark = "" if self.agrees else "   <-- differs"
@@ -1062,6 +1062,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     coherently on it from the first step at which that use's gradient is nonzero, whatever the
     optimizer's entrywise or orthogonalising map: aligned. Uses whose inputs are independent of each
     other (odd product at init) only get coherence from their own factors."""
+    from .calculus import counted_rank
     from .param_geometry import param_geometry
     from .primitives import of
     prov = init_provenance(graph)
@@ -1083,10 +1084,14 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
                 note += f"; independent of {', '.join(cross)}'s inputs"
             notes.append(note)
         configured = optimizer.structure_for(p, geometry[name])
+        cap = optimizer.rank_for(p, geometry[name])
+        g = geometry[name]
+        rank = counted_rank(cap, g.read_fan_in, g.fan_out) if configured == Structure.FLAT else None
         msg = "; ".join(notes)
-        if configured == Structure.FLAT and optimizer.rank_for(p, geometry[name]) is None and kind_of(p) == "nn":
+        if rank is not None and rank != ONE and cap is None:
             msg = "rank B*P, not min(n_in, n_out); " + msg
-        out.append(UpdateStructure(name, kind_of(p), Structure.ALIGNED, configured, [o.output.name for o in uses], msg))
+        out.append(UpdateStructure(name, kind_of(p), Structure.ALIGNED, configured, [o.output.name for o in uses],
+                                   rank, msg))
     return out
 
 

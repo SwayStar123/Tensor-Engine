@@ -338,8 +338,8 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
 
     "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
         orthogonalises, ``rank`` = R, e.g. ~ the positions per step; None: R >= every fan): ||dW||_op =
-        sqrt(fi fo / r), gain = fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2). R = 1 is the aligned gain fi. An
-        `ExactRank` is r itself: fi - r/2.
+        sqrt(fi fo / r), gain = fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2). An `ExactRank` gives r's exponent
+        directly. At any fixed r the gain exponent is fi, the same exponent as for an aligned update.
     Otherwise dW @ x is a sum over fan-in (`sum_gains`):
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each

@@ -595,6 +595,8 @@ def test_assumptions_follow_the_rank_regime():
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
+    fixed = Orthogonal(rank=ExactRank(ONE))
+    assert (fixed.cap, fixed.structure, fixed.assumes) == (ExactRank(ONE), Structure.FLAT, Orthogonal().assumes)
     # polar's lr is rank-free; the linear branch's entries do not grow with r, so its lr reads the full rank
     assert Orthogonal(branch="linear").assumes == (FULL_RANK_GRADIENT, FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH,
                                                    ORTHOGONAL_INPUT_CAPTURE)
@@ -612,19 +614,19 @@ def test_assumptions_follow_the_rank_regime():
     assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
     assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
     assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
-    # one-sided rotation has only the rank-one model: "auto" reads it where R is the smallest fixed term at the base,
-    # any other reading (the fans "full", or a growing R below them: its Mono) is refused; there is no default
+    # One-sided rotation needs the one-coordinate model.
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     one_sided = Rotated(True, False, rank="auto")
-    few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8)
-    many = dataclasses.replace(few, base_uses=1024)
+    one = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=1)
+    few, many = (dataclasses.replace(one, base_uses=r) for r in (8, 1024))
     growing = dataclasses.replace(few, uses=Mono.of(batch=1))
-    assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
+    assert one_sided.resolved(one).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
+    assert Rotated(rank="auto").resolved(few).rank == ExactRank(ONE)
     assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
-    for rank in ("full", n(1)):
+    for rank in ("full", n(1), ExactRank(ONE)):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
-    for refused in (many, growing):
+    for refused in (few, many, growing):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             one_sided.resolved(refused)
     with pytest.raises(DerivationError, match="only at rank 'one'"):

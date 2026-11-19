@@ -1,8 +1,8 @@
 """Shampoo's and SOAP's gradient rank (`calculus.Kronecker` / `Rotated`, ``rank="auto"``): the shared reading
 (`calculus.read_rank`) of r = min(R, b_in, b_out) at the declared base counts, and the executed statistics.
 
-* R above both fans at the base reads "full" (stated), with the crossover where R stops growing with them; R below them
-  reads R (fixed: rank one); an explicit "one" is Qiu et al.'s rank-one model, stated; undeclared counts refuse.
+* R above both fans at the base reads "full" (stated), with its crossover; R below them reads its counted exponent
+  or "one" for a single fixed direction. Undeclared counts refuse "auto".
 * On a zoo transformer at batch x positions >> width, the executed L = G G^T (Shampoo) and SOAP's rotated second moment
   move with width as the derived eps exponent says, and not as the rank-one one does; at one example and position the
   rank-one exponent is the one that fits. float64 on CPU, 24 seeds.
@@ -20,8 +20,8 @@ import torch
 from tensor_engine import Mono, derive_for, format_table, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import (FULL_RANK_GRADIENT, RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP,
-                                    Chain, counted_rank, read_rank)
+from tensor_engine.calculus import (FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT,
+                                    RANK_READING, SHAMPOO, SHAMPOO2, SOAP, Chain, counted_rank, read_rank)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
@@ -136,13 +136,20 @@ def test_uses_below_the_fans_read_the_use_count(name, rho):
 
 
 @pytest.mark.parametrize("name", PRESETS)
-def test_fixed_uses_below_the_fans_read_rank_one(name):
-    """4 fixed uses read "one" (R = 4 at the base, held: the open todo on a fixed R > 1), equal to a stated rank one,
-    given on undeclared counts (declared, they refuse it: `check_rank_one`)."""
+@pytest.mark.parametrize("uses,rank,structure", [(1, "one", Structure.ALIGNED), (4, ExactRank(ONE), Structure.FLAT)])
+def test_fixed_uses_below_the_fans_read_the_counted_rank(name, uses, rank, structure):
+    """The fixed count selects the structure and spectrum premise, with the explicit regime's coefficients."""
     preset = PRESETS[name]
-    _, rules = _derived(_counted(4), _ranked(preset, "auto"))
-    _, one = _derived(_counted(None), _ranked(preset, "one"))
-    assert format_table(rules) == format_table(one)
+    graph, auto = _counted(uses, ONE), _ranked(preset, "auto")
+    d, rules = _derived(graph, auto)
+    _, explicit = _derived(_counted(None, ONE), _ranked(preset, rank))
+    assert format_table(rules) == format_table(explicit)
+    for w in HIDDEN:
+        reading = read_rank(d.params[w].geometry, auto.transform)
+        assert (reading.rank, reading.base, d.params[w].structure) == (rank, uses, structure)
+        assert {RANK_READING, LAG_LIFT} <= set(d.param_stated[w])
+        assert not {RANK_ONE_GRADIENT, FULL_RANK_GRADIENT} & set(d.param_stated[w])
+        assert (FLAT_GRADIENT_SPECTRUM in d.param_stated[w]) == (structure is Structure.FLAT)
 
 
 @pytest.mark.parametrize("name", PRESETS)

@@ -16,7 +16,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from .exponents import Envelope, Mono, Var, is_mono
+from .exponents import ONE, Envelope, Mono, Var, is_mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -80,9 +80,9 @@ class Propagation:
 
 @dataclass(frozen=True)
 class ExactRank:
-    """A flat update's rank r itself, read at the base build (`calculus.read_rank`): not a cap R the rules take the min
-    of with the fans. ``read``: `read_rank`'s, whose shrinking r holds until its crossing at one term per step (a
-    declared rank cannot shrink); not compared, and set only by `reading`."""
+    """The exponent of a flat update's counted rank r, after any minima with the fans. A zero exponent leaves its
+    base value unspecified. ``read`` marks a graph reading (`calculus.read_rank`), which may shrink until its crossing
+    at one term per step. The flag is excluded from equality."""
     r: Mono
     read: bool = field(default=False, init=False, compare=False)
 
@@ -93,7 +93,7 @@ class ExactRank:
         return rank
 
     def __str__(self) -> str:
-        return f"exactly {self.r}"
+        return "fixed" if self.r == ONE else f"exactly {self.r}"
 
 
 class GradientScale(Choice):
