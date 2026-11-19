@@ -1,0 +1,132 @@
+**Proved.** For a fixed training horizon, the quantity that determines a group’s optimal learning rate is the change in terminal risk caused by changing that rate **through the entire training run**. It includes the group’s effect on later features, on the gradients received by other groups, and on Adam’s future moments. Even the ordering of the optimal rates can reverse on the same graph when only the labels change.
+
+**Numerical (from the cited measurements).** P132 supports a narrower and practically valuable conclusion. On these two corpora, a ray of rates found on one corpus and rescaled on the other was competitive with the available free tuning. The experiment does not identify a unique ray. Its clearest example is KDA/code. The fitted MLP-output and embedding rates were **identical**, yet their isolated first steps moved the logits by a factor of **14** apart. A large movement at a good configuration and a need for a large learning-rate constant are different findings. [P132 verification][verify] · [Raw group rates and movements][raw]
+
+## 1. What determines the ratios
+
+**Proved.** Fix the graph and parameterization, the engine’s rate multipliers \(s_g>0\), schedule \(w_t\), optimizer, initialization law, batch law, horizon \(T\), and evaluation objective. Write the actual rate as \(\eta_{tg}=w_ts_gc_g\). For P132 the relevant objective is
+\[
+F_P(c)=\mathbb E\,L_{\mathrm{val},P}(\theta_T(c)).
+\]
+A separate definition of “maximal feature learning” would give a separate optimization problem. For example, a parameter group can move every class logit by the same input-dependent amount. Its RMS logit movement can then be arbitrarily large while its softmax probabilities and cross-entropy stay exactly fixed. P132 selected rates by terminal validation cross-entropy. [Training and probe implementation][tiny]
+
+**Proved.** Let \(z_t=(\theta_t,m_t,v_t)\), \(z_{t+1}=\Phi_t(z_t,c,\xi_t)\), and \(U_t=\widehat m_{t+1}/(\sqrt{\widehat v_{t+1}}+\epsilon)\). Let \(P_g\) project onto group \(g\). Assume differentiable updates along the sampled paths, rate-independent randomness, and an integrable bound allowing differentiation under the expectation. For the Adam update used in P132, define the backward derivatives
+\[
+\lambda_T=(\nabla_\theta L_{\rm val}(\theta_T),0,0),\qquad
+\lambda_t=(D_z\Phi_t)^\top\lambda_{t+1}.
+\]
+With \(x_g=\log c_g\), the chain rule gives the exact identity
+\[
+\boxed{\displaystyle
+\frac{\partial F_P}{\partial x_g}
+=-\mathbb E\sum_{t=0}^{T-1}\eta_{tg}
+  \big\langle P_g\lambda_{t+1}^{\theta},P_g U_t\big\rangle .}
+\tag{1}
+\]
+The inner product values the step by what it ultimately does to validation loss. Its sign can change during training. At an interior free optimum every sum in (1) vanishes. Optimizing a scalar on a fixed ray only makes **the sum over groups** vanish. Large opposing group derivatives can survive a perfect scalar scan. Under convexity in \(x\), vanishing of all derivatives is also sufficient for a global optimum. Without convexity it is a stationarity test. [P132 trajectory derivation, §§7.5–7.6][p132]
+
+**Proved.** A group’s share of the achieved loss decrease is a different quantity from (1). Even for the separable risk \(F(c)=\tfrac12\sum_g h_g(c_g-d_g)^2\), \(h_g,d_g>0\), moving from \(0\) to the optimum earns group \(g\) a decrease of \(h_gd_g^2/2\). Those shares can be changed arbitrarily by changing the \(h_g\) while all optimal rates stay fixed. In a shared stream there is also mixed work. A quadratic term \(H_{gh}c_gc_h\) has no unique allocation between its two groups without an attribution convention. Equalizing historical loss shares is therefore neither a necessary optimality condition nor a way to recover the rates.
+
+**Proved.** There is a useful computable special case. Suppose the response over the relevant range is affine, \(z(c)=z_0-\sum_g c_gv_g\), and evaluation loss is quadratic in \(z\) there, with Hessian \(W\). The directions may be random. Then
+\[
+ a_g=\mathbb E\langle\nabla_z L(z_0),v_g\rangle,\qquad
+ H_{gh}=\mathbb E[v_g^\top Wv_h],\qquad c^*=H^{-1}a
+ \tag{2}
+\]
+when \(H\succ0\) and \(H^{-1}a>0\). This follows by expanding the loss before taking the expectation. Thus even an exact RMS response for each group omits both its signed alignment with the target and its interactions with other groups. For a proposed ray \(r>0\), the exact criterion in this model is **\(a=D H r\) for some \(D>0\)**. The graph supplies the paths through which the \(v_g\) act. The data and optimizer state supply their realized directions, the residual against which they are valued, and their joint distribution. [P132 joint quadratic criterion, §6.2][p132]
+
+**Proved.** Adam changes the directions in (1) and (2). At the first bias-corrected step a coordinate moves in direction \(g/(|g|+\epsilon)\). At later times, with corrected first- and second-moment weights \(a_k,b_k\), weighted Cauchy–Schwarz gives \(|U|\le(\sum_k a_k^2/b_k)^{1/2}\). This bound is uniform in time for \(0<\beta_2<1\) and \(\beta_1^2<\beta_2\), as in P132. The bound can exceed one. For a stationary coordinate with independent Gaussian noise, zero \(\epsilon\), and mean-to-noise ratio \(r\), the expected direction is linear to first order near \(r=0\) and tends to \(\operatorname{sign}(r)\) as \(|r|\to\infty\). Formula (6) in the cited theory extends this response to a **prescribed** sequence of means using different memory weights in the numerator and denominator. Conditioning on a mean history generated by training generally changes the noise law. Substituting that history into the prescribed-history formula is an approximation. Even exact sign saturation leaves the distance worth moving, the loss curvature, and the useful duration of that direction unspecified. [Adam response, formulas (1), (6), (8), and (9)][adamtheory] · [Adam referee][referee]
+
+**Numerical (from the cited measurements).** On the separate width-128 TinyShakespeare experiment, a bounded state-carrying surrogate moved the hybrid quadratic-surrogate optima by 2.25–2.45 octaves, removing much of the error from a frozen inverse second moment. Yet at initialization at most \(6\times10^{-5}\) of coordinates in each model had estimated SNR at least 10. That experiment measured **base-rate** optima. It supplies evidence for carrying and bounding Adam’s response, without establishing high-SNR saturation as the cause of P132’s group ordering. The pre-registered whole-model \(\kappa\) replication likewise passed 3 of 9 pairs for rules times \(\kappa\), against a registered target of 7. [Bounded-Adam report][bounded] · [Whole-model replication][rep]
+
+## 2. What the engine can predict without training
+
+**Proved — counterexample with cross-entropy and overlapping groups.** Take \(k\ge2\) scalar parameter groups, initialize \(\theta=0\), and give \(k\) contexts equal probability. Their binary logits are \(A\theta\), with \(A=I+\gamma\mathbf1\mathbf1^\top\), \(\gamma>0\). Every group affects every context. Choose any \(d\in(0,\infty)^k\) and set the true label probabilities to \(\sigma(Ad)\), coordinatewise. Take one full-population Adam step with zero moments, \(\epsilon=0\), and unit schedule and engine multipliers. Every initial gradient is negative, so after the step \(\theta=c\). Population cross-entropy is uniquely minimized at \(Ac=Ad\), hence **\(c^*=d\)**. All columns of \(A\) have the same norm, the initial loss Hessian \(A^\top A/(4k)\) is the same for every \(d\), and all first-step Adam signs agree. The two choices \(d=(1,4)\) and \(d=(4,1)\) reverse the optimal ordering while preserving even the aggregate label frequencies and entropy by permutation. More generally, the labels can realize every positive rate ray on this one graph.
+
+**Proved — the obstruction persists over a prescribed horizon, even with identical gradient histories.** Here is a stronger example for any finite \(T\), positive schedule, ordinary bias-corrected Adam with \(\epsilon>0\), and admissible constants \(0\le c_g\le C\). Use identity outputs and a summed Huber loss against targets \(d_g\), normalized so its derivative is \(-1\) when \(\theta_g<d_g-\delta\). Start at zero. Put \(S_t=\sum_{j=1}^t w_j/(1+\epsilon)\). Choose \(\delta<C(S_T-S_{T-1})\) and choose each target in the open interval
+\[
+ C S_{T-1}+\delta<d_g<C S_T.
+\]
+For **every** admissible configuration all training gradients through the last update equal \(-1\). Indeed, induction gives \(\theta_{tg}=S_tc_g\), and every pre-update point remains in the linear part of the loss. Terminal loss has the unique zero \(c_g^*=d_g/S_T\). Permuting the targets reverses any chosen ordering while keeping every training gradient, Adam moment, and unit-rate feature response identical at corresponding configurations. Even a trajectory-average response can be exact and omit the information that matters. Here the missing quantity is the terminal target distance.
+
+**Proved — minimal information.** For a family of tasks with unique positive optima, a statistic \(S(P)\) identifies ratios exactly **if and only if** any two tasks with the same statistic have positively collinear optima. Necessity follows because a predictor must give the same answer on the same input. Sufficiency follows by assigning each value of the statistic its common ray. The cross-entropy example makes the lower bound sharp. Fix \(d_k=1\) and vary the other \(k-1\) coordinates on an open set. An exact continuous real-valued summary must distinguish that whole set, so it needs at least \(k-1\) real coordinates by invariance of dimension. The \(k-1\) log ratios attain the bound. For strict ordering alone the bound is \(k!\) distinguishable outcomes, since all permutations occur. These are information bounds for unrestricted tasks. They do not require a full Hessian or a training trace on every restricted family, and the dimension claim excludes discontinuous encodings of many reals into one.
+
+**Proved — positive graph-only cases.** A graph automorphism ties two rates if it exchanges those groups, preserves the **entire** initialization, data, optimizer and evaluation law, and the optimum is unique. More generally, if \(F_P(c)=A_P\Psi_G(c/D_P)+B_P\), \(A_P,D_P>0\), a unique minimizer of the known \(\Psi_G\) gives the graph ray. P132 gives a more concrete conditional predictor. In its separable model, writing \(n_g=b_g/B_g\), the risk is
+\[
+ \sum_g\big[C M_g(\kappa_gc_g)^{-\alpha}+n_g\kappa_gc_g\big],
+ \qquad
+ c_g^*=\frac{1}{\kappa_g}
+       \left(\frac{\alpha C M_g}{n_g}\right)^{1/(\alpha+1)} .
+\]
+This follows by differentiating, for positive coefficients and common \(\alpha>0\). Graph-known relative profiles of \(\kappa_g\) and \(M_g/n_g\) therefore suffice without fitting. Inverse \(\kappa_g\) alone requires equal \(M_g/n_g\) across groups. The spectral interpretation of this risk additionally requires its low-curvature asymptotic to apply at the chosen horizon. P132 supplies no such certificate for MLP, gate, and attention groups in these hybrids. [P132, §§2–4 and 7.5][p132] · [Verification of the hypotheses and their limits][verify]
+
+**Proved — why successful scalar transfer is weaker than identification.** Suppose \(F_P\) is locally quadratic in log rates with positive-definite Hessian \(H\) at its optimum. If another corpus supplies log rates displaced by \(e\), retuning their scalar removes the displacement along \(\mathbf1\). The resulting regret is, to second order,
+\[
+ \frac12\min_b(e+b\mathbf1)^\top H(e+b\mathbf1).
+\]
+Large errors along directions of small curvature can cost almost nothing. Within-architecture transfer also leaves open whether the same dataset scalar works across architectures after fixing a normalization for each graph ray.
+
+**Numerical (from the cited measurements).** This distinction matters for GDN. Its prose-to-code log rate ratios spanned **4 octaves** across groups, yet transferring the other corpus’s ray gave \(+0.008\pm0.008\) nats against the free reference on prose and \(-0.076\pm0.048\) on code. KDA’s two selected rate vectors were exactly proportional. Its single factor-two coordinate pass had changed only `attn_o` from uniform. The hybrid tuning used one selection seed and two paired evaluation seeds. The supported empirical conclusion is competitive transferred **loss** on these corpora. Uniqueness of the ratios and statistical equivalence to a population optimum remain unmeasured. [Raw cross-dataset contrasts][raw] · [Tuning and transfer protocol][verify]
+
+## 3. What explains the hybrid spread
+
+**Numerical (from the cited measurements).** The following compares the same statistic across architectures. Each cell uses P132’s saved \(\rho_g\), the RMS logit movement when group \(g\) alone takes a sign step at its selected **base** rate. This probe uses the full base rate even though training begins with warmup. The last two columns divide by the ordinary median over all groups in that row. [Raw measurements][raw] · [Movement implementation][sweep]
+
+| Architecture and corpus | SD of \(\log_2\rho_g\) | Range of \(\log_2\rho_g\) | MLP-in / median | MLP-out / median |
+|---|---:|---:|---:|---:|
+| Dense, prose | 0.61 | 1.92 | 1.00 | 1.42 |
+| Dense, code | 0.39 | 1.08 | 1.01 | 1.31 |
+| GDN, prose | 1.27 | 4.18 | 3.88 | 4.03 |
+| GDN, code | 1.43 | 4.99 | 2.31 | 4.87 |
+| KDA, prose | 1.08 | 3.56 | 2.00 | 3.27 |
+| KDA, code | 1.12 | 3.80 | 2.19 | 3.96 |
+
+**Numerical (from the cited measurements).** The hybrid–dense difference survives like-for-like comparison. The dense **ranges** are 1.08–1.92 octaves, and 0.39–0.61 are its **standard deviations**. The raw hybrid MLP excess is **2.00–4.87×** under the stated all-group median. The report’s “3–7×” does not reproduce with that denominator. Its \(+0.94\) Spearman endpoint also belongs to **sign coherence**. The saved gradient-SNR correlations span \(-0.45\) to \(+0.60\). [Raw statistics][raw] · [P132 report][verify]
+
+**Proved.** There is an exact descriptive decomposition. Define the operating-step secant \(\kappa_g^{\rm sec}(c_g)=\rho_g(c_g)/c_g\). Then for any pair,
+\[
+ \log_2\frac{\rho_g}{\rho_h}
+ =\log_2\frac{c_g}{c_h}
+ +\log_2\frac{\kappa_g^{\rm sec}(c_g)}{\kappa_h^{\rm sec}(c_h)} .
+ \tag{3}
+\]
+The first term measures the rate choice. The second measures what that choice does to the probe. Equation (3) can locate the source of an observed spread without claiming to explain why a configuration scored well.
+
+**Numerical (from the cited measurements).** In **KDA/code**, the two extreme groups are MLP-out and embedding. Both had rate \(0.012\), so their entire 3.80-octave range came from the secant term. In **GDN/code**, MLP-out versus attention-out gives \(1.075/0.0337\simeq31.9\), comprising a \(4\times\) rate ratio and an \(8.0\times\) secant ratio. In **GDN/prose**, the extremes are mixer-QKV and attention-out. Their \(18.1\times\) movement ratio comprises a \(16\times\) rate ratio and only a \(1.13\times\) secant ratio. Even the two GDN ranges have different explanations at this level. In **dense/code**, the embedding rate was about \(48\times\) the MLP-output rate, yet their movements were \(0.78\) and \(1.06\). The dense tuning compensated much more closely for differences in response. [Saved rates and per-group movements][raw]
+
+**Proved.** The hybrid graph contains a mechanism for a large, step-dependent secant. A delta head decays its previous state, erases along a key, writes a gated key–value update, and reads the state along a query. The readout then passes through head RMSNorm and an output gate. For a head vector \(y\) of dimension \(h\), put \(s^2=\|y\|^2/h+\epsilon_N\). The normalization derivative is
+\[
+ D(y/s)=I/s-yy^\top/(h s^3).
+\]
+Tangential perturbations have gain \(1/s\), while radial ones have gain \(\epsilon_N/s^3\). A small readout can be highly sensitive to a change of direction. A finite change samples different gains along its path. With positive fixed \(\epsilon_N\), RMSNorm itself is smooth, so a failure to converge on a tested finite-difference grid does not establish nonexistence of a derivative. The hybrid also aggregates MLP parameters across four layers and attention parameters across only the final layer. Those paths and multiplicities are graph facts. Readout norms, directions, gate values, and alignment of the layers’ effects are additional inputs to any quantitative prediction. [P132 model][tiny] · [Delta scan at the verified engine revision][scan] · [KDA implementation at that revision][kda]
+
+**Numerical (from the cited measurements).** GDN mixer-QKV’s measured central-difference \(\kappa\) changed from 1856 to 2793 as the displacement went from \(10^{-5}\) to \(10^{-7}\). Its operating-step secants were 395, 189, and 100 at \(3\times10^{-4},10^{-3},3\times10^{-3}\). Dense varied by at most 15% over that operating range. Recomputing \(\kappa\) after 30 untuned steps recovered only 0.078 nats on GDN/prose and 0.027 on KDA/prose. Even self-consistent equal finite movements lost 0.075–0.314 nats against the hybrid free references. A shared rate was within 0.008 nats in three of four hybrid cells, with GDN/prose the exception at \(+0.120\pm0.028\). Thus finite-step nonlinearity explains a defect of the infinitesimal probe. Correcting it did not recover the loss-optimal rate pattern. [P132 secants, correction runs, and paired regrets][verify]
+
+**Proved, conditional on PyTorch’s documented dtype-dependent RMSNorm default.** There is a further probe confound. P132’s `kappa` calls `deepcopy(model).double()`, while the GDN and KDA head RMSNorm calls omit `eps`. For float32 training and float64 probing this changes the normalization epsilon along with precision. Near zero, the probe and training network can therefore compute materially different maps. The sign probe also omits Adam’s coordinatewise \(\epsilon\). Both choices are visible in the implementation. Their contribution to the measured spread has not been isolated. [P132 probe][tiny] · [KDA head][kda] · [PyTorch RMSNorm epsilon convention](https://docs.pytorch.org/docs/2.9/generated/torch.nn.RMSNorm.html)
+
+**Heuristic.** Small recurrent readouts, normalization, and downstream gates offer a specific explanation for why the hybrids’ initial logit movements vary more than dense’s. Whether an MLP update is worth taking depends further on whether its movement points toward useful residuals and on what it enables later groups to learn. Dense’s relatively stable secants made movement balancing a better empirical ray on this setup. The existing measurements do not isolate a causal MLP preference, a saturation mechanism, or a graph-derived numerical value for any of the six spreads. KDA in particular needs no MLP rate preference to produce its observed MLP movement excess.
+
+## 4. A decisive pre-registration
+
+**Heuristic — predictor to register.** Give the engine two separately scored predictions. With graph information alone, use one shared base constant on its derived exponents as the baseline. With a fixed pilot trajectory available, predict a correction using (1). At a predeclared shared base \(2^{-7}\), use four pilot seeds to estimate the gradient \(g\) and full Hessian \(H\) of **terminal validation CE in log-two group rates**, differentiating through all 300 Adam steps. Minimize \(g^\top u+\tfrac12u^\top H u\) on \([-2,2]^k\), using the minimum-norm minimizer to break ties, then remove the mean of \(u\) to publish the predicted ray. Freeze this ray before any free-rate search. This is a prospective, data-dependent predictor with an explicit pilot cost. Its claim is that a local model predicts useful finite changes on fresh seeds. Equation (1) alone gives no such guarantee.
+
+**Heuristic — experimental design and decision rules.**
+
+1. **Separate graph, task, and seed transfer.** Freeze the P132 architecture, grouping, schedule and horizon. Use new document-level prose/code splits and two synthetic byte tasks. In the synthetic pair, copy the byte at lag 1 or lag 16 with probability 0.8 and otherwise draw a uniform byte. Use stationary uniform marginals. This changes which context is useful while preserving byte frequencies. Publish each task’s predicted rate ordering and, separately, its predicted movement ordering before outcome runs.
+2. **Use independent references.** On disjoint tuning seeds, give every ray the same scalar scan. Include shared base, inverse finite-step \(\kappa\), equal finite movement, the full trajectory predictor, and its diagonal-\(H\) ablation. Find a free reference with several starts, repeated half-octave coordinate passes, and pairwise moves until a full pass gives no improvement. Score all frozen choices on 32 fresh paired seeds and untouched validation windows. Record computation per predictor as well as CE.
+3. **Decide loss transfer and ratio identification separately.** Predeclare 0.02 nats as the practical loss margin. Call a ray loss-competitive only if the simultaneous one-sided 95% upper bounds on paired regret are below the margin in every primary hybrid cell. For ordering, score group pairs whose independently profiled rate contrast is resolved by at least one octave across tuning replicates. Require at least 75% correct ordering and at least three resolved pairs per architecture. Too few resolved contrasts gives an **inconclusive ordering** even if the ray passes on loss. A reproducible reversal of a resolved pair on the same graph falsifies a universal graph ordering for those tasks.
+4. **Isolate the mixer mechanism.** At identical saved weights and batches, cross probe dtype with **explicitly fixed training RMSNorm epsilon**. Compare autodiff directional derivatives, central differences over a predeclared grid, and finite secants at the operating rates. Use the actual Adam direction alongside the sign probe. Stratify readouts by their pre-normalization RMS. The near-zero normalization hypothesis predicts the largest derivative–secant discrepancies in the smallest-RMS stratum and attenuation when the normalization floor is raised. Changing only the probe while holding the trained weights fixed tests the measurement mechanism. A separate paired training intervention is required to attribute a change in optimal rates to that mechanism.
+
+**Proved.** The experiment has two distinct falsifiers. A held-out off-ray improvement establishes that the tested ray misses a better attainable configuration. A same-graph reversal establishes that architecture alone cannot determine that pair’s ordering on the tested task family. Conversely, low regret with unresolved rate contrasts supports tuning one scalar in practice while leaving the mathematical ratios unidentified.
+
+[verify]: https://github.com/SwayStar123/Tensor-Engine/blob/2b0f0e6c2f6e61e89d92330e1f672eb32e730032/pro_answers/verify/p132.md
+[raw]: https://github.com/SwayStar123/Tensor-Engine/blob/2b0f0e6c2f6e61e89d92330e1f672eb32e730032/pro_answers/verify/p132_checks/results/analysis.json
+[tiny]: https://github.com/SwayStar123/Tensor-Engine/blob/2b0f0e6c2f6e61e89d92330e1f672eb32e730032/pro_answers/verify/p132_checks/tiny.py
+[sweep]: https://github.com/SwayStar123/Tensor-Engine/blob/2b0f0e6c2f6e61e89d92330e1f672eb32e730032/pro_answers/verify/p132_checks/sweep.py
+[p132]: https://github.com/SwayStar123/Tensor-Engine/blob/2b0f0e6c2f6e61e89d92330e1f672eb32e730032/pro_answers/p132.txt
+[adamtheory]: https://github.com/SwayStar123/Tensor-Engine/blob/dbb40f7ad3775c10f24071bf7016665bbaf106f0/results/codex62/adam/gpt-6.2-sol.md
+[referee]: https://github.com/SwayStar123/Tensor-Engine/blob/dfde99075501d8e34ad9649eb3b052a7afc17e77/verify/codex62_adam.md
+[bounded]: https://github.com/SwayStar123/Tensor-Engine/blob/130578a2899ea07d4de7713ed82c4e2c8f0d4cf4e2c8f0d4cf4/research/absolute_lr_adam/REPORT.md
+[rep]: https://github.com/SwayStar123/Tensor-Engine/blob/979dbb3669544cc7e587d67f4b82a01ae7248655/research/model_kappa_replication/REPORT.md
+[scan]: https://github.com/SwayStar123/Tensor-Engine/blob/b984aeaff0f223fe7c909b7bb4b439d4bfb7e9eb/tensor_engine/torch_ops.py#L33
+[kda]: https://github.com/SwayStar123/Tensor-Engine/blob/b984aeaff0f223fe7c909b7bb4b439d4bfb7e9eb/experiments/models/kimi.py#L55

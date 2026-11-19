@@ -1,0 +1,138 @@
+**Proved, under the loss model below.** Write \(K=D/B\), and define the positive duration exponent by \(\eta_*\propto D^{-\gamma}\) at fixed batch. Suppose that at matched fractions of optimally tuned runs the effective gradient magnitude, curvature and noise scale vary as \(g\propto K^{-u}\), \(h\propto K^{-v}\) and \(B_{\rm simple}\propto K^\kappa\). In the noise-dominated regime, the model gives
+
+\[
+\boxed{\gamma_{\rm Adam}=u-v+\frac{\kappa}{2},
+\qquad \gamma_{\rm SGD}=\kappa-v.}
+\]
+
+**Heuristic, for the reported LM.** The particularly testable explanation is that the noiseless Adam step length \(g/h\) changes little across horizons. Then \(\gamma_{\rm Adam}=\kappa/2\). The two-seed noise probes give retrospective exponent estimates of **0.35, 0.15 and 0.13**, against observed values of **0.37, 0.20 and 0.11**. The missing measurement is how \(g/h\) changes on the states that determine terminal loss. The gradient noise scale and a power law for loss alone do not identify the optimal peak rate.
+
+## 1. What fails off the matched horizon
+
+**Proved, for independent samples and a locally frozen gradient.** Use the same sampling unit for \(B,D\) and \(S=B_{\rm simple}=\operatorname{tr}\Sigma/\lVert G\rVert^2\). The reports measure batch and \(S\) in sequences. Their fixed sequence length makes the token and sequence duration ratios identical. For \(K\) SGD steps, the squared norm of accumulated mean motion divided by the trace of accumulated noise covariance is
+\[
+\frac{\eta^2 K^2\lVert G\rVert^2}
+     {\eta^2 K\operatorname{tr}\Sigma/B}=\frac{D}{S}.
+\]
+A scalar frozen preconditioner cancels in the same calculation. Changing the lr cannot restore this ratio. A finite change can preserve orders of magnitude, but a ratio tending to infinity precludes matching both a finite nonzero drift and a finite nonzero diffusion by one lr. For Adam with different coordinate denominators, the global trace ratio is only a proxy.
+
+**Proved, under the engine’s stated weak-force hypotheses.** `SDE_STEPS` gives \(K=D/B\). With fixed per-sample noise scale, fixed displacement scale, matched \(D/S\), compatible optimizer clocks and a noise-dominated denominator, the trajectory factors are \(\sqrt{B/D}\) for Adam and \(B/\sqrt D\) for plain SGD. The base convention \(A/\sigma=1/2\) does not determine how the force evolves on a longer run. PR #329 makes the matched family an assertion. The code separately states `OPTIMUM_TRANSFER`, a condition on the shape of terminal risk around its minimum. [PR #329 implementation](https://github.com/SwayStar123/Tensor-Engine/blob/2aee1c00a17502632338302d8b48b5f988a50680/tensor_engine/sde.py) · [Step-count claim](https://github.com/SwayStar123/Tensor-Engine/blob/2aee1c00a17502632338302d8b48b5f988a50680/tensor_engine/claims/schedules.py)
+
+**Proved, under fixed-displacement drift matching.** There is a tempting extension that the measurements point *away* from. In the noise-dominated scalar Adam approximation, the mean normalized update has size \(\sqrt{B/S}\). Keeping \(K\eta\sqrt{B/S}\) fixed gives \(\eta\propto\sqrt{BS}/D\). If \(S\propto D^\kappa\) with \(\kappa<1\), this gives \(\gamma=1-\kappa/2>1/2\). The observed exponents lie on the other side of \(1/2\). An explanation of the measurements needs a criterion for terminal loss.
+
+## 2. A duration law obtained by optimizing terminal loss
+
+**Heuristic, as a model of training.** Let \(x=L-L_\infty>0\) be excess loss. Assume that \(x\) describes progress well enough that the gradient magnitude \(g\), positive effective curvature \(h\), and noise scale \(S\) are functions of \(x\), shared across the transfers. Assume independent batch noise and a quadratic approximation to expected loss change. For the Adam calculation, assume a scalar or effectively isotropic group with a tracked population RMS denominator \(g\sqrt{1+S/B}\), negligible \(\epsilon\), and negligible momentum lag in the loss response. Assume the resulting loss dynamics also order runs by their expected terminal validation loss. These are substantive hypotheses about the optimizer and task.
+
+**Proved, within that model.** Write the progress per step at lr \(\eta\) as
+\[
+-\frac{dx}{dk}=\eta P(x,B)-\frac{\eta^2}{2}Q(x,B).
+\]
+The two coefficients and the rate maximizing instantaneous progress are
+
+| Optimizer | \(P\) | \(Q\) | \(\eta_{\rm local}=P/Q\) |
+|---|---:|---:|---:|
+| SGD | \(g^2\) | \(h g^2(1+S/B)\) | \(h^{-1}(1+S/B)^{-1}\) |
+| Population-RMS Adam | \(g(1+S/B)^{-1/2}\) | \(h\) | \((g/h)(1+S/B)^{-1/2}\) |
+
+The SGD row follows by taking the expectation of the linear and quadratic loss terms. Dividing the stochastic gradient by its population RMS gives the Adam row. In particular, the quadratic cost of an Adam step is \(h\eta^2/2\) in this model. For a fixed peak rate used throughout training, the terminal optimum still has to be derived.
+
+**Proved, for a constant rate and a power-law regime.** Suppose near low loss
+\[
+g(x)\sim g_0x^a,\qquad h(x)\sim h_0x^b,\qquad S(x)\sim S_0x^{-c},\qquad c>0,
+\]
+with positive prefactors. At fixed \(B\), the late run is noise-dominated. In the leading-power model the progress equation has the form
+\[
+-\dot x=U\eta x^m-V\eta^2x^{m-n},\qquad U,V>0,
+\]
+with the following exponents.
+
+| Optimizer | \(m\) | \(n\) |
+|---|---:|---:|
+| SGD | \(2a\) | \(c-b\) |
+| Population-RMS Adam | \(a+c/2\) | \(a+c/2-b\) |
+
+For the row in question assume \(m>1,\ n>0\), a fixed starting loss, and no binding stability cap. The shortest time to reach \(x\) with one constant lr is obtained by putting \(z=V\eta/(Ux^n)\) and minimizing over \(0<z<1\):
+\[
+K(x,z)=\frac{V}{U^2}x^{-(m+n-1)}
+ \frac1z\int_1^{x_0/x}\frac{y^{-m}}{1-zy^{-n}}\,dy.
+\]
+The limiting integral is finite in the interior. The objective diverges at both endpoints and has a unique interior minimum because \(1/[z(1-zy^{-n})]\) is strictly convex in \(z\). Thus the optimal \(z\) approaches a positive constant. Inverting the hitting time gives the terminal optimum
+\[
+x_*(K)\asymp K^{-p},\qquad
+\eta_*(K)\asymp K^{-\gamma},\qquad
+p=\frac1{m+n-1},\qquad \gamma=\frac{n}{m+n-1}.
+\]
+This derives the loss power law and the optimal-lr power law from the same dynamics. It also gives \(S\asymp K^{pc}\) at a fixed positive fraction of a tuned run.
+
+**Proved, in the interior regime just specified.** Both optimizer rows give \(p=1/(2a+c-b-1)\). Substituting \(u=pa,\ v=pb,\ \kappa=pc\) yields the two duration laws at the top. An independent check on the Adam calculation is
+\[
+\boxed{\gamma_{\rm Adam}=(1+p-v)/2.}
+\]
+The curvature decay can therefore falsify the explanation even when the noise-scale prediction looks good. In this model \(0<\gamma<1\), with \(1/2\) attained when \(n=m-1\). At \(n=0\), the progress equation separates as \((U\eta-V\eta^2)x^m\) and the optimal rate is exactly constant. For a fixed fractional schedule \(\eta f(k/K)\), the substitution \(x=K^{-p}Y(k/K)\), \(\eta=K^{-\gamma}z\) removes the same powers of \(K\). Transferring the peak exponent then requires the rescaled terminal risk to have a stable interior minimizer. A binding cap, a different optimizer clock, or a schedule whose optimum leaves that regime needs its own analysis.
+
+**Proved counterexample to identification from loss and noise growth.** In this loss model take \(c=1\). The two choices \((a,b)=(1,0)\) and \((5/4,1/2)\) both give \(x_*\asymp K^{-1/2}\), \(S\asymp K^{1/2}\), and hence the same growing \(D/S\). All four optimizer cases satisfy the interior conditions. Yet the Adam duration exponents are \(3/4\) and \(5/8\), and the SGD exponents are \(1/2\) and \(1/4\). Even exact knowledge of both observed powers leaves an ambiguity. More generally, for any smooth terminal risk \(R(\log D,\log\eta)\) with a unique interior minimum of positive curvature, implicit differentiation gives \(\gamma=R_{\log D,\log\eta}/R_{\log\eta,\log\eta}\) at the optimum. Observing the loss *value* along the optimum does not supply either derivative.
+
+## 3. What the three duration pairs say
+
+**Numerical (from the cited measurements).** At \(B=16\), the following uses actual peak lrs, including the engine multiplier. The noise column uses the report’s two-seed mean log-ratio at matched quarter and half fractions. Since each duration ratio is four, \(\kappa_{\rm probe}=\Delta\log_2 S/2\). [Regime report](https://github.com/SwayStar123/Tensor-Engine/blob/4f192980cac0eecdd72ddf39cbc6fc56cfeaffdf/research/batch_duration_regime/REPORT.md) · [Underlying tables](https://github.com/SwayStar123/Tensor-Engine/blob/4f192980cac0eecdd72ddf39cbc6fc56cfeaffdf/research/batch_duration_regime/logs/report.txt)
+
+| Steps | Actual \(\Delta\log_2\eta_*\) | Observed \(\gamma\) | \(\Delta\log_2 S\) | \(\kappa_{\rm probe}/2\) |
+|---|---:|---:|---:|---:|
+| 100 → 400 | −0.75 | 0.375 | 1.41 | 0.353 |
+| 400 → 1,600 | −0.40 | 0.200 | 0.59 | 0.148 |
+| 1,600 → 6,400 | −0.22 | 0.110 | 0.51 | 0.128 |
+
+**Heuristic, for interpreting this table.** A single homogeneous model with fixed \(a,b,c\) predicts one asymptotic exponent. It does not predict a sequence of three progressively smaller exponents. A finite-range explanation is that \(g/h\) stays approximately fixed while the effective growth exponent of \(S\) decreases. That explanation gets both the direction and the approximate size of the changes. Its weaknesses are identifiable: the earliest pair is only marginally noise-dominated, the probes use global norms on runs near their tuned rates, and two training fractions do not determine the curvature or the contribution of the rest of training.
+
+**Numerical (from the cited measurements).** Mid-run \(D/S\) increases on every duration pair in both probe seeds. The longest pair’s actual lr shift is about \(-0.22\pm0.23\) octaves, so that pair alone barely distinguishes the optimum from a constant lr. The cosine-without-warmup and warmup-with-constant-lr checks retain a duration miss, with larger uncertainties. The replication’s \(-0.40\)-octave engine-arm duration shift is reused in the regime study and counts as one observation. [Regime report](https://github.com/SwayStar123/Tensor-Engine/blob/4f192980cac0eecdd72ddf39cbc6fc56cfeaffdf/research/batch_duration_regime/REPORT.md) · [Replication report](https://github.com/SwayStar123/Tensor-Engine/blob/979dbb3669544cc7e587d67f4b82a01ae7248655/research/model_kappa_replication/REPORT.md)
+
+## 4. Batch transfer through the critical batch
+
+**Proved, at a fixed state under the scalar quadratic model.** For Adam the finite batch multiplier and local batch exponent are
+\[
+\frac{\eta_{\rm local}(B')}{\eta_{\rm local}(B)}
+=\sqrt{\frac{1+S/B}{1+S/B'}},
+\qquad
+\frac{\partial\log\eta_{\rm local}}{\partial\log B}
+=\frac12\frac{S}{B+S}.
+\]
+For SGD the multiplier is the same ratio without the square root, and the exponent is \(S/(B+S)\). Thus Adam interpolates from \(\sqrt B\) to a plateau \(g/h\), and SGD from \(B\) to a plateau \(1/h\).
+
+**Proved, for a whole fixed-token run within the model.** If both batches are far below \(S(x)\) throughout the loss range controlling the optimum, substitute \(\eta=\sqrt B\,\tilde\eta\) for Adam or \(\eta=B\tilde\eta\) for SGD. The progress equation in data time \(Bk\) becomes independent of \(B\). This proves the small-batch factor for the *tuned peak*, even when \(S(x)\) grows substantially. Across a crossover, a constant peak instead solves
+\[
+\frac DB=\min_{\eta}\int_{x_*}^{x_0}
+ \frac{dx}{\eta P(x,B)-\eta^2Q(x,B)/2}
+\]
+over rates making positive progress. Each batch can reach a different terminal \(x_*\). This is a transfer rule given the profiles \(g,h,S\).
+
+**Proved, if the schedule can retune at every loss level.** Maximizing instantaneous progress is then globally optimal in this autonomous scalar equation. Both optimizers achieve speed \(g^2/[2h(1+S/B)]\). Consequently the steps needed to reach \(x\) and the effective crossover batch are
+\[
+K_{\rm best}(x,B)=\int_x^{x_0}\frac{2h(y)}{g(y)^2}
+                     \left(1+\frac{S(y)}B\right)dy,
+\qquad
+B_{\rm eff}(x)=
+\frac{\int_x^{x_0}h(y)S(y)/g(y)^2\,dy}
+     {\int_x^{x_0}h(y)/g(y)^2\,dy}.
+\]
+Here \(B_{\rm eff}\) is the batch at which the two terms in the step count are equal. The weight \(h/g^2\) is proportional to the noiseless time spent traversing a loss interval. This explains precisely how late, high-noise-scale states can move the crossover of a full run.
+
+**Proved counterexamples to universal saturation.** First, for general quadratic SGD the local crossover is \(\operatorname{tr}(H\Sigma)/(G^\top HG)\). Taking \(G=e_1,\ H=\operatorname{diag}(1,M),\ \Sigma=s e_2e_2^\top\) gives \(B_{\rm simple}=s\) and crossover \(Ms\), with arbitrary \(M>0\). Second, even zero noise does not force a fixed-token *peak* plateau. On \(L=(w_1^2+w_2^2)/2\) from \((1,2)\), take Adam with \(\beta_1=\beta_2=\epsilon=0\) and zero update at zero gradient. One full-batch step has unique optimum \(\eta=1.5\). Two steps with \(\eta=1\) reach zero loss, while \(\eta=1.5\) leaves positive loss. Changing batch at fixed tokens changes how many steps are available. A sufficient plateau condition in the scalar model is that the noiseless local optimum, \(g/h\) for Adam or \(1/h\) for SGD, is constant over the relevant path. [McCandlish et al., equations 2.5–2.8](https://arxiv.org/pdf/1812.06162)
+
+**Numerical (from the cited measurements).** The fixed-token Adam exponents are \(0.58,0.62,0.18\). The last target has \(B/S=2.5\) and \(3.0\) on the two midpoint probes. Freezing \(S\) at the source midpoint value of about 89 would give exponent \(0.207\) for \(64\to256\). This is a scale check. The first two point estimates both exceed the fixed-state model’s upper bound of \(0.5\), and the base run’s \(S\) itself moves from about 5 to 48, 81 and 435. The measurements resolve a weakening of batch scaling more clearly than they resolve an interpolation formula. [Raw batch tables](https://github.com/SwayStar123/Tensor-Engine/blob/4f192980cac0eecdd72ddf39cbc6fc56cfeaffdf/research/batch_duration_regime/logs/report.txt)
+
+## 5. What the engine can state
+
+**Proved, conditional on user assertions.** For an off-horizon power-law coefficient, sufficient inputs are the effective optimizer response model, the noise-dominance range, and either \((a,b,c)\) as functions of excess loss or \((u,v,\kappa)\) along matched fractions. The user must also specify the schedule and optimizer-clock regime and assert that the terminal-risk optimum transfers under that model. At fixed batch the emitted factor is \((D'/D)^{-\gamma}\). Through a crossover, exponents alone lose the location of the crossover. The finite rule needs dimensionless levels such as \(S/B\) and, for a whole run, their loss profiles. A terminal-lr assertion supplies neither an Adam \(\epsilon\) rule nor a weight-decay optimum.
+
+**Proved, about graph determination.** The graph and data-exposure accounting determine the step-count factor. The optimizer descriptor determines how an asserted gradient scale enters its update. Neither determines \(h(x)\), \(S(x)\), or the terminal-risk surface of unseen training data. The counterexample in §2 already gives different answers with identical loss and noise-growth powers. A graph-determined constant is possible for special fully specified objectives, for example noiseless scalar quadratic SGD with curvature \(h\), where \(1/h\) reaches the optimum in one step at every positive horizon. For an ordinary LM graph, the off-horizon terminal factor should remain **undetermined** absent additional assertions. This respects the repository’s coefficient-only contract. [Engine recipe and theory-only contract](https://github.com/SwayStar123/Tensor-Engine/blob/2aee1c00a17502632338302d8b48b5f988a50680/CLAUDE.md)
+
+## 6. A decisive preregistration
+
+**Heuristic, proposed experiment.** Use the same dense LM and data, \(B=16\), and new horizons \(K=1{,}024,\ 4{,}096,\ 16{,}384\). Make constant-lr Adam the primary arm so the constant-peak theorem is directly testable. Freeze betas, \(\epsilon\), decay, clipping policy, data order, evaluation set and per-group lr ratios in advance. The estimand is the log-ratio of the **actual peak lrs minimizing seed-mean final validation loss** at the two outer horizons.
+
+1. **Heuristic — independent prediction.** With disjoint pilot seeds and several fixed physical lrs, measure \(g\), \(S\), directional curvature \(G^\top HG/\lVert G\rVert^2\), and noise curvature \(\operatorname{tr}(H\Sigma)/\operatorname{tr}\Sigma\) over a prespecified loss range. Check whether the Adam denominator tracks the proposed RMS and whether the profiles agree across pilot lrs at equal loss. Freeze the loss floor, fitted profiles, uncertainty procedure, and the finite-horizon prediction from the hitting-time integral **before opening any evaluation sweep**. Substantial disagreement of the curvature or response checks is a failed model premise. The special prediction \(\kappa/2\) additionally requires stable \(g/h\).
+2. **Proved — separation criterion.** Over \(16\times\) duration the half-power and constant laws predict \(-2\) and \(0\) octaves. A pilot prediction with its uncertainty band inside \([-1.25,-0.75]\) is separated from both. For example, \(\gamma=1/4\) predicts \(-1\) octave. Register that a pilot prediction overlapping either alternative makes this design non-discriminating. That prevents an apparent success when two laws make effectively the same forecast.
+3. **Heuristic — blinded decision.** Use paired fresh seeds at all horizons, a physical-lr grid with quarter-octave spacing that brackets all three predictions, and a frozen interpolation and edge-extension rule. Size the seed count from pilot variability for at least 90% power at the registered separation. Bootstrap whole paired seeds, recomputing the minimum of the **mean loss curve** each time, and propagate independent pilot uncertainty. Count support for the proposed law only if the 95% interval for measured minus predicted shift lies inside \(\pm0.25\) octave and the shift interval excludes the corresponding bands around \(0\) and \(-2\). Apply the same tolerance to the alternatives. Allow all three to fail.
+
+**Heuristic.** The most informative outcome would be a clean intermediate lr shift accompanied by a measured change in \(g/h\). It would distinguish a successful terminal-risk prediction from an accidental agreement with half the noise-growth exponent.

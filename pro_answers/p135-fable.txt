@@ -1,0 +1,437 @@
+# P135 — The learning-rate duration law off the matched horizon
+
+Answer by Claude Fable 5.2 (claude-fable-5-2). Independent attempt: I did not read the other P135 answers in this folder.
+Sources read: `tensor_engine/sde.py` on `origin/cl-weak-force-premise`; `research/batch_duration_regime/{REPORT.md,
+regime.py, logs/report.txt, results/*.jsonl}` on `origin/cl-batch-duration-regime`;
+`research/model_kappa_replication/REPORT.md` on `origin/cl-model-kappa-replication`. Nothing was run except pocket
+arithmetic on the logged rows (parabola through three points, ratios).
+
+Labels: **[proved]** = a theorem with the stated hypotheses, proof given or one line; **[heuristic]** = argued, not
+proved; **[numerical]** = read off the cited measurements (all post hoc, 3 seeds for optima, 1–2 probe seeds for
+noise scales).
+
+Notation. B batch, K steps, D = B K tokens (in sequences), η the peak lr, ψ(k/K) the schedule shape (fixed),
+Σ the per-example gradient covariance, G the mean gradient, σ_i² = Σ_ii.
+
+---
+
+## 0. Summary
+
+1. **Reduction [proved for the limit SDE; Adam ↔ SDE is the hypothesis].** For noise-dominated Adam with the engine's
+   own clock conventions (1−β ∝ B/D, ε ∝ B^-½, per-step decay ∝ B/D), the terminal loss depends on (η, B, K) only
+   through two numbers: *effective time* T = η√B·K and *temperature* τ = η/√B, and T = τD. Hence
+   **η\*(B, D) = √B · g(D)** with g a function of the problem alone. For SGD, T = ηK, τ = η/B, **η\* = B · g_SGD(D)**.
+   The batch exponent at fixed tokens is optimizer-determined; the duration function g is not.
+2. **Duration exponent [proved given the reduction].** γ(D) := d ln g / d ln D = −(Λ_xx + Λ_xy)/(Λ_xx + 2Λ_xy + Λ_yy)
+   (x = ln T, y = ln τ, Λ the terminal loss). If Λ = f(T) + τ S(T) (noise-free loss curve plus a thermal term linear
+   in temperature) then **γ = −ρ/(1+ρ)**, ρ = −d ln φ/d ln T at T\*, φ(T) = −T f′(T) / (TS)′(T). For power laws
+   f − L∞ ∝ T^-p, S ∝ T^q: **ρ = p + q, η\* ∝ √B · D^{-(p+q)/(1+p+q)}**, tuned excess loss ∝ D^{-p/(1+p+q)}.
+   Limits: ρ → ∞ gives D^-1 (single scale, transport-limited); ρ = 1 gives D^-½ (the engine's convention); ρ → 0 gives
+   D^0 (loss linear in log-steps). **D^-½ is not a law; it is the member ρ = 1**, i.e. the assertion that the tuned
+   excess loss falls as D^-½ (for q = 0).
+3. **The measured trend.** A single power law gives a constant exponent, so D^-0.37 → D^-0.20 → D^-0.11 is
+   **inconsistent with a pure power-law model [proved, by 2]** and requires a local ρ(T) falling from 0.60 to 0.26 to
+   0.12. The model's parameter-free identity H·(1+γ) = −(1+q)·dL\*/d ln D holds on the logged data with
+   q̂ = −0.19, −0.16, +0.03 **[numerical]**; the tuned loss falls with local exponent 0.07–0.25 (mean 0.16) against the
+   lr's 0.11–0.37 (mean 0.23), both far from ½ **[numerical]**. The model explains the level and the persistence of
+   the miss; it accommodates but does not predict the monotone trend (candidates in §3.4).
+4. **What B_simple measures [heuristic + numerical].** After the transient the measured mean gradient is thermal:
+   for an equilibrated quadratic mode B/B_simple,i = r_i/(2 − r_i) ≈ r_i/2, r_i the per-step relaxation rate. So
+   B_simple ≈ 2/(τ ψ(t) ū): it "grows during training" because the lr decays, and it grows with D because τ\* falls.
+   At fixed D it is independent of B (logged: 115, 130, 89, 103 at B = 4, 16, 64, 256). A tuned run of one problem can
+   therefore never sit on "D/B_simple fixed" unless γ = −1; the global B_simple is not a test of `MATCHED_HORIZON`.
+5. **Batch across the critical batch [proved in the two limits, heuristic between].** B ≪ B_c: η\* = √B g(D).
+   B → ∞: η\* → g_det(K), so B^0 at fixed steps and B^{−γ_det} at fixed tokens. B_c(D) ≈ κ·B_simple^th(D) ∝ 1/g(D) ∝
+   D^{ρ/(1+ρ)}: longer runs tolerate larger batches (logged: b16 → b256 gives B^0.40 at D = 25600 and B^0.52 at
+   D = 102400). At fixed steps below B_c the law is **B^{½+γ}**, not B^0.
+6. **Engine.** State ρ (or the tuned-loss exponent) in place of `MATCHED_HORIZON`; rule in §4. Graph-determined: the
+   batch power at fixed tokens, the clocks, ε, the per-step decay, and the transport-limited exponent −1. Not
+   graph-determined: ρ. Without an assertion the engine can still state the interval D^[-1, 0] (q ≥ 0).
+
+---
+
+## 1. The reduction
+
+### 1.1 Model
+
+**Hypotheses (H-ND).** (a) The step is Adam's, coordinate-wise: θ ← θ − ηψ·m̂/(√v̂ + ε). (b) Noise dominance:
+G_i² ≪ σ_i²/B on the coordinates that matter, so v_i → σ_i²(θ)/B. (c) Clocks as the engine sets them: 1 − β_j = c_j B/D
+= c_j/K, ε = e/√B, per-step decoupled decay ηλ = l/K. (d) Diffusion scaling: per-step relaxation rates r_i ≪ 1.
+
+Under (a)–(c) one step is θ ← θ − ηψ√B Q(θ)(G(θ) + B^-½ Σ^½(θ) ξ) − (l/K)θ with Q = diag(1/(σ_i + e)) (filters
+omitted for the display). Put s = η√B·k ∈ [0, T]. The first-order weak limit under (d) is
+
+  dθ = −ψ(s/T) Q G ds + √τ ψ(s/T) Q Σ^½ dW_s − (l/T) θ ds,  dV = (c_2/T)(diag Σ − V) ds,  s ∈ [0, T],  (1)
+
+with the first-moment filter a linear filter of clock c_1/T. This is the engine's hybrid / slow limit
+(`HYBRID_LIMIT`, `SLOW_MEMORY_RESPONSE` in `sde.py`) written for a fixed problem instead of a rescaled force: the
+engine's c F is T·QG and its c² is τT.
+
+**Theorem 1 [proved].** The law of the solution of (1) at s = T, hence any terminal risk Λ = E L(θ_T), depends on
+(η, B, K) only through T = η√B K and τ = η/√B. Since T = τD:
+
+  Λ = Λ(τD, τ),  η\*(B, D) = √B · g(D),  g(D) := argmin_τ Λ(τD, τ).
+
+*Proof.* (1) contains η, B, K only in T and τ. ∎
+
+The same statement for SGD (θ ← θ − ηψ(G + B^-½Σ^½ξ), s = ηk): T = ηK, τ = η/B, T = τD, η\* = B·g_SGD(D).
+
+**Corollary 1 (optimizer calculus) [proved, same proof].** If one step's mean response is η B^a × (a function of
+the state) and its noise is η B^{a−½} × (a function of the state), then T = ηB^aK, τ = ηB^{a−1}, T = τD and
+**η\* = B^{1−a} g(D)**. SGD a = 0; noise-dominated Adam, sign and other scale-invariant readouts a = ½.
+
+What is hypothesis, not theorem: that discrete Adam follows (1) (**[heuristic]**; it is the engine's stated limit, proved
+on paper per class only). The reduction fails by terms of order B/B_simple (the G² in v), r_i (discreteness) and
+K_0/K (the mean-dominated transient, §5.3).
+
+### 1.2 Numerical status of the reduction
+
+**[numerical]** Tuned loss L\* and log₂ τ\* (τ\* = vertex c / √D in the engine arm's units; parabola through the
+three seed-mean points round the minimum; cw schedule):
+
+| D (seq.) | B | L\* | log₂ τ\* |
+|---|---|---|---|
+| 1600 | 4 | 2.213 | −14.08 |
+| 1600 | 16 | 2.210 | −14.00 |
+| 25600 | 4 | 1.820 | −15.32 |
+| 25600 | 16 | 1.811 | −15.16 |
+| 25600 | 64 | 1.798 | −14.90 |
+| 25600 | 256 | 1.899 | −15.55 |
+| 102400 | 16 | 1.677 | −15.37 |
+| 102400 | 256 | 1.659 | −15.28 |
+
+Across ×16 in batch at fixed tokens (below the critical batch) L\* agrees to 0.003–0.022 nats and τ\* to 0.08–0.42
+octave, while L\* moves 0.53 nats and τ\* 1.37 octaves along D. B = 256 at D = 25600 (100 steps, B/B_simple(½) ≈ 2.5–3)
+is off the collapse on both. kw at D = 25600: L\* 1.8390 (B 16) vs 1.8393 (B 64). The residual is a systematic drift of
+τ\* upward with B (≈ +0.1 octave per octave of B, i.e. B^0.58–0.62 instead of B^0.5); see §5.2.
+
+---
+
+## 2. The duration exponent
+
+### 2.1 General formula
+
+**Theorem 2 [proved].** Let Λ(x, y) be C², x = ln T, y = ln τ, and let y\*(D) be a nondegenerate interior minimiser of
+y ↦ Λ(y + ln D, y). Write H := Λ_xx + 2Λ_xy + Λ_yy > 0 (the curvature of the loss in ln η at the optimum). Then
+
+  (i) γ := d ln τ\*/d ln D = −(Λ_xx + Λ_xy)/H,  1 + γ = (Λ_xy + Λ_yy)/H;
+  (ii) envelope: dL\*/d ln D = Λ_x = −Λ_y at the optimum.
+
+*Proof.* Stationarity Φ := Λ_x + Λ_y = 0 on x = y + ln D; differentiate: Φ_x(dy + d ln D) + Φ_y dy = 0. (ii):
+dL\*/d ln D = Λ_x + (Λ_x + Λ_y)·dy/d ln D = Λ_x. ∎
+
+(ii) says: *the slope of the tuned loss against log tokens equals minus the temperature sensitivity of the loss at
+fixed effective time.* It holds for any Λ(T, τ).
+
+### 2.2 Separable class
+
+**Hypothesis (H-SEP).** Λ(T, τ) = f(T) + τ S(T): f the noise-free (τ → 0) loss at effective time T, S ≥ 0 the
+thermal coefficient. Local exponents p := −d ln(−T f′)/d ln T, q := d ln S/d ln T.
+
+**Theorem 3 [proved under H-SEP].** With L_th := τ\* S(T\*) the thermal excess loss at the optimum:
+
+  (i) −T f′(T\*) = (1 + q) L_th,  i.e. τ\* = φ(T\*), φ(T) := −T f′(T)/(TS)′(T), and T\* solves **D = T/φ(T)**;
+  (ii) γ = −ρ/(1 + ρ), ρ := −d ln φ/d ln T = p + q + q′/(1+q) (q′ = dq/d ln T);
+  (iii) dL\*/d ln D = −L_th;
+  (iv) **H (1 + γ) = (1 + q) L_th = −(1 + q) dL\*/d ln D.**
+
+*Proof.* Λ_y = Λ_yy = L_th, Λ_xy = qL_th, Λ_x = T f′ + qL_th. Stationarity gives (i). f″ in x equals p·(−Tf′) =
+p(1+q)L_th and (τS)_xx = (q² + q′)L_th, so Λ_xx + Λ_xy = L_th[(p+q)(1+q) + q′] and H = that + (1+q)L_th: (ii), (iv).
+(iii) is Theorem 2(ii). ∎
+
+**Corollary 3 (power laws) [proved].** If f = L∞ + C T^-p and S = S_0 T^q (p > 0, p + q > −1):
+
+  η\* ∝ √B · D^{-ρ/(1+ρ)},  ρ = p + q;  T\* ∝ D^{1/(1+ρ)};  L\* − L∞ = (1 + (1+q)/p) L_th ∝ D^{-p/(1+ρ)}.
+
+With the tuned-loss exponent a := p/(1+ρ) as the measurable: **γ = −(a + q)/(1 + q)**; for q = 0, **γ = −a: the
+optimal lr scales with tokens exactly as the tuned excess loss does**, and τ\* = (p/(1+p))·(L\* − L∞)/S_0.
+
+Limits and named members **[proved]**:
+- ρ → ∞ (one scale): f = c e^{-2uT}, S const gives τ\* = ln(2ucD/S)/(2uD): exponent −1 up to a log. This is also the
+  transport-limited regime (the run is just long enough to cross a Θ(1) distance; the engine's displacement Δ).
+- ρ = 1: D^-½. E.g. the convex bound R²/(ηK) + ησ² (p = 1, q = 0). The iso-horizon convention η²K = const is exactly
+  this member (§3.3).
+- ρ → 0: f = a − b ln T, S const gives τ\* = b/S for every D: exponent 0.
+- ρ ∈ (−1, 0) (possible only with q < 0, §2.4): the optimal peak lr *grows* with duration.
+
+So for q ≥ 0 the exponent lies in [−1, 0], and is −½ only if p + q = 1.
+
+### 2.3 A model that realises H-SEP: noisy quadratic modes
+
+**[proved, as a computation in the model]** Modes i with curvature h_i, noise σ_i², initial offset θ_i0; under H-ND
+Adam's preconditioner is √B/σ_i, so with u_i := h_i/σ_i the relaxation rate per step is r_i = η√B u_i and, at constant
+lr in the diffusion limit,
+
+  f(T) = ½ Σ h_i θ_i0² e^{-2u_i T},  S(T) = ¼ Σ σ_i (1 − e^{-2u_i T}),  Λ = f(T) + τ S(T) exactly.
+
+(Discrete: e^{-2u_iT} → (1−r_i)^{2K}, σ_i/4 → σ_i/(4(1 − r_i/2)).) By the Abelian theorem for Laplace transforms:
+if the bias-energy measure μ_b = Σ h_iθ_i0² δ_{u_i} has μ_b([0, u]) ~ c u^p as u → 0 then f ~ c Γ(p+1)(2T)^-p/2; if the
+noise-amplitude measure μ_σ = Σ σ_i δ_{u_i} is finite then q = 0, and if μ_σ([u, ∞)) ~ u^-q (0 < q < 1) then S ∝ T^q.
+SGD: the same with u_i → h_i, weights σ_i → σ_i², T = ηK, τ = η/B. So **p is the small-u exponent of the energy still to
+be learned, q the small-u tail of the noise carried by the modes already learned**; both are properties of data and
+landscape in the optimizer's own spectrum (h/σ for Adam, h for SGD), which is why Adam's and SGD's ρ differ.
+
+### 2.4 The schedule enters through q
+
+**[proved in the quadratic model]** For a mode fast against the run (u_iT ≫ 1) and a schedule vanishing as
+ψ ≈ c(1−s)^m at the end, the terminal variance is τT∫ψ² exp(−2u_iT∫_s^1ψ) ds ∝ τ u_i^{-1} (u_iT)^{-m/(m+1)}: relative
+to constant lr the mode's thermal loss is multiplied by w ∝ (u_iT)^{-m/(m+1)}. Hence, when the thermal sum is carried
+by fast modes, **q_sched = −m/(m+1)**: −½ for linear-to-zero, −⅔ for cosine-to-zero. With a floor ψ(1) = φ > 0 the
+factor saturates at φ once u_iT ≳ φ^{-(m+1)/m} (≈ 30 for cosine to 10 %), and q → 0 again.
+
+Consequences **[heuristic]**: constant lr has the steepest duration exponent (ρ = p); decaying schedules are flatter
+at intermediate horizons (ρ = p + q, q ∈ [−⅔, 0]); floored schedules return to −p/(1+p) at long horizons.
+**[numerical]** D2 (s400 → s1600): kw D^-0.33, cn D^-0.25, cw D^-0.20 (SEs about 0.07, 0.18, 0.035). The order matches;
+the kw − cw gap is 1.6 σ. Reading kw as q = 0: p ≈ 0.48; then cw's ρ = 0.25 needs q ≈ −0.23, inside [−⅔, 0].
+
+---
+
+## 3. Confronting the measurements (Target 1, second half)
+
+### 3.1 Numbers used
+
+**[numerical]** B = 16, cw, K = 100, 400, 1600, 6400. Curvature H from the three seed-mean points round each minimum
+(report.txt rows), in nats per (ln η)²:
+
+| K | log₂ τ\* | L\* | H |
+|---|---|---|---|
+| 100 | −14.00 | 2.2098 | 0.240 |
+| 400 | −14.75 | 2.0003 | 0.151 |
+| 1600 | −15.16 | 1.8106 | 0.137 |
+| 6400 | −15.37 | 1.6767 | 0.085 |
+
+| pair | γ (lr) | −dL\*/d ln D | H̄(1+γ) | q̂ = H̄(1+γ)/(−dL\*/d ln D) − 1 | local loss exponent |
+|---|---|---|---|---|---|
+| 100 → 400 | −0.374 | 0.151 | 0.122 | −0.19 | — |
+| 400 → 1600 | −0.203 | 0.137 | 0.115 | −0.16 | 0.07 (ΔL ratio 0.905) |
+| 1600 → 6400 | −0.108 | 0.097 | 0.099 | +0.03 | 0.25 (ΔL ratio 0.706) |
+
+### 3.2 What agrees
+
+- **Identity (iv) [numerical].** Two independently measured quantities — the curvature of the loss in the lr and the
+  slope of the tuned loss in tokens — agree through the measured γ with q̂ ∈ [−0.2, 0], the range §2.4 expects for a
+  floored cosine. H from three points carries perhaps ±25 %; this is a consistency check, not a fit. It puts the
+  thermal excess loss at L_th ≈ 0.10–0.15 nats.
+- **Level [numerical].** Corollary 3 with q ≈ 0 says lr exponent = tuned-loss exponent. Mean lr exponent over the
+  three pairs 0.23; mean local loss exponent over the two second differences 0.16. D^-½ would need the loss
+  differences to halve per ×4 tokens (measured ratios 0.905, 0.706).
+- **Persistence [proved given the model].** The exponent is −ρ/(1+ρ) at every horizon; it approaches −½ only if the
+  tuned excess loss approaches D^-½. Nothing in a longer run closes the miss. For language models whose tuned loss
+  falls with a small power of data, the lr is nearly flat in D **[heuristic]**.
+- **Schedule order [numerical]**, §2.4.
+- **Fixed-step batch pairs [proved given Theorem 1].** At fixed steps D ∝ B, so η\* ∝ B^{½+γ}: the engine's B^0 is
+  missed by ½ − |γ| per unit log B. The report's observation that S2's miss is the D2 miss plus a passing √B step is
+  this identity.
+
+### 3.3 What `MATCHED_HORIZON` asserts, in these terms
+
+**[proved in the quadratic model]** Modes split into *learned* (u_iT ≫ 1, thermal), and a *frontier* (u_iT ≈ 1). For
+a frontier mode the mean gradient is the bias gradient, G²/σ² ≈ u_f²θ_0² ≈ θ_0²/T², so
+D/B_simple^frontier ≈ D θ_0²/T² = θ_0²/(τ²D) = θ_0²/(η²K). It is constant along D iff η²K is, iff γ = −½, iff ρ = 1.
+So the premise, read on the modes the run is currently learning, is *equivalent to* asserting ρ = 1 — for q = 0, that
+the tuned excess loss falls as D^-½. That is a restatement a user can judge from loss-versus-data curves.
+
+Read on the global trace it is a different statement, and an unsatisfiable one (§3.5).
+
+### 3.4 What does not agree: the trend
+
+**[proved]** Under H-SEP with constant (p, q) the exponent is constant. −0.37 ± 0.04, −0.20 ± 0.035, −0.11 ± 0.11
+differ by 3 σ between the first two pairs, so the data are inconsistent with a single power law: the local ρ(T\*) must
+fall, 0.60 → 0.26 → 0.12.
+
+**[numerical]** The tuned loss on the same runs is not a single power law either (difference ratios 0.905 then
+0.706), and its local exponent *rises* (0.07 → 0.25) where the lr's *falls* (0.29 → 0.16 at the shared points). Under
+q = 0 they should coincide pointwise. Solving τ\*S = L_th for S: S rises 36 % over the first ×4 and falls 12 % over
+the second. The pointwise prediction "lr ratio = loss-difference ratio" misses by 0.44 and 0.19 octave (cumulative
+0.24); D^-½ misses the same two ratios by 0.42 and 0.69 (cumulative 1.11), D^0 by 0.58 and 0.31 (cumulative 0.89).
+
+So: the model beats both rivals on the existing data but does not resolve the trend. Candidate causes, each
+**[heuristic]** and separable by §6:
+1. *Transient.* f = (fast transient) + (slow tail) has local p falling from large to the tail's value; the shortest
+   run (100 steps, B_simple 5 → 27 in its first half, 1 − β₁ = 0.4 from the clock rule) is partly transport-limited,
+   where the exponent is −1.
+2. *Schedule.* Cosine-to-10 % gives q < 0 at intermediate uT (§2.4); this flattens the middle pair, but predicts a
+   return toward −p/(1+p) at long horizons, which D3 (−0.11 ± 0.11) neither shows nor excludes.
+3. *Data reuse.* The longest run revisits TinyShakespeare several times and the optima are read on validation loss;
+   Λ(T, τ) with fresh noise no longer describes it.
+4. *The tail is logarithmic* (ρ → 0): then the exponent keeps drifting to 0 and never settles.
+
+### 3.5 What the measured B_simple is
+
+**[proved in the quadratic model]** Take one mode with Adam's preconditioner P = (σ²/B + G²)^-½, G² = h²⟨θ²⟩ the
+stationary mean-gradient square, x := BG²/σ² = B/B_simple. Stationarity of θ ← (1 − r)θ − ηPσB^-½ξ with r = ηPh gives
+⟨θ²⟩ = (ηP)²σ²/(B r(2 − r)), hence
+
+  **x = r/(2 − r)**,  r = 2x/(1+x) < 2,  2x/√(1+x) = r_0 := η√B h/σ.
+
+For r ≪ 1: B/B_simple,i = r_i/2 and G_i² = τ h_iσ_i/2, thermal loss τσ_i/4. Consequences:
+- An equilibrated mode is noise-dominated exactly when its per-step relaxation is slow: **"B < B_simple" and "the SDE
+  regime holds" are the same condition.** Adam self-stabilises (r < 2 for every η), paying η²h/8 per mode when x ≫ 1.
+- Globally B/B_simple = ½⟨r_i⟩ (σ²-weighted over learned modes) + the bias part, so
+  **B_simple^th = 2/(τ ψ(t) ū)**: a function of the *current temperature* alone.
+
+**[numerical]** checks of the thermal reading:
+- In-run growth is mostly the schedule. Between τ = ¼ and the end, cw has lr × 0.115 and G² × 0.17 (range 0.10–0.23
+  over seven probes); kw has lr × 1 and G² × 0.53 (0.39–0.73). For the base run B_simple goes 48 → 81 → 435 where
+  1/ψ alone predicts 48 → 76 → 417; under constant lr it goes 50 → 65 → 86. G² falls with ψ, less than proportionally
+  on the other runs (slow modes do not re-equilibrate, the w of §2.4).
+- At fixed D it does not depend on B: B_simple(½) = 115 | 107, 130 | 102, 89 | 68, 103 | 85 for B = 4, 16, 64, 256 at
+  D = 25600 (seeds 1 | 2); 27 | 48 and 26 | 55 at D = 1600; 241 | 196 and 235 | 243 at D = 102400. The premise's clause
+  "at fixed tokens B_simple must not move with B" is thus *derived* for thermal modes, not an extra assertion.
+- G² ∝ τ at fixed D: b64_s400 probed at 2^0.5 times the temperature of b16_s1600 has G²(½) larger by 1.37 (both
+  seeds).
+- Across D: G²(½) falls 1 : 0.50 : 0.48 : 0.21 where the probes' τ falls 1 : 0.59 : 0.46 : 0.42 (last point off ×2;
+  single probes scatter ×2).
+- At constant lr the end-of-run B/B_simple is 0.19, 0.07, 0.28 (kw runs), i.e. ⟨r⟩ ≈ 0.15–0.56: the tuned optimum sits
+  a factor 3–10 inside the stability edge, so discreteness is not negligible.
+
+**[proved in the model]** Hence along tuned runs D/B_simple^th = ½ ū T\* ∝ D^{1/(1+ρ)}: strictly increasing for every
+finite ρ. "D/B_simple fixed", read on the global trace, holds only at γ = −1 — where the engine's rule would give −½.
+The measured ×1.3–4 per ×4 tokens (model: ×2.4–3.4 from the measured γ; the short runs' residual bias gradient lowers
+it) is what any tuned run does; it does not locate a run off a family it could have been on.
+
+---
+
+## 4. What the engine can state (Target 2)
+
+**Graph / optimizer-determined [proved given Theorem 1 and H-ND]:**
+- the batch power at fixed tokens, B^{1−a} (Corollary 1): √B for Adam-class steps, B for SGD;
+- the clocks 1 − β ∝ B/D, ε ∝ B^-½ (D^0), per-step decay ηλ ∝ B/D: these are what makes (1) depend on (T, τ) only,
+  and none of them depends on ρ;
+- the transport-limited exponent: a run that only has to cross the Θ(1) displacement Δ has lr ∝ Δ·B^{1−a}/D (ρ = ∞);
+- the envelope: for q ≥ 0, lr ∈ B^{1−a} · D^{[−1, 0]}. Not "undetermined": an interval.
+
+**Not graph-determined [proved by the examples of §2.2]:** ρ. Two problems on the same graph with different spectra
+(p = ½ and p = 2 in §2.3) have different exponents (−⅓, −⅔). No rule reading only the graph and the optimizer can
+return the duration power. The engine should not ship a default.
+
+**The assertion and the rule.** Replace the premise `MATCHED_HORIZON` by a stated *horizon exponent* ρ ∈ (−1, ∞]:
+
+| coefficient | factor |
+|---|---|
+| lr | B^{1−a} · D^{-ρ/(1+ρ)} |
+| ε (Adam) | B^-½ |
+| 1 − β₁, 1 − β₂ (slow / hybrid) | B/D |
+| decoupled decay ηλ | B/D, so λ ∝ B^{a} · D^{-1/(1+ρ)} |
+
+ρ = 1 reproduces today's `iso_horizon()` rule exactly. Equivalent ways for the user to supply ρ, none measured by the
+engine:
+1. ρ itself;
+2. the tuned-loss data exponent a (L\* − L∞ ∝ D^-a) with the schedule's q (0 for constant or floored schedules at
+   long horizon): γ = −(a + q)/(1 + q), ρ = (a + q)/(1 − a);
+3. the noise-free loss exponent p (loss ∝ steps^-p at fixed lr before the plateau) and q: ρ = p + q;
+4. the growth of the thermal noise scale across tuned runs, B_simple(matched fraction) ∝ D^b: γ = −b
+   (from B_simple^th ∝ 1/τ\*; **[heuristic]**, biased on short runs by the bias gradient, §3.5).
+
+The stated assumptions the rule rests on: H-ND (noise dominance at both ends, as now), H-SEP (thermal loss linear in
+temperature), and "ρ constant over the transfer range". The last is the one the present data contradict over ×64 in
+D; a transfer over ×4 with the local ρ is what the model supports.
+
+Per-parameter exposure: Theorem 1 is per parameter with its own effective batch and tokens, as `schedule` already
+reads A; the rule above applies with the parameter's own B and D. Whether ρ may differ per parameter group is open
+(the spectrum u_i is per group); one global ρ is the conservative statement.
+
+---
+
+## 5. Batch across the critical batch (Target 3)
+
+### 5.1 The two limits
+
+- **B ≪ B_c [proved given H-ND].** η\* = √B g(D); at fixed steps η\* ∝ B^{½+γ}.
+- **B → ∞ at fixed (η, K) [proved].** The noise vanishes and the iterates converge to full-batch Adam's, which do not
+  depend on B. If the limit risk has a unique minimiser, η\* → g_det(K). So at fixed steps the batch power → 0, and at
+  fixed tokens η\* = g_det(D/B) ∝ B^{−γ_det}, γ_det := d ln g_det/d ln K.
+  In the deterministic regime a sign-like step moves η per step and leaves an oscillation floor η²h_i/8 per stiff
+  mode, so with bias ∝ (ηK)^{-p_s} and floor ∝ η²(ηK)^{q_s}: γ_det = −ρ_s/(2 + ρ_s), ρ_s = p_s + q_s **[proved in that
+  model]**. The fixed-tokens batch power therefore falls from ½ to ρ_s/(2+ρ_s) (< ½ when ρ_s < 2), not to 0.
+
+### 5.2 The crossover
+
+**[heuristic]** Two first-order effects of x = B/B_simple, of opposite sign:
+- *Dilution.* When coordinates mix modes, G² in v slows every mode's transport by √(1+x); replacing η by η/√(1+x)
+  restores (1), so η\* = √B·√(1 + x)·g(D) and the local power is ½ + x/(2(1+x)).
+- *Saturation.* A stiff mode's thermal loss is (τσ_i/4)(z + √(1+z²)), z = r_0,i/4 = B/(2B_simple,i^th) (from §3.5),
+  with local temperature power ν = 1 + z/√(1+z²) ∈ [1, 2]; this gives the local powers
+  batch ½ − (ν−1)/(p+ν), duration −p/(p+ν), ending at p/(2(p+2)) and −p/(p+2).
+
+**[numerical]** Dilution alone predicts 0.53 (T1, x 0.03 → 0.12) and 0.64 (T2, x 0.12 → 0.72): measured 0.58 ± 0.10
+and 0.62 ± 0.05. Saturation alone, single-mode with z from the global B_simple, predicts 0.18–0.21 for T3
+(x 0.72 → 2.5–3; p 0.25–0.5): measured 0.18; but it predicts 0.36–0.40 for T2, which is wrong. So the single-mode
+formula with the global B_simple saturates too early by a factor of a few in B: the loss-weighted and the
+gradient-weighted spectra differ, and B_c = κ·B_simple^th with κ of order 1–3 on these data. The honest statement is
+qualitative: slightly above ½ while x ≲ 0.7, collapsing once x ≳ 1.
+
+### 5.3 How B_simple's growth enters a fixed-tokens batch transfer
+
+- **Across runs [proved in the model + numerical].** B_simple^th at matched fraction is a function of τ\* = g(D)
+  only, so at fixed tokens it is the same on both ends of a √B transfer (§3.5 numbers); the in-run growth through the
+  schedule (∝ 1/ψ) is common to both and cancels. What matters is B against the *smallest* post-transient value, at
+  peak lr.
+- **Critical batch moves with duration [proved in the model].** B_c(D) = κ·2/(ū g(D)) ∝ D^{ρ/(1+ρ)}.
+  **[numerical]** b16 → b256 at fixed tokens: B^0.40 at D = 25600 (b64 → b256 alone: B^0.18, target B/B_simple 2.5–3),
+  B^0.52 ± 0.07 at D = 102400 (target B/B_simple 1.09), with L\* 1.677 vs 1.659. The same batch that breaks the rule on
+  the short run obeys it on the long one.
+- **Transient [heuristic].** At init B_simple = 5, so every run starts mean-dominated: a sign-like phase of
+  K_0 ≈ Δ_0/η steps. Its share of the run, K_0/K = Δ_0√B/(τ\*D), grows as √B at fixed tokens and breaks the collapse
+  when it is O(1): a second critical batch B_tr ∝ (D g(D))² = D^{2/(1+ρ)}. b256_s100 (100 steps) is the logged case:
+  L\* 0.09 nats above the collapse value.
+- **Dominance premise to state.** B < κ·B_simple^th(D) at the *transferred* end (the report's "both ends"), where
+  B_simple^th is tied to the lr by B/B_simple = ½⟨r⟩: it is a statement about the per-step relaxation rate, which the
+  user can read off as "the tuned run is not near its stability edge".
+
+SGD: the cap is η ≤ 2/λ_max, so B_c^SGD(D) = 2/(λ_max g_SGD(D)) ∝ D^{ρ/(1+ρ)}; above it η\* is B-independent (B^0 at
+fixed steps and at fixed tokens up to the deterministic g_det(K)) **[proved in the quadratic model]**.
+
+---
+
+## 6. A decisive pre-registered experiment (Target 4)
+
+Same model and engine arm as `batch_duration_regime`; **kw schedule** (constant after warmup: q = 0, no schedule
+confound); training loss on fresh data as the primary readout if the corpus allows, else a larger corpus (no reuse).
+B = 16; K ∈ {400, 1600, 6400, 25600}; 5 seeds; c grid 0.25 octave over ±1 octave; register the vertex estimator and
+require SE(log₂ η\*) ≤ 0.08 at every point before reading any hypothesis.
+
+**H1 (the law, as a forecast).** From the first three horizons only, compute a := −log₄(ΔL₂/ΔL₁) (ΔL_j the
+successive differences of the tuned loss; no L∞ needed). Forecast for the fourth:
+log₂ η\*(25600)/η\*(6400) = −2a octaves. Rivals: −1 (D^-½) and 0 (D^0). Decisive when a ∈ [0.1, 0.4] (the forecast is
+then at least 0.2 octave from each rival; with the logged a ≈ 0.16–0.25 the three forecasts are about −0.4, −1, 0).
+Pass: within
+0.25 octave of −2a and ≥ 2 SE from both rivals. Also registered: the cumulative form over K = 1600 → 25600
+(−4a against −2 and 0).
+
+**H2 (structure).** At every horizon H(1+γ) = −dL\*/d ln D within 25 % (q = 0 under kw). A failure with H1 passing
+would say the thermal term is not linear in temperature.
+
+**H3 (reduction, new points).** At D = 102400 and 409600, B ∈ {4, 16, 64}: τ\* within 0.25 octave and L\* within
+0.02 nats. Direct two-route check off the diagonal: (η/2, B, 2K) and (η, 4B, K/2) have the same (T, τ/2) and must give
+the same loss.
+
+**H4 (thermal B_simple).** Probes at τ = ½ at the tuned c, 3 probe seeds: B_simple(½)·τ\* constant across the four
+horizons within ×1.5, and equal across B at fixed D within ×1.5.
+
+**H5 (critical batch moves).** The pair b64 → b256 at fixed tokens fails at D = 25600 (known: B^0.18) and passes
+(power ≥ 0.4) at D = 409600.
+
+**Independent arm (predicts the whole curve, no tuned-lr input).** Measure Λ(T, τ) at three temperatures at each of
+six values of T (routes of H3), fit f(T) and S(T) by linear extrapolation in τ (and test linearity with the third),
+then solve D = T/φ(T) (Theorem 3(i)) for τ\*(D) at all four horizons. Pass: every predicted log₂ τ\* within 0.3 octave
+of the measured vertex. This is the test that can also explain a drifting exponent, since it uses the measured f, not
+a power law.
+
+Outcomes: H1 + H3 pass → the rule of §4 with user-stated ρ is right and D^-½ is the ρ = 1 special case. H3 passes, H1
+fails → the reduction holds but H-SEP or "ρ locally constant" does not; use the independent arm's f, S. H3 fails →
+the noise-dominated SDE is not the operating regime at this scale and no (τ, T) law applies.
+
+---
+
+## 7. Gaps
+
+- Adam ↔ SDE (1) is assumed, not proved here; corrections are O(B/B_simple), O(r), O(K_0/K), and the tuned optimum
+  has ⟨r⟩ ≈ 0.15–0.56, not ≪ 1.
+- H-SEP is exact only for quadratic modes at constant lr; for the real network it is the first order in τ.
+- The monotone trend of the measured exponent is not derived (§3.4).
+- The crossover function of §5.2 is two competing first-order effects, not a formula; κ is not derived.
+- Every numerical statement is post hoc on 3 seeds (optima) and 1–2 probes (noise scales), on validation loss with
+  data reuse at the longest horizon. None should enter findings before §6.
+- Attributions: the √B (Adam) and linear (SGD) batch rules at fixed tokens are known in the literature; I did not
+  check any paper's statement against `docs/papers/`, so none is attributed here.

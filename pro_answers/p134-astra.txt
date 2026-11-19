@@ -1,0 +1,108 @@
+**Proved.** For a fixed training state and a specified stream observable, the maximal common multiplier on a first-order branch update is the inverse RMS norm of the sum of the **transported** unit-step updates. For \(L\) comparable writes into an additive stream, this gives \(\alpha=1\) when their average pairwise inner product stays positive and of constant order. It gives \(\alpha=\tfrac12\) when the total squared norm grows linearly in \(L\). Independent initialization does not decide which condition holds during training.
+
+**Heuristic.** The engine should ship that conditional rule, with coherent addition available as a conservative default. The three studies support a finite-depth correction as a practical possibility. They identify neither a universal replacement exponent nor a limit as \(L\to\infty\). The distinction is especially consequential for AttnRes, where reducing coherence alone predicts a correction in the **opposite direction** to the observed departure from the engine.
+
+## 1. The exponent of a trained update
+
+**Proved.** Fix the optimizer state, training batch, and an observable \(h\), such as the residual stream just before the final norm on a probe batch. Let \(D_i\) be the optimizer’s proposed direction for block \(i\)'s output projections per unit of the common branch learning-rate multiplier. Include its relative parameter-group rates. Define
+\[
+ U_i=J_{\theta_i}h\,D_i,\qquad
+ K_{ij}=\mathbb E\langle U_i,U_j\rangle,\qquad
+ Q_L=\mathbf1^\top K\mathbf1 .
+\]
+The inner product can be the mean over features, tokens, and examples. The expectation specifies the population of batches or seeds and can be omitted for a single realization. The Jacobian includes every later route from block \(i\) to \(h\). By differentiation and expansion of the squared norm,
+\[
+ \delta h_{\rm branch}=\eta_L\sum_{i=1}^L U_i,\qquad
+ \mathbb E\|\delta h_{\rm branch}\|^2=\eta_L^2 Q_L .
+\]
+These are **uncentered** second moments. Subtracting the mean can erase precisely the common training signal that makes the sum coherent.
+
+**Proved.** For target RMS \(T_L>0\) and \(Q_L>0\), the multiplier giving that target is \(T_L/\sqrt{Q_L}\). The exact exponent between two depths is therefore
+\[
+ \boxed{\displaystyle
+ \alpha_{\rm eff}(L_1,L_2)=
+ \frac{\log\!\left[(\sqrt{Q_{L_2}}/T_{L_2})/
+                         (\sqrt{Q_{L_1}}/T_{L_1})\right]}
+      {\log(L_2/L_1)} .}
+\]
+An absolute unit update uses \(T_L=1\). A relative stream update uses the stream’s reference RMS. If stability is required at every prefix or read \(r\), the controlling gain is \(\max_r\sqrt{Q_{r,L}}/T_{r,L}\). A cancellation visible only at the final read can otherwise hide an unstable prefix. This derivation is exact for the tangent step. Transfer to a finite optimizer step requires control of the nonlinear remainder, and transfer to another training trajectory requires a hypothesis about its \(K\).
+
+**Proved.** For equal unit RMS writes and constant \(T_L\), let \(\bar\rho_L\) be the average off-diagonal entry of \(K\). Then
+\[
+ Q_L=L\,[1+(L-1)\bar\rho_L].
+\]
+The same identity holds with a factor \(s_L^2\) for common RMS \(s_L\). In the unit case it gives the following exact order criteria.
+
+| Status | Hypothesis | Maximal-update consequence |
+|---|---|---|
+| **Proved** | \(\bar\rho_L=\Theta(1)>0\) | \(Q_L=\Theta(L^2)\), hence \(\alpha=1\). Perfect alignment is sufficient. A persistent common component is enough. |
+| **Proved** | \(1+(L-1)\bar\rho_L=\Theta(1)\) | \(Q_L=\Theta(L)\), hence \(\alpha=\tfrac12\). Pairwise orthogonality suffices, as does positive average correlation of order \(1/L\). |
+| **Proved** | \(\bar\rho_L\asymp L^{-\beta}\), \(0<\beta<1\) | \(Q_L\asymp L^{2-\beta}\), hence \(\alpha=1-\beta/2\). |
+| **Proved** | Stationary unit writes with lag inner product \(r(k)\sim c k^{-\beta}\), \(c>0\), \(0<\beta<1\) | The same interior exponent follows from \(Q_L=L+2\sum_{k=1}^{L-1}(L-k)r(k)\). At \(\beta=1\), the gain is of order \(\sqrt{L\log L}\). |
+
+**Proved.** Even a depth-independent correlation \(0<c<1\) produces a subunit finite-depth slope. Here \(Q_L=(1-c)L+cL^2\), so the gain crosses from square-root growth to linear growth around \(L=(1-c)/c\). Alternatively, the positive-semidefinite model \(U_i=\sqrt{c_L}Z+\sqrt{1-c_L}\,\epsilon_i\), with mutually orthogonal unit-RMS random variables, realizes *exactly* the correlation \(c_L\). Taking \(c_L\propto L^{-\beta}\) gives a genuinely different limit. The two models can agree at every measured depth through 32 and differ thereafter. The measurements cannot distinguish these continuations.
+
+**Proved.** The interval \([\tfrac12,1]\) needs hypotheses. For unit writes with nonnegative aggregate cross term, \(\sqrt L\le\sqrt{Q_L}\le L\). The upper bound is the triangle inequality and is sharp. For a counterexample to the lower bound, let \(U_i=(Z_i-Z_{i-1})/\sqrt2\) for orthogonal unit \(Z_i\). Every write has unit norm, yet every prefix sum has norm one by telescoping. Its exponent is zero. Gates, read weights, changing per-write RMS, and a depth-dependent target can also move a **parameter’s** exponent outside the interval without any negative correlation.
+
+### Optimizer and initialization
+
+**Proved.** The Gram identity applies to Adam, SGD, and Muon. The optimizer determines \(D_i\) and therefore changes both \(K_{ii}\) and \(K_{ij}\). For example, for plain SGD on the same batch and output used by the loss, \(U_i=-J_iJ_i^\top g\), where \(g\) is the output loss gradient. Each block has projection \(\langle-g,U_i\rangle=\|J_i^\top g\|^2\). If the average projection onto the **unit** loss direction is bounded below and the block norms are bounded above, the sum is \(\Theta(L)\). This supplies a sufficient training-dependent reason for \(\alpha=1\). On a held-out batch the product is \(J_{i,\rm probe}J_{i,\rm train}^\top\), and that positivity argument no longer applies. Muon orthogonalizes a matrix update within a block. It imposes no orthogonality between different blocks’ transported actions.
+
+**Proved.** The forward multiplier and the effective update multiplier are distinct. Write the stored output map as \(W=sV\), \(s=L^{-a}\). At corresponding parameter and optimizer states, a degree-zero update rule on \(V\) gives effective stored LR \(s\eta_V\). This covers Adam when its gradient history scales consistently and its \(\epsilon\) is matched or negligible, and ideal scale-invariant Muon. Plain SGD gives \(s^2\eta_V\), since \(\nabla_V\ell=s\nabla_W\ell\). Separately, conditionally mean-zero init writes with order-one second moments accumulate init variance of order \(Ls^2\) in an additive stream. Bounded init variance then requires \(a\ge\tfrac12\); order-one accumulated branch variance selects \(a=\tfrac12\). Neither condition determines the trained Gram.
+
+**Proved.** This distinction changes the interpretation of the paper comparison. CompleteP’s AdamW table pairs a forward \(L^{-a}\) with hidden LR \(L^{a-1}\). Folded into the output projection, the direct effective LR has depth factor \(L^{-1}\) throughout that family. TP VI’s Depth-μP pairs \(L^{-1/2}\) with Adam LR \(L^{-1/2}\) or SGD LR \(L^0\), again giving a direct effective factor \(L^{-1}\) in those coordinates. TP VI selects its half exponent using feature diversity in its block-depth-one setting. CompleteP also asks for complete feature learning. Calling a joint stored-init-and-LR scan at exponent \(-\tfrac12\) a test of the full Depth-μP prescription would therefore misidentify the intervention. [CompleteP, Table 1](https://arxiv.org/html/2505.01618v4) · [TP VI, Table 1 and §1.1](https://arxiv.org/html/2310.02244v5)
+
+## 2. What the engine should derive
+
+**Proved.** The current implementation already distinguishes the channels that matter. `depth_coherence` reads a block’s own shared update as aligned, a rotated local update at its aligned upper bound, untied init-map propagation as independent, and grown-map propagation as aligned. The named depth-coherence assumption covers the untied init-map prefix bound and init branch–stream orthogonality. Grown-map attainment is stated separately. The general `sum_gains` machinery already has the \(K_{\rm eff}=L^\beta\) representation that gives \(1-\beta/2\). Recipe step 4 allows a family with matching LR and \(\epsilon\) factors. [Depth-channel implementation](https://github.com/SwayStar123/Tensor-Engine/blob/6c53163b21062a7fb69575d5c2c762ae0bba550d/tensor_engine/rules.py#L218-L263) · [Stated assumptions](https://github.com/SwayStar123/Tensor-Engine/blob/6c53163b21062a7fb69575d5c2c762ae0bba550d/tensor_engine/assumptions.py#L853-L875) · [Derivation recipe](https://github.com/SwayStar123/Tensor-Engine/blob/6c53163b21062a7fb69575d5c2c762ae0bba550d/CLAUDE.md#L17-L26)
+
+**Heuristic.** I would expose a per-channel assumption on the **transported trained writes**. For comparable unweighted writes under nonnegative aggregate correlation, return \(1-\beta/2\) conditional on the declared correlation law. With no attainment evidence, report the coherent endpoint as a worst-case stability budget. Apply graph-derived read weights, gates, normalization gains, and optimizer scaling before emitting the stored parameter coefficient. Keep init, direct update, and propagation constraints separate, and enforce all required prefixes. This retains the current conservative choice while identifying exactly what extra fact would justify a larger step.
+
+**Proved.** Graph structure can fix an identity skip, a uniform read at zero query, a Jacobian projection from normalization, or an exactly preserved stream mean. It cannot in general fix the trained Gram. A counterexample uses the same scalar residual graph \(h=\sum_i\theta_i x_i\) and the same optimizer step with equal \(D_i=1\), obtainable by training on \(x_i=1\) for every \(i\). Evaluating the update on all ones gives gain \(L\). Evaluating it on independent Rademacher coordinates gives RMS gain \(\sqrt L\). Only the probe distribution changed. Thus even specifying the optimizer and graph leaves the exponent underdetermined without the observable and data law.
+
+## 3. Predictions and checks for the three architectures
+
+**Numerical (from the cited measurements).** The depth scans used Adam, width 64, three seeds, and \(L=4,8,16,32\). They varied `wo`/`w2` init standard deviation and LR **together** at a fixed tuned base LR. The write-coherence probes use each block’s output at a checkpoint minus its output at initialization. In mHC the hook records the branch body **before** its write gate. Consequently the reported slopes concern accumulated raw write changes and validation-selected factors. None directly measures the one-step transported Gram above. The ± values below are the reports’ standard errors. [Branch scan and probe](https://github.com/SwayStar123/Tensor-Engine/blob/97822b9c1d3cab91431a16928193d25b3b5146d9/research/branch_depth_exponent/train.py#L119-L131) · [mHC probe](https://github.com/SwayStar123/Tensor-Engine/blob/11b6dc59848f8117c1e42ce856849e93b90f9a39/research/mhc_transfer/train.py#L176-L188)
+
+### Pre-norm
+
+**Proved.** An additive residual has \(h_L=h_0+\sum_i F_i\), where each \(F_i\) is evaluated on its actual incoming state. Thus even at a finite checkpoint the change of the stream is exactly the change of the embedding plus the sum of the realized write changes. If writes have comparable depth-stable RMS per unit branch factor, the target RMS is constant, and
+\[
+ C_L=\frac{\|\sum_i U_i\|}{\sum_i\|U_i\|}\asymp L^{-d},
+\]
+then the required branch exponent is \(\alpha=1-d\). Pre-norm preserves an identity skip but places no algebraic requirement on \(d\). The conditional predictions are \(1\) for a persistent common component and an interior exponent for a decaying one.
+
+**Numerical (from the cited measurements).** The raw coherence ratio fell from 0.60 to 0.31, with slope \(-0.32\pm0.02\). As a check, substituting that slope under the preceding hypotheses gives a signed factor exponent near \(-0.68\). Validation selected \(-0.66\pm0.12\), test gave \(-0.95\pm0.17\), and the independent planted-\(-2\) control recovered \(-0.57\pm0.11\) on validation. The primary arm’s \(L=4\) surface failed its preregistered curvature check. This is the architecture where partial coherence accounts for the sign and approximate size of the validation departure. The test and flat-base results materially limit that conclusion. [Pre-norm results and control](https://github.com/SwayStar123/Tensor-Engine/blob/97822b9c1d3cab91431a16928193d25b3b5146d9/research/branch_depth_exponent/REPORT.md)
+
+### Block AttnRes
+
+**Proved.** For one depth read \(y=\sum_i p_i v_i\), with \(p=\operatorname{softmax}(z)\),
+\[
+ dy=\sum_i p_i\,dv_i+\sum_i p_i(v_i-y)\,dz_i .
+\]
+Zero-init queries give \(p_i=1/n\) exactly. For a frozen uniform read with \(n\asymp L\), constant absolute target, and unit-scale value changes whose unweighted sum grows as \(L^a\), the direct read gain grows as \(L^{a-1}\). Its required multiplier is \(L^{1-a}\). Coherent changes give the engine’s factor \(L^0\) on this path. Weaker coherence makes the permissible factor **increase** with depth. It cannot explain a falling optimum on this model of the read. [Depth-read rule](https://github.com/SwayStar123/Tensor-Engine/blob/6c53163b21062a7fb69575d5c2c762ae0bba550d/tensor_engine/primitives/depth_read.py#L1-L32)
+
+**Proved.** Two omitted quantities can matter even when the weights stay spread. First, if a uniform read is followed by RMS normalization with negligible \(\epsilon\), its angular change is proportional to \(\|P^\perp_{\sum v_i}\sum_i dv_i\|/\|\sum_i v_i\|\). The source Gram enters the denominator and the direction of the projection. Second, every write changes inputs to later blocks, creating additional paths to the final read. Even the sign of a source-correlation effect on the score path is undetermined. If all \(v_i\) coincide, source cosine is maximal and the entire \(dz_i\) term vanishes. The full architecture therefore has a conditional Gram prediction, with no unique numerical exponent derivable from zero queries.
+
+**Numerical (from the cited measurements).** Validation selected \(-0.74\pm0.06\) and test \(-0.75\pm0.06\), rejecting both the engine’s 0 and the CompleteP analogy’s \(-1\) by the registered criterion. Raw coherence had slope \(-0.18\pm0.07\), the wrong sign to explain the departure from 0. Mean read spread was nearly depth-flat. The final read’s entropy-effective fraction had slope \(-0.16\) at fixed \(k\) and about \(-0.09\) near the optima. End-of-training **source** cosine grew as \(L^{0.58}\), while read RMS relative to source RMS fell much more slowly than at init. These measurements motivate testing the normalized read Jacobian and repeated paths. They do not quantitatively explain \(-0.74\). The practical comparison is also worth retaining: on transfer to \(L=32\), CompleteP’s analogy lost about 0.003 nats against the best scanned point, versus about 0.11 for the engine rule. [AttnRes results and attribution](https://github.com/SwayStar123/Tensor-Engine/blob/97822b9c1d3cab91431a16928193d25b3b5146d9/research/branch_depth_exponent/REPORT.md)
+
+### mHC
+
+**Proved.** Write one sublayer as \(X'=MX+cF\), with the stream index first. For exactly doubly stochastic \(M\), the stream mean obeys \(\bar X'=\bar X+\bar c F\), regardless of how sharp \(M\) is. Uniform mixing and a permutation give the same equation. They act very differently on stream disagreements. Thus sharpening alone has no determined effect on the exponent even in this simple exact case. With trained coefficients the tangent also contains \((dM)X\), \(c\,dF\), and \((dc)F\); the implemented collapse is itself learned. If the mean dominates, the collapse has order-one gain, \(\bar c\asymp L^{-g}\), and unit ungated branch changes sum as \(L^a\), the predicted **bare** multiplier is \(L^{-(a-g)}\). The same coherent effective write can therefore require a weaker bare depth factor. [Multi-stream rule and assumptions](https://github.com/SwayStar123/Tensor-Engine/blob/6c53163b21062a7fb69575d5c2c762ae0bba550d/tensor_engine/primitives/hyper_residual.py#L21-L39) · [Experimental architecture](https://github.com/SwayStar123/Tensor-Engine/blob/11b6dc59848f8117c1e42ce856849e93b90f9a39/research/mhc_transfer/mhc_models.py)
+
+**Numerical (from the cited measurements).** The direct branch scan gave \(-0.09\pm0.21\) on validation and \(-0.10\pm0.17\) on test. It had **no preregistered exponent verdict** because the \(L=4\) surface was flat and the control underpowered. The stronger observation is opposite base-LR drift over \(4\to32\), \(+0.67\pm0.13\) octave for the engine and \(-0.45\pm0.16\) for μP. The reported \(-0.4\) is a linear interpolation for zero **global LR drift**, a different estimand. Raw branch-change coherence fell as \(L^{-0.15\pm0.04}\). The learned mean write gate fell roughly as \(L^{-0.09}\) to \(L^{-0.15}\), mixing sharpened, and stream disagreement decreased. [mHC results, controls and probes](https://github.com/SwayStar123/Tensor-Engine/blob/11b6dc59848f8117c1e42ce856849e93b90f9a39/research/mhc_transfer/REPORT.md)
+
+**Heuristic.** Partial coherence and a shrinking gate both point toward a weaker bare factor in mHC. Even multiplying those two measured trends as if they were independent leaves a substantial mismatch with the direct scan’s point estimate. The missing measurement is the response of the collapsed stream to an isolated output-projection update, including its transport through later gates. Assigning the remainder to Sinkhorn sharpening would go beyond the evidence.
+
+## 4. A decisive preregistered check
+
+**Proved.** There is a positive control with an interior prediction fixed in advance. Use the additive scalar graph above, train on all-ones inputs so that the branch directions are equal, and probe with one independent Rademacher sign per group of \(m\) consecutive blocks. At depths \(L=4,16,64,256\), choose \(m=\sqrt L\). The unit-step probe change is \(m\sum_{j=1}^{L/m}\epsilon_j\), with squared RMS \(Lm\). The required multiplier is **exactly \(L^{-3/4}\)**. One sign for the whole stack gives \(L^{-1}\); independent signs per block give \(L^{-1/2}\). All three controls use the same trained directions. The interior exponent comes from the experimental construction and uses none of the reported slopes.
+
+**Heuristic — proposed natural-model protocol.** Preregister the following before looking at new results.
+
+1. Use all three architectures at widths 64 and 256 and depths \(4,8,16,32,64,128,256\). Use 24 paired seed families, 12 for calibration and 12 for confirmation. Fix data order, batch size, token budget, Adam settings, and schedule across depths. Take probes at steps 1, 100, and 400, with step 100 primary. Separate the output-projection init multiplier from its LR multiplier.
+2. On a fixed held-out probe batch, compute each block’s \(J_iD_i\) from the **same checkpoint and proposed optimizer step**. Use the pre-final-norm stream as primary, after collapse for mHC and after the final depth read for AttnRes. Record logits and maximum normalized prefix gain as secondary observables. Check the tangent sum against an actual small simultaneous branch-only step. Record raw writes, gate-weighted writes, and fully transported writes separately.
+3. Make the primary statistic the paired dyadic slope \(\log_2[(\sqrt{Q_{2L}}/T_{2L})/(\sqrt{Q_L}/T_L)]\), with \(T_L=1\) for the primary observable. Report both the diagonal sum and the signed off-diagonal sum. For pre-norm, preregister two candidate extrapolations, a constant correlation floor and a stationary power-law lag correlation. Estimate their parameters and per-write RMS law only on the new calibration seeds at \(L\le32\). Freeze predictions before opening depths \(64\)–\(256\). For AttnRes and mHC, also compare the full response with the frozen-read and frozen-gate tangent calculations at the identical checkpoint.
+4. Require recovery of all three planted controls. For a natural stack, call an interior slope distinguished from both endpoints only if simultaneous 95% seed-cluster intervals on the two deepest doublings exclude both \(\tfrac12\) and \(1\). Score the frozen extrapolations on held-out gains. Independently test transfer by scanning branch LR and base LR jointly, with init fixed, and report validation regret and curvature. A flat loss surface gets an undetermined optimum.
+
+**Proved.** The held-out deep gains test whether a shallow correlation model extrapolates. The independent loss experiment tests the additional proposition that maintaining the specified stream movement transfers the optimum. Either proposition can fail while the Gram identity remains exact. No finite depth grid establishes the infinite-depth limit.

@@ -1,0 +1,512 @@
+# P136 — What sets the optimal per-group learning-rate ratios inside a hybrid architecture
+
+Model: Claude Fable 5.2 (`claude-fable-5-2`). Nothing was run except a pure-Python re-reading of the committed P132
+result files (`origin/cl-verify-p132:pro_answers/verify/p132_checks/results/*.json*`). No repository file was edited.
+
+Labels: **[proved]** (with hypotheses), **[heuristic]**, **[numerical]** (from the cited measurements; I re-derived the
+numbers from the committed JSON, I did not re-measure anything).
+
+Notation. Groups g = 1..k. Step θ_g ← θ_g − c_g s_t u_g^t, with s_t the schedule, S = Σ_t s_t, and u = m̂/(√v̂+ε)
+Adam's unit-lr direction. L is the population loss. κ_g is the RMS logit movement per unit lr of group g's step,
+ρ_g = κ_g c_g. "Octave" = factor 2.
+
+---
+
+## 0. Summary of answers
+
+1. **The measured "3.6–5 octave spread of ρ\*" is not a spread in what the groups want. [numerical]**
+   ρ\*_g = c\*_g·κ_g. In the hybrids the free optimum is c\* ≈ uniform, so ρ\*_g ∝ κ_g and the spread of ρ\* is the
+   spread of the finite-step κ_g (4.2 octaves, measured). In dense the free search started on the 1/κ ray, so ρ\* is
+   flat by construction, although dense's κ_g spreads *more* (6.3 octaves). The free search (one seed, factor 2,
+   coordinate descent from the best ray) cannot move a group more than its ±1 octave flat basin, so the statistic
+   records which ray won. §1.
+2. **Per-group ratios are weakly identified at this scale. [numerical]** A one-octave change of a single group's lr
+   changes the loss by a median 0.011–0.039 nats (seed SD 0.014–0.020). The common scalar matters several times more
+   than any ratio. This, not a law, is why "another corpus's ratios × one scalar" and "one shared lr" both sit within
+   noise of free tuning. §1.3.
+3. **Target 1.** c\*_g factors exactly into three terms: a graph term λ_g (local coherent gain), a data term τ\*_g
+   (required relative travel of the group's own output) and a trajectory term ū_g α_g (Adam duty factor × alignment).
+   In a frozen-statistics model the optimum is c\* = Q̄⁻¹Ḡ, equivalently the optimal logit movements are the regression
+   coefficients of the Newton residual on the groups' unit movement directions. Adam saturation is not the mechanism
+   here (1–6 % of coordinates saturate). §2–§3.
+4. **Target 2.** No graph-only quantity can predict even the order of the loss-optimal ratios for arbitrary data
+   (theorem, §4.1); the necessary and minimal extra information is k−1 data scalars (the alignments of the residual
+   with each group's movement). What the graph *does* fix is λ_g, and λ is the max–min balanced ray when feature
+   learning is measured at each group's own output instead of at the logits. That ray is the engine's own
+   maximal-update equation with its prefactor kept; it is partition-independent and needs no backward transport.
+   Predicted order: embedding / biases / scalars / short convs ≫ fan-in-n matrices > wider-fan-in matrices. §4.
+5. **Target 3.** Three causes, in order of size: (i) the anchoring artefact of item 1; (ii) group multiplicity: κ_g
+   grows with the number of layers and coordinates a group pools (MLP groups pool 4 layers × 4× fan, attention groups
+   1 layer), and the hybrids' role partition is unequal while dense's is equal; (iii) an exact singularity: the
+   eps-free head RMSNorm turns the position-0 delta-rule readout into sign(q₀·k₀)·v̂₀, a step function, so κ of every
+   upstream group has a divergent linear response and a secant ∝ h^(−1/2). That movement costs loss only linearly in
+   lr, so it inflates κ without lowering the optimal lr. §5.
+6. **Target 4.** A pre-registered test with a kill condition for the local ray, a mechanism intervention (smooth the
+   head norm) and a no-training re-analysis (per-layer κ). §6.
+
+---
+
+## 1. What the P132 measurements say once ρ\* is split into c\* and κ
+
+### 1.1 Decomposition [numerical]
+
+From `results/*.summary.json` (`free.lrs`, `kappa_sec`), log₂ units, population std over groups:
+
+| model / data | start ray of free search | std log₂ c\* (range) | std log₂ κ_sec (range) | corr(log c\*, log κ) |
+|---|---|---|---|---|
+| dense / prose | 1/κ | 1.92 (5.50) | 1.99 (6.34) | −0.88 |
+| dense / code | eqmove | 1.91 (5.58) | 2.04 (6.35) | −0.99 |
+| GDN / prose | uniform | 1.13 (4.00) | 1.44 (4.17) | +0.47 |
+| GDN / code | uniform | 0.82 (3.00) | 1.46 (4.25) | +0.59 |
+| KDA / prose | uniform | 0.31 (1.00) | 1.32 (4.23) | −0.46 |
+| KDA / code | uniform | 0.31 (1.00) | 1.34 (4.21) | −0.43 |
+
+- Dense: c\* ≈ 1/κ (corr −0.9…−1.0), so ρ\* is flat. Its κ spread is 6.3 octaves, larger than the hybrids' 4.2.
+- Hybrids: c\* is close to uniform (KDA: literally uniform except attn_o ×2), so ρ\*_g ∝ κ_g, and the reported
+  ρ\* range (3.6–5.0) is the κ_sec range (4.2).
+- Therefore "dense 0.4–0.6 vs hybrids 1.1–1.4 octaves std" compares a search anchored on the 1/κ ray with a search
+  anchored on the uniform ray. It does not compare the mixers' needs.
+
+### 1.2 What the two rays actually differ by [numerical]
+
+- Dense, 1/κ ray relative to its attn_qkv lr: attn_o 1.37, mlp_in 1.29, mlp_out 0.38, unemb 3.6, **emb 31**. So
+  dense's 1/κ ray is the uniform ray plus "embedding ×31, readout ×3.6, mlp_out ×0.4". Coordinate descent then
+  undid the readout factor on prose (unemb 3.6 → 0.9) and half of the mlp_out factor (0.38 → 0.8). The held-out gain
+  of 1/κ over uniform in dense (0.036 ± 0.012, 0.066 ± 0.008) is essentially the embedding's.
+- Dense matrices alone (no emb): c\* range 0.9 octave (prose). Matrices are near-uniform in dense too.
+- GDN/prose, 1/κ ray at its best D relative to the best uniform lr: attn_o ×2.2, attn_qkv ×1.5, unemb ×1.3, emb ×0.37,
+  gate ×0.47, mix_o ×0.39, mlp_in ×0.24, mix_qkv ×0.13, mlp_out ×0.12. Six of nine groups are 1.1–3 octaves low as a
+  block and attention is high. Attention q/k upward is the one sharp direction in every architecture (×2 costs
+  +0.07…+0.21 nats in all six cells).
+- The only robust departure from uniform in the hybrids is GDN/prose mix_qkv ×8 (−0.08 nats on seed 0; the held-out
+  free-vs-uniform gap there is 0.12 ± 0.03). §4.4 gives a candidate reason (the group pools short convs with matrices).
+
+### 1.3 Flatness and identification [numerical]
+
+Coordinate-descent logs (seed 0), loss change of a single-group one-octave move against the incumbent:
+
+| cell | n moves | median \|ΔL\| | share below 0.03 |
+|---|---|---|---|
+| dense / prose | 25 | 0.011 | 0.84 |
+| dense / code | 22 | 0.024 | 0.73 |
+| GDN / prose | 22 | 0.035 | 0.41 |
+| GDN / code | 22 | 0.020 | 0.59 |
+| KDA / prose | 18 | 0.030 | 0.50 |
+| KDA / code | 18 | 0.039 | 0.39 |
+
+- Seed-to-seed SD is 0.014–0.020, so most single moves are at or below one-seed noise.
+- Halving every lr at once (the uniform ray, D\*/2) costs 0.06 (dense) to 0.17 (GDN/prose): roughly the sum of the
+  single-group halvings. The common scalar carries several times the curvature of any one ratio.
+- Consequence. To place one group's ratio within ±½ octave one must resolve about (√2−1)² ≈ 0.17 of its one-octave
+  cost, i.e. 0.002–0.007 nats: 10–100 paired seeds per comparison. The existing free references locate c\*_g to
+  ±1 octave at best. Every "pattern" below that resolution (including "MLP wants 3–7× the median movement") is
+  the κ pattern of the start ray.
+- The same flatness explains the "data half": two corpora's ratios differ by up to 4 octaves in single groups
+  (GDN: mix_qkv +2.5, mlp_out −1.5) and still transfer within noise. That is non-identification, not evidence of a
+  one-scalar law.
+
+**The pattern that does need explaining**, in lr units: (a) matrices want the same lr within about an octave in all
+three architectures; (b) the embedding wants ≈32× the matrix lr in dense (flat over 16–64×); (c) in the hybrids the
+embedding was only probed at ×½, ×1, ×2 (×2: +0.006, +0.044, +0.021, +0.027; ×½: +0.074, +0.056, +0.030, +0.058), so
+its optimum is open above ×2; (d) the 1/κ ray loses 0.10–0.37 nats in the hybrids.
+
+---
+
+## 2. Exact identities and the frozen-statistics optimum
+
+### 2.1 Per-step identity [proved]
+
+Hypothesis: L is C² on each update segment. Then for any directions u_g^t,
+
+  L(θ^{t+1}) − L(θ^t) = −s_t Σ_g c_g G_g^t + ½ s_t² Σ_{g,h} c_g c_h Q_gh^t,
+  G_g^t = ⟨∇_g L(θ^t), u_g^t⟩,  Q_gh^t = u_g^{t⊤} H̃_gh^t u_h^t,  H̃^t = 2∫₀¹(1−τ) ∇²L(θ^t + τΔθ^t) dτ.
+
+Proof: Taylor's formula with integral remainder along the segment. ∎
+
+### 2.2 Exact stationarity along the trajectory [proved]
+
+Hypothesis: θ_T is differentiable in c. Let p_{t+1} = (∂θ_T/∂θ_{t+1})^⊤ ∇L(θ_T) be the adjoint, with the total
+derivative taken through the optimizer state. Then
+
+  ∂L(θ_T)/∂c_g = −Σ_t s_t ⟨p_{t+1}, u_g^t⟩.
+
+So c is stationary iff every group's schedule-weighted update is orthogonal to the terminal adjoint. Proof: chain
+rule on θ_{t+1} = θ_t − c∘s_t u^t. ∎ The greedy approximation replaces p_{t+1} by ∇L(θ_{t+1}); the difference is
+transport of an early step through the later dynamics (interaction through the stream and through Adam's state).
+
+### 2.3 Frozen-statistics optimum [proved for the model; heuristic for a network]
+
+Model F: the statistics Ḡ_g = Σ_t s_t E G_g^t and Q̄_gh = Σ_t s_t² E Q_gh^t do not depend on c, and Q̄ ≻ 0. Then
+
+  E L_T(c) = L_0 − c·Ḡ + ½ c^⊤ Q̄ c,  c\* = Q̄⁻¹ Ḡ (when positive),
+  regret(c) = ½ (c − c\*)^⊤ Q̄ (c − c\*),
+  net decrease credited to group g at c\*:  D_g = ½ c\*_g Ḡ_g,  Σ_g D_g = L_0 − E L_T(c\*).
+
+- "Trajectory-averaged response": c\*_g = Σ_t s_t G_g^t / Σ_t s_t² Q_gg^t when Q̄ is block-diagonal.
+- "Share of the loss decrease": at the optimum each group's net decrease is half its first-order gain (a virial
+  identity). It is a diagnostic, not a predictor: the ratio Σ_t s_t G_g^t / Σ_t s_t² (Q^t c)_g equals 1 for every
+  group exactly at c\*, is >1 for an under-trained group and <1 for an over-trained one.
+- Single-group regret. Changing only c_g to 2^x c\*_g costs U_g (2^x − 1)², U_g = ½ Q̄_gg c\*_g² = D_g − ½ c\*_g
+  Σ_{h≠g} Q̄_gh c\*_h. Doubling costs U_g, halving U_g/4. With non-negative overlaps U_g ≤ D_g.
+
+Model F is exact for a quadratic loss with a c-independent direction field. For a network it is the quasi-static
+reading of §2.1; its global use overestimates the common-mode cost (it predicts ≈0.8 nats for halving all lrs against
+0.06–0.17 measured), because most of the 3.2-nat decrease is learned at any lr. I use it for structure, not for nats.
+
+### 2.4 Movement form: the optimum is a regression [proved under F + Gauss–Newton]
+
+Hypotheses: model F with one time slice (or time-constant directions), H = J^⊤ Λ J with Λ the output-space
+Hessian of the loss, e = Λ⁺ ∇_f L the Newton residual in logit space. Write J_g u_g = κ_g d_g with ‖d_g‖_Λ = 1,
+C_gh = ⟨d_g, d_h⟩_Λ, a_g = ⟨d_g, e⟩_Λ. Then G_g = κ_g a_g, Q_gh = κ_g κ_h C_gh, and
+
+  ρ\* = κ∘c\* = C⁻¹ a = argmin_ρ ‖ e − Σ_g ρ_g d_g ‖²_Λ.
+
+The optimal logit movement of a group is its partial regression coefficient of the Newton residual on the groups'
+unit movement directions. Corollaries:
+
+- (a) Orthogonal groups: ρ\*_g = ‖e‖_Λ cos∠(d_g, e). The 1/κ ray is optimal iff all groups are equally aligned with
+  the residual. Uniform lr is optimal iff a_g ∝ κ_g, i.e. G_g ∝ κ_g².
+- (b) Realisable-along-Adam targets. If e = J δ with δ_g = t_g u_g (the optimum lies at per-coordinate distance t_g
+  along each group's Adam direction), then c\*_g = t_g for every J, κ and C. In this case the optimal lr is the
+  distance the group must travel, and downstream transport cancels exactly. Proof: the regression is solved by
+  ρ_g = κ_g t_g. ∎
+- (c) Inflated κ. If a component of J_g u_g orthogonal to e is added (κ_g² → κ_g² + ν²), then c\*_g falls by
+  κ_g²/(κ_g² + ν²): the quadratic model punishes useless movement quadratically. §5.3 shows this is the wrong price
+  for the hybrids' singular movement.
+
+### 2.5 Multiplicity [proved under F]
+
+Let a group pool m exchangeable blocks with equal κ₁, equal gain G₁ and pairwise movement cosine γ ∈ [0,1], and one
+shared lr. Then
+
+  κ_g² = κ₁² m (1 + (m−1)γ),  c\*_g = c\*₁ / (1 + (m−1)γ),  ρ\*_g = ρ\*₁ √( m / (1 + (m−1)γ) ).
+
+- γ = 0 (blocks learn different things): the lr is that of one block and the group's movement grows like √m.
+- γ = 1 (blocks learn the same thing): the movement is that of one block and the lr falls like 1/m.
+- So "equal logit movement per group" depends on how the parameters are partitioned into groups unless γ = 1, while
+  "equal lr for identical tensors" does not. Any statistic of ρ\* across groups of unequal m carries a term
+  ½ log₂(m_g/m_h)·(1−γ-dependent) that is bookkeeping.
+
+---
+
+## 3. Target 1: what determines the ratios
+
+### 3.1 Gauge [proved]
+
+Hypothesis: Adam with ε = 0 (or ε rescaled with the coordinate). Under θ_g = a_g φ_g, Adam on φ_g with lr c_g/a_g
+produces the same function trajectory as Adam on θ_g with lr c_g. Proof: g_φ = a g_θ, so m̂/√v̂ is unchanged and
+Δθ = a Δφ. ∎ Hence c_g alone has no meaning; a predictor must be built from gauge-invariant quantities (c_g times a
+forward scale of group g). "Uniform lr" is a statement only relative to the init scales of that particular model.
+
+If L is invariant under jointly scaling a set W of groups (here: all stream writers, since every reader is behind a
+parameter-free RMSNorm), the pairs (θ_W, c_W) and (αθ_W, αc_W) give the same function trajectory: writers' lrs are
+measured against the stream scale. This fixes how constants move with init scale. It does not fix ratios between
+roles.
+
+### 3.2 The three-factor identity [proved; it is a definition chase]
+
+For a linear group y_g = W_g x_g define
+
+- local coherent gain λ_g = RMS(y_g) / E‖x_g‖₁ = σ_g · RMS(x_g) / (√fan_in · E|x_g|) for i.i.d. init of std σ_g
+  (a one-hot input has E‖x‖₁ = 1, so an embedding or a bias has λ = σ, or the scale of the tensor it is added to);
+- duty factor ū_g ∈ [0,1]: RMS over coordinates of the schedule-weighted mean of u, so that the net per-coordinate
+  displacement is c_g S ū_g;
+- alignment α_g ∈ (0,1]: realised ‖ΔW_g x_g‖ divided by the fully coherent value (per-coordinate displacement)·E‖x_g‖₁;
+- relative feature travel τ_g = RMS(ΔW_g x_g) / RMS(W_g x_g) over the run.
+
+Then, identically,
+
+  c_g = λ_g · τ_g / (S ū_g α_g),  so  c_g / c_h = (λ_g/λ_h) · (τ_g/τ_h) · (ū_h α_h)/(ū_g α_g).
+
+Classification:
+
+| factor | determined by | size here |
+|---|---|---|
+| λ_g | graph + init law + forward moments (TP forward pass) | emb : n-fan-in matrix = 1 : 1/51 at n = 64; 5.7 octaves |
+| τ\*_g (loss-optimal travel) | data / target | not graph-determined (§4.1); ≲ 1 octave where identified |
+| ū_g | Adam response F(r) of `codex62` (1),(6): SNR history, β₁, β₂, row exposure | trajectory |
+| α_g ∈ [1/(√fan_in·shape), 1] | trajectory; the engine's stated alignment assumption sets it to 1 | up to ½log₂ fan_in octaves |
+| transport T_g = κ_g λ_g (own output → logits) | graph + input law, but trajectory-drifting (±3 octaves measured) and singular in the delta mixers (§5.3) | does not enter c\* in case 2.4(b) |
+
+### 3.3 The listed mechanisms, one by one
+
+- **Trajectory-averaged response.** It is the exact object: §2.2, and c\*_g = Σ s_t G_g^t / Σ s_t² Q_gg^t under F.
+  Init values are one term of the sum; the measured ±3-octave drift of κ ratios says the sum is not dominated by it.
+- **Share of the loss decrease.** D_g = ½ c\*_g Ḡ_g at the optimum (§2.3). It sets the *regret* of a wrong ratio
+  (U_g ≤ D_g), not the ratio.
+- **Adam saturation of high-SNR groups. Not the mechanism here. [numerical]** `absolute_lr_adam/REPORT.md`: 1–6 % of
+  coordinates have |u| > 0.5 at the end of any run, and at most 6·10⁻⁵ have init SNR ≥ 10. The network runs in the
+  linear, noise-dominated part of F. There, with r_i = ḡ_i/σ_i, c_F the slope of `codex62` (1), v_∞ = (1−β₁)/(1+β₁)
+  and R the correlation matrix of the minibatch-gradient noise,
+
+  G_g = c_F Σ_i ḡ_i²/σ_i,  Q_gg = c_F² r^⊤ H_gg r + v_∞ tr(H_gg R_g).  **[proved for slow v̂, frozen means]**
+
+  Adam is then diagonally preconditioned descent with P = 1/σ_i plus a jitter floor. With the Fisher identity
+  H = BΣ and σ_i ≡ σ_g inside the group,
+
+  c\*_g = (1/(B σ_g)) · c_F / ( c_F² ϱ_g + v_∞ N_g e_g / ‖r_g‖² ),  **[proved under those hypotheses]**
+
+  ϱ_g = r^⊤Rr/‖r‖², e_g = ‖R_g‖_F²/N_g. The natural unit of c_g is 1/(Bσ_g) = 1/√(B·diag-curvature); the remaining
+  bracket is data (SNR and its coherence). The signal term dominates when ϱ_g · (mean SNR²) ≫ v_∞ e_g. ϱ_g grows with
+  the number of coherently moving coordinates, which is the width-limit reason that coherent motion sets the 1/n lr.
+- **Interaction through the stream.** Two forms. (i) Overlap C_gh in §2.4: the optimum is joint, ρ\* = C⁻¹a.
+  (ii) Transport in §2.2: an early upstream step is carried through later mixers. Measured single-group costs add up
+  to roughly the common-mode cost (§1.3), so overlaps are not large at this scale.
+
+### 3.4 Graph-determined versus data/trajectory-determined
+
+- Graph (with init law): λ_g exactly; the gauge laws of §3.1; equality within symmetry orbits (heads); the
+  multiplicity bookkeeping of §2.5; the singularity of §5.3.
+- Data: the alignment vector a (equivalently τ\*): k−1 shape numbers plus the scalar.
+- Trajectory: ū_g, α_g, C_gh, the drift of T_g.
+
+---
+
+## 4. Target 2: a computable predictor, and what cannot be computed
+
+### 4.1 No graph-only predictor of the loss-optimal order [proved, model F]
+
+Hypotheses: fixed graph, init and input law; model F at init with the first-step direction u(e) = sign(J^⊤Λe); two
+groups g, h whose tangent ranges R_g = range(J_g), R_h = range(J_h) in output-function space are not nested.
+Claim: there are label laws, with identical inputs, for which c\*_g/c\*_h is arbitrarily large and arbitrarily
+small.
+
+Proof. Take w ∈ R_h \ R_g and e₁ = w − Proj_{R_g} w (Λ-orthogonal projection). Then e₁ ≠ 0, e₁ ⟂ R_g and
+⟨e₁, w⟩_Λ = ‖e₁‖² > 0. So G_g = ‖J_g^⊤Λe₁‖₁ = 0 while G_h = ‖J_h^⊤Λe₁‖₁ > 0: the constrained optimum has c_g = 0 <
+c_h, and along a path e → e₁ the ratio c\*_g/c\*_h is arbitrarily small. Exchange g and h for e₂. Any sufficiently small e is realised by a
+label law E[y|x] = p − Λe, since p is interior. ∎
+
+Consequences.
+- The owner's hypothesis as a statement about loss-optimal ratios is **false** in general: the graph does not fix
+  them, and not even their order.
+- **Necessary and minimal extra information [proved, model F with fixed directions]:** given the graph-computable
+  (κ, C), c\* depends on the target only through a ∈ ℝ^k, and a ↦ c\* = diag(κ)⁻¹C⁻¹a is a bijection when the d_g
+  are independent. So exactly k numbers are needed, k−1 for the ratios; no smaller statistic suffices. Concretely
+  a_gκ_g = G_g = ⟨∇_g L, u_g⟩, Adam's first-order gain of the group.
+- This agrees with the modular-norm framework, where each module's share of feature learning (its "mass") is
+  user-set and tuned (`docs/papers/modular_norm.md`, lines 11 and 45).
+
+### 4.2 What the graph does fix: the local balanced ray [proved as stated]
+
+Define the feature learning of group g as the relative movement of its *own output tensor* under a fully aligned
+step, τ_g^{coh}(c_g) = c_g/λ_g per unit of net displacement. Then:
+
+- (i) max–min: the unique ray maximising min_g τ_g^{coh} under any budget monotone in the τ's is **c_g = D·λ_g**.
+- (ii) refinement-consistent: λ depends on the tensor, not on the grouping, so splitting or pooling identical
+  tensors does not change any lr (contrast §2.5 for 1/κ).
+- (iii) forward-only: λ_g needs RMS(x_g), E|x_g| and σ_g, all from the TP forward pass; no Jacobian to the logits, so
+  it exists where κ is refused or divergent (§5.3).
+- (iv) it is the engine's maximal-update equation (recipe step 3, "each update moves its layer's output by Θ(1)",
+  alignment as stated assumption) with the prefactor kept instead of normalised to 1 at the tuning width.
+- (v) Bayes property: under F + §2.4(b) with equal required relative travel τ\*_g and equal ū_gα_g, c_g = Dλ_g is
+  exactly loss-optimal, for every downstream Jacobian. **[proved under those premises]**
+
+Proof of (i)–(iii): τ_g^{coh} is linear in c_g with slope 1/λ_g; the rest is definition. (v): by §2.4(b) c\*_g is
+the required displacement t_g, and by §3.2 t_g ∝ λ_g τ\*_g/(ū_g α_g). ∎
+
+The premise in (v) is the precise residue of the owner's hypothesis: **"the dataset contributes one scalar" holds
+iff τ\*_g/(ū_g α_g) is the same for all groups.** When it fails by factors 2^{x_g}, the regret is
+Σ_g U_g (2^{x_g} − 1)² (§2.3), with U_g measured at 0.01–0.04 nats here.
+
+### 4.3 The predictor's numbers for the P132 testbed [proved arithmetic; alignment interval stated]
+
+With x = RMSNorm output (E|x|/RMS = √(2/π)), GELU of a unit Gaussian (E|g| = 0.399, RMS = 0.652):
+
+| group | λ_g (full alignment, α = 1) | ratio to a 64-fan-in matrix | with α at its incoherent floor (c ∝ σ_g) |
+|---|---|---|---|
+| 64-fan-in matrices (q, k, v, o, mlp_in, unemb, gate projections) | 1/51.1 | 1 | 1 |
+| mlp_out (fan-in 256, GELU input) | 1/157 | 0.33 | 0.5 |
+| embedding (σ = 1, one-hot input) | 1 | 51 | 8 |
+| short convs (σ = ½, 4 taps) | 0.31 | 16 | 4 |
+| biases / per-head scalars (unit-scale host tensor) | ≈1 | ≈51 | ≈8 |
+
+Predicted order: embedding ≈ biases/scalars > convs ≫ matrices > mlp_out. The α-interval is part of the prediction:
+the engine's stated alignment assumption picks the left column.
+
+### 4.4 Comparison with what was measured [numerical; post hoc]
+
+- Dense embedding: predicted 8–51×, free optimum 32–37×, flat over 16–64×. Inside the interval.
+- Dense mlp_out: predicted 0.33–0.5×, free 0.8×, flat over 0.4–1.6× (0.4× costs +0.03). Within 1.3 octaves.
+- Dense unemb, attn_o, mlp_in: predicted 1×, free 0.9×/5× (prose/code), 0.7×/1.4×, 1.3×/1.4×.
+- Dense's 1/κ ray is this ray: emb 31, mlp_out 0.38, others 1.3–1.4, except unemb 3.6, which the search removed on
+  prose. In dense the transport T_g is nearly group-independent, so 1/κ ≈ λ. That is why 1/κ ties free there.
+- Hybrid matrices: predicted equal; free within ~1 octave of equal (KDA exactly). The local ray equals the uniform
+  ray on matrices, which is within 0.008 nats of free in 3 of 4 hybrid cells.
+- GDN/prose mix_qkv ×8: the group pools the three short convs (predicted 4–16×) with q/k/v matrices (1×). A pooled
+  optimum between 1 and 16 is expected. Not seen on GDN/code (×2: +0.010) or KDA (×2: +0.005, +0.017), so this is weak.
+- **At risk:** the hybrid embedding. Predicted 8–51×; only ×2 was probed, at +0.006…+0.044 (mean +0.025, about
+  2 one-seed SDs). If the embedding's optimum in the hybrids is truly ≈1×, premise (v) fails for a group feeding a
+  delta-rule mixer directly, and the candidate reason is §5.3 (its steps flip position-0 readouts).
+- Variants of `absolute_lr_adam` (global lr): the true shift is 0.60, 0.70 and 0.59 of the whole-model κ prediction
+  for out8, res4 and ffn4 (+1.79/+3.00, +1.01/+1.45, −0.58/−0.99), and the per-group 1/κ arm "overcorrects with the
+  opposite sign". Transport enters with an effective weight between 0 (local law) and 1 (logit-movement law). I have
+  no derivation of the 0.6; the reading "hidden groups follow the local law, the readout must re-grow its scale" is
+  **[heuristic]**.
+
+### 4.5 What the engine can and cannot emit
+
+- Can, theory-only: λ_g per parameter tensor with its α-interval, as the default ratio set ("exponent rule in
+  absolute units"), replacing both "all factors 1 at the tuning width" and 1/κ.
+- Cannot: τ\*_g/(ū_gα_g). Report it as undetermined (k−1 numbers, default 1), with the regret form
+  Σ U_g(2^{x_g}−1)².
+- Must refuse or regularise: any logit-space κ for groups upstream of an eps-free normalisation of a readout of
+  rank ≤ 2 (§5.3). The engine already refuses κ at the delta mixers' L2 normalise; §5.3 is the reason and the size.
+
+---
+
+## 5. Target 3: why the delta-rule hybrids "spread", and why dense does not
+
+### 5.1 Anchoring [numerical]
+
+§1.1. The spread statistic is the κ-spread of whichever ray started the search. Dense started on 1/κ (flat ρ),
+hybrids on uniform (ρ ∝ κ). This accounts for the whole dense-versus-hybrid contrast in the statistic: the hybrids'
+ρ\* range (4.2, 5.0, 3.6, 3.8) against κ_sec range (4.2, 4.3, 4.2, 4.2), and dense's 1.9/1.1 against a κ_sec range
+of 6.3.
+
+### 5.2 Multiplicity: the MLP groups' 3–7× [proved mechanism §2.5; numerical sizes]
+
+- Role groups pool different numbers of layers: MLP 4, mixer 3, attention 1 in a 3:1 hybrid; 4, –, 4 in dense.
+  mlp_out also has 4× the coordinates per layer.
+- GDN/prose κ_sec per group: attn_o 10.9, attn_qkv 15.5, unemb 17.6, gate 50, mix_o 60, emb 63, mlp_in 98,
+  mix_qkv 187, mlp_out 196 (range 4.2 octaves). Per layer: attn_o 10.9, attn_qkv 15.5, gate 17, mix_o 20,
+  mlp_in 24, mlp_out 49, mix_qkv 62 (range 2.5 octaves). So 1.7 of the 4.2 octaves is the partition.
+- Dense per layer for comparison: attn_o 16, attn_qkv 22, mlp_in 17, mlp_out 58. Per layer, the hybrid's
+  attention and MLP matrices respond like dense's within 1.5×. The first-step sign directions of a group's layers
+  add nearly coherently (dense attn_o 65 for 4 layers against 10.9 for the hybrid's single layer).
+- With c\* ≈ uniform, ρ\*_g ∝ κ_g, so MLP groups (4 layers, mlp_out 4× fan) show 1.6–3.3× the median κ and,
+  after ±1-octave search moves, 3–7× the median movement. In dense every role pools 4 layers, so the multiplicity
+  term cancels across roles, leaving mlp_out's fan (its κ is 3.6× attn_o's; its ρ\* is the largest in dense too).
+
+### 5.3 The position-0 sign singularity [proved identity and scalings; heuristic that it dominates]
+
+**Identity [proved].** In `delta_rule` (state zero at t = 0, write then read), o₀ = β₀ (q₀·k₀) v₀. The mixers apply
+`F.rms_norm(o, (HD,))` with the default eps. Hence the normalised position-0 readout of every head is
+
+  n₀ = sign(q₀·k₀) · v₀ / RMS(v₀)  (up to the eps sliver),
+
+independent of β₀ and of |q₀·k₀|. It is a step function of the scalar s = q₀·k₀, which has positive density at 0 at
+init (q, k are unit vectors in 16 dimensions). At t = 1 the readout lies in span(v₀, v₁) and its norm vanishes on a
+codimension-2 set. KDA has the same structure (rank-one S₀, same head norm).
+
+**Scalings [proved, assuming s has a continuous density p_s at 0 and ṡ = ds/dc is independent of s near 0].**
+With normaliser eps scale ε_n (the map s ↦ s v/√(s² v̄² + ε_n²), v̄ = RMS(v), head dim d_h):
+
+- linear response: E‖dn₀/dc‖² = p_s(0)·E[ṡ²]·(3π/8)·d_h·v̄/ε_n. It diverges as ε_n → 0 (float64 eps gives
+  ε_n ≈ 1.5·10⁻⁸). The t = 1 term diverges like log(1/ε_n); t ≥ 2 is finite.
+- finite step h ≫ ε_n/|ṡ|: E‖n₀(c+h) − n₀(c)‖² = 4 d_h · p_s(0) · E|ṡ| · h + o(h). Movement² is linear in h, so
+  **κ_sec(h)² = κ_reg² + A_g/h** and κ_sec ∝ h^(−1/2) where the flips dominate.
+- sample behaviour: a finite-difference derivative on N probes is set by the few probes with |s| ≲ step, so it does
+  not converge and varies by orders of magnitude between seeds and corpora.
+
+**Match with the measurements [numerical].**
+- GDN mix_qkv secant κ: 395 / 189 / 100 at lr 3·10⁻⁴ / 10⁻³ / 3·10⁻³: log-slopes −0.61 and −0.58 against the
+  predicted −0.5 (the excess is consistent with a saturating finite sample; not separated).
+- Central differences do not converge (1856 → 2793 as ε goes 10⁻⁵ → 10⁻⁷); first differences of 2·10⁻³ per 10⁻⁷ step
+  with non-zero second differences: jumps.
+- κ_der/κ_sec is 1.00 for exactly the groups with no mixer downstream (attn_o, attn_qkv of the last layer, unemb)
+  and 4–240× for every group with one (emb, gate, mix_o, mix_qkv, mlp_in, mlp_out), in GDN and, more mildly, KDA.
+- Seed range of the derivative κ is 2–3 octaves for these groups and 0.1–0.5 for dense.
+That the flips are the dominant part of the excess secant κ at lr 10⁻³ is **[heuristic]**: one flip at one position
+among the 4 probe batches, moving that position's logits by O(1), already contributes κ_sec ≈ 16 at h = 10⁻³.
+
+**Why it inflates κ but should not lower the lr [proved for the stated cost model].** Let a step of size c cost
+−G c + ½κ_reg² c² on the regular positions and, on the singular ones, flip each with probability φ_g c at a bounded
+mean loss cost μ. Then E ΔL = −(G − φ_g μ) c + ½ κ_reg² c², so
+
+  c\*_g = (G_g − φ_g μ)/κ_reg²,
+
+while the quadratic model fed the RMS secant uses κ_sec² = κ_reg² + A_g/c and returns a smaller lr by
+κ_reg²/κ_sec². The flips enter as a *linear* tax on the gain; they do not create stiffness. The 1/κ ray therefore
+under-trains every upstream group by about κ_sec/κ_reg and, after D is rescanned, over-trains attention, whose
+upward direction is the sharp one. An order-of-magnitude check with U_g ≈ 0.1–0.2 (from the measured halving
+costs) and the GDN/prose ray factors of §1.2 gives 0.3–0.6 nats against 0.37 measured. **[numerical, rough]**
+
+The same tax is the candidate reason the hybrids' embedding may not accept the 8–51× of §4.3: an embedding step
+moves s = q₀·k₀ of layer 0 directly, on every sequence. If φ_emb μ is comparable to G_emb the optimum collapses
+toward small lr. This is a prediction of §6, not a result.
+
+### 5.4 Why dense shows 0.4–0.6
+
+- Its search was anchored on the 1/κ ray (§5.1).
+- Its transport is smooth (κ_der/κ_sec ≤ 1.04, flat in h within 15 %) and nearly group-independent, so 1/κ ≈ λ and
+  the ray is close to the local balanced ray, which is close to the optimum (§4.4).
+- Its role groups have equal multiplicity (§5.2).
+
+---
+
+## 6. Target 4: a decisive pre-registered experiment
+
+Same testbed as `p132_checks` (three models × two corpora, 300 steps), with a stronger reference. Calibrate first:
+paired seed SD of the loss at the operating point (expected 0.014–0.020); all thresholds below assume paired
+SE ≤ 0.008, i.e. at least 6 held-out seeds per configuration.
+
+**Groups.** Split to tensor type: emb, unemb, 64-fan-in matrices by role, mlp_out, short convs, biases/scalars.
+
+**Arms** (each with a half-octave scan of its one scalar D on 3 tuning seeds, evaluated on 6 held-out seeds):
+- U: uniform lr.
+- L1: c_g = Dλ_g, full alignment (§4.3, left column).
+- L0: c_g = Dσ_g (alignment floor).
+- K: 1/κ_sec (existing).
+- Free: √2-resolution coordinate descent, 3 tuning seeds, **started from each of U, L1 and K**, two passes.
+
+**P-A (predictor; the kill condition).** L1's held-out regret against the best Free is ≤ 0.02 nats in all six
+cells, L1 beats U by ≥ 0.02 in both dense cells, and L1 is not worse than U by more than 0.02 in any hybrid cell.
+- Fails if L1 is worse than U by > 0.03 in any hybrid cell. Then run L1 with the embedding reset to the matrix lr:
+  if that restores it, premise (v) fails specifically for the group feeding the mixer (go to P-C); if not, the local
+  ray is refuted for hybrids.
+- L0 against L1 measures the alignment assumption: the theory predicts the optimum embedding ratio inside [8, 51].
+
+**P-B (anchoring).** Free started from U and from L1 reach held-out losses within 0.02 of each other while their
+c\* differ by more than 1 octave in at least a third of the groups; the std of log₂ρ\* then differs between the two
+starts by more than 0.5 octave in the hybrids. If instead the two starts converge to the same c\* within ½ octave,
+§1 is wrong and the ρ\* spread is a property of the optimum.
+
+**P-C (mechanism).** Replace the head norm by o/√(mean o² + ε_n²) with ε_n = 0.1·RMS(v) (smooth at position 0), or
+equivalently mask positions 0 and 1 out of the mixer readout. Predictions, all at init and before any sweep:
+- κ_der/κ_sec ≤ 1.2 for every group and secant κ flat in h within 15 % over 3·10⁻⁴…3·10⁻³;
+- seed range of κ_der ≤ 0.6 octave for every group;
+- the trained loss of the U arm changes by < 0.02 nats (the flips were cheap);
+- the K arm's regret against Free falls by more than half;
+- if P-A failed on the hybrid embedding, the embedding's optimum now rises to ≥ 8× the matrix lr.
+If the first three hold and the fourth fails, the 1/κ failure is alignment (a_g ∝ κ_g, §2.4(b)), not the singularity.
+
+**P-D (multiplicity; no training).** Recompute κ_sec per layer from the existing init models. Prediction: the
+hybrids' range of log₂κ falls by at least 1 octave when every role is split per layer, and the per-layer κ of the
+hybrid's attention and MLP matrices is within 1.5× of dense's. (The committed group values already give 4.2 → 2.5
+under the coherent-sum assumption; this checks the assumption.)
+
+**P-E (virial diagnostic; one run per arm).** With Hessian-vector products, log R_g = Σ_t s_t G_g^t / Σ_t s_t²
+(Q^t c)_g. Prediction: on the K arm in the hybrids R_g > 2 for emb, mix_*, mlp_* and R_g < 1 for attention; on the
+best Free arm R_g ∈ [½, 2] for every group. If this holds, c_g ← c_g R_g is a one-run corrector for the k−1
+undetermined numbers, measured rather than fitted, and outside the engine.
+
+**What each outcome means for the engine.**
+- P-A and P-C pass: emit λ_g as the default ratios, refuse logit-space κ behind singular normalisations, report
+  τ\*/(ūα) as undetermined with the regret form.
+- P-A fails only on the hybrid embedding and P-C repairs it: same, plus a stated assumption "no step-function
+  readout downstream" attached to λ for the affected groups.
+- P-A fails broadly: the graph fixes no usable ratio beyond tensor shape; the default stays one shared constant and
+  §4.1's k−1 numbers are the full answer.
+
+---
+
+## 7. Claims by label
+
+**Proved** (hypotheses in the text): 2.1 step identity; 2.2 adjoint stationarity; 2.3 frozen optimum, virial
+identity, single-group regret; 2.4 regression form and corollaries (a)–(c); 2.5 multiplicity; 3.1 gauge and
+writer-scale laws; 3.2 three-factor identity; 3.3 low-SNR G, Q and the Fisher-identity optimum; 4.1 impossibility
+and minimal information (model F); 4.2 properties (i)–(v) of the local ray; 4.3 arithmetic; 5.3 position-0 identity,
+the ε_n and h scalings, and the linear-tax optimum.
+
+**Heuristic:** that model F describes a trained network locally; that equal relative feature travel is the right
+data premise; that flips dominate the hybrids' excess κ and explain the 1/κ loss; the reading of the 0.6 transport
+weight; the conv explanation of GDN/prose mix_qkv ×8; the hybrid-embedding conjecture.
+
+**Numerical (from the cited measurements):** all of §1; the λ comparisons of §4.4; the κ ratios, slopes and seed
+ranges of §5; the saturation and SNR shares in §3.3.
+
+**False target and replacement.** "The ratios that maximise feature learning are determined by the graph, and the
+dataset contributes one scalar": false for loss-optimal ratios (4.1). Strongest true replacement: the ratios that
+balance feature learning *measured at each group's own output* are graph-determined and equal λ_g (4.2); they are
+loss-optimal exactly when τ\*_g/(ū_gα_g) is group-independent; otherwise the regret is Σ U_g(2^{x_g}−1)², which is
+small here because the U_g are small (1.3), not because a law holds.

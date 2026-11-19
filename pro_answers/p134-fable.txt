@@ -1,0 +1,287 @@
+# P134 — The residual depth exponent at finite depth (answer, Claude Fable 5.2)
+
+Labels: **[P]** proved (inside the stated model / from the cited code), **[H]** heuristic, **[N]** numerical (from the
+cited measurements). Sources read: `tensor_engine/assumptions.py` (`DEPTH_COHERENCE`, `Beta`), `tensor_engine/rules.py`
+(`sum_gains`, `depth_coherence`, `EQUICORRELATED_SUM`), `docs/papers/completep.md`, the three reports and their model
+files on `origin/cl-branch-depth-exponent` and `origin/cl-mhc-transfer`. Nothing was run except one 30-line numpy
+check of Proposition 4. No number below is fitted to the measurements; they are used only as checks.
+
+## 0. Results in one page
+
+1. **[P] Exponent identity.** With per-block update directions û_l (unit, output metric), Gram C_lm = ⟨û_l, û_m⟩,
+   S(L) = Σ_lm C_lm and coherence exponent β = ½ dlog S/dlog L ∈ [½, 1], a branch multiplier L^-α and a hidden lr
+   L^-γ keep the stream's per-step movement Θ(1) iff
+   - Adam / sign / Lion / Muon (scale-invariant): **α + γ = β**;
+   - SGD: **2α + γ = 2β − 1**.
+   β = 1 gives exactly CompleteP's family (lr ∝ L^(α−1), `completep.md` §4.3) and Depth-μP's (α = γ = ½). Both papers
+   assume β = 1 ("strongly correlated across layers", CompleteP [app:80]). The scans here hold γ = 0, so they measure β,
+   not a choice inside the published family.
+2. **[P] Finite-depth law.** For average pairwise correlation ρ of the blocks' updates, S = L(1 + (L−1)ρ) (the engine's
+   own `EQUICORRELATED_SUM`, with its constant kept) and
+   **β_eff(L) = ½ + ½·Lρ/(1 + (L−1)ρ)**: ½ for L ≪ 1/ρ, 1 for L ≫ 1/ρ, crossover depth **L\* = 1/ρ**. β is exactly 1
+   iff ρ is bounded below; exactly ½ iff ρ = O(1/L); a genuinely intermediate limit needs ρ ∝ L^-g, 0 < g < 1
+   (β = 1 − g/2).
+3. **[P, in a Gaussian-feature model; numerically checked] Where ρ comes from.** Two blocks with independent features
+   of fan-in n and a common backward signal have function-space update cosine **ρ = nq/(1 + (n−1)q)** under a sign
+   update, q = (2/π)·Σ(Kg)²/(gᵀKg·tr K) ≤ 2/π; for a noise-like gradient ρ ≈ 1/(1 + π r_eff/(2n)), r_eff the kernel's
+   participation ratio. ρ is set by **width over data rank, optimizer normalisation and training phase, not by L**.
+4. **[H] Reading of the data.** A finite-depth (and finite-width) crossover, not a new limit: measured ρ ≈ 0.07–0.20
+   gives L\* ≈ 5–15, so L = 4…32 sits inside the crossover on all three models; α_eff → 1 as L → ∞ at fixed width, with
+   1 − β_eff ≈ (1−ρ)/(2ρL) (still 0.14 at L = 32 for ρ = 0.1). Neither L^-1 nor L^-½ transfers; S(L)^-½ does.
+5. **[P] Block AttnRes with zero pseudo-queries is the pre-norm network, exactly** (same function of the same
+   parameters). The engine's 0 (AttnRes) and −1 (pre-norm) are two rules for one function. The data agree with the
+   identity: −0.74 ± 0.06 against −0.66 ± 0.12 and −0.57 ± 0.11.
+6. **[P/H] Two numbers, not one.** The loss sees the update rate r and the skip share σ. Their exponents are β_Δ
+   (updates) and β_s (accumulated branch outputs): the knee of the branch factor is at L^-β_s, and at constant r
+   dlog c/dlog L = −β_s − (β_Δ − β_s)/σ². This explains why AttnRes (branch-dominated at the engine's constants) shows
+   no lr drift and a k-insensitive final change, while pre-norm (skip-dominated) shows both.
+7. **[H] A lower bound that is false.** "α ∈ [½, 1]" holds for the movement criterion only. The descent-optimal factor
+   is c\* ∝ A/S (A = summed alignment with the gradient), with local exponent Lρ/(1 + (L−1)ρ) ∈ [0, 1] when the
+   incoherent parts are loss-orthogonal. Exponents below ½ (mHC) are therefore not excluded by theory.
+8. **Rule to ship** (§3): keep α + γ = β with β → 1 as the asymptote; report the depth factor as S(L)^-½ with K_eff = 1/ρ
+   an undetermined O(1) constant; make a normalised read's uniform weights a gauge (fixes AttnRes); state that a
+   learned branch gate makes the branch factor soft.
+
+## 1. Model and notation
+
+Stream h_L = x_0 + c·Σ_{l≤L} s_l, block output s_l = F_l(N(h_{l-1})), readout head(N(h_L)); c = c_0 L^-α is the branch
+multiplier. Under Adam, scaling a branch-output matrix's init and lr together by c is the same as a multiplier c
+(the update is invariant to the gradient's scale; ε inert as measured), so the scanned factor 2^k is c **[P]**.
+
+Per step, block l's own parameters change its output by u_l = η_l û_l (‖û_l‖ = 1 in the metric the loss sees: logits,
+through the later blocks and the final norm). Write
+
+- C_lm = ⟨û_l, û_m⟩, S = Σ_lm C_lm, sum ratio R = √S / L, mean off-diagonal ρ: S = L(1 + (L−1)ρ);
+- a_l = ⟨û_l, −Ĝ⟩ (alignment with the loss gradient in that metric), A = Σ_l a_l; Cauchy–Schwarz gives A² ≤ S;
+- β_Δ = ½ dlog S/dlog L for updates; β_s the same exponent for the accumulated sources s_l (|Σ s_l| ∝ L^β_s);
+- skip share σ² = |x_0|² / (|x_0|² + c²|Σ s_l|²); relative movement r = |Δh_L| / |h_L|.
+
+## 2. Target 1 — theory of the effective exponent
+
+### 2.1 The two criteria and their relation
+
+**Proposition 1 [P] (movement).** With η_l = η, |c Σ u_l| = cη√S. Θ(1) movement at lr η ∝ L^-γ needs α + γ = β_Δ.
+For SGD u_l = η c |G| a_l û_l, so the movement is ηc²|G|·|Σ a_l û_l| = ηc²|G|a√S for homogeneous a_l = a; when the
+summed update keeps a Θ(1) cosine with the gradient (a ∝ √S/L: the fully coherent and the orthogonal-complete cases
+both do) this gives 2α + γ = 2β_Δ − 1; the quadratic optimum (ηc²)\* = L/(λS) gives the same. Checks: β = 1 → Adam α + γ = 1 (CompleteP Table 1, lr m_L^(α−1); Depth-μP ½ + ½); SGD γ = 1 − 2α
+(lr ∝ L at α = 1, constant at α = ½).
+
+**Proposition 2 [P] (descent-optimal factor, quadratic model).** For ΔLoss = −cη|G|A + ½c²η²λS the minimiser is
+c\*η = |G|A/(λS), with gain |G|²A²/(2λS). So c\* ∝ A/S, and it equals the movement rule S^-½ iff A/√S (the cosine of
+the summed update with the gradient) does not depend on L.
+
+**Corollary 3 [P] (when it is 1, ½, and what lies between).**
+- Fully coherent (C_lm = 1, a_l = a): S = L², A = La → both criteria give 1.
+- Incoherent and complete (orthogonal û_l that jointly carry the gradient, a_l² = θ/L): S = L, A = √(θL) → both ½.
+- Common mode plus idiosyncratic part, C_lm = ρ (l ≠ m), a_l = a: S = L(1 + (L−1)ρ), A = La. With
+  x(L) = Lρ/(1 + (L−1)ρ): movement exponent **½ + ½x**, descent-optimal exponent **x**. Both → 1 for L ≫ 1/ρ; for
+  L ≪ 1/ρ they are ½ and 0. The second case is real: û_l = P_l G/|P_l G| for random n-dimensional feature subspaces
+  of an r-dimensional signal space has a_l² = ρ = n/r, and for Ln < r the blocks descend along orthogonal slices, so
+  the best per-block step does not depend on L.
+- Therefore the claim "the exponent lies in [½, 1]" is **false as a statement about the optimum**; the strongest true
+  replacement is: α_opt ∈ [x, ½ + ½x] ⊂ [0, 1], the lower end when the incoherent parts do not interact through the
+  curvature, the upper end when movement itself is what must stay bounded (engine recipe step 3). Both ends are 1
+  asymptotically iff ρ stays bounded below.
+- General correlation kernels **[P]**: short range (summable in |l − m|) → β = ½; continuous in depth fraction
+  κ(l/L, m/L) → β = 1 with R → (∬κ)^½; power law |l − m|^-g → β = 1 − g/2; correlation length ξ ∝ L^ζ → β = (1 + ζ)/2.
+
+### 2.2 What sets ρ
+
+**Proposition 4 [P in the model; numerical check].** Let blocks l ≠ m have features φ_l(x) ∈ R^n, i.i.d. Gaussian over
+coordinates with kernel K, independent across blocks, and the same backward signal g on the batch. With the sign
+update ΔW_l = −η sign(Σ_x' g(x')φ_l(x')ᵀ) and probe set P,
+
+  ρ_sign = nq / (1 + (n−1)q), q = (2/π)·Σ_P (Kg)(x)² / (gᵀKg · Σ_P K(x,x));
+  ρ_SGD = nq' / (1 + (n+1)q'), q' = (π/2) q.
+
+Proof: per coordinate (Z, φ(x)) is Gaussian, E[sign(Z)φ(x)] = √(2/π)(Kg)(x)/√(gᵀKg), second moment K(x,x); the mean is
+shared across blocks, the remainder independent. Simulation (B = 120, spectrum 1/k, n = 8, 32, 128, white and
+top-eigenvector g) reproduces both formulas to three decimals (e.g. sign, white, n = 32: 0.4826 against 0.4826).
+For white g, q = (2/π)/r_eff with r_eff = (tr K)²/tr K², so **ρ ≈ 1/(1 + π r_eff/(2n))** (Adam) and 1/(1 + r_eff/n)
+(SGD); for a low-rank signal gradient q is O(1) and ρ → 1.
+
+Consequences **[H]**:
+- ρ is L-independent to leading order: it is a finite-width quantity, n/r_eff. So L\* = 1/ρ ≈ 1 + π r_eff/(2n).
+- Phase: early gradients are low-rank (q large, ρ near 1); late gradients are noise-like across samples (ρ small).
+  The measured pair cosine of block changes does this: 0.49–0.67 at step 20 (rising with L), 0.07–0.11 at the end
+  **[N]**. The optimum of a constant factor is a compromise between an early phase that wants L^-1 and a late one
+  that wants less.
+- Optimizer: SGD has the smallest idiosyncratic part (factor π/2 in q, and its noise shrinks with the gradient); Adam
+  keeps noise entries at full step size; Muon equalises all singular directions, so its shared fraction is at most
+  that of a random n-dimensional subspace overlap, ∼ n/r_eff: expect ρ_Muon ≲ ρ_Adam and a later crossover. The
+  identities of Proposition 1 are unchanged for Muon (scale-invariant); only ρ differs. (Muon constant not derived.)
+- Measured end-of-run ρ of 0.07–0.15 at n = 64 corresponds to r_eff/n ≈ 4–8, plausible for 2048 token positions per
+  batch **[N, order of magnitude only]**.
+
+### 2.3 Structure: transport, memory, and which limit exists
+
+**Proposition 5 [P at init, linearised].** Backward signals obey g_l = Π_{k=l+1..m}(I + cA_kᵀ) g_m with independent
+mean-zero A_k, so cos(g_l, g_m) = (1 + c²a)^(-|l−m|/2): correlation length ξ = 2/(ac²). With c = c_0 L^-α: α > ½ gives
+ξ ≫ L (common signal, κ ≡ 1); α = ½ gives a non-trivial continuous kernel exp(−ac_0²|s − t|/2); α < ½ gives short
+range and β = ½ + α. Hence with Adam: γ = 1 − α for α ≥ ½ and γ = ½ for α ≤ ½. A pre-norm stream with no depth factor
+normalises itself to this boundary (effective factor 1/√l), which is why plain μP needs lr ∝ L^-½: measured μP drift
+on pre-norm −0.75, −0.80 octave at L = 8, 16 **[N]**, the predicted sign and about the predicted size.
+
+So the common mode exists structurally whenever the skip path is near identity (the engine's `grown-map near
+identity`), and then β_∞ = 1. A different limit needs one of:
+- a contracting skip path (leak δ per block: memory 1/δ, L replaced by (1 − e^(-δL))/δ, exponent → 0 for L ≫ 1/δ);
+- reads that concentrate on n_eff = L^θ sources (exponents scale by θ);
+- ρ → 0 with L, i.e. width/data-rank falling along the scaling path (ρ ≈ 2n/(π r_eff)).
+None of these is forced on pre-norm at fixed width. **Answer: finite-depth correction, α_eff(L) → 1** **[H]**, slowly:
+1 − β_eff ≈ (1−ρ)/(2ρL). At ρ = 0.1 the local movement exponent is 0.65, 0.74, 0.82, 0.89 at L = 4, 8, 16, 32 and
+reaches 0.95 near L ≈ 90. "No sign of levelling off by L = 32" is what a crossover 1.5 decades wide looks like.
+Practical remark **[H]**: if r_eff ≫ n at scale, L\* = π r_eff/(2n) can exceed practical depths, and real models sit
+in the crossover; this is a candidate explanation of the Depth-μP / CompleteP disagreement in practice.
+
+### 2.4 Two regimes: update rate and skip share
+
+**Proposition 6 [P in the scaling model].** With |Σ s_l| = bL^β_s and |Σ u_l| = ηdL^β_Δ,
+r = cηdL^β_Δ / (|x_0|² + c²b²L^(2β_s))^½. Then ∂log r/∂log c = σ², ∂log r/∂log L = β_Δ − (1 − σ²)β_s, and at constant r
+
+  dlog c/dlog L = −β_s − (β_Δ − β_s)/σ².
+
+- Skip-dominated (σ → 1): −β_Δ. The factor acts as a learning rate.
+- Branch-dominated (σ → 0): c is a gauge (pre-norm scale invariance); r = ηdL^(β_Δ − β_s)/b cannot be set by c, the lr
+  must carry γ = β_Δ − β_s, and c only sets the skip share. The knee is c_× = |x_0|/(bL^β_s) ∝ L^-β_s.
+- All Θ(1)-movement solutions: α ≥ β_s → γ = β_Δ − α; α ≤ β_s → γ = β_Δ − β_s. At init β_s = ½ (HORTH), β_Δ = 1: the
+  CompleteP family for α ≥ ½ and γ = ½ below, matching Proposition 5. β_s rises in training as the trained part of
+  the sources overtakes the init part (|Σ s|² = b_0²L + |cumulative change|²).
+
+## 3. Target 2 — what the engine can derive, and the rule to ship
+
+Structural (derivable from the graph):
+1. **Normalised read ⇒ uniform read weights are a gauge** [P]. A read Σ_s α_s v_s followed by a scale-invariant op
+   depends on α only through ratios. At α_s = 1/n the read is the residual sum. The rule for `depth_read` must use one
+   coherence for the read's scale and for its change, and the result must equal the residual-sum rule.
+2. **Near-identity skip path ⇒ common backward signal ⇒ β_∞ = 1** (Proposition 5); **HORTH ⇒ β_s = ½ at init**.
+3. **Skip contraction** (leak, column-substochastic transport, concentrating softmax) ⇒ finite memory, exponent
+   scaled or removed (§2.3).
+4. **A learned scalar on the branch** (mHC's write gate, LayerScale-type gates) ⇒ the branch factor and the gate are
+   one product; the factor is gauge within the gate's travel (lr × steps), so its transfer is soft.
+5. **Readout through a norm** ⇒ only the non-radial part of the sum counts; C and a must be taken in the logit metric.
+6. The count of summed terms (sublayers, not streams: mHC's n streams in consensus add no terms).
+
+Training-dependent (not derivable; to be stated): ρ (n/r_eff, optimizer, batch noise, phase); β_s(t); softmax
+concentration; gate values; Sinkhorn sharpness.
+
+**Rule.**
+- Keep the identity α + γ = β (Adam-family) / 2α + γ = 2β − 1 (SGD), and the existing completeness choice γ = 0, so
+  α = β. Asymptotic exponent: β = 1, under the stated assumption "the blocks' updates keep a common part: ρ bounded
+  below along depth", which is `depth coherence policy`'s aligned reading with its premise made explicit.
+- Report the depth factor in its finite form: **factor(L) ∝ [L(1 + (L−1)/K_eff)]^-½**, K_eff = 1/ρ ≥ 1 an undetermined
+  O(1) constant (the engine's `EQUICORRELATED_SUM` at constant K_eff, where the exponent calculus currently drops the
+  constant). K_eff = 1 is CompleteP's L^-1; K_eff → ∞ is L^-½. The exponent output stays 1; the derivation says it holds
+  for L ≫ K_eff and that K_eff is not determined by theory (it is a base constant in the engine's sense: one extra
+  depth fixes it). In the engine's `Beta` convention (K_eff = K^b) a fixed b ∈ (0, 1) would be the genuinely
+  intermediate limit β = 1 − b/2; I do not recommend shipping a fractional b, because nothing structural supports
+  ρ ∝ L^-b.
+- Apply item 1 to Block AttnRes: branch outputs get the pre-norm rule, not 0. The engine's present AttnRes solution
+  (α = 0, γ = 0) is the branch-dominated solution with β_s = β_Δ; it violates the init-time constraint (β_s = ½) by
+  L^½ and lets the embedding's share of every deep read vanish as L^-β_s. A "source balance" desideratum (every source
+  class of a read keeps a Θ(1) share) selects α = β_s-at-its-largest = β and removes the ambiguity.
+- State item 4 for mHC, and item 3's leak length for Sinkhorn transport (already `Sinkhorn leakage over depth`).
+- Whether to ship the movement form S^-½ or the descent form A/S is open (§2.1); S^-½ is the one consistent with
+  recipe step 3. The experiment in §5 separates them.
+
+## 4. Target 3 — the three architectures
+
+**Pre-norm.** Theory: β_s = ½ at init, common signal, ρ from Proposition 4, crossover at L\* = 1/ρ. Checks **[N]**:
+- sum ratio 0.600, 0.467, 0.370, 0.310 against √((1 + (L−1)ρ)/L) with the measured pair cosines 0.109, 0.092, 0.074,
+  0.067: 0.576, 0.453, 0.363, 0.310. The Gram identity holds.
+- movement exponent over L = 4…32 from those ρ: ½ log₂[S(32)/S(4)]/3 = 0.70; descent exponent 0.40; Proposition 6
+  with the report's sensitivity σ² ≈ 0.7 and final-change slope −0.31: −0.55.
+- measured −0.66 ± 0.12 (val), −0.95 ± 0.17 (test, flat L = 4 surface), control −0.57 ± 0.11. Inside [0.40, 0.70]
+  apart from the flagged test fit. The pre-norm data do **not** exclude ½ (pooled val −0.61 ± 0.08); they exclude 1 on
+  val only.
+
+**Block AttnRes.** **Theorem 7 [P, from `research/attnres_depth/models.py` and `depth_read`'s definition].** With every
+pseudo-query zero, each read is the uniform mean of its sources, the following RMSNorm removes the 1/n, the MLP's
+read with `partial` is the mean of the stack and the attention output, and the final read is the mean of the whole
+stack; so `Net(attnres=True)` and `Net(attnres=False)` are the same function of (embed, blocks, norm, head), up to
+RMSNorm's ε. Gradients of shared parameters coincide, and so do Adam trajectories while the queries stay zero.
+Consequences:
+- The correct exponent at the uniform-read point is pre-norm's. The engine's 0 is not a different prediction about a
+  different model; it is a second answer for the same function. Measured −0.74 ± 0.06 against pre-norm's
+  −0.66 ± 0.12 / −0.57 ± 0.11: equal within 1.3 combined SE, as required **[N]**. n_eff/n ≈ 0.9 says the queries are a
+  small perturbation.
+- The report's attribution ("the sub-coherent sum has the wrong sign") used the engine's 0 as baseline. Against the
+  correct baseline −1 the sign is right: sub-coherence moves the exponent up from −1.
+- Size: at the engine's constants AttnRes is branch-dominated (final change insensitive to k, ±0.03 per octave; lr
+  optimum does not move with depth), so the optimum tracks the knee, exponent −β_s (Proposition 6). β_s from the
+  final read: ½ at init (read/source RMS matches n^-½ exactly: 0.558 and 0.285 predicted, 0.563 and 0.292 measured),
+  0.84 at the end (final-read cosines 0.086 … 0.176), 0.91 at the cosine peak. Predicted bracket [0.5, 0.9] with the
+  time average well inside; the independent route β_s ≈ β_Δ − (final-change slope) = 0.82 − 0.12 = 0.70. Movement
+  exponent from the block-change cosines (0.141, 0.103, 0.098, 0.143, flat in L): 0.82; descent exponent 0.64.
+  Measured 0.74 ± 0.06 **[N]**.
+- The mismatch in constants between the two arms (AttnRes lr 2^-8 at a 4× larger factor against pre-norm's 2^-5.5) is
+  the regime change of Proposition 6: moving the factor up by 4 from the skip-dominated side raises r by up to 4, and
+  the lr optimum fell by 2^2.3 **[N, qualitative]**.
+- Query-specific corrections: the widest reads concentrate (n_eff/n ∝ L^-0.16 for the final read), a θ ≈ 0.84–0.9
+  rescaling of the effective depth for that read only. Right sign, small.
+
+**mHC.** **[P, approximate]** At init A ≈ ½, C ≈ 1, M = J/n (gates 0.01, zero biases), streams are copies, the read is
+normalised: the consensus stream obeys x' = x + C̄·F(N(x)), i.e. pre-norm with one learned scalar gate per sublayer
+(2L sublayers; doubly stochastic M leaves consensus untouched). Predictions **[H]**:
+- the exponent attaches to c·C̄, and equals pre-norm's finite-depth value on 2L terms; with the measured sum ratio
+  (0.55, 0.45, 0.44, 0.39; implied ρ ≈ 0.14–0.20, flat) movement gives 0.84 and descent 0.67;
+- the scanned factor alone is soft: the write gate's logit can travel ≲ 1.5 units in 200 steps at lr 2^-6
+  (C between ≈ 0.35 and 1.65), so k-surfaces are flat-bottomed over 1–2 octaves. Observed: flat L = 4 surface, control
+  plateau +1…+4 within 0.011 nats **[N]**;
+- a Sinkhorn defect δ = 5e-3 gives memory 1/δ = 200 sublayers: a ≤ 7% reduction of the local exponent at 64
+  sublayers, growing with depth.
+Comparison **[N]**: scan −0.09 ± 0.21 (no verdict by its own rules); with the measured gate drift (C ∝ L^-0.09…-0.15)
+the product c·C̄ has ≈ −0.2 to −0.45; drift-free interpolation −0.40 ± 0.10 (my propagation of the two slope SEs).
+**Residual mismatch.** mHC sits 0.3–0.5 below the movement value and ≈ 0.5 below pre-norm under both estimators (the
+same interpolation on pre-norm gives 1.0 ± 0.2 where its scan gives 0.6, so the interpolation carries a systematic
+of that size: it assumes the other groups' lr optimum has no depth drift of its own). I cannot derive the remaining
+gap. Candidates, in order: (i) the gate makes k non-identifiable, so the measured k-optimum is second-order;
+(ii) the descent criterion with a large idiosyncratic part (Corollary 3 allows values below ½); (iii) saturation with
+β_Δ < β_s in Proposition 6, which lowers the magnitude without bound as σ² falls; (iv) the write gate falling with
+depth while the scan asks for more branch is the early-coherent / late-incoherent conflict of §2.2 acting on a
+parameter that is cheap to move early. It should be recorded as open, with (i) testable by freezing the gates.
+
+## 5. Target 4 — a decisive pre-registered experiment
+
+Model: the pre-norm stack of `research/attnres_depth/models.py` (no gates, no queries), same data, Adam, 400 steps.
+
+Arms and sizes: widths n ∈ {32, 64, 128}; depths L ∈ {4, 8, 16, 32, 64}; 5 fresh seeds; a joint scan of (k, base lr) on
+a 5 × 3 octave grid with the existing edge-growth rule, so r and σ are not confounded; the planted control (δ = −1) at
+one width. Width 256 probe-only (no scan) if the budget allows.
+
+Probes (the theory's inputs, measured per step, not cumulatively): at 0, 5, 10, 25, 50, 100 % of training, on a
+held-out probe batch, the logit change of the optimizer's actual step restricted to each block's parameters (one JVP
+per block); from them C_lm and a_l in the softmax-Fisher metric, S(L), A(L), ρ(L, n), and σ². Null: the same Gram
+between blocks of independently seeded networks (ρ = 0 expected; its spread calibrates the SE).
+
+Statistics and predictions (all fixed before the runs; ρ is read at L = 4 only and extrapolated by the formula):
+1. **Width contrast D = e(n = 128) − e(n = 32)** of the measured exponent over L = 4…64. α = 1 and α = ½ both predict
+   D = 0 (levels −1 and −½). This theory predicts D < 0 strictly (the wider model is nearer −1), with size from
+   ρ(n) = nq/(1 + (n−1)q): for ρ = 0.05 and 0.2 the movement exponent is 0.73 against 0.89 and the descent exponent 0.46
+   against 0.77. Pass: D < 0 by 2 SE with SE ≤ 0.1; the two forms are separated by which predicted size it matches.
+2. **Curvature in depth** at n = 64: the exponent over L = 16…64 exceeds the one over L = 4…16 (≈ 0.89 against 0.74 at
+   ρ = 0.1). A pure power law of any exponent predicts 0 difference.
+3. **ρ flat in L** at fixed n (log–log slope within ±0.1) and rising with n as nq/(1 + (n−1)q), with q computed from
+   the measured kernel at step 0 (no free parameter). A slope of ρ in L below −0.1 would instead support a
+   genuinely different limit, β = 1 + slope/2.
+4. **Transfer test of the shipped form**: tune (c_0, K_eff) at L ∈ {4, 8}, predict k\*(L) at 16, 32, 64 by S(L)^-½;
+   compare regret against L^-1 and L^-½ transferred from L = 4. The form passes if its regret is ≤ 0.01 nats where at
+   least one pure power law exceeds 0.03.
+5. **Negative controls**: Block AttnRes with frozen zero queries must reproduce the pre-norm runs to float tolerance
+   (Theorem 7); AttnRes with trained queries at matched (c, lr) measures the queries' own effect; mHC with frozen
+   write gates must recover a curved k-surface and the pre-norm exponent (tests §4 (i)).
+
+Cost guide from the reports' timings: n = 64 is ≈ 7 CPU-hours per scan row; n = 128 about 3–4× that. Cloud, not this PC.
+
+## 6. False or corrected statements
+
+- "Engine predicts 0 for Block AttnRes" against "−1 for pre-norm": inconsistent with Theorem 7; the strongest true
+  statement is that both equal β, with the AttnRes optimum tracking L^-β_s when branch-dominated.
+- "The exponent lies in [½, 1]": true for the movement criterion, false for the optimum (Corollary 3); replacement
+  [x, ½ + ½x] with x = Lρ/(1 + (L−1)ρ).
+- "CompleteP's family α ∈ [½, 1] covers the pre-norm departure": not as published. That family fixes α + γ = 1; the
+  departure is α + γ = β(L) < 1 at γ = 0.
+- "The sub-coherent sum has the wrong sign on AttnRes": right sign against the correct baseline.
+
+Limits of this answer: Proposition 4 assumes independent Gaussian features and one common backward signal; the
+probes in the reports are cumulative changes, while the theory needs per-step Grams in the logit metric, so the
+numerical comparisons in §4 are indicative; the Muon constant and the mHC gap are not derived.
