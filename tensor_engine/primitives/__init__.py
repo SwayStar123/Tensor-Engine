@@ -68,8 +68,11 @@ def check_rule_sets(primitives: dict[str, Primitive]) -> None:
     if own := sorted(kind for kind, p in primitives.items() if not all(map(p.runs_rule_set, directions))):
         raise TypeError(f"{', '.join(own)}: forward, delta and backward must run the kind's rule set "
                         f"(`Primitive.runs_rule_set`)")
-    if own := sorted(kind for kind, p in primitives.items() if {*directions, "copy_backward"} & vars(p).keys()
-                     or not type(p).copy_backward.__module__.startswith(f"{__name__}.")):
+    def overridden(p) -> bool:      # an instance attribute other than the class's own method
+        return any(getattr(getattr(p, name), "__func__", None) is not getattr(type(p), name)
+                   for name in (*directions, "copy_backward"))
+    if own := sorted(kind for kind, p in primitives.items()
+                     if overridden(p) or not type(p).copy_backward.__module__.startswith(f"{__name__}.")):
         raise TypeError(f"{', '.join(own)}: copy_backward must be a shipped copy rule, and no rule an instance attribute")
 
 
