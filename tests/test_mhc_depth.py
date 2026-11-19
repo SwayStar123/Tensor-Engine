@@ -9,16 +9,17 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, Mono, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, parameterize, parts
 from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
+from tensor_engine.calculus import MUON, RowBlocks
+from tensor_engine.exponents import ONE, mono_max
+from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import Rule
-from tensor_engine.calculus import MUON, RowBlocks
-from tensor_engine.frontend import trace
-from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
+from tensor_engine.provenance import scoped, zero_set
 from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
 
@@ -218,16 +219,25 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
     assert behind and upper_gradients(d) == behind
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
     from tests.frontier_replicas_shared import ROW_COUPLED     # it imports this module
-    assert [issue.params for issue in d.issues] == ([(fused,)] if name in ROW_COUPLED else [])
-    assert all(isinstance(issue, NotDerived) and ROW_COUPLED[name] in issue for issue in d.issues)
-    banded = (_transform(d, OPTIMIZERS[name], fused).row_blocks is RowBlocks.SPANNED_BAND
-              and not any(fused in issue.params for issue in d.issues))       # a coupled manifold refuses first
-    assert (ROW_BLOCK_SATURATION in d.param_stated.get(fused, ())) == banded
-    assert not banded or fused not in d.row_steps[1].shifts
+    assert [issue.params for issue in d.unresolved] == ([(fused,)] if name in ROW_COUPLED else [])
+    assert all(isinstance(issue, NotDerived) and ROW_COUPLED[name] in issue for issue in d.unresolved)
+    assert_mhc_ratio_steps(d, OPTIMIZERS[name], [fused])
 
 
-def _transform(d, optimizer, name):
-    return optimizer.transform_for(d.params[name].param, d.params[name].geometry)
+def assert_mhc_ratio_steps(d, optimizer, projections):
+    """Every non-refused projection declaring a ratio moves each slice by its gradient over the largest's."""
+    refused = {name for issue in d.unresolved if isinstance(issue, NotDerived) for name in issue.params}
+    ratios = {name for name in projections if name not in refused
+              and optimizer.transform_for(d.params[name].param, d.params[name].geometry).row_blocks is RowBlocks.RATIO}
+    if not ratios:
+        return
+    with scoped(zero_set(d)):
+        blocks = dict(parts._slice_gradients(d, optimizer, parts.slices_of(d.graph), ratios, parts.RowBlockSteps()))
+    for name in ratios:
+        largest = mono_max(g for g, _ in blocks[name].values())
+        expected = {reader: g - largest for reader, (g, _) in blocks[name].items()}
+        assert len(expected) > 1 and list(expected.values()).count(ONE) == 1
+        assert d.row_steps[1].shifts[name] == expected
 
 
 GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}

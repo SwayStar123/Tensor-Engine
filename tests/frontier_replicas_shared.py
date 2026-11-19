@@ -45,12 +45,10 @@ import pytest
 import torch
 
 from tensor_engine import derive_for
-from tensor_engine.calculus import RowBlocks
 from tensor_engine.assumptions import Checked, NotDerived
 from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import upstream_params
@@ -60,7 +58,7 @@ from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DEEPSEEK_ISSUES, DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, Issue
-from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
+from tests.test_mhc_depth import assert_mhc_ratio_steps, behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
 
 
 def registry(tier):
@@ -306,12 +304,7 @@ def define_tests(namespace):
         assert [issue.params for issue in row_coupled] == ([(name,) for name in projections]
                                                           if optimizer in ROW_COUPLED else [])
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
-        for name in projections:     # the polar branch's unit rows over the band's range (`RowBlocks.SPANNED_BAND`)
-            p = d.params[name]
-            banded = (OPTIMIZERS[optimizer].transform_for(p.param, p.geometry).row_blocks is RowBlocks.SPANNED_BAND
-                      and not any(name in issue.params for issue in row_coupled))
-            assert (ROW_BLOCK_SATURATION in d.param_stated.get(name, ())) == banded
-            assert not banded or name not in d.row_steps[1].shifts
+        assert_mhc_ratio_steps(d, OPTIMIZERS[optimizer], projections)
         if (model, optimizer) in ROUTER_DEGENERATE:
             # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}

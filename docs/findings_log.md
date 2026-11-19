@@ -10,23 +10,28 @@ executed op and steps:
 - **Sinkhorn backward.** At eps = 0, J^T M = S ⊙ M on the S-weighted complement of the gauge matrices α1ᵀ + 1βᵀ, at
   every iteration count (`tests/test_streammix.py`). Gauge parts pass through the sums' defects only: constant over the
   summed index (a copy stream's whole mixing gradient) exactly 0 at eps = 0 and, at a balanced input, eps (σ_l² +
-  eps)^(K−1) per singular mode σ_l; constant over the other index (⟨mean g, X_j − mean X⟩) eps-free, ~σ_l^(2K−1). No law
-  is uniform over inputs: near an unbalanced rank-one input the defect is eps(|u| + eps) (n = K = 2).
+  eps)^(K−1) per nonconstant singular mode σ_l; constant over the other index (⟨mean g, X_j − mean X⟩) ~σ_l^(2K−1) at
+  eps = 0, not eps-scaled. No law is uniform over inputs: near an unbalanced rank-one input the defect is eps(|u| +
+  eps) (n = K = 2); for eps > 0 the complement's gain carries 1/(1 + n eps).
 - **Attainment (gaps 7, 8).** For a fixed generic logit draw the defect is Θ(eps) (an analytic nonzero coefficient), so
   eps ~ L^-1 gives an eventual L^-1, but only once eps ≪ σ_l², a crossover the logits' law sets (not their spread
   alone): at mHC's init (spread ~0.006, σ² ~ 1e-5, eps 1e-3, K = 20) the defect sits in its eps^K branch, below fp64.
   The mixing-only gradients stay upper bounds over any transfer range; the attained part is the double-centred
   ⟨g_k − mean g, X_j − mean X⟩, not yet read by the engine. Coefficients unchanged.
 - **Row-coupled steps (gap 9).** Q = G h(GᵀG): fixed-K Newton-Schulz keeps h in [κ^K, a^K]/‖G‖_F (κ = 0.6386), so a
-  slice below the band moves by its gradient ratio, two-sided at any rank (measured slopes −2.0, −1.0 on [L^-2, L^-1, 1]
-  slices, alignment 0.96); unit rows (exact polar; Newton-Schulz while every slice stays in band) move each slice at
-  its own rule. The engine reads Muon's declared branch: linear, the ratio (the limit); polar, the rule over the band's
-  range of gaps (stated, a finite-size reading as the polar branch is for a growing rank). Balanced zeroes rows below τ × the mean row norm, then is invariant to row
-  scaling: a slice a power below the largest takes no step in the limit (measured: exactly 0 past the threshold).
+  slice a power below the largest moves by its gradient ratio, two-sided at any rank and on either branch (measured
+  slopes −2.0, −1.0 on [L^-2, L^-1, 1] slices once below the band, alignment 0.96); the engine now derives that share
+  (fused rows of fixed proportion, no manifold). In band (gaps up to ~a^-K) a slice moves up to its own rule: a
+  finite-size regime. The exact polar factor keeps unit rows only while its SVD cutoff retains every slice (a weak
+  row a power below is cut), so it stays bracketed. Balanced zeroes rows below τ × the mean row norm, then is
+  invariant to row scaling: a slice a power below takes no step in the limit (measured: exactly 0 past the threshold).
 - **Gate init (gap 10).** (αc, W/c) is a symmetry only with W's init and the lr / eps transformed, and a whole-matrix
   Muon step breaks per-slice rescalings; with W's init fixed the maximal stable α is Θ(1) along width and depth (the
   engine's init), 0.01 a base constant. No exponent rests on it: the uniform-init-mixing premise (p21 Lemma 4) is
-  dropped (the entry floor's contraction gives the consensus) and the fixed-mixing premise no longer cites α ~ 0.01.
+  dropped (no rule reads one-block consensus; the entry floor's contraction bounds the disagreement), and the
+  fixed-mixing premise says what a small gate buys: a smaller constant, not a different order. An adaptive mixing
+  correlated with the writes can drift the mean like √L even at eps = 0 (finite-K row sums are not one), which that
+  premise assumes away.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

@@ -2946,8 +2946,7 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
 
 # row-block shares whose eps reads the whole matrix (statistics pooled over rows, spanned or equalised blocks); an
 # undeclared (None) step is read per slice
-WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO, RowBlocks.EQUAL,
-                    RowBlocks.THRESHOLD)
+WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.RATIO, RowBlocks.EQUAL, RowBlocks.THRESHOLD)
 
 
 def eps_params(d: Derivation, optimizer) -> list[str]:
