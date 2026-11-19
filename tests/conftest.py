@@ -1,6 +1,7 @@
 """Test-suite configuration: markers and shared fixtures.
 
-Markers only select tests, except ``torch_threads(n)`` (run with n torch threads); an unmarked run executes everything.
+Markers only select tests, except ``torch_threads(n)`` (run with n torch threads) and ``shares(key)`` (a module's tests with
+one key run consecutively, for a `tests.cached.single` value); an unmarked run executes everything.
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
