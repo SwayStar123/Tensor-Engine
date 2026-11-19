@@ -21,7 +21,7 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest                                         # everything, serial
     python -m pytest -m "not lean"                           # no Lean toolchain needed
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
-    python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
+    python -m pytest -n 4 --dist loadfile --write-file-times   # a complete run or shard: update tests/file_times.json
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
 work units go out longest first (by file_times.json: per file the seconds of the test classes fast / slow / lean the
@@ -388,7 +388,8 @@ def pytest_report_header(config):
 
 
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
-PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
+# (`--shard` runs whole files: its table holds them measured and keeps the others, so the machines' tables merge by file)
+PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
                        ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
                        ("--changed-since", "changed_since"))

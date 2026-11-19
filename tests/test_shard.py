@@ -495,8 +495,9 @@ sys.exit(pytest.main(sys.argv[1:]))
 """
 
 
-def shard_run(tmp_path, files, index):
-    """`--collect-only --shard index/2` of the suite ``files`` (name -> (seconds, source)); (exit code, output)."""
+def shard_run(tmp_path, files, index, *args):
+    """`--shard index/2` of the suite ``files`` (name -> (seconds, source)) with ``args`` (default `--collect-only`);
+    (exit code, output)."""
     suite = tmp_path / "t"
     suite.mkdir(exist_ok=True)
     for name, (_, source) in {"conftest.py": (0, DECLARES), **files}.items():
@@ -506,7 +507,7 @@ def shard_run(tmp_path, files, index):
     env = {**os.environ, "FILE_TIMES": str(table), "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""}
     done = subprocess.run([sys.executable, "-c", SHARD_DRIVER, str(suite), "--rootdir", str(tmp_path), "-p",
                            "tests.conftest", "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib",
-                           "--collect-only", "-q", "--shard", f"{index}/2"],
+                           *(args or ("--collect-only",)), "-q", "--shard", f"{index}/2"],
                           cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     return done.returncode, done.stdout + done.stderr
 
@@ -527,6 +528,15 @@ def test_the_readers_in_any_files_share_the_shard_their_unit_lands_in(tmp_path):
         assert code == 0, out
         shards.append({line.split("::", 1)[0] for line in out.splitlines() if "::" in line})
     assert shards == [{"t/test_r1.py", "t/test_r2.py"}, {"t/test_n.py", "t/test_m.py"}]
+
+
+def test_a_shard_writes_the_times_of_its_own_files_and_keeps_the_others(tmp_path):
+    """A shard runs whole files, so it measures every class of each: the machines' tables merge file by file."""
+    files = {"test_a.py": (50.0, PLAIN), "test_b.py": (40.0, PLAIN)}
+    code, out = shard_run(tmp_path, files, 1, "--write-file-times")
+    assert code == 0, out
+    table = json.loads((tmp_path / "file_times.json").read_text())
+    assert table["t/test_b.py"] == {"fast": 40.0} and table["t/test_a.py"]["fast"] < 50.0
 
 
 def test_a_file_whose_collection_was_skipped_or_failed_refuses_to_shard(tmp_path):
