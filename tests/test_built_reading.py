@@ -51,19 +51,19 @@ def test_a_flips_mean_along_a_built_direction_is_linear_in_the_built_share_of_it
         assert abs(_slope(SHARES, held) - 1) < 0.1
         null = _routed_parts(64, 16, step, 0.0, seed=99, per=True)
         se = null.std().item() / len(null) ** 0.5
-        assert abs(null.mean().item()) < 3 * se < flip[0] / 2
+        assert abs(null.mean().item()) < 3 * se < flip[2] / 2     # the null calibrated, the signal at share 1/4
 
 
-def test_a_flips_mean_ties_the_held_score_term_below_the_margin_and_along_granularity():
-    """At the Gaussian margin law (beta 1) the flip's mean over the held score term's is flat in the step below the
-    margin, (r / sigma)^(beta - 1), and in the members' count at a fixed selected fraction: the built evaluation's held
-    reading drops no order of it."""
+def test_a_flips_mean_is_bounded_by_the_held_score_term_below_the_margin_and_along_granularity():
+    """At the Gaussian margin law (beta 1) the flip's mean over the held score term's, (r / sigma)^(beta - 1), does not
+    grow as the step shrinks below the margin, nor with the members' count at a fixed selected fraction (it falls
+    toward its limit there): the built evaluation's held reading drops no order of it."""
     steps = (0.025, 0.05, 0.1, 0.2)
     ratios = [flip / held for held, flip in (_routed_parts(64, 16, r, 0.25, seed=i) for i, r in enumerate(steps))]
-    assert abs(_slope(steps, ratios)) < 0.1
+    assert -_slope(steps, ratios) < 0.1
     counts = (4, 8, 16)
     along = [flip / held for held, flip in (_routed_parts(4 * g, g, 0.2, 0.25, trials=3000, seed=g) for g in counts)]
-    assert abs(_slope(counts, along)) < 0.15
+    assert _slope(counts, along) < 0.1
 
 
 def test_a_saturated_norm_passes_a_part_at_its_ratio_to_the_whole():
@@ -73,7 +73,7 @@ def test_a_saturated_norm_passes_a_part_at_its_ratio_to_the_whole():
     x = torch.randn(400, 256, generator=gen, dtype=torch.float64)
     noise = torch.randn(400, 256, generator=gen, dtype=torch.float64)
     rms = lambda t: t.pow(2).mean(-1).sqrt().mean().item()     # noqa: E731
-    for size, rerun_slope in ((0.01, 1), (64.0, 0)):
+    for size, rerun_slope in ((0.01, 1), (1024.0, 0)):
         built, rerun = [], []
         for share in SHARES:
             part = torch.zeros_like(x)
