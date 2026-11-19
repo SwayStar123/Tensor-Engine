@@ -854,13 +854,13 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both. In training the changes the blocks' updates build, and the gradients their transposed grown maps carry "
-    "back (a stream's, a depth stack's repeated reads), add over depth with `Assumptions.depth_coherence`: each keeps a "
-    "common share rho, rho^2 = L^-beta (K_eff = 1 / rho^2, `rules.sum_gains`), so L of them add as L^(1 - beta/2) and "
-    "the per-block change that keeps the stream within its start is L^-(1 - beta/2). The default (aligned, beta = 0) "
-    "is a proven upper bound whatever the coherence (claims.RESIDUAL_DEPTH_SUMS (2)) and the depth-continuum reading "
-    "(blocks at nearby relative depth share their input and backward gradient, CompleteP's and Depth-muP's correlated "
-    "updates); beta > 0 trades it for this assumption. beta is not derived.",
+    "gives both. In training the blocks' transported one-step updates keep a mean pairwise correlation rho bounded "
+    "below along depth, so L of them add as L and the branch's per-step change is L^-1 (alpha + gamma = 1; alpha = 1 "
+    "at gamma = 0). The same reading sums the gradients their transposed grown maps carry back. It is a proven upper "
+    "bound whatever the correlation (claims.RESIDUAL_DEPTH_SUMS (2)). The exponent is asymptotic: at a fixed rho the "
+    "local exponent is 1/2 + (1/2) L rho / (1 + (L - 1) rho), so -1 is attained only for L >> (1 - rho) / rho; rho is "
+    "not derived (measured 0.05 to 0.17) and need not be a base constant (it may move with width). A user may state "
+    "rho ~ L^-beta instead (`Assumptions.depth_coherence`, no default): the per-block change is then L^-(1 - beta/2).",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 
@@ -1947,8 +1947,8 @@ class Assumptions:
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
     depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream
-        (`DEPTH_COHERENCE`): ALIGNED (default, beta = 0: a common share Theta(1) in L, L terms add as L) or a beta in
-        [0, 1] (K_eff = L^beta: the sum is L^(1 - beta/2), so is the inverse per-block change; 1 is INDEPENDENT).
+        (`DEPTH_COHERENCE`): ALIGNED (default: a mean pairwise correlation bounded below, L terms add as L), or a
+        user-stated beta in [0, 1] (correlation ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
