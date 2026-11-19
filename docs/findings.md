@@ -199,21 +199,18 @@ law (`softmax.SCORE_ROWS`: exact given its fixed-seed 20000-draw moment tables; 
 only; rows seeing constant and correlated keys reject). Plain forward `predict` reads zero positions as Gaussian keys.
 Executed, the query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel.
 A pool's first step reads its blocks as softmax rows (gains within 0.95–1.09 of execution on independent value and
-logit inputs); values and logits as Gaussian maps of one input at uniform weights carry the derived factor
-a + b · paired/energy (≈ 1 + r/D_eff) on the logit map's gradient energy (`pool.POOLED_SHARED_INPUT`; SGD 1.02 of
-execution, 0.73 without it); random logits or an input not reached through Gaussian maps (a normed stream) are refused.
+logit inputs).
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
-the query side on correlated operands; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21); T = 16's W_v and
-W_q within-sequence kernels are 15% and 20% off the 10% budget; W_q's, W_k's and W_v's between-sequence parts at a
-skewed law or i.i.d. targets, predicted zero, are 0.46-1.46% of the kernel where pinned as not consistent with zero; the
+the query side on correlated operands at random scores; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21);
+T = 16's W_v and W_q within-sequence kernels are 15% and 20% off the 10% budget; W_q's, W_k's and W_v's between-sequence
+parts at a skewed law or i.i.d. targets, predicted zero, are 0.46-1.46% of the kernel where pinned as not consistent with zero; the
 key slot's gradient (midway between the shipped 0.81 and the Gaussian-key 1.15 (z -0.9): the zero-slot rule is not
 confirmed at T = 4; its effects on W_k's RMS and on W_k's and W_v's step coherence unresolved, W_v's nearer the
 Gaussian-key reading); the mask's effect on W_v's step coherence and on W_q's RMS over eight windowed keys, and the
 query gradient's cross-row correlation on unmasked keys at i.i.d. targets, are unresolved (each rule states so where
 it fires). W_q's step coherence on fully visible rows reads none of the rows' equicorrelation: no mutant of it
-differs. The 10% / 20% budgets these are checked against are unverified: the score-row law's error has no derived
-bound. (findings log 2026-10-15, 10-29, 10-31, 11-02, 11-03, 11-04, 11-06 attention-mask entries).
+differs. The 10% / 20% budgets lack a derived error bound (earlier attention-mask entries in the log).
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -659,6 +656,9 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
+- [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits)
+- [Attention's realised query Gram](findings_log.md#2026-11-19--attentions-realised-query-gram)
 - [V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share](findings_log.md#2026-11-19--v41s-own-step-on-mhcs-projection-is-unitrms-which-declares-no-row-block-share)
 - [DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix](findings_log.md#2026-11-19--deepseek-v41s-own-optimizer-by-structure-head-wise-queries-muon-on-every-non-table-matrix)
 - [A fixed rank above one is flat, not rank one](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)

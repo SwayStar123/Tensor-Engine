@@ -52,7 +52,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
@@ -70,7 +70,7 @@ import numpy as np
 
 from . import absorption, backward_scale, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.base import pairwise_contractions, unknown_value
+from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
@@ -78,10 +78,11 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
-from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
-                          EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
-                          GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
+from .assumptions import (AUXILIARY_SELECTOR_OBJECTIVE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
+                          DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION,
+                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR,
+                          INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE,
+                          NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
                           Decision, ExactRank, GradientScale,
@@ -97,7 +98,7 @@ from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axe
 from .fixpoint import Diverges, Jumps, Unsolved, least_fixed_point, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
-from .graph import AVERAGED, Graph, Op, Param, Tensor, along_scale, total_size
+from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import TOL, FeasibleRows, Row, adjusted, dot, exact_dual, farkas_support, infeasibility_witness, rational_point
@@ -3422,6 +3423,42 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
     d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason])),)
 
 
+def _auxiliary_loss_premises(d: Derivation) -> None:
+    """Check the visible keys of non-returned loss inputs."""
+    for t in d.graph.loss_inputs:
+        if t in d.graph.return_inputs:
+            continue
+        count, keys = loss_key_count(t)
+        if isinstance(count, Dim):
+            count = count.extent
+        if count == 1:
+            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
+                   f"{t.name}: a visible key count capped at one gives zero gradient on nonempty rows under the "
+                   "cross-entropy reading")
+        elif not keys:
+            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED, f"{t.name}: visible key count not derived")
+        elif any(not k.le(ONE) for k in keys):
+            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
+                   f"{t.name}: under the cross-entropy reading with spread weights and targets, the unit seed fails "
+                   f"when visible key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys "
+                   "and the sampled gradient has RMS 1/sqrt(keys)")
+        elif AUXILIARY_SELECTOR_OBJECTIVE not in d.stated:
+            d.stated += (AUXILIARY_SELECTOR_OBJECTIVE,)
+
+
+def _post_solve_premises(d: Derivation) -> None:
+    readers = defaultdict(list)
+    for op in d.graph.ops:
+        for t in dict.fromkeys(op.inputs):
+            readers[t].append(op)
+    for op in d.graph.ops:
+        for premise in primitives.of(op).post_solve_premises(op, d, readers):
+            if isinstance(premise, Decided):
+                decide(d, premise, premise.outcome, premise.reason)
+            elif premise not in d.stated:
+                d.stated += (premise,)
+
+
 def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
     """Each part's training gradient slice as ``op``'s readers build it: the largest of their grown parts, alike
     (column response 0) or at G_r + x_i - x_cat (1), and their init parts, alike. None (undecided) unless every reader
@@ -3781,6 +3818,8 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.stated + held + tuple(s for regimes in derivation.param_stated.values() for s in regimes)))
         for name, items in by_param.items():      # each rule rests on the statement about itself
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
+        _auxiliary_loss_premises(derivation)
+        _post_solve_premises(derivation)
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",
@@ -7995,7 +8034,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
     if seeds is None:
-        seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
+        seeds = {t: [ONE] for t in graph.loss_inputs}   # unit per-entry loss seed, including auxiliary losses
     for t, values in seeds.items():
         contributions[t].extend(values)
         for a in axes(t):

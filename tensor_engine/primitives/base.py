@@ -77,7 +77,7 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import Graph, Op, Tensor
+    from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -144,6 +144,13 @@ class KeyRestriction:
     @property
     def queries(self) -> Mono | None:
         return None if self.pairs is None else self.pairs.queries
+
+
+class ConvexRead(NamedTuple):
+    """A re-selection path step through scores, weights, or a weighted sum of ``values``."""
+    weights: bool
+    key_counts: tuple[Mono | None, ...] = ()
+    values: Tensor | None = None
 
 
 @dataclass(frozen=True)
@@ -572,6 +579,11 @@ class Primitive:
         parameters upstream of it (`param_stated`), and obligations it decided there (`Derivation.decided`)."""
         return ()
 
+    def post_solve_premises(self, op: Op, d: Derivation,
+                            readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
+        """Premises and decisions that need the solved scales and consumer graph."""
+        return ()
+
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype."""
         return None
@@ -917,6 +929,14 @@ class Primitive:
 
     def pair_restriction(self, op: Op) -> KeyRestriction | None:
         """The pairs the op itself restricts a read of its output to (a key mask's), None: it restricts none."""
+        return None
+
+    def visible_key_extent(self, op: Op) -> CountExpr:
+        """A finite cap on visible keys, when the rule has one."""
+        return key_position_count(op) if self.contracts_pairs else None
+
+    def convex_read(self, op: Op, t: Tensor, weights: bool) -> ConvexRead | None:
+        """Carry re-selection through scores, a normalizer with a finite slot, or a weighted sum."""
         return None
 
     def hidden_after(self, op: Op, hidden: str) -> str | None:
@@ -1859,6 +1879,20 @@ def contracted_pairs(t) -> PairCounts | None:
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
 
 
+def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
+    """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
+    from . import of
+
+    op = t.producer
+    extent = None if op is None else of(op).visible_key_extent(op)
+    restriction = visible_keys(t)
+    if restriction is not None and restriction.hidden == MASKED:
+        return extent, () if restriction.keys is None else (restriction.keys,)
+    if (pairs := contracted_pairs(t)) is not None:
+        return extent, (pairs.keys,)
+    return None, ()
+
+
 def read_by(op) -> None:
     """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
     passes their pairs on (`Primitive.pair_inputs`)."""
@@ -1915,9 +1949,13 @@ def count_attrs(key_count) -> dict:
     return {} if key_count is None else {"position_count": key_count}
 
 
+def key_position_count(op: Op) -> CountExpr:
+    return op.attrs.get("position_count")
+
+
 def finite_keys(op, ctx) -> int:
     """The number of key positions an attention op mixes over: its finite count at the context's shape."""
-    return ctx.position_count(op.attrs.get("position_count"))
+    return ctx.position_count(key_position_count(op))
 
 
 def first_step_keys(op, sc, source) -> int:

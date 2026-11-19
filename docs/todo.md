@@ -302,10 +302,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
-  pool, or a pool's bias: templates at different position extents need both on the loss's positions); a shared input
-  is derived at uniform weights through Gaussian maps only (random logits and normed streams refused), and
-  `expected_l1`'s one-use kurtosis is open (findings 2026-11-12, 2026-11-14).
+- **Pooled first steps (task 134).** Carry `function_space` templates across position extents. Extend the joint Gram
+  law to other input and cotangent laws, bound the independent-reading errors and resolve `expected_l1`'s one-use kurtosis.
+- **Attention query Gram.** Bound the random-score and readout-cotangent errors.
 - **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
@@ -633,10 +632,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     split per block; it needs a per-primitive "same copy axis" declaration (task 99), and until then a tensor with a
     dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
     delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
-    axis claims none (both under-claim: a missed refusal or null); the growing-k swap count: beta = 1 at init for Gaussian scores, uniformly in N and k (findings
-    2026-11-19, unformalised; its Lean statement is there), beta = 2/3 under an RMS budget alone; keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
-    would span keymask -> softmax -> attend); a top-1 router (unstepped) still reads its input's change aligned with
-    its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
+    axis claims none (both under-claim: a missed refusal or null); the growing-k swap count: beta = 1 at init for
+    Gaussian scores, uniformly in N and k (findings 2026-11-19, unformalised; its Lean statement is there), beta = 2/3
+    under an RMS budget alone; top-k attention's attainment and an upper exponent where its value-scale premises are
+    unavailable; auxiliary cross-entropy with singleton, growing or unknown counts; an unstepped top-1 router still
+    reads its input's change aligned with its init though no gradient reaches it
+    (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
   → `research/frozen_parameters.md`, `research/dropout.md`
 - **P2.12 Probe-measured structural inputs** (measured, never fitted) and P3.20–23 (init envelopes, SOAP).

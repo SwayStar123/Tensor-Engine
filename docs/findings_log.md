@@ -84,6 +84,29 @@ stacks; every key here has one head. Executed: each member's shipped step is gam
 On the default replica the refusals are unchanged (router rows, hc.fn's row-coupled step); the head-wise replica's
 full derivation does not finish (todo).
 
+## 2026-11-19 — Top-k attention's selected-set boundary and auxiliary loss
+
+The zero-valued sink defines every row. The flip is bounded by the post-step value diameter. With fixed top-k and
+attended counts, the held change gives the upper exponent when it reaches the value scale. For dependent selectors,
+the diameter's scale relies on stated exchangeability and RMS premises. Attainment requires noncancellation.
+The auxiliary cross-entropy unit seed requires a fixed, nondegenerate visible count under its stated target law.
+
+## 2026-11-19 — Pool's shared input at random logits
+
+With normalized input Gram C and softmax Jacobian P, the logit-map energy factor is the row-summed ratio of
+E tr(PCPC) at conditional logits to E tr(P²) at i.i.d. logits at the rounded score RMS. The law requires fresh Gaussian
+maps of one dense Gaussian chain and equal-variance independent cotangents, independent of the forward draw. It uses
+20,000 fixed-seed draws per layout with a 3% relative SE limit. A uniform block gives a + r b. Output moments and the
+other gradients keep the independent reading.
+
+## 2026-11-19 — Attention's realised query Gram
+
+For Gaussian key and value maps of one Gaussian chain with normalized position Gram R, Isserlis gives E tr(J_t R J_u R) =
+(a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) for fixed Jacobians and an independent cotangent. Here
+a = E[(tr Sigma)^2] / (E tr Sigma)^2 and b = E[tr(Sigma^2)] / (E tr Sigma)^2. The uniform query rule
+requires zero between-sequence cotangent covariance and gives same-row factor a + b m. At random scores the query
+rule drops the frozen-weight relative contribution (a - 1) + c b with row-dependent c >= 0.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

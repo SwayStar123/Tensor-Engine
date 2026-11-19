@@ -72,8 +72,8 @@ def test_lean_templates_fill_and_name_the_executed_op():
 
 def test_area_and_claim_names():
     assert AREA == "RouteFlips"
-    assert [c.name for c in CLAIMS] == ["route_change_split", "route_flip_rms", "route_flip_probability", "route_flip",
-                                    "route_two_scale"]
+    assert [c.name for c in CLAIMS] == ["route_change_split", "convex_combination_diameter", "route_flip_rms",
+                                       "route_flip_probability", "route_flip", "route_two_scale"]
     assert all(not c.terms for c in CLAIMS if c is not ROUTE_FLIP)
 
 

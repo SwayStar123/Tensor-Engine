@@ -506,7 +506,7 @@ ASSUMPTION_DISPOSITIONS = {
     "masked-row effects unconfirmed": "validation record — execution does not confirm a fixed mask's moves of a first-step statistic below the score-row law's error; stated on masked rows",
     "query cross-row correlation unconfirmed": "validation record — execution does not confirm the query gradient's cross-row correlation at i.i.d. targets (below the score-row law's error); stated on every fully visible row set, a blanket flag",
     "independent tokens and targets": "approximation of the data in the first-step constants — tokens i.i.d. over positions, targets independent of the inputs (`assumptions.DataLaw`); text's next token depends on its context",
-    "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
+    "independent score rows": "conditional modelling assumption — independent Gaussian score rows and independent cotangents; no derived bound on the score response, finite-head and readout errors or the omitted Gram pairing at random scores",
     "inits held on joint rays": (
         "conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes "
         "grow together: stable, its joint maximality is not derived"),
@@ -705,9 +705,14 @@ ASSUMPTION_DISPOSITIONS = {
                              "descent exponents, with the along part bounded and the rest summed uncorrelated"),
     "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
                           "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
-    "selection fixed over a step": ("conditional modelling assumption — a top-k key mask omits its re-selection term "
-                                    "(a route's claims.ROUTE_FLIP), which dominates at a vanishing step over a fixed "
-                                    "margin"),
+    "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
+                                    "The upper side is decided separately"),
+    "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "
+                                                "key counts, and a held change reaching the values' scale. "
+                                                "The convex_combination_diameter claim bounds the re-selection"),
+    "re-selection values at tensor scale": ("conditional modelling assumption — exchangeable rows and keys put the "
+                                           "row RMS at the values tensor's scale. Stated when the selector and values "
+                                           "share upstream sources"),
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
@@ -906,7 +911,13 @@ ASSUMPTION_DISPOSITIONS = {
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
-    "pooled values and logits of one input": "conditional modelling assumption, not proved — the logit map's gradient energy factor a + b (paired / energy) from Isserlis over a Gaussian-given-Sigma input and Wishart moments through Gaussian maps; uniform weights and entrywise steps only (random logits and spectral steps refused)",
+    "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
+        "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
+        "output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits"),
+    "auxiliary selector objective": ("conditional modelling assumption — the unit seed is checked under the "
+        "cross-entropy reading. Singleton and growing counts fail that check, as do unknown counts or layouts"),
+    "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
+        "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
     "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
