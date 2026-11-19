@@ -225,7 +225,7 @@ def test_search_gradient_samples_use_the_certified_result(corruption):
         elif corruption == "inputs":
             certificate.sample_inputs["grad[weight]"][0] += 1
         elif corruption == "evaluation":
-            solver._gradient_evaluators.get()[id(certificate)] = lambda label, point: point[0] + 1
+            solver._gradient_evaluators.get()[id(certificate)] = certificate, lambda label, point: point[0] + 1
         solver._verify_sampled_rules(derivation, (certificate,))
         if corruption is None:
             solver._verify_gradients(derivation, (certificate,))
@@ -253,7 +253,7 @@ def test_each_sampled_rule_certificate_must_reproduce_all_returned_rules():
     first = certificate("first", {"width": Fraction(1)}, [Fraction(1), Fraction(1)], [0])
     second = certificate("second", {"depth": Fraction(1)}, [Fraction(1), Fraction(1)], [1])
     unrelated = certificate("unrelated", {"width": Fraction(0)}, [Fraction(0), Fraction(0)], [])
-    token = solver._gradient_evaluators.set({id(c): lambda label, point: Fraction(0)
+    token = solver._gradient_evaluators.set({id(c): (c, lambda label, point: Fraction(0))
                                              for c in (first, second, unrelated)})
     try:
         solver._verify_sampled_rules(derivation, (first, second, unrelated))
