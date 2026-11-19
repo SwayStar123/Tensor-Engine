@@ -7,12 +7,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Selected RMS is at most sqrt(N / k) times the all-row RMS, with equality iff the change vanishes off the selection
 (`SELECTED_RMS`). At init with R positions per step at most about min(fan_in, N), Monte Carlo gives 0.93–0.98 of the
-bound. In the low-rank limit the step follows each position's own descent, and in training where routed inputs align
-with the step's row space the bound can be attained. With many positions at isotropic init the deterministic
-equivalent has per-member exponent max(fan_in − m/2, fan_in/2),
-m = R k / N in counts, with Monte Carlo prefactors 0.76–0.96. The bound keeps the coefficients conservative there.
-The gain now includes sqrt(N / k), accounting for Muon's N^0.44 excess at fixed k and 16 positions per step and
-the all-row degenerate read on experts = width. Flat routers now qualify for the split reading (`polar router rows`).
+bound. The step follows each position's own descent at low rank and can attain the bound when routed inputs align
+with its row space. With many positions at isotropic init the deterministic equivalent has per-member exponent
+max(fan_in − m/2, fan_in/2), m = R k / N in counts, with Monte Carlo prefactors 0.76–0.96.
+At fixed k with 16 positions and 32 seeds, Muon's router-only routed slope was −0.065 ± 0.02 (SE) against the
+selected-row reading of 0. The all-row reading was 0.5 lower. With only the projection upstream of the frozen router
+trained at the same counts, routed and score slopes were +0.030 (band 0.063) and +0.007 for Muon and +0.038 and +0.007
+for Adam, against readings of 0 for both changes.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

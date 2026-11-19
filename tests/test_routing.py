@@ -41,16 +41,14 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EX
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
-from tensor_engine.claims import SPENT_LEVEL
+from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
-from tensor_engine.claims.core import shifted
 from tensor_engine.claims.route_flips import ROUTE_FLIP
-from tensor_engine.claims.routing import SELECTED_RMS
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
 from tensor_engine.errors import DerivationError
 from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
@@ -64,9 +62,9 @@ from tensor_engine import onset
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, row_keeping_use,
-                                            moe_block, rebase_routes, route, support_stated)
+                                            moe_block, rebase_routes, route, router_use_splits, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import crossover, nondegeneracy, torch_ops
+from tensor_engine import claims, crossover, nondegeneracy, torch_ops
 from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
 from experiments.release.coord import fit_passes, law_fit, low_side, row_law, slope_check
@@ -78,6 +76,7 @@ from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quanti
                                      powered_seeds)
 from tests import references as ref
 from tests import slope_null
+from tests.patching import patch_claim
 from tests.rulecheck_differential_shared import _Context, route_graph
 from tests.cached import cache, copied
 
@@ -557,17 +556,18 @@ def _top_one_with_aux_scores() -> Graph:
     scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
     routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=1), "routed")
     g.loss(g.add(g.linear(g.add(x, routed, "res"), vocab, "head"), g.linear(scores, vocab, "aux"), "logits"))
-    g.freeze("embed", "ln", "expert")
     return g
 
 
 @pytest.mark.parametrize("held", [True, False])
-def test_a_rescaled_router_is_refused_only_if_the_route_reads_it(held):
-    """A top-1 route reads a rescaled router's change only through re-selection."""
-    d = derive_for(_top_one_with_aux_scores(), _rescaled_sign(), Assumptions(held_selection=held))
-    assert "router" in d.assumptions.fraction_steps
-    refused = [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
-    assert refused == ([] if held else [("router",)])
+def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
+    """The auxiliary reader makes the router gradient dense, and the top-1 route reads scores only to re-select."""
+    d = derive_for(_top_one_with_aux_scores(), MUON, Assumptions(held_selection=held))
+    assert "support_over" not in _op_of(d.graph, "router").attrs
+    refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+    assert [i.params for i in refused] == ([] if held else [("router",)])
+    if refused:
+        assert "its output feeds other readers" in refused[0]
 
 
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
@@ -2282,10 +2282,8 @@ COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay")
 @pytest.mark.parametrize("normalize", [True, False])
 def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     """probs = softmax(router(x)) over the experts feeds the route (Mixtral renormalises the selected k; Qwen3-MoE
-    does not at transformers' default norm_topk_prob=False): renormalised, the softmax's 1/N cancels and every
-    parameter's coefficients are the sigmoid router's under Adam, Muon and SGD (the router keeps its routed support
-    through the softmax, `FeatureSoftmax.local_along`); read raw, the routed output and every expert's gradient carry
-    it."""
+    does not at transformers' default norm_topk_prob=False). Renormalising cancels the 1/N and preserves the router's
+    support. Read raw, the routed output and expert gradients carry the 1/N, and the router's gradient is dense."""
     t = _trace("softmax", normalize)
     softmax = next(op for op in t.graph.ops if op.kind == "feature_softmax")
     route_op = next(op for op in t.graph.ops if op.kind == "route")
@@ -2293,8 +2291,14 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     sigmoid = _trace("sigmoid").graph
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
-        assert not d.unresolved, (opt.name, d.unresolved)
-        assert (POLAR_ROUTER_ROWS in d.stated) == (opt is MUON), opt.name
+        router = _op_of(d.graph, "router.weight")
+        routed = d.graph.tensors[route_op.output.name].producer
+        assert (router.attrs.get("support_over") == routed.inputs[0].dims[0]) == normalize
+        splits = router_use_splits(routed, router, rules.param_structure(router, d.assumptions))
+        refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        assert [i.params for i in refused] == ([] if splits else [("router.weight",)]), (opt.name, d.unresolved)
+        assert [i for i in d.unresolved if i not in refused] == [], (opt.name, d.unresolved)
+        assert (POLAR_ROUTER_ROWS in d.stated) == (opt is MUON and normalize), opt.name
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
         differ = {(name, c) for name in rules_ for c in COEFFICIENTS
@@ -2997,6 +3001,40 @@ def _identity_values_moe() -> Graph:
     return g
 
 
+def _upstream_only_moe() -> Graph:
+    """A MoE block training only the square projection into the router."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    ff = g.dim("ff", width=1)
+    experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1)
+    topk = g.dim("topk", base_size=MOE_BASE["topk"])
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(h, "ln")
+    pre = g.linear(x, d, "W_pre")
+    scores = g.act(g.linear(pre, experts, "W_router"), "sqrt_softplus", "scores")
+    gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
+    up = g.grouped(x, experts, ff, "W_up")
+    values = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
+    routed = g.route(scores, values, experts, topk, "routed")
+    g.loss(g.linear(g.norm(g.add(h, routed, "res"), "ln_f"), vocab, "unembed"))
+    g.freeze(*(name for name in g.params if name != "W_pre"))
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [MUON, ADAM], ids=["muon", "adam"])
+def test_an_upstream_flat_update_conforms_with_the_router_frozen(optimizer):
+    """At fixed k, changing the router input conforms for both the scores and the routed output."""
+    graph = _upstream_only_moe().along({"experts": Fraction(1)}, axis="t")
+    base, seeds, ratios = {**MOE_BASE, "experts": 16}, 32, (1, 2, 4)
+    d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16)
+    assert not any(isinstance(i, NotDerived) for i in d.issues), d.issues
+    rise = _rise(d, "t", base, 16, ratios)
+    for name in ("routed", "scores"):
+        check = checks["delta", name]
+        margin = TOL + _band(check, seeds, ratios)
+        assert -margin <= check.error <= margin + rise, (check, margin, rise)
+
+
 def _growing_experts_router(identity_values: bool = False) -> Graph:
     """The router-only MoE block along experts (N grows, k = 2 fixed); ``identity_values``: the route reads its values
     through an identity activation, so they are no member-private matrix use (`route.member_values` false)."""
@@ -3108,16 +3146,22 @@ def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 @pytest.mark.parametrize("identity_values", [False, True], ids=["member-private", "identity"])
-def test_a_fixed_k_flat_router_update_conforms_to_the_selected_rows_reading(gradient_scale, identity_values):
+def test_a_fixed_k_flat_router_update_conforms_to_the_selected_rows_reading(
+    gradient_scale, identity_values, monkeypatch,
+):
     """At fixed k, Muon's routed slope conforms and exceeds the all-rows reading."""
     assumptions = Assumptions(gradient_scale=gradient_scale)
     d, routed, engine, margin, rise = _fixed_k_growing_experts(MUON, assumptions, identity_values)
     route_op = next(op for op in d.graph.ops if op.kind == "route")
     assert route_op.attrs["member_values"] == (not identity_values)
 
-    # Keep the executed coefficients and remove the selected-row conversion from the held reading.
-    with shifted(lambda claim, inputs, terms: [inputs["x"]] if claim is SELECTED_RMS else terms):
-        all_rows = float(held_reading(d).delta["routed"].get("t"))
+    # Re-evaluate the held selection at the executed scales so both readings use the same coefficients.
+    with monkeypatch.context() as patch, provenance.scoped(provenance.zero_set(d)):
+        patch_claim(patch, claims, "SELECTED_RMS", replace(SELECTED_RMS, terms=((("x", F_(1)),),)))
+        all_rows_reading = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, held_selection=True),
+                                             d.evaluated_factors)
+    all_rows = float(all_rows_reading.delta["routed"].get("t"))
+    assert all_rows < engine, (all_rows, engine)
     old_ceiling = all_rows + margin + rise
     assert routed.measured > old_ceiling, (routed, all_rows, old_ceiling)
     assert engine - margin <= routed.measured <= engine + margin + rise, (routed, engine, margin, rise)

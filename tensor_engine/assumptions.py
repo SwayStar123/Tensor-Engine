@@ -848,7 +848,8 @@ PER_BLOCK_ACTION = Stated(
     "a grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
     "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`). For a flat "
     "(Muon) update this is (N / k)^1/2 below the whole matrix's spectral bound: its top singular directions are taken "
-    "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2")
+    "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2. A later step's gradient on "
+    "the same rows can exceed this spread reading, an open under-read (`polar router rows`).")
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
@@ -1459,7 +1460,10 @@ POLAR_ROUTER_ROWS = Stated(
     "every reading with all energy on them (claims.SELECTED_RMS). Attained at init with R positions per step at most "
     "about min(fan_in, N) (in the low-rank limit, each position's own descent times a common positive factor) and in "
     "training with routed inputs aligned with its row space. At isotropic init with more positions the per-member "
-    "exponent is max(fan_in - m / 2, fan_in / 2), m = R k / N in counts (unformalised), hence conservative coefficients")
+    "exponent is max(fan_in - m / 2, fan_in / 2), m = R k / N in counts (unformalised), hence conservative coefficients. "
+    "A flat use producing the member dim whose output has other readers and loses the carried selection is refused. "
+    "The grown part's backward still reads spread rows (`per-block grown action`), which a later step's gradient on "
+    "the same rows can exceed, an open under-read.")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
@@ -1470,9 +1474,9 @@ SUMMED_ROUTER_UPDATE = Stated(
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
-    "a router with an independent, fractional or whole-step rescaled sign or aligned update over a growing k or N. "
-    "The weights' change lacks a derived bound at every reading. Its coefficients are refused (`NotDerived`) and "
-    "the obligation recorded failed (`Derivation.decided`)")
+    "a router with an independent, fractional or whole-step rescaled sign or aligned update over growing k or N, "
+    "or a flat update producing the member dim without the carried selection. The weights' change lacks a derived "
+    "bound. Its coefficients are refused (`NotDerived`) and the obligation recorded failed (`Derivation.decided`).")
 
 FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",

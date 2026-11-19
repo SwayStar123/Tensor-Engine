@@ -196,13 +196,74 @@ theorem propagationGainPart_split {fi fo : Exp} {share : Option Exp} {pg : Exp}
     · simp [propagationGain, hE, maxOf, Exp.maxList, need] at h
       exact (Prod.mk.inj (Except.ok.inj (congrFun h {}))).1.symm
 
+/-- A flat gain on a routed output is read on the selected rows, with total and active sizes from the op. -/
+def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) : RuleM (List Exp) :=
+  if how = "flat" then
+    match op.routedOutput with
+    | some total => do
+      let gs ← gains
+      claimTerms SELECTED_RMS [("x", gs), ("total", [total]), ("active", op.support.toList)] false
+    | none => gains
+  else gains
+
+def linearUpdateGains (op : OpInfo) (how : String) (rank : Option RankSetting) : RuleM (List Exp) :=
+  selectedLinearGains op how (updateGains (fans op).1 (fans op).2 how (positionsOf op) rank)
+
+private theorem selectedLinearGains_bind {α : Type} (op : OpInfo) (how : String) (m : RuleM α)
+    (gains : α → RuleM (List Exp)) :
+    selectedLinearGains op how (m >>= gains) = (m >>= fun a => selectedLinearGains op how (gains a)) := by
+  by_cases hflat : how = "flat" <;> cases hr : op.routedOutput <;>
+    simp [selectedLinearGains, hflat, hr, bind_assoc]
+
+private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
+    eval env (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput))))
+      (.claim SELECTED_RMS
+        (.cons "x" gain (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false)
+      gain) = (do
+        let how ← structureOf env.op env.ctx.assumptions
+        selectedLinearGains env.op how (eval env gain)) := by
+  simp only [eval, holds, Env.str, Env.var, Env.attr, evalArgs, pure_bind, bind_assoc]
+  apply congrArg (fun f : String → RuleM (List Exp) => structureOf env.op env.ctx.assumptions >>= f)
+  funext how
+  by_cases hflat : how = "flat" <;> cases hr : env.op.routedOutput <;>
+    simp [selectedLinearGains, hflat, hr]
+
+/-- Whole update gains, read through SELECTED_RMS for a flat routed output and directly otherwise. -/
 @[simp] theorem eval_linearGains (env : Env) :
     eval env Gen.linearGains = (do
       let how ← structureOf env.op env.ctx.assumptions
       let rank ← rankOf env.op env.ctx.assumptions
-      updateGains (fans env.op).1 (fans env.op).2 how (positionsOf env.op) rank) := by
-  simp [Gen.linearGains, eval, eval_linearFanIn, eval_linearFanOut, eval_linearPositions, oneTerm_singleton, Env.str,
-    Env.var, optTerm_toList]
+      linearUpdateGains env.op how rank) := by
+  rw [Gen.linearGains, eval_selectedLinearGains]
+  cases hp : env.op.paramName <;>
+    simp [linearUpdateGains, selectedLinearGains_bind, structureOf, hp, need]
+
+@[simp] theorem eval_linearCoherentGains (env : Env) :
+    eval env Gen.linearCoherentGains = (do
+      let how ← structureOf env.op env.ctx.assumptions
+      let rank ← rankOf env.op env.ctx.assumptions
+      selectedLinearGains env.op how
+        (updateGainsPart (fans env.op).1 (fans env.op).2 how (positionsOf env.op) rank "coherent")) := by
+  rw [Gen.linearCoherentGains, eval_selectedLinearGains]
+  cases hp : env.op.paramName <;>
+    simp [selectedLinearGains_bind, structureOf, hp, need]
+
+/-- A sign gain still splits into its two unpruned terms. Other structures put the whole gain in the coherent part. -/
+theorem linearUpdateGains_split {op : OpInfo} {how : String} {rank : Option RankSetting} {gs : List Exp}
+    (h : linearUpdateGains op how rank = pure gs) :
+    ∃ cgs ogs,
+      selectedLinearGains op how (updateGainsPart (fans op).1 (fans op).2 how (positionsOf op) rank "coherent") =
+        pure cgs ∧
+      updateGainsPart (fans op).1 (fans op).2 how (positionsOf op) rank "own" = pure ogs ∧
+      ((cgs = gs ∧ ogs = []) ∨ ∃ t0 t1, cgs = [t0] ∧ ogs = [t1] ∧ gs = prune [t0, t1]) := by
+  by_cases hs : how = "sign"
+  · subst how
+    have h' : updateGains (fans op).1 (fans op).2 "sign" (positionsOf op) rank = pure gs := by
+      simpa [linearUpdateGains, selectedLinearGains] using h
+    obtain ⟨cgs, ogs, hc, ho, ht⟩ := updateGainsPart_split h'
+    exact ⟨cgs, ogs, by simpa [selectedLinearGains] using hc, ho, ht⟩
+  · exact ⟨gs, [], by simpa [linearUpdateGains, updateGainsPart, hs] using h,
+      by simp [updateGainsPart, hs], Or.inl ⟨rfl, rfl⟩⟩
 
 @[simp] theorem eval_normGain (env : Env) :
     eval env Gen.normGain = (do return [← match env.p with
@@ -303,5 +364,33 @@ theorem foldlM_exponent_run {α : Type} (c : Claim) (l : List α) (env : α → 
     rw [StateT.run_map, hc]
     show StateT.run (List.foldlM (fun acc e => HAppend.hAppend acc <$> c.exponent e) (acc ++ out a) (l.map env)) s = _
     rw [ih, List.append_assoc]
+
+/-- With active support and nonempty base gains, SELECTED_RMS shifts each flat routed gain by (total - active) / 2. -/
+theorem eval_linearGains_flat (env : Env) (rank : Option RankSetting) (total active x : Exp) (xs : List Exp)
+    (hst : structureOf env.op env.ctx.assumptions = pure "flat")
+    (hrank : rankOf env.op env.ctx.assumptions = pure rank)
+    (ht : env.op.routedOutput = some total) (ha : env.op.support = some active)
+    (hg : updateGains (fans env.op).1 (fans env.op).2 "flat" (positionsOf env.op) rank = pure (x :: xs)) :
+    eval env Gen.linearGains =
+      pure ((x :: xs).map fun g => ((Exp.one.add g).add (total.smul (1 / 2))).add (active.smul (-1 / 2))) := by
+  rw [eval_linearGains]
+  let args := fun g : Exp => [("x", g), ("total", total), ("active", active)]
+  let out := fun g : Exp => ((Exp.one.add g).add (total.smul (1 / 2))).add (active.smul (-1 / 2))
+  have hc : combinations [("x", x :: xs), ("total", [total]), ("active", [active])] = (x :: xs).map args := by
+    simp [combinations, args, ← List.map_eq_flatMap]
+  have he (g : Exp) (s : Effects) : (SELECTED_RMS.exponent (args g)).run s = .ok ([out g], s) := by
+    simp [Claim.exponent, Claim.termValue, SELECTED_RMS, args, out] <;> rfl
+  have hstep (acc : List Exp) (e : List (String × Exp)) :
+      (do
+        let ts ← SELECTED_RMS.exponent e
+        pure (acc ++ ts)) = HAppend.hAppend acc <$> SELECTED_RMS.exponent e := by
+    simp only [map_eq_bind_pure_comp, Function.comp_def]
+  funext s
+  simp only [hst, hrank, pure_bind, linearUpdateGains, selectedLinearGains, if_pos rfl, ht, ha, hg,
+    Option.toList, claimTerms, hc, Bool.false_eq_true, if_false, hstep]
+  change (((x :: xs).map args).foldlM (fun acc e => HAppend.hAppend acc <$> SELECTED_RMS.exponent e) []).run s =
+    (pure ((x :: xs).map out) : RuleM (List Exp)).run s
+  rw [foldlM_exponent_run SELECTED_RMS (x :: xs) args (fun g => [out g]) he [] s] <;>
+    simp [← List.map_eq_flatMap, StateT.run_pure]
 
 end TensorEngine.Rules

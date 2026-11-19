@@ -36,6 +36,7 @@ from __future__ import annotations
 import functools
 import math
 import sys
+from collections.abc import Iterator
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
@@ -128,7 +129,18 @@ def _product_read(op: Op) -> bool:
 
 
 SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums
-ROUTER_STRUCTURES = SPLIT_STRUCTURES | {Structure.FLAT}
+
+
+def router_use_splits(route: Op, use: Op, structure: Structure | str) -> bool:
+    """Whether the use supports the route's split reading of its scores' change."""
+    if structure != Structure.FLAT:
+        return structure in SPLIT_STRUCTURES
+    over = route.inputs[0].dims[0]
+    # The flat gain of a use with no member axis reaches the scores through the router's rows.
+    if over not in use.output.dims:
+        return True
+    rows = use.param.in_dims if use.attrs.get("transpose") else use.param.out_dims
+    return use.attrs.get("support_over") == over and over in rows  # `linear.ROUTED` reads the selected rows
 
 
 def _weights_split(op: Op, assumptions) -> bool:
@@ -144,17 +156,17 @@ def _fixed_selection(op: Op) -> bool:
 RESCALED = " rescaled by the whole step"      # `_trained_uses`: a split structure its executed step does not keep
 
 
-def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> dict[str, Structure | str]:
+def _trained_uses(op: Op, index: int, assumptions, routed: bool) -> Iterator[tuple[Op, Structure | str]]:
     """The trained parameters upstream of the route's input ``index`` (``routed``: the routed members' only), by the
     update structure their executed step keeps: a split one (`SPLIT_STRUCTURES`) rescaled by a size of the whole step
     (`Assumptions.fraction_steps`) keeps none, its size read off the whole step while the route reaches only the
     selected members' rows and positions (a flat one's support is its counted rank's, `Manifold.stated_for`)."""
     from ..solve import upstream_ops
     rescaled = set(assumptions.fraction_steps)
-    uses = {o.param.name: rules.param_structure(o, assumptions) for o in upstream_ops([op.inputs[index]])
-            if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
-    return {name: f"{how.value}{RESCALED}" if name in rescaled and how in SPLIT_STRUCTURES else how
-            for name, how in uses.items()}
+    for use in upstream_ops([op.inputs[index]]):
+        if use.param is not None and use.param.trainable and (not routed or "support_over" in use.attrs):
+            how = rules.param_structure(use, assumptions)
+            yield use, f"{how.value}{RESCALED}" if use.param.name in rescaled and how in SPLIT_STRUCTURES else how
 
 
 def row_keeping_use(op: Op, graph: Graph) -> Op | None:
@@ -186,21 +198,21 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
-    """The members' unsplit updates sum aligned. The router reads the split bound for sign, aligned and flat
-    updates, and the coherent bound over a fixed selection for the other structures."""
+    """State the members' aligned sum and the router's split or fixed-count reading where supported."""
     refused = _rescaled_members(op, assumptions)
-    members = {how for name, how in _trained_uses(op, 1, assumptions, True).items() if name not in refused}
-    router = set(_trained_uses(op, 0, assumptions, False).values())
+    members = {how for use, how in _trained_uses(op, 1, assumptions, True) if use.param.name not in refused}
+    router = [(router_use_splits(op, use, how), how) for use, how in _trained_uses(op, 0, assumptions, False)]
     return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
-            + ((SUMMED_ROUTER_UPDATE,) if split and router & ROUTER_STRUCTURES else ())
-            + ((FIXED_COUNT_ROUTER_UPDATE,) if router - ROUTER_STRUCTURES and _fixed_selection(op) else ()))
+            + ((SUMMED_ROUTER_UPDATE,) if split and any(splits for splits, _ in router) else ())
+            + ((FIXED_COUNT_ROUTER_UPDATE,) if _fixed_selection(op) and not all(splits for splits, _ in router) else ()))
 
 
 def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
-    """The router updates lacking a derived reading of the weights' change over a growing k or N."""
+    """The router updates lacking a derived reading of the weights' change."""
     if assumptions is None or _fixed_selection(op) or _scores_unread(op, assumptions):
         return {}
-    return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in ROUTER_STRUCTURES}
+    return {use.param.name: how for use, how in _trained_uses(op, 0, assumptions, False)
+            if not router_use_splits(op, use, how)}
 
 
 def _scores_unread(op: Op, assumptions) -> bool:
@@ -210,10 +222,12 @@ def _scores_unread(op: Op, assumptions) -> bool:
     return ALL <= kinds and (LOCAL not in kinds or assumptions.held_selection)
 
 
-def _unsplit_reason(op: Op, unsplit: dict) -> str:
-    names = ", ".join(f"{name} ({getattr(how, 'value', how)})" for name, how in unsplit.items())
-    return (f"route {op.output.name}: the updates of parameters upstream of its scores {names} lack a derived "
-            "bound on the weights' change over a growing selection or member count")
+def _unsplit_reason(op: Op, unsplit: dict[str, Structure | str]) -> str:
+    reasons = [f"{name} (flat): its output feeds other readers, so the route's selected rows are not the ones its "
+               "update is read on" if how == Structure.FLAT else
+               f"{name} ({getattr(how, 'value', how)}): no derived bound over a growing selection or member count"
+               for name, how in unsplit.items()]
+    return f"route {op.output.name}: updates of parameters upstream of its scores " + ", ".join(reasons)
 
 
 def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
@@ -228,7 +242,7 @@ def _rescaled_members(op: Op, assumptions) -> dict[str, str]:
     `RESCALED_ROUTED_UPDATE`. The scores' reading (`_scores_unread`) does not enter: the members' change is read."""
     if assumptions is None or _fixed_selection(op):
         return {}
-    return {name: how for name, how in _trained_uses(op, 1, assumptions, True).items() if str(how).endswith(RESCALED)}
+    return {use.param.name: how for use, how in _trained_uses(op, 1, assumptions, True) if str(how).endswith(RESCALED)}
 
 
 def _rescaled_reason(op: Op, rescaled: dict) -> str:

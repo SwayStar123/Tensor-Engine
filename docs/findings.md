@@ -217,9 +217,11 @@ Feature means and sums are fixed linear maps with fan-in equal to the product of
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
 sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 
-Under Muon or HyperP, the per-axis product on experts = width gave a vanishing RMS over all router logits. The selected
-logits stay finite when the polar step concentrates on their rows. The flat router gain now reads the selected RMS
-bound, sqrt(N / k) times the all-row gain (`SELECTED_RMS`, findings 2026-11-19).
+Under Muon or HyperP, the per-axis product on experts = width gave a vanishing all-row logit RMS because it lacked
+the selected-row factor sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19). The lead is re-deriving the replica's
+degenerate read. At the joint-ray init a finite-width shipped-path measurement leaves both Adam and Muon consistent
+with their shuffled-alignment nulls (the init reading of the score-gradient sum), resolved from the aligned training
+reading ([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -629,9 +631,9 @@ before they are relied on.
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
   certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
-- **Muon's routed weights' factor:** the selected-row bound multiplies the gain by sqrt(N / k), accounting for the excess
-  and resolving the flat router refusal. At isotropic init with many positions per step, the smaller deterministic
-  equivalent remains unformalised (2026-11-19).
+- **Muon's routed weights' factor:** at fixed k, the router-only slope conforms to the selected-row reading. Flat
+  router outputs with dense gradient consumers are refused. The high-position law and the grown router's backward
+  reading on reused rows remain open (2026-11-19).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Duration exponent:** mup Adam (weak-force rule B^½ D^-½, a convention the engine asserts) gives γ ≈ 0.33 (cosine,

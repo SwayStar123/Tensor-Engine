@@ -2,7 +2,7 @@
    (`supportOver = none`): at init `Pre.freshGaussianLinear`; at step t the executed `Ops.linear` with weights
    `W0 + U`, U's rows L²-orthogonal of second moment u² and independent of the input (an independence model of the
    update, not a gradient update), the fan-in, u² and the multiplier's square within explicit bounds, and the
-   engine's update gain (`updateGains` for the declared structure) at least half the fan-in, exactly half when
+   engine's update gain (`linearUpdateGains` for the declared structure) at least half the fan-in, exactly half when
    two-sided. -/
 import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.AbsInt.StepBasic
@@ -35,7 +35,7 @@ def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun
     n.op.p = some ⟨some σ, some m, g⟩ ∧ n.op.op.paramName = some p ∧ n.op.ctx.factor = some k ∧
     n.order = 2 ∧ n.needs = 2 ∧ structureOf n.op.op n.op.ctx.assumptions = pure st ∧
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧
-    updateGains (fans n.op.op).1 (fans n.op.op).2 st (positionsOf n.op.op) rk = pure [gu] ∧
+    linearUpdateGains n.op.op st rk = pure [gu] ∧
     propagationGain (fans n.op.op).1 (fans n.op.op).2 (shareOf n.op.op n.op.ctx.assumptions) = pure pg ∧
     n.op.op.supportOver = none ∧ n.exec = linearExec od t.dim kf W ∧
     n.execT U = linearExec od t.dim kf (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) ∧

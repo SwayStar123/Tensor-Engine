@@ -16,7 +16,7 @@ variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → �
     `m + (gu + k) + x` is a shared term, and on an unchanged input it is the only term of any channel. -/
 theorem linear_step_channels {op : OpInfo} (hk : op.kind = "linear") {ctx : Ctx} {st : String}
     (hst : structureOf op ctx.assumptions = pure st) {rk : Option RankSetting} (hrank : rankOf op ctx.assumptions = pure rk)
-    {gu : Exp} (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure [gu]) {pg k : Exp}
+    {gu : Exp} (hug : linearUpdateGains op st rk = pure [gu]) {pg k : Exp}
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hpl : Plain op) {x σ m : Exp} {g dS dL dP dG : Option Exp} {tS tL tP tG : List Exp} {de : Effects}
     (h : (deltaChannels op [x] [dS] [dL] [dP] [dG] (some ⟨some σ, some m, g⟩) ctx).run {} = .ok ((tS, tL, tP, tG), de)) :
