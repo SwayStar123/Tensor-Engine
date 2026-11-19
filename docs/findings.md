@@ -213,6 +213,10 @@ it fires). W_q's step coherence on fully visible rows reads none of the rows' eq
 differs. The 10% / 20% budgets these are checked against are unverified: the score-row law's error has no derived
 bound. (findings log 2026-10-15, 10-29, 10-31, 11-02, 11-03, 11-04, 11-06 attention-mask entries).
 
+Top-k attention splits into held change and a re-selection term bounded by the post-step value diameter. At a
+softmax–attend boundary the held exponent suffices when it reaches the values' scale on every ray. The indexer's
+auxiliary loss states a unit per-entry sensitivity for fixed visible counts and flags growing counts.
+
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
 sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
@@ -653,6 +657,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)

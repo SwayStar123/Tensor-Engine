@@ -602,9 +602,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
     delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
     axis claims none (both under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
-    open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
-    would span keymask -> softmax -> attend); a top-1 router (unstepped) still reads its input's change aligned with
-    its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
+    open); top-k keymask flips where the held attend change falls below the value scale or another op reads the
+    scores first; the auxiliary selector's loss seed when visible keys grow; an unstepped top-1 router still reads
+    its input's change aligned with its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
   → `research/frozen_parameters.md`, `research/dropout.md`
 - **P2.12 Probe-measured structural inputs** (measured, never fitted) and P3.20–23 (init envelopes, SOAP).

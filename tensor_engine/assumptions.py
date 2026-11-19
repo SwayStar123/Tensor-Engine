@@ -829,6 +829,14 @@ UNIT_LOSS_GRADIENT = Stated(
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
     "RMS classes^-1/2 (l1 at most 2)")
 
+AUXILIARY_SELECTOR_OBJECTIVE = Stated(
+    "auxiliary selector objective",
+    "Selection sends no gradient, so a selector used only to select keys learns from its own objective. "
+    "Read it as cross-entropy with a parameter-independent target given visibility (a uniform random visible key "
+    "in conformance) and Theta(1) sensitivity per visible entry along every axis before loss averaging. KL to "
+    "detached attention weights over the selected keys gives q - pbar there, of the same order for fixed visible "
+    "and selected counts when the error is nondegenerate. Its first-step constants differ.")
+
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "

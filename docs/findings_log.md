@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — Top-k attention's selected-set boundary and auxiliary loss
+
+A softmax and attend keep the held change's upper exponent wherever it reaches the post-step values' scale.
+The flip is bounded by the value diameter times the larger of the entering and leaving gate masses. The
+entering-only bound needs compatible gate logits and selection rankings. A non-returned pairwise loss now
+reports its fixed-count unit sensitivity premise or flags a growing visible count. First-step constants differ
+for the detached-target KL and conformance cross-entropy.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step
