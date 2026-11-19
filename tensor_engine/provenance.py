@@ -1527,8 +1527,8 @@ def built_parts(d) -> list[BuiltPart]:
 
     def through_of(use):
         """(the gradient of ``use``'s member seeds (`Primitive.member_backward`) passed back through the graph, the
-        share's whole: ``reached``, at least a single use's whole W0 backward of the same gradient passed back
-        alike)."""
+        share's whole: ``reached``, at least a single use's whole W0 backward of the same gradient passed back alike,
+        whether those backward sweeps settled)."""
         if use.output.name not in throughs:
             seeds, wholes = {}, {}
             for v in graph.ops:
@@ -1552,7 +1552,7 @@ def built_parts(d) -> list[BuiltPart]:
                 alike = through if wholes == seeds else solve._backward(graph, acts, scales, ctx, wholes)[0]
             throughs[use.output.name] = through, {
                 t: alike.get(t) if g is None else g if alike.get(t) is None else mono_max((g, alike[t]))
-                for t, g in reached.items()}
+                for t, g in reached.items()}, ctx.settled
         return throughs[use.output.name]
 
     def parts_at(nested) -> list[BuiltPart]:
@@ -1566,7 +1566,7 @@ def built_parts(d) -> list[BuiltPart]:
                 parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
                 continue
             try:
-                through, whole_grad = through_of(use)
+                through, whole_grad, backward_settled = through_of(use)
 
                 def scaled_updates(budget: int):
                     """(a key of the scales, (the scales, every trained update scaled by its built part of the
@@ -1618,7 +1618,7 @@ def built_parts(d) -> list[BuiltPart]:
                 continue
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                    mono_max(v for v in (built, forward) if v is not None),
-                                   settled and ctx.settled and built_settled and forward_settled,
+                                   settled and backward_settled and built_settled and forward_settled,
                                    bounded=bounds + forward_bounds, truncated=tuple(truncated)))
         return parts
 
@@ -1651,7 +1651,8 @@ def built_reading(graph: Graph, a, fwd: dict, change: dict, uses: list):
     from .primitives import route
     if a.held_selection:
         return a
-    coherent = {c.op for c in init_coherence(graph) if c.coherent}
+    coherent = ({c.op for c in init_coherence(graph) if c.coherent} if a.init_coherent is None
+                else {getattr(t, "name", t) for t, dims in a.init_coherent if dims})     # the reading the sweep reads
     if any(use.output.name in coherent for use in uses):
         return a
     try:

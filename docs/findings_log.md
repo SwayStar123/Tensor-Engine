@@ -10,16 +10,16 @@ The built evaluation re-ran each op's change rule on a part, which is wrong wher
   along a built direction is linear in the step's built share rho: (weight) k f rho / sqrt(D), against the held score
   term's (weight per unit score) k r_s rho / sqrt(D); their ratio is (s - r_s) + beta min(0, r - sigma) in exponents (r_s
   the scores' step, r and sigma the ranking's),
-  at most 1 for beta >= 1 below the margin and sigma / r above it. A saturated norm passes a part at its ratio to the
+  at most 1 for beta >= 1 below the margin and s - r_s above it (sigma / r where scores and ranking coincide). A saturated norm passes a part at its ratio to the
   whole, (|b| / |dx|) |dy|. "Part keeps its ratio" is no general rule: rho RMS(J) under-reads the flip where k f > D.
-- **Engine.** `provenance.built_reading`: a built evaluation reads the selections held where every route's flips are
-  dominated (`route.flips_dominated`; not where a contraction reads its input coherently at init: the swapped values
-  may lie in its row space). A share's whole is at least a single use's W0 backward of the same trained gradient (it
-  cancels from part and whole; #338's seed-versus-whole mismatch). Premises in `built part of a part`. Not shipped:
+- **Engine.** `provenance.built_reading`: a built evaluation reads the selections held (no `FLIP` term; else the RMS
+  flip rule as before) where every route's flips are dominated (`route.flips_dominated`; not where a contraction reads its input coherently at init: the swapped values
+  may lie in its row space). A share's whole is the max of the old whole and a single use's W0 backward of the same trained
+  gradient (it cancels from part and whole; #338's seed-versus-whole mismatch). Premises in `built part of a part`. Not shipped:
   reading every op at its operands' trained scales (the norm's ratio-keeping) made jumping_stream's built evaluation
   intractable (no result in 45 min; 7 s without it).
 - **Executed premises** (`tests/test_built_reading.py`, shipped `torch_ops.route` / `norm`): the flip's mean has slope
-  1 in rho (a re-run on the part: 1/2), null within 3 SE; its ratio to the held term is flat in the step below the
+  1 in rho, null within 3 SE; its ratio to the held term is flat in the step below the
   margin and falls along granularity (6.4, 5.5, 4.9 at g = 4, 8, 16); a saturated norm's response is 0.71 rho times
   the whole (re-run on the part: flat).
 - **Executed** (`experiments.built_share_members`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
