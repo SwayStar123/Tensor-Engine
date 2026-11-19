@@ -854,7 +854,10 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both.",
+    "gives both. In training the blocks' own changes are summed coherently (L terms add as L): the upper bound that "
+    "keeps the stream (a depth stack's state: its start plus its entries) within its start whatever their coherence, "
+    "which sizes each block's change at L^-1 (alpha = 1). If they add as L^(1-s), s in [0, 1/2], the start keeps its "
+    "share at L^-(1-s) per block (alpha = 1 - s): the derived rule is then stable but L^s below maximal.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 

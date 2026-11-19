@@ -4,6 +4,7 @@ from dataclasses import replace
 from tensor_engine import Assumptions, Graph, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Kronecker, Orthogonal, Sphere
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 
@@ -38,6 +39,7 @@ GRAPHS = {
     "hourglass": M.hourglass,
     "readout_stack": lambda: M.readout_into_stack(),
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
+    "attnres": attnres_graph,
 }
 
 # each graph's base build (sizes, blocks per stream), data the checks run the shipped model at; the transformers'
@@ -72,6 +74,7 @@ BASE_BUILDS = {
     "hourglass": (LEVELS_BASE, {}),
     "readout_stack": (LEVELS_BASE, {"mid": 2}),
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
+    "attnres": (dict(ATTNRES_BASE), {"stack": 2}),
 }
 
 OPTIMIZERS = {
