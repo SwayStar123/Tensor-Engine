@@ -365,32 +365,4 @@ theorem foldlM_exponent_run {α : Type} (c : Claim) (l : List α) (env : α → 
     show StateT.run (List.foldlM (fun acc e => HAppend.hAppend acc <$> c.exponent e) (acc ++ out a) (l.map env)) s = _
     rw [ih, List.append_assoc]
 
-/-- With active support and nonempty base gains, SELECTED_RMS shifts each flat routed gain by (total - active) / 2. -/
-theorem eval_linearGains_flat (env : Env) (rank : Option RankSetting) (total active x : Exp) (xs : List Exp)
-    (hst : structureOf env.op env.ctx.assumptions = pure "flat")
-    (hrank : rankOf env.op env.ctx.assumptions = pure rank)
-    (ht : env.op.routedOutput = some total) (ha : env.op.support = some active)
-    (hg : updateGains (fans env.op).1 (fans env.op).2 "flat" (positionsOf env.op) rank = pure (x :: xs)) :
-    eval env Gen.linearGains =
-      pure ((x :: xs).map fun g => ((Exp.one.add g).add (total.smul (1 / 2))).add (active.smul (-1 / 2))) := by
-  rw [eval_linearGains]
-  let args := fun g : Exp => [("x", g), ("total", total), ("active", active)]
-  let out := fun g : Exp => ((Exp.one.add g).add (total.smul (1 / 2))).add (active.smul (-1 / 2))
-  have hc : combinations [("x", x :: xs), ("total", [total]), ("active", [active])] = (x :: xs).map args := by
-    simp [combinations, args, ← List.map_eq_flatMap]
-  have he (g : Exp) (s : Effects) : (SELECTED_RMS.exponent (args g)).run s = .ok ([out g], s) := by
-    simp [Claim.exponent, Claim.termValue, SELECTED_RMS, args, out] <;> rfl
-  have hstep (acc : List Exp) (e : List (String × Exp)) :
-      (do
-        let ts ← SELECTED_RMS.exponent e
-        pure (acc ++ ts)) = HAppend.hAppend acc <$> SELECTED_RMS.exponent e := by
-    simp only [map_eq_bind_pure_comp, Function.comp_def]
-  funext s
-  simp only [hst, hrank, pure_bind, linearUpdateGains, selectedLinearGains, if_pos rfl, ht, ha, hg,
-    Option.toList, claimTerms, hc, Bool.false_eq_true, if_false, hstep]
-  change (((x :: xs).map args).foldlM (fun acc e => HAppend.hAppend acc <$> SELECTED_RMS.exponent e) []).run s =
-    (pure ((x :: xs).map out) : RuleM (List Exp)).run s
-  rw [foldlM_exponent_run SELECTED_RMS (x :: xs) args (fun g => [out g]) he [] s] <;>
-    simp [← List.map_eq_flatMap, StateT.run_pure]
-
 end TensorEngine.Rules

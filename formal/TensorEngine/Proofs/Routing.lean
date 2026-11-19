@@ -616,7 +616,7 @@ theorem selected_rms_identity_holds : selected_rms_identity := by
   have hn : (n : ℝ) ≠ 0 := by exact_mod_cast (show n ≠ 0 by omega)
   have hk' : (0 : ℝ) < T.card := by exact_mod_cast hk
   have hratio : (n : ℝ) / T.card * ((∑ i, y i ^ 2) / n) = (∑ i, y i ^ 2) / T.card := by
-    field_simp [hn, hk'.ne'] <;> ring
+    field_simp [hn, hk'.ne']
   rw [hratio, div_le_div_iff_of_pos_right hk', div_left_inj' hk'.ne']
   refine ⟨Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ T) (fun i _ _ => sq_nonneg (y i)), ?_⟩
   constructor
