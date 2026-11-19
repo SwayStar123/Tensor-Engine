@@ -467,7 +467,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     from .roles import containing, layer_varying
     distinct, moving = distinct_inputs(graph), drifting(graph)
     held = containing(graph)
-    # class logits: a loss input's lone feature dim, not a pairwise (batch, queries, keys, *dims) score (`validate._objective`)
+    # class logits: a loss input's lone feature dim, not a pairwise score (`validate._objective`)
     class_logits = {t for t in graph.loss_inputs if len(t.dims) == 1
                     and (t.physical_layout is None or len(t.physical_layout) != 3 + len(t.dims))}
     for op in reversed(graph.ops):
