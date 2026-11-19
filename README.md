@@ -547,7 +547,7 @@ python -m pytest                                                                
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
-# refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
+# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
@@ -555,10 +555,11 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
-the start, hands its readers' files out last, and `--shard` keeps them in one shard. `--dist loadfile` runs each file on
-one worker, so module fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never
-overlap, and work units go out longest first by `tests/file_times.json` (seconds per file and class fast / slow / lean: a
-scope weighs the classes its selection collects). It needs pytest-xdist (in the `dev` extra).
+the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard. `--dist loadfile`
+keeps each file on one worker and schedules light files by duration for the selected test classes (fast, slow and lean).
+`--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS in `tests/file_memory.json`.
+Files above one worker's share of `--memory-budget GB` (Linux default is MemTotal minus 1.5 GB) run first on one worker,
+largest first, and other workers start as their shares fit alongside the largest remaining file.
 Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
 avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
 (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs

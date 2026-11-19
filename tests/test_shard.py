@@ -1,10 +1,11 @@
-"""`--shard I/N` splits the real suite into disjoint, complete shards of whole files."""
+"""Whole-file sharding, measurement tables and xdist scheduling."""
 import json
 import os
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from itertools import chain
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,8 +13,8 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (CLASSES, HEAVY, HEAVY_SCOPE, ROOT, FileTimes, assign_shards, file_weights, merged_times,
-                            pytest_xdist_make_scheduler, reader_units, scope_of, select_shard, shard_units, suite_files)
+from tests.conftest import (CLASSES, HEAVY_SCOPE, ROOT, FileTimes, assign_shards, file_weights, merged_times,
+                            pytest_xdist_make_scheduler, reader_units, select_shard, shard_units, suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
 
@@ -151,7 +152,7 @@ def test_the_file_times_table_keeps_the_files_and_classes_that_did_not_run():
 
 def report(nodeid, keywords=(), outcome="passed", when="call", duration=1.0):
     return SimpleNamespace(nodeid=nodeid, duration=duration, failed=False, when=when, outcome=outcome,
-                           keywords=dict.fromkeys(keywords))
+                           keywords=dict.fromkeys(keywords), user_properties=[])
 
 
 def reports(nodeid, keywords=(), skipped=False):
@@ -186,15 +187,31 @@ def test_the_writer_records_a_file_per_class_and_keeps_a_class_whose_tests_all_s
     assert merged_times(table, plugin.seconds, plugin.ran) == {"a.py": {"fast": 1.0, "lean": 30.0, "slow": 1.0}}
 
 
-def test_heavy_files_share_one_scope_and_every_other_file_keeps_its_own():
-    config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get)
-    scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
+def scheduler_for(stash, workers=1, budget=100, reorder=True):
+    config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"] * workers, "memory_budget": budget}.get,
+                             option=SimpleNamespace(loadscopereorder=reorder), stash=stash)
+    return pytest_xdist_make_scheduler(config, Producer("test"))
+
+
+@pytest.fixture
+def memory_table(tmp_path, monkeypatch):
+    path = tmp_path / "file_memory.json"
+    monkeypatch.setattr(tests.conftest, "FILE_MEMORY", path)
+
+    def write(peaks):
+        path.write_text(json.dumps({f"tests/{name}.py": peak for name, peak in peaks.items()}))
+    return write
+
+
+def test_heavy_files_share_one_scope_and_every_other_file_keeps_its_own(memory_table):
+    memory_table({"h1": 8.0, "h2": 4.0, "threshold": 3.0, "small": 2.0})
+    scheduler = scheduler_for({}, workers=3, budget=9)
     assert isinstance(scheduler, LoadFileScheduling)
-    heavy = sorted(HEAVY)
-    assert {scheduler._split_scope(f"{file}::test_a") for file in heavy} == {HEAVY_SCOPE}
-    assert scheduler._split_scope(f"{heavy[0]}::TestA::test_b[x]") == HEAVY_SCOPE
-    assert scheduler._split_scope("tests/test_shard.py::test_a") == "tests/test_shard.py"
-    assert scope_of("tests/test_shard.py::test_a") == "tests/test_shard.py"
+    assert scheduler._split_scope("tests/h1.py::test_a") == HEAVY_SCOPE
+    assert scheduler._split_scope("tests/h2.py::TestA::test_b[x]") == HEAVY_SCOPE
+    for name in ("threshold", "small", "unmeasured"):
+        assert scheduler._split_scope(f"tests/{name}.py::test_a") == f"tests/{name}.py"
+    assert scheduler_for({}, workers=3, budget=24)._split_scope("tests/h1.py::test_a") == "tests/h1.py"
 
 
 def test_the_default_scheduler_is_kept_for_the_other_distribution_modes():
@@ -216,19 +233,17 @@ class FakeNode:
 
 
 @pytest.mark.parametrize("reorder", [True, False])
-def test_scopes_go_out_longest_first_whatever_the_collection_order_or_test_counts(tmp_path, monkeypatch, reorder):
+def test_heavy_goes_out_first_then_light_scopes_go_out_longest_first(tmp_path, monkeypatch, memory_table, reorder):
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps({f"tests/{file}.py": {"fast": seconds}
-                                 for file, seconds in {"x": 60.0, "y": 10.0, "h1": 30.0, "h2": 40.0}.items()}))
+                                 for file, seconds in {"x": 60.0, "y": 10.0, "h1": 15.0, "h2": 20.0}.items()}))
     monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
-    monkeypatch.setattr(tests.conftest, "HEAVY", frozenset({"tests/h1.py", "tests/h2.py"}))
-    # the heavy scope (70 s) has the fewest tests and is collected last; z.py is missing from the table (median, 35 s)
-    counts = (("x", 5), ("z", 4), ("y", 3), ("h1", 1), ("h2", 1))
+    memory_table({"h1": 5.0, "h2": 6.0})
+    # The heavy scope is shorter than x and collected last; z.py gets the median of 17.5 s.
+    counts = (("y", 5), ("z", 4), ("x", 3), ("h1", 1), ("h2", 1))
     collection = [f"tests/{file}.py::test_{index}" for file, count in counts for index in range(count)]
-    config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get,
-                             option=SimpleNamespace(loadscopereorder=reorder),
-                             stash={READERS: {}, CLASSES: {f"tests/{file}.py": ["fast"] for file, _ in counts}})
-    scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
+    scheduler = scheduler_for({READERS: {"build": ["tests/h1.py::test_0"]},
+                               CLASSES: {f"tests/{file}.py": ["fast"] for file, _ in counts}}, budget=4, reorder=reorder)
     node = FakeNode()
     scheduler.add_node(node)
     scheduler.add_node_collection(node, collection)
@@ -238,9 +253,31 @@ def test_scopes_go_out_longest_first_whatever_the_collection_order_or_test_count
         for index in node.sent[done]:
             scheduler.mark_test_complete(node, index)
         done += 1
-    assert [sorted({scope_of(collection[index]) for index in indices}) for indices in node.sent] == [
-        [HEAVY_SCOPE], ["tests/x.py"], ["tests/z.py"], ["tests/y.py"]]
-    assert sorted(len(indices) for indices in node.sent) == [2, 3, 4, 5]
+    assert node.sent == [[12, 13], list(range(9, 12)), list(range(5, 9)), list(range(5))]
+
+
+def test_waiting_workers_start_as_heavy_files_finish(memory_table):
+    memory_table({"large": 13.0, "medium": 8.0})
+    files = ["large"] * 2 + ["medium"] * 3 + [f"light{i}" for i in range(7)]
+    collection = [f"tests/{name}.py::test_{i}" for i, name in enumerate(files)]
+    scheduler = scheduler_for({READERS: {}, CLASSES: {f"tests/{name}.py": ["fast"] for name in files}},
+                              workers=3, budget=12)
+    heavy, first, second = FakeNode(), FakeNode(), FakeNode()
+    for node in (heavy, first, second):
+        scheduler.add_node(node)
+        scheduler.add_node_collection(node, collection)
+    scheduler.schedule()
+    assert (heavy.sent, first.sent, second.sent) == ([[0, 1, 2, 3, 4]], [], [])
+    scheduler.mark_test_complete(heavy, 0)
+    assert first.sent == second.sent == []
+    scheduler.mark_test_complete(heavy, 1)
+    assert first.sent == [[5], [6]] and second.sent == []
+    for index in (2, 3):
+        scheduler.mark_test_complete(heavy, index)
+    assert second.sent == []
+    scheduler.mark_test_complete(heavy, 4)
+    assert heavy.sent == [[0, 1, 2, 3, 4], [7], [8], [9]]
+    assert second.sent == [[10], [11]]
 
 
 CRASHING_SUITE = {
@@ -249,25 +286,27 @@ CRASHING_SUITE = {
     "test_h2.py": "def test_in_other_heavy_file():\n    pass\n",
     "test_l.py": "def test_light():\n    pass\n",
 }
-XDIST_DRIVER = """
+CRASHING_PEAKS = {"t/test_h1.py": 13.0, "t/test_h2.py": 8.0}
+OLD_PEAKS = {"tests/other.py": 7.0}
+TABLE_DRIVER = """
 import os, sys
 from pathlib import Path
 import pytest
 import tests.conftest as conftest
-conftest.HEAVY = frozenset({"t/test_h1.py", "t/test_h2.py"})
 conftest.FILE_TIMES = Path(os.environ["FILE_TIMES"])
-sys.exit(pytest.main(sys.argv[1:]))
+conftest.FILE_MEMORY = conftest.FILE_TIMES.with_name("file_memory.json")
 """
+XDIST_DRIVER = TABLE_DRIVER + "sys.exit(pytest.main(sys.argv[1:]))\n"
 
 
 @pytest.fixture
 def xdist_run(tmp_path):
-    """Runs a suite of `files` (name -> source) under `-n 2 --dist loadfile` (a later `-n` wins) with two heavy files
-    and the file_times table ``times``; (exit code, junit outcomes by test name, file_times table, output)."""
+    """Run synthetic files with temporary tables and return the exit code, JUnit outcomes, times and output."""
     table = tmp_path / "file_times.json"
 
-    def run(files, *args, times=None):
+    def run(files, *args, times=None, memory=None):
         table.write_text(json.dumps(times or {"tests/other.py": {"fast": 7.0}}))
+        table.with_name("file_memory.json").write_text(json.dumps(OLD_PEAKS if memory is None else memory))
         suite = tmp_path / "t"
         suite.mkdir(exist_ok=True)
         for name, source in files.items():
@@ -288,17 +327,86 @@ def xdist_run(tmp_path):
 
 
 def test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs(xdist_run):
-    code, outcomes, _, out = xdist_run(CRASHING_SUITE)
+    code, outcomes, _, out = xdist_run(CRASHING_SUITE, "--memory-budget", "12", memory=CRASHING_PEAKS)
     assert code == pytest.ExitCode.TESTS_FAILED, out
     assert outcomes == {"test_first": ["passed"], "test_crash": ["failed"], "test_after_in_same_file": ["passed"],
                         "test_in_other_heavy_file": ["passed"], "test_light": ["passed"]}
 
 
-def test_the_table_is_written_from_an_xdist_run_when_every_collected_test_reported(xdist_run):
-    passing = {name: source for name, source in CRASHING_SUITE.items() if name != "test_h1.py"}
-    code, _, table, out = xdist_run(passing, "--write-file-times")
+def test_heavy_files_run_largest_first_and_complete_runs_write_file_times(xdist_run):
+    passing = {"test_h2.py": "from pathlib import Path\n\ndef test_second():\n    assert Path('first').exists()\n",
+               "test_l.py": CRASHING_SUITE["test_l.py"],
+               "test_z.py": "from pathlib import Path\n\ndef test_first():\n    Path('first').touch()\n"}
+    memory = {"t/test_h2.py": 8.0, "t/test_z.py": 13.0}
+    code, _, table, out = xdist_run(passing, "--write-file-times", "--memory-budget", "12", memory=memory)
     assert code == pytest.ExitCode.OK, out
-    assert set(table) == {"tests/other.py", "t/test_h2.py", "t/test_l.py"}
+    assert set(table) == {"tests/other.py", "t/test_h2.py", "t/test_l.py", "t/test_z.py"}
+
+
+@pytest.mark.skipif(not Path("/proc/self/clear_refs").exists(), reason="/proc/self/clear_refs is missing")
+@pytest.mark.parametrize("workers", ["0", "2"], ids=["serial", "xdist"])
+def test_peaks_are_measured_per_file_and_keep_unmeasured_entries(xdist_run, tmp_path, workers):
+    files = {"test_a_allocates.py": """
+import mmap
+
+def test_allocates():
+    size = 300 * 2**20
+    with mmap.mmap(-1, size) as buffer:
+        for offset in range(0, size, mmap.PAGESIZE):
+            buffer[offset] = 1
+
+def test_after_allocating():
+    pass
+""", "test_b_small.py": "def test_small():\n    pass\n"}
+    large, small = (f"t/{name}" for name in files)
+    memory = {**OLD_PEAKS, large: 0.1, small: 7.0}
+    code, _, _, out = xdist_run(files, "-n", workers, "--write-file-times", "--memory-budget", "100", memory=memory)
+    assert code == pytest.ExitCode.OK, out
+    peaks = json.loads((tmp_path / "file_memory.json").read_text())
+    assert list(peaks) == sorted(memory)
+    assert peaks["tests/other.py"] == OLD_PEAKS["tests/other.py"]
+    assert round(peaks[large] - peaks[small], 1) >= 0.2
+    assert 0 < peaks[small] < memory[small]
+    assert all(peak == round(peak, 1) for peak in peaks.values())
+
+
+TIMED_TEST = """
+import os
+from pathlib import Path
+from time import monotonic, monotonic_ns, sleep
+
+def test_interval():
+    name = Path(__file__).stem
+    start = monotonic_ns()
+    partner = "test_l*.events" if name == "test_h" else "test_h.events"
+    with Path(f"{name}.events").open("x") as stream:
+        deadline = monotonic() + float(os.environ["ADMISSION_WAIT"])
+        while not any(Path(".").glob(partner)) and monotonic() < deadline:
+            sleep(0.01)
+        print(start, monotonic_ns(), file=stream)
+"""
+
+
+@pytest.mark.parametrize("peak, fits", [(9.0, False), (8.0, True)], ids=["waits", "overlaps"])
+def test_light_workers_overlap_the_heavy_file_only_when_the_budget_allows(xdist_run, tmp_path, monkeypatch, peak, fits):
+    monkeypatch.setenv("ADMISSION_WAIT", "5" if fits else "0.5")
+    names = ("test_h", "test_l1", "test_l2")
+    files = {f"{name}.py": TIMED_TEST for name in names}
+    code, _, _, out = xdist_run(files, "-n", "3", "--memory-budget", "12", memory={"t/test_h.py": peak})
+    assert code == pytest.ExitCode.OK, out
+    events = {path.stem: tuple(map(int, path.read_text().split())) for path in tmp_path.glob("*.events")}
+    assert set(events) == set(names)
+    heavy_start, heavy_end = events["test_h"]
+    assert heavy_start < heavy_end
+    overlapping = set()
+    for name in names[1:]:
+        start, end = events[name]
+        assert start < end
+        if max(start, heavy_start) < min(end, heavy_end):
+            overlapping.add(name)
+        else:
+            assert heavy_end <= start
+    assert overlapping == ({"test_l1"} if fits else set())
 
 
 DROPS_A_TEST = (
@@ -309,12 +417,13 @@ DROPS_A_TEST = (
     "        return True\n")
 
 
-def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run):
+def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run, tmp_path):
     suite = {**CRASHING_SUITE, "conftest.py": DROPS_A_TEST,
              "test_l.py": CRASHING_SUITE["test_l.py"] + "\ndef test_dropped():\n    pass\n"}
-    code, _, table, out = xdist_run(suite, "--write-file-times")
+    code, _, table, out = xdist_run(suite, "--write-file-times", "--memory-budget", "12", memory=CRASHING_PEAKS)
     assert code == pytest.ExitCode.TESTS_FAILED, out
     assert table == {"tests/other.py": {"fast": 7.0}}
+    assert json.loads((tmp_path / "file_memory.json").read_text()) == CRASHING_PEAKS
     assert "unexpected failures ['t/test_h1.py::test_crash (???)']" in out
     assert "no report for collected tests ['t/test_l.py::test_dropped']" in out
 
@@ -334,10 +443,14 @@ FIXTURE_TESTS = "def test_ok():\n    pass\n\ndef test_bad():\n    assert False\n
 
 @pytest.fixture
 def times_run(tmp_path, monkeypatch, capsys):
-    """Runs a file (by default one pass, two failures) with the table in `tmp_path`; (exit code, table, output)."""
+    """Return the exit code, times and output of an in-process run with RSS reset unavailable."""
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps({"tests/other.py": {"fast": 7.0}}))
     monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
+    memory = table.with_name("file_memory.json")
+    memory.write_text(json.dumps(OLD_PEAKS))
+    monkeypatch.setattr(tests.conftest, "FILE_MEMORY", memory)
+    monkeypatch.setattr(tests.conftest, "CLEAR_REFS", tmp_path / "missing" / "clear_refs")
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
 
     def run(*args, source=FIXTURE_TESTS, plugins=()):
@@ -347,6 +460,7 @@ def times_run(tmp_path, monkeypatch, capsys):
                             "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib", *args],
                            plugins=plugins)
         captured = capsys.readouterr()
+        assert json.loads(memory.read_text()) == OLD_PEAKS
         return code, json.loads(table.read_text()), captured.out + captured.err
     return run
 
@@ -431,10 +545,7 @@ def scopes_in_order(tmp_path, monkeypatch, times, classes, build=()):
     table.write_text(json.dumps(times))
     monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
     collection = [f"{file}::test_{index}" for file in times for index in range(2)]
-    config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get,
-                             option=SimpleNamespace(loadscopereorder=True),
-                             stash={READERS: {"build": list(build)}, CLASSES: classes})
-    scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
+    scheduler = scheduler_for({READERS: {"build": list(build)}, CLASSES: classes})
     node = FakeNode()
     scheduler.add_node(node)
     scheduler.add_node_collection(node, collection)
@@ -444,7 +555,7 @@ def scopes_in_order(tmp_path, monkeypatch, times, classes, build=()):
         for index in node.sent[done]:
             scheduler.mark_test_complete(node, index)
         done += 1
-    return [sorted({scope_of(collection[index]) for index in indices}) for indices in node.sent]
+    return [sorted({scheduler._split_scope(collection[index]) for index in indices}) for indices in node.sent]
 
 
 def test_the_reader_files_go_out_after_every_other_scope_longest_first_among_them(tmp_path, monkeypatch):
@@ -484,12 +595,8 @@ def test_a_reader_in_any_file_goes_out_last_under_xdist(xdist_run, tmp_path, mon
     assert order.read_text().split() == ["test_long", "test_short", "test_reader", "test_helped"]
 
 
-SHARD_DRIVER = """
-import json, os, sys
-import pytest
-import tests.conftest as conftest
-from pathlib import Path
-conftest.FILE_TIMES = Path(os.environ["FILE_TIMES"])
+SHARD_DRIVER = TABLE_DRIVER + """
+import json
 conftest.suite_files = lambda: list(json.loads(conftest.FILE_TIMES.read_text()))
 sys.exit(pytest.main(sys.argv[1:]))
 """
@@ -504,6 +611,7 @@ def shard_run(tmp_path, files, index, *args):
         (suite / name).write_text(source)
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps({f"t/{name}": {"fast": seconds} for name, (seconds, _) in files.items()}))
+    table.with_name("file_memory.json").write_text("{}")
     env = {**os.environ, "FILE_TIMES": str(table), "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""}
     done = subprocess.run([sys.executable, "-c", SHARD_DRIVER, str(suite), "--rootdir", str(tmp_path), "-p",
                            "tests.conftest", "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib",

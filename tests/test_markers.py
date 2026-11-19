@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import HEAVY, SLOW
+from tests.conftest import SLOW
 
 
 def names_a_test(module, name):
@@ -37,9 +37,3 @@ def test_every_slow_entry_names_an_existing_test(monkeypatch):
         if not names_a_test(module, name.split("[")[0]) or ("[" in name and entry not in collector.nodeids):
             missing.append(entry)
     assert missing == []
-
-
-def test_every_heavy_entry_names_an_existing_test_file():
-    root = Path(__file__).parent.parent
-    assert [entry for entry in sorted(HEAVY) if not (root / entry).is_file() or Path(entry).parent.name != "tests"
-            or not Path(entry).name.startswith("test_")] == []
