@@ -42,7 +42,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     sphere), and 0 for every group if None (never the optimizer's own default): decay as torch.optim.AdamW and
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
     Each base beta (every trainable group has beta clock rules) is rendered by scaling its complement, ``1 - beta``,
-    by its rule.
+    by its rule. A rule's moving-beta record is proved for Adam's step: only with ``optimizer`` do the groups carry
+    their transform, so only then is that checked; without one the caller runs Adam (torch's or `EngineOptimizer`'s).
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
