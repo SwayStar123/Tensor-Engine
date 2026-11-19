@@ -608,6 +608,11 @@ ASSUMPTION_DISPOSITIONS = {
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
+    "built part of a part": (
+        "conditional modelling assumption, not derived — a built evaluation reads the part of a part d of a change "
+        "built through W^T at min(h, d), h the whole change's built size: the parts' built components do not cancel "
+        "in the whole's (gpt-6-pro P65 section 5.1, not formalised; the Lean linear-rule theorems cover only unlisted "
+        "and derivedAt-pinned sizes)"),
     "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "

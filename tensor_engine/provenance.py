@@ -1607,7 +1607,7 @@ def built_parts(d) -> list[BuiltPart]:
     # the built evaluations' reading of the contractions: the least fixed point of their sizes at these scales,
     # ascending from nothing built (monotone: gpt-6-pro P65 sections 4.2, 5.1; an unsettled part read whole, as
     # `derive_propagation` reads it); every other reader of a share keeps its whole change built
-    sizes = Propagation(tuple((use.output.name, None) for use in uses))
+    sizes = Propagation(tuple((use.output.name, None) for use in uses if _size(change[use.inputs[0]]) is not None))
     for _ in range(BUILT_PASSES):
         parts = parts_at(replace(a, propagation=sizes))
         implied = Propagation(tuple((p.use, p.change if p.whole or not p.settled else p.built) for p in parts
