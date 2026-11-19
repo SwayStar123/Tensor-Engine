@@ -6082,7 +6082,7 @@ def _part_stated(d):
     use the graph has), in `Derivation.stated` and for the rules resting on each (`provenance.share_owners`), replacing
     a step's own; ``d`` itself where it reads none."""
     sizes = d.assumptions.propagation or Propagation()
-    uses = [use for use, h in sizes.sizes if h is not None and use in d.graph.tensors]
+    uses = [use for use, _ in sizes.sizes if use in d.graph.tensors]
     if not uses:
         return d
     premise = built_part_of_a_part(sorted({_output_param(d.graph, use) for use in uses}))

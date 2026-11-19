@@ -43,16 +43,15 @@ def _routed_parts(experts: int, k: int, step: float, share: float, trials: int =
 
 def test_a_flips_mean_along_a_built_direction_is_linear_in_the_built_share_of_its_step():
     """Its RMS is the root of the swapped fraction, but its mean along a built direction is linear in the built share:
-    the swapped members are biased toward the direction in proportion to it (gpt-6.2 astra / sol, Gaussian regression);
-    a re-run of the flip rule on the part alone reads a slope 1/2."""
+    the swapped members are biased toward it (gpt-6.2 astra / sol); without a built part (the null, at each step, as
+    many members swap) there is no signal. Independent draws per condition."""
     for step in (0.05, 0.4):
-        held, flip = zip(*(_routed_parts(64, 16, step, share) for share in SHARES))
+        held, flip = zip(*(_routed_parts(64, 16, step, share, seed=i) for i, share in enumerate(SHARES)))
         assert abs(_slope(SHARES, flip) - 1) < 0.15
         assert abs(_slope(SHARES, held) - 1) < 0.1
-    null = _routed_parts(64, 16, 0.4, 0.0, per=True)       # no built part: no signal, though as many members swap
-    signal = _routed_parts(64, 16, 0.4, SHARES[0], per=True)
-    se = null.std().item() / len(null) ** 0.5
-    assert abs(null.mean().item()) < 3 * se < signal.mean().item() / 2
+        null = _routed_parts(64, 16, step, 0.0, seed=99, per=True)
+        se = null.std().item() / len(null) ** 0.5
+        assert abs(null.mean().item()) < 3 * se < flip[0] / 2
 
 
 def test_a_flips_mean_ties_the_held_score_term_below_the_margin_and_along_granularity():
@@ -60,10 +59,10 @@ def test_a_flips_mean_ties_the_held_score_term_below_the_margin_and_along_granul
     margin, (r / sigma)^(beta - 1), and in the members' count at a fixed selected fraction: the built evaluation's held
     reading drops no order of it."""
     steps = (0.025, 0.05, 0.1, 0.2)
-    ratios = [flip / held for held, flip in (_routed_parts(64, 16, r, 0.25) for r in steps)]
+    ratios = [flip / held for held, flip in (_routed_parts(64, 16, r, 0.25, seed=i) for i, r in enumerate(steps))]
     assert abs(_slope(steps, ratios)) < 0.1
     counts = (4, 8, 16)
-    along = [flip / held for held, flip in (_routed_parts(4 * g, g, 0.2, 0.25, trials=3000) for g in counts)]
+    along = [flip / held for held, flip in (_routed_parts(4 * g, g, 0.2, 0.25, trials=3000, seed=g) for g in counts)]
     assert abs(_slope(counts, along)) < 0.15
 
 
@@ -88,31 +87,35 @@ def test_a_saturated_norm_passes_a_part_at_its_ratio_to_the_whole():
         assert abs(_slope(SHARES, rerun) - rerun_slope) < 0.05
 
 
-def _sweep_of(graph, step: Mono, margin: Mono):
-    """Forward scales and changes for ``graph`` with every route's scores and ranking at ``margin``, stepping by
-    ``step``; everything else at O(1), unchanged."""
+def _sweep_of(graph, scores: tuple[Mono, Mono], ranking: tuple[Mono, Mono]):
+    """Forward scales and changes for ``graph``: every route's scores and ranking tensor at the given (forward scale,
+    step); everything else at O(1), unchanged."""
     fwd = {t: ONE for t in graph.tensors.values()}
     change = {t: NO_CHANGE for t in graph.tensors.values()}
+    channel = next(iter(NO_CHANGE))
     for op in graph.ops:
         if op.kind == "route":
-            for t in (op.inputs[0], operands(op)[2]):
-                fwd[t], change[t] = margin, {**NO_CHANGE, next(iter(NO_CHANGE)): step}
+            for t, (x, dx) in ((op.inputs[0], scores), (operands(op)[2], ranking)):
+                fwd[t], change[t] = x, {**NO_CHANGE, channel: dx}
     return fwd, change
 
 
-@pytest.mark.parametrize("beta, held", [(Fraction(1), True), (Fraction(3, 2), True), (Fraction(1, 2), False)])
+N = lambda p: Mono.of(width=Fraction(p))      # noqa: E731
+
+
+@pytest.mark.parametrize("beta, held", [(Fraction(1), True), (Fraction(1, 2), True), (Fraction(1, 4), False)])
 def test_the_built_reading_holds_the_selections_only_where_the_flips_are_dominated(beta, held):
-    """A step below the margin, r / sigma = n^-1/2: the flip's mean over the held term's is (r / sigma)^(beta - 1),
-    at most 1 for beta >= 1 only."""
+    """Scores at O(1) stepping n^-1/2 (s - r = 1/2), the ranking at O(1) stepping n^-1: the flip's mean over the held
+    term's is n^(1/2 - beta), bounded for beta >= 1/2 only (read the other way round, n^(1 - beta / 2), not at beta 1)."""
     graph = moe_block()
     a = replace(Assumptions(), route_margin_exponent=beta)
-    fwd, change = _sweep_of(graph, Mono.of(width=Fraction(-1, 2)), ONE)
+    fwd, change = _sweep_of(graph, (ONE, N(-1 / 2)), (ONE, N(-1)))
     assert built_reading(graph, a, fwd, change).held_selection is held
 
 
 def test_the_built_reading_holds_the_selections_at_a_step_past_the_margin():
-    """r > sigma: the flip's mean over the held term's is sigma / r, below 1 whatever beta."""
+    """r > sigma: the flip's mean over the held term's is sigma / r, bounded whatever beta."""
     graph = moe_block()
-    a = replace(Assumptions(), route_margin_exponent=Fraction(1, 2))
-    fwd, change = _sweep_of(graph, Mono.of(width=Fraction(1, 2)), ONE)
+    a = replace(Assumptions(), route_margin_exponent=Fraction(1, 4))
+    fwd, change = _sweep_of(graph, (ONE, N(1 / 2)), (ONE, N(1 / 2)))
     assert built_reading(graph, a, fwd, change).held_selection

@@ -1489,7 +1489,7 @@ def built_parts(d) -> list[BuiltPart]:
     claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
     the trained whole's grown part is only a bound, which would under-read the share; but at least u's whole W0
-    backward of the same gradient at u's output passed back alike (that gradient, grown part and all, is common to the
+    backward of the same gradient at u's output passed back alike, where u is the weight's one such use (that gradient, grown part and all, is common to the
     part and the whole). u's backward is one member's own init rows on its own gradient, W0_j^T g_j
     (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
     are independent of W_j. Every primitive propagates the part by its own delta rule, as a perturbation of the
@@ -1524,12 +1524,13 @@ def built_parts(d) -> list[BuiltPart]:
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
     unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
-    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
+    ceilings = {} if kept is None else kept.setdefault((graph, replace(reading, propagation=None, grown_starts=None)),
+                                                       {})
     throughs = {}
 
     def through_of(use):
         """(the gradient of ``use``'s member seeds (`Primitive.member_backward`) passed back through the graph, the
-        share's whole: ``reached``, at least the uses' whole W0 backward of the same gradient passed back alike)."""
+        share's whole: ``reached``, at least a single use's whole W0 backward of the same gradient passed back alike)."""
         if use.output.name not in throughs:
             seeds, wholes = {}, {}
             for v in graph.ops:
@@ -1545,9 +1546,9 @@ def built_parts(d) -> list[BuiltPart]:
                         wholes.setdefault(v.inputs[0], []).append(gw)
             ctx.unsettled = []
             through = solve._backward(graph, acts, scales, ctx, seeds)[0]
-            # the part and the whole's path through the uses read one gradient at their outputs, grown part and all:
-            # it cancels from the share
-            alike = solve._backward(graph, acts, scales, ctx, wholes)[0]
+            # the part and the whole's path through one use read one gradient at its output, grown part and all: it
+            # cancels from the share (over several uses their maxima need not match: the whole kept at ``reached``)
+            alike = {} if sum(map(len, wholes.values())) != 1 else through if wholes == seeds                 else solve._backward(graph, acts, scales, ctx, wholes)[0]
             throughs[use.output.name] = through, {
                 t: alike.get(t) if g is None else g if alike.get(t) is None else mono_max((g, alike[t]))
                 for t, g in reached.items()}
@@ -1641,35 +1642,26 @@ def built_parts(d) -> list[BuiltPart]:
 
 def built_reading(graph: Graph, a, fwd: dict, change: dict):
     """The assumptions a built evaluation reads at ``a``'s forward scales and changes: the selections held where every
-    re-selecting route's flip is dominated, else ``a``.
+    re-selecting route's flips are dominated (`route.flips_dominated`), else ``a``.
 
     A part of a change perturbs the trained state, so its response is the ops' linear response there: `built_parts`
     reads every op at its operands' trained scales (a norm then divides a part by its input's trained scale: it keeps
-    its ratio to the whole, not its size, where the whole saturates). A route's flip has no linear response in RMS (its
-    sqrt(fraction) is a jump's random sign), but its mean along a built direction is linear in the step's built part:
-    (members' weight) k f rho, rho the built share of the step, f = min(1, (r / sigma)^beta) the swapped fraction at the
-    ranking tensor; over the held score term's, (dw per unit score) k r rho, that is (s - r) + beta min(0, r - sigma)
-    in exponents, s and r the scores' forward scale and step (gpt-6.2 astra and sol, findings 2026-11-19; executed:
-    `tests/test_built_reading.py`). Where that is at most 1 on every ray for every route, and each still reads its
-    score change with the selection held (`route._scores_unread`), the flips' built part is at most the held
-    term's and the selection is read held."""
-    from . import rules
+    its ratio to the whole, not its size, where the whole saturates). A flip has no linear response in RMS, but its
+    mean along a built direction is linear in the step's built part; its random part is independent of a contraction
+    whose input does not read its weight coherently at init (`init_coherence`: else the swapped values may lie in its
+    row space, and no route is held)."""
     from .primitives import route
     if a.held_selection:
         return a
-    held = replace(a, held_selection=True)
-    beta = Fraction(a.route_margin_exponent)
-    for op in graph.ops:
-        if op.kind != route.Route.kind or not route._flips(op, a):
-            continue
-        scores, ranking = op.inputs[0], rules.operands(op)[2]
-        step, ranked = _size(change[scores]), _size(change[ranking])
-        if step is None or ranked is None:      # no step: nothing re-selects
-            continue
-        flip_over_held = fwd[scores] - step + (ranked - fwd[ranking]).min(ONE) * beta
-        if route._scores_unread(op, held) or not flip_over_held.le(ONE):
-            return a
-    return held
+    coherent = {c.op for c in init_coherence(graph) if c.coherent}
+    if any(use.output.name in coherent for use in contractions(graph)):
+        return a
+    try:
+        if all(route.flips_dominated(op, a, fwd, change) for op in graph.ops if op.kind == route.Route.kind):
+            return replace(a, held_selection=True)
+    except (ScaleTooComplex, SearchExhausted):      # the comparison past a tractability bound: the flips kept
+        pass
+    return a
 
 
 def _ascends(before: Propagation, after: Propagation) -> bool:

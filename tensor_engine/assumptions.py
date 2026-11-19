@@ -527,9 +527,11 @@ def built_part_of_a_part(names) -> Stated:
                   "min(h, d), h the whole change's built size (gpt-6-pro P65 section 5.1, not formalised): the parts' "
                   "built components do not cancel in the whole's. It propagates a part as a perturbation of the "
                   "trained state: every op at its operands' trained scales (removing a part leaves each operand's "
-                  "trained scale), and a route's selection held where its flips' mean along a built direction is at "
-                  "most its held score term's (the swapped members' signed step contrast is of the order of the step, "
-                  "not derived; `provenance.built_reading`).")
+                  "trained scale, and a whole change is not held apart from a part of the coordinates an op's "
+                  "statistic reads separately: a norm's group, its centred constant), and a route's selection held "
+                  "where its flips' mean along a built direction is at most its held score term's (the swapped "
+                  "members' signed step contrast is of the order of the step, and the step on the selected members is "
+                  "no common factor the normalisation cancels: not derived; `provenance.built_reading`).")
 
 
 READOUT_COHERENCE = "readout coherence"
