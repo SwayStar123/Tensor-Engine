@@ -1870,7 +1870,7 @@ def _shifted_rule(patch, primitive, rule, shift):
             return [None if term is None else term + shift for term in terms]
         return terms + shift
 
-    patch.setattr(primitive, rule, shifted)
+    patch.setitem(vars(primitive), rule, shifted)       # setattr's undo leaves the bound method on the instance
 
 
 def _observed(d):
