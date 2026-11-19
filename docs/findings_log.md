@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — hyper_residual summed a gate's change on its init branch over depth as aligned
+
+Refereed (results/pro_answers/verify/p134b.md §7). `hyper_residual`'s depth sum of the write's change read every term
+with the stream's depth coherence (`depth_how`, the shared channel aligned), while its own forward bound treats the
+blocks' branches as orthogonal. A gate's change times its block's init branch has the direction of a fixed per-block
+function, with no backward signal in it: over L blocks it sums as √L, and the aligned reading under-sizes the gate
+lr by L^-½ at init. The depth sum now splits by write direction (a new `init_direction` channel, also for learned
+scalar branch gains in `residual`): terms whose vector factor is a change follow the depth-coherence policy, terms on
+the init branch sum independently (stated: init write directions orthogonal over depth). The V4.1 replica's Adam
+table is unchanged (one added statement).
+
 ## 2026-11-19 — mHC's normalised stream reads derive: lost directions as keyed moments over fixed-axes rows
 
 Row 11 (todo O2(a)). `Stat.radial` / `oblique` are replaced by `Stat.lost` (`tensor_engine/lost.py`): a gradient is
@@ -28,8 +39,11 @@ Row 12, on the shipped path (48 seeds; E|g|/rms and kurtosis, measured | engine 
 the 1.23 / 1.22 miss). The head's 0.85: its signal's two-point law (a target hit or not) was Gamma-matched over 8 uses
 (shape ~0.04); the hit-count closure gives 0.305 against 0.327 measured (`expected_l1`, independent uses only).
 ln_f's 0.41–0.55 / 0.20 was not `NORM_STATISTIC_AT_MEAN` (a ~7% Jensen gap at d = 32): norm and gain parameters had
-no population gradient (E dL/dγ ∝ σ_J² K ms(x̂) γ / R, coherent over K uses; `population_gradient`), now read and
-scaled by the signal's retained own-direction amplitude (0 under a later eps-free norm).
+no population gradient. Euler + Stein (untied head independent of its input): the expected loss's gradient is that of
+σ_W² (1 − E|p|²) / 2R Σ_u |x_u|², x the head's input, so the mean is nonzero only where the parameter reaches the head
+input without an eps-free norm (exactly 0 below one: inner gains included), with the engine's E|p|² (`p_sq`; the
+uniform linearisation reads 4% high) and a tied head refused; SGD also needs the target mean's spread across draws
+(`GradientLaw.mean_sd`: with the mean alone 0.77–0.94, refereed sims; results/pro_answers/verify/normstat.md).
 
 ## 2026-11-19 — mHC's residual-gate transients: onset's orders are a loose upper bound at init
 
