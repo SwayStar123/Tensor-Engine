@@ -25,9 +25,10 @@ FIELDS = ("init_std", "lr", "eps", "weight_decay")
 
 RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
-    "On the target run the blocks' one-step parameter updates (each depth unit's summed writes), transported to the "
-    "logits, keep a mean pairwise correlation rho, constant along depth; it is assumed equal on the base run. rho is a "
-    "property of the run (it may move with width and batch), not of the graph: supplied, never derived.")
+    "On the target run the blocks' per-step parameter updates (each depth unit's one-step update), transported to the "
+    "logits, keep a mean pairwise correlation rho, constant along depth (not their cumulative changes, not their "
+    "untransported writes); it is assumed equal on the base run. rho is a property of the run, not of the graph: "
+    "supplied, never derived.")
 
 
 @dataclass(frozen=True)

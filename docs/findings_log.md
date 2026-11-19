@@ -25,8 +25,12 @@ Refereed (P134 / P134b on `pro-answers`) and an owner decision, superseding the 
     instead of 1.
   - The AttnRes overshoot it targeted is gone at its source: the read now counts its change and its forward at one
     scale.
-- **Measured (`research/depth_coherence` width addendum, pre-registered):** pre-norm's ρ rises about 1.6× per width
-  doubling, from 0.045 at n = 32 through 0.08 at 64 to 0.12 at 128. ρ-based exponent contrast D = −0.032 ± 0.006.
+- **The law's ρ is the per-step coherence of the transported updates.** PR #349 (`research/rho_width_batch`) measures
+  it at 0.28–0.43 on pre-norm Adam, nearly independent of width, batch and depth (L* ≈ 1.3–2.6). Its r_g(width, batch)
+  model failed, so ρ stays a plain assertion.
+- **This study's ρ is a different estimand:** cumulative, untransported block-output changes (`research/depth_coherence`,
+  width addendum, pre-registered). It is 0.045 / 0.08 / 0.12 at n = 32 / 64 / 128, and D = −0.032 ± 0.006.
+- The tuned branch optima (−0.57 … −0.74) sit below what the per-step ρ predicts (0.82–0.92). Open (P134c).
 - **Open:**
   - A fixed per-block channel (scalar gate × init branch) is incoherent by structure. The `hyper_residual` /
     `residual` fix belongs to the mHC-gated lead. Until then, a learned scalar branch gate makes the factor soft.
