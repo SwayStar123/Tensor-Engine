@@ -4,12 +4,13 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-18)
+## Current beliefs (summary; updated 2026-11-19)
 
-A stacked weight's built share is its own member's, its part at its bound over its whole's init part (the trained
-whole under-read it): per-head and fused projections get one rule. Inside a
-deep stream every contraction's share still reads whole (the hybrid demo's experts, KDA per-head q), against flat
-measured gains ([log](findings_log.md#2026-11-18--a-stacked-weights-built-share-was-read-over-every-members-rows-per-member-it-is-the-own-rows)).
+A stacked weight's built share is its own member's, its part at its bound over its whole's init part: per-head and
+fused projections get one rule. Built shares are absolute sizes, a nested part read at min(h, d), with no nested-share
+premise. Inside a deep stream the shares still read whole, from per-op saturation in the built evaluation (routing
+flips' √ term, a clipped latent norm) and, on latent stacks, the seed's trained bound on joint rays: the hybrid demo's
+and Kimi K3's experts keep init g^-1/2 n^-1/2 against flat measured gains ([log](findings_log.md#2026-11-19--built-shares-in-absolute-sizes-the-deep-stream-whole-share-is-per-op-saturation-not-the-nested-reading)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -640,6 +641,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Built shares in absolute sizes; the deep-stream whole share is per-op saturation, not the nested reading](findings_log.md#2026-11-19--built-shares-in-absolute-sizes-the-deep-stream-whole-share-is-per-op-saturation-not-the-nested-reading)
 - [A stacked weight's built share was read over every member's rows: per member it is the own rows'](findings_log.md#2026-11-18--a-stacked-weights-built-share-was-read-over-every-members-rows-per-member-it-is-the-own-rows)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)

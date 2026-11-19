@@ -263,18 +263,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is derived at P = 1, P > 1 open (O9); on unnormalised routes the coefficients reading it (W_down's
   lr) are conservative, not maximal, where ρ k << 1.
-- **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
-  map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
-  term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
-  built part's own built part at min(h, d), the least monotone majorant of the same-share reading (section 5.1): the
-  premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
-- **Joint built shares in a deep stream.** Inside a use u's built evaluation another contraction V acts on u's built
-  part with V's share of its whole change, not the part built through both transposes (`provenance.built_parts`). In a
-  stack every contraction then stays read whole: the hybrid demo's and Kimi K3's experts keep init g^-1/2 n^-1/2
-  (Complete-μE: none) and the per-head KDA q n^-1, against flat measured gains (findings 2026-11-18). Needs the joint part (a backward through u then V
-  per pair) or the absolute sizes above; whether the own-share reading over- or under-states is unchecked.
-  A share's whole is read at most its W0-only backward, which over-reads the share where the grown part does
-  dominate it (latent experts under SGD: init g^-1/2 n^-1/2, measured flat): derive when the grown part is attained.
+- **Built shares through saturating ops.** A built evaluation propagates a part's absolute size through every op, so
+  a saturating or square-root rule lifts it to the whole: `route`'s top-k flips (RMS ∝ √ score change; the flipped
+  values are independent of a later contraction's W) and a norm clipped at 1 (it keeps a part's ratio to the whole, not
+  its size). Derive a part's rule through such ops (findings 2026-11-19); with it, check the hybrid demo's and Kimi K3's
+  experts (init g^-1/2 n^-1/2, Complete-μE: none) and the per-head KDA q (n^-1).
+- **Seed against whole on joint rays.** The member seed reads the trained gradient at its output (the grown bound), the
+  whole its W0-only backward: on a latent stack's n = g ray the share reads whole, and `solve.under_read` then pins it
+  whole on every ray (findings 2026-11-19). Derive when the grown part is attained, for the seed and the whole alike.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.

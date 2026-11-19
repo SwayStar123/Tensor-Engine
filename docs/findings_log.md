@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — Built shares in absolute sizes; the deep-stream whole share is per-op saturation, not the nested reading
+
+`Propagation` carries each contraction's built size h (and the change c it was derived at) instead of a share. Inside
+another use's built evaluation a contraction reads a part d of its change at min(h, d), the least monotone majorant
+(gpt-6-pro P65 sections 4.2, 5.1), and `provenance.built_parts` ascends those sizes from nothing built at the
+derivation's scales: the premise `nested built share` goes. A parameterization's own evaluations (its returned rules,
+the LP) read h / c: reading min(h, d) there refused the latent experts (Adam) where the coupled rules' change is below c.
+- **No rule moves.** Derivation golden: the premise leaves the stated lists, nothing else. The break-it review (241
+  random DAGs and hourglass variants, old vs new) found identical sizes everywhere: the nested reads differ (the new
+  one is larger by c - max(h, d)) but never enough to move a size. No executed negative control exists for the removal.
+- **The deep stream's whole share is not the nested reading.** On the hybrid demo (`cl-hybrid-demo`), w_gate's built
+  evaluation stays Θ(1) with every update scaled down on every axis and every other contraction read as building
+  nothing: `route`'s top-k flips give an RMS change ∝ √(score change) (the margin law), and in the stream loop any
+  injection's least fixed point is Θ(1); with selections held, the latent norm (gain ∝ granularity, clipped at 1)
+  clips part and whole alike, so their ratio reads 1. On a plain two-block latent stack the whole share instead comes
+  from the member seed's trained gradient (its grown bound) against the whole's W0-only backward on the joint ray n = g,
+  and the held-init pin (`solve.under_read`) then reads it whole on every ray.
+- **Executed** (`experiments/built_share_members.py`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
+  ratios 1–16; slope of r²): two-block latent stack W_gate along granularity predicted 1, measured -0.03–0.00 (Adam,
+  SGD; init g^-1/2 n^-1/2 over-read, Complete-μE: none, docs/papers/complete_mue.md L:480, L:1011-1017); stacked and
+  fused q predicted 0, measured 0.04 (Adam) / 0.01 (SGD), equal; member-private control predicted 1, measured
+  0.85–0.91; hourglass merge along outer predicted 1 (built term), measured r² - 1 0.26–0.72 (two widths), so the
+  #325 break-it's +0.68 is below the prediction this reading makes: no under-read.
+
 ## 2026-11-18 — A stacked weight's built share was read over every member's rows: per member it is the own rows'
 
 `provenance.built_parts` seeded a grouped (stacked) weight's built part with the stacked backward Σ_j W_j^T g_j, while
