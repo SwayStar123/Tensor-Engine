@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from fractions import Fraction
+from itertools import groupby
 from numbers import Integral
 
 import numpy as np
@@ -55,6 +56,16 @@ def _row_major_kept(before: tuple, after: tuple, middle: bool = False) -> list[t
     if middle and len(before) - len(pairs) == len(after) - len(pairs) == 1 and before[left] is not _CHANGED:
         pairs.append((left, left))
     return pairs
+
+
+def _feature_runs(dims, ctx):
+    """Contiguous fixed or growing feature spans, ignoring singleton fixed axes."""
+    dims = (d for d in dims if d.size.powers or ctx.size(d) != 1)
+    spans = []
+    for growing, group in groupby(dims, key=lambda d: bool(d.size.powers)):
+        group = tuple(group)
+        spans.append((growing, ctx.numel(group), total_size(group)))
+    return spans
 
 
 def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
@@ -521,7 +532,7 @@ class Reshape(Gather, Primitive):
         from dataclasses import replace
 
         from .. import lost
-        from ..along import structured
+        from ..along import rounded, structured
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
@@ -534,6 +545,7 @@ class Reshape(Gather, Primitive):
         axis_map = tuple((i, i) for i, d in enumerate(after) if not d.size.powers)
         order = self._lost_order(op, sc.ctx) if kept is None else None
         identity = order is not None and np.array_equal(order, np.arange(len(order)))
+        blocks = self._row_blocks(op, sc.ctx) if kept is None and order is None else None
 
         def along(a, permutation):
             if permutation is None:
@@ -544,17 +556,80 @@ class Reshape(Gather, Primitive):
 
         forward_order = order if identity or order is None else np.argsort(order)
         value = None if source.value is None or forward_order is None else source.value[forward_order]
+        forward_along = along(source.along, forward_order)
+        if blocks is not None:
+            fine, coarse, folding, row_order = blocks
+            width = sc.ctx.numel(before) // fine
+            factor = fine // coarse
+            root = math.sqrt(factor)
+            eye = np.eye(factor)
+            grouped = np.argsort(row_order)
+            first = grouped[::factor]
+
+            def lift(a):
+                return np.kron(a, eye)[..., row_order[:, None], row_order]
+
+            def lower(a):
+                block = a[..., first[:, None], first]
+                return block if np.array_equal(a, lift(block)) else None
+
+            def regroup_along(a, expand):
+                if a is None or a.cov is None:
+                    return a
+                # Fluctuations along growing coordinates are independent in Along.
+                cov = lift(a.cov) if expand else lower(a.cov)
+                return None if cov is None else replace(a, cov=cov)
+
+            def pool(a):
+                a = a[np.ix_(grouped, grouped)]
+                return a.reshape(coarse, factor, coarse, factor).diagonal(axis1=1, axis2=3).mean(axis=-1)
+
+            def regroup_lost(moments, base):
+                if moments is None or moments.empty:
+                    return moments
+                rows = coarse if folding else fine
+                if (moments.stored or moments.flat or moments.own_only or moments.own_base_delta
+                        or moments.psi.shape[1:] != (rows, rows)):
+                    return None
+                # Probes divide by the tensor RMS and by the square root of the growing row width.
+                if not folding:
+                    psi, chi = lower(moments.psi), lower(moments.chi)
+                    if psi is None or chi is None or base is None:
+                        return None
+                    deficit = None if moments.deficit is None else pool(moments.deficit)
+                    return replace(moments, psi=root * psi, chi=root * chi, deficit=deficit)
+                if source.along is None or source.along.mean is None:
+                    return None
+                out = lost.transformed(moments, lambda a: lift(a) / root)
+                gram = source.along.second(fine)
+                cross, square = lost.row_terms(out, gram)
+                deficit = (cross + cross.T - square) / width
+                old = 0.0 if moments.deficit is None else moments.deficit
+                bound_cross, bound_square = lost.row_terms(out, gram, absolute=True)
+                bound = pool((bound_cross + bound_cross.T + bound_square) / width) + np.abs(old)
+                # Extra deficits, such as centring, have no keyed directions to unfold.
+                depth = (fine + 1) * (len(out.keys) + 1) + factor + 6
+                if not np.all(rounded(np.abs(pool(deficit) - old), bound, depth)):
+                    return None
+                return replace(out, deficit=deficit)
+
+            forward_along = regroup_along(source.along, not folding)
 
         def features(g):
             if kept is None:
                 if moved and g.profile is not None:
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
-                moments = g.lost if same_layout or order is not None else lost.only_if_empty(g.lost)
+                if blocks is None:
+                    base = along(g.along, order)
+                    moments = g.lost if same_layout or order is not None else lost.only_if_empty(g.lost)
+                else:
+                    base = regroup_along(g.along, folding)
+                    moments = regroup_lost(g.lost, base)
                 if (order is not None and not identity and moments is not None and not moments.empty
                         and (moments.stored or moments.psi.shape[1] == len(order))):
                     moments = lost.permuted(moments, order)
-                out = replace(g, along=along(g.along, order),
+                out = replace(g, along=base,
                               shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale) if same_layout else ())
                 return out.with_lost(moments, "the reshape does not map the fixed rows of lost directions")
             if g.score_rows is not None:
@@ -567,8 +642,9 @@ class Reshape(Gather, Primitive):
             # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
             return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
                             structured=True, fixed_directions=same_layout or order is not None,
-                            along=along(source.along, forward_order), value=value,
-                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
+                            along=forward_along, value=value,
+                            row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS
+                            and (blocks is None or forward_along is not None) else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
             raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
@@ -598,6 +674,42 @@ class Reshape(Gather, Primitive):
                         positions=len(selected), rms=source.rms * math.sqrt(scale), structured=True,
                         along=along(source.along, forward_order))
 
+    def _row_blocks(self, op, ctx):
+        """Recognise a row-major regroup that concatenates whole growing rows."""
+        from ..along import fixed_size
+        from ..lost import supported
+
+        attrs, x, y = op.attrs, op.inputs[0], op.output
+        if {"order", "physical_identity", "position_index", "physical_index", "select", "slice"} & attrs.keys():
+            return None
+        if "physical_shape" in attrs and not _positions_kept(x.physical_layout, attrs["physical_shape"]):
+            return None
+
+        def split_prefix(dims):
+            spans = _feature_runs(dims, ctx)
+            return (spans[0][1], spans[1:]) if spans and not spans[0][0] else (1, spans)
+
+        for t in (x, y):
+            layout, dims = t.physical_layout, t.dims
+            if layout is not None and tuple(layout[len(layout) - len(dims):]) != dims:
+                return None
+        left, before_spans = split_prefix(x.dims)
+        right, after_spans = split_prefix(y.dims)
+        # A moved fixed axis must precede the first growing span, or it interleaves the growing rows.
+        if not before_spans or not after_spans or before_spans[1:] != after_spans[1:]:
+            return None
+        _, in_width, in_growth = before_spans[0]
+        _, out_width, out_growth = after_spans[0]
+        if left * in_width != right * out_width or in_growth != out_growth:
+            return None
+        before, after = (fixed_size(t.dims, ctx) for t in (x, y))
+        fine, coarse = max(before, after), min(before, after)
+        if fine != coarse and fine % coarse == 0 and supported(fine):
+            # Fine row order: (kept prefix, folded index, kept suffix).
+            prefix = min(left, right)
+            order = np.arange(fine).reshape(prefix, coarse // prefix, fine // coarse).swapaxes(1, 2).ravel()
+            return fine, coarse, before > after, order
+
     def _lost_order(self, op, ctx):
         """Output row indices in input order, for a regroup or axis permutation preserving row spans."""
         from ..lost import supported
@@ -619,19 +731,7 @@ class Reshape(Gather, Primitive):
         if {"physical_shape", "physical_index", "slice"} & set(op.attrs):
             return None
 
-        def runs(dims):
-            blocks = []
-            for d in dims:
-                grows, extent = bool(d.size.powers), d.size if d.size.powers else ctx.size(d)
-                if not grows and extent == 1:
-                    continue
-                if blocks and blocks[-1][0] == grows:
-                    _, previous = blocks.pop()
-                    extent = previous + extent if grows else previous * extent
-                blocks.append((grows, extent))
-            return blocks
-
-        return np.arange(rows) if runs(before) == runs(after) else None
+        return np.arange(rows) if _feature_runs(before, ctx) == _feature_runs(after, ctx) else None
 
     def _kept_features(self, op, sc) -> np.ndarray | None:
         """Which input features (row-major) a selection keeps, as `run` selects them; None: every one, in order."""

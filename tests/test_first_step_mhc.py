@@ -838,7 +838,76 @@ def test_an_affine_offset_does_not_supply_summand_freshness():
                for s in sc.stated)
 
 
-def test_a_regroup_states_that_its_unmapped_probe_is_dropped():
+def test_flattened_rms_norm_carries_the_directed_moments_of_copies_plus_a_write():
+    rng = np.random.default_rng(43)
+    rows, width, eps = 3, 8, 0.25
+    row, branch = rng.standard_normal((2, width))
+    write = np.array([0.25, 0.75, 1.25])[:, None] * branch
+    values = row + write
+    ms = np.mean(values ** 2)
+    probes = values / math.sqrt(width * ms)
+    gram = probes @ probes.T
+
+    g = Graph()
+    n, d, flat = g.dim("n", base_size=rows), g.dim("d", width=1), g.dim("flat", width=1)
+    copies = g.expand(g.input("row", d, encoding="dense"), (n, d), "copies", new=(0,))
+    x = g.add(copies, g.input("write", (n, d), encoding="dense"), "X")
+    y = g.reshape(x, (flat,), "flatten")
+    z = g.norm(y, "norm", gain=False, eps=eps)
+    split = g.reshape(y, (n, d), "split")
+    sc = _local({n: rows, d: width, flat: rows * width})
+    x_stat = Stat(math.sqrt(ms), along=Along(0.0, gram))
+    fold = PRIMITIVES["reshape"].first_step(y.producer, [x_stat], None, sc)
+    assert fold.along is None     # The copies correlate entries along the newly growing axis.
+    y_stat = Stat(x_stat.rms, along=fold.along, row=fold.row)
+    (dy,) = _back(z, [y_stat], Stat(1.0, along=Along(0.0)), sc)
+    (dx,) = fold.backward(dy)
+    assert dx.lost.keys == dy.lost.keys == (("norm", 0, 0),)
+    np.testing.assert_array_equal(dx.lost.s, dy.lost.s)
+    expected = directed(dx.lost, dx.base_ms * dx.along.second(rows), gram)
+
+    draws = 20_000
+    base = rng.standard_normal((draws, rows, width))
+    radial = np.einsum("dfi,fi->d", base, values) / (values.size * (ms + eps))
+    grad = (base - radial[:, None, None] * values) / math.sqrt(ms + eps)
+    read = grad @ probes.T
+    products = np.einsum("dfq,dsp->dfqsp", read, read)
+    # Each directed second moment must agree within five Monte Carlo standard errors.
+    se = products.std(axis=0, ddof=1) / math.sqrt(draws)
+    np.testing.assert_allclose((products.mean(axis=0) - expected) / se, 0.0, atol=5.0, rtol=0.0)
+    actual_cov = np.einsum("dfi,dsi->dfs", grad, grad) / width
+    cov_se = actual_cov.std(axis=0, ddof=1) / math.sqrt(draws)
+    cov = dx.lost.covariance(dx.base_ms * dx.along.second(rows))
+    np.testing.assert_allclose((actual_cov.mean(axis=0) - cov) / cov_se, 0.0, atol=5.0, rtol=0.0)
+
+    (roundtrip,) = _back(split, [y_stat], dx, sc)
+    assert roundtrip.lost.keys == dy.lost.keys
+    for field in ("psi", "chi", "s", "deficit"):
+        np.testing.assert_allclose(getattr(roundtrip.lost, field), getattr(dy.lost, field), rtol=1e-14, atol=0.0)
+    per_row = Projection(Lost(), np.eye(rows), gram, np.eye(rows)).normalised(0.5, width, ("per_row", 0))
+    incoming = dataclasses.replace(dx, lost=per_row)
+    (unmapped,) = _back(split, [y_stat], incoming, sc)
+    assert unmapped.lost is None and "does not map the fixed rows" in unmapped.lost_reason
+
+
+@pytest.mark.parametrize("suffix", [False, True])
+def test_folding_whole_rows_maps_along_in_both_directions(suffix):
+    g = Graph()
+    m, n, d, wide = g.dim("m"), g.dim("n"), g.dim("d", width=1), g.dim("wide", width=1)
+    x = g.input("x", (n, d, m) if suffix else (m, n, d), encoding="dense")
+    y = g.reshape(x, (wide, m) if suffix else (m, wide), "fold")
+    sc = _local({m: 2, n: 3, d: 4, wide: 12})
+    coarse = np.array([[1.0, -0.4], [-0.4, 1.0]])
+    fine = np.eye(6)
+    first, second = ([0, 2, 4], [1, 3, 5]) if suffix else ([0, 1, 2], [3, 4, 5])
+    fine[first, second] = fine[second, first] = coarse[0, 1]
+    fold = PRIMITIVES["reshape"].first_step(y.producer, [Stat(1.0, along=Along(0.0, fine))], None, sc)
+    np.testing.assert_array_equal(fold.along.cov, coarse)
+    (dx,) = fold.backward(Stat(1.0, along=Along(0.0, coarse)))
+    np.testing.assert_array_equal(dx.along.cov, fine)
+
+
+def test_an_interleaving_regroup_states_that_its_unmapped_probe_is_dropped():
     g = Graph()
     ids, vocab = g.dim("ids"), g.dim("vocab")
     heads, channels = g.dim("heads", width=1), g.dim("channels")
