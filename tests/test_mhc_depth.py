@@ -16,6 +16,7 @@ from tensor_engine.calculus import MUON, Assignment, Chain, ManifoldPer, RowBloc
 from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
+from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
 from tensor_engine.parameterization import Rule
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
@@ -247,11 +248,9 @@ def assert_mhc_slice_steps(d, optimizer, projections):
     steps = d.row_steps[1]
     for name in projections:
         p = d.params[name]
-        share = optimizer.transform_for(p.param, p.geometry).row_blocks
-        premise = parts.ROW_BLOCK_PREMISES.get(share)
-        if premise is not None:
+        if optimizer.transform_for(p.param, p.geometry).row_blocks is RowBlocks.SPANNED_BAND:
             assert name not in steps.shifts
-            assert {*parts.ROW_BLOCK_PREMISES.values(), parts.ROW_BLOCK_SPECTRA} & set(d.param_stated[name]) == {premise}
+            assert {ROW_BLOCK_SATURATION, parts.ROW_BLOCK_SPECTRA} & set(d.param_stated[name]) == {ROW_BLOCK_SATURATION}
 
 
 @pytest.fixture

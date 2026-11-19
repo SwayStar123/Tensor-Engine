@@ -97,10 +97,6 @@ ROW_BLOCK_SPECTRA = Stated(
     "others'.")
 
 
-# the finite-size premise each conditional share rests on
-ROW_BLOCK_PREMISES = {RowBlocks.SPANNED_BAND: ROW_BLOCK_SATURATION}
-
-
 GRADIENT_FREE_SLICE = Stated(
     "gradient-free slice",
     "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no step: it is "
@@ -396,7 +392,7 @@ def _spanned(steps: RowBlockSteps, name: str, transform, g_fused: Scale | None, 
     if can_derive and transform.row_blocks is RowBlocks.SPANNED_BAND and transform.unit_rows(r.geometry):
         why = _accepted(steps, name, upper)
         if why is None:
-            _state(steps, ROW_BLOCK_PREMISES[RowBlocks.SPANNED_BAND], [name])
+            _state(steps, ROW_BLOCK_SATURATION, [name])
         return why
     bounds = "; ".join(f"{reader} moves by its rule times {lower[reader]} to {upper[reader]}"
                        for reader in blocks if reader not in top)
