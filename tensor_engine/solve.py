@@ -7990,14 +7990,17 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]
     (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
     once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
     multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
-    (``gradient_scale`` "init": each block's own random weights), else read coherently: the grown parts carry the
-    stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`). Any other stream tensor is
-    left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
+    (``gradient_scale`` "init": each block's own random weights), else that of their grown parts, which carry the
+    stream's gradient (the init parts do not, an upper bound): the transpose of the grown maps acting on a change, so
+    read as the forward reads those ("prop_grown", `rules.depth_coherence`). Any other stream tensor is left out: a
+    stream op's output stands for the stream at one typical layer, read once per layer."""
     from .roles import blocks
-    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
     out: dict[tuple[int, int], list] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
+        hows = {rules.depth_coherence(rules.Channel.PROP_GROWN, op, a) for op in block.updates}   # aligned if tied
+        how = (Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else
+               Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop())
         gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
         history = primitives.of(start).keeps_history(start)
         inside = {op.output for op in block.ops}
