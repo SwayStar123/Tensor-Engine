@@ -3,6 +3,43 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover
+
+AttnRes (−0.74, −0.67), pre-norm (−0.66 to −0.83 val) and mHC (`mhc_transfer`: drift-free ≈ L^-0.4) all want branch
+factors shallower than the engine's L^-1. Derived (`assumptions.DEPTH_COHERENCE`):
+- Each block's per-step change keeps a common share ρ (ρ² the norm-weighted mean pairwise cosine). L of them sum as
+  c (ρ² L² + (1 − ρ²) L)^1/2, so the per-block change is c ∝ (ρ² L² + (1 − ρ²) L)^-1/2.
+- **The selector is ρ²'s depth exponent β.** With ρ² ∝ L^-β the branch outputs' init and lr are L^-(1 − β/2), a
+  family over [½, 1]. β = 0 (a Θ(1) common share, the depth-continuum reading) is α = 1.
+- Depth-μP's α = ½ is not the β = 1 end. It also assumes correlated Θ(1/L) per-block updates (β = 0) and splits the
+  branch's init and inner lr differently (`docs/papers/tp6.md` [main:98]). The pre-registration's wording said
+  otherwise and is corrected in the report.
+- **At a fixed ρ the sum crosses over at L* = (1 − ρ²) / ρ².** Below it the local exponent nears ½. A departure with ρ
+  flat in L is a base-constant effect, not an exponent.
+
+**Engine.**
+- `Assumptions.depth_coherence` (default aligned, β = 0) is read by every update-built depth channel and by the
+  gradients the transposed grown maps carry back. That second part (`_repeated_reads`) is what made AttnRes converge
+  at β > 0.
+- The grown-response check sums with the stated coherence. The forced-response claim is used only when aligned.
+- Default coefficients are unchanged. The golden gains a `depth_half` set on deep and attnres.
+
+**Executed, pre-registered** (`research/depth_coherence`, 66 runs, 3 seeds):
+- ρ² ≈ 0.05–0.17 on all three models, so L* ≈ 6–18, inside every study's L = 4…32.
+- β̂ at the end of training:
+  - pre-norm +0.24 ± 0.02 (fails; α_∞ ≈ 0.88; a single step is flat);
+  - AttnRes +0.05 ± 0.05 (holds);
+  - mHC −0.40 ± 0.14 (the share grows).
+- Post hoc, the crossover from measured ρ² predicts −0.68 (pre-norm) and −0.79 (AttnRes) over L = 4…32, against the
+  measured −0.66 to −0.83 and −0.67 to −0.74. It predicts −0.99 for mHC, whose departure is not this mechanism (write
+  gate, mixing).
+- Pre-norm's optimum shift 32 → 64 agrees with the crossover's +0.23, but at an SE of 0.97 it has no power.
+
+Open:
+- ρ is an O(1) constant the theory leaves undetermined.
+- Whether pre-norm's weak fall (β ≈ 0.24) persists past L = 64.
+- mHC's departure.
+
 ## 2026-11-19 — A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule
 
 `research/branch_depth_exponent` measured the AttnRes branch-output (wo, w2) factor at L^-0.74 ± 0.06 against the engine's

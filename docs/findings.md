@@ -6,10 +6,12 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
-A depth stack's zero-query read is its state (start plus entries, a residual stream) over n. Block AttnRes takes its
-pre-norm twin's L^-1 branch-output rule: measured −0.67 ± 0.15 there and −0.83 ± 0.18 on pre-norm, one exponent.
-Both follow α = 1 − s, the member their blocks' change coherence selects. The engine's α = 1 is the coherent end, and
-the reads' norms fade along depth ([log](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)).
+A depth stack's zero-query read is its state (start plus entries, a residual stream) over n: Block AttnRes takes its
+pre-norm twin's L^-1 branch-output rule. The depth exponent is selected by the blocks' common share ρ² ∝ L^-β (stated,
+`Assumptions.depth_coherence`): branch outputs L^-(1 − β/2), the engine's default β = 0 (α = 1). Measured ρ² is small
+(0.05–0.17), so at L ≤ 32 the sum sits at its crossover and the optimum's exponent follows it (pre-norm −0.68, AttnRes
+−0.79 predicted, −0.66 to −0.83 measured). Pre-norm's share falls weakly (β ≈ 0.24); mHC's departure is not this
+([log](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -656,6 +658,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)
 - [A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
