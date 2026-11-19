@@ -240,7 +240,7 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndar
     cov = jacobian.T @ cotangent @ jacobian * np.outer(~zero, ~zero)
     u, v = np.clip(np.diag(cotangent), 0.0, None), np.clip(np.diag(cov), 0.0, None)
     ms = float(v.mean())
-    common = dict(profile=None, score_rows=None, key_uses=None)
+    common = dict(profile=None, score_rows=None, key_uses=None, key_source=None)
     if ms <= 0.0:
         return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, **common)
     return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
